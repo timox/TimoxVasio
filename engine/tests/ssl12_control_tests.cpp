@@ -162,7 +162,9 @@ bool testHandshakeFailureStaysUnavailable() {
 }
 
 bool testHardwareMeterAndSampleRateSnapshots() {
-    Ssl12Control control(std::make_unique<FakeTransport>(true, true));
+    auto fake = std::make_unique<FakeTransport>(true, true);
+    auto* observed = fake.get();
+    Ssl12Control control(std::move(fake));
     CHECK(waitFor([&] {
         const auto state = control.Snapshot();
         return state.actualSampleRateHz == 48000 && state.analogInputPeakDbfs[0].has_value() &&
@@ -172,6 +174,9 @@ bool testHardwareMeterAndSampleRateSnapshots() {
     CHECK(state.statusObservationCount == 1);
     CHECK(std::abs(*state.analogInputPeakDbfs[0] - (-6.0)) < 0.1);
     CHECK(std::abs(*state.outputPeakDbfs[0] - (-12.0)) < 0.1);
+    std::vector<std::uint8_t> expectedRequest;
+    CHECK(ssl12::EncodeBoolGet(0x0c, 0, expectedRequest));
+    CHECK(waitFor([&] { return observed->HasWrite(expectedRequest); }, 500ms));
     return true;
 }
 

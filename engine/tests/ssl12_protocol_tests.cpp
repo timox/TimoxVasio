@@ -48,6 +48,13 @@ bool testIoModeReadAndResponse() {
     return true;
 }
 
+bool testSampleRateReadRequestMatchesCapture() {
+    std::vector<std::uint8_t> encoded;
+    CHECK(ssl12::EncodeBoolGet(0x0c, 0, encoded));
+    CHECK(encoded == std::vector<std::uint8_t>({0xff, 0x6b, 0x06, 0x03, 0x00, 0x0c, 0x00, 0x00, 0x00, 0x80}));
+    return true;
+}
+
 bool testUserButtonAssignmentEncoding() {
     std::vector<std::uint8_t> encoded;
     CHECK(ssl12::EncodeEnumSet(12, 0, 4, encoded));
@@ -119,6 +126,7 @@ bool testRejectsOversizedOutboundPayload() {
 
 int main() {
     if (!testEncodeFrame() || !testEncodeIoModeWritesObservedOnHardware() || !testIoModeReadAndResponse() ||
+        !testSampleRateReadRequestMatchesCapture() ||
         !testUserButtonAssignmentEncoding() ||
         !testReassemblesFrameAcrossUsbPackets() || !testMultipleFramesAndHeartbeat() || !testD2xxByteStream() ||
         !testRejectsInvalidPacketsAndFramesThenResynchronizes() || !testRejectsOversizedOutboundPayload()) return 1;

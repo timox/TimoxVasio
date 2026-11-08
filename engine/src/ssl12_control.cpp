@@ -57,6 +57,7 @@ bool initializeControlSession(Ssl12Transport& transport, ssl12::FrameDecoder& de
 
 bool sendReadbackRequests(Ssl12Transport& transport, std::vector<std::uint8_t>& encoded, std::string& error) {
     if (!ssl12::EncodeIoModeGet(encoded) || !transport.Write(encoded.data(), encoded.size(), error)) return false;
+    if (!ssl12::EncodeBoolGet(0x0c, 0, encoded) || !transport.Write(encoded.data(), encoded.size(), error)) return false;
     constexpr std::pair<std::uint16_t, std::uint8_t> controls[]{
         {1, 0}, {1, 1}, {1, 2}, {1, 3}, {2, 0}, {2, 1}, {2, 2}, {2, 3},
         {3, 2}, {3, 3}, {15, 0}, {15, 1}, {15, 2}, {15, 3},
