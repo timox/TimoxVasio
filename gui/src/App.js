@@ -1595,11 +1595,13 @@ function wasapiBridgeLabel(kind) {
 function BridgeStatus({ bridge, runtime, devices, compact = false, onHelp }) {
     const processLoopback = bridge.kind === 'processLoopback';
     const processName = processLoopback ? (bridge.processImagePath || '').split(/[\\/]/).pop() : '';
+    const runtimeProcessId = processLoopback
+        ? /^process:(\d+):/.exec(runtime?.effectiveInfo?.endpointId || '')?.[1] : null;
     const device = devices.find(item => item.id === (runtime?.effectiveInfo?.endpointId || bridge.endpointId));
     const format = runtime?.effectiveInfo?.format;
     const health = runtime?.health;
     return <div className={compact ? 'bridge-summary' : 'bridge-live-status'}>
-        <p>{processLoopback ? `Process copy · ${processName || `PID ${bridge.processId}`} and child processes` : device?.name || bridge.endpointId || ('Windows default: ' + bridge.defaultRole)}</p>
+        <p>{processLoopback ? `Process copy · ${processName || `PID ${bridge.processId}`}${runtimeProcessId ? ` · PID ${runtimeProcessId}` : ''} and child processes` : device?.name || bridge.endpointId || ('Windows default: ' + bridge.defaultRole)}</p>
         <div className="bridge-state-line"><span>Requested audio: {bridge.enabled === false ? 'disabled' : 'enabled'}</span><span>Stream: {runtime?.state || 'status unavailable'}</span></div>
         {device?.error && <p role="alert">{device.error}</p>}
         {!compact && <>
@@ -1615,7 +1617,7 @@ function BridgeStatus({ bridge, runtime, devices, compact = false, onHelp }) {
             {health?.error ? <p role="alert">Stream error: {health.error}</p> : null}
             {health?.mmcssError ? <p role="alert">Scheduling error: {health.mmcssError}</p> : null}
             {health?.primingTimedOut && <p role="status">Priming timed out</p>}
-            {processLoopback && <details className="bridge-technical"><summary>Process identity</summary><code>{bridge.processImagePath} · PID {bridge.processId}</code></details>}
+            {processLoopback && <details className="bridge-technical"><summary>Process link</summary><code>{bridge.processImagePath} · follows executable name; {runtimeProcessId ? `current PID ${runtimeProcessId}` : `last configured PID ${bridge.processId}`}</code></details>}
             {!processLoopback && runtime?.effectiveInfo?.endpointId && <details className="bridge-technical"><summary>Device identifier</summary><code>{runtime.effectiveInfo.endpointId}</code></details>}
         </>}
     </div>;

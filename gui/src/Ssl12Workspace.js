@@ -44,6 +44,7 @@ export default function Ssl12Workspace() {
     const [busy, setBusy] = useState(false);
     const [loopbackDraft, setLoopbackDraft] = useState(null);
     const [tab, setTab] = useState('inputs');
+    const mixerBypassed = snapshot?.ioMode === true;
 
     const refresh = useCallback(async () => {
         try {
@@ -114,7 +115,7 @@ export default function Ssl12Workspace() {
     };
 
     const setBusLevel = async (bus, valueDb) => {
-        if (!snapshot?.available || busy) return;
+        if (!snapshot?.available || mixerBypassed || busy) return;
         setBusy(true);
         setError('');
         try {
@@ -130,7 +131,7 @@ export default function Ssl12Workspace() {
     };
 
     const setAnalogInputLevel = async (channel, valueDb) => {
-        if (!snapshot?.available || busy) return;
+        if (!snapshot?.available || mixerBypassed || busy) return;
         setBusy(true);
         setError('');
         try {
@@ -146,7 +147,7 @@ export default function Ssl12Workspace() {
     };
 
     const setAnalogInputSend = async (channel, bus, valueDb) => {
-        if (!snapshot?.available || busy) return;
+        if (!snapshot?.available || mixerBypassed || busy) return;
         setBusy(true);
         setError('');
         try {
@@ -224,7 +225,7 @@ export default function Ssl12Workspace() {
                     const pending = snapshot?.pendingAnalogInputSend?.channel === input.channel && snapshot?.pendingAnalogInputSend?.bus === bus;
                     return <div className="ssl12-send-fader" key={bus}>
                         <LevelFader orientation="horizontal" label={label} valueDb={sent ?? -85}
-                            disabled={!snapshot?.available || busy || controlsPending} pending={pending}
+                            disabled={!snapshot?.available || mixerBypassed || busy || controlsPending} pending={pending}
                             onCommit={valueDb => setAnalogInputSend(input.channel, bus, valueDb)} />
                         <small>Last sent: {sent == null ? 'none' : `${sent} dB`}</small>
                     </div>;
@@ -283,6 +284,7 @@ export default function Ssl12Workspace() {
         </section>
         <SectionTabs id="ssl12-routing" label="SSL 12 sections" value={tab} onChange={setTab}
             tabs={[{id:'inputs',label:'Inputs'},{id:'outputs',label:'Outputs'},{id:'headphones',label:'Headphones A/B'}]} />
+        {mixerBypassed && <p className="ssl12-note" role="status">I/O Mode bypasses the SSL 12 mixer. Turn it off to use Timox volume faders; Timox leaves the mode unchanged.</p>}
         <div className="ssl12-tab-panel" role="tabpanel" id="ssl12-routing-panel-inputs" aria-labelledby="ssl12-routing-tab-inputs" hidden={tab !== 'inputs'}>
         <section className="section ssl12-card" aria-labelledby="ssl12-preamps-title">
             <div className="section-heading"><div><h3 id="ssl12-preamps-title">Analog inputs</h3>
@@ -299,7 +301,7 @@ export default function Ssl12Workspace() {
                         const pending = snapshot?.pendingAnalogInputLevel?.channel === input.channel;
                         return <>
                             <LevelFader label="Input mix" valueDb={sent ?? 0}
-                                disabled={!snapshot?.available || busy || controlsPending} pending={pending}
+                                disabled={!snapshot?.available || mixerBypassed || busy || controlsPending} pending={pending}
                                 onCommit={next => setAnalogInputLevel(input.channel, next)} />
                             <p className="ssl12-note">Last sent by Timox: {sent == null ? 'none' : `${sent} dB`}</p>
                         </>;
@@ -360,7 +362,7 @@ export default function Ssl12Workspace() {
                     return <article className="ssl12-preamp-channel" key={bus}>
                         <h4>{label}</h4>
                         <LevelFader label="Output level" valueDb={sent ?? 0}
-                            disabled={!snapshot?.available || busy || controlsPending} pending={pending}
+                            disabled={!snapshot?.available || mixerBypassed || busy || controlsPending} pending={pending}
                             onCommit={next => setBusLevel(bus, next)} />
                         <p className="ssl12-note">Last sent by Timox: {sent == null ? 'none' : `${sent} dB`}</p>
                     </article>;
@@ -408,7 +410,7 @@ export default function Ssl12Workspace() {
                     const pending = snapshot?.pendingBusMaster?.bus === bus;
                     return <article className="ssl12-preamp-channel" key={bus}>
                         <h4>{label}</h4>
-                        <LevelFader label="Output level" valueDb={sent ?? 0} disabled={!snapshot?.available || busy || controlsPending}
+                        <LevelFader label="Output level" valueDb={sent ?? 0} disabled={!snapshot?.available || mixerBypassed || busy || controlsPending}
                             pending={pending} onCommit={valueDb => setBusLevel(bus, valueDb)} />
                         <p className="ssl12-note">Last sent by Timox: {sent == null ? 'none' : `${sent} dB`}</p>
                         {(snapshot?.meters?.[meterKey] || [null, null]).map((value, index) =>

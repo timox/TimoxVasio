@@ -28,7 +28,7 @@ test('SSL 12 workspace groups fader controls by section and sends output fader c
     const previousVasio = window.vasio;
     const httpRequest = jest.fn(async (method, path, body) => ({
         status: method === 'GET' ? 200 : 202,
-        body: initialState
+        body: { ...initialState, ioMode: false }
     }));
     window.vasio = { httpRequest };
     const container = document.createElement('div');
@@ -58,6 +58,27 @@ test('SSL 12 workspace groups fader controls by section and sends output fader c
         expect(container.querySelector('#ssl12-routing-panel-headphones').hidden).toBe(false);
         expect(container.querySelector('#ssl12-routing-panel-headphones').textContent).toContain('Headphones A');
         expect(container.querySelector('#ssl12-routing-panel-headphones').textContent).toContain('Headphones B');
+    } finally {
+        await act(async () => root.unmount());
+        container.remove();
+        if (previousVasio === undefined) delete window.vasio;
+        else window.vasio = previousVasio;
+    }
+});
+
+test('blocks mixer faders while I/O Mode bypasses the SSL mixer', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const previousVasio = window.vasio;
+    const httpRequest = jest.fn(async () => ({ status: 200, body: initialState }));
+    window.vasio = { httpRequest };
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+        await act(async () => root.render(<Ssl12Workspace />));
+        expect(container.textContent).toContain('I/O Mode bypasses the SSL 12 mixer');
+        expect(container.querySelectorAll('.ssl12-fader input[type="range"]:disabled').length).toBeGreaterThan(0);
+        expect(httpRequest).toHaveBeenCalledTimes(1);
     } finally {
         await act(async () => root.unmount());
         container.remove();

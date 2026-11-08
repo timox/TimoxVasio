@@ -897,6 +897,7 @@ struct ControlApiServer::Impl {
                         device.flow == (bridge.open.kind == WasapiStreamKind::Capture ? WasapiDataFlow::Capture : WasapiDataFlow::Render))
                         channels = device.mixFormat->channels;
             }
+            if (channels == 0 && bridge.open.kind == WasapiStreamKind::ProcessLoopback) channels = 2;
             const bool render = bridge.open.kind == WasapiStreamKind::Render;
             for (std::size_t channel = 1; channel <= channels && channel <= 256; ++channel)
                 endpointTypes.emplace("wasapi:" + bridge.id + (render ? ":output:" : ":input:") + std::to_string(channel),

@@ -1,5 +1,6 @@
 #include "wasapi_bridge_manager.h"
 #include <audioclient.h>
+#include <tlhelp32.h>
 #include <algorithm>
 #include <sstream>
 #include <thread>
@@ -35,6 +36,39 @@ bool ProcessIdentityStillMatches(const WasapiOpenConfig& config) {
     path.resize(length);
     return CompareStringOrdinal(path.c_str(),static_cast<int>(path.size()),config.processImagePath.c_str(),
         static_cast<int>(config.processImagePath.size()),TRUE)==CSTR_EQUAL;
+}
+bool ResolveProcessIdentity(WasapiOpenConfig& config) {
+    if (ProcessIdentityStillMatches(config)) return true;
+    const auto separator = config.processImagePath.find_last_of(L"\\/");
+    const auto wantedName = config.processImagePath.substr(separator == std::wstring::npos ? 0 : separator + 1);
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) return false;
+    struct Close { HANDLE value; ~Close() { CloseHandle(value); } } close{snapshot};
+    PROCESSENTRY32W entry{}; entry.dwSize = sizeof(entry);
+    DWORD selectedId = 0;
+    std::uint64_t selectedCreation = 0;
+    std::wstring selectedPath;
+    bool selectedExactPath = false;
+    for (BOOL more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry)) {
+        if (CompareStringOrdinal(entry.szExeFile, -1, wantedName.c_str(), -1, TRUE) != CSTR_EQUAL) continue;
+        HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
+        if (!process) continue;
+        FILETIME created{}, exited{}, kernel{}, user{};
+        std::wstring path(32768, L'\0'); DWORD length = static_cast<DWORD>(path.size());
+        const bool valid = GetProcessTimes(process, &created, &exited, &kernel, &user) &&
+            QueryFullProcessImageNameW(process, 0, path.data(), &length);
+        CloseHandle(process);
+        if (!valid) continue;
+        path.resize(length);
+        const auto creation = (static_cast<std::uint64_t>(created.dwHighDateTime) << 32) | created.dwLowDateTime;
+        const bool exactPath = CompareStringOrdinal(path.c_str(), static_cast<int>(path.size()),
+            config.processImagePath.c_str(), static_cast<int>(config.processImagePath.size()), TRUE) == CSTR_EQUAL;
+        if (selectedId && ((selectedExactPath && !exactPath) || (selectedExactPath == exactPath && creation <= selectedCreation))) continue;
+        selectedId = entry.th32ProcessID; selectedCreation = creation; selectedPath = std::move(path); selectedExactPath = exactPath;
+    }
+    if (!selectedId) return false;
+    config.processId = selectedId; config.processCreationTime = selectedCreation; config.processImagePath = std::move(selectedPath);
+    return true;
 }
 // Never reuse a generation even across a complete master-clock reconstruction.
 const auto processGeneration=std::make_shared<std::atomic<std::uint64_t>>(1);
@@ -129,16 +163,25 @@ std::shared_ptr<WasapiBridgeManager::Session> WasapiBridgeManager::Create(
     const WasapiBridgeConfiguration& config,std::string& error)const {
     auto session=std::make_shared<Session>();session->config=config;
     if(!config.enabled)return session;
+    auto open = config.open;
+    if (open.kind == WasapiStreamKind::ProcessLoopback && !ResolveProcessIdentity(open)) {
+        session->identityStale = true;
+        session->lastHealth.state = WasapiBridgeState::Failed;
+        session->lastHealth.error = HRESULT_FROM_WIN32(ERROR_INVALID_OWNER);
+        session->retryAt = Clock::now() + std::chrono::seconds(1);
+        error.clear();
+        return session;
+    }
     WasapiStreamInfo effective;
     std::string detail;
-    const auto hr=Discover(factory_,config.open,effective,detail);
+    const auto hr=Discover(factory_,open,effective,detail);
     if(FAILED(hr)) {
         if(config.open.kind==WasapiStreamKind::ProcessLoopback &&
             hr==HRESULT_FROM_WIN32(ERROR_INVALID_OWNER)) {
             session->identityStale=true;
             session->lastHealth.state=WasapiBridgeState::Failed;
             session->lastHealth.error=hr;
-            session->retryAt=Clock::time_point::max();
+            session->retryAt=Clock::now()+std::chrono::seconds(1);
             error.clear();
             return session;
         }
@@ -162,8 +205,8 @@ std::shared_ptr<WasapiBridgeManager::Session> WasapiBridgeManager::Create(
     session->io=std::make_shared<WasapiBridgeIo>(WasapiBridgeFormat{
         config.open.kind==WasapiStreamKind::Render?WasapiBridgeDirection::Render:WasapiBridgeDirection::Capture,
         effective.format.channels,rate_,quantum_,session->generation,capacity});
-    WasapiBridgeConfig options;options.endpoint=config.open;
-    if(config.open.kind!=WasapiStreamKind::ProcessLoopback) {
+    WasapiBridgeConfig options;options.endpoint=open;
+    if(open.kind!=WasapiStreamKind::ProcessLoopback) {
         options.endpoint.endpointId=effective.endpointId;options.endpoint.defaultRole.reset();
     }
     auto factory=factory_;
@@ -173,10 +216,10 @@ std::shared_ptr<WasapiBridgeManager::Session> WasapiBridgeManager::Create(
     });
     const auto started=session->bridge->Start();
     if(FAILED(started)) {
-        if(config.open.kind==WasapiStreamKind::ProcessLoopback && !ProcessIdentityStillMatches(config.open)) {
+        if(open.kind==WasapiStreamKind::ProcessLoopback && !ProcessIdentityStillMatches(open)) {
             session->bridge.reset();session->io.reset();session->effective.reset();
             session->identityStale=true;session->lastHealth.state=WasapiBridgeState::Failed;
-            session->lastHealth.error=started;session->retryAt=Clock::time_point::max();error.clear();return session;
+            session->lastHealth.error=started;session->retryAt=Clock::now()+std::chrono::seconds(1);error.clear();return session;
         }
         error=Failure("WASAPI worker preparation failed",started);return {};
     }
