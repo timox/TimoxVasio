@@ -11,7 +11,16 @@ $lock = Get-Content -LiteralPath $lockPath -Raw | ConvertFrom-Json
 
 $revision = (& git -C $repo rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0) { throw 'Cannot identify the monorepo revision.' }
-if (& git -C $repo status --porcelain --untracked-files=normal) { throw 'Commit source changes before building the preview.' }
+$generatedPaths = @(
+    'gui/api/openapi-v1.json', 'gui/api/schemas/api-v1.json', 'gui/artifacts.lock.json',
+    'gui/artifacts/driver/TimoxVasio.dll', 'gui/artifacts/backend/TimoxVirtualAsioEngine.exe',
+    'gui/artifacts/backend/PwarAsioClient.exe', 'gui/artifacts/backend/engine-build.json',
+    'gui/artifacts/backend/pwar-build.json')
+$sourceChanges = @(& git -C $repo status --porcelain --untracked-files=normal | Where-Object {
+    $path = $_.Substring(3)
+    $generatedPaths -notcontains $path
+})
+if ($sourceChanges) { throw "Commit source changes before building the preview: $($sourceChanges -join ', ')" }
 $defaultBuildRoot = Join-Path 'build/unified-preview' $revision
 $buildRootValue = if ([string]::IsNullOrWhiteSpace($BuildRoot)) { $defaultBuildRoot } else { $BuildRoot }
 $build = if ([IO.Path]::IsPathRooted($buildRootValue)) { [IO.Path]::GetFullPath($buildRootValue) }
