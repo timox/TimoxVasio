@@ -4,6 +4,7 @@ import SectionTabs from './SectionTabs';
 
 const route = '/api/v1/devices/ssl12';
 const sendBuses = [['monitor', 'Monitor'], ['line34', 'Line 3–4'], ['headphoneA', 'Headphones A'], ['headphoneB', 'Headphones B']];
+const userButtonFunctions = ['Dim', 'Cut', 'Mono sum', 'Invert left phase', 'ALT', 'Talkback'];
 
 function PeakMeter({ label, value }) {
     const known = Number.isFinite(value);
@@ -62,7 +63,7 @@ export default function Ssl12Workspace() {
     }, [refresh]);
 
     const controlsPending = snapshot?.pendingIoMode != null || snapshot?.pendingPreamp != null ||
-        snapshot?.pendingMonitor != null || snapshot?.pendingAnalogInputLevel != null || snapshot?.pendingAnalogInputSend != null || snapshot?.pendingBusMaster != null || snapshot?.pendingLoopbackSource != null;
+        snapshot?.pendingMonitor != null || snapshot?.pendingAnalogInputLevel != null || snapshot?.pendingAnalogInputSend != null || snapshot?.pendingBusMaster != null || snapshot?.pendingLoopbackSource != null || snapshot?.pendingUserButtonAssignment != null;
 
     const setIoMode = async () => {
         if (!snapshot?.available || typeof snapshot.ioMode !== 'boolean' || busy) return;
@@ -176,6 +177,22 @@ export default function Ssl12Workspace() {
         }
     };
 
+    const setUserButtonAssignment = async (button, functionId) => {
+        if (!snapshot?.available || busy || functionId == null) return;
+        setBusy(true);
+        setError('');
+        try {
+            const response = await window.vasio.httpRequest('PUT', route, { button, function: functionId });
+            if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
+            setSnapshot(response.body);
+        } catch (requestError) {
+            setError(requestError.message || 'User button assignment failed');
+        } finally {
+            setBusy(false);
+            refresh();
+        }
+    };
+
     const preampControl = (channel, name, label, value) => {
         const pending = snapshot?.pendingPreamp?.channel === channel && snapshot?.pendingPreamp?.control === name;
         return <button type="button" key={name} className="ssl12-preamp-toggle"
@@ -269,7 +286,7 @@ export default function Ssl12Workspace() {
         <div className="ssl12-tab-panel" role="tabpanel" id="ssl12-routing-panel-inputs" aria-labelledby="ssl12-routing-tab-inputs" hidden={tab !== 'inputs'}>
         <section className="section ssl12-card" aria-labelledby="ssl12-preamps-title">
             <div className="section-heading"><div><h3 id="ssl12-preamps-title">Analog inputs</h3>
-                <p>Switch phantom power, the 75 Hz high-pass filter and input polarity for each preamp. Inputs 3 and 4 also select the rear Line input. Mixer level is a separate digital gain control.</p></div></div>
+                <p>Switch phantom power, the 75 Hz high-pass filter and input polarity for each preamp. Inputs 3 and 4 also select the rear Line input. The analog preamp gain stays on the hardware knob; Input mix below is a separate digital level.</p></div></div>
             <div className="ssl12-preamp-grid">
                 {(snapshot?.preamps || []).map(input => <article className="ssl12-preamp-channel" key={input.channel}>
                     <h4>Input {input.channel}</h4>
@@ -312,6 +329,25 @@ export default function Ssl12Workspace() {
                 {monitorControl('cut', 'Cut', snapshot?.monitoring?.cut)}
                 {monitorControl('altSpeakerEnabled', 'ALT speaker enabled', snapshot?.monitoring?.altSpeakerEnabled)}
                 {monitorControl('alt', 'ALT speaker', snapshot?.monitoring?.alt)}
+            </div>
+        </section>
+        <section className="section ssl12-card" aria-labelledby="ssl12-user-buttons-title">
+            <div className="section-heading"><div><h3 id="ssl12-user-buttons-title">Physical button assignments</h3>
+                <p>Assign the three USER buttons. The SSL 12 does not acknowledge these settings; Timox shows only the last value it sent.</p></div></div>
+            <div className="ssl12-preamp-grid">
+                {[1, 2, 3].map((button, index) => {
+                    const sent = snapshot?.userButtonAssignmentsLastSent?.[index];
+                    const pending = snapshot?.pendingUserButtonAssignment?.button === button;
+                    return <label className="ssl12-level-input" key={button}>USER button {button}
+                        <select aria-label={`USER button ${button} assignment`} value={sent ?? ''}
+                            disabled={!snapshot?.available || busy || controlsPending}
+                            onChange={event => setUserButtonAssignment(button, Number(event.target.value))}>
+                            <option value="">Choose an assignment</option>
+                            {userButtonFunctions.map((name, functionId) => <option key={functionId} value={functionId}>{name}</option>)}
+                        </select>
+                        <small>{pending ? 'Sending…' : sent == null ? 'Not set by Timox' : `Last sent: ${userButtonFunctions[sent]}`}</small>
+                    </label>;
+                })}
             </div>
         </section>
         <section className="section ssl12-card" aria-labelledby="ssl12-bus-master-title">

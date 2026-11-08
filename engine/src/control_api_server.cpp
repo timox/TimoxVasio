@@ -1502,6 +1502,9 @@ struct ControlApiServer::Impl {
                 busMasterLevels.push_back({{"bus", busNames[i]}, {"lastSentDb", state.busMasterLastSentDb[i] ? Json(*state.busMasterLastSentDb[i]) : Json(nullptr)}});
             Json analogInputSends = Json::array();
             for (const auto& channel : state.analogInputSendsLastSentDb) analogInputSends.push_back(meterArray(channel));
+            Json userButtonAssignments = Json::array();
+            for (const auto& function : state.userButtonAssignmentsLastSent)
+                userButtonAssignments.push_back(function ? Json(*function) : Json(nullptr));
             return Json{{"available", state.available}, {"serial", state.serial.empty() ? Json(nullptr) : Json(state.serial)},
                 {"actualSampleRateHz", state.actualSampleRateHz ? Json(*state.actualSampleRateHz) : Json(nullptr)},
                 {"statusNotification", {{"observationCount", state.statusObservationCount},
@@ -1529,6 +1532,9 @@ struct ControlApiServer::Impl {
                 {"pendingBusMaster", state.pendingBusMasterDb ? Json{{"bus", state.pendingBusMaster}, {"valueDb", *state.pendingBusMasterDb}} : Json(nullptr)},
                 {"loopbackSourceLastSent", state.loopbackSourceLastSent ? Json(*state.loopbackSourceLastSent) : Json(nullptr)},
                 {"pendingLoopbackSource", state.pendingLoopbackSource ? Json(*state.pendingLoopbackSource) : Json(nullptr)},
+                {"userButtonAssignmentsLastSent", std::move(userButtonAssignments)},
+                {"pendingUserButtonAssignment", state.pendingUserButtonFunction ? Json{{"button", *state.pendingUserButton},
+                    {"function", *state.pendingUserButtonFunction}} : Json(nullptr)},
                 {"error", state.error.empty() ? Json(nullptr) : Json(state.error)}};
         };
         server.Get("/api/v1/devices/ssl12", [this, ssl12Json](const httplib::Request& request, httplib::Response& response) {
@@ -1562,6 +1568,17 @@ struct ControlApiServer::Impl {
                         return;
                     }
                     accepted = ssl12.SetLoopbackSource(static_cast<std::uint16_t>(source), error);
+                } else if (body.size() == 2 && body.contains("button") && body["button"].is_number_integer() &&
+                    body.contains("function") && body["function"].is_number_integer()) {
+                    const auto button = body["button"].get<std::int64_t>();
+                    const auto function = body["function"].get<std::int64_t>();
+                    if (button < 1 || button > 3 || function < 0 || function > 5) {
+                        response.status = 400;
+                        response.set_content(Json{{"code", "INVALID_SSL12_CONTROL"}, {"message", "User button must be 1–3 and function must be one of the six verified assignments"}}.dump(), "application/json; charset=utf-8");
+                        return;
+                    }
+                    accepted = ssl12.SetUserButtonAssignment(static_cast<std::uint8_t>(button - 1),
+                        static_cast<std::uint16_t>(function), error);
                 } else if (body.size() == 3 && body.contains("control") && body["control"].is_string() &&
                     body.contains("channel") && body["channel"].is_number_integer() &&
                     body.contains("value") && body["value"].is_boolean()) {

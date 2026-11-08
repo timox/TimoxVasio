@@ -48,6 +48,13 @@ bool testIoModeReadAndResponse() {
     return true;
 }
 
+bool testUserButtonAssignmentEncoding() {
+    std::vector<std::uint8_t> encoded;
+    CHECK(ssl12::EncodeEnumSet(12, 0, 4, encoded));
+    CHECK(encoded == std::vector<std::uint8_t>({0xff, 0x6b, 0x08, 0x08, 0x00, 0x0c, 0x00, 0x00, 0x00, 0x04, 0x00, 0x8b}));
+    return true;
+}
+
 bool testReassemblesFrameAcrossUsbPackets() {
     ssl12::FrameDecoder decoder;
     const auto encoded = usbPacket({0xff, 0x4b, 0x02, 0x01});
@@ -112,6 +119,7 @@ bool testRejectsOversizedOutboundPayload() {
 
 int main() {
     if (!testEncodeFrame() || !testEncodeIoModeWritesObservedOnHardware() || !testIoModeReadAndResponse() ||
+        !testUserButtonAssignmentEncoding() ||
         !testReassemblesFrameAcrossUsbPackets() || !testMultipleFramesAndHeartbeat() || !testD2xxByteStream() ||
         !testRejectsInvalidPacketsAndFramesThenResynchronizes() || !testRejectsOversizedOutboundPayload()) return 1;
     std::puts("SSL 12 protocol tests passed");

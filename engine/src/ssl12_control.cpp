@@ -95,7 +95,7 @@ bool Ssl12Control::SetIoMode(bool enabled, std::string& error) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopping_) { error = "SSL control module is stopping"; return false; }
     if (!snapshot_.available) { error = snapshot_.error.empty() ? "SSL Control I/F is unavailable" : snapshot_.error; return false; }
-    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource) { error = "An SSL 12 control change is already in progress"; return false; }
+    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction) { error = "An SSL 12 control change is already in progress"; return false; }
     snapshot_.pendingIoMode = enabled;
     queuedIoMode_ = enabled;
     pendingSince_ = std::chrono::steady_clock::now();
@@ -116,7 +116,7 @@ bool Ssl12Control::SetPreampControl(std::uint8_t channel, const std::string& con
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopping_) { error = "SSL control module is stopping"; return false; }
     if (!snapshot_.available) { error = snapshot_.error.empty() ? "SSL Control I/F is unavailable" : snapshot_.error; return false; }
-    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource) { error = "An SSL 12 control change is already in progress"; return false; }
+    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction) { error = "An SSL 12 control change is already in progress"; return false; }
     queuedPreamp_ = PreampRequest{registerId, static_cast<std::uint8_t>(channel - 1), value};
     snapshot_.pendingPreampControl = control;
     snapshot_.pendingPreampChannel = channel;
@@ -143,7 +143,7 @@ bool Ssl12Control::SetMonitorControl(const std::string& control, bool value, std
         error = "Enable the ALT speaker output before selecting it";
         return false;
     }
-    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource) {
+    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction) {
         error = "An SSL 12 control change is already in progress"; return false;
     }
     queuedMonitor_ = MonitorRequest{registerId, instance, value, control};
@@ -173,7 +173,7 @@ bool Ssl12Control::SetBusMasterLevel(const std::string& bus, double db, std::str
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopping_) { error = "SSL control module is stopping"; return false; }
     if (!snapshot_.available) { error = snapshot_.error.empty() ? "SSL Control I/F is unavailable" : snapshot_.error; return false; }
-    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource) {
+    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction) {
         error = "An SSL 12 control change is already in progress";
         return false;
     }
@@ -195,7 +195,7 @@ bool Ssl12Control::SetAnalogInputLevel(std::uint8_t channel, double db, std::str
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopping_) { error = "SSL control module is stopping"; return false; }
     if (!snapshot_.available) { error = snapshot_.error.empty() ? "SSL Control I/F is unavailable" : snapshot_.error; return false; }
-    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingLoopbackSource) {
+    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction) {
         error = "An SSL 12 control change is already in progress";
         return false;
     }
@@ -221,7 +221,7 @@ bool Ssl12Control::SetAnalogInputSend(std::uint8_t channel, const std::string& b
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopping_) { error = "SSL control module is stopping"; return false; }
     if (!snapshot_.available) { error = snapshot_.error.empty() ? "SSL Control I/F is unavailable" : snapshot_.error; return false; }
-    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource) {
+    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction) {
         error = "An SSL 12 control change is already in progress";
         return false;
     }
@@ -239,12 +239,31 @@ bool Ssl12Control::SetLoopbackSource(std::uint16_t source, std::string& error) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopping_) { error = "SSL control module is stopping"; return false; }
     if (!snapshot_.available) { error = snapshot_.error.empty() ? "SSL Control I/F is unavailable" : snapshot_.error; return false; }
-    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource) {
+    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction) {
         error = "An SSL 12 control change is already in progress";
         return false;
     }
     queuedLoopbackSource_ = source;
     snapshot_.pendingLoopbackSource = source;
+    error.clear();
+    return true;
+}
+
+bool Ssl12Control::SetUserButtonAssignment(std::uint8_t button, std::uint16_t function, std::string& error) {
+    if (button > 2 || function > 5) {
+        error = "SSL 12 user button must be 1–3 and function must be one of the six verified assignments";
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (stopping_) { error = "SSL control module is stopping"; return false; }
+    if (!snapshot_.available) { error = snapshot_.error.empty() ? "SSL Control I/F is unavailable" : snapshot_.error; return false; }
+    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction) {
+        error = "An SSL 12 control change is already in progress";
+        return false;
+    }
+    queuedUserButton_ = UserButtonRequest{button, function};
+    snapshot_.pendingUserButton = static_cast<std::uint8_t>(button + 1);
+    snapshot_.pendingUserButtonFunction = function;
     error.clear();
     return true;
 }
@@ -290,6 +309,8 @@ void Ssl12Control::Run() {
                 snapshot_.pendingAnalogInputSendChannel = 0;
                 snapshot_.pendingAnalogInputSendBus.clear();
                 snapshot_.pendingLoopbackSource.reset();
+                snapshot_.pendingUserButton.reset();
+                snapshot_.pendingUserButtonFunction.reset();
                 snapshot_.preamps = {};
                 snapshot_.actualSampleRateHz.reset();
                 snapshot_.analogInputPeakDbfs = {};
@@ -301,6 +322,7 @@ void Ssl12Control::Run() {
                 queuedAnalogInputLevel_.reset();
                 queuedAnalogInputSend_.reset();
                 queuedLoopbackSource_.reset();
+                queuedUserButton_.reset();
                 queuedIoMode_.reset();
                 snapshot_.error = error;
             }
@@ -336,6 +358,8 @@ void Ssl12Control::Run() {
                 snapshot_.pendingAnalogInputSendChannel = 0;
                 snapshot_.pendingAnalogInputSendBus.clear();
                 snapshot_.pendingLoopbackSource.reset();
+                snapshot_.pendingUserButton.reset();
+                snapshot_.pendingUserButtonFunction.reset();
                 snapshot_.preamps = {};
                 snapshot_.actualSampleRateHz.reset();
                 snapshot_.analogInputPeakDbfs = {};
@@ -348,6 +372,7 @@ void Ssl12Control::Run() {
                 queuedAnalogInputLevel_.reset();
                 queuedAnalogInputSend_.reset();
                 queuedLoopbackSource_.reset();
+                queuedUserButton_.reset();
                 snapshot_.error = error;
             }
             for (int i = 0; i < 20; ++i) {
@@ -385,6 +410,7 @@ void Ssl12Control::Run() {
             std::optional<AnalogInputLevelRequest> pendingAnalogInputLevel;
             std::optional<AnalogInputSendRequest> pendingAnalogInputSend;
             std::optional<std::uint16_t> pendingLoopbackSource;
+            std::optional<UserButtonRequest> pendingUserButton;
             {
                 std::lock_guard<std::mutex> lock(mutex_);
                 stopping = stopping_;
@@ -402,6 +428,8 @@ void Ssl12Control::Run() {
                 queuedAnalogInputSend_.reset();
                 pendingLoopbackSource = queuedLoopbackSource_;
                 queuedLoopbackSource_.reset();
+                pendingUserButton = queuedUserButton_;
+                queuedUserButton_.reset();
             }
             if (stopping) { connected = false; break; }
 
@@ -521,6 +549,20 @@ void Ssl12Control::Run() {
                 std::lock_guard<std::mutex> lock(mutex_);
                 snapshot_.loopbackSourceLastSent = pendingLoopbackSource;
                 snapshot_.pendingLoopbackSource.reset();
+            } else if (pendingUserButton) {
+                if (!ssl12::EncodeEnumSet(12, pendingUserButton->button, pendingUserButton->function, encoded) ||
+                    !transport_->Write(encoded.data(), encoded.size(), error)) {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    snapshot_.error = error;
+                    snapshot_.pendingUserButton.reset();
+                    snapshot_.pendingUserButtonFunction.reset();
+                    connected = false;
+                    continue;
+                }
+                std::lock_guard<std::mutex> lock(mutex_);
+                snapshot_.userButtonAssignmentsLastSent[pendingUserButton->button] = pendingUserButton->function;
+                snapshot_.pendingUserButton.reset();
+                snapshot_.pendingUserButtonFunction.reset();
             } else if (steady_clock::now() >= nextGet) {
                 if (!sendReadbackRequests(*transport_, encoded, error)) {
                     std::lock_guard<std::mutex> lock(mutex_);
@@ -720,6 +762,8 @@ void Ssl12Control::Run() {
         snapshot_.pendingAnalogInputSendChannel = 0;
         snapshot_.pendingAnalogInputSendBus.clear();
         snapshot_.pendingLoopbackSource.reset();
+        snapshot_.pendingUserButton.reset();
+        snapshot_.pendingUserButtonFunction.reset();
         snapshot_.preamps = {};
         snapshot_.actualSampleRateHz.reset();
         snapshot_.analogInputPeakDbfs = {};
@@ -732,6 +776,7 @@ void Ssl12Control::Run() {
         queuedAnalogInputLevel_.reset();
         queuedAnalogInputSend_.reset();
         queuedLoopbackSource_.reset();
+        queuedUserButton_.reset();
     }
     transport_->Close();
 }

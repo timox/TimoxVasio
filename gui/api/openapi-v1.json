@@ -31,10 +31,11 @@
           {"$ref": "#/components/schemas/Ssl12AnalogInputLevelRequest"},
           {"$ref": "#/components/schemas/Ssl12AnalogInputSendRequest"},
           {"$ref": "#/components/schemas/Ssl12BusMasterRequest"},
-          {"$ref": "#/components/schemas/Ssl12LoopbackSourceRequest"}
+          {"$ref": "#/components/schemas/Ssl12LoopbackSourceRequest"},
+          {"$ref": "#/components/schemas/Ssl12UserButtonAssignmentRequest"}
         ]}}}},
         "responses": {
-          "202": {"description": "The request was queued; status is reported by the pending fields. Continuous input and bus fader and loopback source writes have no device acknowledgement; their last sent values are not device readback.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Ssl12State"}}}},
+          "202": {"description": "The request was queued; status is reported by the pending fields. Continuous input and bus fader, loopback source and USER button writes have no device acknowledgement; their last sent values are not device readback.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Ssl12State"}}}},
           "400": {"description": "Invalid request shape or value"},
           "409": {"description": "Another SSL 12 control change is in progress or a control precondition is unmet"},
           "503": {"description": "SSL Control I/F is unavailable"}
@@ -214,6 +215,7 @@
       "Ssl12AnalogInputSendRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12AnalogInputSendRequest" },
       "Ssl12BusMasterRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12BusMasterRequest" },
       "Ssl12LoopbackSourceRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12LoopbackSourceRequest" },
+      "Ssl12UserButtonAssignmentRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12UserButtonAssignmentRequest" },
       "DiagnosticLevel": { "$ref": "./schemas/api-v1.json#/definitions/diagnosticLevel" },
       "ApplyCommand": { "$ref": "./schemas/api-v1.json#/definitions/applyCommand" },
       "ClientCommand": { "$ref": "./schemas/api-v1.json#/definitions/clientCommand" },

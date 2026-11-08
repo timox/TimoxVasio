@@ -84,6 +84,8 @@
 - [x] Read the current device sample rate from the observed `0x6c/0x11` notification; leave unidentified clock fields untouched.
 - [x] Retain a bounded history of the same status notification, expose unidentified words as raw values, and count changes across consecutive observations for correlation.
 - [x] Implement D2XX session initialization, keepalive, I/O Mode, and supported preamp controls.
+- [x] Add verified USER button assignment writes for buttons 1–3 and function values 0–5; expose last-sent state without claiming readback. Exclude the unverified value 6.
+- [x] Clarify that analog preamp gain is hardware-knob-only; label Timox input faders as digital mixer level.
 - [ ] Add fake-transport tests and validate connection/reconnect, acknowledgement, malformed frames, and disconnect behavior.
 - [ ] Validate GET/SET behavior against the SSL 12 with a coordinated capture.
 
@@ -108,6 +110,7 @@
 - [x] Expose latest SSL hardware peak readings as an optional additive meter object in the API state.
 - [x] Expose actual device sample rate as an optional API state field, without inferring its clock source.
 - [x] Expose raw unknown status words, their change counts, and the latest 32 observations through the API.
+- [x] Add the documented USER button assignment request and last-sent state to the additive API contract.
 - [x] Update the API 1.1 OpenAPI and JSON schema and document the routes.
 - [ ] Run focused API/schema tests and confirm API 1.1 clients remain compatible.
 
@@ -130,6 +133,7 @@
 - [x] Display SSL hardware input and output peak meters separately from Timox routed-audio meters.
 - [x] Display the sample rate reported by the SSL 12 device.
 - [x] Show unknown status words and their recent observation history in a collapsed diagnostic section.
+- [x] Add USER button assignment controls with visible last-sent-only state.
 - [x] Add the SSL 12 workspace to global section navigation; it does not alter generic graph navigation.
 - [x] Production React build succeeds; focused React tests remain to run.
 

@@ -63,6 +63,9 @@ struct Ssl12Snapshot {
     std::optional<double> pendingAnalogInputSendDb;
     std::optional<std::uint16_t> loopbackSourceLastSent;
     std::optional<std::uint16_t> pendingLoopbackSource;
+    std::array<std::optional<std::uint16_t>, 3> userButtonAssignmentsLastSent;
+    std::optional<std::uint8_t> pendingUserButton;
+    std::optional<std::uint16_t> pendingUserButtonFunction;
     std::string pendingPreampControl;
     std::uint8_t pendingPreampChannel = 0;
     std::optional<bool> pendingPreampValue;
@@ -86,6 +89,7 @@ public:
     bool SetAnalogInputLevel(std::uint8_t channel, double db, std::string& error);
     bool SetAnalogInputSend(std::uint8_t channel, const std::string& bus, double db, std::string& error);
     bool SetLoopbackSource(std::uint16_t source, std::string& error);
+    bool SetUserButtonAssignment(std::uint8_t button, std::uint16_t function, std::string& error);
 
 private:
     void Run();
@@ -107,6 +111,8 @@ private:
     struct AnalogInputSendRequest { std::size_t channel; std::size_t bus; double db; std::uint32_t linear; };
     std::optional<AnalogInputSendRequest> queuedAnalogInputSend_;
     std::optional<std::uint16_t> queuedLoopbackSource_;
+    struct UserButtonRequest { std::uint8_t button; std::uint16_t function; };
+    std::optional<UserButtonRequest> queuedUserButton_;
     std::chrono::steady_clock::time_point pendingSince_{};
     bool stopping_ = false;
     std::thread worker_;
