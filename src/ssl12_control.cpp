@@ -262,7 +262,7 @@ bool Ssl12Control::SetLoopbackSource(std::uint16_t source, std::string& error) {
 
 bool Ssl12Control::SetUserButtonAssignment(std::uint8_t button, std::uint16_t function, std::string& error) {
     if (button > 2 || function > 5) {
-        error = "SSL 12 user button must be 1–3 and function must be one of the six verified assignments";
+        error = "SSL 12 user button index must be 0–2 and function must be one of the six verified assignments";
         return false;
     }
     std::lock_guard<std::mutex> lock(mutex_);

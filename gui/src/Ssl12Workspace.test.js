@@ -58,6 +58,11 @@ test('SSL 12 workspace groups fader controls by section and sends output fader c
         expect(container.querySelector('#ssl12-routing-panel-headphones').hidden).toBe(false);
         expect(container.querySelector('#ssl12-routing-panel-headphones').textContent).toContain('Headphones A');
         expect(container.querySelector('#ssl12-routing-panel-headphones').textContent).toContain('Headphones B');
+
+        await act(async () => Simulate.click(outputsTab));
+        expect(container.querySelector('[aria-label="CUT button assignment"]')).not.toBeNull();
+        expect(container.querySelector('[aria-label="ALT button assignment"]')).not.toBeNull();
+        expect(container.querySelector('[aria-label="TALK button assignment"]')).not.toBeNull();
     } finally {
         await act(async () => root.unmount());
         container.remove();

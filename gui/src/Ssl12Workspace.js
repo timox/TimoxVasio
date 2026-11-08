@@ -5,6 +5,7 @@ import SectionTabs from './SectionTabs';
 const route = '/api/v1/devices/ssl12';
 const sendBuses = [['monitor', 'Monitor'], ['line34', 'Line 3–4'], ['headphoneA', 'Headphones A'], ['headphoneB', 'Headphones B']];
 const userButtonFunctions = ['Dim', 'Cut', 'Mono sum', 'Invert left phase', 'ALT', 'Talkback'];
+const physicalButtons = ['CUT', 'ALT', 'TALK'];
 
 function PeakMeter({ label, value }) {
     const known = Number.isFinite(value);
@@ -335,13 +336,13 @@ export default function Ssl12Workspace() {
         </section>
         <section className="section ssl12-card" aria-labelledby="ssl12-user-buttons-title">
             <div className="section-heading"><div><h3 id="ssl12-user-buttons-title">Physical button assignments</h3>
-                <p>Assign the three USER buttons. The SSL 12 does not acknowledge these settings; Timox shows only the last value it sent.</p></div></div>
+                <p>Assign functions to the physical CUT, ALT and TALK buttons, from left to right. The SSL 12 does not acknowledge these settings; Timox shows only the last value it sent.</p></div></div>
             <div className="ssl12-preamp-grid">
                 {[1, 2, 3].map((button, index) => {
                     const sent = snapshot?.userButtonAssignmentsLastSent?.[index];
                     const pending = snapshot?.pendingUserButtonAssignment?.button === button;
-                    return <label className="ssl12-level-input" key={button}>USER button {button}
-                        <select aria-label={`USER button ${button} assignment`} value={sent ?? ''}
+                    return <label className="ssl12-level-input" key={button}>{physicalButtons[index]} button
+                        <select aria-label={`${physicalButtons[index]} button assignment`} value={sent ?? ''}
                             disabled={!snapshot?.available || busy || controlsPending}
                             onChange={event => setUserButtonAssignment(button, Number(event.target.value))}>
                             <option value="">Choose an assignment</option>
