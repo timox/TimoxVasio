@@ -7,6 +7,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
+#include <cmath>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -24,7 +25,8 @@ using namespace std::chrono_literals;
 
 class FakeTransport final : public Ssl12Transport {
 public:
-    explicit FakeTransport(bool answerHandshake = true) : answerHandshake_(answerHandshake) {}
+    explicit FakeTransport(bool answerHandshake = true, bool sendTelemetry = false)
+        : answerHandshake_(answerHandshake), sendTelemetry_(sendTelemetry) {}
 
     bool Open(std::string& serial, std::string& error) override {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -48,6 +50,31 @@ public:
             std::vector<std::uint8_t> reply;
             if (!ssl12::EncodeFrame(bytes[1], nullptr, 0, reply)) { error = "cannot encode fake reply"; return false; }
             replies_.push_back(std::move(reply));
+            ready_.notify_one();
+        }
+        if (sendTelemetry_ && size >= 4 && bytes[0] == 0xff && bytes[1] == 0x1f) {
+            std::vector<std::uint8_t> meter(8 + 22 * 2);
+            meter[0] = 0x09;
+            meter[2] = 1;
+            meter[6] = 22;
+            meter[8] = 0x00;
+            meter[9] = 0x40;
+            meter[8 + 14 * 2] = 0x00;
+            meter[8 + 14 * 2 + 1] = 0x20;
+            std::vector<std::uint8_t> meterFrame;
+            if (!ssl12::EncodeFrame(0x6c, meter.data(), meter.size(), meterFrame)) { error = "cannot encode fake meter"; return false; }
+            replies_.push_back(std::move(meterFrame));
+
+            std::vector<std::uint8_t> status(24);
+            status[0] = 0x11;
+            status[2] = 0x0c;
+            status[6] = 0x80;
+            status[7] = 0xbb;
+            status[8] = 0;
+            status[9] = 0;
+            std::vector<std::uint8_t> statusFrame;
+            if (!ssl12::EncodeFrame(0x6c, status.data(), status.size(), statusFrame)) { error = "cannot encode fake status"; return false; }
+            replies_.push_back(std::move(statusFrame));
             ready_.notify_one();
         }
         error.clear();
@@ -86,6 +113,7 @@ private:
     std::deque<std::vector<std::uint8_t>> replies_;
     std::vector<std::vector<std::uint8_t>> writes_;
     bool answerHandshake_;
+    bool sendTelemetry_;
     bool open_ = false;
 };
 
@@ -123,10 +151,25 @@ bool testHandshakeFailureStaysUnavailable() {
     CHECK(!control.Snapshot().available);
     return true;
 }
+
+bool testHardwareMeterAndSampleRateSnapshots() {
+    Ssl12Control control(std::make_unique<FakeTransport>(true, true));
+    CHECK(waitFor([&] {
+        const auto state = control.Snapshot();
+        return state.actualSampleRateHz == 48000 && state.analogInputPeakDbfs[0].has_value() &&
+            state.outputPeakDbfs[0].has_value();
+    }, 1500ms));
+    const auto state = control.Snapshot();
+    CHECK(state.statusObservationCount == 1);
+    CHECK(std::abs(*state.analogInputPeakDbfs[0] - (-6.0)) < 0.1);
+    CHECK(std::abs(*state.outputPeakDbfs[0] - (-12.0)) < 0.1);
+    return true;
+}
 }
 
 int main() {
-    if (!testWorkerHandshakeAndButtonCommand() || !testHandshakeFailureStaysUnavailable()) return 1;
+    if (!testWorkerHandshakeAndButtonCommand() || !testHandshakeFailureStaysUnavailable() ||
+        !testHardwareMeterAndSampleRateSnapshots()) return 1;
     std::puts("SSL 12 control tests passed");
     return 0;
 }
