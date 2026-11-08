@@ -917,7 +917,7 @@ struct ControlApiServer::Impl {
             const auto result = controller.StopRecording();
             if (!result.success) return errorEnvelope(id, "RECORDING_STOP_FAILED", result.error, "stop");
             { std::lock_guard<std::mutex> lock(recordingMutex); recordingState = {{"active", false},
-                {"overrunCount", controller.RecordingDroppedBlocks()}}; }
+                {"overrunCount", controller.ReadRecordingStatus().overrunCount}}; }
             return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
         }
         if (request["command"] == "pwar.client.start") {
