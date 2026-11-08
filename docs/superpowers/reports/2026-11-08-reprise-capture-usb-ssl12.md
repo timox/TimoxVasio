@@ -48,3 +48,9 @@ Les commandes GET et SET I/O Mode sont identifiées par capture coordonnée. La 
 - Guide SSL : https://support.solidstatelogic.com/hc/en-gb/articles/5568765809309-SSL-12-User-Guide
 - Protocole Douze (faits CC0) : https://github.com/xenicle/douze/blob/main/PROTOCOL.md
 - Téléchargement Wireshark officiel : https://www.wireshark.org/download/win64/
+
+## Vérification runtime et correction du taux (2026-11-08 15:59 UTC)
+
+Lecture seule de l’API locale `127.0.0.1:52525` : le moteur est `running`, API 1.1, 48 kHz, buffer health `healthy`, zéro overrun. `GET /api/v1/devices/ssl12` répond `available: true`, série `S12-029094`, I/O Mode actif, sans commande en attente ni erreur. Les quatre pics d’entrée ont changé entre deux lectures rapprochées; les sorties étaient au plancher (`-120 dBFS`). Cette observation confirme la connexion D2XX et la lecture des mesures d’entrée, sans prouver qu’un signal de test était injecté. Aucun PUT n’a été envoyé.
+
+Au même instant, `actualSampleRateHz` était `null` et `statusNotification.observationCount` valait `0`. La capture `tmp/ssl360-control-startup.pcap` relie pourtant le GET capturé `ff 6b 06 03 00 0c 00 00 00 80` (trame 481) à la réponse `0x6c/0x11` contenant `48000` Hz (trame 1070). `sendReadbackRequests` n’envoyait pas ce GET. Le commit `66ac1a1` ajoute cette requête et un test du codec ainsi qu’une vérification que le worker l’émet. Il reste à rebâtir et relancer le moteur pour vérifier le taux renvoyé par l’appareil.
