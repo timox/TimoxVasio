@@ -35,7 +35,8 @@ Invoke-Checked 'cmake' @('--build', $pwarBuild, '--config', 'Release', '--target
 $pwarClient = Join-Path $pwarBuild 'Release\PwarAsioClient.exe'
 $pwarSha256 = (Get-FileHash -LiteralPath $pwarClient -Algorithm SHA256).Hash
 Invoke-Checked 'cmake' (@('-S', $repo, '-B', $engineBuild) + $toolchain + @(
-    '-DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF', "-DTIMOX_PWAR_CLIENT_VERSION=0.1.0-alpha.1",
+    '-DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF', "-DTIMOX_ENGINE_REVISION=$revision",
+    "-DTIMOX_PWAR_CLIENT_VERSION=0.1.0-alpha.1",
     "-DTIMOX_PWAR_CLIENT_REVISION=$revision", "-DTIMOX_PWAR_CLIENT_SHA256=$pwarSha256"))
 Invoke-Checked 'cmake' @('--build', $engineBuild, '--config', 'Release', '--target', 'TimoxVirtualAsioEngine', 'EngineBuildInfo')
 Invoke-Checked 'cmake' (@('-S', $repo, '-B', $driverBuild) + $toolchain + @('-DVASIO_BUILD_DRIVERS=ON'))
@@ -90,7 +91,7 @@ $lock.release.driver.sha256 = ($lock.artifacts | Where-Object component -eq 'dri
 $lock.release.engine.repository = 'timox/TimoxVasio'
 $lock.release.engine.revision = $revision
 $lock.release.engine.windowsMidiServices = $false
-$lock.release.testOnly = $true
+$lock.release | Add-Member -NotePropertyName testOnly -NotePropertyValue $true -Force
 $lock.release.qualification.windowsMidiBackend = 'not-included-in-ssl12-test-preview'
 $lock.release.pwar.repository = 'timox/TimoxVasio'
 $lock.release.pwar.revision = $revision
