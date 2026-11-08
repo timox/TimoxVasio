@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cmath>
 #include <iterator>
+#include <stdexcept>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -82,7 +83,13 @@ bool readbackMatchesBooleanControl(const ssl12::Frame& frame, std::uint16_t& con
 }
 }
 
-Ssl12Control::Ssl12Control() : transport_(std::make_unique<D2xxSsl12Transport>()), worker_([this] { Run(); }) {}
+Ssl12Control::Ssl12Control() : Ssl12Control(std::make_unique<D2xxSsl12Transport>()) {}
+
+Ssl12Control::Ssl12Control(std::unique_ptr<Ssl12Transport> transport)
+    : transport_(std::move(transport)) {
+    if (!transport_) throw std::invalid_argument("SSL 12 transport is required");
+    worker_ = std::thread([this] { Run(); });
+}
 
 Ssl12Control::~Ssl12Control() { Stop(); }
 

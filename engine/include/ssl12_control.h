@@ -77,6 +77,7 @@ struct Ssl12Snapshot {
 class Ssl12Control final {
 public:
     Ssl12Control();
+    explicit Ssl12Control(std::unique_ptr<Ssl12Transport> transport);
     ~Ssl12Control();
     Ssl12Control(const Ssl12Control&) = delete;
     Ssl12Control& operator=(const Ssl12Control&) = delete;

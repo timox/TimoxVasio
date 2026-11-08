@@ -117,6 +117,18 @@ if(WIN32)
     if(MSVC)
         target_compile_options(TimoxVirtualAsioEngine PRIVATE /EHsc)
     endif()
+    add_executable(Ssl12ControlTests
+        tests/ssl12_control_tests.cpp
+        src/ssl12_control.cpp
+        src/ssl12_protocol.cpp
+        src/ssl12_transport_win32.cpp)
+    target_include_directories(Ssl12ControlTests PRIVATE ${INCLUDE_DIR} ${SRC_DIR})
+    target_compile_definitions(Ssl12ControlTests PRIVATE NOMINMAX)
+    if(MSVC)
+        target_compile_options(Ssl12ControlTests PRIVATE /EHsc)
+    endif()
+    add_test(NAME Ssl12ControlTests COMMAND Ssl12ControlTests)
+    set_tests_properties(Ssl12ControlTests PROPERTIES TIMEOUT 10)
     add_executable(EngineInstanceGuardTests tests/engine_instance_guard_tests.cpp)
     target_include_directories(EngineInstanceGuardTests PRIVATE ${SRC_DIR})
     add_executable(PwarConfigurationStoreTests tests/pwar_configuration_store_tests.cpp)
