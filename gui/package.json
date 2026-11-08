@@ -110,7 +110,7 @@
       "target": [
         "nsis"
       ],
-      "artifactName": "TimoxVasio-${version}-preview.${ext}"
+      "artifactName": "TimoxVasio-${version}-ssl12-test-preview.${ext}"
     },
     "nsis": {
       "oneClick": false,

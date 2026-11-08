@@ -2,14 +2,15 @@
 
 The current candidate is **1.3.0-alpha.2**. It bundles engine **1.3.0-alpha.2**,
 API **1.1**, PWAR **0.1.0-alpha.1**, and the canonical ASIO driver **1.2.7**.
-The setup registers the driver from
+The SSL12 test installer is explicitly test-only and omits Windows MIDI
+Services; it is not a release candidate. The setup registers the driver from
 `C:\Program Files\Steinberg\VirtualASIO\1.2.7`; the portable executable does
 not register or install the driver. This is an unsigned preview, not a stable
 1.3.0 release.
 
 `artifacts.lock.json` records the component revisions and SHA-256 pins. The
-unified build script compiles PWAR, engine and driver from one clean source
-revision, creates the driver ZIP and setup installer, then verifies packaged
+unified build script compiles the canonical engine, PWAR and driver from one
+clean source revision, creates the driver ZIP and SSL12 test installer, then verifies packaged
 engine binaries and API schema copies. `gui/dist/TimoxVasio Driver 1.2.7.zip`
 contains the same driver hash as the setup and canonical driver build.
 

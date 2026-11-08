@@ -39,6 +39,15 @@ test('release packaging rejects incompatible engine/PWAR versions, pins, receipt
     write();
     checkEngine(root, lock);
     checkPwar(root, lock);
+    lock.release.testOnly = true;
+    lock.release.engine.windowsMidiServices = false;
+    receipt.windowsMidiServices = false;
+    write();
+    assert.doesNotThrow(() => checkEngine(root, lock));
+    delete lock.release.testOnly;
+    lock.release.engine.windowsMidiServices = true;
+    receipt.windowsMidiServices = true;
+    write();
     const git = (...args) => execFileSync('git', ['-C', root, ...args], {encoding:'utf8'}).trim();
     fs.writeFileSync(path.join(root, '.gitignore'), '/build/\n');
     fs.writeFileSync(path.join(root, 'artifacts.lock.json'), JSON.stringify(lock));

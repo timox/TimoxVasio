@@ -45,7 +45,7 @@ function startEngine() {
     apiReady = createApiReadiness();
     const readiness = apiReady;
     const enginePath = isDev
-        ? path.resolve(__dirname, '../artifacts/backend/TimoxVirtualAsioEngine.exe')
+        ? path.resolve(__dirname, '../../build_codex_110/Release/TimoxVirtualAsioEngine.exe')
         : path.join(process.resourcesPath, 'backend/TimoxVirtualAsioEngine.exe');
     if (!fs.existsSync(enginePath)) {
         const error = new Error(`TimoxVirtualAsioEngine.exe is missing from the expected path: ${enginePath}`);
@@ -99,10 +99,13 @@ function startEngine() {
 
 async function attachToExistingEngine() {
     const requiredApiVersion = '1.1';
+    const expectedEngine = isDev
+        ? JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../build_codex_110/Release/engine-build.json'), 'utf8'))
+        : artifactLock.release.engine;
     const port = await discoverEngine(fetch, {
         requiredApiVersion,
-        requiredEngineVersion: artifactLock.release.engine.version,
-        requiredEngineRevision: artifactLock.release.engine.revision
+        requiredEngineVersion: expectedEngine.version,
+        requiredEngineRevision: expectedEngine.revision
     });
     if (port === null) return false;
     apiPort = port;

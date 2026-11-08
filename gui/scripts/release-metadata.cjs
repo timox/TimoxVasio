@@ -18,8 +18,9 @@ function checkSource(root, lock) {
         throw new Error('Preview driver is missing or does not match its pinned SHA-256');
     for (const component of [release.driver, release.engine, release.pwar])
         if (!/^[a-f0-9]{40}$/.test(component.revision || '')) throw new Error('Missing exact component revision');
-    if (release.engine.windowsMidiServices !== true)
-        throw new Error('The MIDI candidate requires Windows MIDI Services enabled');
+    if (release.engine.windowsMidiServices !== true &&
+        !(release.testOnly === true && release.engine.windowsMidiServices === false))
+        throw new Error('Only an explicitly test-only candidate may omit Windows MIDI Services');
     if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(release.pwar.version || '') || release.pwar.controlProtocolVersion !== 1)
         throw new Error('PWAR requires an independent product version and control protocol v1');
     for (const item of lock.schemas || [])
@@ -34,7 +35,7 @@ function checkEngine(root, lock) {
     if (receipt.formatVersion !== 1 || receipt.repository !== 'timox/TimoxVasio' || receipt.component !== 'engine' ||
         receipt.version !== release.engine.version || receipt.apiVersion !== release.engine.apiVersion ||
         receipt.revision !== release.engine.revision || receipt.dirty !== false ||
-        receipt.windowsMidiServices !== true || item.revision !== receipt.revision ||
+        receipt.windowsMidiServices !== release.engine.windowsMidiServices || item.revision !== receipt.revision ||
         receipt.pwarClientVersion !== release.pwar.version || receipt.pwarClientRevision !== release.pwar.revision ||
         receipt.pwarClientSha256 !== pwar.sha256 ||
         item.sha256 !== receipt.binarySha256 || hash(path.join(root, item.path)) !== receipt.binarySha256)

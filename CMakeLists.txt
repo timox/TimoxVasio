@@ -1,6 +1,23 @@
 cmake_minimum_required(VERSION 3.16)
 project(VirtualASIODrivers)
 
+include("${CMAKE_SOURCE_DIR}/engine/cmake/EngineVersion.cmake")
+include("${CMAKE_SOURCE_DIR}/engine/cmake/PwarClient.cmake")
+option(TIMOX_ENABLE_WINDOWS_MIDI_SERVICES "Build Windows MIDI Services into the canonical engine" OFF)
+if(TIMOX_ENABLE_WINDOWS_MIDI_SERVICES)
+    message(FATAL_ERROR "Windows MIDI Services is not implemented in the canonical engine")
+endif()
+find_package(Git REQUIRED)
+execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${CMAKE_SOURCE_DIR}" rev-parse HEAD
+    OUTPUT_VARIABLE TIMOX_ENGINE_REVISION OUTPUT_STRIP_TRAILING_WHITESPACE
+    RESULT_VARIABLE TIMOX_GIT_RESULT)
+string(LENGTH "${TIMOX_ENGINE_REVISION}" TIMOX_ENGINE_REVISION_LENGTH)
+if(NOT TIMOX_GIT_RESULT EQUAL 0 OR NOT TIMOX_ENGINE_REVISION_LENGTH EQUAL 40)
+    message(FATAL_ERROR "Cannot identify the exact Git revision for the engine build")
+endif()
+add_compile_definitions(TIMOX_ENGINE_VERSION=\"${TIMOX_ENGINE_VERSION}\"
+    TIMOX_ENGINE_REVISION=\"${TIMOX_ENGINE_REVISION}\")
+
 if(WIN32)
     enable_language(RC)
 endif()
@@ -846,8 +863,18 @@ add_custom_command(TARGET TimoxVirtualAsioEngine POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
     ${CMAKE_SOURCE_DIR}/api/schemas
     $<TARGET_FILE_DIR:TimoxVirtualAsioEngine>/schemas
-    COMMENT "Copie du contrat OpenAPI et des schémas..."
+    COMMAND ${CMAKE_COMMAND}
+        "-DSOURCE_ROOT=${CMAKE_SOURCE_DIR}"
+        "-DENGINE_BINARY=$<TARGET_FILE:TimoxVirtualAsioEngine>"
+        "-DMIDI_ENABLED=${TIMOX_ENABLE_WINDOWS_MIDI_SERVICES}"
+        "-DTIMOX_PWAR_CLIENT_VERSION=${TIMOX_PWAR_CLIENT_VERSION}"
+        "-DTIMOX_PWAR_CLIENT_REVISION=${TIMOX_PWAR_CLIENT_REVISION}"
+        "-DTIMOX_PWAR_CLIENT_SHA256=${TIMOX_PWAR_CLIENT_SHA256}"
+        -P "${CMAKE_SOURCE_DIR}/engine/cmake/WriteBuildInfo.cmake"
+    COMMENT "Copying API contracts and writing engine build receipt..."
 )
+
+add_custom_target(EngineBuildInfo DEPENDS TimoxVirtualAsioEngine)
 add_custom_command(TARGET ApplicationProfilesApiTests POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
     ${CMAKE_SOURCE_DIR}/api/openapi-v1.json

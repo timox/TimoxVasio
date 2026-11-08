@@ -1,7 +1,4 @@
 param(
-    [Parameter(Mandatory = $true)][string]$MidiWinmdPath,
-    [Parameter(Mandatory = $true)][string]$CppWinrtPath,
-    [Parameter(Mandatory = $true)][string]$CppWinrtHeadersPath,
     [string]$BuildRoot,
     [switch]$Package
 )
@@ -11,14 +8,6 @@ $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $gui = Join-Path $repo 'gui'
 $lockPath = Join-Path $gui 'artifacts.lock.json'
 $lock = Get-Content -LiteralPath $lockPath -Raw | ConvertFrom-Json
-$winmd = (Resolve-Path -LiteralPath $MidiWinmdPath).Path
-$winmdHash = (Get-FileHash -LiteralPath $winmd -Algorithm SHA256).Hash.ToLowerInvariant()
-$expectedWinmdHash = $lock.buildInputs.windowsMidiMetadata.sha256
-if ($winmdHash -ne $expectedWinmdHash) { throw "Windows MIDI metadata hash mismatch: $winmdHash" }
-$cppwinrt = (Resolve-Path -LiteralPath $CppWinrtPath).Path
-$cppwinrtHash = (Get-FileHash -LiteralPath $cppwinrt -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($cppwinrtHash -ne $lock.buildInputs.cppwinrt.sha256) { throw "cppwinrt.exe hash mismatch: $cppwinrtHash" }
-$cppwinrtHeaders = (Resolve-Path -LiteralPath $CppWinrtHeadersPath).Path
 
 $revision = (& git -C $repo rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0) { throw 'Cannot identify the monorepo revision.' }
@@ -36,17 +25,18 @@ function Invoke-Checked([string]$Exe, [string[]]$Arguments) {
 }
 
 $pwarBuild = Join-Path $build 'pwar'
-$engineBuild = Join-Path $build 'engine'
+$engineBuild = Join-Path $repo 'build_codex_110'
 $driverBuild = Join-Path $build 'driver'
 $toolchain = @('-G', 'Visual Studio 18 2026', '-A', 'x64', '-DCMAKE_SYSTEM_VERSION=10.0.26100.0')
 Invoke-Checked 'cmake' (@('-S', (Join-Path $repo 'pwar'), '-B', $pwarBuild) + $toolchain + @(
     '-DPWAR_BUILD_LINUX=OFF', '-DPWAR_BUILD_WINDOWS_CLIENT=ON', '-DPWAR_BUILD_LEGACY_DRIVER=OFF')
 )
 Invoke-Checked 'cmake' @('--build', $pwarBuild, '--config', 'Release', '--target', 'PwarAsioClient', 'PwarBuildInfo')
-Invoke-Checked 'cmake' (@('-S', (Join-Path $repo 'engine'), '-B', $engineBuild) + $toolchain + @(
-    '-DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=ON', "-DTIMOX_MIDI2_WINMD=$winmd",
-    "-DTIMOX_CPPWINRT=$cppwinrt", "-DTIMOX_CPPWINRT_HEADERS=$cppwinrtHeaders",
-    "-DTIMOX_PWAR_CLIENT_REVISION=$revision", "-DTIMOX_PWAR_CLIENT_SHA256=$((Get-FileHash (Join-Path $pwarBuild 'Release\PwarAsioClient.exe') -Algorithm SHA256).Hash)"))
+$pwarClient = Join-Path $pwarBuild 'Release\PwarAsioClient.exe'
+$pwarSha256 = (Get-FileHash -LiteralPath $pwarClient -Algorithm SHA256).Hash
+Invoke-Checked 'cmake' (@('-S', $repo, '-B', $engineBuild) + $toolchain + @(
+    '-DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF', "-DTIMOX_PWAR_CLIENT_VERSION=0.1.0-alpha.1",
+    "-DTIMOX_PWAR_CLIENT_REVISION=$revision", "-DTIMOX_PWAR_CLIENT_SHA256=$pwarSha256"))
 Invoke-Checked 'cmake' @('--build', $engineBuild, '--config', 'Release', '--target', 'TimoxVirtualAsioEngine', 'EngineBuildInfo')
 Invoke-Checked 'cmake' (@('-S', $repo, '-B', $driverBuild) + $toolchain + @('-DVASIO_BUILD_DRIVERS=ON'))
 Invoke-Checked 'cmake' @('--build', $driverBuild, '--config', 'Release', '--target', 'TimoxVasio')
@@ -90,7 +80,7 @@ foreach ($file in $files) {
     $item.sizeBytes = (Get-Item -LiteralPath $path).Length
     $item.sourcePath = switch ($file.Component) {
         'driver' { "$relativeBuildRoot/driver/Release/TimoxVasio.dll" }
-        'engine' { "$relativeBuildRoot/engine/Release/TimoxVirtualAsioEngine.exe" }
+        'engine' { 'build_codex_110/Release/TimoxVirtualAsioEngine.exe' }
         'pwar' { "$relativeBuildRoot/pwar/Release/PwarAsioClient.exe" }
     }
 }
@@ -99,6 +89,9 @@ $lock.release.driver.revision = $revision
 $lock.release.driver.sha256 = ($lock.artifacts | Where-Object component -eq 'driver').sha256
 $lock.release.engine.repository = 'timox/TimoxVasio'
 $lock.release.engine.revision = $revision
+$lock.release.engine.windowsMidiServices = $false
+$lock.release.testOnly = $true
+$lock.release.qualification.windowsMidiBackend = 'not-included-in-ssl12-test-preview'
 $lock.release.pwar.repository = 'timox/TimoxVasio'
 $lock.release.pwar.revision = $revision
 foreach ($schema in $lock.schemas) {
@@ -117,7 +110,7 @@ if ($Package) {
     } finally {
         Pop-Location
     }
-    Write-Output "Verified preview installer: $(Join-Path $gui 'dist\TimoxVasio-1.3.0-alpha.2-preview.exe')"
+    Write-Output "Verified SSL12 test installer: $(Join-Path $gui 'dist\TimoxVasio-1.3.0-alpha.2-ssl12-test-preview.exe')"
 } else {
     Write-Output "Preview components built from $revision. Artifacts and API schemas are staged in gui; commit them before packaging."
 }

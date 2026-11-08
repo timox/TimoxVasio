@@ -249,9 +249,11 @@
     },
     "engine": {
       "type": "object",
-      "required": ["state", "physicalDriverId", "sampleRate", "bufferFrames", "lastError"],
+      "required": ["state", "version", "revision", "physicalDriverId", "sampleRate", "bufferFrames", "lastError"],
       "properties": {
         "state": { "enum": ["stopped", "running", "reconfiguring", "error"] },
+        "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$" },
+        "revision": { "type": "string", "pattern": "^[a-f0-9]{40}$" },
         "clockSource": { "$ref": "#/definitions/clockSource" },
         "clockCapabilities": { "oneOf": [{ "$ref": "#/definitions/clockCapabilities" }, { "type": "null" }] },
         "physicalDriverId": { "type": ["string", "null"] },
