@@ -16,27 +16,27 @@
       "path": "artifacts/driver/TimoxVasio.dll",
       "repository": "timox/TimoxVasio",
       "component": "driver",
-      "revision": "305f8e9952af55838c9302599817477357d618e3",
-      "sha256": "c0d88eddd2a9a738a63a6910379ebbbff2dc1caa3879120f91d9ae3b93c04ad0",
-      "sourcePath": "build/unified-preview/305f8e9952af55838c9302599817477357d618e3/driver/Release/TimoxVasio.dll",
+      "revision": "30cb4dc7bfcf061b835a8665a234c3757f991f85",
+      "sha256": "6e2028b777ffb98040db56553b7a7372df2a0ae6c8812afc7f5303378cbd5db2",
+      "sourcePath": "build/unified-preview/dd462ad472f6d33389b077959f568191a46a833e/driver/Release/TimoxVasio.dll",
       "sizeBytes": 162816
     },
     {
       "path": "artifacts/backend/TimoxVirtualAsioEngine.exe",
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "revision": "767fdfc61184c4cd3989dec8d75c029c9da484e0",
-      "sha256": "b6dd3a14cee22988b6455569d9876937e8dcd94dd9cd7a288f23f8ceab307c17",
-      "sourcePath": "build_ssl12_test/Release/TimoxVirtualAsioEngine.exe",
-      "sizeBytes": 1987584
+      "revision": "30cb4dc7bfcf061b835a8665a234c3757f991f85",
+      "sha256": "736994949a58846f58a539e0f5db855ccafd21dd9d68ae21505160b803113ae1",
+      "sourcePath": "build_codex_110/Release/TimoxVirtualAsioEngine.exe",
+      "sizeBytes": 1522688
     },
     {
       "path": "artifacts/backend/PwarAsioClient.exe",
       "repository": "timox/TimoxVasio",
       "component": "pwar",
-      "revision": "305f8e9952af55838c9302599817477357d618e3",
-      "sha256": "16b5525e6851f832eb10cc52336149b4bea6585b270a81a167e6415cb3e7df38",
-      "sourcePath": "build/unified-preview/305f8e9952af55838c9302599817477357d618e3/pwar/Release/PwarAsioClient.exe",
+      "revision": "30cb4dc7bfcf061b835a8665a234c3757f991f85",
+      "sha256": "a27da6bc041ecd38370dd248f4fae0225c89f3ac7550b65668a7307e80d3a3bd",
+      "sourcePath": "build/unified-preview/dd462ad472f6d33389b077959f568191a46a833e/pwar/Release/PwarAsioClient.exe",
       "sizeBytes": 152576
     },
     {
@@ -57,11 +57,11 @@
   "schemas": [
     {
       "path": "api/openapi-v1.json",
-      "sha256": "9507e505fb8e56b33a2c95fdd20bdf55d6b9b23902911a791ec6d98b0cb65298"
+      "sha256": "f10c0205ccc585a168a261e09044fd800ac4a0e5aaeef4a8a2f5bf6f6a98ccd3"
     },
     {
       "path": "api/schemas/api-v1.json",
-      "sha256": "a9f23712fc3482c7615ea5130adee628e20883b75ea6e5206424176b8a59ddce"
+      "sha256": "e6da51637c5cbbd3359673c36fb15f4385d96f783388c79fce15632b9561e8b1"
     }
   ],
   "release": {
@@ -72,33 +72,34 @@
     "driver": {
       "repository": "timox/TimoxVasio",
       "version": "1.2.7",
-      "revision": "305f8e9952af55838c9302599817477357d618e3",
+      "revision": "30cb4dc7bfcf061b835a8665a234c3757f991f85",
       "bundled": true,
-      "sha256": "c0d88eddd2a9a738a63a6910379ebbbff2dc1caa3879120f91d9ae3b93c04ad0"
+      "sha256": "6e2028b777ffb98040db56553b7a7372df2a0ae6c8812afc7f5303378cbd5db2"
     },
     "engine": {
       "repository": "timox/TimoxVasio",
       "component": "engine",
       "version": "1.3.0-alpha.2",
-      "revision": "767fdfc61184c4cd3989dec8d75c029c9da484e0",
+      "revision": "30cb4dc7bfcf061b835a8665a234c3757f991f85",
       "apiVersion": "1.1",
-      "windowsMidiServices": true
+      "windowsMidiServices": false
     },
     "pwar": {
       "repository": "timox/TimoxVasio",
       "component": "pwar",
-      "revision": "305f8e9952af55838c9302599817477357d618e3",
+      "revision": "30cb4dc7bfcf061b835a8665a234c3757f991f85",
       "controlProtocolVersion": 1,
       "audioContinuityQualified": false,
       "version": "0.1.0-alpha.1"
     },
     "qualification": {
-      "windowsMidiBackend": "compiled;real-runtime-not-tested",
+      "windowsMidiBackend": "not-included-in-ssl12-test-preview",
       "fullWindowsSuite": "34/34 passed with PWAR 0.1.0-alpha.1 pin",
       "reactSuite": "known-failures",
       "hardwareIntegration": "not-qualified",
       "pwarWindowsSuite": "22/22 passed in Windows CI",
       "pwarLinuxSuite": "23/23 passed in Linux CI"
-    }
+    },
+    "testOnly": true
   }
 }

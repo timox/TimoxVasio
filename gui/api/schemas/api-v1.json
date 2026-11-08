@@ -13,7 +13,6 @@
     { "$ref": "#/definitions/ssl12AnalogInputSendRequest" },
     { "$ref": "#/definitions/ssl12BusMasterRequest" },
     { "$ref": "#/definitions/ssl12LoopbackSourceRequest" },
-    { "$ref": "#/definitions/ssl12UserButtonAssignmentRequest" },
     { "$ref": "#/definitions/wasapiInventory" },
     { "$ref": "#/definitions/applicationProfiles" },
     { "$ref": "#/definitions/applicationProfilesUpdate" },
@@ -250,9 +249,11 @@
     },
     "engine": {
       "type": "object",
-      "required": ["state", "physicalDriverId", "sampleRate", "bufferFrames", "lastError"],
+      "required": ["state", "version", "revision", "physicalDriverId", "sampleRate", "bufferFrames", "lastError"],
       "properties": {
         "state": { "enum": ["stopped", "running", "reconfiguring", "error"] },
+        "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$" },
+        "revision": { "type": "string", "pattern": "^[a-f0-9]{40}$" },
         "clockSource": { "$ref": "#/definitions/clockSource" },
         "clockCapabilities": { "oneOf": [{ "$ref": "#/definitions/clockCapabilities" }, { "type": "null" }] },
         "physicalDriverId": { "type": ["string", "null"] },
@@ -310,8 +311,7 @@
         "configuredRoutes": { "type": "array", "description": "All saved routes, including application routes waiting for a client with an active channel.", "items": { "$ref": "#/definitions/route" } },
         "bufferHealth": { "oneOf": [{ "$ref": "#/definitions/bufferHealth" }, { "type": "null" }] },
         "performanceMeasurements": { "$ref": "#/definitions/performanceMeasurements" },
-        "stereoPairs": { "type": "array", "items": { "$ref": "#/definitions/stereoPair" } },
-        "clientRoutings": { "type": "array", "items": { "$ref": "#/definitions/clientRouting" } }
+        "stereoPairs": { "type": "array", "items": { "$ref": "#/definitions/stereoPair" } }
       },
       "additionalProperties": false,
       "allOf":[{"if":{"properties":{"apiVersion":{"const":"1.1"}}},"then":{"required":["wasapiDevices","wasapiInventoryError","configuredWasapiBridges","wasapiBridges"]}}]
@@ -488,7 +488,7 @@
       "additionalProperties": false
     },
     "ssl12State": {
-      "type": "object", "required": ["available", "serial", "ioMode", "pendingIoMode", "preamps", "pendingPreamp", "monitoring", "pendingMonitor", "analogInputLevelLastSentDb", "pendingAnalogInputLevel", "analogInputSendsLastSentDb", "pendingAnalogInputSend", "busMasterLevels", "pendingBusMaster", "loopbackSourceLastSent", "pendingLoopbackSource", "userButtonAssignmentsLastSent", "pendingUserButtonAssignment", "error"],
+      "type": "object", "required": ["available", "serial", "ioMode", "pendingIoMode", "preamps", "pendingPreamp", "monitoring", "pendingMonitor", "analogInputLevelLastSentDb", "pendingAnalogInputLevel", "analogInputSendsLastSentDb", "pendingAnalogInputSend", "busMasterLevels", "pendingBusMaster", "loopbackSourceLastSent", "pendingLoopbackSource", "error"],
       "properties": {
         "available": {"type": "boolean"},
         "serial": {"type": ["string", "null"]},
@@ -509,8 +509,6 @@
         "pendingBusMaster": {"oneOf": [{"$ref": "#/definitions/ssl12BusMasterRequest"}, {"type": "null"}]},
         "loopbackSourceLastSent": {"type": ["integer", "null"], "enum": [0, 1, 2, null], "description": "Last loopback source sent by Timox; not read back from the SSL 12."},
         "pendingLoopbackSource": {"type": ["integer", "null"], "enum": [0, 1, 2, null]},
-        "userButtonAssignmentsLastSent": {"type": "array", "minItems": 3, "maxItems": 3, "description": "Last USER button functions sent by Timox, ordered 1–3. The SSL 12 does not acknowledge these assignments.", "items": {"type": ["integer", "null"], "enum": [0, 1, 2, 3, 4, 5, null]}},
-        "pendingUserButtonAssignment": {"oneOf": [{"$ref": "#/definitions/ssl12UserButtonAssignmentRequest"}, {"type": "null"}]},
         "error": {"type": ["string", "null"]}
       },
       "additionalProperties": false
@@ -618,11 +616,6 @@
       "properties": {"loopbackSource": {"type": "integer", "enum": [0, 1, 2], "description": "0=None, 1=Playback 1-2, 2=Playback 3-4; only these values have been verified."}},
       "additionalProperties": false
     },
-    "ssl12UserButtonAssignmentRequest": {
-      "type": "object", "required": ["button", "function"],
-      "properties": {"button": {"type": "integer", "minimum": 1, "maximum": 3}, "function": {"type": "integer", "enum": [0, 1, 2, 3, 4, 5], "description": "0=Dim, 1=Cut, 2=Mono sum, 3=Invert left phase, 4=ALT, 5=Talkback. Value 6 is excluded because it is not verified."}},
-      "additionalProperties": false
-    },
     "applyCommand": {
       "type": "object",
       "required": ["id", "command", "payload"],
@@ -693,45 +686,6 @@
       },
       "additionalProperties": false
     },
-    "clientRoutingPublishCommand": {
-      "type": "object", "required": ["id", "command", "payload"],
-      "properties": {
-        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "command": { "const": "client.routing.publish" },
-        "payload": { "$ref": "#/definitions/clientRouting" }
-      },
-      "additionalProperties": false
-    },
-    "clientRouting": {
-      "type": "object", "required": ["clientId", "processId", "processName", "revision", "sources", "outputs", "routes"],
-      "properties": {
-        "clientId": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "processId": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
-        "processName": { "type": "string", "minLength": 1, "maxLength": 260 },
-        "revision": { "type": "integer", "minimum": 0 },
-        "sources": { "type": "array", "minItems": 1, "maxItems": 64, "items": { "$ref": "#/definitions/clientRoutingSource" } },
-        "outputs": { "type": "array", "minItems": 1, "maxItems": 64, "items": { "$ref": "#/definitions/clientRoutingOutput" } },
-        "routes": { "type": "array", "maxItems": 4096, "items": { "$ref": "#/definitions/clientRoutingRoute" } }
-      },
-      "additionalProperties": false
-    },
-    "clientRoutingSource": {
-      "type": "object", "required": ["id", "name", "inputChannels", "gain", "mute"],
-      "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "name": { "type": "string", "minLength": 1, "maxLength": 128 }, "inputChannels": { "$ref": "#/definitions/clientRoutingChannels" }, "gain": { "$ref": "#/definitions/clientRoutingGain" }, "mute": { "type": "boolean" } },
-      "additionalProperties": false
-    },
-    "clientRoutingOutput": {
-      "type": "object", "required": ["id", "name", "outputChannels", "gain"],
-      "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "name": { "type": "string", "minLength": 1, "maxLength": 128 }, "outputChannels": { "$ref": "#/definitions/clientRoutingChannels" }, "gain": { "$ref": "#/definitions/clientRoutingGain" } },
-      "additionalProperties": false
-    },
-    "clientRoutingRoute": {
-      "type": "object", "required": ["sourceId", "outputId", "gain"],
-      "properties": { "sourceId": { "type": "string", "minLength": 1, "maxLength": 128 }, "outputId": { "type": "string", "minLength": 1, "maxLength": 128 }, "gain": { "$ref": "#/definitions/clientRoutingGain" } },
-      "additionalProperties": false
-    },
-    "clientRoutingChannels": { "type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true, "items": { "type": "integer", "minimum": 1, "maximum": 64 } },
-    "clientRoutingGain": { "type": "number", "minimum": 0, "maximum": 16 },
     "clientCommand": {
       "oneOf": [
         { "$ref": "#/definitions/applyCommand" },
@@ -740,8 +694,7 @@
         { "$ref": "#/definitions/engineResetCommand" },
         { "$ref": "#/definitions/correlationStartCommand" },
         { "$ref": "#/definitions/correlationStopCommand" },
-        { "$ref": "#/definitions/performanceMeasurementsSetCommand" },
-        { "$ref": "#/definitions/clientRoutingPublishCommand" }
+        { "$ref": "#/definitions/performanceMeasurementsSetCommand" }
       ]
     },
     "response": {
@@ -794,15 +747,6 @@
           "properties": {
             "event": { "const": "routes.changed" },
             "payload": { "type": "object", "required": ["routes"], "properties": { "routes": { "type": "array", "items": { "$ref": "#/definitions/route" } } }, "additionalProperties": false }
-          },
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "required": ["event", "payload"],
-          "properties": {
-            "event": { "const": "client.routing.changed" },
-            "payload": { "type": "object", "required": ["clientRoutings"], "properties": { "clientRoutings": { "type": "array", "items": { "$ref": "#/definitions/clientRouting" } } }, "additionalProperties": false }
           },
           "additionalProperties": false
         },
