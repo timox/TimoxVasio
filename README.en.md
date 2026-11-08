@@ -78,6 +78,31 @@ On the other hand, TimoxVasio does not handle audio from regular Windows applica
 
 On Linux, [PipeWire](https://pipewire.org) and [JACK](https://jackaudio.org) have covered this need for a long time.
 
+## SSL 12: a simple control interface
+
+The **SSL 12** is the hardware audio interface. **SSL 360°** is Solid State
+Logic's control application; these names do not refer to the same product.
+SSL 360° is a proprietary, opaque application whose questionable design keeps
+the SSL 12 from being used effectively; its graphical interface is terrible
+for adjusting inputs, the main mix and headphone outputs.
+
+TimoxVasio is an independent project and is not affiliated with, endorsed by,
+or supported by Solid State Logic. “SSL” and “SSL 12” identify compatible
+hardware only.
+
+On Linux, the independent [douze](https://github.com/xenicle/douze) daemon
+handles SSL 12 USB control and exposes a local API. [Omarchy360](https://github.com/FenrirRhogar/omarchy360)
+is an Omarchy extension that provides a simple mixer interface on top of
+douze's API. **Omarchy360 is not SSL 360°**, is not made by Solid State Logic,
+and does not extend its application. These projects show that a clear
+interface for this device is practical; there is no reason to reserve one for
+Linux users alone.
+
+TimoxVasio aims to provide direct, efficient SSL 12 controls on Windows:
+graphical faders, separate sections for inputs, the main output and headphone
+outputs A and B, with audio routing visible in the graph. Omarchy360 and douze
+are independent references, not TimoxVasio dependencies.
+
 ## Installation
 
 Requirements: Windows 10 or 11 x64, 64-bit ASIO applications, administrator rights and, to output sound, a physical ASIO driver.

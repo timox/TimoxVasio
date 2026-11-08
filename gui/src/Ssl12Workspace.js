@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import './Ssl12Workspace.css';
+import SectionTabs from './SectionTabs';
 
 const route = '/api/v1/devices/ssl12';
 const sendBuses = [['monitor', 'Monitor'], ['line34', 'Line 3–4'], ['headphoneA', 'Headphones A'], ['headphoneB', 'Headphones B']];
@@ -13,16 +14,35 @@ function PeakMeter({ label, value }) {
     </div>;
 }
 
+function LevelFader({ label, valueDb, disabled, pending, orientation = 'vertical', onCommit }) {
+    const [draft, setDraft] = useState(valueDb);
+    const dirty = useRef(false);
+    useEffect(() => { if (!dirty.current) setDraft(valueDb); }, [valueDb]);
+    const commit = () => {
+        if (!dirty.current) return;
+        dirty.current = false;
+        onCommit(draft);
+    };
+    return <label className={`ssl12-fader ssl12-fader-${orientation}`}>
+        <span className="ssl12-fader-label">{label}</span>
+        <strong className="ssl12-fader-value">{pending ? 'Sending…' : draft <= -85 ? '−∞ dB' : `${draft.toFixed(1)} dB`}</strong>
+        <input type="range" min="-85" max="12" step="0.5" value={draft}
+            aria-label={`${label} level`} aria-valuetext={draft <= -85 ? 'Mute' : `${draft.toFixed(1)} decibels`}
+            disabled={disabled || pending}
+            onChange={event => { dirty.current = true; setDraft(Number(event.target.value)); }}
+            onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
+        {orientation === 'vertical' && <span className="ssl12-fader-scale" aria-hidden="true"><span>+12</span><span>0</span><span>−30</span><span>−60</span><span>−∞</span></span>}
+    </label>;
+}
+
 const hexWord = (value, digits = 8) => `0x${Number(value).toString(16).toUpperCase().padStart(digits, '0')}`;
 
 export default function Ssl12Workspace() {
     const [snapshot, setSnapshot] = useState(null);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
-    const [busDraft, setBusDraft] = useState({});
-    const [inputLevelDraft, setInputLevelDraft] = useState({});
-    const [inputSendDraft, setInputSendDraft] = useState({});
     const [loopbackDraft, setLoopbackDraft] = useState(null);
+    const [tab, setTab] = useState('inputs');
 
     const refresh = useCallback(async () => {
         try {
@@ -175,6 +195,27 @@ export default function Ssl12Workspace() {
         </button>;
     };
 
+    const inputSends = indexes => <section className="section ssl12-card" aria-label="Input sends">
+        <div className="section-heading"><div><h3>Input sends</h3>
+            <p>Center-panned sends from each input to these mixes. Values show the last level sent by Timox.</p></div></div>
+        <div className="ssl12-preamp-grid">
+            {(snapshot?.preamps || []).map(input => <article className="ssl12-preamp-channel" key={input.channel}>
+                <h4>Input {input.channel}</h4>
+                {indexes.map(busIndex => {
+                    const [bus, label] = sendBuses[busIndex];
+                    const sent = snapshot?.analogInputSendsLastSentDb?.[input.channel - 1]?.[busIndex];
+                    const pending = snapshot?.pendingAnalogInputSend?.channel === input.channel && snapshot?.pendingAnalogInputSend?.bus === bus;
+                    return <div className="ssl12-send-fader" key={bus}>
+                        <LevelFader orientation="horizontal" label={label} valueDb={sent ?? -85}
+                            disabled={!snapshot?.available || busy || controlsPending} pending={pending}
+                            onCommit={valueDb => setAnalogInputSend(input.channel, bus, valueDb)} />
+                        <small>Last sent: {sent == null ? 'none' : `${sent} dB`}</small>
+                    </div>;
+                })}
+            </article>)}
+        </div>
+    </section>;
+
     return <div className="ssl12-workspace">
         <div className="workspace-heading"><div><h2>SSL 12</h2><p>Hardware controls</p></div></div>
         <section className="section ssl12-card" aria-labelledby="ssl12-iomode-title">
@@ -223,6 +264,9 @@ export default function Ssl12Workspace() {
                 })()}
             </details>
         </section>
+        <SectionTabs id="ssl12-routing" label="SSL 12 sections" value={tab} onChange={setTab}
+            tabs={[{id:'inputs',label:'Inputs'},{id:'outputs',label:'Outputs'},{id:'headphones',label:'Headphones A/B'}]} />
+        <div className="ssl12-tab-panel" role="tabpanel" id="ssl12-routing-panel-inputs" aria-labelledby="ssl12-routing-tab-inputs" hidden={tab !== 'inputs'}>
         <section className="section ssl12-card" aria-labelledby="ssl12-preamps-title">
             <div className="section-heading"><div><h3 id="ssl12-preamps-title">Analog inputs</h3>
                 <p>Switch phantom power, the 75 Hz high-pass filter and input polarity for each preamp. Inputs 3 and 4 also select the rear Line input. Mixer level is a separate digital gain control.</p></div></div>
@@ -235,36 +279,14 @@ export default function Ssl12Workspace() {
                     {input.channel >= 3 && preampControl(input.channel, 'lineInstrument', 'Line input', input.lineInstrument)}
                     {(() => {
                         const sent = snapshot?.analogInputLevelLastSentDb?.[input.channel - 1];
-                        const value = inputLevelDraft[input.channel] ?? sent ?? 0;
                         const pending = snapshot?.pendingAnalogInputLevel?.channel === input.channel;
                         return <>
-                            <label className="ssl12-level-input">Input mix level (dB, −85 = mute)
-                                <input type="number" min="-85" max="12" step="0.1" value={value}
-                                    aria-label={`Input ${input.channel} mixer level in decibels`}
-                                    onChange={event => setInputLevelDraft(current => ({ ...current, [input.channel]: event.target.value }))} />
-                            </label>
+                            <LevelFader label="Input mix" valueDb={sent ?? 0}
+                                disabled={!snapshot?.available || busy || controlsPending} pending={pending}
+                                onCommit={next => setAnalogInputLevel(input.channel, next)} />
                             <p className="ssl12-note">Last sent by Timox: {sent == null ? 'none' : `${sent} dB`}</p>
-                            <button type="button" disabled={!snapshot?.available || busy || controlsPending || pending || value === '' || !Number.isFinite(Number(value)) || Number(value) < -85 || Number(value) > 12}
-                                onClick={() => setAnalogInputLevel(input.channel, Number(value))}>{pending ? 'Sending…' : 'Set mix level'}</button>
                         </>;
                     })()}
-                    <h5>Sends (center pan)</h5>
-                    {sendBuses.map(([bus, label], busIndex) => {
-                        const draftKey = `${input.channel}:${bus}`;
-                        const sent = snapshot?.analogInputSendsLastSentDb?.[input.channel - 1]?.[busIndex];
-                        const value = inputSendDraft[draftKey] ?? sent ?? -85;
-                        const pending = snapshot?.pendingAnalogInputSend?.channel === input.channel && snapshot?.pendingAnalogInputSend?.bus === bus;
-                        return <div key={bus}>
-                            <label className="ssl12-level-input">{label} send (dB, −85 = mute)
-                                <input type="number" min="-85" max="12" step="0.1" value={value}
-                                    aria-label={`Input ${input.channel} send to ${label} in decibels`}
-                                    onChange={event => setInputSendDraft(current => ({ ...current, [draftKey]: event.target.value }))} />
-                            </label>
-                            <p className="ssl12-note">Last sent by Timox: {sent == null ? 'none' : `${sent} dB`}</p>
-                            <button type="button" disabled={!snapshot?.available || busy || controlsPending || pending || value === '' || !Number.isFinite(Number(value)) || Number(value) < -85 || Number(value) > 12}
-                                onClick={() => setAnalogInputSend(input.channel, bus, Number(value))}>{pending ? 'Sending…' : 'Set send'}</button>
-                        </div>;
-                    })}
                 </article>)}
             </div>
         </section>
@@ -276,14 +298,10 @@ export default function Ssl12Workspace() {
                     {(snapshot?.meters?.analogInputsDbfs || [null, null, null, null]).map((value, index) =>
                         <PeakMeter key={index} label={`Input ${index + 1}`} value={value} />)}
                 </article>
-                {[['line34Dbfs', 'Line 3–4'], ['headphoneADbfs', 'Headphones A'],
-                    ['headphoneBDbfs', 'Headphones B'], ['monitorDbfs', 'Monitor']].map(([key, label]) =>
-                    <article className="ssl12-preamp-channel" key={key}><h4>{label}</h4>
-                        {(snapshot?.meters?.[key] || [null, null]).map((value, index) =>
-                            <PeakMeter key={index} label={index === 0 ? 'Left' : 'Right'} value={value} />)}
-                    </article>)}
             </div>
         </section>
+        </div>
+        <div className="ssl12-tab-panel" role="tabpanel" id="ssl12-routing-panel-outputs" aria-labelledby="ssl12-routing-tab-outputs" hidden={tab !== 'outputs'}>
         <section className="section ssl12-card" aria-labelledby="ssl12-monitor-title">
             <div className="section-heading"><div><h3 id="ssl12-monitor-title">Monitor controls</h3>
                 <p>Control the monitor output and alternate speaker selection. Enable ALT speakers before selecting ALT.</p></div></div>
@@ -300,20 +318,15 @@ export default function Ssl12Workspace() {
             <div className="section-heading"><div><h3 id="ssl12-bus-master-title">Output bus levels</h3>
                 <p>Set the software master level from mute (−∞, shown as −85) to +12 dB. The SSL Control I/F does not acknowledge these fader writes; Timox shows the last value it sent.</p></div></div>
             <div className="ssl12-bus-grid">
-                {[["monitor", "Monitor"], ["line34", "Line 3–4"], ["headphoneA", "Headphones A"], ["headphoneB", "Headphones B"]].map(([bus, label]) => {
+                {[["monitor", "Monitor"], ["line34", "Line 3–4"]].map(([bus, label]) => {
                     const sent = snapshot?.busMasterLevels?.find(level => level.bus === bus)?.lastSentDb;
-                    const value = busDraft[bus] ?? sent ?? 0;
                     const pending = snapshot?.pendingBusMaster?.bus === bus;
                     return <article className="ssl12-preamp-channel" key={bus}>
                         <h4>{label}</h4>
-                        <label className="ssl12-level-input">Requested level (dB, −85 = mute)
-                            <input type="number" min="-85" max="12" step="0.1" value={value}
-                                aria-label={`${label} requested level in decibels`}
-                                onChange={event => setBusDraft(current => ({ ...current, [bus]: event.target.value }))} />
-                        </label>
+                        <LevelFader label="Output level" valueDb={sent ?? 0}
+                            disabled={!snapshot?.available || busy || controlsPending} pending={pending}
+                            onCommit={next => setBusLevel(bus, next)} />
                         <p className="ssl12-note">Last sent by Timox: {sent == null ? 'none' : `${sent} dB`}</p>
-                        <button type="button" disabled={!snapshot?.available || busy || controlsPending || pending || value === '' || !Number.isFinite(Number(value)) || Number(value) < -85 || Number(value) > 12}
-                            onClick={() => setBusLevel(bus, Number(value))}>{pending ? 'Sending…' : 'Set level'}</button>
                     </article>;
                 })}
             </div>
@@ -337,5 +350,38 @@ export default function Ssl12Workspace() {
                 <span>Last sent: {snapshot?.loopbackSourceLastSent == null ? 'none' : ['None', 'Playback 1–2', 'Playback 3–4'][snapshot.loopbackSourceLastSent]}</span>
             </div>
         </section>
+        {inputSends([0, 1])}
+        <section className="section ssl12-card" aria-label="Output meters">
+            <div className="section-heading"><div><h3>Output meters</h3><p>Latest levels reported by the SSL 12 control interface.</p></div></div>
+            <div className="ssl12-meter-grid">
+                {[["monitorDbfs", "Monitor"], ["line34Dbfs", "Line 3–4"]].map(([key, label]) =>
+                    <article className="ssl12-preamp-channel" key={key}><h4>{label}</h4>
+                        {(snapshot?.meters?.[key] || [null, null]).map((value, index) =>
+                            <PeakMeter key={index} label={index === 0 ? 'Left' : 'Right'} value={value} />)}
+                    </article>)}
+            </div>
+        </section>
+        </div>
+        <div className="ssl12-tab-panel" role="tabpanel" id="ssl12-routing-panel-headphones" aria-labelledby="ssl12-routing-tab-headphones" hidden={tab !== 'headphones'}>
+        <section className="section ssl12-card" aria-labelledby="ssl12-headphone-master-title">
+            <div className="section-heading"><div><h3 id="ssl12-headphone-master-title">Headphone outputs</h3>
+                <p>Independent master levels. These are the last values sent by Timox.</p></div></div>
+            <div className="ssl12-channel-grid ssl12-output-grid">
+                {[["headphoneA", "Headphones A", "headphoneADbfs"], ["headphoneB", "Headphones B", "headphoneBDbfs"]].map(([bus, label, meterKey]) => {
+                    const sent = snapshot?.busMasterLevels?.find(level => level.bus === bus)?.lastSentDb;
+                    const pending = snapshot?.pendingBusMaster?.bus === bus;
+                    return <article className="ssl12-preamp-channel" key={bus}>
+                        <h4>{label}</h4>
+                        <LevelFader label="Output level" valueDb={sent ?? 0} disabled={!snapshot?.available || busy || controlsPending}
+                            pending={pending} onCommit={valueDb => setBusLevel(bus, valueDb)} />
+                        <p className="ssl12-note">Last sent by Timox: {sent == null ? 'none' : `${sent} dB`}</p>
+                        {(snapshot?.meters?.[meterKey] || [null, null]).map((value, index) =>
+                            <PeakMeter key={index} label={index === 0 ? 'Left' : 'Right'} value={value} />)}
+                    </article>;
+                })}
+            </div>
+        </section>
+        {inputSends([2, 3])}
+        </div>
     </div>;
 }

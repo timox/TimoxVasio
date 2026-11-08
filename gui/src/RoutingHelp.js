@@ -6,6 +6,7 @@ const blockTypes = {
     wasapi: { label: 'WASAPI device', description: 'Timox opens an existing Windows audio endpoint through WASAPI', path: <><rect x="2" y="3" width="16" height="14" rx="1" /><path d="M2 7h16M8 7v10" /></> },
     wasapiApp: { label: 'Process copy', description: 'Timox copies shared Windows audio from this process tree into a separate graph source; original playback continues and the process does not become an ASIO client', path: <><rect x="4" y="2" width="12" height="12" rx="1" /><rect x="2" y="6" width="12" height="12" rx="1" /><path d="M10 10h6m-2-2 2 2-2 2" /></> },
     process: { label: 'Timox ASIO', description: 'Direct ASIO client: this application opened the TimoxVasio driver', path: <><rect x="2" y="3" width="16" height="14" rx="2" /><path d="m8 7 5 3-5 3Z" /></> },
+    scmixer: { label: 'SCMixer bus', description: 'Internal routing reported by the connected audio client', path: <><path d="M3 5h14M3 10h14M3 15h14" /><circle cx="8" cy="5" r="1.7" fill="currentColor" /><circle cx="13" cy="10" r="1.7" fill="currentColor" /><circle cx="6" cy="15" r="1.7" fill="currentColor" /></> },
     profile: { label: 'Profile', description: 'Application channel profile', path: <><path d="M5 2h10v16H5Z" /><path d="M8 6h4M8 10h4M8 14h4" /></> },
     saved: { label: 'Saved', description: 'Application is not open', path: <><rect x="2" y="3" width="16" height="14" rx="2" strokeDasharray="3 2" /><path d="M7 10h6" /></> }
 };

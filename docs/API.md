@@ -253,6 +253,9 @@ Chaque événement a la forme `{ "event": "<nom>", "payload": { ... } }` et n’
 | `audio.meter` | `endpointId`, `peakDbfs`, `shortTermLufs` (null pendant la mesure initiale de 3 s), `lufsWindowSeconds`, compteurs cumulatifs `underruns` et `overruns` |
 | `engine.error` | Erreur structurée avec `code`, `message` et, si disponible, opération, pilote et code ASIO |
 | `audio.stereoPairs.changed` | `{ "stereoPairs": [...] }`, liste complète des paires L/R ouvertes et routées |
+| `client.routing.changed` | Liste complète `clientRoutings` publiée par les clients connectés |
+| `audio.testSignal.changed` | État du signal généré, actif ou arrêté |
+| `audio.recording.changed` | Endpoint, chemin WAV, fréquence et compteur d’overruns de l’enregistrement |
 | `audio.correlation` | `stereoPairId`, identifiants L/R, coefficient borné à `[-1, 1]` ou `null`, et `state` (`measuring`, `no_signal` ou `stopped`) |
 
 Les événements de mesure sont émis pour les extrémités présentes dans une route à environ 10 Hz par endpoint. Cette cadence de publication API est indépendante de l'affichage et de la fenêtre LUFS. `peakDbfs` décrit la crête du bloc audio le plus récent. `shortTermLufs` est la mesure de loudness court terme BS.1770, filtrée K et calculée sur une fenêtre glissante de 3 secondes; une fois la fenêtre remplie, sa valeur est actualisée au fil du signal. Elle vaut `null` pendant le remplissage initial. `lufsWindowSeconds` indique la durée de cette fenêtre. Les compteurs des endpoints virtuels sont cumulatifs par sens pendant la vie du client, y compris lors du remplacement d'une génération du transport audio; ils sont remis à zéro à la création d'un nouveau contrôle client. Ceux des endpoints physiques valent zéro. Ces événements ne servent pas de transport audio. La mesure est publiée par le serveur hors du callback temps réel.
@@ -265,6 +268,59 @@ signal RMS de l’un ou l’autre canal est inférieur à −90 dBFS, `correlati
 pas un silence. Le coefficient décrit une cohérence large bande et n’est pas
 un angle de phase en degrés. Les échantillons restent dans le callback natif :
 aucun PCM n’est transmis à l’API.
+
+Le signal de test s'injecte dans les canaux d'entrée scsynth annoncés pour une
+source SCMixer. `audio.testSignal.start` attend `{ "clientId": "scmixer",
+"sourceId": "..." }`; il génère en continu un sinus de 1 kHz à −30 dBFS.
+`audio.testSignal.stop` l'arrête. L'état courant est également présent dans le
+champ `testSignal` de `GET /api/v1/state`.
+
+`audio.recording.start` copie un endpoint moteur actif vers un WAV mono IEEE
+float 32 bits (`wav-f32le-mono`). Le payload est `{ "endpointId": "...", "filePath": "C:/.../take.wav" }`;
+le chemin doit être absolu, son dossier doit exister et un fichier déjà présent
+ne sera jamais remplacé. `audio.recording.stop` vide le tampon puis finalise
+l'en-tête WAV. Les fichiers RIFF WAV sont limités à 4 Gio. Le tap utilise une file bornée de cinq secondes et n'attend pas
+le disque dans le callback; `recording.overrunCount` indique les blocs tronqués
+si le lecteur de fichier ne suit pas le flux. L'état figure dans
+le champ `recording` de `GET /api/v1/state` et dans `audio.recording.changed`.
+
+### Publication du routage interne d’un client
+
+Un client capable de décrire son mixeur publie son état complet sur le WebSocket
+avec `client.routing.publish`. Pour SCMixer, `clientId` vaut `scmixer`; le PID et
+le nom désignent l’instance scsynth dont les canaux sont décrits. Le moteur
+accepte la publication seulement si ce processus est actuellement connecté à
+TimoxVasio. Les numéros de canaux commencent à 1 et les gains sont linéaires
+(entre 0 et 16). `revision` augmente à chaque instantané complet.
+
+```json
+{
+  "id": "scmixer-routing-1",
+  "command": "client.routing.publish",
+  "payload": {
+    "clientId": "scmixer",
+    "processId": 11144,
+    "processName": "scsynth.exe",
+    "revision": 1,
+    "sources": [
+      { "id": "renoise", "name": "Renoise", "inputChannels": [9, 10], "gain": 1, "mute": false }
+    ],
+    "outputs": [
+      { "id": "master", "name": "Master", "outputChannels": [1, 2], "gain": 1 }
+    ],
+    "routes": [
+      { "sourceId": "renoise", "outputId": "master", "gain": 1 }
+    ]
+  }
+}
+```
+
+`sources` décrit les entrées scsynth associées aux sources du mixeur;
+`outputs` décrit ses bus de sortie et leurs canaux scsynth; `routes` relie les
+identifiants des deux listes. Le client garde la connexion WebSocket ouverte et
+renvoie un instantané complet quand ce routage change. `GET /api/v1/state`
+expose ces instantanés dans `clientRoutings`; `client.routing.changed` les
+publie aux abonnés. La fermeture de la connexion retire son instantané.
 
 ## Règles de routage
 

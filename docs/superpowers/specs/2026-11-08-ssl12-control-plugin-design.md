@@ -1,6 +1,6 @@
 # SSL 12 Control Module Design
 
-**Status:** Approved scope, implementation pending.
+**Status:** Implementation in progress; hardware qualification and several controls remain.
 
 ## Goal
 
@@ -10,7 +10,7 @@ Make the SSL 12’s hardware mixer and controls first-class in TimoxVasio. Timox
 
 The module exposes the SSL 12 controls documented by Douze: analog preamp gain and switches (48 V, line/instrument, high-pass filter, polarity), the Monitor / Line 3–4 / Headphones A and B buses, per-channel routing and level controls, monitor controls, loopback source, meter/status feedback, physical button assignments, clock/sample-rate readback, and the SSL 12 I/O Mode. The UI names the SSL 12 channels and buses directly and distinguishes its hardware controls from generic Windows audio endpoints. I/O Mode is a priority control because the user currently cannot reach its SSL 360 menu; its status and fixed-routing effect must be visible in TimoxVasio.
 
-Douze FX, VST3 hosting, PipeWire graph setup, and generic MIDI expansion are out of scope. MIDI remains limited to the SSL 12’s MIDI In/Out endpoints. Audio drift correction remains driven by the existing ASIO reference clock and WASAPI bridge correction; MIDI Clock is not used for that purpose. Coordinated captures confirmed the I/O Mode write as opcode `0x6b`, sub-operation `0x07`, control `0x000e`, instance `0`, with value `0` for disabled and `1` for enabled. They also confirmed the GET request (`0x6b`, sub-operation `0x03`) and response (`0x6c`, sub-operation `0x05`) for the same control. Production D2XX session integration remains pending.
+Douze FX, VST3 hosting, PipeWire graph setup, and generic MIDI expansion are out of scope. MIDI remains limited to the SSL 12’s MIDI In/Out endpoints. Audio drift correction remains driven by the existing ASIO reference clock and WASAPI bridge correction; MIDI Clock is not used for that purpose. Coordinated captures confirmed the I/O Mode write as opcode `0x6b`, sub-operation `0x07`, control `0x000e`, instance `0`, with value `0` for disabled and `1` for enabled. They also confirmed the GET request (`0x6b`, sub-operation `0x03`) and response (`0x6c`, sub-operation `0x05`) for the same control. A Windows D2XX transport and worker session now exist; command coverage, automated tests, and live SSL 12 qualification remain incomplete.
 
 ## Architecture
 

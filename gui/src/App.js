@@ -267,7 +267,7 @@ function App() {
             return undefined;
         }
         const unsubscribeEvents = window.vasio.subscribeEvents(message => {
-            if (['engine.status', 'devices.changed', 'routes.changed', 'engine.error', 'audio.meter', 'audio.correlation', 'audio.stereoPairs.changed', 'supervision.observations'].includes(message.event))
+            if (['engine.status', 'devices.changed', 'routes.changed', 'engine.error', 'audio.meter', 'audio.correlation', 'audio.testSignal.changed', 'audio.recording.changed', 'audio.stereoPairs.changed', 'supervision.observations', 'client.routing.changed'].includes(message.event))
                 setApiEvents(current => [...current, { time: new Date().toISOString(), event: message.event, payload: message.payload }].slice(-500));
             if (message.event === 'engine.status') {
                 setEngine(message.payload);
@@ -301,6 +301,12 @@ function App() {
             }
             if (message.event === 'audio.stereoPairs.changed')
                 setApiState(current => current && ({ ...current, stereoPairs: message.payload.stereoPairs }));
+            if (message.event === 'client.routing.changed')
+                setApiState(current => current && ({ ...current, clientRoutings: message.payload.clientRoutings }));
+            if (message.event === 'audio.testSignal.changed')
+                setApiState(current => current && ({ ...current, testSignal: message.payload }));
+            if (message.event === 'audio.recording.changed')
+                setApiState(current => current && ({ ...current, recording: message.payload }));
             if (message.event === 'audio.correlation') {
                 setCorrelation(message.payload);
                 setCorrelationHistory(current => message.payload.state === 'stopped' ? [] :
@@ -951,6 +957,12 @@ function App() {
         } catch (error) { setMeasurementsError(error.message); }
         finally { setMeasurementsBusy(false); }
     };
+    const setTestSignal = async (command, payload) => {
+        try {
+            await window.vasio.executeCommand({ id: `test-signal-${Date.now()}`, command, ...(payload ? { payload } : {}) });
+            await refreshState();
+        } catch (error) { setNotice(error.message); }
+    };
     const activeClockDriver = runningSoftwareClock ? 'Software clock' : physicalDrivers.find(driver => driver.id === engine?.physicalDriverId)?.name || 'Selected physical ASIO driver';
     const blockMs = bufferHealth ? (bufferHealth.blockPeriodNs / 1000000).toFixed(2) : null;
     const worstMs = bufferHealth ? (bufferHealth.worstProcessingNs / 1000000).toFixed(2) : null;
@@ -1459,6 +1471,10 @@ function App() {
                 {activeView === 'channels' && <section className="section routing-workspace-section">
                     <RoutingPatchbay sourceGroups={patchbayGroups.sources}
                         destinationGroups={patchbayGroups.destinations} routes={configuration?.routes || []}
+                        clientRoutings={apiState?.clientRoutings || []}
+                        testSignal={apiState?.testSignal || { active: false }}
+                        onStartTestSignal={(clientId, sourceId) => setTestSignal('audio.testSignal.start', { clientId, sourceId })}
+                        onStopTestSignal={() => setTestSignal('audio.testSignal.stop')}
                         confirmedRoutes={confirmedRoutes} activeRoutes={apiState?.routes || []}
                         meters={meters} onToggleRoute={toggleRoute} onReconnectRoute={reconnectRoute} selectedRouteId={selectedRouteId}
                         routeVisuals={routeVisuals} onChangeRouteVisual={updateRouteVisual}

@@ -467,6 +467,14 @@ struct ControlApiServer::Impl {
     struct CorrelationSelection { std::string id, leftEndpointId, rightEndpointId; };
     std::mutex correlationMutex;
     std::optional<CorrelationSelection> correlationSelection;
+    mutable std::mutex clientRoutingMutex;
+    struct ClientRouting { std::uint64_t connectionId; Json payload; };
+    std::unordered_map<std::string, ClientRouting> clientRoutings;
+    mutable std::mutex testSignalMutex;
+    Json testSignalState = {{"active", false}};
+    mutable std::mutex recordingMutex;
+    Json recordingState = {{"active", false}};
+    std::atomic<std::uint64_t> nextWebSocketId{1};
     mutable ProcessCpuMonitor processCpu;
     MidiPatchbay* midi = nullptr;
 
@@ -643,6 +651,13 @@ struct ControlApiServer::Impl {
             {"state", hasSignal ? "measuring" : "no_signal"}}}};
     }
 
+    Json clientRoutingsJson() const {
+        Json result = Json::array();
+        std::lock_guard<std::mutex> lock(clientRoutingMutex);
+        for (const auto& [clientId, routing] : clientRoutings) result.push_back(routing.payload);
+        return result;
+    }
+
     Json stateJson() const {
         const auto state = controller.Snapshot();
         const auto bufferHealth = controller.ReadBufferHealth();
@@ -693,6 +708,7 @@ struct ControlApiServer::Impl {
         Json configuredRoutes = Json::array();
         for (const auto& route : state.configuredRoutes)
             configuredRoutes.push_back(routeJson(route));
+        Json publishedClientRoutings = clientRoutingsJson();
         Json result{{"apiVersion", "1.1"}, {"configurationRevision", state.configurationRevision},
             {"capabilities", {{"wasapiProcessLoopback", supportsWasapiProcessLoopback()}}},
             {"engine", {{"version", TIMOX_ENGINE_VERSION}, {"revision", TIMOX_ENGINE_REVISION},
@@ -710,6 +726,16 @@ struct ControlApiServer::Impl {
             {"performanceMeasurements", {{"enabled", measurements.enabled},
                 {"sampleEveryCallbacks", 16}, {"window", std::move(measurementWindow)}}},
             {"routes", std::move(routes)}, {"configuredRoutes", std::move(configuredRoutes)},
+            {"clientRoutings", std::move(publishedClientRoutings)},
+            {"testSignal", [&] { std::lock_guard<std::mutex> lock(testSignalMutex); return testSignalState; }()},
+            {"recording", [&] {
+                std::lock_guard<std::mutex> lock(recordingMutex);
+                const auto recording = controller.ReadRecordingStatus();
+                auto result = recordingState;
+                result["active"] = recording.active;
+                result["overrunCount"] = recording.overrunCount;
+                return result;
+            }()},
             {"stereoPairs", stereoPairsJson()}};
         Json meters = Json::array();
         for (const auto& meter : controller.ReadMeters()) meters.push_back(meterEvent(meter)["payload"]);
@@ -721,7 +747,7 @@ struct ControlApiServer::Impl {
         return result;
     }
 
-    Json applyCommand(const Json& request) {
+    Json applyCommand(const Json& request, std::uint64_t websocketId) {
         std::string id;
         if (request.is_object() && request.contains("id") && request["id"].is_string())
             id = request["id"].get<std::string>();
@@ -729,6 +755,171 @@ struct ControlApiServer::Impl {
             !request.contains("command") || !request["command"].is_string())
             return errorEnvelope(id, "INVALID_CONFIGURATION", "Invalid request envelope", "validate");
         diagnostics.Write(EngineDiagnostics::Level::Debug, "api", "Received command " + request["command"].get<std::string>());
+        if (request["command"] == "client.routing.publish") {
+            if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object())
+                return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Expected a complete routing payload", "validate");
+            const auto& payload = request["payload"];
+            const auto stringField = [](const Json& object, const char* key, std::size_t maxLength) {
+                return object.contains(key) && object[key].is_string() && !object[key].get_ref<const std::string&>().empty() &&
+                    object[key].get_ref<const std::string&>().size() <= maxLength;
+            };
+            const auto integerField = [](const Json& object, const char* key) {
+                return object.contains(key) && (object[key].is_number_integer() || object[key].is_number_unsigned());
+            };
+            const auto nonnegativeInteger = [&integerField](const Json& object, const char* key) {
+                return integerField(object, key) &&
+                    (object[key].is_number_unsigned() || object[key].get<std::int64_t>() >= 0);
+            };
+            if (payload.size() != 7 || !stringField(payload, "clientId", 128) ||
+                !nonnegativeInteger(payload, "processId") ||
+                payload["processId"].get<std::uint64_t>() == 0 || payload["processId"].get<std::uint64_t>() > UINT32_MAX ||
+                !stringField(payload, "processName", 260) || !nonnegativeInteger(payload, "revision") || !payload.contains("sources") || !payload["sources"].is_array() ||
+                payload["sources"].empty() || payload["sources"].size() > 64 ||
+                !payload.contains("outputs") || !payload["outputs"].is_array() || payload["outputs"].empty() ||
+                payload["outputs"].size() > 64 || !payload.contains("routes") || !payload["routes"].is_array() ||
+                payload["routes"].size() > 4096)
+                return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid client routing envelope", "validate");
+            const auto pid = payload["processId"].get<std::uint32_t>();
+            const auto attached = clients.GetClientSnapshots();
+            const auto process = std::find_if(attached.begin(), attached.end(), [pid](const auto& client) {
+                return client.info.processId == pid && client.info.driverId == kVasioId;
+            });
+            if (process == attached.end() || utf8(process->info.processName) != payload["processName"].get<std::string>())
+                return errorEnvelope(id, "CLIENT_NOT_ATTACHED", "The published process must be an attached TimoxVasio client", "validate");
+            std::set<std::string> sourceIds, outputIds;
+            const auto validChannels = [](const Json& channels) {
+                if (!channels.is_array() || channels.empty() || channels.size() > AudioClientMapping::kChannelCount) return false;
+                std::set<std::uint32_t> unique;
+                for (const auto& channel : channels) {
+                    if (!(channel.is_number_integer() || channel.is_number_unsigned()) || channel.get<std::uint32_t>() < 1 ||
+                        channel.get<std::uint32_t>() > AudioClientMapping::kChannelCount ||
+                        !unique.insert(channel.get<std::uint32_t>()).second) return false;
+                }
+                return true;
+            };
+            const auto validGain = [](const Json& gain) {
+                return gain.is_number() && std::isfinite(gain.get<double>()) && gain.get<double>() >= 0.0 && gain.get<double>() <= 16.0;
+            };
+            const auto validId = [&stringField](const Json& item, const char* field) {
+                return stringField(item, field, 128);
+            };
+            for (const auto& source : payload["sources"]) {
+                if (!source.is_object() || source.size() != 5 || !validId(source, "id") || !validId(source, "name") ||
+                    !source.contains("inputChannels") || !validChannels(source["inputChannels"]) ||
+                    !source.contains("gain") || !validGain(source["gain"]) ||
+                    !source.contains("mute") || !source["mute"].is_boolean() ||
+                    !sourceIds.insert(source["id"].get<std::string>()).second)
+                    return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid or duplicate source", "validate");
+            }
+            for (const auto& output : payload["outputs"]) {
+                if (!output.is_object() || output.size() != 4 || !validId(output, "id") || !validId(output, "name") ||
+                    !output.contains("outputChannels") || !validChannels(output["outputChannels"]) ||
+                    !output.contains("gain") || !validGain(output["gain"]) ||
+                    !outputIds.insert(output["id"].get<std::string>()).second)
+                    return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid or duplicate output", "validate");
+            }
+            std::set<std::pair<std::string, std::string>> routeIds;
+            for (const auto& route : payload["routes"]) {
+                if (!route.is_object() || route.size() != 3 || !validId(route, "sourceId") || !validId(route, "outputId") ||
+                    !route.contains("gain") || !validGain(route["gain"]) ||
+                    !sourceIds.count(route["sourceId"].get<std::string>()) ||
+                    !outputIds.count(route["outputId"].get<std::string>()) ||
+                    !routeIds.emplace(route["sourceId"].get<std::string>(), route["outputId"].get<std::string>()).second)
+                    return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid or duplicate route", "validate");
+            }
+            const auto clientId = payload["clientId"].get<std::string>();
+            {
+                std::lock_guard<std::mutex> lock(clientRoutingMutex);
+                const auto existing = clientRoutings.find(clientId);
+                if (existing != clientRoutings.end() && existing->second.connectionId == websocketId &&
+                    existing->second.payload.value("revision", std::uint64_t{0}) >= payload["revision"].get<std::uint64_t>())
+                    return errorEnvelope(id, "STALE_CLIENT_ROUTING", "Routing revision must increase", "validate");
+                clientRoutings[clientId] = {websocketId, payload};
+            }
+            bool testSignalUsesClient = false;
+            { std::lock_guard<std::mutex> lock(testSignalMutex);
+                testSignalUsesClient = testSignalState.value("active", false) &&
+                    testSignalState.value("clientId", std::string{}) == clientId; }
+            if (testSignalUsesClient) {
+                controller.StopTestSignal();
+                std::lock_guard<std::mutex> lock(testSignalMutex);
+                testSignalState = {{"active", false}};
+            }
+            return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
+        }
+        if (request["command"] == "audio.testSignal.start") {
+            if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object() ||
+                request["payload"].size() != 2 || !request["payload"].contains("clientId") ||
+                !request["payload"]["clientId"].is_string() || !request["payload"].contains("sourceId") ||
+                !request["payload"]["sourceId"].is_string())
+                return errorEnvelope(id, "INVALID_TEST_SIGNAL", "Expected payload.clientId and payload.sourceId", "validate");
+            const auto clientId = request["payload"]["clientId"].get<std::string>();
+            const auto sourceId = request["payload"]["sourceId"].get<std::string>();
+            Json report;
+            {
+                std::lock_guard<std::mutex> lock(clientRoutingMutex);
+                const auto found = clientRoutings.find(clientId);
+                if (found == clientRoutings.end())
+                    return errorEnvelope(id, "UNKNOWN_ROUTING_CLIENT", "Client has not published its routing", "validate");
+                report = found->second.payload;
+            }
+            const auto source = std::find_if(report["sources"].begin(), report["sources"].end(),
+                [&sourceId](const Json& item) { return item["id"] == sourceId; });
+            if (source == report["sources"].end())
+                return errorEnvelope(id, "UNKNOWN_ROUTING_SOURCE", "Source is not present in the published routing", "validate");
+            std::vector<std::uint32_t> channels;
+            for (const auto& channel : (*source)["inputChannels"]) channels.push_back(channel.get<std::uint32_t>());
+            const auto processId = report["processId"].get<std::uint32_t>();
+            const auto result = controller.StartTestSignal(processId, channels);
+            if (!result.success) return errorEnvelope(id, "TEST_SIGNAL_START_FAILED", result.error, "start");
+            {
+                std::lock_guard<std::mutex> lock(testSignalMutex);
+                testSignalState = {{"active", true}, {"clientId", clientId}, {"sourceId", sourceId},
+                    {"processId", processId}, {"inputChannels", channels}, {"frequencyHz", 1000}, {"levelDbfs", -30}};
+            }
+            return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
+        }
+        if (request["command"] == "audio.testSignal.stop") {
+            if (request.size() != 2)
+                return errorEnvelope(id, "INVALID_TEST_SIGNAL", "audio.testSignal.stop accepts only id and command", "validate");
+            const auto result = controller.StopTestSignal();
+            if (!result.success) return errorEnvelope(id, "TEST_SIGNAL_STOP_FAILED", result.error, "stop");
+            { std::lock_guard<std::mutex> lock(testSignalMutex); testSignalState = {{"active", false}}; }
+            return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
+        }
+        if (request["command"] == "audio.recording.start") {
+            if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object() ||
+                request["payload"].size() != 2 || !request["payload"].contains("endpointId") ||
+                !request["payload"]["endpointId"].is_string() || request["payload"]["endpointId"].get<std::string>().empty() ||
+                !request["payload"].contains("filePath") || !request["payload"]["filePath"].is_string() ||
+                request["payload"]["filePath"].get<std::string>().empty() ||
+                request["payload"]["filePath"].get<std::string>().size() > 2048)
+                return errorEnvelope(id, "INVALID_RECORDING", "Expected payload.endpointId and an absolute payload.filePath", "validate");
+            {
+                std::lock_guard<std::mutex> lock(recordingMutex);
+                if (recordingState.value("active", false))
+                    return errorEnvelope(id, "RECORDING_ALREADY_ACTIVE", "Stop the current recording first", "validate");
+            }
+            const auto endpointId = request["payload"]["endpointId"].get<std::string>();
+            const auto filePath = request["payload"]["filePath"].get<std::string>();
+            const auto result = controller.StartRecording(endpointId, filePath);
+            if (!result.success) return errorEnvelope(id, "RECORDING_START_FAILED", result.error, "start");
+            const auto state = controller.Snapshot();
+            { std::lock_guard<std::mutex> lock(recordingMutex); recordingState = {{"active", true},
+                {"endpointId", endpointId}, {"filePath", filePath}, {"sampleRate", state.sampleRate.value_or(0)},
+                {"format", "wav-f32le-mono"},
+                {"overrunCount", 0}}; }
+            return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
+        }
+        if (request["command"] == "audio.recording.stop") {
+            if (request.size() != 2)
+                return errorEnvelope(id, "INVALID_RECORDING", "audio.recording.stop accepts only id and command", "validate");
+            const auto result = controller.StopRecording();
+            if (!result.success) return errorEnvelope(id, "RECORDING_STOP_FAILED", result.error, "stop");
+            { std::lock_guard<std::mutex> lock(recordingMutex); recordingState = {{"active", false},
+                {"overrunCount", controller.RecordingDroppedBlocks()}}; }
+            return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
+        }
         if (request["command"] == "pwar.client.start") {
             if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object() ||
                 request["payload"].size() != 2 || !request["payload"].contains("peerAddress") ||
@@ -787,6 +978,14 @@ struct ControlApiServer::Impl {
                     request["command"] == "engine.start" ? "AUDIO_ENGINE_START_FAILED" : "AUDIO_ENGINE_STOP_FAILED", result.error,
                     request["command"] == "engine.reset" ? "reset" :
                         request["command"] == "engine.start" ? "start" : "stop");
+            if (request["command"] == "engine.stop" || request["command"] == "engine.reset") {
+                std::lock_guard<std::mutex> lock(testSignalMutex);
+                testSignalState = {{"active", false}};
+            }
+            if (request["command"] == "engine.stop" || request["command"] == "engine.reset") {
+                std::lock_guard<std::mutex> lock(recordingMutex);
+                recordingState = {{"active", false}};
+            }
             diagnostics.Write(EngineDiagnostics::Level::Info, "engine",
                 request["command"] == "engine.reset" ? "Audio driver reset requested through the API" :
                     request["command"] == "engine.start" ? "Audio engine start requested through the API" :
@@ -977,6 +1176,8 @@ struct ControlApiServer::Impl {
             return errorEnvelope(id, applied.conflict ? "CONFIGURATION_CONFLICT" :
                 "AUDIO_CONFIGURATION_FAILED", applied.error, "apply");
         }
+        { std::lock_guard<std::mutex> lock(testSignalMutex); testSignalState = {{"active", false}}; }
+        { std::lock_guard<std::mutex> lock(recordingMutex); recordingState = {{"active", false}}; }
         diagnostics.Write(EngineDiagnostics::Level::Info, "audio", "Audio configuration applied with " + std::to_string(configuration.routes.size()) + " routes");
         const auto confirmed = controller.Snapshot();
         if (confirmed.physicalDriverId && confirmed.sampleRate && confirmed.bufferFrames)
@@ -1599,6 +1800,8 @@ struct ControlApiServer::Impl {
         });
         server.WebSocket("/api/v1/ws",
             [this](const httplib::Request&, httplib::ws::WebSocket& websocket) {
+                const auto websocketId = nextWebSocketId.fetch_add(1);
+                auto lastClientRoutings = clientRoutingsJson().dump();
                 websocket.set_read_timeout(std::chrono::milliseconds(100));
                 auto initialState = controller.Snapshot();
                 websocket.send(statusEvent(initialState).dump());
@@ -1606,9 +1809,17 @@ struct ControlApiServer::Impl {
                 auto lastPwarRevision = pwarClient.Revision();
                 websocket.send(Json{{"event", "pwar.client.status"},
                     {"payload", pwarClient.Snapshot()}}.dump());
+                Json initialTestSignal, initialRecording;
+                { std::lock_guard<std::mutex> lock(testSignalMutex); initialTestSignal = testSignalState; }
+                { std::lock_guard<std::mutex> lock(recordingMutex); initialRecording = recordingState; }
+                websocket.send(Json{{"event", "audio.testSignal.changed"}, {"payload", initialTestSignal}}.dump());
+                websocket.send(Json{{"event", "audio.recording.changed"}, {"payload", initialRecording}}.dump());
+                auto lastTestSignalState = initialTestSignal.dump();
+                auto lastRecordingState = initialRecording.dump();
                 auto lastMeterTime = std::chrono::steady_clock::now() - std::chrono::milliseconds(100);
                 auto lastObservationTime = std::chrono::steady_clock::now() - std::chrono::milliseconds(500);
                 auto lastCorrelationTime = std::chrono::steady_clock::now() - std::chrono::milliseconds(100);
+                auto lastRecordingStateTime = std::chrono::steady_clock::now();
                 const auto sendAudioMeters = [&](const Json& meterDevices) {
                     for (const auto& meter : controller.ReadMeters())
                         if (!websocket.send(Json{{"event", "audio.meter"}, {"payload", SupervisionMeter(meterEvent(meter)["payload"], meterDevices)}}.dump())) return false;
@@ -1630,6 +1841,8 @@ struct ControlApiServer::Impl {
                 auto devices = driversJson();
                 auto lastDevices = SupervisionDeviceTopology(devices).dump();
                 websocket.send(Json{{"event", "devices.changed"}, {"payload", devices}}.dump());
+                websocket.send(Json{{"event", "client.routing.changed"},
+                    {"payload", {{"clientRoutings", Json::parse(lastClientRoutings)}}}}.dump());
                 websocket.send(Json{{"event", "audio.stereoPairs.changed"},
                     {"payload", {{"stereoPairs", stereoPairsJson()}}}}.dump());
                 const auto sendPeriodicObservations = [&] {
@@ -1664,6 +1877,32 @@ struct ControlApiServer::Impl {
                             if (!websocket.send(Json{{"event", "audio.stereoPairs.changed"},
                                 {"payload", {{"stereoPairs", devices["stereoPairs"]}}}}.dump())) break;
                         }
+                        const auto currentClientRoutings = clientRoutingsJson().dump();
+                        if (currentClientRoutings != lastClientRoutings) {
+                            lastClientRoutings = currentClientRoutings;
+                            if (!websocket.send(Json{{"event", "client.routing.changed"},
+                                    {"payload", {{"clientRoutings", Json::parse(currentClientRoutings)}}}}.dump())) break;
+                        }
+                        Json currentTestSignal;
+                        { std::lock_guard<std::mutex> lock(testSignalMutex); currentTestSignal = testSignalState; }
+                        const auto currentTestSignalText = currentTestSignal.dump();
+                        if (currentTestSignalText != lastTestSignalState) {
+                            lastTestSignalState = currentTestSignalText;
+                            if (!websocket.send(Json{{"event", "audio.testSignal.changed"}, {"payload", currentTestSignal}}.dump())) break;
+                        }
+                        if (now - lastRecordingStateTime >= std::chrono::milliseconds(500)) {
+                            lastRecordingStateTime = now;
+                            Json currentRecording;
+                            { std::lock_guard<std::mutex> lock(recordingMutex); currentRecording = recordingState; }
+                            const auto recording = controller.ReadRecordingStatus();
+                            currentRecording["active"] = recording.active;
+                            currentRecording["overrunCount"] = recording.overrunCount;
+                            const auto currentRecordingText = currentRecording.dump();
+                            if (currentRecordingText != lastRecordingState) {
+                                lastRecordingState = currentRecordingText;
+                                if (!websocket.send(Json{{"event", "audio.recording.changed"}, {"payload", currentRecording}}.dump())) break;
+                            }
+                        }
                         if (now - lastCorrelationTime >= std::chrono::milliseconds(100)) {
                             lastCorrelationTime = now;
                             std::optional<CorrelationSelection> selection;
@@ -1689,9 +1928,9 @@ struct ControlApiServer::Impl {
                     try {
                         request = Json::parse(message);
                         auto pending = std::async(std::launch::async,
-                            [this, request] { return applyCommand(request); });
+                            [this, request, websocketId] { return applyCommand(request, websocketId); });
                         while (pending.wait_for(std::chrono::milliseconds(10)) != std::future_status::ready) {
-                            if (!sendStatusChanges() || !sendPeriodicObservations()) return;
+                            if (!sendStatusChanges() || !sendPeriodicObservations()) break;
                         }
                         reply = pending.get();
                     }
@@ -1710,10 +1949,38 @@ struct ControlApiServer::Impl {
                             if (!websocket.send(Json{{"event", "audio.stereoPairs.changed"},
                                 {"payload", {{"stereoPairs", stereoPairsJson()}}}}.dump())) break;
                             if (!websocket.send(correlationEvent(std::nullopt).dump())) break;
+                            { std::lock_guard<std::mutex> lock(testSignalMutex);
+                                if (!websocket.send(Json{{"event", "audio.testSignal.changed"}, {"payload", testSignalState}}.dump())) break;
+                                lastTestSignalState = testSignalState.dump(); }
+                            { std::lock_guard<std::mutex> lock(recordingMutex);
+                                if (!websocket.send(Json{{"event", "audio.recording.changed"}, {"payload", recordingState}}.dump())) break;
+                                lastRecordingState = recordingState.dump(); }
                         } else if (command == "audio.correlation.start" || command == "audio.correlation.stop" || command == "engine.stop") {
                             std::optional<CorrelationSelection> selection;
                             { std::lock_guard<std::mutex> lock(correlationMutex); selection = correlationSelection; }
                             if (!websocket.send(correlationEvent(selection).dump())) break;
+                            if (command == "engine.stop") {
+                                std::lock_guard<std::mutex> lock(testSignalMutex);
+                                if (!websocket.send(Json{{"event", "audio.testSignal.changed"}, {"payload", testSignalState}}.dump())) break;
+                                lastTestSignalState = testSignalState.dump();
+                            }
+                            if (command == "engine.stop" || command == "engine.reset") {
+                                std::lock_guard<std::mutex> lock(recordingMutex);
+                                if (!websocket.send(Json{{"event", "audio.recording.changed"}, {"payload", recordingState}}.dump())) break;
+                                lastRecordingState = recordingState.dump();
+                            }
+                        } else if (command == "audio.testSignal.start" || command == "audio.testSignal.stop" || command == "engine.reset") {
+                            std::lock_guard<std::mutex> lock(testSignalMutex);
+                            if (!websocket.send(Json{{"event", "audio.testSignal.changed"}, {"payload", testSignalState}}.dump())) break;
+                            lastTestSignalState = testSignalState.dump();
+                        } else if (command == "audio.recording.start" || command == "audio.recording.stop") {
+                            std::lock_guard<std::mutex> lock(recordingMutex);
+                            if (!websocket.send(Json{{"event", "audio.recording.changed"}, {"payload", recordingState}}.dump())) break;
+                            lastRecordingState = recordingState.dump();
+                        } else if (command == "client.routing.publish") {
+                            lastClientRoutings = clientRoutingsJson().dump();
+                            if (!websocket.send(Json{{"event", "client.routing.changed"},
+                                    {"payload", {{"clientRoutings", Json::parse(lastClientRoutings)}}}}.dump())) break;
                         }
                     } else if (controller.Snapshot().state == "error") {
                         const auto state = controller.Snapshot();
@@ -1721,6 +1988,27 @@ struct ControlApiServer::Impl {
                             {"payload", {{"code", "AUDIO_CONFIGURATION_FAILED"},
                                 {"message", state.lastError}, {"operation", "apply"}}}}.dump())) break;
                     }
+                }
+                std::vector<std::string> disconnectedClients;
+                {
+                    std::lock_guard<std::mutex> lock(clientRoutingMutex);
+                    for (auto it = clientRoutings.begin(); it != clientRoutings.end();) {
+                        if (it->second.connectionId == websocketId) {
+                            disconnectedClients.push_back(it->first);
+                            it = clientRoutings.erase(it);
+                        }
+                        else ++it;
+                    }
+                }
+                bool stopTestSignal = false;
+                { std::lock_guard<std::mutex> lock(testSignalMutex);
+                    stopTestSignal = testSignalState.value("active", false) &&
+                        std::find(disconnectedClients.begin(), disconnectedClients.end(),
+                            testSignalState.value("clientId", std::string{})) != disconnectedClients.end(); }
+                if (stopTestSignal) {
+                    controller.StopTestSignal();
+                    std::lock_guard<std::mutex> lock(testSignalMutex);
+                    testSignalState = {{"active", false}};
                 }
             },
             [](const std::vector<std::string>& protocols) {

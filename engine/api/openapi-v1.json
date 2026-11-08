@@ -417,7 +417,12 @@
             "configuration.apply",
             "audio.correlation.start",
             "audio.correlation.stop",
-            "performance.measurements.set"
+            "audio.testSignal.start",
+            "audio.testSignal.stop",
+            "audio.recording.start",
+            "audio.recording.stop",
+            "performance.measurements.set",
+            "client.routing.publish"
           ],
           "events": [
             "engine.status",
@@ -426,8 +431,11 @@
             "audio.meter",
             "audio.stereoPairs.changed",
             "audio.correlation",
+            "audio.testSignal.changed",
+            "audio.recording.changed",
             "engine.error",
-            "supervision.observations"
+            "supervision.observations",
+            "client.routing.changed"
           ],
           "supervisionObservationsPayload": {
             "$ref": "#/components/schemas/SupervisionObservations"
@@ -649,6 +657,10 @@
       "CorrelationStopCommand": {
         "$ref": "./schemas/api-v1.json#/definitions/correlationStopCommand"
       },
+      "TestSignalStartCommand": { "$ref": "./schemas/api-v1.json#/definitions/testSignalStartCommand" },
+      "TestSignalStopCommand": { "$ref": "./schemas/api-v1.json#/definitions/testSignalStopCommand" },
+      "RecordingStartCommand": { "$ref": "./schemas/api-v1.json#/definitions/recordingStartCommand" },
+      "RecordingStopCommand": { "$ref": "./schemas/api-v1.json#/definitions/recordingStopCommand" },
       "PerformanceMeasurementsSetCommand": {
         "$ref": "./schemas/api-v1.json#/definitions/performanceMeasurementsSetCommand"
       },
