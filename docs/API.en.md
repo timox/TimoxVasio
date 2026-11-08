@@ -21,6 +21,8 @@ is not implemented.
 | --- | --- |
 | `GET /api/v1/state` | Confirmed engine state, physical selection, TimoxVasio configuration, routes, inventories, active stereo pairs |
 | `GET /api/v1/drivers` | Discovered physical ASIO drivers, the virtual TimoxVasio driver, and measurable stereo pairs |
+| `GET /api/v1/devices/ssl12` | SSL Control I/F availability, actual device sample rate and bounded status-notification history (raw unknown fields and change counts), I/O Mode, preamp and monitoring states read from the interface, latest hardware peak meters in dBFS, plus the last analog input levels, sends, bus faders and loopback value sent by Timox |
+| `PUT /api/v1/devices/ssl12` | Requests I/O Mode, preamp and monitor controls, an analog input mix level (`channel`, `valueDb`), a centered input send (`channel`, `bus`, `valueDb`), a bus-master level (`monitor`, `line34`, `headphoneA`, `headphoneB`), or a verified loopback source (`0=None`, `1=Playback 1–2`, `2=Playback 3–4`); continuous faders and loopback have no SSL acknowledgement, so last sent values are distinct from device readback |
 | `GET /api/v1/openapi.json` | Locally served OpenAPI document for Swagger UI |
 | `GET /api/v1/schemas/api-v1.json` | Shared JSON schema referenced by OpenAPI |
 | `GET /api/v1/application-profiles` | ASIO channel-capacity profiles by executable name |
@@ -176,7 +178,7 @@ Events have `{ "event": "<name>", "payload": { ... } }` and no `id`.
 | `audio.stereoPairs.changed` | `{ "stereoPairs": [...] }`, complete list of open and routed L/R pairs |
 | `audio.correlation` | `stereoPairId`, L/R IDs, coefficient in `[-1, 1]` or `null`, and `state` (`measuring`, `no_signal`, `stopped`) |
 
-Meter events for routed endpoints are emitted about twice per second. `peakDbfs` describes the latest audio block's peak. `shortTermLufs` is BS.1770 K-weighted short-term loudness over a rolling 3-second window; it is `null` until the window fills. `lufsWindowSeconds` reports the window duration. Virtual endpoints report cumulative counters for the corresponding client-ring direction; physical endpoint counters are zero. Events do not carry audio. The server publishes measurements outside the real-time callback.
+Meter events for routed endpoints are emitted at about 10 Hz per endpoint. This API publication cadence is independent of display refresh and the LUFS window. `peakDbfs` describes the latest audio block's peak. `shortTermLufs` is BS.1770 K-weighted short-term loudness over a rolling 3-second window; once the window is full, its value is refreshed as signal data arrives. It is `null` during initial fill. `lufsWindowSeconds` reports the window duration. Virtual endpoints report cumulative counters for the corresponding client-ring direction; physical endpoint counters are zero. Events do not carry audio. The server publishes measurements outside the real-time callback.
 
 Correlation compares synchronous samples of two client outputs in 100 ms windows, computing a mean-centered, normalized zero-lag coefficient at 10 Hz. Below `-90` dBFS RMS on either channel, `correlation` is `null` and `state` is `no_signal`. Zero means weak correlation, not silence. The coefficient is broadband coherence, not a phase angle in degrees. PCM samples remain in the native callback and never enter the API.
 

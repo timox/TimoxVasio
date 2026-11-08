@@ -32,6 +32,12 @@ add_test(NAME MidiPatchbayTests COMMAND MidiPatchbayTests)
 add_executable(AudioTimebaseTests tests/audio_timebase_tests.cpp src/audio_timebase.cpp)
 target_include_directories(AudioTimebaseTests PRIVATE include)
 add_test(NAME AudioTimebaseTests COMMAND AudioTimebaseTests)
+add_executable(Ssl12ProtocolTests tests/ssl12_protocol_tests.cpp src/ssl12_protocol.cpp)
+target_include_directories(Ssl12ProtocolTests PRIVATE include)
+if(MSVC)
+    target_compile_options(Ssl12ProtocolTests PRIVATE /EHsc)
+endif()
+add_test(NAME Ssl12ProtocolTests COMMAND Ssl12ProtocolTests)
 include(cmake/PwarClient.cmake)
 string(LENGTH "${TIMOX_PWAR_CLIENT_SHA256}" pwar_hash_length)
 if(NOT pwar_hash_length EQUAL 64 OR NOT TIMOX_PWAR_CLIENT_SHA256 MATCHES "^[0-9A-F]+$")
@@ -66,6 +72,8 @@ include_directories(${ASIO_SDK_PATH}/host/pc)
 set(SOURCES
     ${SRC_DIR}/main.cpp
     ${SRC_DIR}/control_api_server.cpp
+    ${SRC_DIR}/ssl12_protocol.cpp
+    ${SRC_DIR}/ssl12_control.cpp
     ${SRC_DIR}/pwar_client_supervisor.cpp
     ${CMAKE_SOURCE_DIR}/vendor/timoxvasio/src/audio_transport.cpp
     ${CMAKE_SOURCE_DIR}/vendor/timoxvasio/src/audio_transport_status_reader.cpp
@@ -90,6 +98,7 @@ set(SOURCES
 if(WIN32)
 
     set(SOURCES ${SOURCES}
+        ${SRC_DIR}/ssl12_transport_win32.cpp
         ${ASIO_SDK_PATH}/host/pc/asiolist.cpp
         ${SRC_DIR}/native_audio_installed_transport_win32.cpp
         ${SRC_DIR}/native_audio_broker_transport.cpp
@@ -434,6 +443,7 @@ if(WIN32)
         ${ASIO_SDK_PATH}/host/pc
         ${CMAKE_SOURCE_DIR}/vendor
         ${CMAKE_SOURCE_DIR}/vendor/cpp-httplib
+        ${CMAKE_CURRENT_BINARY_DIR}/generated
     )
     target_compile_definitions(ApplicationProfilesApiTests PRIVATE CPPHTTPLIB_WEBSOCKET_MAX_PAYLOAD_LENGTH=1048576)
     target_link_libraries(ApplicationProfilesApiTests PRIVATE
@@ -451,9 +461,12 @@ if(WIN32)
 
     get_target_property(api_test_sources ApplicationProfilesApiTests SOURCES)
     list(REMOVE_ITEM api_test_sources "${CMAKE_SOURCE_DIR}/tests/application_profiles_api_tests.cpp")
+    list(APPEND api_test_sources ${SRC_DIR}/ssl12_control.cpp ${SRC_DIR}/ssl12_protocol.cpp
+        ${SRC_DIR}/ssl12_transport_win32.cpp)
     add_executable(WasapiBridgeApiTests tests/wasapi_bridge_api_tests.cpp ${api_test_sources})
     target_include_directories(WasapiBridgeApiTests PRIVATE ${INCLUDE_DIR} ${SRC_DIR}
-        ${CMAKE_SOURCE_DIR}/vendor ${CMAKE_SOURCE_DIR}/vendor/cpp-httplib)
+        ${CMAKE_SOURCE_DIR}/vendor ${CMAKE_SOURCE_DIR}/vendor/cpp-httplib
+        ${CMAKE_CURRENT_BINARY_DIR}/generated)
     target_compile_definitions(WasapiBridgeApiTests PRIVATE CPPHTTPLIB_WEBSOCKET_MAX_PAYLOAD_LENGTH=1048576)
     target_link_libraries(WasapiBridgeApiTests PRIVATE ole32 oleaut32 winmm user32 ws2_32)
 
@@ -517,7 +530,8 @@ add_custom_command(TARGET ApplicationProfilesApiTests POST_BUILD
 )
 
 
-target_sources(ApplicationProfilesApiTests PRIVATE src/pwar_client_supervisor.cpp vendor/timoxvasio/src/audio_transport_status_reader.cpp)
+target_sources(ApplicationProfilesApiTests PRIVATE src/pwar_client_supervisor.cpp vendor/timoxvasio/src/audio_transport_status_reader.cpp
+    src/ssl12_control.cpp src/ssl12_protocol.cpp src/ssl12_transport_win32.cpp)
 target_sources(WasapiBridgeApiTests PRIVATE src/pwar_client_supervisor.cpp vendor/timoxvasio/src/audio_transport_status_reader.cpp)
 target_link_libraries(ApplicationProfilesApiTests PRIVATE bcrypt)
 target_link_libraries(WasapiBridgeApiTests PRIVATE bcrypt)

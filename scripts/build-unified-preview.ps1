@@ -66,7 +66,7 @@ foreach ($output in $outputs) {
     Copy-Item -LiteralPath $output.Source -Destination $output.Target -Force
 }
 foreach ($name in @('openapi-v1.json', 'schemas\api-v1.json')) {
-    Copy-Item -LiteralPath (Join-Path $repo "engine\api\$name") -Destination (Join-Path $gui "api\$name") -Force
+    Copy-Item -LiteralPath (Join-Path $repo "api\$name") -Destination (Join-Path $gui "api\$name") -Force
 }
 foreach ($name in @('Windows.Devices.Midi2.dll', 'Windows.Devices.Midi2.pri')) {
     $input = $lock.artifacts | Where-Object path -eq "artifacts/backend/$name" | Select-Object -First 1
@@ -115,7 +115,7 @@ if ($Package) {
     } finally {
         Pop-Location
     }
-    Write-Output "Verified preview installer: $(Join-Path $gui 'dist\TimoxVasio-1.3.0-alpha.1-preview.exe')"
+    Write-Output "Verified preview installer: $(Join-Path $gui 'dist\TimoxVasio-1.3.0-alpha.2-preview.exe')"
 } else {
     Write-Output "Preview components built from $revision. Artifacts and API schemas are staged in gui; commit them before packaging."
 }

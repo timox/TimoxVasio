@@ -13,6 +13,7 @@
 #include "pwar_client_supervisor.h"
 #include "engine_version.h"
 #include "midi_patchbay.h"
+#include "ssl12_control.h"
 
 #include <windows.h>
 #include <winternl.h>
@@ -452,6 +453,7 @@ struct ControlApiServer::Impl {
     AudioController& controller;
     PwarConfigurationStore pwarConfiguration;
     PwarClientSupervisor pwarClient;
+    Ssl12Control ssl12;
     EngineDiagnostics& diagnostics;
     std::function<void()> stopRequest;
     std::vector<PhysicalAsioDriverInfo> physicalInventory;
@@ -1257,6 +1259,191 @@ struct ControlApiServer::Impl {
         if (configured) return;
         configured = true;
         server.set_payload_max_length(1024 * 1024);
+        const auto ssl12Json = [this] {
+            const auto state = ssl12.Snapshot();
+            Json preamps = Json::array();
+            for (std::size_t i = 0; i < state.preamps.size(); ++i) {
+                const auto& input = state.preamps[i];
+                preamps.push_back({{"channel", i + 1},
+                    {"phantom", input.phantom ? Json(*input.phantom) : Json(nullptr)},
+                    {"highPass", input.highPass ? Json(*input.highPass) : Json(nullptr)},
+                    {"lineInstrument", input.lineInstrument ? Json(*input.lineInstrument) : Json(nullptr)},
+                    {"polarity", input.polarity ? Json(*input.polarity) : Json(nullptr)}});
+            }
+            const auto meterArray = [](const auto& values) {
+                Json result = Json::array();
+                for (const auto& value : values) result.push_back(value ? Json(*value) : Json(nullptr));
+                return result;
+            };
+            Json meters{{"analogInputsDbfs", meterArray(state.analogInputPeakDbfs)},
+                {"line34Dbfs", Json::array({state.outputPeakDbfs[0] ? Json(*state.outputPeakDbfs[0]) : Json(nullptr),
+                    state.outputPeakDbfs[1] ? Json(*state.outputPeakDbfs[1]) : Json(nullptr)})},
+                {"headphoneADbfs", Json::array({state.outputPeakDbfs[2] ? Json(*state.outputPeakDbfs[2]) : Json(nullptr),
+                    state.outputPeakDbfs[3] ? Json(*state.outputPeakDbfs[3]) : Json(nullptr)})},
+                {"headphoneBDbfs", Json::array({state.outputPeakDbfs[4] ? Json(*state.outputPeakDbfs[4]) : Json(nullptr),
+                    state.outputPeakDbfs[5] ? Json(*state.outputPeakDbfs[5]) : Json(nullptr)})},
+                {"monitorDbfs", Json::array({state.outputPeakDbfs[6] ? Json(*state.outputPeakDbfs[6]) : Json(nullptr),
+                    state.outputPeakDbfs[7] ? Json(*state.outputPeakDbfs[7]) : Json(nullptr)})}};
+            Json statusObservations = Json::array();
+            for (const auto& observation : state.recentStatusObservations) {
+                statusObservations.push_back({{"observedAtUnixMs", observation.observedAtUnixMs},
+                    {"sampleRateWord", observation.sampleRateWord},
+                    {"unknownWords", observation.unknownWords},
+                    {"unknownTrailingWord", observation.unknownTrailingWord}});
+            }
+            Json statusChangeCounts = Json{{"sampleRateWord", state.statusFieldChangeCounts[0]},
+                {"unknownWord1", state.statusFieldChangeCounts[1]}, {"unknownWord2", state.statusFieldChangeCounts[2]},
+                {"unknownWord3", state.statusFieldChangeCounts[3]}, {"unknownTrailingWord", state.statusFieldChangeCounts[4]}};
+            const auto optionalBool = [](const std::optional<bool>& value) { return value ? Json(*value) : Json(nullptr); };
+            constexpr const char* busNames[]{"monitor", "line34", "headphoneA", "headphoneB"};
+            Json busMasterLevels = Json::array();
+            for (std::size_t i = 0; i < state.busMasterLastSentDb.size(); ++i)
+                busMasterLevels.push_back({{"bus", busNames[i]}, {"lastSentDb", state.busMasterLastSentDb[i] ? Json(*state.busMasterLastSentDb[i]) : Json(nullptr)}});
+            Json analogInputSends = Json::array();
+            for (const auto& channel : state.analogInputSendsLastSentDb) analogInputSends.push_back(meterArray(channel));
+            return Json{{"available", state.available}, {"serial", state.serial.empty() ? Json(nullptr) : Json(state.serial)},
+                {"actualSampleRateHz", state.actualSampleRateHz ? Json(*state.actualSampleRateHz) : Json(nullptr)},
+                {"statusNotification", {{"observationCount", state.statusObservationCount},
+                    {"fieldChangeCounts", std::move(statusChangeCounts)},
+                    {"recentObservations", std::move(statusObservations)}}},
+                {"ioMode", state.ioMode ? Json(*state.ioMode) : Json(nullptr)},
+                {"pendingIoMode", state.pendingIoMode ? Json(*state.pendingIoMode) : Json(nullptr)},
+                {"preamps", std::move(preamps)},
+                {"meters", std::move(meters)},
+                {"pendingPreamp", state.pendingPreampValue ? Json{{"control", state.pendingPreampControl},
+                    {"channel", state.pendingPreampChannel}, {"value", *state.pendingPreampValue}} : Json(nullptr)},
+                {"monitoring", {{"phaseInvertLeft", optionalBool(state.monitoring.phaseInvertLeft)},
+                    {"mono", optionalBool(state.monitoring.mono)}, {"dim", optionalBool(state.monitoring.dim)},
+                    {"cut", optionalBool(state.monitoring.cut)}, {"alt", optionalBool(state.monitoring.alt)},
+                    {"altSpeakerEnabled", optionalBool(state.monitoring.altSpeakerEnabled)}}},
+                {"pendingMonitor", state.pendingMonitorValue ? Json{{"control", state.pendingMonitorControl},
+                    {"value", *state.pendingMonitorValue}} : Json(nullptr)},
+                {"analogInputLevelLastSentDb", meterArray(state.analogInputLevelLastSentDb)},
+                {"pendingAnalogInputLevel", state.pendingAnalogInputLevelDb ? Json{{"channel", state.pendingAnalogInputLevelChannel},
+                    {"valueDb", *state.pendingAnalogInputLevelDb}} : Json(nullptr)},
+                {"analogInputSendsLastSentDb", std::move(analogInputSends)},
+                {"pendingAnalogInputSend", state.pendingAnalogInputSendDb ? Json{{"channel", state.pendingAnalogInputSendChannel},
+                    {"bus", state.pendingAnalogInputSendBus}, {"valueDb", *state.pendingAnalogInputSendDb}} : Json(nullptr)},
+                {"busMasterLevels", std::move(busMasterLevels)},
+                {"pendingBusMaster", state.pendingBusMasterDb ? Json{{"bus", state.pendingBusMaster}, {"valueDb", *state.pendingBusMasterDb}} : Json(nullptr)},
+                {"loopbackSourceLastSent", state.loopbackSourceLastSent ? Json(*state.loopbackSourceLastSent) : Json(nullptr)},
+                {"pendingLoopbackSource", state.pendingLoopbackSource ? Json(*state.pendingLoopbackSource) : Json(nullptr)},
+                {"error", state.error.empty() ? Json(nullptr) : Json(state.error)}};
+        };
+        server.Get("/api/v1/devices/ssl12", [this, ssl12Json](const httplib::Request& request, httplib::Response& response) {
+            setCors(request, response);
+            response.set_content(ssl12Json().dump(), "application/json; charset=utf-8");
+        });
+        server.Put("/api/v1/devices/ssl12", [this, ssl12Json](const httplib::Request& request, httplib::Response& response) {
+            setCors(request, response);
+            try {
+                const auto body = Json::parse(request.body);
+                if (!body.is_object()) {
+                    response.status = 400;
+                    response.set_content(Json{{"code", "INVALID_SSL12_CONTROL"}, {"message", "Expected an SSL 12 control object"}}.dump(), "application/json; charset=utf-8");
+                    return;
+                }
+                const auto deviceState = ssl12.Snapshot();
+                if (!deviceState.available) {
+                    response.status = 503;
+                    response.set_content(Json{{"code", "SSL12_UNAVAILABLE"}, {"message", deviceState.error}}.dump(), "application/json; charset=utf-8");
+                    return;
+                }
+                std::string error;
+                bool accepted = false;
+                if (body.size() == 1 && body.contains("ioMode") && body["ioMode"].is_boolean()) {
+                    accepted = ssl12.SetIoMode(body["ioMode"].get<bool>(), error);
+                } else if (body.size() == 1 && body.contains("loopbackSource") && body["loopbackSource"].is_number_integer()) {
+                    const auto source = body["loopbackSource"].get<std::int64_t>();
+                    if (source < 0 || source > 2) {
+                        response.status = 400;
+                        response.set_content(Json{{"code", "INVALID_SSL12_CONTROL"}, {"message", "Only None, Playback 1–2 and Playback 3–4 are verified loopback sources"}}.dump(), "application/json; charset=utf-8");
+                        return;
+                    }
+                    accepted = ssl12.SetLoopbackSource(static_cast<std::uint16_t>(source), error);
+                } else if (body.size() == 3 && body.contains("control") && body["control"].is_string() &&
+                    body.contains("channel") && body["channel"].is_number_integer() &&
+                    body.contains("value") && body["value"].is_boolean()) {
+                    const auto channel = body["channel"].get<std::int64_t>();
+                    const auto control = body["control"].get<std::string>();
+                    if (channel < 1 || channel > 4 ||
+                        (control != "phantom" && control != "highPass" && control != "lineInstrument" && control != "polarity") ||
+                        (control == "lineInstrument" && channel < 3)) {
+                        response.status = 400;
+                        response.set_content(Json{{"code", "INVALID_SSL12_CONTROL"}, {"message", "Unsupported preamp control or channel"}}.dump(), "application/json; charset=utf-8");
+                        return;
+                    }
+                    accepted = ssl12.SetPreampControl(static_cast<std::uint8_t>(channel), control, body["value"].get<bool>(), error);
+                } else if (body.size() == 2 && body.contains("control") && body["control"].is_string() &&
+                    body.contains("value") && body["value"].is_boolean()) {
+                    const auto control = body["control"].get<std::string>();
+                    if (control != "phaseInvertLeft" && control != "mono" && control != "dim" &&
+                        control != "cut" && control != "alt" && control != "altSpeakerEnabled") {
+                        response.status = 400;
+                        response.set_content(Json{{"code", "INVALID_SSL12_CONTROL"}, {"message", "Unsupported monitor control"}}.dump(), "application/json; charset=utf-8");
+                        return;
+                    }
+                    if (control == "alt" && body["value"].get<bool>() && deviceState.monitoring.altSpeakerEnabled != true) {
+                        response.status = 409;
+                        response.set_content(Json{{"code", "SSL12_PRECONDITION"}, {"message", "Enable the ALT speaker output before selecting it"}}.dump(), "application/json; charset=utf-8");
+                        return;
+                    }
+                    accepted = ssl12.SetMonitorControl(control, body["value"].get<bool>(), error);
+                } else if (body.size() == 2 && body.contains("bus") && body["bus"].is_string() &&
+                    body.contains("valueDb") && body["valueDb"].is_number()) {
+                    const auto bus = body["bus"].get<std::string>();
+                    if (bus != "monitor" && bus != "line34" && bus != "headphoneA" && bus != "headphoneB") {
+                        response.status = 400;
+                        response.set_content(Json{{"code", "INVALID_SSL12_CONTROL"}, {"message", "Unsupported output bus"}}.dump(), "application/json; charset=utf-8");
+                        return;
+                    }
+                    const auto valueDb = body["valueDb"].get<double>();
+                    if (!std::isfinite(valueDb) || valueDb < -85.0 || valueDb > 12.0) {
+                        response.status = 400;
+                        response.set_content(Json{{"code", "INVALID_SSL12_CONTROL"}, {"message", "Bus level must be between -85 and +12 dB"}}.dump(), "application/json; charset=utf-8");
+                        return;
+                    }
+                    accepted = ssl12.SetBusMasterLevel(bus, valueDb, error);
+                } else if (body.size() == 2 && body.contains("channel") && body["channel"].is_number_integer() &&
+                    body.contains("valueDb") && body["valueDb"].is_number()) {
+                    const auto channel = body["channel"].get<std::int64_t>();
+                    const auto valueDb = body["valueDb"].get<double>();
+                    if (channel < 1 || channel > 4 || !std::isfinite(valueDb) || valueDb < -85.0 || valueDb > 12.0) {
+                        response.status = 400;
+                        response.set_content(Json{{"code", "INVALID_SSL12_CONTROL"}, {"message", "Analog input mix level requires channel 1–4 and a level between -85 and +12 dB"}}.dump(), "application/json; charset=utf-8");
+                        return;
+                    }
+                    accepted = ssl12.SetAnalogInputLevel(static_cast<std::uint8_t>(channel), valueDb, error);
+                } else if (body.size() == 3 && body.contains("channel") && body["channel"].is_number_integer() &&
+                    body.contains("bus") && body["bus"].is_string() && body.contains("valueDb") && body["valueDb"].is_number()) {
+                    const auto channel = body["channel"].get<std::int64_t>();
+                    const auto bus = body["bus"].get<std::string>();
+                    const auto valueDb = body["valueDb"].get<double>();
+                    if (channel < 1 || channel > 4 || (bus != "monitor" && bus != "line34" && bus != "headphoneA" && bus != "headphoneB") ||
+                        !std::isfinite(valueDb) || valueDb < -85.0 || valueDb > 12.0) {
+                        response.status = 400;
+                        response.set_content(Json{{"code", "INVALID_SSL12_CONTROL"}, {"message", "Input send requires channel 1–4, a known output bus and a level between -85 and +12 dB"}}.dump(), "application/json; charset=utf-8");
+                        return;
+                    }
+                    accepted = ssl12.SetAnalogInputSend(static_cast<std::uint8_t>(channel), bus, valueDb, error);
+                } else {
+                    response.status = 400;
+                    response.set_content(Json{{"code", "INVALID_SSL12_CONTROL"}, {"message", "Expected ioMode or a validated SSL 12 control and value"}}.dump(), "application/json; charset=utf-8");
+                    return;
+                }
+                if (!accepted) {
+                    const bool busy = error.find("already in progress") != std::string::npos;
+                    response.status = busy ? 409 : 503;
+                    response.set_content(Json{{"code", busy ? "SSL12_BUSY" : "SSL12_UNAVAILABLE"}, {"message", error}}.dump(), "application/json; charset=utf-8");
+                    return;
+                }
+                response.status = 202;
+                response.set_content(ssl12Json().dump(), "application/json; charset=utf-8");
+            } catch (const Json::exception&) {
+                response.status = 400;
+                response.set_content(Json{{"code", "INVALID_SSL12_CONTROL"}, {"message", "Request body is not valid JSON"}}.dump(), "application/json; charset=utf-8");
+            }
+        });
         server.Get("/api/v1/pwar", [this](const httplib::Request& request, httplib::Response& response) {
             setCors(request, response);
             PwarSettings settings; std::string error;
@@ -1391,6 +1578,7 @@ struct ControlApiServer::Impl {
         server.Options("/api/v1/schemas/api-v1.json", optionsHandler);
         server.Options("/api/v1/application-profiles", optionsHandler);
         server.Options("/api/v1/pwar", optionsHandler);
+        server.Options("/api/v1/devices/ssl12", optionsHandler);
         server.Options("/api/v1/diagnostics", optionsHandler);
         server.Options("/api/v1/midi", optionsHandler);
         server.Options("/api/v1/midi/configuration", optionsHandler);
@@ -1418,7 +1606,8 @@ struct ControlApiServer::Impl {
                 auto lastPwarRevision = pwarClient.Revision();
                 websocket.send(Json{{"event", "pwar.client.status"},
                     {"payload", pwarClient.Snapshot()}}.dump());
-                auto lastMeterTime = std::chrono::steady_clock::now() - std::chrono::milliseconds(500);
+                auto lastMeterTime = std::chrono::steady_clock::now() - std::chrono::milliseconds(100);
+                auto lastObservationTime = std::chrono::steady_clock::now() - std::chrono::milliseconds(500);
                 auto lastCorrelationTime = std::chrono::steady_clock::now() - std::chrono::milliseconds(100);
                 const auto sendAudioMeters = [&](const Json& meterDevices) {
                     for (const auto& meter : controller.ReadMeters())
@@ -1445,14 +1634,19 @@ struct ControlApiServer::Impl {
                     {"payload", {{"stereoPairs", stereoPairsJson()}}}}.dump());
                 const auto sendPeriodicObservations = [&] {
                     const auto now = std::chrono::steady_clock::now();
-                    if (now - lastMeterTime < std::chrono::milliseconds(500)) return true;
-                    lastMeterTime = now;
-                    const auto observedDevices = driversJson();
-                    if (!websocket.send(Json{{"event", "supervision.observations"},
-                        {"payload", {{"owner", "engine"}, {"readAtUnixMs", supervisionReadTime()},
-                            {"clients", SupervisionClientObservations(observedDevices)},
-                            {"midi", midi ? SupervisionMidiObservations(midiSnapshotJson(midi->Snapshot())) : Json(nullptr)}}}}.dump())) return false;
-                    return sendAudioMeters(observedDevices);
+                    if (now - lastMeterTime >= std::chrono::milliseconds(100)) {
+                        lastMeterTime = now;
+                        if (!sendAudioMeters(devices)) return false;
+                    }
+                    if (now - lastObservationTime >= std::chrono::milliseconds(500)) {
+                        lastObservationTime = now;
+                        const auto observedDevices = driversJson();
+                        if (!websocket.send(Json{{"event", "supervision.observations"},
+                            {"payload", {{"owner", "engine"}, {"readAtUnixMs", supervisionReadTime()},
+                                {"clients", SupervisionClientObservations(observedDevices)},
+                                {"midi", midi ? SupervisionMidiObservations(midiSnapshotJson(midi->Snapshot())) : Json(nullptr)}}}}.dump())) return false;
+                    }
+                    return true;
                 };
                 while (websocket.is_open()) {
                     if (!sendPeriodicObservations()) break;
