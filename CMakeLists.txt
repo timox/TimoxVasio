@@ -328,6 +328,8 @@ include_directories(${ASIO_SDK_PATH}/host/pc)
 set(SOURCES
     ${SRC_DIR}/main.cpp
     ${SRC_DIR}/control_api_server.cpp
+    ${SRC_DIR}/ssl12_protocol.cpp
+    ${SRC_DIR}/ssl12_control.cpp
     ${SRC_DIR}/pwar_client_supervisor.cpp
     ${SRC_DIR}/audio_transport.cpp
     ${SRC_DIR}/audio_transport_status_reader.cpp
@@ -357,6 +359,7 @@ if(WIN32)
     endif()
 
     set(SOURCES ${SOURCES}
+        ${SRC_DIR}/ssl12_transport_win32.cpp
         ${ASIO_SDK_PATH}/host/pc/asiolist.cpp
         ${SRC_DIR}/native_audio_installed_transport_win32.cpp
         ${SRC_DIR}/native_audio_broker_transport.cpp
@@ -374,6 +377,21 @@ if(WIN32)
     if(MSVC)
         target_compile_options(TimoxVirtualAsioEngine PRIVATE /EHsc)
     endif()
+    add_executable(Ssl12ProtocolTests tests/ssl12_protocol_tests.cpp src/ssl12_protocol.cpp)
+    target_include_directories(Ssl12ProtocolTests PRIVATE ${INCLUDE_DIR})
+    if(MSVC)
+        target_compile_options(Ssl12ProtocolTests PRIVATE /EHsc)
+    endif()
+    add_test(NAME Ssl12ProtocolTests COMMAND Ssl12ProtocolTests)
+    add_executable(Ssl12ControlTests tests/ssl12_control_tests.cpp src/ssl12_control.cpp
+        src/ssl12_protocol.cpp src/ssl12_transport_win32.cpp)
+    target_include_directories(Ssl12ControlTests PRIVATE ${INCLUDE_DIR} ${SRC_DIR})
+    target_compile_definitions(Ssl12ControlTests PRIVATE NOMINMAX)
+    if(MSVC)
+        target_compile_options(Ssl12ControlTests PRIVATE /EHsc)
+    endif()
+    add_test(NAME Ssl12ControlTests COMMAND Ssl12ControlTests)
+    set_tests_properties(Ssl12ControlTests PROPERTIES TIMEOUT 10)
     add_executable(EngineInstanceGuardTests tests/engine_instance_guard_tests.cpp)
     target_include_directories(EngineInstanceGuardTests PRIVATE ${SRC_DIR})
     add_executable(PwarConfigurationStoreTests tests/pwar_configuration_store_tests.cpp)
