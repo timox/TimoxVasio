@@ -25,8 +25,8 @@ using namespace std::chrono_literals;
 
 class FakeTransport final : public Ssl12Transport {
 public:
-    explicit FakeTransport(bool answerHandshake = true, bool sendTelemetry = false)
-        : answerHandshake_(answerHandshake), sendTelemetry_(sendTelemetry) {}
+    explicit FakeTransport(bool answerHandshake = true, bool sendTelemetry = false, bool acknowledgeIoMode = false)
+        : answerHandshake_(answerHandshake), sendTelemetry_(sendTelemetry), acknowledgeIoMode_(acknowledgeIoMode) {}
 
     bool Open(std::string& serial, std::string& error) override {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -77,6 +77,14 @@ public:
             replies_.push_back(std::move(statusFrame));
             ready_.notify_one();
         }
+        if (acknowledgeIoMode_ && size >= 10 && bytes[0] == 0xff && bytes[1] == 0x6b &&
+            bytes[3] == 0x07 && bytes[5] == 0x0e) {
+            const std::uint8_t state[]{0x05, 0x00, 0x0e, 0x00, 0x00, 0x00, bytes[9], 0x00, 0x01};
+            std::vector<std::uint8_t> reply;
+            if (!ssl12::EncodeFrame(0x6c, state, sizeof(state), reply)) { error = "cannot encode fake I/O Mode acknowledgement"; return false; }
+            replies_.push_back(std::move(reply));
+            ready_.notify_one();
+        }
         error.clear();
         return true;
     }
@@ -114,6 +122,7 @@ private:
     std::vector<std::vector<std::uint8_t>> writes_;
     bool answerHandshake_;
     bool sendTelemetry_;
+    bool acknowledgeIoMode_;
     bool open_ = false;
 };
 
@@ -165,11 +174,30 @@ bool testHardwareMeterAndSampleRateSnapshots() {
     CHECK(std::abs(*state.outputPeakDbfs[0] - (-12.0)) < 0.1);
     return true;
 }
+
+bool testIoModeChangesOnlyAfterReadback() {
+    auto fake = std::make_unique<FakeTransport>(true, false, true);
+    auto* observed = fake.get();
+    Ssl12Control control(std::move(fake));
+    CHECK(waitFor([&] { return control.Snapshot().available; }, 1500ms));
+
+    std::string error;
+    CHECK(control.SetIoMode(false, error));
+    CHECK(waitFor([&] {
+        const auto state = control.Snapshot();
+        return state.ioMode == false && !state.pendingIoMode.has_value();
+    }, 500ms));
+    std::vector<std::uint8_t> expected;
+    CHECK(ssl12::EncodeIoModeSet(false, expected));
+    CHECK(observed->HasWrite(expected));
+    CHECK(control.Snapshot().error.empty());
+    return true;
+}
 }
 
 int main() {
     if (!testWorkerHandshakeAndButtonCommand() || !testHandshakeFailureStaysUnavailable() ||
-        !testHardwareMeterAndSampleRateSnapshots()) return 1;
+        !testHardwareMeterAndSampleRateSnapshots() || !testIoModeChangesOnlyAfterReadback()) return 1;
     std::puts("SSL 12 control tests passed");
     return 0;
 }
