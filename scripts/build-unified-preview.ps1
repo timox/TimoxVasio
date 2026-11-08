@@ -106,6 +106,8 @@ foreach ($schema in $lock.schemas) {
 }
 $lockJson = ($lock | ConvertTo-Json -Depth 20).Replace("`r`n", "`n")
 [IO.File]::WriteAllText($lockPath, $lockJson + "`n", [Text.UTF8Encoding]::new($false))
+$archiveScript = Join-Path $gui 'scripts\build-driver-archive.ps1'
+& $archiveScript
 if ($Package) {
     Write-Output "Preview components built from $revision; packaging the verified installer."
     Push-Location $gui

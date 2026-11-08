@@ -66,7 +66,7 @@ test('release packaging rejects incompatible engine/PWAR versions, pins, receipt
     fs.writeFileSync(path.join(backend, 'engine-build.json'), JSON.stringify(receipt));
     fs.writeFileSync(path.join(root, 'artifacts.lock.json'), `${JSON.stringify(lock)}\n`);
     assert.doesNotThrow(() => writeManifest(root, lock));
-    for (const [key, wrong] of Object.entries({version:'1.2.7', revision:'0'.repeat(40), dirty:true,
+    for (const [key, wrong] of Object.entries({version:'1.2.7-test', revision:'0'.repeat(40), dirty:true,
         windowsMidiServices:false, binarySha256:'f'.repeat(64), apiVersion:'1.0', pwarClientSha256:'0'.repeat(64)})) {
         const previous = receipt[key]; receipt[key] = wrong; write();
         assert.throws(() => checkEngine(root, lock), /Engine build does not match/);

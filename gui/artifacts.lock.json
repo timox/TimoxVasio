@@ -71,7 +71,7 @@
     "status": "1.3.0-preview-not-released",
     "driver": {
       "repository": "timox/TimoxVasio",
-      "version": "1.2.7-test",
+      "version": "1.2.7",
       "revision": "126a8b1f303770d28a1b7d50268b651348e39a55",
       "bundled": true,
       "sha256": "be4b60e6a7569532367800d1a64d0f4c07e4d0fb63fcfdbb79a1729dab845716"
