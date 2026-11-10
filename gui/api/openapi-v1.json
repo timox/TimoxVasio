@@ -3,7 +3,7 @@
   "info": {
     "title": "TimoxVasio Local Control API",
     "version": "1.1.0",
-    "description": "Control contract for the local TimoxVasio audio engine. API 1.1 retains /api/v1 paths and vasio.api.v1 WebSocket subprotocol. The API binds only to 127.0.0.1. HTTP exposes confirmed state, clockSource (asio or software), clockCapabilities and cached ASIO/WASAPI inventory. Direct TimoxVasio ASIO clients include read-only callback and block-exchange activity; this proves driver callback delivery, not non-silent audio. configuration.apply accepts optional clockSource and wasapiBridges; omission preserves each inside the revision transaction, while wasapiBridges:[] removes all bridges. Bridge arrays replace the complete bridge configuration, with at most 32 unique ASCII IDs of 1..128 letters, digits, underscore or hyphen. Capture, render and endpointLoopback use exactly one explicit endpointId or defaultRole selector. A processLoopback bridge instead requires processId, processCreationTime and processImagePath. It creates a separate Timox-owned graph source by copying shared audio from that process tree; it does not redirect the app's playback or make it a direct Timox ASIO client. If the same app opens TimoxVasio.dll, its ASIO buffers and the copied source remain separate graph objects. Software mode requires physicalDriverId null, integer sampleRate 8000..384000 and bufferFrames 16..8192. configuredWasapiBridges records intent; wasapiBridges reports one status per configured bridge, including disabled or unavailable bridges. generationId is a decimal string; formats and graph ports are available only for allocated generations. Health counters ending in Frames use frames, duration fields use 100 ns, HRESULT errors are signed integers (0 means success), and correctionPpm=(ratio/nominalRatio-1)*1000000. GET state reads cached inventory; GET wasapi-devices explicitly refreshes it. The WebSocket controls audio, routes, measurements and diagnostics. Audio samples use shared memory and never travel through this API."
+    "description": "Control contract for the local TimoxVasio audio engine. API 1.1 retains /api/v1 paths and vasio.api.v1 WebSocket subprotocol. The API binds only to 127.0.0.1. HTTP exposes confirmed state, clockSource (asio or software), clockCapabilities and cached ASIO/WASAPI inventory. Direct TimoxVasio ASIO clients include read-only callback and block-exchange activity; this proves driver callback delivery, not non-silent audio. configuration.apply accepts optional clockSource and wasapiBridges; omission preserves each inside the revision transaction, while wasapiBridges:[] removes all bridges. Bridge arrays replace the complete bridge configuration, with at most 32 unique ASCII IDs of 1..128 letters, digits, underscore or hyphen. Capture, render and endpointLoopback use exactly one explicit endpointId or defaultRole selector. A processLoopback bridge accepts a persistent processName selector that groups matching live process-tree roots under one stable graph source; the legacy processId, processCreationTime and processImagePath selector remains readable. It creates a separate Timox-owned graph source by copying shared audio from that process tree; it does not redirect the app's playback or make it a direct Timox ASIO client. If the same app opens TimoxVasio.dll, its ASIO buffers and the copied source remain separate graph objects. Software mode requires physicalDriverId null, integer sampleRate 8000..384000 and bufferFrames 16..8192. configuredWasapiBridges records intent; wasapiBridges reports one status per configured bridge, including disabled or unavailable bridges. generationId is a decimal string; formats and graph ports are available only for allocated generations. Health counters ending in Frames use frames, duration fields use 100 ns, HRESULT errors are signed integers (0 means success), and correctionPpm=(ratio/nominalRatio-1)*1000000. GET state reads cached inventory; GET wasapi-devices explicitly refreshes it. The WebSocket controls audio, routes, measurements and diagnostics. Audio samples use shared memory and never travel through this API."
   },
   "servers": [
     {
@@ -23,12 +23,16 @@
       },
       "put": {
         "operationId": "setSsl12Control",
-        "summary": "Request an SSL 12 control change",
+        "summary": "Request an SSL 12 control or mixer-strip change",
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"oneOf": [
+          {"$ref": "#/components/schemas/Ssl12EnableRequest"},
           {"$ref": "#/components/schemas/Ssl12IoModeRequest"},
           {"$ref": "#/components/schemas/Ssl12PreampRequest"},
           {"$ref": "#/components/schemas/Ssl12MonitorRequest"},
           {"$ref": "#/components/schemas/Ssl12HeadphoneBusModeRequest"},
+          {"$ref": "#/components/schemas/Ssl12MixerStripRequest"},
+          {"$ref": "#/components/schemas/Ssl12MixerStripSendRequest"},
+          {"$ref": "#/components/schemas/Ssl12DirectRouteRequest"},
           {"$ref": "#/components/schemas/Ssl12AnalogInputLevelRequest"},
           {"$ref": "#/components/schemas/Ssl12AnalogInputSendRequest"},
           {"$ref": "#/components/schemas/Ssl12BusMasterRequest"},
@@ -180,7 +184,7 @@
       "get": {
         "operationId": "controlEngineWebSocket",
         "summary": "Upgrade to the TimoxVasio control WebSocket",
-        "description": "Connect with the vasio.api.v1 subprotocol. engine.start and engine.stop control audio while leaving the local API available; stopping is refused while a TimoxVasio ASIO client is attached. audio.meter events are sent only for routed endpoints at approximately 10 updates per second per endpoint and include peakDbfs plus BS.1770 K-weighted shortTermLufs over a rolling 3-second window (null during initial fill, then refreshed as signal data arrives). This API publication cadence is independent of display refresh and the LUFS window. audio.correlation reports a rolling wide-band L/R correlation for one active routed stereo pair. Audio sample transport remains on the ASIO/shared-memory path. See x-websocket for message schemas.",
+        "description": "Connect with the vasio.api.v1 subprotocol. engine.start and engine.stop control audio while leaving the local API available; stopping is refused while a TimoxVasio ASIO client is attached. audio.testSignal.start and audio.testSignal.stop control a fixed 1 kHz, -30 dBFS graph source which follows configured routes. audio.meter events are sent only for routed endpoints at approximately 10 updates per second per endpoint and include peakDbfs plus BS.1770 K-weighted shortTermLufs over a rolling 3-second window (null during initial fill, then refreshed as signal data arrives). This API publication cadence is independent of display refresh and the LUFS window. audio.correlation reports a rolling wide-band L/R correlation for one active routed stereo pair. Audio sample transport remains on the ASIO/shared-memory path. See x-websocket for message schemas.",
         "responses": { "101": { "description": "WebSocket protocol upgrade" } },
         "x-websocket": {
           "subprotocol": "vasio.api.v1",
@@ -191,8 +195,8 @@
               { "$ref": "#/components/schemas/Event" }
             ]
           },
-          "commands": ["engine.start", "engine.stop", "configuration.apply", "audio.correlation.start", "audio.correlation.stop", "performance.measurements.set"],
-          "events": ["engine.status", "devices.changed", "routes.changed", "audio.meter", "audio.stereoPairs.changed", "audio.correlation", "engine.error"]
+          "commands": ["engine.start", "engine.stop", "configuration.apply", "audio.correlation.start", "audio.correlation.stop", "audio.testSignal.start", "audio.testSignal.stop", "client.routing.publish", "performance.measurements.set"],
+          "events": ["engine.status", "devices.changed", "routes.changed", "audio.meter", "audio.stereoPairs.changed", "audio.correlation", "audio.testSignal.changed", "client.routing.changed", "engine.error"]
         }
       }
     }
@@ -208,10 +212,14 @@
       "ApplicationProfilesUpdate": { "$ref": "./schemas/api-v1.json#/definitions/applicationProfilesUpdate" },
       "Diagnostics": { "$ref": "./schemas/api-v1.json#/definitions/diagnostics" },
       "Ssl12State": { "$ref": "./schemas/api-v1.json#/definitions/ssl12State" },
+      "Ssl12EnableRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12EnableRequest" },
       "Ssl12IoModeRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12IoModeRequest" },
       "Ssl12PreampRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12PreampRequest" },
       "Ssl12MonitorRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12MonitorRequest" },
       "Ssl12HeadphoneBusModeRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12HeadphoneBusModeRequest" },
+      "Ssl12MixerStripRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12MixerStripRequest" },
+      "Ssl12MixerStripSendRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12MixerStripSendRequest" },
+      "Ssl12DirectRouteRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12DirectRouteRequest" },
       "Ssl12AnalogInputLevelRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12AnalogInputLevelRequest" },
       "Ssl12AnalogInputSendRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12AnalogInputSendRequest" },
       "Ssl12BusMasterRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12BusMasterRequest" },
@@ -224,6 +232,10 @@
       "EngineResetCommand": { "$ref": "./schemas/api-v1.json#/definitions/engineResetCommand" },
       "CorrelationStartCommand": { "$ref": "./schemas/api-v1.json#/definitions/correlationStartCommand" },
       "CorrelationStopCommand": { "$ref": "./schemas/api-v1.json#/definitions/correlationStopCommand" },
+      "TestSignalStartCommand": { "$ref": "./schemas/api-v1.json#/definitions/testSignalStartCommand" },
+      "TestSignalStopCommand": { "$ref": "./schemas/api-v1.json#/definitions/testSignalStopCommand" },
+      "ClientRoutingReport": { "$ref": "./schemas/api-v1.json#/definitions/clientRoutingReport" },
+      "ClientRoutingPublishCommand": { "$ref": "./schemas/api-v1.json#/definitions/clientRoutingPublishCommand" },
       "PerformanceMeasurementsSetCommand": { "$ref": "./schemas/api-v1.json#/definitions/performanceMeasurementsSetCommand" },
       "Response": { "$ref": "./schemas/api-v1.json#/definitions/response" },
       "Event": { "$ref": "./schemas/api-v1.json#/definitions/event" },

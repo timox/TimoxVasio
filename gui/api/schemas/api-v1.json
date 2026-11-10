@@ -6,10 +6,14 @@
     { "$ref": "#/definitions/state" },
     { "$ref": "#/definitions/drivers" },
     { "$ref": "#/definitions/ssl12State" },
+    { "$ref": "#/definitions/ssl12EnableRequest" },
     { "$ref": "#/definitions/ssl12IoModeRequest" },
     { "$ref": "#/definitions/ssl12PreampRequest" },
     { "$ref": "#/definitions/ssl12MonitorRequest" },
     { "$ref": "#/definitions/ssl12HeadphoneBusModeRequest" },
+    { "$ref": "#/definitions/ssl12MixerStripRequest" },
+    { "$ref": "#/definitions/ssl12MixerStripSendRequest" },
+    { "$ref": "#/definitions/ssl12DirectRouteRequest" },
     { "$ref": "#/definitions/ssl12AnalogInputLevelRequest" },
     { "$ref": "#/definitions/ssl12AnalogInputSendRequest" },
     { "$ref": "#/definitions/ssl12BusMasterRequest" },
@@ -23,6 +27,9 @@
     { "$ref": "#/definitions/engineResetCommand" },
     { "$ref": "#/definitions/correlationStartCommand" },
     { "$ref": "#/definitions/correlationStopCommand" },
+    { "$ref": "#/definitions/testSignalStartCommand" },
+    { "$ref": "#/definitions/testSignalStopCommand" },
+    { "$ref": "#/definitions/clientRoutingPublishCommand" },
     { "$ref": "#/definitions/performanceMeasurementsSetCommand" },
     { "$ref": "#/definitions/response" },
     { "$ref": "#/definitions/event" }
@@ -40,13 +47,13 @@
     },
     "wasapiBridgeConfiguration": {
       "type":"object", "additionalProperties":false, "required":["id","kind"],
-      "oneOf":[{"required":["endpointId"],"not":{"anyOf":[{"required":["defaultRole"]},{"required":["processId"]},{"required":["processCreationTime"]},{"required":["processImagePath"]}]}},{"required":["defaultRole"],"not":{"anyOf":[{"required":["endpointId"]},{"required":["processId"]},{"required":["processCreationTime"]},{"required":["processImagePath"]}]}},{"required":["processId","processCreationTime","processImagePath"],"not":{"anyOf":[{"required":["endpointId"]},{"required":["defaultRole"]}]}}],
-      "allOf":[{"if":{"properties":{"kind":{"enum":["capture","render","endpointLoopback"]}},"required":["kind"]},"then":{"not":{"anyOf":[{"required":["processId"]},{"required":["processCreationTime"]},{"required":["processImagePath"]}]}}},{"if":{"properties":{"kind":{"const":"processLoopback"}},"required":["kind"]},"then":{"required":["processId","processCreationTime","processImagePath"],"not":{"anyOf":[{"required":["endpointId"]},{"required":["defaultRole"]}]}}}],
+      "oneOf":[{"required":["endpointId"],"not":{"anyOf":[{"required":["defaultRole"]},{"required":["processId"]},{"required":["processCreationTime"]},{"required":["processImagePath"]},{"required":["processName"]}]}},{"required":["defaultRole"],"not":{"anyOf":[{"required":["endpointId"]},{"required":["processId"]},{"required":["processCreationTime"]},{"required":["processImagePath"]},{"required":["processName"]}]}},{"required":["processName"],"not":{"anyOf":[{"required":["endpointId"]},{"required":["defaultRole"]},{"required":["processId"]},{"required":["processCreationTime"]},{"required":["processImagePath"]}]}},{"required":["processId","processCreationTime","processImagePath"],"not":{"anyOf":[{"required":["endpointId"]},{"required":["defaultRole"]},{"required":["processName"]}]}}],
+      "allOf":[{"if":{"properties":{"kind":{"enum":["capture","render","endpointLoopback"]}},"required":["kind"]},"then":{"not":{"anyOf":[{"required":["processId"]},{"required":["processCreationTime"]},{"required":["processImagePath"]},{"required":["processName"]}]}}},{"if":{"properties":{"kind":{"const":"processLoopback"}},"required":["kind"]},"then":{"oneOf":[{"required":["processName"]},{"required":["processId","processCreationTime","processImagePath"]}],"not":{"anyOf":[{"required":["endpointId"]},{"required":["defaultRole"]}]}}}],
       "properties": {
         "id":{"type":"string","pattern":"^[A-Za-z0-9_-]+$","maxLength":128},
         "enabled":{"type":"boolean","default":true}, "kind":{"enum":["capture","render","endpointLoopback","processLoopback"],"description":"A processLoopback bridge creates an app audio copy owned by Timox and adds it as a separate graph source; it does not create a Timox ASIO client connection or redirect playback. The same process may also appear separately as an ASIO client if it opens the Timox virtual driver."},
         "endpointId":{"type":"string","minLength":1,"maxLength":32768,"pattern":"^[^\\u0000]+$"},
-        "processId":{"type":"integer","minimum":1,"maximum":4294967295,"description":"Process whose shared Windows audio Timox copies into a separate graph source. This does not establish that the process opened the Timox ASIO driver."},"processCreationTime":{"type":"string","pattern":"^[0-9]{1,20}$","description":"Decimal process creation timestamp paired with processId to distinguish this process instance from another process reusing the PID."},"processImagePath":{"type":"string","minLength":1,"maxLength":32768,"description":"Executable image path paired with processId and processCreationTime to validate the process selected for copying; it does not identify the process's audio API."},
+        "processId":{"type":"integer","minimum":1,"maximum":4294967295,"description":"Legacy process-instance selector; retained for saved configurations."},"processCreationTime":{"type":"string","pattern":"^[0-9]{1,20}$","description":"Decimal process creation timestamp paired with processId to distinguish this process instance from another process reusing the PID."},"processImagePath":{"type":"string","minLength":1,"maxLength":32768,"description":"Executable image path paired with processId and processCreationTime to validate the process selected for copying."},"processName":{"type":"string","minLength":1,"maxLength":260,"pattern":"^[^\\\\/]+$","description":"Executable basename. The bridge follows and groups all matching live process-tree roots across restarts."},
         "defaultRole":{"enum":["console","multimedia","communications"]},
         "bufferDuration100ns":{"type":"integer","minimum":0,"maximum":10000000,"default":0}
       }
@@ -116,9 +123,10 @@
       "required":["id","state","generationId","retryAttempt","retryInMs","effectiveInfo","graphFormat","inputEndpoints","outputEndpoints","health"],
       "properties": {
         "id":{"type":"string","pattern":"^[A-Za-z0-9_-]+$","maxLength":128},
-        "state":{"enum":["idle","starting","disabled","priming","running","retrying","failed","stopped"]},
+        "state":{"enum":["idle","starting","disabled","priming","running","retrying","failed","stopped","unavailable"]},
         "generationId":{"type":"string","pattern":"^[0-9]+$","description":"Decimal uint64 string preserves exact identity in JavaScript. 0 means no generation."},
         "retryAttempt":{"type":"integer","minimum":0},"retryInMs":{"type":"integer","minimum":0},
+        "matchedProcessIds":{"type":"array","items":{"type":"integer","minimum":1,"maximum":4294967295},"description":"Live process-tree roots captured by a processName bridge."},
         "effectiveInfo":{"oneOf":[{"$ref":"#/definitions/wasapiStreamInfo"},{"type":"null"}]},
         "graphFormat":{"oneOf":[{"$ref":"#/definitions/wasapiGraphFormat"},{"type":"null"}]},
         "inputEndpoints":{"type":"array","items":{"$ref":"#/definitions/endpoint"}},
@@ -295,7 +303,7 @@
     },
     "state": {
       "type": "object",
-      "required": ["apiVersion", "engine", "physicalDrivers", "virtualDrivers", "routes", "configuredRoutes", "stereoPairs", "bufferHealth", "performanceMeasurements"],
+      "required": ["apiVersion", "engine", "physicalDrivers", "virtualDrivers", "routes", "configuredRoutes", "stereoPairs", "bufferHealth", "performanceMeasurements", "testSignal", "clientRoutings"],
       "properties": {
         "apiVersion": { "enum": ["1.0", "1.1"] },
         "configurationRevision": { "type": "integer", "minimum": 0 },
@@ -312,7 +320,9 @@
         "configuredRoutes": { "type": "array", "description": "All saved routes, including application routes waiting for a client with an active channel.", "items": { "$ref": "#/definitions/route" } },
         "bufferHealth": { "oneOf": [{ "$ref": "#/definitions/bufferHealth" }, { "type": "null" }] },
         "performanceMeasurements": { "$ref": "#/definitions/performanceMeasurements" },
-        "stereoPairs": { "type": "array", "items": { "$ref": "#/definitions/stereoPair" } }
+        "stereoPairs": { "type": "array", "items": { "$ref": "#/definitions/stereoPair" } },
+        "testSignal": { "$ref": "#/definitions/testSignalState" },
+        "clientRoutings": { "type": "array", "items": { "$ref": "#/definitions/clientRoutingReport" } }
       },
       "additionalProperties": false,
       "allOf":[{"if":{"properties":{"apiVersion":{"const":"1.1"}}},"then":{"required":["wasapiDevices","wasapiInventoryError","configuredWasapiBridges","wasapiBridges"]}}]
@@ -489,8 +499,9 @@
       "additionalProperties": false
     },
     "ssl12State": {
-      "type": "object", "required": ["available", "serial", "ioMode", "pendingIoMode", "preamps", "pendingPreamp", "monitoring", "pendingMonitor", "headphoneBusModes", "pendingHeadphoneBusMode", "analogInputLevelLastSentDb", "pendingAnalogInputLevel", "analogInputSendsLastSentDb", "pendingAnalogInputSend", "busMasterLevels", "pendingBusMaster", "loopbackSourceLastSent", "pendingLoopbackSource", "error"],
+      "type": "object", "required": ["enabled", "available", "serial", "ioMode", "pendingIoMode", "preamps", "pendingPreamp", "monitoring", "pendingMonitor", "headphoneBusModes", "pendingHeadphoneBusMode", "mixerStrips", "mixerMatrixLastSent", "pendingMixerStrip", "mixerStripSends", "mixerStripSendsLastSentDb", "pendingMixerStripSend", "analogInputLevelLastSentDb", "pendingAnalogInputLevel", "analogInputSendsLastSentDb", "pendingAnalogInputSend", "busMasterLevels", "pendingBusMaster", "loopbackSourceLastSent", "pendingLoopbackSource", "error"],
       "properties": {
+        "enabled": {"type": "boolean", "description": "Whether Timox is actively polling the optional SSL 12 control interface."},
         "available": {"type": "boolean"},
         "serial": {"type": ["string", "null"]},
         "actualSampleRateHz": {"type": ["integer", "null"], "minimum": 8000, "maximum": 768000, "description": "Current SSL 12 sample-rate readback from the observed 0x6c/0x11 notification; null until received. Does not identify clock source."},
@@ -504,14 +515,20 @@
         "pendingMonitor": {"oneOf": [{"$ref": "#/definitions/ssl12MonitorRequest"}, {"type": "null"}]},
         "headphoneBusModes": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref": "#/definitions/ssl12HeadphoneBusModes"}},
         "pendingHeadphoneBusMode": {"oneOf": [{"$ref": "#/definitions/ssl12HeadphoneBusModeRequest"}, {"type": "null"}]},
+        "mixerStrips": {"type": "array", "minItems": 8, "maxItems": 8, "description": "Host-owned desired strip state, persisted separately from device feedback.", "items": {"$ref": "#/definitions/ssl12MixerStripRequest"}},
+        "mixerMatrixLastSent": {"type": "array", "minItems": 16, "maxItems": 16, "description": "Last main-matrix linear gains sent by Timox; the continuous writes have no device acknowledgement.", "items": {"type": ["integer", "null"], "minimum": 0, "maximum": 4294967295}},
+        "pendingMixerStrip": {"type": ["integer", "null"], "minimum": 1, "maximum": 8},
+        "mixerStripSendsLastSentDb": {"type": "array", "minItems": 8, "maxItems": 8, "description": "Last auxiliary send levels sent by Timox; these continuous writes have no device acknowledgement.", "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": ["number", "null"], "minimum": -85, "maximum": 12}}},
+        "mixerStripSends": {"type": "array", "minItems": 8, "maxItems": 8, "description": "Host-owned target send levels, distinct from the last unacknowledged values sent to the device.", "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": ["number", "null"], "minimum": -85, "maximum": 12}}},
+        "pendingMixerStripSend": {"oneOf": [{"$ref": "#/definitions/ssl12MixerStripSendRequest"}, {"type": "null"}]},
         "analogInputLevelLastSentDb": {"type": "array", "minItems": 4, "maxItems": 4, "description": "Last mixer levels sent by Timox for analog inputs; continuous writes are not acknowledged by the device.", "items": {"type": ["number", "null"], "minimum": -85, "maximum": 12}},
         "pendingAnalogInputLevel": {"oneOf": [{"$ref": "#/definitions/ssl12AnalogInputLevelRequest"}, {"type": "null"}]},
-        "analogInputSendsLastSentDb": {"type": "array", "minItems": 4, "maxItems": 4, "description": "Last centered send levels sent by Timox, ordered by analog input and then Monitor, Line 3–4, Headphones A, Headphones B. These values are not read back from the device.", "items": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": ["number", "null"], "minimum": -85, "maximum": 12}}},
+        "analogInputSendsLastSentDb": {"type": "array", "minItems": 4, "maxItems": 4, "description": "Last centered auxiliary send levels sent by Timox, ordered by analog input and then Line 3–4, Headphones A, Headphones B. Monitor is the main mix, not a send. These values are not read back from the device.", "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": ["number", "null"], "minimum": -85, "maximum": 12}}},
         "pendingAnalogInputSend": {"oneOf": [{"$ref": "#/definitions/ssl12AnalogInputSendRequest"}, {"type": "null"}]},
         "busMasterLevels": {"type": "array", "minItems": 4, "maxItems": 4, "description": "Last levels sent by Timox; the device does not acknowledge these continuous fader writes.", "items": {"$ref": "#/definitions/ssl12BusMasterLevel"}},
         "pendingBusMaster": {"oneOf": [{"$ref": "#/definitions/ssl12BusMasterRequest"}, {"type": "null"}]},
         "loopbackSourceLastSent": {"type": ["integer", "null"], "enum": [0, 1, 2, 3, 4, 5, 6, 7, 8, null], "description": "Last loopback source sent by Timox: None, Playback 1-2, Playback 3-4, Playback 5-6, Playback 7-8, Monitor, Line 3-4, Headphones A, Headphones B; not read back from the SSL 12."},
-        "pendingLoopbackSource": {"type": ["integer", "null"], "enum": [0, 1, 2, 3, 4, 5, 6, 7, 8, null]},
+        "pendingLoopbackSource": {"type": ["integer", "null"], "enum": [0, 1, 2, null]},
         "error": {"type": ["string", "null"]}
       },
       "additionalProperties": false
@@ -569,6 +586,11 @@
       "properties": {"ioMode": {"type": "boolean"}},
       "additionalProperties": false
     },
+    "ssl12EnableRequest": {
+      "type": "object", "required": ["enabled"],
+      "properties": {"enabled": {"type": "boolean", "description": "Enable or disable the optional SSL 12 control module."}},
+      "additionalProperties": false
+    },
     "ssl12PreampRequest": {
       "type": "object", "required": ["control", "channel", "value"],
       "properties": {
@@ -605,6 +627,30 @@
       "properties": {"bus": {"enum": ["headphoneA", "headphoneB"]}, "mode": {"enum": ["mono", "cut", "follow"]}, "value": {"type": "boolean"}},
       "additionalProperties": false
     },
+    "ssl12MixerStripRequest": {
+      "type": "object", "required": ["strip", "faderDb", "pan", "mute", "solo"],
+      "properties": {
+        "strip": {"type": "integer", "minimum": 1, "maximum": 8},
+        "faderDb": {"type": ["number", "null"], "minimum": -85, "maximum": 12, "description": "Null mutes the strip; numeric values are the host-owned fader state."},
+        "pan": {"type": "number", "minimum": -100, "maximum": 100},
+        "mute": {"type": "boolean"}, "solo": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    },
+    "ssl12MixerStripSendRequest": {
+      "type": "object", "required": ["strip", "bus", "valueDb"],
+      "properties": {"strip": {"type": "integer", "minimum": 1, "maximum": 8},
+        "bus": {"enum": ["line34", "headphoneA", "headphoneB"]},
+        "valueDb": {"type": "number", "minimum": -85, "maximum": 12}},
+      "additionalProperties": false
+    },
+    "ssl12DirectRouteRequest": {
+      "type": "object", "required": ["directRoute"],
+      "properties": {"directRoute": {"type": "object", "required": ["strip", "enabled"],
+        "properties": {"strip": {"type": "integer", "minimum": 5, "maximum": 8}, "enabled": {"type": "boolean"}},
+        "additionalProperties": false}},
+      "additionalProperties": false
+    },
     "ssl12BusMasterLevel": {
       "type": "object", "required": ["bus", "lastSentDb"],
       "properties": {"bus": {"enum": ["monitor", "line34", "headphoneA", "headphoneB"]}, "lastSentDb": {"type": ["number", "null"]}},
@@ -617,7 +663,7 @@
     },
     "ssl12AnalogInputSendRequest": {
       "type": "object", "required": ["channel", "bus", "valueDb"],
-      "properties": {"channel": {"type": "integer", "minimum": 1, "maximum": 4}, "bus": {"enum": ["monitor", "line34", "headphoneA", "headphoneB"]}, "valueDb": {"type": "number", "minimum": -85, "maximum": 12, "description": "Centered input send level. Timox writes equal left and right matrix cells with the documented -3 dB center pan; -85 maps to device mute."}},
+      "properties": {"channel": {"type": "integer", "minimum": 1, "maximum": 4}, "bus": {"enum": ["line34", "headphoneA", "headphoneB"]}, "valueDb": {"type": "number", "minimum": -85, "maximum": 12, "description": "Centered auxiliary send level. Timox writes equal left and right matrix cells with the documented -3 dB center pan; -85 maps to device mute."}},
       "additionalProperties": false
     },
     "ssl12BusMasterRequest": {
@@ -690,6 +736,39 @@
       "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "command": { "const": "audio.correlation.stop" } },
       "additionalProperties": false
     },
+    "testSignalStartCommand": {
+      "type": "object", "required": ["id", "command"],
+      "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "command": { "const": "audio.testSignal.start" } },
+      "additionalProperties": false
+    },
+    "testSignalStopCommand": {
+      "type": "object", "required": ["id", "command"],
+      "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "command": { "const": "audio.testSignal.stop" } },
+      "additionalProperties": false
+    },
+    "testSignalState": {
+      "type": "object", "required": ["active", "frequencyHz", "levelDbfs"],
+      "properties": { "active": { "type": "boolean" }, "frequencyHz": { "const": 1000 }, "levelDbfs": { "const": -30 } },
+      "additionalProperties": false
+    },
+    "clientRoutingReport": {
+      "type": "object", "required": ["clientId", "processId", "processName", "revision", "sources", "outputs", "routes"],
+      "properties": {
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "processId": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+        "processName": { "type": "string", "minLength": 1, "maxLength": 260 },
+        "revision": { "type": "integer", "minimum": 0 },
+        "sources": { "type": "array", "maxItems": 64, "items": { "type": "object", "required": ["id", "name", "inputChannels", "gain", "mute"], "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "name": { "type": "string", "minLength": 1, "maxLength": 128 }, "inputChannels": { "$ref": "#/definitions/clientRoutingChannels" }, "gain": { "type": "number", "minimum": 0, "maximum": 16 }, "mute": { "type": "boolean" } }, "additionalProperties": false } },
+        "outputs": { "type": "array", "maxItems": 64, "items": { "type": "object", "required": ["id", "name", "outputChannels", "gain"], "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "name": { "type": "string", "minLength": 1, "maxLength": 128 }, "outputChannels": { "$ref": "#/definitions/clientRoutingChannels" }, "gain": { "type": "number", "minimum": 0, "maximum": 16 } }, "additionalProperties": false } },
+        "routes": { "type": "array", "maxItems": 4096, "items": { "type": "object", "required": ["sourceId", "outputId", "gain"], "properties": { "sourceId": { "type": "string", "minLength": 1, "maxLength": 128 }, "outputId": { "type": "string", "minLength": 1, "maxLength": 128 }, "gain": { "type": "number", "minimum": 0, "maximum": 16 } }, "additionalProperties": false } }
+      }, "additionalProperties": false
+    },
+    "clientRoutingChannels": { "type": "array", "minItems": 1, "maxItems": 256, "uniqueItems": true, "items": { "type": "integer", "minimum": 1, "maximum": 256 } },
+    "clientRoutingPublishCommand": {
+      "type": "object", "required": ["id", "command", "payload"],
+      "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "command": { "const": "client.routing.publish" }, "payload": { "$ref": "#/definitions/clientRoutingReport" } },
+      "additionalProperties": false
+    },
     "performanceMeasurementsSetCommand": {
       "type": "object",
       "required": ["id", "command", "payload"],
@@ -708,6 +787,9 @@
         { "$ref": "#/definitions/engineResetCommand" },
         { "$ref": "#/definitions/correlationStartCommand" },
         { "$ref": "#/definitions/correlationStopCommand" },
+        { "$ref": "#/definitions/testSignalStartCommand" },
+        { "$ref": "#/definitions/testSignalStopCommand" },
+        { "$ref": "#/definitions/clientRoutingPublishCommand" },
         { "$ref": "#/definitions/performanceMeasurementsSetCommand" }
       ]
     },
@@ -790,6 +872,24 @@
               },
               "additionalProperties": false
             }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["event", "payload"],
+          "properties": {
+            "event": { "const": "audio.testSignal.changed" },
+            "payload": { "$ref": "#/definitions/testSignalState" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["event", "payload"],
+          "properties": {
+            "event": { "const": "client.routing.changed" },
+            "payload": { "type": "object", "required": ["clientRoutings"], "properties": { "clientRoutings": { "type": "array", "items": { "$ref": "#/definitions/clientRoutingReport" } } }, "additionalProperties": false }
           },
           "additionalProperties": false
         },
