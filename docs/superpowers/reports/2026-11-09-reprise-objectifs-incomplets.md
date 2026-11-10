@@ -96,3 +96,13 @@ Les tests existants couvrent quelques chemins ciblés ; ils ne démontrent pas l
 ## Suivi du 2026-11-10 — modes casque Douze
 
 Les modes Mono, Cut et Follow Mix 1–2 des sorties Headphones A/B sont raccordés à l'encodeur de mode `0x6b/0x07`, au worker SSL12, à l'API et à l'interface. Comme ces commandes sont sans ACK, l'état indique uniquement la dernière valeur envoyée. `Ssl12ControlTests.exe`, `ApplicationProfilesApiTests.exe`, le test React SSL12 (3/3), le contrat GUI/API (7/7) et la suite React (24 suites, 170 tests) passent. Cette preuve reste hors carte réelle.
+
+## Actualisation du 2026-11-10 — rebuild après correction des défauts SSL12
+
+- Commit candidat : `d06b721e374651c1b83c8208720bb7c19916273b`. Le test de régression des valeurs par défaut a échoué avant correction puis passe en Debug et Release.
+- Le moteur Release canonique `build_codex_110/Release/TimoxVirtualAsioEngine.exe` a le SHA-256 `273d24205cb811265a4a2e40e314c053115b0e28666aa27fc538f7255761b3c4`; son reçu indique `dirty: false` et la révision `d06b721e374651c1b83c8208720bb7c19916273b`.
+- Le pilote Release canonique `build_driver_110/Release/TimoxVasio.dll` a le SHA-256 `9381b110f8940ddf24fe9e72e39a6dce6c6bca68ae73d822b3612bbe3ff278f1`.
+- Les nouveaux paquets du staging basé sur le vrai clone Git `build_codex_110/ssl12-test-preview-revision-d06b721/gui` remplacent ceux du staging précédent. Préflight et postflight réussis; moteur du ZIP et pilote extrait du Setup comparés aux binaires canoniques.
+- Setup : `dist/TimoxVasio-1.3.0-alpha.2-ssl12-test-preview.exe`, 80 027 637 octets, SHA-256 `90f1143d3e5e36f209a380cbd0f3efa3b4e7cdac1b986c61bf35be36b707be1`.
+- ZIP portable sans pilote : `dist/TimoxVasio-1.3.0-alpha.2-ssl12-test-preview-portable.zip`, 116 612 257 octets, SHA-256 `49703a3ef160acbb4e883bef763f678368be5e0284fe831529f7f1909686e102`; `7z t` réussit et le moteur extrait correspond au build.
+- `gui/artifacts.lock.json` du dépôt principal reste inchangé. Ces paquets sont `testOnly`; aucun n’a été lancé ni installé.
