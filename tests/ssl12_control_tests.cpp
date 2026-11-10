@@ -302,6 +302,31 @@ bool testPlaybackStripAuxiliarySendUsesTheSharedMatrixCompiler() {
     return true;
 }
 
+bool testDouzeDirectRoutesUseMainMixAndFixedPlaybackBuses() {
+    auto fake = std::make_unique<FakeTransport>();
+    auto* observed = fake.get();
+    Ssl12Control control(std::move(fake));
+    CHECK(waitFor([&] { return control.Snapshot().available; }, 1500ms));
+    std::string error;
+    CHECK(control.SetDirectRoute(5, false, error));
+    std::vector<std::uint8_t> expected;
+    CHECK(ssl12::EncodeContinuousSet(1, 0, 0, expected));
+    CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
+    CHECK(ssl12::EncodeContinuousSet(1, 31, 0, expected));
+    CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
+    CHECK(control.SetDirectRoute(6, true, error));
+    CHECK(ssl12::EncodeContinuousSet(1, 62, 1u << 25, expected));
+    CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
+    CHECK(ssl12::EncodeContinuousSet(1, 93, 1u << 25, expected));
+    CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
+    CHECK(control.SetDirectRoute(6, false, error));
+    CHECK(ssl12::EncodeContinuousSet(1, 62, 0, expected));
+    CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
+    CHECK(!control.SetDirectRoute(4, true, error));
+    CHECK(!control.SetDirectRoute(9, true, error));
+    return true;
+}
+
 bool testHeadphoneBusModesUseDouzeModeWrites() {
     auto fake = std::make_unique<FakeTransport>();
     auto* observed = fake.get();
@@ -523,7 +548,8 @@ int main() {
     if (!testWorkerHandshakeAndButtonCommand() || !testHandshakeFailureStaysUnavailable() ||
         !testHardwareMeterAndSampleRateSnapshots() || !testIoModeChangesOnlyAfterReadback() ||
         !testMixerStripCompilesAndWritesMainMatrix() || !testLegacyInputLevelKeepsMainMixerStateCoherent() ||
-        !testPlaybackStripAuxiliarySendUsesTheSharedMatrixCompiler() || !testHeadphoneBusModesUseDouzeModeWrites() ||
+        !testPlaybackStripAuxiliarySendUsesTheSharedMatrixCompiler() || !testDouzeDirectRoutesUseMainMixAndFixedPlaybackBuses() ||
+        !testHeadphoneBusModesUseDouzeModeWrites() ||
         !testDouzePlaybackDefaultsStayClosedOnFirstMixerEdit() ||
         !testMixerPreferencesPersistAndReplayAfterRestart() ||
         !testMalformedMixerPreferencesAreNotOverwritten() ||

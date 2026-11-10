@@ -121,6 +121,7 @@ public:
     bool SetMonitorControl(const std::string& control, bool value, std::string& error);
     bool SetHeadphoneBusMode(const std::string& bus, const std::string& mode, bool value, std::string& error);
     bool SetMixerStrip(std::uint8_t strip, const ssl12::MixerStripState& state, std::string& error);
+    bool SetDirectRoute(std::uint8_t strip, bool enabled, std::string& error);
     bool SetBusMasterLevel(const std::string& bus, double db, std::string& error);
     bool SetAnalogInputLevel(std::uint8_t channel, double db, std::string& error);
     bool SetAnalogInputSend(std::uint8_t channel, const std::string& bus, double db, std::string& error);

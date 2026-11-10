@@ -217,6 +217,22 @@ export default function Ssl12Workspace() {
         }
     };
 
+    const setDirectRoute = async (strip, enabled) => {
+        if (!snapshot?.available || mixerBypassed || busy || controlsPending) return;
+        setBusy(true);
+        setError('');
+        try {
+            const response = await window.vasio.httpRequest('PUT', route, { directRoute: { strip, enabled } });
+            if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
+            setSnapshot(response.body);
+        } catch (requestError) {
+            setError(requestError.message || 'Direct routing change failed');
+        } finally {
+            setBusy(false);
+            refresh();
+        }
+    };
+
     const setLoopbackSource = async (loopbackSource) => {
         if (!snapshot?.available || busy) return;
         setBusy(true);
@@ -408,6 +424,14 @@ export default function Ssl12Workspace() {
                             <button type="button" className="ssl12-preamp-toggle" aria-pressed={strip.solo}
                                 disabled={!snapshot?.available || mixerBypassed || busy || controlsPending}
                                 onClick={() => setMixerStrip(index + 1, { solo: !strip.solo })}>Solo</button>
+                            {index >= 4 && (() => {
+                                const sendIndex = index - 5;
+                                const routed = index === 4 ? strip.faderDb != null : snapshot?.mixerStripSends?.[index]?.[sendIndex] != null;
+                                const target = ['Monitor', 'Line 3–4', 'Headphones A', 'Headphones B'][index - 4];
+                                return <button type="button" className="ssl12-preamp-toggle" aria-pressed={routed}
+                                    disabled={!snapshot?.available || mixerBypassed || busy || controlsPending}
+                                    onClick={() => setDirectRoute(index + 1, !routed)}>Direct to {target}</button>;
+                            })()}
                         </div>
                         {pending && <small role="status">Sending matrix…</small>}
                     </article>;

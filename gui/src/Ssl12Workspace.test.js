@@ -64,6 +64,14 @@ test('SSL 12 workspace groups fader controls by section and sends output fader c
         expect(inputSends.textContent).toContain('Headphones A');
         expect(inputSends.textContent).toContain('Headphones B');
 
+        const mixerSection = container.querySelector('#ssl12-main-mixer-title').closest('section');
+        const directMonitor = [...mixerSection.querySelectorAll('button')]
+            .find(button => button.textContent === 'Direct to Monitor');
+        expect(directMonitor.getAttribute('aria-pressed')).toBe('true');
+        await act(async () => Simulate.click(directMonitor));
+        expect(httpRequest).toHaveBeenCalledWith('PUT', '/api/v1/devices/ssl12',
+            { directRoute: { strip: 5, enabled: false } });
+
         const firstSend = inputSends.querySelector('.ssl12-send-fader input[type="range"]');
         await act(async () => Simulate.change(firstSend, { target: { value: '-6' } }));
         await act(async () => Simulate.pointerUp(firstSend));
@@ -83,7 +91,7 @@ test('SSL 12 workspace groups fader controls by section and sends output fader c
         await act(async () => Simulate.click([...loopback.querySelectorAll('button')].find(button => button.textContent === 'Set source')));
         expect(httpRequest).toHaveBeenCalledWith('PUT', '/api/v1/devices/ssl12', { loopbackSource: 8 });
 
-        const firstStrip = container.querySelector('#ssl12-main-mixer-title').closest('section')
+        const firstStrip = mixerSection
             .querySelector('.ssl12-preamp-channel');
         await act(async () => Simulate.click(firstStrip.querySelector('button')));
         expect(httpRequest).toHaveBeenCalledWith('PUT', '/api/v1/devices/ssl12',

@@ -13,6 +13,7 @@
     { "$ref": "#/definitions/ssl12HeadphoneBusModeRequest" },
     { "$ref": "#/definitions/ssl12MixerStripRequest" },
     { "$ref": "#/definitions/ssl12MixerStripSendRequest" },
+    { "$ref": "#/definitions/ssl12DirectRouteRequest" },
     { "$ref": "#/definitions/ssl12AnalogInputLevelRequest" },
     { "$ref": "#/definitions/ssl12AnalogInputSendRequest" },
     { "$ref": "#/definitions/ssl12BusMasterRequest" },
@@ -641,6 +642,13 @@
       "properties": {"strip": {"type": "integer", "minimum": 1, "maximum": 8},
         "bus": {"enum": ["line34", "headphoneA", "headphoneB"]},
         "valueDb": {"type": "number", "minimum": -85, "maximum": 12}},
+      "additionalProperties": false
+    },
+    "ssl12DirectRouteRequest": {
+      "type": "object", "required": ["directRoute"],
+      "properties": {"directRoute": {"type": "object", "required": ["strip", "enabled"],
+        "properties": {"strip": {"type": "integer", "minimum": 5, "maximum": 8}, "enabled": {"type": "boolean"}},
+        "additionalProperties": false}},
       "additionalProperties": false
     },
     "ssl12BusMasterLevel": {

@@ -117,6 +117,10 @@ int wmain() {
         ssl12Json.at("mixerStripSendsLastSentDb").size() == 8 &&
         ssl12Json.at("pendingMixerStrip").is_null(),
         "engine API runs with the optional SSL 12 module disabled and untouched") && passed;
+    const auto unavailableDirectRoute = client.Put("/api/v1/devices/ssl12",
+        R"({"directRoute":{"strip":6,"enabled":true}})", "application/json");
+    passed = require(unavailableDirectRoute && unavailableDirectRoute->status == 503,
+        "valid SSL 12 DIR requests report unavailable while the optional module is disabled") && passed;
     const auto diagnosticState = client.Get("/api/v1/diagnostics?limit=10");
     passed = require(diagnosticState && diagnosticState->status == 200 &&
         nlohmann::json::parse(diagnosticState->body)["level"] == "info",

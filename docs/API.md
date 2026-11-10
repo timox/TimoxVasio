@@ -335,6 +335,12 @@ Ces trois modes casque reprennent les réglages Douze (contrôles 2, 4 et 7,
 écriture `0x6b/0x07`, instances 4 et 6). L'interface ne les acquitte pas :
 `headphoneBusModes` indique uniquement la dernière valeur envoyée par Timox.
 
+`{ "directRoute": { "strip": 5..8, "enabled": true|false } }` reproduit le
+DIR de Douze pour les retours Playback : Playback 1–2 vers Monitor, 3–4 vers
+Line 3–4, 5–6 vers Headphones A et 7–8 vers Headphones B. L'activation règle
+la route à 0 dB; la désactivation la coupe. Ces réglages réutilisent les faders
+et sends de matrice persistants.
+
 ## Règles de routage
 
 Une route est canal par canal et contient `id`, `sourceEndpointId`, `destinationEndpointId`, `gainDb` entre -120 et +24 et `mute`. Seuls ces liens sont acceptés :

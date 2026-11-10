@@ -8,10 +8,9 @@
 
 ## État Git à la reprise
 
-- `main` est en avance de 23 commits sur `origin/main`.
-- `gui/artifacts.lock.json` contient une modification locale existante : le pin de l'engine vise `06f0e2c` avec son SHA-256. La préserver pendant la reprise.
-- Les modifications en cours visent le code racine `src/`, qui est la source du build de prévisualisation/packaging. `engine/src/` est un arbre extrait divergent et ne doit pas servir de preuve sur le binaire livré.
-- Le pin utilisateur de `gui/artifacts.lock.json` est conservé tel quel.
+- État vérifié le 2026-11-10 : `main` est en avance de 31 commits sur `origin/main`. La seule modification locale après cet audit est la présente correction de suivi.
+- `gui/artifacts.lock.json` est propre dans ce worktree. Les candidats de test utilisent un staging isolé avec leur verrou dédié; le fichier du dépôt principal n'a pas été modifié.
+- Le build de prévisualisation/packaging utilise le code racine `src/`. `engine/src/` est un arbre extrait divergent et ne prouve pas le contenu du binaire livré.
 
 ## Objectifs et état observé
 
@@ -43,7 +42,7 @@ Les tests et l'inspection locale ne prouvent pas qu'un payload ConAPI réel de S
 
 **Surface partielle ; qualification matérielle non faite.** Le module est greffable, peut être exclu à la compilation (`TIMOX_ENABLE_SSL12=OFF`) ou rester inactif une fois inclus. Le moteur et le stub passent leur build/test sans SSL ; les tests vérifient que l'API reste disponible en mode stub et qu'un module intégré mais inactif n'ouvre pas le transport. Le journal Debug capture les octets D2XX TX/RX et son test passe. L'API/UI exposent maintenant fader, pan, mute et solo pour les huit tranches principales, plus les trois sends auxiliaires par tranche. Les demandes compilent et écrivent la matrice principale entière (16 cellules) ou les deux cellules d'un send sur le worker de contrôle. La commande historique de niveau d'entrée est un adaptateur vers l'état de la tranche afin de ne pas écraser les autres gains. Les sends restent indépendants du mute/solo, conformément au comportement repris de Douze.
 
-Le mélangeur logique décrit par Douze reste partiel. La provenance est indiquée dans `include/ssl12_protocol.h`; les états de tranches/sends sont sauvegardés atomiquement dans `%LOCALAPPDATA%\TimoxVasio\ssl12-mixer.json`, puis la matrice et les sends sont réémis à la connexion ou reconnexion. Le loopback accepte maintenant les neuf sources et utilise l'énumération Douze (None, Playback 1–8, Monitor, Line 3–4, Headphones A/B) ; la dernière valeur envoyée est exposée sans la présenter comme un retour matériel. Les retours de lecture de matrice, la cohérence entre bus maîtres et matrice, le routage bus-à-bus, et les fonctions Douze AFL, DIR, SENDS POST et profils restent à intégrer ; la couverture des fonctions de monitoring est partielle. La qualification sur la carte reste également à faire.
+Le mélangeur logique décrit par Douze reste partiel. La provenance est indiquée dans `include/ssl12_protocol.h`; les états de tranches/sends sont sauvegardés atomiquement dans `%LOCALAPPDATA%\TimoxVasio\ssl12-mixer.json`, puis la matrice et les sends sont réémis à la connexion ou reconnexion. Le loopback accepte maintenant les neuf sources et utilise l'énumération Douze (None, Playback 1–8, Monitor, Line 3–4, Headphones A/B) ; la dernière valeur envoyée est exposée sans la présenter comme un retour matériel. Le contrôle DIR Douze est maintenant raccordé a l API et a l interface : Playback 1–2 vers Monitor, 3–4 vers Line 3–4, 5–6 vers Headphones A et 7–8 vers Headphones B, activation a 0 dB et désactivation a mute; il réutilise l état fader/send persistant. Les retours de lecture de matrice, la cohérence entre bus maîtres et matrice, ainsi que les autres fonctions de monitoring de Douze non exposées par Timox restent a intégrer. La qualification sur la carte reste également à faire.
 
 Les tests existants couvrent quelques chemins ciblés ; ils ne démontrent pas le fonctionnement de la surface complète. Aucune qualification de commandes Timox sur la SSL 12 n'est enregistrée comme terminée.
 
@@ -134,3 +133,9 @@ Les modes Mono, Cut et Follow Mix 1–2 des sorties Headphones A/B sont raccord�
 - Portable : `build_codex_110/ssl12-test-preview-revision-27a20ff/gui/dist/TimoxVasio-1.3.0-alpha.2-ssl12-test-preview-portable.zip`, 116 616 151 octets, SHA-256 `48458482fd6dc3fad59c3aa806f0ec278794e0172878d1406fe151488930042a`; aucun DLL pilote n’est inclus.
 - Les moteurs extraits du Setup et du portable sont identiques au moteur canonique (`eed46d89…57eab3`). Le pilote du Setup correspond au pilote Release canonique (`9381b110…278f1`). Le Setup n’a pas été exécuté; il installerait/enregistrerait son pilote.
 - Candidate `testOnly`; aucune exécution de l’interface, de SCmix réel ou de qualification SSL12 physique. La stabilité globale reste non validée tant que ces essais ne sont pas concluants.
+
+## Mise à jour 2026-11-10 — DIR Douze
+
+- La commande DIR des retours Playback est implémentée via les setters fader/send existants; son état est conservé dans les préférences de matrice existantes. L API et l interface exposent Playback 1–2 → Monitor, 3–4 → Line 3–4, 5–6 → Headphones A, 7–8 → Headphones B. Ce contrôle ne crée pas de routage arbitraire entre bus.
+- `Ssl12ControlTests.exe` Release passe avec vérification des cellules envoyées et des tranches hors plage; `Ssl12Workspace.test.js` passe (3/3); `ApplicationProfilesApiTests.exe` Release passe avec une requête DIR valide lorsque le module optionnel est désactivé; `npm run contract-test` passe (7/7).
+- Les schémas JSON et OpenAPI se parsèment correctement. Aucune qualification SSL12 physique ou publication SCmix live n’a été faite; la candidate précédente ne contient pas cette modification.

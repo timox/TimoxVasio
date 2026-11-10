@@ -1439,6 +1439,18 @@ struct ControlApiServer::Impl {
                         return;
                     }
                     accepted = ssl12.SetMixerStripSend(static_cast<std::uint8_t>(strip), bus, valueDb, error);
+                } else if (body.size() == 1 && body.contains("directRoute") && body["directRoute"].is_object() &&
+                    body["directRoute"].size() == 2 && body["directRoute"].contains("strip") &&
+                    body["directRoute"]["strip"].is_number_integer() && body["directRoute"].contains("enabled") &&
+                    body["directRoute"]["enabled"].is_boolean()) {
+                    const auto strip = body["directRoute"]["strip"].get<std::int64_t>();
+                    if (strip < 5 || strip > 8) {
+                        response.status = 400;
+                        response.set_content(Json{{"code", "INVALID_SSL12_CONTROL"}, {"message", "Direct routing requires Playback strip 5–8"}}.dump(), "application/json; charset=utf-8");
+                        return;
+                    }
+                    accepted = ssl12.SetDirectRoute(static_cast<std::uint8_t>(strip),
+                        body["directRoute"]["enabled"].get<bool>(), error);
                 } else if (body.size() == 2 && body.contains("channel") && body["channel"].is_number_integer() &&
                     body.contains("valueDb") && body["valueDb"].is_number()) {
                     const auto channel = body["channel"].get<std::int64_t>();

@@ -570,6 +570,20 @@ bool Ssl12Control::SetAnalogInputSend(std::uint8_t channel, const std::string& b
     return SetMixerStripSend(channel, bus, db, error);
 }
 
+bool Ssl12Control::SetDirectRoute(std::uint8_t strip, bool enabled, std::string& error) {
+    if (strip < 5 || strip > 8) {
+        error = "SSL 12 direct routing is defined for Playback strips 5–8";
+        return false;
+    }
+    if (strip == 5) {
+        auto state = Snapshot().mixerStrips[strip - 1];
+        state.faderDb = enabled ? std::optional<double>{0.0} : std::nullopt;
+        return SetMixerStrip(strip, state, error);
+    }
+    constexpr const char* destinations[]{"line34", "headphoneA", "headphoneB"};
+    return SetMixerStripSend(strip, destinations[strip - 6], enabled ? 0.0 : -85.0, error);
+}
+
 bool Ssl12Control::SetMixerStripSend(std::uint8_t strip, const std::string& bus, double db, std::string& error) {
     constexpr const char* buses[]{"line34", "headphoneA", "headphoneB"};
     const auto found = std::find(std::begin(buses), std::end(buses), bus);
