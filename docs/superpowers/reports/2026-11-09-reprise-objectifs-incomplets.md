@@ -122,3 +122,15 @@ Les modes Mono, Cut et Follow Mix 1–2 des sorties Headphones A/B sont raccord�
 - `AudioControllerWasapiTests.exe` reconstruit en Release passe. Son test crée deux processus portant le même nom d’image, confirme qu’ils rejoignent une même entrée de pont, en arrête un puis le redémarre; l’identifiant logique persiste et la liste des PID suit les instances actives. Le backend WASAPI reste simulé.
 - Nouveau test `TestGroupedProcessLoopbackMix` dans `audio_routing_runtime_tests.cpp` : deux flux capturés pour le même pont sont additionnés avant routage vers les sorties physiques. `AudioRoutingRuntimeTests.exe` reconstruit en Release passe.
 - `ApplicationProfilesApiTests.exe` reconstruit en Release passe, y compris le fixture de publication ConAPI SCMixer et la vérification du sous-graphe Master/Cue. Ce test utilise un client attaché simulé; il ne remplace pas une publication depuis SCmix réel.
+
+## Candidate test SSL12 27a20ff — 2026-11-10
+
+- Le commit `27a20ff564063605c82029d9e2453777a23da16d` étend les préférences SSL12 existantes aux quatre masters, aux assignations USER et au réglage ALT speaker. À la reconnexion, Timox renvoie les valeurs enregistrées avec les encodages déjà utilisés par Douze. Les champs sont facultatifs à la lecture pour garder la compatibilité avec les anciens fichiers; l’écriture reste atomique.
+- Garde-fou préférences : un fichier existant illisible reste intact; le module SSL12 peut se connecter, expose l’erreur et refuse les commandes qui réécriraient ces préférences. Le test couvre aussi le rejeu master, USER, ALT (3 trames), Follow Mix, tranches et sends.
+- `Ssl12ControlTests.exe` Release passe, y compris le cas de fichier malformé. `ApplicationProfilesApiTests.exe` Release passe avec le moteur SSL12 intégré.
+- Reçu moteur Release : `dirty: false`, révision `27a20ff564063605c82029d9e2453777a23da16d`, MIDI Services désactivé pour cette candidate de test, SHA-256 `eed46d89251e1ebdae0d6812d13440964286df08971f0275ac4a9d351757eab3`.
+- Le staging isolé `build_codex_110/ssl12-test-preview-revision-27a20ff/gui` conserve le verrou spécifique à la candidate et laisse `gui/artifacts.lock.json` du dépôt principal inchangé. Préflight, build React, postflight et `7z t` du ZIP réussis.
+- Setup : `build_codex_110/ssl12-test-preview-revision-27a20ff/gui/dist/TimoxVasio-1.3.0-alpha.2-ssl12-test-preview.exe`, 80 030 298 octets, SHA-256 `42e7919802a60e05c686cd43253cd7380d433844098f7c94df26cf40e271b9a7`.
+- Portable : `build_codex_110/ssl12-test-preview-revision-27a20ff/gui/dist/TimoxVasio-1.3.0-alpha.2-ssl12-test-preview-portable.zip`, 116 616 151 octets, SHA-256 `48458482fd6dc3fad59c3aa806f0ec278794e0172878d1406fe151488930042a`; aucun DLL pilote n’est inclus.
+- Les moteurs extraits du Setup et du portable sont identiques au moteur canonique (`eed46d89…57eab3`). Le pilote du Setup correspond au pilote Release canonique (`9381b110…278f1`). Le Setup n’a pas été exécuté; il installerait/enregistrerait son pilote.
+- Candidate `testOnly`; aucune exécution de l’interface, de SCmix réel ou de qualification SSL12 physique. La stabilité globale reste non validée tant que ces essais ne sont pas concluants.
