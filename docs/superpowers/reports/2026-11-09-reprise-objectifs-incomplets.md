@@ -106,3 +106,13 @@ Les modes Mono, Cut et Follow Mix 1–2 des sorties Headphones A/B sont raccord�
 - Setup : `dist/TimoxVasio-1.3.0-alpha.2-ssl12-test-preview.exe`, 80 027 637 octets, SHA-256 `90f1143d3e5e36f209a380cbd0f3efa3b4e7cdac1b986c61bf35be36b707be1`.
 - ZIP portable sans pilote : `dist/TimoxVasio-1.3.0-alpha.2-ssl12-test-preview-portable.zip`, 116 612 257 octets, SHA-256 `49703a3ef160acbb4e883bef763f678368be5e0284fe831529f7f1909686e102`; `7z t` réussit et le moteur extrait correspond au build.
 - `gui/artifacts.lock.json` du dépôt principal reste inchangé. Ces paquets sont `testOnly`; aucun n’a été lancé ni installé.
+## Actualisation du 2026-11-10 — candidate test 26c401a
+
+- Le correctif Follow Mix reprend la valeur Douze par défaut (HP-A off), mémorise les préférences HP-A/HP-B et les renvoie après reconnexion. Le test de persistance/rejeu `Ssl12ControlTests.exe` passe en Debug et Release.
+- Commit moteur : `26c401ad46332722b353c85febbc0940c1f7dc93`. Le reçu `engine-build.json` confirme `dirty: false`, API 1.1, MIDI Services désactivé et SHA-256 moteur `f421d32227f8b68835e73ddc2c273e22504cce0e6bc4e603a9655c4b366affd3`.
+- Le nouveau staging isolé `build_codex_110/ssl12-test-preview-revision-26c401a-copy/gui` conserve le verrou de test dédié. Le verrou `gui/artifacts.lock.json` du dépôt principal n’a pas été modifié. Préflight, build React, postflight et test ZIP 7-Zip réussis.
+- Installateur test : `build_codex_110/ssl12-test-preview-revision-26c401a-copy/gui/dist/TimoxVasio-1.3.0-alpha.2-ssl12-test-preview.exe`, 80 028 095 octets, SHA-256 `3db53ffa0d4c89d8dbc299f139cbacc7883f50753c8551349e07ff4bdbf78d87`.
+- Portable : `build_codex_110/ssl12-test-preview-revision-26c401a-copy/gui/dist/TimoxVasio-1.3.0-alpha.2-ssl12-test-preview-portable.zip`, 116 612 881 octets, SHA-256 `b279adfa0f9967a98d1409c26db683fc60d88bd33808cf295f54026b09c6e221`. Aucun pilote n’est inclus dans ce ZIP.
+- Le moteur extrait du Setup et du ZIP correspond au moteur canonique (`f421d322…6affd3`). Le pilote extrait du Setup correspond au pilote canonique (`9381b110…278f1`).
+- Ces paquets restent `testOnly`; ils n’ont pas été lancés ni installés. La publication SCmix réelle et la qualification sur SSL12 physique restent ouvertes. La journalisation TX/RX hexadécimale est raccordée à `EngineDiagnostics` au niveau Debug, mais son observation sur carte reste à faire.
+
