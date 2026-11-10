@@ -351,6 +351,7 @@ bool testMixerPreferencesPersistAndReplayAfterRestart() {
     DeleteFileW((path + L".tmp").c_str());
     {
         auto fake = std::make_unique<FakeTransport>();
+        auto* firstObserved = fake.get();
         Ssl12Control control(std::move(fake), true, {}, path);
         CHECK(waitFor([&] { return control.Snapshot().available; }, 1500ms));
         CHECK(waitFor([&] { return control.Snapshot().headphoneBusModes[0].followMixLastSent == false; }, 500ms));
@@ -361,6 +362,17 @@ bool testMixerPreferencesPersistAndReplayAfterRestart() {
         CHECK(waitFor([&] { return control.Snapshot().pendingMixerStripSendDb == std::nullopt; }, 500ms));
         CHECK(control.SetHeadphoneBusMode("headphoneA", "follow", true, error));
         CHECK(waitFor([&] { return control.Snapshot().headphoneBusModes[0].followMixLastSent == true; }, 500ms));
+        CHECK(control.SetBusMasterLevel("monitor", -6.0, error));
+        CHECK(waitFor([&] { return control.Snapshot().pendingBusMasterDb == std::nullopt; }, 500ms));
+        CHECK(control.SetUserButtonAssignment(1, 4, error));
+        CHECK(waitFor([&] { return control.Snapshot().pendingUserButtonFunction == std::nullopt; }, 500ms));
+        CHECK(control.SetMonitorControl("altSpeakerEnabled", true, error));
+        std::vector<std::uint8_t> altLeft, altRight, altThird;
+        CHECK(ssl12::EncodeModeSet(5, 2, true, altLeft));
+        CHECK(ssl12::EncodeModeSet(0x20, 2, true, altRight));
+        CHECK(ssl12::EncodeModeSet(0x20, 3, true, altThird));
+        CHECK(waitFor([&] { return firstObserved->HasWrite(altLeft) && firstObserved->HasWrite(altRight) &&
+            firstObserved->HasWrite(altThird); }, 500ms));
     }
     auto fake = std::make_unique<FakeTransport>();
     auto* observed = fake.get();
@@ -369,7 +381,8 @@ bool testMixerPreferencesPersistAndReplayAfterRestart() {
         const auto state = restored.Snapshot();
         return state.available && state.mixerStrips[4].faderDb == -9.0 && state.mixerStrips[4].pan == -25.0 &&
             state.mixerStrips[4].mute && state.mixerStripSends[4][1] == -12.0 &&
-            state.mixerMatrixLastSent[8].has_value() && state.headphoneBusModes[0].followMixLastSent == true;
+            state.mixerMatrixLastSent[8].has_value() && state.headphoneBusModes[0].followMixLastSent == true &&
+            state.busMasterLastSentDb[0] == -6.0 && state.userButtonAssignmentsLastSent[1] == 4;
     }, 1500ms));
     std::vector<std::uint8_t> expected;
     std::vector<ssl12::MatrixCell> cells;
@@ -383,8 +396,51 @@ bool testMixerPreferencesPersistAndReplayAfterRestart() {
     CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
     CHECK(ssl12::EncodeModeSet(7, 4, true, expected));
     CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
+    const auto monitorGain = static_cast<std::uint32_t>(std::llround(33554432.0 * std::pow(10.0, -6.0 / 20.0)));
+    CHECK(ssl12::EncodeContinuousSet(9, 0, monitorGain, expected));
+    CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
+    CHECK(ssl12::EncodeEnumSet(12, 1, 4, expected));
+    CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
+    CHECK(ssl12::EncodeModeSet(5, 2, true, expected));
+    CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
+    CHECK(ssl12::EncodeModeSet(0x20, 2, true, expected));
+    CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
+    CHECK(ssl12::EncodeModeSet(0x20, 3, true, expected));
+    CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
     DeleteFileW(path.c_str());
     DeleteFileW((path + L".tmp").c_str());
+    return true;
+}
+
+bool testMalformedMixerPreferencesAreNotOverwritten() {
+    wchar_t temporaryDirectory[MAX_PATH]{};
+    CHECK(GetTempPathW(MAX_PATH, temporaryDirectory) != 0);
+    const std::wstring path = std::wstring(temporaryDirectory) + L"TimoxVasio-ssl12-malformed-" +
+        std::to_wstring(GetCurrentProcessId()) + L".json";
+    const char invalid[] = "{";
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(file != INVALID_HANDLE_VALUE);
+    DWORD written = 0;
+    CHECK(WriteFile(file, invalid, sizeof(invalid) - 1, &written, nullptr) && written == sizeof(invalid) - 1);
+    CloseHandle(file);
+    {
+        auto fake = std::make_unique<FakeTransport>();
+        Ssl12Control control(std::move(fake), true, {}, path);
+        CHECK(waitFor([&] { return control.Snapshot().available; }, 1500ms));
+        CHECK(control.Snapshot().error.find("preferences") != std::string::npos);
+        std::string error;
+        CHECK(!control.SetMixerStrip(1, ssl12::MixerStripState{-6.0, 0.0, false, false}, error));
+        CHECK(error.find("preferences") != std::string::npos);
+    }
+    char saved[2]{};
+    file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(file != INVALID_HANDLE_VALUE);
+    DWORD read = 0;
+    const bool unchanged = ReadFile(file, saved, sizeof(saved), &read, nullptr) && read == 1 && saved[0] == '{';
+    CloseHandle(file);
+    DeleteFileW(path.c_str());
+    DeleteFileW((path + L".tmp").c_str());
+    CHECK(unchanged);
     return true;
 }
 
@@ -470,6 +526,7 @@ int main() {
         !testPlaybackStripAuxiliarySendUsesTheSharedMatrixCompiler() || !testHeadphoneBusModesUseDouzeModeWrites() ||
         !testDouzePlaybackDefaultsStayClosedOnFirstMixerEdit() ||
         !testMixerPreferencesPersistAndReplayAfterRestart() ||
+        !testMalformedMixerPreferencesAreNotOverwritten() ||
         !testOptionalModuleStaysDisconnectedUntilEnabled() ||
         !testDebugLogCapturesSslControlReadAndWriteBytes() || !testDebugLogIncludesFailedExchangeBytesAndErrors() ||
         !testDisabledModuleShutsDownWhileWorkerIsWaiting()) return 1;

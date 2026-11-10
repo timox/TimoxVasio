@@ -136,12 +136,16 @@ private:
 
     std::unique_ptr<Ssl12Transport> transport_;
     std::wstring mixerPreferencesPath_;
+    std::string mixerPreferencesError_;
     std::atomic<bool> mixerPreferencesLoaded_{false};
     std::string statusHistorySerial_;
     mutable std::mutex mutex_;
     std::condition_variable workerWake_;
     Ssl12Snapshot snapshot_;
     std::array<std::optional<bool>, 2> desiredHeadphoneFollowMix_{};
+    std::array<std::optional<double>, 4> desiredBusMasterLevels_{};
+    std::array<std::optional<std::uint16_t>, 3> desiredUserButtonAssignments_{};
+    std::optional<bool> desiredAltSpeakerEnabled_;
     std::optional<bool> queuedIoMode_;
     struct PreampRequest { std::uint16_t control; std::uint8_t channel; bool value; };
     std::optional<PreampRequest> queuedPreamp_;

@@ -35,7 +35,9 @@ bool validMixerPreferences(const std::array<ssl12::MixerStripState, 8>& strips,
 
 bool loadMixerPreferences(const std::wstring& path, std::array<ssl12::MixerStripState, 8>& strips,
     std::array<std::array<std::optional<double>, 3>, 8>& sends,
-    std::array<std::optional<bool>, 2>& followMix, bool& exists, std::string& error) {
+    std::array<std::optional<bool>, 2>& followMix, std::array<std::optional<double>, 4>& busMasters,
+    std::array<std::optional<std::uint16_t>, 3>& userButtons, std::optional<bool>& altSpeakerEnabled,
+    bool& exists, std::string& error) {
     if (path.empty()) return true;
     const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
         OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -63,6 +65,9 @@ bool loadMixerPreferences(const std::wstring& path, std::array<ssl12::MixerStrip
         auto decodedStrips = strips;
         auto decodedSends = sends;
         auto decodedFollowMix = followMix;
+        auto decodedBusMasters = busMasters;
+        auto decodedUserButtons = userButtons;
+        auto decodedAltSpeakerEnabled = altSpeakerEnabled;
         for (std::size_t i = 0; i < decodedStrips.size(); ++i) {
             const auto& item = json["strips"][i];
             if (!item.is_object() || !item.contains("faderDb") || !item.contains("pan") ||
@@ -99,10 +104,45 @@ bool loadMixerPreferences(const std::wstring& path, std::array<ssl12::MixerStrip
                 decodedFollowMix[i] = item.is_null() ? std::optional<bool>{} : std::optional<bool>{item.get<bool>()};
             }
         }
+        if (json.contains("busMasters")) {
+            if (!json["busMasters"].is_array() || json["busMasters"].size() != decodedBusMasters.size()) {
+                error = "SSL 12 bus master preferences are malformed"; return false;
+            }
+            for (std::size_t i = 0; i < decodedBusMasters.size(); ++i) {
+                const auto& item = json["busMasters"][i];
+                if (!(item.is_null() || item.is_number())) { error = "SSL 12 bus master preference is malformed"; return false; }
+                if (item.is_number()) {
+                    const auto db = item.get<double>();
+                    if (!std::isfinite(db) || db < -85.0 || db > 12.0) { error = "SSL 12 bus master preference is out of range"; return false; }
+                    decodedBusMasters[i] = db;
+                } else decodedBusMasters[i].reset();
+            }
+        }
+        if (json.contains("userButtons")) {
+            if (!json["userButtons"].is_array() || json["userButtons"].size() != decodedUserButtons.size()) {
+                error = "SSL 12 user button preferences are malformed"; return false;
+            }
+            for (std::size_t i = 0; i < decodedUserButtons.size(); ++i) {
+                const auto& item = json["userButtons"][i];
+                if (!(item.is_null() || (item.is_number_unsigned() && item.get<std::uint64_t>() <= 5))) {
+                    error = "SSL 12 user button preference is malformed"; return false;
+                }
+                decodedUserButtons[i] = item.is_null() ? std::optional<std::uint16_t>{} :
+                    std::optional<std::uint16_t>{item.get<std::uint16_t>()};
+            }
+        }
+        if (json.contains("altSpeakerEnabled")) {
+            const auto& item = json["altSpeakerEnabled"];
+            if (!(item.is_null() || item.is_boolean())) { error = "SSL 12 ALT speaker preference is malformed"; return false; }
+            decodedAltSpeakerEnabled = item.is_null() ? std::optional<bool>{} : std::optional<bool>{item.get<bool>()};
+        }
         if (!validMixerPreferences(decodedStrips, decodedSends)) { error = "SSL 12 mixer preference value is out of range"; return false; }
         strips = std::move(decodedStrips);
         sends = std::move(decodedSends);
         followMix = std::move(decodedFollowMix);
+        busMasters = std::move(decodedBusMasters);
+        userButtons = std::move(decodedUserButtons);
+        altSpeakerEnabled = decodedAltSpeakerEnabled;
         exists = true;
         return true;
     } catch (const Json::exception&) {
@@ -113,10 +153,15 @@ bool loadMixerPreferences(const std::wstring& path, std::array<ssl12::MixerStrip
 
 bool saveMixerPreferences(const std::wstring& path, const std::array<ssl12::MixerStripState, 8>& strips,
     const std::array<std::array<std::optional<double>, 3>, 8>& sends,
-    const std::array<std::optional<bool>, 2>& followMix, std::string& error) {
+    const std::array<std::optional<bool>, 2>& followMix, const std::array<std::optional<double>, 4>& busMasters,
+    const std::array<std::optional<std::uint16_t>, 3>& userButtons, std::optional<bool> altSpeakerEnabled,
+    const std::string& loadError, std::string& error) {
     if (path.empty()) return true;
+    if (!loadError.empty()) { error = loadError; return false; }
     if (!validMixerPreferences(strips, sends)) { error = "SSL 12 mixer preference value is out of range"; return false; }
-    Json encoded{{"version", 1}, {"strips", Json::array()}, {"sends", Json::array()}, {"followMix", Json::array()}};
+    Json encoded{{"version", 1}, {"strips", Json::array()}, {"sends", Json::array()},
+        {"followMix", Json::array()}, {"busMasters", Json::array()}, {"userButtons", Json::array()},
+        {"altSpeakerEnabled", altSpeakerEnabled ? Json(*altSpeakerEnabled) : Json(nullptr)}};
     for (const auto& strip : strips)
         encoded["strips"].push_back({{"faderDb", strip.faderDb ? Json(*strip.faderDb) : Json(nullptr)},
             {"pan", strip.pan}, {"mute", strip.mute}, {"solo", strip.solo}});
@@ -127,6 +172,16 @@ bool saveMixerPreferences(const std::wstring& path, const std::array<ssl12::Mixe
     }
     for (const auto& follow : followMix)
         encoded["followMix"].push_back(follow ? Json(*follow) : Json(nullptr));
+    for (const auto& master : busMasters) {
+        if (master && (!std::isfinite(*master) || *master < -85.0 || *master > 12.0)) {
+            error = "SSL 12 bus master preference is out of range"; return false;
+        }
+        encoded["busMasters"].push_back(master ? Json(*master) : Json(nullptr));
+    }
+    for (const auto& button : userButtons) {
+        if (button && *button > 5) { error = "SSL 12 user button preference is out of range"; return false; }
+        encoded["userButtons"].push_back(button ? Json(*button) : Json(nullptr));
+    }
     const auto content = encoded.dump();
     if (content.size() > kMaximumMixerPreferencesBytes) { error = "SSL 12 mixer preferences exceed the supported size"; return false; }
     const auto separator = path.find_last_of(L"\\/");
@@ -282,7 +337,11 @@ Ssl12Control::Ssl12Control(std::unique_ptr<Ssl12Transport> transport, bool enabl
     std::string preferencesError;
     bool preferencesLoaded = false;
     if (!loadMixerPreferences(mixerPreferencesPath_, snapshot_.mixerStrips, snapshot_.mixerStripSends,
-            desiredHeadphoneFollowMix_, preferencesLoaded, preferencesError)) snapshot_.error = std::move(preferencesError);
+            desiredHeadphoneFollowMix_, desiredBusMasterLevels_, desiredUserButtonAssignments_,
+            desiredAltSpeakerEnabled_, preferencesLoaded, preferencesError)) {
+        mixerPreferencesError_ = std::move(preferencesError);
+        snapshot_.error = mixerPreferencesError_;
+    }
     mixerPreferencesLoaded_ = preferencesLoaded;
     if (debugLog) transport_ = std::make_unique<LoggingTransport>(std::move(transport_), std::move(debugLog));
     snapshot_.enabled = enabled_;
@@ -367,6 +426,13 @@ bool Ssl12Control::SetMonitorControl(const std::string& control, bool value, std
     if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingMixerStripChannel || snapshot_.pendingMixerStripSendDb || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction || snapshot_.pendingHeadphoneBusMode) {
         error = "An SSL 12 control change is already in progress"; return false;
     }
+    if (control == "altSpeakerEnabled") {
+        if (!saveMixerPreferences(mixerPreferencesPath_, snapshot_.mixerStrips, snapshot_.mixerStripSends,
+            desiredHeadphoneFollowMix_, desiredBusMasterLevels_, desiredUserButtonAssignments_, value,
+            mixerPreferencesError_, error)) return false;
+        desiredAltSpeakerEnabled_ = value;
+        if (!mixerPreferencesPath_.empty()) mixerPreferencesLoaded_ = true;
+    }
     queuedMonitor_ = MonitorRequest{registerId, instance, value, control};
     snapshot_.pendingMonitorControl = control;
     snapshot_.pendingMonitorValue = value;
@@ -401,7 +467,8 @@ bool Ssl12Control::SetHeadphoneBusMode(const std::string& bus, const std::string
         auto desired = desiredHeadphoneFollowMix_;
         desired[busIndex] = value;
         if (!saveMixerPreferences(mixerPreferencesPath_, snapshot_.mixerStrips,
-                snapshot_.mixerStripSends, desired, error)) return false;
+                snapshot_.mixerStripSends, desired, desiredBusMasterLevels_, desiredUserButtonAssignments_,
+                desiredAltSpeakerEnabled_, mixerPreferencesError_, error)) return false;
         desiredHeadphoneFollowMix_ = desired;
         if (!mixerPreferencesPath_.empty()) mixerPreferencesLoaded_ = true;
     }
@@ -435,7 +502,8 @@ bool Ssl12Control::SetMixerStripInternal(std::uint8_t strip, const ssl12::MixerS
         error = "SSL 12 mixer strip values are invalid";
         return false;
     }
-    if (!saveMixerPreferences(mixerPreferencesPath_, desired, snapshot_.mixerStripSends, desiredHeadphoneFollowMix_, error)) return false;
+    if (!saveMixerPreferences(mixerPreferencesPath_, desired, snapshot_.mixerStripSends, desiredHeadphoneFollowMix_,
+            desiredBusMasterLevels_, desiredUserButtonAssignments_, desiredAltSpeakerEnabled_, mixerPreferencesError_, error)) return false;
     if (!mixerPreferencesPath_.empty()) mixerPreferencesLoaded_ = true;
     MixerMatrixRequest request{};
     request.strip = strip;
@@ -474,6 +542,13 @@ bool Ssl12Control::SetBusMasterLevel(const std::string& bus, double db, std::str
         error = "An SSL 12 control change is already in progress";
         return false;
     }
+    auto desired = desiredBusMasterLevels_;
+    desired[slot] = db;
+    if (!saveMixerPreferences(mixerPreferencesPath_, snapshot_.mixerStrips, snapshot_.mixerStripSends,
+            desiredHeadphoneFollowMix_, desired, desiredUserButtonAssignments_, desiredAltSpeakerEnabled_,
+            mixerPreferencesError_, error)) return false;
+    desiredBusMasterLevels_ = desired;
+    if (!mixerPreferencesPath_.empty()) mixerPreferencesLoaded_ = true;
     queuedBusMaster_ = BusMasterRequest{slot, instance, db, linear};
     snapshot_.pendingBusMaster = bus;
     snapshot_.pendingBusMasterDb = db;
@@ -522,7 +597,8 @@ bool Ssl12Control::SetMixerStripSend(std::uint8_t strip, const std::string& bus,
     }
     auto desiredSends = snapshot_.mixerStripSends;
     desiredSends[stripIndex][busIndex] = db <= -85.0 ? std::optional<double>{} : std::optional<double>{db};
-    if (!saveMixerPreferences(mixerPreferencesPath_, snapshot_.mixerStrips, desiredSends, desiredHeadphoneFollowMix_, error)) return false;
+    if (!saveMixerPreferences(mixerPreferencesPath_, snapshot_.mixerStrips, desiredSends, desiredHeadphoneFollowMix_,
+            desiredBusMasterLevels_, desiredUserButtonAssignments_, desiredAltSpeakerEnabled_, mixerPreferencesError_, error)) return false;
     if (!mixerPreferencesPath_.empty()) mixerPreferencesLoaded_ = true;
     queuedMixerStripSend_ = MixerStripSendRequest{stripIndex, busIndex, db,
         cells[0].instance, cells[1].instance, cells[0].linearGain};
@@ -568,6 +644,13 @@ bool Ssl12Control::SetUserButtonAssignment(std::uint8_t button, std::uint16_t fu
         error = "An SSL 12 control change is already in progress";
         return false;
     }
+    auto desired = desiredUserButtonAssignments_;
+    desired[button] = function;
+    if (!saveMixerPreferences(mixerPreferencesPath_, snapshot_.mixerStrips, snapshot_.mixerStripSends,
+            desiredHeadphoneFollowMix_, desiredBusMasterLevels_, desired, desiredAltSpeakerEnabled_,
+            mixerPreferencesError_, error)) return false;
+    desiredUserButtonAssignments_ = desired;
+    if (!mixerPreferencesPath_.empty()) mixerPreferencesLoaded_ = true;
     queuedUserButton_ = UserButtonRequest{button, function};
     snapshot_.pendingUserButton = static_cast<std::uint8_t>(button + 1);
     snapshot_.pendingUserButtonFunction = function;
@@ -744,9 +827,15 @@ void Ssl12Control::Run() {
         }
         {
             std::array<std::optional<bool>, 2> followMix;
+            std::array<std::optional<double>, 4> busMasters;
+            std::array<std::optional<std::uint16_t>, 3> userButtons;
+            std::optional<bool> altSpeakerEnabled;
             {
                 std::lock_guard<std::mutex> lock(mutex_);
                 followMix = desiredHeadphoneFollowMix_;
+                busMasters = desiredBusMasterLevels_;
+                userButtons = desiredUserButtonAssignments_;
+                altSpeakerEnabled = desiredAltSpeakerEnabled_;
             }
             bool restored = true;
             for (std::size_t i = 0; i < followMix.size(); ++i) {
@@ -755,12 +844,32 @@ void Ssl12Control::Run() {
                 if (!ssl12::EncodeModeSet(7, i == 0 ? 4 : 6, value, encoded) ||
                     !transport_->Write(encoded.data(), encoded.size(), error)) { restored = false; break; }
             }
+            constexpr std::uint8_t masterInstances[]{0, 2, 4, 6};
+            for (std::size_t i = 0; restored && i < busMasters.size(); ++i) {
+                if (!busMasters[i]) continue;
+                const auto db = *busMasters[i];
+                const auto linear = db <= -85.0 ? 0u : static_cast<std::uint32_t>(
+                    std::llround(33554432.0 * std::pow(10.0, db / 20.0)));
+                if (!ssl12::EncodeContinuousSet(9, masterInstances[i], linear, encoded) ||
+                    !transport_->Write(encoded.data(), encoded.size(), error)) restored = false;
+            }
+            for (std::size_t i = 0; restored && i < userButtons.size(); ++i) {
+                if (userButtons[i] && (!ssl12::EncodeEnumSet(12, static_cast<std::uint16_t>(i), *userButtons[i], encoded) ||
+                    !transport_->Write(encoded.data(), encoded.size(), error))) restored = false;
+            }
+            if (restored && altSpeakerEnabled) {
+                constexpr std::pair<std::uint16_t, std::uint8_t> controls[]{{5, 2}, {0x20, 2}, {0x20, 3}};
+                for (const auto& [control, instance] : controls) {
+                    if (!ssl12::EncodeModeSet(control, instance, *altSpeakerEnabled, encoded) ||
+                        !transport_->Write(encoded.data(), encoded.size(), error)) { restored = false; break; }
+                }
+            }
             if (!restored) {
                 transport_->Close();
                 {
                     std::lock_guard<std::mutex> lock(mutex_);
                     snapshot_.available = false;
-                    snapshot_.error = error.empty() ? "Unable to restore SSL 12 headphone follow mode" : error;
+                    snapshot_.error = error.empty() ? "Unable to restore saved SSL 12 preferences" : error;
                 }
                 std::unique_lock<std::mutex> lock(mutex_);
                 workerWake_.wait_for(lock, seconds(2), [this] { return stopping_ || !enabled_; });
@@ -770,6 +879,8 @@ void Ssl12Control::Run() {
             std::lock_guard<std::mutex> lock(mutex_);
             for (std::size_t i = 0; i < followMix.size(); ++i)
                 if (followMix[i].has_value() || i == 0) snapshot_.headphoneBusModes[i].followMixLastSent = followMix[i].value_or(false);
+            snapshot_.busMasterLastSentDb = busMasters;
+            snapshot_.userButtonAssignmentsLastSent = userButtons;
         }
         {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -782,7 +893,7 @@ void Ssl12Control::Run() {
             }
             snapshot_.available = true;
             snapshot_.serial = serial;
-            snapshot_.error.clear();
+            snapshot_.error = mixerPreferencesError_;
         }
         nextGet = steady_clock::now();
         auto nextKeepAlive = steady_clock::now() + milliseconds(150);
