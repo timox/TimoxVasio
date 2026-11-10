@@ -258,6 +258,9 @@ Ssl12Control::Ssl12Control(std::unique_ptr<Ssl12Transport> transport, bool enabl
                            std::wstring mixerPreferencesPath)
     : transport_(std::move(transport)), mixerPreferencesPath_(std::move(mixerPreferencesPath)), enabled_(enabled) {
     if (!transport_) throw std::invalid_argument("SSL 12 transport is required");
+    snapshot_.mixerStrips[static_cast<std::size_t>(ssl12::MixerSource::Playback34)].faderDb.reset();
+    snapshot_.mixerStrips[static_cast<std::size_t>(ssl12::MixerSource::Playback56)].faderDb.reset();
+    snapshot_.mixerStrips[static_cast<std::size_t>(ssl12::MixerSource::Playback78)].faderDb.reset();
     std::string preferencesError;
     bool preferencesLoaded = false;
     if (!loadMixerPreferences(mixerPreferencesPath_, snapshot_.mixerStrips, snapshot_.mixerStripSends,

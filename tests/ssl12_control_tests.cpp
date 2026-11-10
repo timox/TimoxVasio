@@ -322,6 +322,26 @@ bool testHeadphoneBusModesUseDouzeModeWrites() {
     return true;
 }
 
+bool testDouzePlaybackDefaultsStayClosedOnFirstMixerEdit() {
+    auto fake = std::make_unique<FakeTransport>();
+    auto* observed = fake.get();
+    Ssl12Control control(std::move(fake));
+    CHECK(waitFor([&] { return control.Snapshot().available; }, 1500ms));
+    const auto initial = control.Snapshot();
+    CHECK(initial.mixerStrips[4].faderDb == 0.0);
+    CHECK(!initial.mixerStrips[5].faderDb && !initial.mixerStrips[6].faderDb && !initial.mixerStrips[7].faderDb);
+
+    std::string error;
+    CHECK(control.SetMixerStrip(1, ssl12::MixerStripState{-6.0, 0.0, false, false}, error));
+    CHECK(waitFor([&] { return control.Snapshot().pendingMixerStripChannel == 0; }, 500ms));
+    std::vector<std::uint8_t> expected;
+    for (const auto instance : {2, 33, 4, 35, 6, 37}) {
+        CHECK(ssl12::EncodeContinuousSet(1, static_cast<std::uint16_t>(instance), 0, expected));
+        CHECK(observed->HasWrite(expected));
+    }
+    return true;
+}
+
 bool testMixerPreferencesPersistAndReplayAfterRestart() {
     wchar_t temporaryDirectory[MAX_PATH]{};
     CHECK(GetTempPathW(MAX_PATH, temporaryDirectory) != 0);
@@ -443,6 +463,7 @@ int main() {
         !testHardwareMeterAndSampleRateSnapshots() || !testIoModeChangesOnlyAfterReadback() ||
         !testMixerStripCompilesAndWritesMainMatrix() || !testLegacyInputLevelKeepsMainMixerStateCoherent() ||
         !testPlaybackStripAuxiliarySendUsesTheSharedMatrixCompiler() || !testHeadphoneBusModesUseDouzeModeWrites() ||
+        !testDouzePlaybackDefaultsStayClosedOnFirstMixerEdit() ||
         !testMixerPreferencesPersistAndReplayAfterRestart() ||
         !testOptionalModuleStaysDisconnectedUntilEnabled() ||
         !testDebugLogCapturesSslControlReadAndWriteBytes() || !testDebugLogIncludesFailedExchangeBytesAndErrors() ||
