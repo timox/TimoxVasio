@@ -1,0 +1,94 @@
+# Reprise — objectifs incomplets
+
+**Date :** 2026-11-09
+**Dépôt :** TimoxVasio, branche `main`
+**Statut :** travail en cours ; aucune version de test n'a encore été assemblée et aucune qualification matérielle n'a été faite.
+
+**Dernière mise à jour : 2026-11-10.** Le module SSL optionnel et le journal des échanges TX/RX ont été ajoutés à l'implémentation en cours ; voir les preuves ci-dessous.
+
+## État Git à la reprise
+
+- `main` est en avance de 23 commits sur `origin/main`.
+- `gui/artifacts.lock.json` contient une modification locale existante : le pin de l'engine vise `06f0e2c` avec son SHA-256. La préserver pendant la reprise.
+- Les modifications en cours visent le code racine `src/`, qui est la source du build de prévisualisation/packaging. `engine/src/` est un arbre extrait divergent et ne doit pas servir de preuve sur le binaire livré.
+- Le pin utilisateur de `gui/artifacts.lock.json` est conservé tel quel.
+
+## Objectifs et état observé
+
+**Principes ajoutés à la reprise :** s'appuyer autant que possible sur le code déjà présent dans Timox et sur les implémentations existantes, notamment Douze pour la SSL 12 ; ne pas réinventer une fonction déjà implémentée ailleurs. Pour le mixeur SSL, la provenance du code Douze est indiquée dans `include/ssl12_protocol.h`. Le contrôle SSL 12 est un module greffable et optionnel : il peut être inclus ou omis à la compilation (`TIMOX_ENABLE_SSL12`), puis laissé désactivé à l'exécution. Ni le module ni la carte ne doivent être nécessaires au démarrage, à l'audio ou au routage Timox ; désactivé, le module ne sonde pas la carte. L'API conserve une réponse d'indisponibilité si le module est omis.
+
+### 1. Pont audio sélectionné par nom de processus
+
+**Implémenté dans le code racine ; vérifications ciblées passées, qualification système encore ouverte.** La configuration accepte un nom d'exécutable, conserve l'ancien format PID pour compatibilité, maintient un pont logique stable sans instance active et regroupe les processus homonymes. Les bindings de capture sont additionnés au runtime. Les tests ciblés de `WasapiRoutingRuntimeTests.exe`, `AudioControllerWasapiTests.exe`, `WasapiBridgeApiTests.exe` et `AudioConfigurationStoreTests.exe` passent. Le comportement avec des applications audio réelles après arrêt/redémarrage Windows reste à qualifier.
+
+Choix confirmé : une règle persistante par nom d'exécutable regroupe toutes les instances actives homonymes sous un seul pont logique. Quand aucun processus ne correspond, le pont logique silencieux conserve les routes et les canaux demandés par celles-ci.
+
+### 2. Injection d'un signal
+
+**Implémentée dans le code racine et validée par tests ciblés.** `test-signal:source` est une source mono du graphe ordinaire. Les commandes start/stop et l'état API ne dépendent pas de SCMixer. Les tests runtime confirment le passage vers une sortie physique et une sortie WASAPI avec le gain de route ; le test API confirme l'acceptation d'une route normale vers une entrée applicative et le start/stop. Le patchbay ciblé passe (19/19) ; un polyfill jsdom minimal fournit `DOMMatrixReadOnly`.
+
+Choix confirmé pour la reprise : le générateur reste un sinus fixe de 1 kHz à −30 dBFS et devient une source ordinaire du graphe, routable vers toute entrée compatible. Il ne doit plus dépendre d'une publication SCMixer ni contourner les routes normales.
+
+### 3. Routes internes SCmix par ConAPI
+
+**Partiellement intégré ; publication réelle SCmix non vérifiée.** `client.routing.publish` valide un instantané complet, impose un client ASIO Timox attaché et son nom de processus, rejette une révision non croissante sur la même connexion, expose l'état HTTP/WebSocket et retire le rapport à la déconnexion. Le rendu GUI construit le sous-graphe interne en lecture seule. Ses identifiants synthétiques sont des poignées d'affichage ; les routes audio Timox utilisent les ports ASIO réels du processus. Le test API ouvre maintenant un vrai mapping partagé pour un processus temporaire attaché, publie une topologie avec canaux cohérents, et couvre acceptation, événement, conservation d'état, doublons, révision obsolète et retrait à la déconnexion. Ce fixture vérifie le contrat Timox, pas une publication émise par SCmix.
+
+Le sérialiseur du dépôt `timox/SCMixer` (`engine/src/runtime/timoxvasio-client.js`) a été inspecté : il publie `scsynth.exe`, les sources avec leurs canaux d'entrée, les bus `master` et `cue`, puis une route de chaque source vers ces deux bus. Le test C++ reproduit cette forme et ses numéros de canaux; le test GUI vérifie les deux liens internes, les retours master/cue et le retrait des ports à la déconnexion. Aucune session SCmix réelle n'a encore été observée avec Timox.
+
+Le test GUI utilise désormais un rapport conforme au format ConAPI décrit dans `docs/API.md` : il vérifie le calcul des liens internes, les poignées affichées et leur retrait à la déconnexion. C'est un fixture Timox, pas une capture émise par SCmix. L'affichage de câbles React Flow n'est pas validé par le DOM jsdom de ce test ; la publication live reste à vérifier.
+
+Les tests et l'inspection locale ne prouvent pas qu'un payload ConAPI réel de SCmix respecte ce contrat ni que tous ses nœuds et routes sont correctement représentés et pris en compte. Il faut vérifier la publication réelle de bout en bout avant de déclarer cette intégration fonctionnelle.
+
+### 4. Contrôle SSL 12
+
+**Surface partielle ; qualification matérielle non faite.** Le module est greffable, peut être exclu à la compilation (`TIMOX_ENABLE_SSL12=OFF`) ou rester inactif une fois inclus. Le moteur et le stub passent leur build/test sans SSL ; les tests vérifient que l'API reste disponible en mode stub et qu'un module intégré mais inactif n'ouvre pas le transport. Le journal Debug capture les octets D2XX TX/RX et son test passe. L'API/UI exposent maintenant fader, pan, mute et solo pour les huit tranches principales, plus les trois sends auxiliaires par tranche. Les demandes compilent et écrivent la matrice principale entière (16 cellules) ou les deux cellules d'un send sur le worker de contrôle. La commande historique de niveau d'entrée est un adaptateur vers l'état de la tranche afin de ne pas écraser les autres gains. Les sends restent indépendants du mute/solo, conformément au comportement repris de Douze.
+
+Le mélangeur logique décrit par Douze reste partiel. La provenance est indiquée dans `include/ssl12_protocol.h`; les états de tranches/sends sont sauvegardés atomiquement dans `%LOCALAPPDATA%\TimoxVasio\ssl12-mixer.json`, puis la matrice et les sends sont réémis à la connexion ou reconnexion. Le loopback accepte maintenant les neuf sources et utilise l'énumération Douze (None, Playback 1–8, Monitor, Line 3–4, Headphones A/B) ; la dernière valeur envoyée est exposée sans la présenter comme un retour matériel. Les retours de lecture de matrice, la cohérence entre bus maîtres et matrice, et les fonctions additionnelles de Douze (FOLLOW, AFL, DIR, SENDS POST, réglages de monitoring et profils) restent à intégrer. La qualification sur la carte reste également à faire.
+
+Les tests existants couvrent quelques chemins ciblés ; ils ne démontrent pas le fonctionnement de la surface complète. Aucune qualification de commandes Timox sur la SSL 12 n'est enregistrée comme terminée.
+
+## Avancement et preuves ciblées
+
+- `AudioRoutingRuntimeTests.exe` (Debug, `build_codex_110`) passe après ajout de la source sine ; le test cible une route physique et vérifie start, stop et mute.
+- `ApplicationProfilesApiTests.exe` (Debug, recompilé le 2026-11-10) passe ; en plus de l'état du signal, des routes enregistrées et du rejet d'un PID non attaché, il vérifie la publication ConAPI valide par un client temporaire attaché, la conservation des canaux 9 et 1–2, le rejet des doublons/révisions périmées et le nettoyage à la déconnexion. Ce n'est pas un test live de SCmix.
+- `npm run react-test -- --watchAll=false --runInBand src/RoutingPatchbay.test.js` passe : 18 tests.
+- `npm run contract-test` passe : 7 tests.
+- `Ssl12ProtocolTests.exe` et `Ssl12ControlTests.exe` passent ; les tests couvrent pan/mute/solo, la matrice 16 cellules, la compatibilité du niveau analogique avec l'état logique, les trois bus auxiliaires, un send Playback et la sauvegarde/réémission après redémarrage simulé.
+- `Ssl12Workspace.test.js` passe : 3 tests, dont les commandes fader/sends de tranche, l'affichage des trois sends auxiliaires sans send Monitor et l'activation explicite du module optionnel.
+- `Ssl12ControlTests.exe` passe avec les cas du module inactif (aucun appel au transport), activation/désactivation, arrêt du worker en attente, et capture des octets D2XX TX/RX par le journal Debug. `ApplicationProfilesApiTests.exe` passe et confirme que l'API reste disponible avec SSL désactivée, après la correction de réveil du worker dans `Stop()`.
+- Le build Debug de `TimoxVirtualAsioEngine` et de `ApplicationProfilesApiTests` passe.
+- Le 2026-11-10, après les changements récents, `WasapiRoutingRuntimeTests.exe`, `AudioControllerWasapiTests.exe`, `WasapiBridgeApiTests.exe` et `AudioConfigurationStoreTests.exe` passent.
+- Le 2026-11-10, les tests Debug `WasapiRoutingRuntimeTests.exe`, `AudioControllerWasapiTests.exe`, `WasapiBridgeApiTests.exe`, `AudioConfigurationStoreTests.exe`, `AudioRoutingRuntimeTests.exe`, `Ssl12ProtocolTests.exe` et `Ssl12ControlTests.exe` ont été recompilés puis exécutés avec succès. `TimoxVirtualAsioEngine.exe` Debug a également été recompilé avec le module SSL inclus. Ces preuves couvrent les composants ciblés, pas la qualification de la version complète.
+- Le 2026-11-10, `TimoxVirtualAsioEngine` et `Ssl12ControlStubTests.exe` compilent dans `build_ssl12_omitted` avec `TIMOX_ENABLE_SSL12=OFF` ; le test du stub passe.
+- Le 2026-11-10, ce build sans SSL a révélé que le stub ne définissait pas la nouvelle méthode `SetHeadphoneBusMode`. Le stub et son test ont été complétés ; le moteur sans SSL et `Ssl12ControlStubTests.exe` recompilent, et le test du stub passe. Le module reste omissible sans rendre l’API de contrôle SSL indéfinie au linkage.
+- Le 2026-11-10, le moteur standard `TimoxVirtualAsioEngine` compile aussi avec l'extension SSL incluse par défaut.
+- Le 2026-11-10, le moteur Release canonique `build_codex_110/Release/TimoxVirtualAsioEngine.exe` a été recompilé depuis les sources en cours : taille 1 647 616 octets, SHA-256 `16d493da0adf191ce37652241f4bb04bf0ad16655965506f9a1ac887075f40ea`. Son reçu marque `dirty: true`. Le binaire de `gui/artifacts/backend` reste l'ancien (SHA-256 `f274ada337a26cfb9417087ecfb386378afd66a3a55426453e445ef2fda7a7a5`) et le pin utilisateur n'a pas été modifié ; aucun paquet test n'a donc été produit.
+- Le 2026-11-10, `Ssl12ProtocolTests.exe` et `Ssl12ControlTests.exe` recompilés dans `build_codex_110` passent.
+- Le 2026-11-10, `RoutingPatchbay.test.js` passe : 19 tests, dont le fixture ConAPI des routes internes SCMixer.
+- Le 2026-11-10, le fixture C++ ConAPI a été aligné sur le sérialiseur SCMixer actuel (deux bus Master/Cue, canaux 9–10 et sorties 1–4) ; `ApplicationProfilesApiTests.exe` repasse et couvre aussi canaux hors plage et nom de processus non correspondant. `RoutingPatchbay.test.js` passe (19/19) avec le graphe source→Master/Cue→sorties, actualisation de révision et retrait à la déconnexion.
+- Le 2026-11-10, la suite React complète passe : 24 suites et 170 tests. Les attentes obsolètes de navigation, de commandes PWAR et de libellés WASAPI ont été réalignées sur l'interface actuelle.
+- Le 2026-11-10, le test de contrat GUI/API passe : 7/7. Il confirme notamment la conservation des routes applicatives déconnectées dans l'éditeur.
+- Le 2026-11-10, correction dans `gui/src/App.js` : une route ASIO persistante dont le port n'existe plus dans l'inventaire live reste représentée dans le graphe, même sans profil actif. Le test `routing graph retains saved application ports outside the live channel inventory` le vérifie.
+- Le 2026-11-10, le contrôle C++ SSL 12, l'interface React SSL 12 (3/3), le contrat API (7/7), le test Electron (33/33) et le build React de production passent après extension du loopback à toutes les sources Douze.
+- Le 2026-11-10, `release-preflight` passe pour les artefacts actuellement épinglés. Il vérifie l'ancien engine `06f0e2c` ; il ne prouve donc pas que l'exécutable contient les changements audio en cours et ne constitue pas une version de test livrable.
+- Ces preuves ne couvrent pas une vraie publication SCmix, le mixeur logique SSL 12 complet, une qualification matérielle SSL ou un paquet de test Windows. Elles ne justifient pas encore une version stable.
+
+## Reprise
+
+1. Vérifier les ponts par nom et le sinus sur une exécution système de bout en bout.
+2. Tester une publication valide selon le contrat, vérifier le sous-graphe interne dans l'interface puis confirmer avec un client SCmix réel ; garder les connexions Timox sur les ports ASIO réels.
+3. Compléter l'état logique, les contrôles et les routes du mixeur SSL 12 en réutilisant le code Douze, puis qualifier les commandes avec la carte.
+4. Assembler une version de test après les vérifications de source et du contrat, vérifier les binaires par chemin/date/SHA-256 et faire les essais sans remplacer le driver stable.
+5. Continuer à tenir ce rapport à jour ; compilation seule ne vaut pas validation.
+
+## Garde-fous
+
+- Ne pas écraser le changement local de `gui/artifacts.lock.json`.
+- Ne pas choisir un binaire par son nom seul : vérifier chemin, date et SHA-256 avant assemblage.
+- Ne pas installer, remplacer ou réenregistrer le driver ASIO stable.
+- Pour les commandes et comportements du mixeur, reprendre l'implémentation Douze lorsqu'elle existe et adapter son transport à Timox ; ne pas remplacer cette base par des restrictions inventées à partir du seul historique de captures.
+- Ne pas traiter les anciens plans marqués comme terminés comme preuve d'acceptation fonctionnelle ; confronter leurs cases à l'implémentation, aux tests ciblés et au comportement réel.
+
+## Suivi du 2026-11-10 — modes casque Douze
+
+Les modes Mono, Cut et Follow Mix 1–2 des sorties Headphones A/B sont raccordés à l'encodeur de mode `0x6b/0x07`, au worker SSL12, à l'API et à l'interface. Comme ces commandes sont sans ACK, l'état indique uniquement la dernière valeur envoyée. `Ssl12ControlTests.exe`, `ApplicationProfilesApiTests.exe`, le test React SSL12 (3/3), le contrat GUI/API (7/7) et la suite React (24 suites, 170 tests) passent. Cette preuve reste hors carte réelle.

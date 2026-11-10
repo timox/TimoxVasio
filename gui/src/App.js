@@ -414,11 +414,20 @@ function App() {
             ...profiled.filter(group => group.direction === 'input').flatMap(group => group.endpoints)];
         const virtualOutputs = [...virtual.flatMap(driver => driver.outputEndpoints),
             ...profiled.filter(group => group.direction === 'output').flatMap(group => group.endpoints)];
+        const nativeEnabled = apiState.nativeAudio?.enabled;
+        const nativeSources = nativeEnabled ? [{ id: 'native:windows:input', label: 'Windows audio output', kind: 'native-source', alwaysVisible: true,
+            endpoints: [1, 2].map(channel => ({ id: `native:windows:input:${channel}`, name: `Windows Out ${channel}`, direction: 'output', channel })) }] : [];
+        const nativeDestinations = nativeEnabled ? [{ id: 'native:windows:output', label: 'Windows audio input', kind: 'native-destination', alwaysVisible: true,
+            endpoints: [1, 2].map(channel => ({ id: `native:windows:output:${channel}`, name: `Windows In ${channel}`, direction: 'input', channel })) }] : [];
         return {
             all: [...physical.flatMap(driver => [...driver.inputEndpoints, ...driver.outputEndpoints]),
-                ...virtualInputs, ...virtualOutputs],
+                ...virtualInputs, ...virtualOutputs,
+                ...nativeSources.flatMap(group => group.endpoints), ...nativeDestinations.flatMap(group => group.endpoints)],
             profiled,
             sourceGroups: [
+                { id: 'test-signal:source', label: 'Test signal', kind: 'virtual-output', alwaysVisible: true,
+                    endpoints: [{ id: 'test-signal:source', name: 'Fixed sine · 1 kHz / −30 dBFS', direction: 'output', channel: 1 }] },
+                ...nativeSources,
                 { id: 'physical-input', label: 'Physical inputs', endpoints: physicalInputs, alwaysVisible: true },
                 { id: 'physical-output', label: 'Physical outputs', endpoints: physicalOutputs, alwaysVisible: true },
                 { id: 'virtual-input', label: 'Virtual inputs', endpoints: virtualInputs },
@@ -428,7 +437,8 @@ function App() {
                 { id: 'physical-input', label: 'Physical inputs', endpoints: physicalInputs, alwaysVisible: true },
                 { id: 'physical-output', label: 'Physical outputs', endpoints: physicalOutputs, alwaysVisible: true },
                 { id: 'virtual-input', label: 'Virtual inputs', endpoints: virtualInputs },
-                { id: 'virtual-output', label: 'Virtual outputs', endpoints: virtualOutputs }
+                { id: 'virtual-output', label: 'Virtual outputs', endpoints: virtualOutputs },
+                ...nativeDestinations
             ]
         };
     }, [apiState, confirmedProfiles, softwareClock]);
@@ -454,11 +464,8 @@ function App() {
                 ports.set(id, { id, name: `${bridge.id} input ${channel} (draft)`, direction: 'input', channel });
             }
         }
-        const process = bridge.kind === 'processLoopback'
-            ? (apiState?.windowsAudioApplications || []).find(item => item.processId === bridge.processId &&
-                item.creationTime === bridge.processCreationTime) : null;
-        const appName = process?.displayName || (bridge.kind === 'processLoopback'
-            ? (bridge.processImagePath || '').split(/[\\/]/).pop() : '');
+        const appName = bridge.kind === 'processLoopback'
+            ? bridge.processName || (bridge.processImagePath || '').split(/[\\/]/).pop() : '';
         const endpointId = runtime?.effectiveInfo?.endpointId || bridge.endpointId;
         const deviceName = (apiState?.wasapiDevices || []).find(item => item.id === endpointId)?.name;
         return { id: `wasapi:${bridge.id}`, bridgeId: bridge.id,
@@ -530,8 +537,6 @@ function App() {
                 const id = direction === 'output' ? route.sourceEndpointId : route.destinationEndpointId;
                 const match = /^virtual:TimoxVasio:app:(.+):(input|output):(\d+)$/.exec(id);
                 if (!match || match[2] !== direction || known.has(id)) continue;
-                const name = match[1].trim().toLocaleLowerCase();
-                if (!activeProfileNames.has(name) && !shownProfileNames.has(name)) continue;
                 if (!byName.has(match[1])) byName.set(match[1], new Map());
                 byName.get(match[1]).set(id, { id, name: `${match[1]} ${direction === 'input' ? 'In' : 'Out'} ${match[3]}`,
                     direction, channel: Number(match[3]) });
@@ -1456,8 +1461,7 @@ function App() {
                                 const ids = new Set((configuration?.wasapiBridges || []).map(bridge => bridge.id));
                                 while (ids.has(`app_${number}`)) number++;
                                 setBridgeDialog({ kind: 'add', bridge: { id: `app_${number}`, kind: 'processLoopback', enabled: true,
-                                    processId: process.processId, processCreationTime: process.creationTime,
-                                    processImagePath: process.imagePath, bufferDuration100ns: 0 } });
+                                    processName: process.processName, bufferDuration100ns: 0 } });
                             }} />
                         : <div className="notice" role="status"><strong>Process copies are unavailable in the connected engine.</strong> This engine does not advertise Windows process-copy support. Save audio work, stop the older engine, then reopen this application to start its bundled engine.</div>}
                     </div>
@@ -1473,7 +1477,7 @@ function App() {
                         destinationGroups={patchbayGroups.destinations} routes={configuration?.routes || []}
                         clientRoutings={apiState?.clientRoutings || []}
                         testSignal={apiState?.testSignal || { active: false }}
-                        onStartTestSignal={(clientId, sourceId) => setTestSignal('audio.testSignal.start', { clientId, sourceId })}
+                        onStartTestSignal={() => setTestSignal('audio.testSignal.start')}
                         onStopTestSignal={() => setTestSignal('audio.testSignal.stop')}
                         confirmedRoutes={confirmedRoutes} activeRoutes={apiState?.routes || []}
                         meters={meters} onToggleRoute={toggleRoute} onReconnectRoute={reconnectRoute} selectedRouteId={selectedRouteId}
@@ -1594,14 +1598,13 @@ function wasapiBridgeLabel(kind) {
 
 function BridgeStatus({ bridge, runtime, devices, compact = false, onHelp }) {
     const processLoopback = bridge.kind === 'processLoopback';
-    const processName = processLoopback ? (bridge.processImagePath || '').split(/[\\/]/).pop() : '';
-    const runtimeProcessId = processLoopback
-        ? /^process:(\d+):/.exec(runtime?.effectiveInfo?.endpointId || '')?.[1] : null;
+    const processName = processLoopback ? bridge.processName || (bridge.processImagePath || '').split(/[\\/]/).pop() : '';
+    const matchedPids = runtime?.matchedProcessIds || (bridge.processId ? [bridge.processId] : []);
     const device = devices.find(item => item.id === (runtime?.effectiveInfo?.endpointId || bridge.endpointId));
     const format = runtime?.effectiveInfo?.format;
     const health = runtime?.health;
     return <div className={compact ? 'bridge-summary' : 'bridge-live-status'}>
-        <p>{processLoopback ? `Process copy · ${processName || `PID ${bridge.processId}`}${runtimeProcessId ? ` · PID ${runtimeProcessId}` : ''} and child processes` : device?.name || bridge.endpointId || ('Windows default: ' + bridge.defaultRole)}</p>
+        <p>{processLoopback ? `Process group · ${processName} · ${matchedPids.length} captured process tree${matchedPids.length === 1 ? '' : 's'}` : device?.name || bridge.endpointId || ('Windows default: ' + bridge.defaultRole)}</p>
         <div className="bridge-state-line"><span>Requested audio: {bridge.enabled === false ? 'disabled' : 'enabled'}</span><span>Stream: {runtime?.state || 'status unavailable'}</span></div>
         {device?.error && <p role="alert">{device.error}</p>}
         {!compact && <>
@@ -1617,14 +1620,18 @@ function BridgeStatus({ bridge, runtime, devices, compact = false, onHelp }) {
             {health?.error ? <p role="alert">Stream error: {health.error}</p> : null}
             {health?.mmcssError ? <p role="alert">Scheduling error: {health.mmcssError}</p> : null}
             {health?.primingTimedOut && <p role="status">Priming timed out</p>}
-            {processLoopback && <details className="bridge-technical"><summary>Process link</summary><code>{bridge.processImagePath} · follows executable name; {runtimeProcessId ? `current PID ${runtimeProcessId}` : `last configured PID ${bridge.processId}`}</code></details>}
+            {processLoopback && <details className="bridge-technical"><summary>Process group</summary><code>{processName} · PIDs: {matchedPids.join(', ') || 'no live matching process'}</code></details>}
             {!processLoopback && runtime?.effectiveInfo?.endpointId && <details className="bridge-technical"><summary>Device identifier</summary><code>{runtime.effectiveInfo.endpointId}</code></details>}
         </>}
     </div>;
 }
 
 function BridgeDialog({ dialog, bridges, routes, devices, runtime, processes, processInventoryBusy, processLoopbackSupported, processInventoryError, onRefreshProcesses, inventoryError, disabled, onClose, onSave, onRemove, onHelp }) {
-    const [draft, setDraft] = useState(() => ({ id: '', kind: 'capture', enabled: true, bufferDuration100ns: 0, endpointId: '', ...dialog.bridge }));
+    const [draft, setDraft] = useState(() => {
+        const bridge = dialog.bridge || {};
+        return { id: '', kind: 'capture', enabled: true, bufferDuration100ns: 0, endpointId: '', ...bridge,
+            processName: bridge.processName || (bridge.processImagePath || '').split(/[\\/]/).pop() };
+    });
     const [selection, setSelection] = useState(dialog.bridge?.defaultRole ? 'default' : 'endpoint');
     const dialogRef = useRef(null);
     const closeRef = useRef(onClose);
@@ -1648,6 +1655,7 @@ function BridgeDialog({ dialog, bridges, routes, devices, runtime, processes, pr
     const selected = choices.find(item => item.id === draft.endpointId);
     const usedRoutes = routes.filter(route => [route.sourceEndpointId, route.destinationEndpointId].some(id => id.startsWith(`wasapi:${draft.id}:`)));
     const processLoopback = draft.kind === 'processLoopback';
+    const processNames = [...new Set(processes.map(process => process.displayName).filter(Boolean))];
     const modeLocked = dialog.kind !== 'add' && usedRoutes.length > 0;
     const canUseProcessLoopback = processLoopbackSupported || dialog.bridge?.kind === 'processLoopback';
     const deviceModes = [
@@ -1656,16 +1664,16 @@ function BridgeDialog({ dialog, bridges, routes, devices, runtime, processes, pr
         { id: 'render', title: 'Timox → Windows output', description: 'Send graph audio to a Windows playback device.', icon: 'output' }
     ];
     const selectKind = kind => setDraft(current => ({ ...current, kind, endpointId: '',
-        ...(kind === 'processLoopback' ? {} : { processId: undefined, processCreationTime: undefined, processImagePath: undefined }) }));
+        ...(kind === 'processLoopback' ? {} : { processId: undefined, processCreationTime: undefined, processImagePath: undefined, processName: undefined }) }));
     const valid = /^[A-Za-z0-9_-]{1,128}$/.test(draft.id) &&
         (dialog.kind !== 'add' || (bridges.length < 32 && !bridges.some(item => item.id === draft.id))) &&
         Number.isInteger(draft.bufferDuration100ns) && draft.bufferDuration100ns >= 0 && draft.bufferDuration100ns <= 10000000 &&
-        (processLoopback ? Number.isInteger(draft.processId) && draft.processId > 0 && !!draft.processCreationTime && !!draft.processImagePath
+        (processLoopback ? typeof draft.processName === 'string' && /^[^\\/]{1,260}$/.test(draft.processName)
             : selection === 'default' || (!!draft.endpointId && (!draft.enabled || selected?.state === 1)));
     const save = () => {
         if (!valid || disabled) return;
-        const { endpointId, defaultRole, ...common } = draft;
-        onSave({ ...common, ...(processLoopback ? {} : selection === 'default' ? { defaultRole: defaultRole || 'console' } : { endpointId }) });
+        const { endpointId, defaultRole, processId, processCreationTime, processImagePath, processName, ...common } = draft;
+        onSave({ ...common, ...(processLoopback ? { processName } : selection === 'default' ? { defaultRole: defaultRole || 'console' } : { endpointId }) });
     };
     return createPortal(<div className="routing-dialog-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
         <div className="routing-dialog" role="dialog" aria-modal="true" aria-label={dialog.kind === 'remove' ? 'Remove Windows audio bridge' : 'Configure Windows audio bridge'} ref={dialogRef}>
@@ -1701,26 +1709,23 @@ function BridgeDialog({ dialog, bridges, routes, devices, runtime, processes, pr
                 {!canUseProcessLoopback && !processLoopback && <p className="hint">Process copies are unavailable in the connected engine version.</p>}
                 {usedRoutes.length > 0 && <p className="hint">Scope and device operation are fixed while this bridge has saved connections. Disabling the bridge keeps those connections.</p>}
                 {processLoopback ? <div className="wasapi-process-identity">
-                    <div className="field-help-heading"><span>Process to copy</span><ContextHelp topic="wasapi-process" onOpen={onHelp} label="What audio does this copy include?" /></div>
-                    <label className="field"><span className="sr-only">Process with active Windows audio</span><select aria-label="Process to copy" disabled={disabled || processInventoryBusy}
-                        value={draft.processId && draft.processCreationTime ? `${draft.processId}:${draft.processCreationTime}` : ''}
-                        onChange={event => {
-                            const process = processes.find(item => `${item.processId}:${item.creationTime}` === event.target.value);
-                            setDraft(current => ({ ...current, processId: process?.processId, processCreationTime: process?.creationTime,
-                                processImagePath: process?.imagePath, enabled: process ? true : current.enabled }));
-                        }}>
-                        <option value="">Select a process with active audio</option>
-                        {draft.processId && !processes.some(item => item.processId === draft.processId && item.creationTime === draft.processCreationTime) &&
-                            <option value={`${draft.processId}:${draft.processCreationTime}`}>{(draft.processImagePath || '').split(/[\\/]/).pop()} · PID {draft.processId} (not detected)</option>}
-                        {processes.map(process => <option key={`${process.processId}:${process.creationTime}`} value={`${process.processId}:${process.creationTime}`}>
-                            {process.displayName} · PID {process.processId} · {process.renderEndpoints.join(', ')}
+                    <div className="field-help-heading"><span>Executable group</span><ContextHelp topic="wasapi-process" onOpen={onHelp} label="What audio does this copy include?" /></div>
+                    <label className="field"><span className="sr-only">Executable name with active Windows audio</span><select aria-label="Executable group" disabled={disabled || processInventoryBusy}
+                        value={draft.processName || ''}
+                        onChange={event => setDraft(current => ({ ...current, processName: event.target.value, processId: undefined,
+                            processCreationTime: undefined, processImagePath: undefined, enabled: event.target.value ? true : current.enabled }))}>
+                        <option value="">Select an executable with active audio</option>
+                        {draft.processName && !processNames.some(name => name.toLowerCase() === draft.processName.toLowerCase()) &&
+                            <option value={draft.processName}>{draft.processName} (not detected)</option>}
+                        {processNames.map(name => <option key={name.toLowerCase()} value={name}>
+                            {name} · {processes.filter(process => process.displayName.toLowerCase() === name.toLowerCase()).length} live instance(s)
                         </option>)}
                     </select></label>
                     <div className="analysis-actions"><button type="button" disabled={disabled || processInventoryBusy || !onRefreshProcesses}
                         onClick={onRefreshProcesses}>{processInventoryBusy ? 'Scanning…' : 'Refresh active apps'}</button>
                         {processInventoryError && <p role="alert">{processInventoryError}</p>}</div>
-                    {draft.processId && <details className="bridge-technical"><summary>Selected process identity</summary><code>{draft.processImagePath} · PID {draft.processId}</code></details>}
-                    <p className="hint">Timox creates a separate graph source by copying shared-mode audio from this process and its child processes. Original playback continues independently. ASIO and WASAPI-exclusive output cannot be copied.</p>
+                    {draft.processName && <details className="bridge-technical"><summary>Selected process group</summary><code>{draft.processName} · {processes.filter(process => process.displayName.toLowerCase() === draft.processName.toLowerCase()).map(process => process.processId).join(', ') || 'no live instances'}</code></details>}
+                    <p className="hint">Timox keeps one graph source for this executable name, captures every matching live process-tree root and follows later restarts. Original playback continues independently. ASIO and WASAPI-exclusive output cannot be copied.</p>
                     <p className="hint">Save this bridge to the draft, then apply the audio configuration. The new source appears in Routing. Sending it to the same output as the original may play the audio twice.</p></div> : <>
                 <div className="field-help-heading"><span>Device selection</span><ContextHelp topic="wasapi-endpoint" onOpen={onHelp} label="Fixed device or Windows default?" /></div>
                 <label className="field"><span className="sr-only">Endpoint selection</span><select aria-label="Bridge selection" disabled={disabled} value={selection} onChange={event => setSelection(event.target.value)}>

@@ -101,7 +101,7 @@ test('WASAPI field help preserves the bridge draft and live counters stay outsid
         await act(async () => Simulate.click(container.querySelector('#wasapi-tab-devices')));
         await act(async () => Simulate.click([...container.querySelectorAll('button')].find(button => button.textContent === 'Configure mic')));
         const dialog = document.querySelector('[aria-label="Configure Windows audio bridge"]');
-        const help = dialog.querySelector('[aria-label="Choose the audio direction"]');
+        const help = dialog.querySelector('[aria-label="How do the bridge scopes differ?"]');
         help.focus();
         await act(async () => Simulate.click(help));
         expect(document.querySelector('.audio-help-dialog')).not.toBeNull();
@@ -179,12 +179,12 @@ test('API 1.1 bridges create, edit, disable and remove through context actions a
             mixFormat: null, error: 'Unsupported device format' }], wasapiInventoryError: null };
     await withClockApp(initial, async container => {
         const button = text => [...document.querySelectorAll('button')].find(item => item.textContent === text);
-        expect(container.textContent).toContain('Windows audio devices (WASAPI)');
+        expect(container.textContent).toContain('Windows audio');
         await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
         await chooseContextAction(container.querySelector('.patchbay-flow'), 'Add Windows audio bridge…');
         const field = name => document.querySelector(`[aria-label="${name}"]`);
         await act(async () => Simulate.change(field('Bridge ID'), { target: { value: 'desk' } }));
-        await act(async () => Simulate.change(field('Windows endpoint'), { target: { value: 'mic-device' } }));
+        await act(async () => Simulate.change(document.querySelector('input[name="wasapi-endpoint"][value="mic-device"]'), { target: { checked: true } }));
         expect(document.querySelector('[role="dialog"]').textContent).toContain('Unsupported device format');
         await act(async () => Simulate.click(button('Save bridge to draft')));
         expect(container.querySelector('[data-node-key="wasapi:desk"]')).not.toBeNull();
@@ -265,8 +265,9 @@ test.each(['render', 'endpointLoopback'])('Windows bridge %s selects render endp
         await chooseContextAction(container.querySelector('.patchbay-flow'), 'Add Windows audio bridge…');
         const field = name => document.querySelector(`[aria-label="${name}"]`);
         await act(async () => Simulate.change(field('Bridge ID'), { target: { value: kind } }));
-        await act(async () => Simulate.change(field('Bridge kind'), { target: { value: kind } }));
-        expect([...field('Windows endpoint').options].map(option => option.value)).toEqual(['', 'speaker']);
+        await act(async () => Simulate.change(document.querySelector('input[name="wasapi-bridge-scope"]'), { target: { checked: true } }));
+        await act(async () => Simulate.change(document.querySelector(`input[name="wasapi-device-mode"][value="${kind}"]`), { target: { checked: true } }));
+        expect([...document.querySelectorAll('input[name="wasapi-endpoint"]')].map(option => option.value)).toEqual(['speaker']);
         await act(async () => Simulate.change(field('Bridge selection'), { target: { value: 'default' } }));
         await act(async () => Simulate.change(field('Default endpoint role'), { target: { value: 'multimedia' } }));
         await act(async () => Simulate.click([...document.querySelectorAll('button')].find(button => button.textContent === 'Save bridge to draft')));
@@ -376,7 +377,7 @@ test('PWAR settings open from the graph menu without changing audio configuratio
         window.vasio.httpRequest = jest.fn().mockResolvedValue({ status: 200,
             body: { address: '192.168.66.2', port: 8321, exists: false } });
         await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
-        await chooseContextAction(container.querySelector('.patchbay-flow'), 'Configure PWAR / PipeWire…');
+        await chooseContextAction(container.querySelector('.patchbay-flow'), 'Manage PWAR client…');
         expect(document.querySelector('[aria-label="PWAR / PipeWire"]')).not.toBeNull();
         expect(window.vasio.httpRequest).toHaveBeenCalledWith('GET', '/api/v1/pwar', undefined);
         expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
@@ -429,10 +430,10 @@ test('running software clock exposes reset and stop and excludes hardware from r
         expect(window.vasio.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ command: 'engine.reset' }));
         await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
         expect(container.querySelector('[data-port-id="physical:interface-1:output:1"]')).toBeNull();
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[4]));
-        expect(container.querySelector('.workspace-heading').textContent).toContain('Software');
+        await act(async () => Simulate.click([...container.querySelectorAll('.view-tabs button')].find(button => button.textContent === 'Performance')));
+        expect(container.querySelector('.workspace-heading').textContent).toContain('Software clock');
         expect(container.querySelector('.buffer-health h2').textContent).toBe('Software clock callback');
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[6]));
+        await act(async () => Simulate.click([...container.querySelectorAll('.view-tabs button')].find(button => button.textContent === 'Logs')));
         expect(container.querySelector('.engine-stop')).not.toBeNull();
         await act(async () => { Simulate.click(container.querySelector('.engine-stop')); await new Promise(resolve => setTimeout(resolve, 170)); });
         expect(window.vasio.stopAudio).toHaveBeenCalledTimes(1);
@@ -520,8 +521,7 @@ test('routing graph retains saved application ports outside the live channel inv
     const route = { id: 'saved-traktor', sourceEndpointId: sourceId,
         destinationEndpointId: 'physical:interface-1:output:1', gainDb: 0, mute: false };
     const savedState = { ...state, configuredRoutes: [route], routes: [],
-        virtualDrivers: [{ ...state.virtualDrivers[0], clients: [{
-            pid: 42, processName: 'Traktor Pro 4.exe', inputChannels: [], outputChannels: [1, 2] }] }] };
+        virtualDrivers: [{ ...state.virtualDrivers[0], clients: [] }] };
     window.vasio = { getState: jest.fn().mockResolvedValue(savedState),
         getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}) };
@@ -619,6 +619,12 @@ test('profiled virtual ports can be routed before their applications open channe
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
         await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
+        await act(async () => Simulate.click(container.querySelector('.patchbay-profile-button')));
+        for (const name of ['mixxx.exe', 'scsynth.exe']) {
+            const profile = [...document.querySelectorAll('.profile-catalog-list li')].find(item => item.textContent.includes(name));
+            await act(async () => Simulate.click([...profile.querySelectorAll('button')].find(button => button.textContent === 'Add to routing')));
+        }
+        await act(async () => Simulate.click([...document.querySelectorAll('[role="dialog"] button')].find(button => button.textContent === 'Close')));
         await act(async () => Simulate.click([...container.querySelectorAll('.patchbay-toolbar-actions button')]
             .find(button => button.textContent === 'Expand all')));
         const sourceId = 'virtual:TimoxVasio:app:mixxx.exe:output:1';
@@ -1118,7 +1124,7 @@ test('the GUI waits for API inventory and renders only the returned drivers and 
             .find(button => button.textContent === 'Expand all')));
         const appNode = container.querySelector('[data-node-key="process:TimoxVasio:42"]');
         expect(appNode.querySelectorAll('.patchbay-port')).toHaveLength(0);
-        expect(appNode.querySelector('.patchbay-capacity').textContent).toContain('In 0/');
+        expect(appNode.querySelector('.patchbay-capacity').textContent).toContain('channels allocated, no linked ports shown');
     } finally {
         await act(async () => { root.unmount(); });
         container.remove();
@@ -1351,7 +1357,7 @@ test('active channels show meters and the Analyse and API views call documented 
         expect(document.querySelector('.routing-dialog').textContent).toContain('-9.0 dBFS');
         await act(async () => Simulate.click(document.querySelector('.routing-dialog-heading button')));
 
-        await act(async () => Simulate.click(tabs[2]));
+        await act(async () => Simulate.click([...tabs].find(button => button.textContent === 'Analysis')));
         expect(container.querySelector('.correlation-graph')).not.toBeNull();
         await act(async () => Simulate.change(container.querySelector('.analysis-view select'), { target: { value: pair.id } }));
         await act(async () => container.querySelector('.analysis-actions button').click());

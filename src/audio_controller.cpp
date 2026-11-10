@@ -383,7 +383,7 @@ std::optional<AudioControllerResult> AudioController::ApplyPreparedLive(
        (configuration.bufferFrames && configuration.bufferFrames!=current.bufferFrames))return std::nullopt;
     std::string error;
     auto candidate=WasapiBridgeManager::Prepare(configuration.wasapiBridges,*current.sampleRate,
-        *current.bufferFrames,wasapiManager_,wasapiBackendFactory_,error,false,wasapiEndpointResolver_);
+        *current.bufferFrames,wasapiManager_,wasapiBackendFactory_,error,false,wasapiEndpointResolver_,{},configuration.routes);
     if(!candidate)return AudioControllerResult{false,error};
     auto clients=clients_.GetClientSnapshots();
     auto bindings=candidate->Bindings();
@@ -580,6 +580,7 @@ AudioControllerResult AudioController::StopAudio() {
             status.state = "reconfiguring";
             SetStatus(status);
             if (runtime_) runtime_->StopCorrelation();
+            if (runtime_) runtime_->StopTestSignal();
             StopPhysicalRuntime();
             ++bufferHealthGeneration_;
             bufferHealthPolicy_.Reset();
@@ -614,6 +615,29 @@ void AudioController::StopCorrelation() {
     try {
         Invoke([this] { if (runtime_) runtime_->StopCorrelation(); });
     } catch (...) {}
+}
+
+AudioControllerResult AudioController::StartTestSignal() {
+    try {
+        return Invoke([this] {
+            if (Snapshot().state != "running" || !runtime_)
+                return AudioControllerResult{false, "Audio engine is not running"};
+            if (!runtime_->StartTestSignal())
+                return AudioControllerResult{false, "Test signal source is unavailable"};
+            return AudioControllerResult{true, {}};
+        });
+    } catch (const std::exception& exception) {
+        return {false, exception.what()};
+    }
+}
+
+AudioControllerResult AudioController::StopTestSignal() {
+    try {
+        Invoke([this] { if (runtime_) runtime_->StopTestSignal(); });
+        return {true, {}};
+    } catch (const std::exception& exception) {
+        return {false, exception.what()};
+    }
 }
 
 AudioCorrelationSnapshot AudioController::ReadCorrelation() {
@@ -1020,7 +1044,7 @@ AudioControllerResult AudioController::ApplyConfigurationCore(
     std::shared_ptr<WasapiBridgeManager> candidate;
     if(configuration.sampleRate && configuration.bufferFrames) {
         candidate=WasapiBridgeManager::Prepare(configuration.wasapiBridges,*configuration.sampleRate,
-            *configuration.bufferFrames,{},wasapiBackendFactory_,preparationError,allowUnavailable,wasapiEndpointResolver_,unavailableBridgeIds);
+            *configuration.bufferFrames,{},wasapiBackendFactory_,preparationError,allowUnavailable,wasapiEndpointResolver_,unavailableBridgeIds,configuration.routes);
         if(!candidate)return {false,preparationError};
     }
     ++bufferHealthGeneration_;
@@ -1086,7 +1110,7 @@ AudioControllerResult AudioController::ApplyConfigurationCore(
     }
 
     if(!candidate)candidate=WasapiBridgeManager::Prepare(configuration.wasapiBridges,sampleRate,
-        physicalBufferFrames,{},wasapiBackendFactory_,error,allowUnavailable,wasapiEndpointResolver_,unavailableBridgeIds);
+        physicalBufferFrames,{},wasapiBackendFactory_,error,allowUnavailable,wasapiEndpointResolver_,unavailableBridgeIds,configuration.routes);
     if(!candidate) {
         physicalHost_->close();next.state="error";next.lastError=error;SetStatus(next);return {false,error};
     }

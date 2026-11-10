@@ -92,6 +92,47 @@ static void PhysicalDirections() {
         RoutingGraph::SupportsLink(RoutingEndpointType::PhysicalInput,RoutingEndpointType::VirtualInput),"legacy allowed links changed");
 }
 
+static void GroupedProcessLoopbackSources() {
+    auto first = Io(WasapiBridgeDirection::Capture), second = Io(WasapiBridgeDirection::Capture);
+    auto render = Io(WasapiBridgeDirection::Render);
+    auto layout = Layout();
+    layout.wasapiBindings = {{"app", first, L"process-tree", false, true},
+        {"app", second, L"process-tree", false, true}, {"render", render, L"speakers", false}};
+    layout.routes = {{"group-to-output", "wasapi:app:input:1", "wasapi:render:output:1", 0, false}};
+    auto runtime = Create(std::move(layout));
+    float a[32], b[32], rendered[32];
+    for (unsigned frame = 0; frame < 16; ++frame) {
+        a[frame * 2] = 0.125f; a[frame * 2 + 1] = 0.25f;
+        b[frame * 2] = 0.375f; b[frame * 2 + 1] = 0.5f;
+    }
+    first->WriteCaptureInterleaved(a, 16, 32);
+    second->WriteCaptureInterleaved(b, 16, 32);
+    allocations = 0; tracking = true;
+    runtime->Process(nullptr, nullptr, 16, true);
+    tracking = false;
+    Require(allocations == 0, "grouped callback allocated");
+    Require(render->ReadRenderInterleaved(rendered, 16, 32) == 16, "grouped output missing");
+    for (unsigned frame = 0; frame < 16; ++frame)
+        Require(Near(rendered[frame * 2], 0.5f) && Near(rendered[frame * 2 + 1], 0.0f),
+            "same-name process sources were not summed into one graph source");
+}
+
+static void TestSignalRoutesToWasapiRender() {
+    auto render = Io(WasapiBridgeDirection::Render);
+    auto layout = Layout();
+    layout.wasapiBindings = {{"speaker", render, L"speakers", false}};
+    layout.routes = {{"signal-to-speaker", "test-signal:source", "wasapi:speaker:output:2", -6.0, false}};
+    auto runtime = Create(std::move(layout));
+    Require(runtime->StartTestSignal(), "test signal did not start with WASAPI destination");
+    runtime->Process(nullptr, nullptr, 16, true);
+    float rendered[32]{};
+    Require(render->ReadRenderInterleaved(rendered, 16, 32) == 16, "WASAPI render destination did not receive test signal");
+    constexpr float sineAt12 = 1.0f;
+    const float expected = 0.0316227766f * sineAt12 * std::pow(10.0f, -6.0f / 20.0f);
+    Require(Near(rendered[25], expected) && rendered[24] == 0.0f,
+        "test signal did not follow the ordinary route gain and destination channel");
+}
+
 static void ApplicationDirections() {
     constexpr std::uint32_t frames = 16;
     const auto pid = GetCurrentProcessId();
@@ -183,6 +224,6 @@ static void InvalidBindings() {
     bad=base;bad.routes={{"backwards","wasapi:render:output:1","wasapi:capture:input:1",0,false}};reject(bad);
 }
 int main(){
-    try{Transfer();PhysicalDirections();ApplicationDirections();BridgeFrameCounters();InvalidBindings();std::puts("WASAPI routing runtime tests passed");}
+    try{Transfer();PhysicalDirections();GroupedProcessLoopbackSources();TestSignalRoutesToWasapiRender();ApplicationDirections();BridgeFrameCounters();InvalidBindings();std::puts("WASAPI routing runtime tests passed");}
     catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}
 }

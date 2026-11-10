@@ -9,9 +9,58 @@
 
 namespace {
 bool closeTo(float left, float right) { return std::fabs(left - right) < 1.0e-5f; }
+
+bool TestSignalUsesConfiguredRoute() {
+    constexpr std::uint32_t frames = 48;
+    AudioRoutingLayout layout;
+    layout.physicalDriverId = "{test-driver}";
+    layout.sampleRate = 48000;
+    layout.bufferFrames = frames;
+    layout.physicalOutputChannels = 1;
+    const auto pid = GetCurrentProcessId();
+    auto clientMapping = AudioClientMapping::CreateClient(1, pid, 48000, 256);
+    if (!clientMapping || !clientMapping->SetEngineAttached(true)) return false;
+    AudioClientMapping::ChannelMask activeInputs{};
+    activeInputs[0] = 1;
+    if (!clientMapping->SetActiveChannels(activeInputs, {})) return false;
+    auto pinnedClient = std::shared_ptr<AudioClientMapping>(std::move(clientMapping));
+    layout.clients.push_back({{1, pid, L"test-signal-client.exe"}, pinnedClient});
+    layout.routes.push_back({"test-route", "test-signal:source", "physical:{test-driver}:output:1", 0.0, false});
+    layout.routes.push_back({"test-input-route", "test-signal:source",
+        "virtual:TimoxVasio:" + std::to_string(pid) + ":input:1", 0.0, false});
+    std::string error;
+    auto runtime = AudioRoutingRuntime::Create(std::move(layout), error);
+    if (!runtime || !runtime->StartTestSignal()) return false;
+    float output[frames]{};
+    float* outputs[]{output};
+    runtime->Process(nullptr, outputs, frames);
+    if (!closeTo(output[12], 0.0316227766f)) return false;
+    float clientInput[frames]{};
+    if (pinnedClient->ReadClientInput(clientInput, frames) != frames ||
+        !closeTo(clientInput[12], 0.0316227766f)) return false;
+    runtime->StopTestSignal();
+    runtime->Process(nullptr, outputs, frames);
+    for (const auto sample : output) if (!closeTo(sample, 0.0f)) return false;
+
+    AudioRoutingLayout muted;
+    muted.physicalDriverId = "{test-driver}";
+    muted.sampleRate = 48000;
+    muted.bufferFrames = frames;
+    muted.physicalOutputChannels = 1;
+    muted.routes.push_back({"test-route-muted", "test-signal:source", "physical:{test-driver}:output:1", 0.0, true});
+    runtime = AudioRoutingRuntime::Create(std::move(muted), error);
+    if (!runtime || !runtime->StartTestSignal()) return false;
+    runtime->Process(nullptr, outputs, frames);
+    for (const auto sample : output) if (!closeTo(sample, 0.0f)) return false;
+    return true;
+}
 }
 
 int main() {
+    if (!TestSignalUsesConfiguredRoute()) {
+        std::fprintf(stderr, "Test signal did not follow its configured gain/mute route.\n");
+        return 20;
+    }
     constexpr std::uint32_t frames = 2;
     const auto pid = GetCurrentProcessId();
     auto mapping = AudioClientMapping::CreateClient(1, pid, 48000, 256);

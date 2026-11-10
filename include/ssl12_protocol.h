@@ -1,10 +1,32 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace ssl12 {
+
+enum class MixerSource : std::uint8_t { Analog1, Analog2, Analog3, Analog4, Playback12, Playback34, Playback56, Playback78 };
+enum class MixerSendBus : std::uint8_t { Line34, HeadphoneA, HeadphoneB };
+
+struct MixerStripState {
+    std::optional<double> faderDb = 0.0;
+    double pan = 0.0;
+    bool mute = false;
+    bool solo = false;
+};
+
+struct MatrixCell {
+    std::uint16_t instance = 0;
+    std::uint32_t linearGain = 0;
+};
+
+// Adapted from https://github.com/xenicle/douze/blob/main/tools/sslctl.py.
+bool CompileMainMixer(const std::array<MixerStripState, 8>& strips, std::vector<MatrixCell>& cells);
+bool CompileSend(MixerSource source, MixerSendBus bus, std::optional<double> levelDb,
+                 std::vector<MatrixCell>& cells);
 
 struct Frame {
     std::uint8_t opcode = 0;

@@ -29,8 +29,8 @@ ne sont pas implémentés.
 |---|---|
 | `GET /api/v1/state` | État courant confirmé du moteur, sélection matérielle, configuration TimoxVasio, routes, inventaires et paires stéréo actives |
 | `GET /api/v1/drivers` | Inventaire des pilotes matériels ASIO découverts, du pilote virtuel TimoxVasio et des paires stéréo mesurables |
-| `GET /api/v1/devices/ssl12` | Disponibilité SSL Control I/F, fréquence réelle et historique borné des notifications d’état (champs inconnus bruts et compteurs de changements), état I/O Mode, préamplis et monitoring lus depuis la carte, derniers vumètres matériels crête en dBFS ; derniers niveaux d’entrée, sends, faders de bus, loopback et affectations des boutons USER envoyés par Timox |
-| `PUT /api/v1/devices/ssl12` | Demande I/O Mode, contrôles de préampli et monitoring, niveau de mix d’une entrée (`channel`, `valueDb`), send centré d’une entrée vers un bus (`channel`, `bus`, `valueDb`), niveau d’un bus maître (`monitor`, `line34`, `headphoneA`, `headphoneB`), source loopback vérifiée (`0=None`, `1=Playback 1–2`, `2=Playback 3–4`) ou affectation d’un bouton USER (`button` 1–3, `function` 0–5 : Dim, Cut, Mono sum, Invert left phase, ALT, Talkback). Les écritures continues, le loopback et les boutons USER n’ont pas d’accusé SSL : la dernière valeur envoyée est distincte d’un état lu. Le niveau d’entrée est un gain de mix numérique ; le gain analogique du préampli reste réglé sur la carte. |
+| `GET /api/v1/devices/ssl12` | État du module SSL 12 optionnel (`enabled`/`available`), fréquence réelle et historique borné des notifications d’état, état I/O Mode, préamplis et monitoring lus depuis la carte, vumètres matériels ; cibles host-owned des huit tranches et sends, séparées des valeurs dernièrement envoyées à la carte. |
+| `PUT /api/v1/devices/ssl12` | `{ "enabled": true|false }` active ou désactive le module optionnel ; Timox ne contacte pas D2XX lorsqu’il est désactivé. Les autres demandes contrôlent I/O Mode, préampli et monitoring, une tranche du mixeur (`strip`, `faderDb`, `pan`, `mute`, `solo`), un send auxiliaire (`strip`, `bus`, `valueDb`), les bus maîtres, le loopback ou les boutons USER. Monitor est le mix principal, pas un send auxiliaire. Le loopback accepte 0=None, 1–4=Playback 1–2 à 7–8, 5=Monitor, 6=Line 3–4, 7=Headphones A et 8=Headphones B. Les écritures continues et autres commandes sans accusé restent des valeurs envoyées par Timox, pas un état lu. |
 | `GET /api/v1/openapi.json` | Document OpenAPI servi localement pour Swagger UI |
 | `GET /api/v1/schemas/api-v1.json` | Schéma JSON partagé référencé par le document OpenAPI |
 | `GET /api/v1/application-profiles` | Profils de capacité de canaux ASIO appliqués selon le nom de l’exécutable |
@@ -271,11 +271,13 @@ pas un silence. Le coefficient décrit une cohérence large bande et n’est pas
 un angle de phase en degrés. Les échantillons restent dans le callback natif :
 aucun PCM n’est transmis à l’API.
 
-Le signal de test s'injecte dans les canaux d'entrée scsynth annoncés pour une
-source SCMixer. `audio.testSignal.start` attend `{ "clientId": "scmixer",
-"sourceId": "..." }`; il génère en continu un sinus de 1 kHz à −30 dBFS.
-`audio.testSignal.stop` l'arrête. L'état courant est également présent dans le
-champ `testSignal` de `GET /api/v1/state`.
+Le signal de test est une source mono fixe `test-signal:source` du graphe.
+Crée une route ordinaire vers toute entrée compatible, puis envoie
+`{"id":"start","command":"audio.testSignal.start"}` pour démarrer le
+sinus 1 kHz à −30 dBFS. Le gain, le mute et les validations de route habituels
+s'appliquent. `audio.testSignal.stop` l'arrête. Aucun rapport SCMixer n'est
+nécessaire. L'état `active`, `frequencyHz` et `levelDbfs` est exposé dans
+`GET /api/v1/state` et dans l'événement `audio.testSignal.changed`.
 
 `audio.recording.start` copie un endpoint moteur actif vers un WAV mono IEEE
 float 32 bits (`wav-f32le-mono`). Le payload est `{ "endpointId": "...", "filePath": "C:/.../take.wav" }`;
@@ -308,10 +310,12 @@ TimoxVasio. Les numéros de canaux commencent à 1 et les gains sont linéaires
       { "id": "renoise", "name": "Renoise", "inputChannels": [9, 10], "gain": 1, "mute": false }
     ],
     "outputs": [
-      { "id": "master", "name": "Master", "outputChannels": [1, 2], "gain": 1 }
+      { "id": "master", "name": "Master", "outputChannels": [1, 2], "gain": 1 },
+      { "id": "cue", "name": "Cue", "outputChannels": [3, 4], "gain": 1 }
     ],
     "routes": [
-      { "sourceId": "renoise", "outputId": "master", "gain": 1 }
+      { "sourceId": "renoise", "outputId": "master", "gain": 1 },
+      { "sourceId": "renoise", "outputId": "cue", "gain": 0.25 }
     ]
   }
 }
@@ -323,6 +327,13 @@ identifiants des deux listes. Le client garde la connexion WebSocket ouverte et
 renvoie un instantané complet quand ce routage change. `GET /api/v1/state`
 expose ces instantanés dans `clientRoutings`; `client.routing.changed` les
 publie aux abonnés. La fermeture de la connexion retire son instantané.
+Cette forme suit le sérialiseur SCMixer actuel (`master` et `cue`, canaux de
+chaque source et routes vers les deux bus).
+
+Le contrôle SSL 12 accepte aussi `{ "bus": "headphoneA"|"headphoneB", "mode": "mono"|"cut"|"follow", "value": true|false }`.
+Ces trois modes casque reprennent les réglages Douze (contrôles 2, 4 et 7,
+écriture `0x6b/0x07`, instances 4 et 6). L'interface ne les acquitte pas :
+`headphoneBusModes` indique uniquement la dernière valeur envoyée par Timox.
 
 ## Règles de routage
 
@@ -366,7 +377,7 @@ Dans le graphe, un client ASIO Timox est une adhésion directe : l'application a
 
 Chaque client ASIO expose aussi `activity` : état du pilote, nombre de callbacks reçus depuis le dernier démarrage, échanges de blocs complets, frames échangées et âge du dernier callback. `available` indique si le statut partagé du pilote a pu être lu ; `stable` précise si les compteurs forment un instantané cohérent. Ces compteurs prouvent qu'un callback ou un échange de bloc a eu lieu, pas qu'il contenait un signal audible. Dans `bufferHealth`, `callbackCount: 0` avec un état `insufficient` signifie qu'aucun callback du pilote ASIO physique maître n'est arrivé pendant cette fenêtre : les clients ASIO ne peuvent alors pas recevoir de blocs cadencés, même si l'état général du moteur est `running`.
 
-`configuration.apply.payload.wasapiBridges` contient la configuration souhaitée : `id`, `kind` (`capture`, `render`, `endpointLoopback`, `processLoopback`), exactement un sélecteur `endpointId` ou `defaultRole` (`console`, `multimedia`, `communications`) pour les périphériques, et les options `enabled` et `bufferDuration100ns`. `processLoopback` demande plutôt `processId`, `processCreationTime` sous forme de chaîne décimale et `processImagePath`. Il est uniquement en capture. Le processus configuré est gardé tant que son PID, son heure de création et son chemin correspondent ; s’il se termine, le moteur reprend le processus correspondant au même nom d’exécutable, en préférant le chemin d’origine puis l’instance la plus récente. Une seule instance est capturée par pont ; plusieurs instances ne sont pas sommées. L’identité du PID réellement ouvert apparaît dans `wasapiBridges[].effectiveInfo.endpointId` (`process:<pid>:<creationTime>`). Le pont crée dans le graphe une source indépendante à partir d’une copie du flux audio partagé du processus cible **et de ses processus enfants** ; la lecture d’origine continue séparément. Raccorder la copie à la même sortie que l’original peut produire un doublon. Les flux ASIO et WASAPI exclusifs ne sont pas capturés. Omettre le tableau conserve les ponts existants ; `[]` les supprime. Les routes associées doivent être retirées explicitement lors d'une suppression.
+`configuration.apply.payload.wasapiBridges` contient la configuration souhaitée : `id`, `kind` (`capture`, `render`, `endpointLoopback`, `processLoopback`), exactement un sélecteur `endpointId` ou `defaultRole` (`console`, `multimedia`, `communications`) pour les périphériques, et les options `enabled` et `bufferDuration100ns`. `processLoopback` accepte `processName` (nom de l’exécutable, nouveau sélecteur persistant) ou l’ancien triplet `processId`, `processCreationTime` et `processImagePath`. Les anciennes configurations PID restent lisibles. Le pont par nom reste sauvegardé sans instance active et regroupe sous un ID de graphe unique les racines de processus correspondantes ; Timox somme leurs flux dans la source commune et réévalue le groupe lors des démarrages et arrêts. `wasapiBridges[].matchedProcessIds` indique les PID capturés. Le pont crée dans le graphe une source indépendante à partir d’une copie du flux audio partagé des processus cibles **et de leurs processus enfants** ; la lecture d’origine continue séparément. Raccorder la copie à la même sortie que l’original peut produire un doublon. Les flux ASIO et WASAPI exclusifs ne sont pas capturés. Omettre le tableau conserve les ponts existants ; `[]` les supprime. Les routes associées doivent être retirées explicitement lors d'une suppression.
 
 L'état distingue `configuredWasapiBridges` de `wasapiBridges` : ce dernier expose le format effectif, la génération, la reprise et les compteurs `health` (pertes, silence, dérive et erreurs). Les ports du graphe utilisent `wasapi:<id>:input:<canal>` ou `wasapi:<id>:output:<canal>`, avec des canaux à partir de 1. La configuration d'un pont précède la découverte de ses ports.
 

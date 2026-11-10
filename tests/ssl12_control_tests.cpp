@@ -2,6 +2,8 @@
 #include "ssl12_protocol.h"
 #include "ssl12_transport.h"
 
+#include <windows.h>
+
 #include <chrono>
 #include <algorithm>
 #include <condition_variable>
@@ -25,12 +27,15 @@ using namespace std::chrono_literals;
 
 class FakeTransport final : public Ssl12Transport {
 public:
-    explicit FakeTransport(bool answerHandshake = true, bool sendTelemetry = false, bool acknowledgeIoMode = false)
-        : answerHandshake_(answerHandshake), sendTelemetry_(sendTelemetry), acknowledgeIoMode_(acknowledgeIoMode) {}
+    explicit FakeTransport(bool answerHandshake = true, bool sendTelemetry = false, bool acknowledgeIoMode = false,
+        bool failWrites = false, bool failReads = false)
+        : answerHandshake_(answerHandshake), sendTelemetry_(sendTelemetry), acknowledgeIoMode_(acknowledgeIoMode),
+          failWrites_(failWrites), failReads_(failReads) {}
 
     bool Open(std::string& serial, std::string& error) override {
         std::lock_guard<std::mutex> lock(mutex_);
         open_ = true;
+        ++openCount_;
         serial = "S12-FAKE";
         error.clear();
         return true;
@@ -45,6 +50,7 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
         if (!open_) { error = "fake transport is closed"; return false; }
         if (size == 256) { error.clear(); return true; }
+        if (failWrites_) { error = "fake write failure"; return false; }
         writes_.emplace_back(bytes, bytes + size);
         if (answerHandshake_ && size >= 4 && bytes[0] == 0xff && isHandshake(bytes[1])) {
             std::vector<std::uint8_t> reply;
@@ -91,6 +97,7 @@ public:
 
     bool Read(std::uint8_t* bytes, std::size_t capacity, std::size_t& size, std::string& error) override {
         std::unique_lock<std::mutex> lock(mutex_);
+        if (failReads_) { error = "fake read failure"; size = 0; return false; }
         ready_.wait_for(lock, 2ms, [this] { return !open_ || !replies_.empty(); });
         if (!open_) { error = "fake transport closed"; size = 0; return false; }
         size = 0;
@@ -111,6 +118,11 @@ public:
         return false;
     }
 
+    std::size_t OpenCount() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return openCount_;
+    }
+
 private:
     static bool isHandshake(std::uint8_t opcode) {
         return opcode == 0x01 || opcode == 0x02 || opcode == 0x05 || opcode == 0x4b || opcode == 0x4e;
@@ -123,7 +135,10 @@ private:
     bool answerHandshake_;
     bool sendTelemetry_;
     bool acknowledgeIoMode_;
+    bool failWrites_;
+    bool failReads_;
     bool open_ = false;
+    std::size_t openCount_ = 0;
 };
 
 bool waitFor(const std::function<bool()>& predicate, std::chrono::milliseconds timeout) {
@@ -143,6 +158,13 @@ bool testWorkerHandshakeAndButtonCommand() {
     CHECK(control.Snapshot().serial == "S12-FAKE");
 
     std::string error;
+    CHECK(!control.SetAnalogInputSend(1, "monitor", 0.0, error));
+    CHECK(control.SetAnalogInputSend(1, "line34", 0.0, error));
+    std::vector<std::uint8_t> expectedLeftSend, expectedRightSend;
+    CHECK(ssl12::EncodeContinuousSet(1, 68, 23726566, expectedLeftSend));
+    CHECK(ssl12::EncodeContinuousSet(1, 98, 23726566, expectedRightSend));
+    CHECK(waitFor([&] { return observed->HasWrite(expectedLeftSend) && observed->HasWrite(expectedRightSend); }, 500ms));
+    CHECK(waitFor([&] { return control.Snapshot().pendingAnalogInputSendDb == std::nullopt; }, 500ms));
     CHECK(!control.SetUserButtonAssignment(3, 0, error));
     CHECK(!control.SetUserButtonAssignment(0, 6, error));
     CHECK(control.SetUserButtonAssignment(1, 4, error));
@@ -150,6 +172,11 @@ bool testWorkerHandshakeAndButtonCommand() {
 
     std::vector<std::uint8_t> expected;
     CHECK(ssl12::EncodeEnumSet(12, 1, 4, expected));
+    CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
+    CHECK(!control.SetLoopbackSource(9, error));
+    CHECK(control.SetLoopbackSource(8, error));
+    CHECK(waitFor([&] { return control.Snapshot().loopbackSourceLastSent == 8; }, 500ms));
+    CHECK(ssl12::EncodeEnumSet(11, 0, 8, expected));
     CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
     return true;
 }
@@ -198,11 +225,228 @@ bool testIoModeChangesOnlyAfterReadback() {
     CHECK(control.Snapshot().error.empty());
     return true;
 }
+
+bool testMixerStripCompilesAndWritesMainMatrix() {
+    auto fake = std::make_unique<FakeTransport>();
+    auto* observed = fake.get();
+    Ssl12Control control(std::move(fake));
+    CHECK(waitFor([&] { return control.Snapshot().available; }, 1500ms));
+
+    std::string error;
+    CHECK(control.SetMixerStrip(1, ssl12::MixerStripState{-6.0, 100.0, false, true}, error));
+    auto strips = std::array<ssl12::MixerStripState, 8>{};
+    strips[0] = {-6.0, 100.0, false, true};
+    std::vector<ssl12::MatrixCell> cells;
+    CHECK(ssl12::CompileMainMixer(strips, cells));
+    CHECK(cells.size() == 16);
+    for (const auto& cell : cells) {
+        std::vector<std::uint8_t> expected;
+        CHECK(ssl12::EncodeContinuousSet(1, cell.instance, cell.linearGain, expected));
+        CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
+    }
+    CHECK(waitFor([&] { return control.Snapshot().pendingMixerStripChannel == 0; }, 500ms));
+    CHECK(control.SetMixerStrip(1, ssl12::MixerStripState{-6.0, 100.0, false, false}, error));
+    CHECK(waitFor([&] { return control.Snapshot().pendingMixerStripChannel == 0; }, 500ms));
+    const auto restoredState = control.Snapshot();
+    CHECK(!restoredState.mixerStrips[0].solo);
+    CHECK(!restoredState.mixerStrips[1].mute);
+    std::vector<ssl12::MatrixCell> restoredCells;
+    CHECK(ssl12::CompileMainMixer(restoredState.mixerStrips, restoredCells));
+    CHECK(restoredCells[2].linearGain > 0);
+    CHECK(restoredState.mixerMatrixLastSent[2] == restoredCells[2].linearGain);
+    std::vector<std::uint8_t> restored;
+    CHECK(ssl12::EncodeContinuousSet(1, restoredCells[2].instance, restoredCells[2].linearGain, restored));
+    CHECK(waitFor([&] { return observed->HasWrite(restored); }, 500ms));
+    return true;
+}
+
+bool testLegacyInputLevelKeepsMainMixerStateCoherent() {
+    auto fake = std::make_unique<FakeTransport>();
+    auto* observed = fake.get();
+    Ssl12Control control(std::move(fake));
+    CHECK(waitFor([&] { return control.Snapshot().available; }, 1500ms));
+    std::string error;
+    CHECK(control.SetMixerStrip(1, ssl12::MixerStripState{-6.0, 0.0, false, true}, error));
+    CHECK(waitFor([&] { return control.Snapshot().pendingMixerStripChannel == 0; }, 500ms));
+    CHECK(control.SetAnalogInputLevel(2, -12.0, error));
+    CHECK(waitFor([&] {
+        const auto state = control.Snapshot();
+        return state.analogInputLevelLastSentDb[1] == -12.0 && state.mixerStrips[1].faderDb == -12.0;
+    }, 500ms));
+    const auto state = control.Snapshot();
+    std::vector<ssl12::MatrixCell> cells;
+    CHECK(ssl12::CompileMainMixer(state.mixerStrips, cells));
+    for (const auto& cell : cells) {
+        std::vector<std::uint8_t> expected;
+        CHECK(ssl12::EncodeContinuousSet(1, cell.instance, cell.linearGain, expected));
+        CHECK(observed->HasWrite(expected));
+    }
+    return true;
+}
+
+bool testPlaybackStripAuxiliarySendUsesTheSharedMatrixCompiler() {
+    auto fake = std::make_unique<FakeTransport>();
+    auto* observed = fake.get();
+    Ssl12Control control(std::move(fake));
+    CHECK(waitFor([&] { return control.Snapshot().available; }, 1500ms));
+    std::string error;
+    CHECK(control.SetMixerStripSend(5, "headphoneA", -6.0, error));
+    std::vector<ssl12::MatrixCell> cells;
+    CHECK(ssl12::CompileSend(ssl12::MixerSource::Playback12, ssl12::MixerSendBus::HeadphoneA, -6.0, cells));
+    for (const auto& cell : cells) {
+        std::vector<std::uint8_t> expected;
+        CHECK(ssl12::EncodeContinuousSet(1, cell.instance, cell.linearGain, expected));
+        CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
+    }
+    CHECK(waitFor([&] { return control.Snapshot().mixerStripSendsLastSentDb[4][1] == -6.0; }, 500ms));
+    return true;
+}
+
+bool testHeadphoneBusModesUseDouzeModeWrites() {
+    auto fake = std::make_unique<FakeTransport>();
+    auto* observed = fake.get();
+    Ssl12Control control(std::move(fake));
+    CHECK(waitFor([&] { return control.Snapshot().available; }, 1500ms));
+    std::string error;
+    CHECK(control.SetHeadphoneBusMode("headphoneA", "mono", true, error));
+    std::vector<std::uint8_t> expected;
+    CHECK(ssl12::EncodeModeSet(2, 4, true, expected));
+    CHECK(waitFor([&] { return observed->HasWrite(expected) &&
+        control.Snapshot().headphoneBusModes[0].monoLastSent == true; }, 500ms));
+    CHECK(control.SetHeadphoneBusMode("headphoneB", "follow", false, error));
+    CHECK(ssl12::EncodeModeSet(7, 6, false, expected));
+    CHECK(waitFor([&] { return observed->HasWrite(expected) &&
+        control.Snapshot().headphoneBusModes[1].followMixLastSent == false; }, 500ms));
+    CHECK(!control.SetHeadphoneBusMode("monitor", "cut", true, error));
+    CHECK(!control.SetHeadphoneBusMode("headphoneA", "unsupported", true, error));
+    return true;
+}
+
+bool testMixerPreferencesPersistAndReplayAfterRestart() {
+    wchar_t temporaryDirectory[MAX_PATH]{};
+    CHECK(GetTempPathW(MAX_PATH, temporaryDirectory) != 0);
+    const std::wstring path = std::wstring(temporaryDirectory) + L"TimoxVasio-ssl12-mixer-" +
+        std::to_wstring(GetCurrentProcessId()) + L".json";
+    DeleteFileW(path.c_str());
+    DeleteFileW((path + L".tmp").c_str());
+    {
+        auto fake = std::make_unique<FakeTransport>();
+        Ssl12Control control(std::move(fake), true, {}, path);
+        CHECK(waitFor([&] { return control.Snapshot().available; }, 1500ms));
+        std::string error;
+        CHECK(control.SetMixerStrip(5, ssl12::MixerStripState{-9.0, -25.0, true, false}, error));
+        CHECK(waitFor([&] { return control.Snapshot().pendingMixerStripChannel == 0; }, 500ms));
+        CHECK(control.SetMixerStripSend(5, "headphoneA", -12.0, error));
+        CHECK(waitFor([&] { return control.Snapshot().pendingMixerStripSendDb == std::nullopt; }, 500ms));
+    }
+    auto fake = std::make_unique<FakeTransport>();
+    auto* observed = fake.get();
+    Ssl12Control restored(std::move(fake), true, {}, path);
+    CHECK(waitFor([&] {
+        const auto state = restored.Snapshot();
+        return state.available && state.mixerStrips[4].faderDb == -9.0 && state.mixerStrips[4].pan == -25.0 &&
+            state.mixerStrips[4].mute && state.mixerStripSends[4][1] == -12.0 &&
+            state.mixerMatrixLastSent[8].has_value();
+    }, 1500ms));
+    std::vector<std::uint8_t> expected;
+    std::vector<ssl12::MatrixCell> cells;
+    auto strips = std::array<ssl12::MixerStripState, 8>{};
+    strips[4] = {-9.0, -25.0, true, false};
+    CHECK(ssl12::CompileMainMixer(strips, cells));
+    CHECK(ssl12::EncodeContinuousSet(1, cells[8].instance, cells[8].linearGain, expected));
+    CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
+    CHECK(ssl12::CompileSend(ssl12::MixerSource::Playback12, ssl12::MixerSendBus::HeadphoneA, -12.0, cells));
+    CHECK(ssl12::EncodeContinuousSet(1, cells[0].instance, cells[0].linearGain, expected));
+    CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
+    DeleteFileW(path.c_str());
+    DeleteFileW((path + L".tmp").c_str());
+    return true;
+}
+
+bool testOptionalModuleStaysDisconnectedUntilEnabled() {
+    auto fake = std::make_unique<FakeTransport>();
+    auto* observed = fake.get();
+    Ssl12Control control(std::move(fake), false);
+    std::this_thread::sleep_for(30ms);
+    CHECK(!control.Snapshot().enabled);
+    CHECK(observed->OpenCount() == 0);
+    std::string error;
+    CHECK(control.SetEnabled(true, error));
+    CHECK(waitFor([&] { return control.Snapshot().available; }, 1500ms));
+    CHECK(control.SetEnabled(false, error));
+    CHECK(waitFor([&] { return !control.Snapshot().enabled && !control.Snapshot().available; }, 500ms));
+    return true;
+}
+
+bool testDebugLogCapturesSslControlReadAndWriteBytes() {
+    std::mutex logMutex;
+    std::vector<std::string> lines;
+    Ssl12Control control(std::make_unique<FakeTransport>(), true, [&](std::string line) {
+        std::lock_guard<std::mutex> lock(logMutex);
+        lines.push_back(std::move(line));
+    });
+    CHECK(waitFor([&] { return control.Snapshot().available; }, 1500ms));
+    CHECK(waitFor([&] {
+        std::lock_guard<std::mutex> lock(logMutex);
+        return std::any_of(lines.begin(), lines.end(), [](const auto& line) { return line.find("TX D2XX") != std::string::npos; }) &&
+            std::any_of(lines.begin(), lines.end(), [](const auto& line) { return line.find("RX D2XX") != std::string::npos; });
+    }, 500ms));
+    std::lock_guard<std::mutex> lock(logMutex);
+    CHECK(std::any_of(lines.begin(), lines.end(), [](const auto& line) { return line.find("FF 01 00 01") != std::string::npos; }));
+    return true;
+}
+
+bool testDebugLogIncludesFailedExchangeBytesAndErrors() {
+    const auto hasLine = [](const std::vector<std::string>& lines, const std::string& fragment) {
+        return std::any_of(lines.begin(), lines.end(), [&](const auto& line) { return line.find(fragment) != std::string::npos; });
+    };
+    std::mutex logMutex;
+    std::vector<std::string> lines;
+    Ssl12Control control(std::make_unique<FakeTransport>(true, false, false, true), true, [&](std::string line) {
+        std::lock_guard<std::mutex> lock(logMutex);
+        lines.push_back(std::move(line));
+    });
+    CHECK(waitFor([&] {
+        std::lock_guard<std::mutex> lock(logMutex);
+        return hasLine(lines, "TX failed D2XX") && hasLine(lines, "FF 01 00 01") && hasLine(lines, "fake write failure");
+    }, 500ms));
+    std::string error;
+    CHECK(control.SetEnabled(false, error));
+
+    lines.clear();
+    Ssl12Control readFailure(std::make_unique<FakeTransport>(true, false, false, false, true), true, [&](std::string line) {
+        std::lock_guard<std::mutex> lock(logMutex);
+        lines.push_back(std::move(line));
+    });
+    CHECK(waitFor([&] {
+        std::lock_guard<std::mutex> lock(logMutex);
+        return hasLine(lines, "RX failed D2XX") && hasLine(lines, "fake read failure");
+    }, 500ms));
+    return true;
+}
+
+bool testDisabledModuleShutsDownWhileWorkerIsWaiting() {
+    auto fake = std::make_unique<FakeTransport>();
+    auto* observed = fake.get();
+    {
+        Ssl12Control control(std::move(fake), false);
+        std::this_thread::sleep_for(30ms);
+        CHECK(!control.Snapshot().enabled);
+        CHECK(observed->OpenCount() == 0);
+    }
+    return true;
+}
 }
 
 int main() {
     if (!testWorkerHandshakeAndButtonCommand() || !testHandshakeFailureStaysUnavailable() ||
-        !testHardwareMeterAndSampleRateSnapshots() || !testIoModeChangesOnlyAfterReadback()) return 1;
+        !testHardwareMeterAndSampleRateSnapshots() || !testIoModeChangesOnlyAfterReadback() ||
+        !testMixerStripCompilesAndWritesMainMatrix() || !testLegacyInputLevelKeepsMainMixerStateCoherent() ||
+        !testPlaybackStripAuxiliarySendUsesTheSharedMatrixCompiler() || !testHeadphoneBusModesUseDouzeModeWrites() ||
+        !testMixerPreferencesPersistAndReplayAfterRestart() ||
+        !testOptionalModuleStaysDisconnectedUntilEnabled() ||
+        !testDebugLogCapturesSslControlReadAndWriteBytes() || !testDebugLogIncludesFailedExchangeBytesAndErrors() ||
+        !testDisabledModuleShutsDownWhileWorkerIsWaiting()) return 1;
     std::puts("SSL 12 control tests passed");
     return 0;
 }

@@ -4,3 +4,7 @@ global.ResizeObserver = class ResizeObserver {
     unobserve() {}
     disconnect() {}
 };
+
+global.DOMMatrixReadOnly = class DOMMatrixReadOnly {
+    constructor() { this.m22 = 1; }
+};

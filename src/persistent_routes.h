@@ -194,7 +194,8 @@ inline std::vector<AudioRoute> ResolveForClock(const std::vector<AudioRoute>& ro
         if(!Detail::parseChannel(endpoint.substr(channelSeparator+1),channel))return false;
         for(const auto& binding:wasapiBindings)if(binding.bridgeId==id && binding.io) {
             const auto& format=binding.io->Format();
-            return channel<=format.channels && direction==(format.direction==WasapiBridgeDirection::Capture?"input":"output");
+            const auto logicalChannels=binding.logicalChannels?binding.logicalChannels:format.channels;
+            return channel<=logicalChannels && direction==(format.direction==WasapiBridgeDirection::Capture?"input":"output");
         }
         return false;
     };

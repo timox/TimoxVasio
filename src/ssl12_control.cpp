@@ -3,17 +3,171 @@
 #include "ssl12_protocol.h"
 #include "ssl12_transport.h"
 
+#include <windows.h>
+#include <nlohmann/json.hpp>
+
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <iterator>
+#include <iomanip>
+#include <sstream>
 #include <stdexcept>
 #include <thread>
 #include <utility>
 #include <vector>
 
 namespace {
+using Json = nlohmann::json;
+constexpr DWORD kMaximumMixerPreferencesBytes = 64 * 1024;
+
+bool validMixerPreferences(const std::array<ssl12::MixerStripState, 8>& strips,
+    const std::array<std::array<std::optional<double>, 3>, 8>& sends) {
+    for (const auto& strip : strips)
+        if (!std::isfinite(strip.pan) || strip.pan < -100.0 || strip.pan > 100.0 ||
+            (strip.faderDb && (!std::isfinite(*strip.faderDb) || *strip.faderDb < -85.0 || *strip.faderDb > 12.0))) return false;
+    for (const auto& strip : sends)
+        for (const auto& send : strip)
+            if (send && (!std::isfinite(*send) || *send < -85.0 || *send > 12.0)) return false;
+    return true;
+}
+
+bool loadMixerPreferences(const std::wstring& path, std::array<ssl12::MixerStripState, 8>& strips,
+    std::array<std::array<std::optional<double>, 3>, 8>& sends, bool& exists, std::string& error) {
+    if (path.empty()) return true;
+    const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        if (GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND) return true;
+        error = "Unable to open SSL 12 mixer preferences";
+        return false;
+    }
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(file, &size) || size.QuadPart < 0 || size.QuadPart > kMaximumMixerPreferencesBytes) {
+        CloseHandle(file); error = "SSL 12 mixer preferences have an invalid size"; return false;
+    }
+    std::string content(static_cast<std::size_t>(size.QuadPart), '\0');
+    DWORD read = 0;
+    const BOOL complete = content.empty() || ReadFile(file, content.data(), static_cast<DWORD>(content.size()), &read, nullptr);
+    CloseHandle(file);
+    if (!complete || read != content.size()) { error = "Unable to read complete SSL 12 mixer preferences"; return false; }
+    try {
+        const auto json = Json::parse(content);
+        if (!json.is_object() || json.value("version", 0) != 1 || !json.contains("strips") ||
+            !json["strips"].is_array() || json["strips"].size() != strips.size() ||
+            !json.contains("sends") || !json["sends"].is_array() || json["sends"].size() != sends.size()) {
+            error = "SSL 12 mixer preferences do not match the supported format"; return false;
+        }
+        auto decodedStrips = strips;
+        auto decodedSends = sends;
+        for (std::size_t i = 0; i < decodedStrips.size(); ++i) {
+            const auto& item = json["strips"][i];
+            if (!item.is_object() || !item.contains("faderDb") || !item.contains("pan") ||
+                !item.contains("mute") || !item.contains("solo") ||
+                !(item["faderDb"].is_null() || item["faderDb"].is_number()) || !item["pan"].is_number() ||
+                !item["mute"].is_boolean() || !item["solo"].is_boolean()) {
+                error = "SSL 12 mixer strip preference is malformed"; return false;
+            }
+            decodedStrips[i].faderDb = item["faderDb"].is_null() ? std::optional<double>{} :
+                std::optional<double>{item["faderDb"].get<double>()};
+            decodedStrips[i].pan = item["pan"].get<double>();
+            decodedStrips[i].mute = item["mute"].get<bool>();
+            decodedStrips[i].solo = item["solo"].get<bool>();
+        }
+        for (std::size_t i = 0; i < decodedSends.size(); ++i) {
+            if (!json["sends"][i].is_array() || json["sends"][i].size() != decodedSends[i].size()) {
+                error = "SSL 12 mixer send preference is malformed"; return false;
+            }
+            for (std::size_t bus = 0; bus < decodedSends[i].size(); ++bus) {
+                const auto& item = json["sends"][i][bus];
+                if (!(item.is_null() || item.is_number())) { error = "SSL 12 mixer send value is malformed"; return false; }
+                decodedSends[i][bus] = item.is_null() ? std::optional<double>{} : std::optional<double>{item.get<double>()};
+            }
+        }
+        if (!validMixerPreferences(decodedStrips, decodedSends)) { error = "SSL 12 mixer preference value is out of range"; return false; }
+        strips = std::move(decodedStrips);
+        sends = std::move(decodedSends);
+        exists = true;
+        return true;
+    } catch (const Json::exception&) {
+        error = "SSL 12 mixer preferences are malformed";
+        return false;
+    }
+}
+
+bool saveMixerPreferences(const std::wstring& path, const std::array<ssl12::MixerStripState, 8>& strips,
+    const std::array<std::array<std::optional<double>, 3>, 8>& sends, std::string& error) {
+    if (path.empty()) return true;
+    if (!validMixerPreferences(strips, sends)) { error = "SSL 12 mixer preference value is out of range"; return false; }
+    Json encoded{{"version", 1}, {"strips", Json::array()}, {"sends", Json::array()}};
+    for (const auto& strip : strips)
+        encoded["strips"].push_back({{"faderDb", strip.faderDb ? Json(*strip.faderDb) : Json(nullptr)},
+            {"pan", strip.pan}, {"mute", strip.mute}, {"solo", strip.solo}});
+    for (const auto& strip : sends) {
+        Json row = Json::array();
+        for (const auto& send : strip) row.push_back(send ? Json(*send) : Json(nullptr));
+        encoded["sends"].push_back(std::move(row));
+    }
+    const auto content = encoded.dump();
+    if (content.size() > kMaximumMixerPreferencesBytes) { error = "SSL 12 mixer preferences exceed the supported size"; return false; }
+    const auto separator = path.find_last_of(L"\\/");
+    if (separator != std::wstring::npos) {
+        const auto directory = path.substr(0, separator);
+        if (!CreateDirectoryW(directory.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) {
+            error = "Unable to create the SSL 12 mixer preferences directory"; return false;
+        }
+    }
+    const auto temporary = path + L".tmp";
+    HANDLE file = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) { error = "Unable to create temporary SSL 12 mixer preferences"; return false; }
+    DWORD written = 0;
+    const BOOL complete = WriteFile(file, content.data(), static_cast<DWORD>(content.size()), &written, nullptr) &&
+        written == content.size() && FlushFileBuffers(file);
+    CloseHandle(file);
+    if (!complete || !MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileW(temporary.c_str()); error = "Unable to atomically save SSL 12 mixer preferences"; return false;
+    }
+    return true;
+}
+
+class LoggingTransport final : public Ssl12Transport {
+public:
+    LoggingTransport(std::unique_ptr<Ssl12Transport> transport, Ssl12Control::DebugLog log)
+        : transport_(std::move(transport)), log_(std::move(log)) {}
+    bool Open(std::string& serial, std::string& error) override { return transport_->Open(serial, error); }
+    void Close() noexcept override { transport_->Close(); }
+    bool Write(const std::uint8_t* bytes, std::size_t size, std::string& error) override {
+        const bool written = transport_->Write(bytes, size, error);
+        Log(written ? "TX" : "TX failed", bytes, size, written ? std::string{} : error);
+        return written;
+    }
+    bool Read(std::uint8_t* bytes, std::size_t capacity, std::size_t& size, std::string& error) override {
+        const bool read = transport_->Read(bytes, capacity, size, error);
+        if (read && size) Log("RX", bytes, size);
+        else if (!read) Log("RX failed", nullptr, 0, error);
+        return read;
+    }
+private:
+    void Log(const char* direction, const std::uint8_t* bytes, std::size_t size,
+             const std::string& error = {}) noexcept {
+        if (!log_) return;
+        try {
+            std::ostringstream message;
+            message << "SSL Control I/F " << direction << " D2XX";
+            if (size) {
+                message << " (" << std::dec << size << " bytes):" << std::hex << std::uppercase;
+                for (std::size_t i = 0; i < size; ++i)
+                    message << ' ' << std::setw(2) << std::setfill('0') << static_cast<unsigned>(bytes[i]);
+            }
+            if (!error.empty()) message << " — " << error;
+            log_(message.str());
+        } catch (...) { }
+    }
+    std::unique_ptr<Ssl12Transport> transport_;
+    Ssl12Control::DebugLog log_;
+};
+
 bool readHandshakeReply(Ssl12Transport& transport, ssl12::FrameDecoder& decoder, std::uint8_t opcode,
                         std::array<std::uint8_t, 256>& input, std::vector<ssl12::Frame>& frames,
                         std::string& error) {
@@ -84,11 +238,33 @@ bool readbackMatchesBooleanControl(const ssl12::Frame& frame, std::uint16_t& con
 }
 }
 
-Ssl12Control::Ssl12Control() : Ssl12Control(std::make_unique<D2xxSsl12Transport>()) {}
+std::wstring Ssl12Control::DefaultMixerPreferencesPath() {
+    const DWORD required = GetEnvironmentVariableW(L"LOCALAPPDATA", nullptr, 0);
+    if (!required) return {};
+    std::wstring localAppData(required, L'\0');
+    const DWORD written = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData.data(), required);
+    if (!written || written >= required) return {};
+    localAppData.resize(written);
+    return localAppData + L"\\TimoxVasio\\ssl12-mixer.json";
+}
 
-Ssl12Control::Ssl12Control(std::unique_ptr<Ssl12Transport> transport)
-    : transport_(std::move(transport)) {
+Ssl12Control::Ssl12Control() : Ssl12Control(false) {}
+
+Ssl12Control::Ssl12Control(bool enabled, DebugLog debugLog, std::wstring mixerPreferencesPath)
+    : Ssl12Control(std::make_unique<D2xxSsl12Transport>(), enabled, std::move(debugLog),
+        std::move(mixerPreferencesPath)) {}
+
+Ssl12Control::Ssl12Control(std::unique_ptr<Ssl12Transport> transport, bool enabled, DebugLog debugLog,
+                           std::wstring mixerPreferencesPath)
+    : transport_(std::move(transport)), mixerPreferencesPath_(std::move(mixerPreferencesPath)), enabled_(enabled) {
     if (!transport_) throw std::invalid_argument("SSL 12 transport is required");
+    std::string preferencesError;
+    bool preferencesLoaded = false;
+    if (!loadMixerPreferences(mixerPreferencesPath_, snapshot_.mixerStrips, snapshot_.mixerStripSends,
+            preferencesLoaded, preferencesError)) snapshot_.error = std::move(preferencesError);
+    mixerPreferencesLoaded_ = preferencesLoaded;
+    if (debugLog) transport_ = std::make_unique<LoggingTransport>(std::move(transport_), std::move(debugLog));
+    snapshot_.enabled = enabled_;
     worker_ = std::thread([this] { Run(); });
 }
 
@@ -99,11 +275,27 @@ Ssl12Snapshot Ssl12Control::Snapshot() const {
     return snapshot_;
 }
 
+bool Ssl12Control::SetEnabled(bool enabled, std::string& error) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (stopping_) { error = "SSL control module is stopping"; return false; }
+        enabled_ = enabled;
+        snapshot_.enabled = enabled;
+        if (!enabled) {
+            snapshot_.available = false;
+            snapshot_.error.clear();
+        }
+    }
+    workerWake_.notify_one();
+    error.clear();
+    return true;
+}
+
 bool Ssl12Control::SetIoMode(bool enabled, std::string& error) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopping_) { error = "SSL control module is stopping"; return false; }
     if (!snapshot_.available) { error = snapshot_.error.empty() ? "SSL Control I/F is unavailable" : snapshot_.error; return false; }
-    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction) { error = "An SSL 12 control change is already in progress"; return false; }
+    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingMixerStripChannel || snapshot_.pendingMixerStripSendDb || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction || snapshot_.pendingHeadphoneBusMode) { error = "An SSL 12 control change is already in progress"; return false; }
     snapshot_.pendingIoMode = enabled;
     queuedIoMode_ = enabled;
     pendingSince_ = std::chrono::steady_clock::now();
@@ -124,7 +316,7 @@ bool Ssl12Control::SetPreampControl(std::uint8_t channel, const std::string& con
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopping_) { error = "SSL control module is stopping"; return false; }
     if (!snapshot_.available) { error = snapshot_.error.empty() ? "SSL Control I/F is unavailable" : snapshot_.error; return false; }
-    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction) { error = "An SSL 12 control change is already in progress"; return false; }
+    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingMixerStripChannel || snapshot_.pendingMixerStripSendDb || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction || snapshot_.pendingHeadphoneBusMode) { error = "An SSL 12 control change is already in progress"; return false; }
     queuedPreamp_ = PreampRequest{registerId, static_cast<std::uint8_t>(channel - 1), value};
     snapshot_.pendingPreampControl = control;
     snapshot_.pendingPreampChannel = channel;
@@ -151,13 +343,80 @@ bool Ssl12Control::SetMonitorControl(const std::string& control, bool value, std
         error = "Enable the ALT speaker output before selecting it";
         return false;
     }
-    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction) {
+    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingMixerStripChannel || snapshot_.pendingMixerStripSendDb || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction || snapshot_.pendingHeadphoneBusMode) {
         error = "An SSL 12 control change is already in progress"; return false;
     }
     queuedMonitor_ = MonitorRequest{registerId, instance, value, control};
     snapshot_.pendingMonitorControl = control;
     snapshot_.pendingMonitorValue = value;
     pendingSince_ = std::chrono::steady_clock::now();
+    error.clear();
+    return true;
+}
+
+bool Ssl12Control::SetHeadphoneBusMode(const std::string& bus, const std::string& mode,
+                                      bool value, std::string& error) {
+    std::uint8_t busIndex = 0;
+    std::uint8_t instance = 4;
+    if (bus == "headphoneB") { busIndex = 1; instance = 6; }
+    else if (bus != "headphoneA") { error = "SSL 12 bus modes are supported for Headphones A and B"; return false; }
+    std::uint16_t control = 0;
+    if (mode == "mono") control = 2;
+    else if (mode == "cut") control = 4;
+    else if (mode == "follow") control = 7;
+    else { error = "Unsupported SSL 12 headphone bus mode"; return false; }
+
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (stopping_) { error = "SSL control module is stopping"; return false; }
+    if (!snapshot_.available) { error = snapshot_.error.empty() ? "SSL Control I/F is unavailable" : snapshot_.error; return false; }
+    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue ||
+        snapshot_.pendingMixerStripChannel || snapshot_.pendingMixerStripSendDb || snapshot_.pendingBusMasterDb ||
+        snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource ||
+        snapshot_.pendingUserButtonFunction || snapshot_.pendingHeadphoneBusMode) {
+        error = "An SSL 12 control change is already in progress";
+        return false;
+    }
+    queuedHeadphoneBusMode_ = HeadphoneBusModeRequest{busIndex, control, bus, mode, value};
+    snapshot_.pendingHeadphoneBusMode = Ssl12HeadphoneBusModeRequest{bus, mode, value};
+    error.clear();
+    return true;
+}
+
+bool Ssl12Control::SetMixerStrip(std::uint8_t strip, const ssl12::MixerStripState& state, std::string& error) {
+    return SetMixerStripInternal(strip, &state, std::nullopt, error);
+}
+
+bool Ssl12Control::SetMixerStripInternal(std::uint8_t strip, const ssl12::MixerStripState* replacement,
+                                         std::optional<double> legacyInputLevel, std::string& error) {
+    if (strip < 1 || strip > 8) { error = "SSL 12 mixer strip must be between 1 and 8"; return false; }
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (stopping_) { error = "SSL control module is stopping"; return false; }
+    if (!snapshot_.available) { error = snapshot_.error.empty() ? "SSL Control I/F is unavailable" : snapshot_.error; return false; }
+    if (snapshot_.ioMode == true) { error = "SSL 12 mixer levels are unavailable while I/O Mode bypasses the mixer"; return false; }
+    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingMixerStripChannel || snapshot_.pendingMixerStripSendDb || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction || snapshot_.pendingHeadphoneBusMode) {
+        error = "An SSL 12 control change is already in progress";
+        return false;
+    }
+    auto desired = snapshot_.mixerStrips;
+    if (replacement) desired[strip - 1] = *replacement;
+    else if (legacyInputLevel) desired[strip - 1].faderDb = *legacyInputLevel <= -85.0
+        ? std::optional<double>{} : std::optional<double>{*legacyInputLevel};
+    std::vector<ssl12::MatrixCell> compiled;
+    if (!ssl12::CompileMainMixer(desired, compiled) || compiled.size() != 16) {
+        error = "SSL 12 mixer strip values are invalid";
+        return false;
+    }
+    if (!saveMixerPreferences(mixerPreferencesPath_, desired, snapshot_.mixerStripSends, error)) return false;
+    if (!mixerPreferencesPath_.empty()) mixerPreferencesLoaded_ = true;
+    MixerMatrixRequest request{};
+    request.strip = strip;
+    std::copy(compiled.begin(), compiled.end(), request.cells.begin());
+    request.legacyInputLevel = legacyInputLevel;
+    snapshot_.mixerStrips = desired;
+    snapshot_.pendingMixerStripChannel = strip;
+    queuedMixerMatrix_ = request;
+    pendingSince_ = std::chrono::steady_clock::now();
+    workerWake_.notify_one();
     error.clear();
     return true;
 }
@@ -182,7 +441,7 @@ bool Ssl12Control::SetBusMasterLevel(const std::string& bus, double db, std::str
     if (stopping_) { error = "SSL control module is stopping"; return false; }
     if (!snapshot_.available) { error = snapshot_.error.empty() ? "SSL Control I/F is unavailable" : snapshot_.error; return false; }
     if (snapshot_.ioMode == true) { error = "SSL 12 mixer levels are unavailable while I/O Mode bypasses the mixer"; return false; }
-    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction) {
+    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingMixerStripChannel || snapshot_.pendingMixerStripSendDb || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction || snapshot_.pendingHeadphoneBusMode) {
         error = "An SSL 12 control change is already in progress";
         return false;
     }
@@ -199,58 +458,66 @@ bool Ssl12Control::SetAnalogInputLevel(std::uint8_t channel, double db, std::str
         error = "SSL 12 analog input level requires channel 1–4 and a level between -85 and +12 dB";
         return false;
     }
-    const auto index = static_cast<std::size_t>(channel - 1);
-    const auto linear = db <= -85.0 ? 0u : static_cast<std::uint32_t>(std::llround(33554432.0 * std::pow(10.0, db / 20.0)));
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (stopping_) { error = "SSL control module is stopping"; return false; }
-    if (!snapshot_.available) { error = snapshot_.error.empty() ? "SSL Control I/F is unavailable" : snapshot_.error; return false; }
-    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction) {
-        error = "An SSL 12 control change is already in progress";
-        return false;
-    }
-    queuedAnalogInputLevel_ = AnalogInputLevelRequest{index, db, linear};
-    snapshot_.pendingAnalogInputLevelChannel = channel;
-    snapshot_.pendingAnalogInputLevelDb = db;
-    pendingSince_ = std::chrono::steady_clock::now();
-    error.clear();
-    return true;
+    return SetMixerStripInternal(channel, nullptr, db, error);
 }
 
 bool Ssl12Control::SetAnalogInputSend(std::uint8_t channel, const std::string& bus, double db, std::string& error) {
-    constexpr const char* buses[]{"monitor", "line34", "headphoneA", "headphoneB"};
+    if (channel < 1 || channel > 4) { error = "SSL 12 input send requires channel 1–4"; return false; }
+    return SetMixerStripSend(channel, bus, db, error);
+}
+
+bool Ssl12Control::SetMixerStripSend(std::uint8_t strip, const std::string& bus, double db, std::string& error) {
+    constexpr const char* buses[]{"line34", "headphoneA", "headphoneB"};
     const auto found = std::find(std::begin(buses), std::end(buses), bus);
-    if (channel < 1 || channel > 4 || found == std::end(buses) || !std::isfinite(db) || db < -85.0 || db > 12.0) {
-        error = "SSL 12 input send requires channel 1–4, a known output bus and a level between -85 and +12 dB";
+    if (strip < 1 || strip > 8 || found == std::end(buses) || !std::isfinite(db) || db < -85.0 || db > 12.0) {
+        error = "SSL 12 mixer send requires strip 1–8, a known output bus and a level between -85 and +12 dB";
         return false;
     }
-    const auto channelIndex = static_cast<std::size_t>(channel - 1);
+    const auto stripIndex = static_cast<std::size_t>(strip - 1);
     const auto busIndex = static_cast<std::size_t>(std::distance(std::begin(buses), found));
-    const auto cellDb = db <= -85.0 ? -85.0 : db - 3.0;
-    const auto linear = db <= -85.0 ? 0u : static_cast<std::uint32_t>(std::llround(33554432.0 * std::pow(10.0, cellDb / 20.0)));
+    constexpr ssl12::MixerSendBus sendBuses[]{ssl12::MixerSendBus::Line34,
+        ssl12::MixerSendBus::HeadphoneA, ssl12::MixerSendBus::HeadphoneB};
+    std::vector<ssl12::MatrixCell> cells;
+    if (!ssl12::CompileSend(static_cast<ssl12::MixerSource>(stripIndex), sendBuses[busIndex], db <= -85.0
+            ? std::optional<double>{} : std::optional<double>{db}, cells)) {
+        error = "Invalid SSL 12 mixer send matrix";
+        return false;
+    }
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopping_) { error = "SSL control module is stopping"; return false; }
     if (!snapshot_.available) { error = snapshot_.error.empty() ? "SSL Control I/F is unavailable" : snapshot_.error; return false; }
     if (snapshot_.ioMode == true) { error = "SSL 12 mixer levels are unavailable while I/O Mode bypasses the mixer"; return false; }
-    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction) {
+    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingMixerStripChannel || snapshot_.pendingMixerStripSendDb || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction || snapshot_.pendingHeadphoneBusMode) {
         error = "An SSL 12 control change is already in progress";
         return false;
     }
-    queuedAnalogInputSend_ = AnalogInputSendRequest{channelIndex, busIndex, db, linear};
-    snapshot_.pendingAnalogInputSendChannel = channel;
-    snapshot_.pendingAnalogInputSendBus = bus;
-    snapshot_.pendingAnalogInputSendDb = db;
+    auto desiredSends = snapshot_.mixerStripSends;
+    desiredSends[stripIndex][busIndex] = db <= -85.0 ? std::optional<double>{} : std::optional<double>{db};
+    if (!saveMixerPreferences(mixerPreferencesPath_, snapshot_.mixerStrips, desiredSends, error)) return false;
+    if (!mixerPreferencesPath_.empty()) mixerPreferencesLoaded_ = true;
+    queuedMixerStripSend_ = MixerStripSendRequest{stripIndex, busIndex, db,
+        cells[0].instance, cells[1].instance, cells[0].linearGain};
+    snapshot_.mixerStripSends = desiredSends;
+    snapshot_.pendingMixerStripSendStrip = strip;
+    snapshot_.pendingMixerStripSendBus = bus;
+    snapshot_.pendingMixerStripSendDb = db;
+    if (strip <= 4) {
+        snapshot_.pendingAnalogInputSendChannel = strip;
+        snapshot_.pendingAnalogInputSendBus = bus;
+        snapshot_.pendingAnalogInputSendDb = db;
+    }
     pendingSince_ = std::chrono::steady_clock::now();
     error.clear();
     return true;
 }
 
 bool Ssl12Control::SetLoopbackSource(std::uint16_t source, std::string& error) {
-    if (source > 2) { error = "Only None, Playback 1–2 and Playback 3–4 are verified loopback sources"; return false; }
+    if (source > 8) { error = "SSL 12 loopback source must be between 0 and 8"; return false; }
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopping_) { error = "SSL control module is stopping"; return false; }
     if (!snapshot_.available) { error = snapshot_.error.empty() ? "SSL Control I/F is unavailable" : snapshot_.error; return false; }
     if (snapshot_.ioMode == true) { error = "SSL 12 mixer levels are unavailable while I/O Mode bypasses the mixer"; return false; }
-    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction) {
+    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingMixerStripChannel || snapshot_.pendingMixerStripSendDb || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction || snapshot_.pendingHeadphoneBusMode) {
         error = "An SSL 12 control change is already in progress";
         return false;
     }
@@ -268,7 +535,7 @@ bool Ssl12Control::SetUserButtonAssignment(std::uint8_t button, std::uint16_t fu
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopping_) { error = "SSL control module is stopping"; return false; }
     if (!snapshot_.available) { error = snapshot_.error.empty() ? "SSL Control I/F is unavailable" : snapshot_.error; return false; }
-    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction) {
+    if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingMixerStripChannel || snapshot_.pendingMixerStripSendDb || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction || snapshot_.pendingHeadphoneBusMode) {
         error = "An SSL 12 control change is already in progress";
         return false;
     }
@@ -284,6 +551,7 @@ void Ssl12Control::Stop() noexcept {
         std::lock_guard<std::mutex> lock(mutex_);
         stopping_ = true;
     }
+    workerWake_.notify_one();
     if (worker_.joinable()) worker_.join();
 }
 
@@ -295,7 +563,8 @@ void Ssl12Control::Run() {
     auto nextGet = steady_clock::now();
     while (true) {
         {
-            std::lock_guard<std::mutex> lock(mutex_);
+            std::unique_lock<std::mutex> lock(mutex_);
+            workerWake_.wait(lock, [this] { return stopping_ || enabled_; });
             if (stopping_) break;
         }
 
@@ -322,6 +591,7 @@ void Ssl12Control::Run() {
                 snapshot_.pendingLoopbackSource.reset();
                 snapshot_.pendingUserButton.reset();
                 snapshot_.pendingUserButtonFunction.reset();
+                snapshot_.pendingHeadphoneBusMode.reset();
                 snapshot_.preamps = {};
                 snapshot_.actualSampleRateHz.reset();
                 snapshot_.analogInputPeakDbfs = {};
@@ -330,20 +600,15 @@ void Ssl12Control::Run() {
                 queuedPreamp_.reset();
                 queuedMonitor_.reset();
                 queuedBusMaster_.reset();
-                queuedAnalogInputLevel_.reset();
-                queuedAnalogInputSend_.reset();
                 queuedLoopbackSource_.reset();
                 queuedUserButton_.reset();
+                queuedHeadphoneBusMode_.reset();
                 queuedIoMode_.reset();
                 snapshot_.error = error;
             }
-            for (int i = 0; i < 20; ++i) {
-                {
-                    std::lock_guard<std::mutex> lock(mutex_);
-                    if (stopping_) return;
-                }
-                std::this_thread::sleep_for(milliseconds(100));
-            }
+            std::unique_lock<std::mutex> lock(mutex_);
+            workerWake_.wait_for(lock, seconds(2), [this] { return stopping_ || !enabled_; });
+            if (stopping_) return;
             continue;
         }
 
@@ -371,6 +636,7 @@ void Ssl12Control::Run() {
                 snapshot_.pendingLoopbackSource.reset();
                 snapshot_.pendingUserButton.reset();
                 snapshot_.pendingUserButtonFunction.reset();
+                snapshot_.pendingHeadphoneBusMode.reset();
                 snapshot_.preamps = {};
                 snapshot_.actualSampleRateHz.reset();
                 snapshot_.analogInputPeakDbfs = {};
@@ -380,20 +646,72 @@ void Ssl12Control::Run() {
                 queuedPreamp_.reset();
                 queuedMonitor_.reset();
                 queuedBusMaster_.reset();
-                queuedAnalogInputLevel_.reset();
-                queuedAnalogInputSend_.reset();
                 queuedLoopbackSource_.reset();
                 queuedUserButton_.reset();
+                queuedHeadphoneBusMode_.reset();
                 snapshot_.error = error;
             }
-            for (int i = 0; i < 20; ++i) {
+            std::unique_lock<std::mutex> lock(mutex_);
+            workerWake_.wait_for(lock, seconds(2), [this] { return stopping_ || !enabled_; });
+            if (stopping_) return;
+            continue;
+        }
+        if (mixerPreferencesLoaded_.load()) {
+            std::array<ssl12::MixerStripState, 8> strips;
+            std::array<std::array<std::optional<double>, 3>, 8> sends;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                strips = snapshot_.mixerStrips;
+                sends = snapshot_.mixerStripSends;
+            }
+            std::vector<ssl12::MatrixCell> cells;
+            bool restored = ssl12::CompileMainMixer(strips, cells) && cells.size() == 16;
+            for (const auto& cell : cells) {
+                if (!ssl12::EncodeContinuousSet(1, cell.instance, cell.linearGain, encoded) ||
+                    !transport_->Write(encoded.data(), encoded.size(), error)) { restored = false; break; }
+            }
+            constexpr ssl12::MixerSendBus buses[]{ssl12::MixerSendBus::Line34,
+                ssl12::MixerSendBus::HeadphoneA, ssl12::MixerSendBus::HeadphoneB};
+            for (std::size_t strip = 0; restored && strip < strips.size(); ++strip) {
+                for (std::size_t bus = 0; bus < std::size(buses); ++bus) {
+                    std::vector<ssl12::MatrixCell> sendCells;
+                    if (!ssl12::CompileSend(static_cast<ssl12::MixerSource>(strip), buses[bus], sends[strip][bus], sendCells)) {
+                        error = "Unable to compile saved SSL 12 mixer send";
+                        restored = false;
+                        break;
+                    }
+                    for (const auto& cell : sendCells) {
+                        if (!ssl12::EncodeContinuousSet(1, cell.instance, cell.linearGain, encoded) ||
+                            !transport_->Write(encoded.data(), encoded.size(), error)) { restored = false; break; }
+                    }
+                    if (!restored) break;
+                }
+            }
+            if (!restored) {
+                transport_->Close();
                 {
                     std::lock_guard<std::mutex> lock(mutex_);
-                    if (stopping_) return;
+                    snapshot_.available = false;
+                    snapshot_.error = error.empty() ? "Unable to restore SSL 12 mixer preferences" : error;
                 }
-                std::this_thread::sleep_for(milliseconds(100));
+                std::unique_lock<std::mutex> lock(mutex_);
+                workerWake_.wait_for(lock, seconds(2), [this] { return stopping_ || !enabled_; });
+                if (stopping_) return;
+                continue;
             }
-            continue;
+            std::lock_guard<std::mutex> lock(mutex_);
+            for (std::size_t i = 0; i < cells.size(); ++i) snapshot_.mixerMatrixLastSent[i] = cells[i].linearGain;
+            snapshot_.mixerStripSendsLastSentDb = sends;
+            for (std::size_t i = 0; i < snapshot_.analogInputSendsLastSentDb.size(); ++i)
+                snapshot_.analogInputSendsLastSentDb[i] = sends[i];
+            for (std::size_t i = 0; i < snapshot_.analogInputLevelLastSentDb.size(); ++i)
+                snapshot_.analogInputLevelLastSentDb[i] = strips[i].faderDb.value_or(-85.0);
+            queuedMixerMatrix_.reset();
+            queuedMixerStripSend_.reset();
+            snapshot_.pendingMixerStripChannel = 0;
+            snapshot_.pendingMixerStripSendStrip = 0;
+            snapshot_.pendingMixerStripSendBus.clear();
+            snapshot_.pendingMixerStripSendDb.reset();
         }
         {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -417,32 +735,44 @@ void Ssl12Control::Run() {
             std::optional<bool> pending;
             std::optional<PreampRequest> pendingPreamp;
             std::optional<MonitorRequest> pendingMonitor;
+            std::optional<HeadphoneBusModeRequest> pendingHeadphoneBusMode;
+            std::optional<MixerMatrixRequest> pendingMixerMatrix;
             std::optional<BusMasterRequest> pendingBusMaster;
-            std::optional<AnalogInputLevelRequest> pendingAnalogInputLevel;
-            std::optional<AnalogInputSendRequest> pendingAnalogInputSend;
+            std::optional<MixerStripSendRequest> pendingMixerStripSend;
             std::optional<std::uint16_t> pendingLoopbackSource;
             std::optional<UserButtonRequest> pendingUserButton;
             {
                 std::lock_guard<std::mutex> lock(mutex_);
-                stopping = stopping_;
+                stopping = stopping_ || !enabled_;
                 pending = queuedIoMode_;
                 queuedIoMode_.reset();
                 pendingPreamp = queuedPreamp_;
                 queuedPreamp_.reset();
                 pendingMonitor = queuedMonitor_;
                 queuedMonitor_.reset();
+                pendingHeadphoneBusMode = queuedHeadphoneBusMode_;
+                queuedHeadphoneBusMode_.reset();
+                pendingMixerMatrix = queuedMixerMatrix_;
+                queuedMixerMatrix_.reset();
                 pendingBusMaster = queuedBusMaster_;
                 queuedBusMaster_.reset();
-                pendingAnalogInputLevel = queuedAnalogInputLevel_;
-                queuedAnalogInputLevel_.reset();
-                pendingAnalogInputSend = queuedAnalogInputSend_;
-                queuedAnalogInputSend_.reset();
+                pendingMixerStripSend = queuedMixerStripSend_;
+                queuedMixerStripSend_.reset();
                 pendingLoopbackSource = queuedLoopbackSource_;
                 queuedLoopbackSource_.reset();
                 pendingUserButton = queuedUserButton_;
                 queuedUserButton_.reset();
             }
-            if (stopping) { connected = false; break; }
+            if (stopping) {
+                if (pendingMixerMatrix || pendingMixerStripSend || pendingHeadphoneBusMode) {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    if (pendingMixerMatrix) queuedMixerMatrix_ = pendingMixerMatrix;
+                    if (pendingMixerStripSend) queuedMixerStripSend_ = pendingMixerStripSend;
+                    if (pendingHeadphoneBusMode) queuedHeadphoneBusMode_ = pendingHeadphoneBusMode;
+                }
+                connected = false;
+                break;
+            }
 
             if (pending) {
                 if (!ssl12::EncodeIoModeSet(*pending, encoded) ||
@@ -491,6 +821,45 @@ void Ssl12Control::Run() {
                     continue;
                 }
                 nextGet = steady_clock::now() + seconds(3);
+            } else if (pendingHeadphoneBusMode) {
+                if (!ssl12::EncodeModeSet(pendingHeadphoneBusMode->control,
+                        pendingHeadphoneBusMode->bus == 0 ? 4 : 6, pendingHeadphoneBusMode->value, encoded) ||
+                    !transport_->Write(encoded.data(), encoded.size(), error)) {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    snapshot_.error = error;
+                    snapshot_.pendingHeadphoneBusMode.reset();
+                    connected = false;
+                    continue;
+                }
+                std::lock_guard<std::mutex> lock(mutex_);
+                auto& state = snapshot_.headphoneBusModes[pendingHeadphoneBusMode->bus];
+                if (pendingHeadphoneBusMode->mode == "mono") state.monoLastSent = pendingHeadphoneBusMode->value;
+                else if (pendingHeadphoneBusMode->mode == "cut") state.cutLastSent = pendingHeadphoneBusMode->value;
+                else state.followMixLastSent = pendingHeadphoneBusMode->value;
+                snapshot_.pendingHeadphoneBusMode.reset();
+                snapshot_.error.clear();
+            } else if (pendingMixerMatrix) {
+                bool written = true;
+                for (const auto& cell : pendingMixerMatrix->cells) {
+                    if (!ssl12::EncodeContinuousSet(1, cell.instance, cell.linearGain, encoded) ||
+                        !transport_->Write(encoded.data(), encoded.size(), error)) {
+                        written = false;
+                        break;
+                    }
+                }
+                std::lock_guard<std::mutex> lock(mutex_);
+                if (!written) {
+                    queuedMixerMatrix_ = pendingMixerMatrix;
+                    snapshot_.error = error;
+                    connected = false;
+                    continue;
+                }
+                for (std::size_t i = 0; i < pendingMixerMatrix->cells.size(); ++i)
+                    snapshot_.mixerMatrixLastSent[i] = pendingMixerMatrix->cells[i].linearGain;
+                if (pendingMixerMatrix->legacyInputLevel)
+                    snapshot_.analogInputLevelLastSentDb[pendingMixerMatrix->strip - 1] = pendingMixerMatrix->legacyInputLevel;
+                snapshot_.pendingMixerStripChannel = 0;
+                snapshot_.error.clear();
             } else if (pendingBusMaster) {
                 if (!ssl12::EncodeContinuousSet(9, pendingBusMaster->instance, pendingBusMaster->linear, encoded) ||
                     !transport_->Write(encoded.data(), encoded.size(), error)) {
@@ -507,44 +876,25 @@ void Ssl12Control::Run() {
                     snapshot_.pendingBusMaster.clear();
                     snapshot_.pendingBusMasterDb.reset();
                 }
-            } else if (pendingAnalogInputLevel) {
-                const auto instance = static_cast<std::uint8_t>(pendingAnalogInputLevel->channel);
-                bool written = ssl12::EncodeContinuousSet(1, static_cast<std::uint8_t>(8 + instance), pendingAnalogInputLevel->linear, encoded) &&
+            } else if (pendingMixerStripSend) {
+                bool written = ssl12::EncodeContinuousSet(1, pendingMixerStripSend->leftInstance, pendingMixerStripSend->linear, encoded) &&
                     transport_->Write(encoded.data(), encoded.size(), error) &&
-                    ssl12::EncodeContinuousSet(1, static_cast<std::uint8_t>(38 + instance), pendingAnalogInputLevel->linear, encoded) &&
+                    ssl12::EncodeContinuousSet(1, pendingMixerStripSend->rightInstance, pendingMixerStripSend->linear, encoded) &&
                     transport_->Write(encoded.data(), encoded.size(), error);
                 if (!written) {
                     std::lock_guard<std::mutex> lock(mutex_);
+                    queuedMixerStripSend_ = pendingMixerStripSend;
                     snapshot_.error = error;
-                    snapshot_.pendingAnalogInputLevelDb.reset();
-                    snapshot_.pendingAnalogInputLevelChannel = 0;
                     connected = false;
                     continue;
                 }
                 std::lock_guard<std::mutex> lock(mutex_);
-                snapshot_.analogInputLevelLastSentDb[pendingAnalogInputLevel->channel] = pendingAnalogInputLevel->db;
-                snapshot_.pendingAnalogInputLevelDb.reset();
-                snapshot_.pendingAnalogInputLevelChannel = 0;
-            } else if (pendingAnalogInputSend) {
-                const auto baseLayer = static_cast<std::uint8_t>(pendingAnalogInputSend->bus * 2);
-                const auto sourceSlot = static_cast<std::uint8_t>(8 + pendingAnalogInputSend->channel);
-                const auto leftInstance = static_cast<std::uint8_t>(30 * baseLayer + sourceSlot);
-                const auto rightInstance = static_cast<std::uint8_t>(30 * (baseLayer + 1) + sourceSlot);
-                bool written = ssl12::EncodeContinuousSet(1, leftInstance, pendingAnalogInputSend->linear, encoded) &&
-                    transport_->Write(encoded.data(), encoded.size(), error) &&
-                    ssl12::EncodeContinuousSet(1, rightInstance, pendingAnalogInputSend->linear, encoded) &&
-                    transport_->Write(encoded.data(), encoded.size(), error);
-                if (!written) {
-                    std::lock_guard<std::mutex> lock(mutex_);
-                    snapshot_.error = error;
-                    snapshot_.pendingAnalogInputSendDb.reset();
-                    snapshot_.pendingAnalogInputSendChannel = 0;
-                    snapshot_.pendingAnalogInputSendBus.clear();
-                    connected = false;
-                    continue;
-                }
-                std::lock_guard<std::mutex> lock(mutex_);
-                snapshot_.analogInputSendsLastSentDb[pendingAnalogInputSend->channel][pendingAnalogInputSend->bus] = pendingAnalogInputSend->db;
+                snapshot_.mixerStripSendsLastSentDb[pendingMixerStripSend->strip][pendingMixerStripSend->bus] = pendingMixerStripSend->db;
+                if (pendingMixerStripSend->strip < snapshot_.analogInputSendsLastSentDb.size())
+                    snapshot_.analogInputSendsLastSentDb[pendingMixerStripSend->strip][pendingMixerStripSend->bus] = pendingMixerStripSend->db;
+                snapshot_.pendingMixerStripSendStrip = 0;
+                snapshot_.pendingMixerStripSendBus.clear();
+                snapshot_.pendingMixerStripSendDb.reset();
                 snapshot_.pendingAnalogInputSendDb.reset();
                 snapshot_.pendingAnalogInputSendChannel = 0;
                 snapshot_.pendingAnalogInputSendBus.clear();
@@ -758,6 +1108,7 @@ void Ssl12Control::Run() {
         transport_->Close();
         std::lock_guard<std::mutex> lock(mutex_);
         snapshot_.available = false;
+        snapshot_.enabled = enabled_;
         snapshot_.ioMode.reset();
         snapshot_.pendingIoMode.reset();
         snapshot_.pendingPreampValue.reset();
@@ -775,6 +1126,7 @@ void Ssl12Control::Run() {
         snapshot_.pendingLoopbackSource.reset();
         snapshot_.pendingUserButton.reset();
         snapshot_.pendingUserButtonFunction.reset();
+        snapshot_.pendingHeadphoneBusMode.reset();
         snapshot_.preamps = {};
         snapshot_.actualSampleRateHz.reset();
         snapshot_.analogInputPeakDbfs = {};
@@ -784,10 +1136,10 @@ void Ssl12Control::Run() {
         queuedPreamp_.reset();
         queuedMonitor_.reset();
         queuedBusMaster_.reset();
-        queuedAnalogInputLevel_.reset();
-        queuedAnalogInputSend_.reset();
         queuedLoopbackSource_.reset();
         queuedUserButton_.reset();
+        queuedHeadphoneBusMode_.reset();
+        if (!enabled_) snapshot_.error.clear();
     }
     transport_->Close();
 }

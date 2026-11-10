@@ -8,8 +8,11 @@ import { transferProcessConnections } from './process-connection-transfer';
 import { arrangePatchbayNodes } from './patchbay-layout';
 
 const permitted = (sourceKind, destinationKind) =>
-    sourceKind === 'physical-input' ? ['virtual-input', 'wasapi-render'].includes(destinationKind) :
-        ['virtual-output', 'wasapi-capture'].includes(sourceKind) && ['physical-output', 'virtual-input', 'wasapi-render'].includes(destinationKind);
+    sourceKind === 'physical-input' ? ['virtual-input', 'wasapi-render', 'native-destination'].includes(destinationKind) :
+        ['native-source', 'wasapi-capture'].includes(sourceKind)
+            ? ['physical-output', 'virtual-input', 'wasapi-render', 'native-destination'].includes(destinationKind)
+            : sourceKind === 'virtual-output' &&
+                ['physical-output', 'virtual-input', 'wasapi-render', 'native-destination'].includes(destinationKind);
 const emptyProfiles = [];
 const meterPeakDbfs = meter => meter?.displayPeakDbfs ?? meter?.peakDbfs;
 
@@ -139,7 +142,7 @@ const graphNodes = (sources, destinations, sourceGroups, destinationGroups) => {
     return [...nodes.values()];
 };
 
-const clientRoutingGraph = (reports, sourceGroups, destinationGroups, testSignal) => {
+export const clientRoutingGraph = (reports, sourceGroups, destinationGroups) => {
     const sources = [], destinations = [], links = [];
     for (const report of reports || []) {
         const inputGroupId = `virtual:TimoxVasio:${report.processId}:input`;
@@ -199,23 +202,6 @@ const clientRoutingGraph = (reports, sourceGroups, destinationGroups, testSignal
             kind: 'virtual-output', endpoints: inputTapEndpoints, alwaysVisible: true, readOnly: true });
         if (outputTapEndpoints.length) destinations.push({ id: outputGroupId, label: 'SCMixer output taps',
             kind: 'virtual-input', endpoints: outputTapEndpoints, alwaysVisible: true, readOnly: true });
-    }
-    if (testSignal?.active) {
-        const report = (reports || []).find(item => item.clientId === testSignal.clientId);
-        if (report) {
-            const channels = testSignal.inputChannels || [];
-            const generatorId = `test-signal:${report.clientId}:${testSignal.sourceId}`;
-            sources.push({ id: generatorId, label: 'Generated 1 kHz test signal', kind: 'test-signal',
-                endpoints: channels.map(channel => ({ id: `${generatorId}:${channel}`, name: `Test · In ${channel}`,
-                    direction: 'output', channel })), alwaysVisible: true, readOnly: true });
-            for (const channel of channels) {
-                const endpoint = destinationGroups.flatMap(group => group.endpoints)
-                    .find(item => item.id === `virtual:TimoxVasio:${report.processId}:input:${channel}`);
-                if (endpoint) links.push({ id: `${generatorId}:route:${channel}`,
-                    sourceEndpointId: `${generatorId}:${channel}`, destinationEndpointId: endpoint.id,
-                    meterEndpointId: endpoint.id, gain: 1, mute: false, testSignal: true });
-            }
-        }
     }
     return { sources, destinations, links };
 };
@@ -294,14 +280,7 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
         try { window.localStorage.setItem(layoutStorageKey, JSON.stringify(nodeLayout)); }
         catch { /* Local storage may be disabled. */ }
     }, [nodeLayout]);
-    const internalRouting = clientRoutingGraph(clientRoutings, sourceGroups, destinationGroups, testSignal);
-    const testSignalSources = clientRoutings.flatMap(report => report.sources.map(source => ({
-        value: `${report.clientId}\u0000${source.id}`, label: `${report.processName} · ${source.name}`,
-        clientId: report.clientId, sourceId: source.id
-    })));
-    const [selectedTestSource, setSelectedTestSource] = useState('');
-    const selectedTestSourceValue = testSignalSources.some(item => item.value === selectedTestSource)
-        ? selectedTestSource : testSignalSources[0]?.value || '';
+    const internalRouting = clientRoutingGraph(clientRoutings, sourceGroups, destinationGroups);
     const graphSourceGroups = [...sourceGroups, ...internalRouting.sources];
     const graphDestinationGroups = [...destinationGroups, ...internalRouting.destinations];
     const sourceGroupByEndpoint = new Map(sourceGroups.flatMap(group => group.endpoints.map(endpoint => [endpoint.id, group])));
@@ -694,16 +673,8 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
                     Expand all
                 </button>
                 {testSignal.active ? <button type="button" onClick={onStopTestSignal}>Stop test signal</button> :
-                    <div className="patchbay-focus"><label>Test signal
-                        <select aria-label="SCMixer input for test signal" value={selectedTestSourceValue}
-                            onChange={event => setSelectedTestSource(event.target.value)} disabled={!testSignalSources.length}>
-                            {testSignalSources.length ? testSignalSources.map(item => <option key={item.value} value={item.value}>{item.label}</option>) :
-                                <option value="">Waiting for SCMixer routing</option>}
-                        </select>
-                    </label><button type="button" disabled={!selectedTestSourceValue} onClick={() => {
-                            const selected = testSignalSources.find(item => item.value === selectedTestSourceValue);
-                            if (selected) onStartTestSignal(selected.clientId, selected.sourceId);
-                        }}>Start</button></div>}
+                    <div className="patchbay-focus"><span>1 kHz · −30 dBFS · normal routes</span>
+                        <button type="button" onClick={onStartTestSignal}>Start test signal</button></div>}
                 <details className="patchbay-tools"><summary>Graph tools</summary><div>
                 {Object.keys(nodeLayout).length > 0 && <button type="button" onClick={() => {
                     setNodeLayout({}); setLayoutResetVersion(current => current + 1);

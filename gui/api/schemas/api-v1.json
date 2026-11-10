@@ -9,6 +9,7 @@
     { "$ref": "#/definitions/ssl12IoModeRequest" },
     { "$ref": "#/definitions/ssl12PreampRequest" },
     { "$ref": "#/definitions/ssl12MonitorRequest" },
+    { "$ref": "#/definitions/ssl12HeadphoneBusModeRequest" },
     { "$ref": "#/definitions/ssl12AnalogInputLevelRequest" },
     { "$ref": "#/definitions/ssl12AnalogInputSendRequest" },
     { "$ref": "#/definitions/ssl12BusMasterRequest" },
@@ -488,7 +489,7 @@
       "additionalProperties": false
     },
     "ssl12State": {
-      "type": "object", "required": ["available", "serial", "ioMode", "pendingIoMode", "preamps", "pendingPreamp", "monitoring", "pendingMonitor", "analogInputLevelLastSentDb", "pendingAnalogInputLevel", "analogInputSendsLastSentDb", "pendingAnalogInputSend", "busMasterLevels", "pendingBusMaster", "loopbackSourceLastSent", "pendingLoopbackSource", "error"],
+      "type": "object", "required": ["available", "serial", "ioMode", "pendingIoMode", "preamps", "pendingPreamp", "monitoring", "pendingMonitor", "headphoneBusModes", "pendingHeadphoneBusMode", "analogInputLevelLastSentDb", "pendingAnalogInputLevel", "analogInputSendsLastSentDb", "pendingAnalogInputSend", "busMasterLevels", "pendingBusMaster", "loopbackSourceLastSent", "pendingLoopbackSource", "error"],
       "properties": {
         "available": {"type": "boolean"},
         "serial": {"type": ["string", "null"]},
@@ -501,14 +502,16 @@
         "pendingPreamp": {"oneOf": [{"$ref": "#/definitions/ssl12PreampRequest"}, {"type": "null"}]},
         "monitoring": {"$ref": "#/definitions/ssl12MonitoringState"},
         "pendingMonitor": {"oneOf": [{"$ref": "#/definitions/ssl12MonitorRequest"}, {"type": "null"}]},
+        "headphoneBusModes": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref": "#/definitions/ssl12HeadphoneBusModes"}},
+        "pendingHeadphoneBusMode": {"oneOf": [{"$ref": "#/definitions/ssl12HeadphoneBusModeRequest"}, {"type": "null"}]},
         "analogInputLevelLastSentDb": {"type": "array", "minItems": 4, "maxItems": 4, "description": "Last mixer levels sent by Timox for analog inputs; continuous writes are not acknowledged by the device.", "items": {"type": ["number", "null"], "minimum": -85, "maximum": 12}},
         "pendingAnalogInputLevel": {"oneOf": [{"$ref": "#/definitions/ssl12AnalogInputLevelRequest"}, {"type": "null"}]},
         "analogInputSendsLastSentDb": {"type": "array", "minItems": 4, "maxItems": 4, "description": "Last centered send levels sent by Timox, ordered by analog input and then Monitor, Line 3–4, Headphones A, Headphones B. These values are not read back from the device.", "items": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": ["number", "null"], "minimum": -85, "maximum": 12}}},
         "pendingAnalogInputSend": {"oneOf": [{"$ref": "#/definitions/ssl12AnalogInputSendRequest"}, {"type": "null"}]},
         "busMasterLevels": {"type": "array", "minItems": 4, "maxItems": 4, "description": "Last levels sent by Timox; the device does not acknowledge these continuous fader writes.", "items": {"$ref": "#/definitions/ssl12BusMasterLevel"}},
         "pendingBusMaster": {"oneOf": [{"$ref": "#/definitions/ssl12BusMasterRequest"}, {"type": "null"}]},
-        "loopbackSourceLastSent": {"type": ["integer", "null"], "enum": [0, 1, 2, null], "description": "Last loopback source sent by Timox; not read back from the SSL 12."},
-        "pendingLoopbackSource": {"type": ["integer", "null"], "enum": [0, 1, 2, null]},
+        "loopbackSourceLastSent": {"type": ["integer", "null"], "enum": [0, 1, 2, 3, 4, 5, 6, 7, 8, null], "description": "Last loopback source sent by Timox: None, Playback 1-2, Playback 3-4, Playback 5-6, Playback 7-8, Monitor, Line 3-4, Headphones A, Headphones B; not read back from the SSL 12."},
+        "pendingLoopbackSource": {"type": ["integer", "null"], "enum": [0, 1, 2, 3, 4, 5, 6, 7, 8, null]},
         "error": {"type": ["string", "null"]}
       },
       "additionalProperties": false
@@ -591,6 +594,17 @@
       "properties": {"control": {"enum": ["phaseInvertLeft", "mono", "dim", "cut", "alt", "altSpeakerEnabled"]}, "value": {"type": "boolean"}},
       "additionalProperties": false
     },
+    "ssl12HeadphoneBusModes": {
+      "type": "object", "required": ["bus", "monoLastSent", "cutLastSent", "followMixLastSent"],
+      "properties": {"bus": {"enum": ["headphoneA", "headphoneB"]}, "monoLastSent": {"type": ["boolean", "null"]},
+        "cutLastSent": {"type": ["boolean", "null"]}, "followMixLastSent": {"type": ["boolean", "null"]}},
+      "additionalProperties": false
+    },
+    "ssl12HeadphoneBusModeRequest": {
+      "type": "object", "required": ["bus", "mode", "value"],
+      "properties": {"bus": {"enum": ["headphoneA", "headphoneB"]}, "mode": {"enum": ["mono", "cut", "follow"]}, "value": {"type": "boolean"}},
+      "additionalProperties": false
+    },
     "ssl12BusMasterLevel": {
       "type": "object", "required": ["bus", "lastSentDb"],
       "properties": {"bus": {"enum": ["monitor", "line34", "headphoneA", "headphoneB"]}, "lastSentDb": {"type": ["number", "null"]}},
@@ -613,7 +627,7 @@
     },
     "ssl12LoopbackSourceRequest": {
       "type": "object", "required": ["loopbackSource"],
-      "properties": {"loopbackSource": {"type": "integer", "enum": [0, 1, 2], "description": "0=None, 1=Playback 1-2, 2=Playback 3-4; only these values have been verified."}},
+      "properties": {"loopbackSource": {"type": "integer", "enum": [0, 1, 2, 3, 4, 5, 6, 7, 8], "description": "0=None, 1-4=Playback 1-2 through Playback 7-8, 5=Monitor, 6=Line 3-4, 7=Headphones A, 8=Headphones B."}},
       "additionalProperties": false
     },
     "applyCommand": {

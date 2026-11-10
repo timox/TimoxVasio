@@ -70,11 +70,18 @@ Json encodeBridges(const std::vector<WasapiBridgeConfiguration>& bridges) {
                 config.kind == WasapiStreamKind::ProcessLoopback ? "processLoopback" : "endpointLoopback"},
             {"bufferDuration100ns", config.bufferDuration100ns}};
         if (config.kind == WasapiStreamKind::ProcessLoopback) {
-            std::string image;
-            WasapiEndpointToUtf8(config.processImagePath, image);
-            item["processId"] = config.processId;
-            item["processCreationTime"] = std::to_string(config.processCreationTime);
-            item["processImagePath"] = std::move(image);
+            if (!config.processName.empty()) {
+                std::string processName;
+                WasapiEndpointToUtf8(config.processName, processName);
+                item["processName"] = std::move(processName);
+            }
+            else {
+                std::string image;
+                WasapiEndpointToUtf8(config.processImagePath, image);
+                item["processId"] = config.processId;
+                item["processCreationTime"] = std::to_string(config.processCreationTime);
+                item["processImagePath"] = std::move(image);
+            }
         } else if (config.defaultRole) {
             item["defaultRole"] = *config.defaultRole == WasapiDefaultRole::Console ? "console" :
                 *config.defaultRole == WasapiDefaultRole::Multimedia ? "multimedia" : "communications";
@@ -98,7 +105,8 @@ bool decodeBridges(const Json& value, std::vector<WasapiBridgeConfiguration>& br
             if (field.key() != "id" && field.key() != "enabled" && field.key() != "kind" &&
                 field.key() != "endpointId" && field.key() != "defaultRole" &&
                 field.key() != "bufferDuration100ns" && field.key() != "processId" &&
-                field.key() != "processCreationTime" && field.key() != "processImagePath") return false;
+                field.key() != "processCreationTime" && field.key() != "processImagePath" &&
+                field.key() != "processName") return false;
         WasapiBridgeConfiguration bridge;
         bridge.id = item["id"].get<std::string>();
         if (item["kind"] == "capture") bridge.open.kind = WasapiStreamKind::Capture;
@@ -111,22 +119,30 @@ bool decodeBridges(const Json& value, std::vector<WasapiBridgeConfiguration>& br
             bridge.enabled = item["enabled"].get<bool>();
         }
         if (bridge.open.kind == WasapiStreamKind::ProcessLoopback) {
-            if (item.contains("endpointId") || item.contains("defaultRole") || !item.contains("processId") ||
-                (!item["processId"].is_number_unsigned() && !item["processId"].is_number_integer()) ||
-                item["processId"].get<std::uint64_t>() == 0 || item["processId"].get<std::uint64_t>() > UINT32_MAX ||
-                !item.contains("processCreationTime") || !item["processCreationTime"].is_string() ||
-                !item.contains("processImagePath") || !item["processImagePath"].is_string()) return false;
-            const auto creation = item["processCreationTime"].get<std::string>();
-            if (creation.empty() || creation.size() > 20 || !std::all_of(creation.begin(), creation.end(), [](unsigned char c) { return c >= '0' && c <= '9'; })) return false;
-            try { bridge.open.processCreationTime = std::stoull(creation); } catch (...) { return false; }
-            bridge.open.processId = item["processId"].get<std::uint32_t>();
-            if (!WasapiEndpointFromUtf8(item["processImagePath"].get<std::string>(), bridge.open.processImagePath)) return false;
+            if (item.contains("endpointId") || item.contains("defaultRole")) return false;
+            if (item.contains("processName")) {
+                if (item.contains("processId") || item.contains("processCreationTime") || item.contains("processImagePath") ||
+                    !item["processName"].is_string() ||
+                    !WasapiEndpointFromUtf8(item["processName"].get<std::string>(), bridge.open.processName)) return false;
+            } else {
+                if (!item.contains("processId") ||
+                    (!item["processId"].is_number_unsigned() && !item["processId"].is_number_integer()) ||
+                    item["processId"].get<std::uint64_t>() == 0 || item["processId"].get<std::uint64_t>() > UINT32_MAX ||
+                    !item.contains("processCreationTime") || !item["processCreationTime"].is_string() ||
+                    !item.contains("processImagePath") || !item["processImagePath"].is_string()) return false;
+                const auto creation = item["processCreationTime"].get<std::string>();
+                if (creation.empty() || creation.size() > 20 || !std::all_of(creation.begin(), creation.end(), [](unsigned char c) { return c >= '0' && c <= '9'; })) return false;
+                try { bridge.open.processCreationTime = std::stoull(creation); } catch (...) { return false; }
+                bridge.open.processId = item["processId"].get<std::uint32_t>();
+                if (!WasapiEndpointFromUtf8(item["processImagePath"].get<std::string>(), bridge.open.processImagePath)) return false;
+            }
         } else if (item.contains("endpointId")) {
-            if (item.contains("defaultRole") || item.contains("processId") || item.contains("processCreationTime") || item.contains("processImagePath")) return false;
+            if (item.contains("defaultRole") || item.contains("processId") || item.contains("processCreationTime") || item.contains("processImagePath") || item.contains("processName")) return false;
             if (!item["endpointId"].is_string() ||
                 !WasapiEndpointFromUtf8(item["endpointId"].get<std::string>(), bridge.open.endpointId)) return false;
         } else {
-            if (item.contains("processId") || item.contains("processCreationTime") || item.contains("processImagePath")) return false;
+            if (!item.contains("defaultRole") || item.contains("processId") || item.contains("processCreationTime") ||
+                item.contains("processImagePath") || item.contains("processName")) return false;
             if (!item["defaultRole"].is_string()) return false;
             if (item["defaultRole"] == "console") bridge.open.defaultRole = WasapiDefaultRole::Console;
             else if (item["defaultRole"] == "multimedia") bridge.open.defaultRole = WasapiDefaultRole::Multimedia;

@@ -34,7 +34,7 @@ test('release packaging rejects incompatible engine/PWAR versions, pins, receipt
     const receipt = { formatVersion: 1, repository: 'timox/TimoxVasio', component: 'engine',
         version: lock.release.engine.version, apiVersion: '1.1', revision: engine.revision,
         pwarClientVersion: lock.release.pwar.version, pwarClientRevision: pwar.revision, pwarClientSha256: pwar.sha256,
-        dirty: false, windowsMidiServices: true, binarySha256: engine.sha256 };
+        dirty: false, windowsMidiServices: lock.release.engine.windowsMidiServices, binarySha256: engine.sha256 };
     const write = () => fs.writeFileSync(path.join(backend, 'engine-build.json'), JSON.stringify(receipt));
     write();
     checkEngine(root, lock);

@@ -89,17 +89,19 @@ int wmain(int argc, wchar_t** argv) {
         Json payload{{"physicalDriverId", nullptr}, {"sampleRate", 48000}, {"bufferFrames", 256},
             {"clockSource", {{"kind", "software"}}}, {"routes", Json::array()},
             {"wasapiBridges", Json::array({{{"id", "capture_a"}, {"enabled", false}, {"kind", "capture"}, {"defaultRole", "communications"}},
-                {{"id", "loopback_b"}, {"enabled", false}, {"kind", "endpointLoopback"}, {"endpointId", "test-render-endpoint"}, {"bufferDuration100ns", 100000}}})}};
-        check(apply(payload).value("success", false), "API accepts disabled default and explicit loopback configurations");
+                {{"id", "loopback_b"}, {"enabled", false}, {"kind", "endpointLoopback"}, {"endpointId", "test-render-endpoint"}, {"bufferDuration100ns", 100000}},
+                {{"id", "player_group"}, {"enabled", false}, {"kind", "processLoopback"}, {"processName", "Player.exe"}}})}};
+        check(apply(payload).value("success", false), "API accepts disabled endpoint and process-name configurations");
         payload["nativeAudio"] = {{"enabled", true}};
         check(!apply(payload).value("success", true), "native activation remains rejected before authenticated API integration");
         payload.erase("nativeAudio");
         const auto configured = state();
         messages.push_back(configured);
         const auto bridges = configured.value("configuredWasapiBridges", Json{});
-        check(bridges.is_array() && bridges.size() == 2, "state preserves both bridge selectors");
+        check(bridges.is_array() && bridges.size() == 3 && bridges[2].value("processName", "") == "Player.exe",
+            "state preserves process-name selector in the saved configuration");
         const auto effective = configured.value("wasapiBridges", Json::array());
-        check(effective.size() == 2 && effective[0]["state"] == "disabled" && effective[0]["generationId"].is_string() &&
+        check(effective.size() == 3 && effective[0]["state"] == "disabled" && effective[0]["generationId"].is_string() &&
             effective[0]["effectiveInfo"].is_null(), "disabled bridge has status without invented device format");
         check(effective[0]["health"].contains("controlBacklogUpdates") &&
             effective[0]["health"]["controlBacklogUpdates"] == 0,

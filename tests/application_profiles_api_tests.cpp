@@ -8,10 +8,12 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace {
 // Discovery-only ASIO replacement: no physical device or callback is needed to
@@ -102,6 +104,19 @@ int wmain() {
         nlohmann::json::parse(initialState->body).at("performanceMeasurements") ==
             nlohmann::json{{"enabled", false}, {"sampleEveryCallbacks", 16}, {"window", nullptr}},
         "GET state exposes disabled measurements with a null window") && passed;
+    passed = require(initialState && initialState->status == 200 &&
+        nlohmann::json::parse(initialState->body).at("testSignal") ==
+            nlohmann::json{{"active", false}, {"frequencyHz", 1000}, {"levelDbfs", -30}},
+        "GET state exposes the fixed test-signal source state") && passed;
+    const auto ssl12State = client.Get("/api/v1/devices/ssl12");
+    const auto ssl12Json = ssl12State ? nlohmann::json::parse(ssl12State->body) : nlohmann::json::object();
+    passed = require(ssl12State && ssl12State->status == 200 &&
+        !ssl12Json.at("enabled").get<bool>() && !ssl12Json.at("available").get<bool>() &&
+        ssl12Json.at("mixerStrips").size() == 8 && ssl12Json.at("mixerMatrixLastSent").size() == 16 &&
+        ssl12Json.at("mixerStripSends").size() == 8 &&
+        ssl12Json.at("mixerStripSendsLastSentDb").size() == 8 &&
+        ssl12Json.at("pendingMixerStrip").is_null(),
+        "engine API runs with the optional SSL 12 module disabled and untouched") && passed;
     const auto diagnosticState = client.Get("/api/v1/diagnostics?limit=10");
     passed = require(diagnosticState && diagnosticState->status == 200 &&
         nlohmann::json::parse(diagnosticState->body)["level"] == "info",
@@ -163,8 +178,11 @@ int wmain() {
     std::string websocketMessage;
     if (passed) {
         websocket.read(websocketMessage); // Initial engine.status
+        websocket.read(websocketMessage); // Initial audio.testSignal.changed
+        websocket.read(websocketMessage); // Initial pwar.client.status
         websocket.read(websocketMessage); // Initial devices.changed
         websocket.read(websocketMessage); // Initial audio.stereoPairs.changed
+        websocket.read(websocketMessage); // Initial client.routing.changed
         passed = require(websocket.send(R"({"id":"measure-on","command":"performance.measurements.set","payload":{"enabled":true}})"),
             "WebSocket accepts stage measurement enable") && passed;
         passed = require(websocket.read(websocketMessage) == httplib::ws::Text &&
@@ -237,6 +255,141 @@ int wmain() {
             }
             return nlohmann::json{};
         };
+        auto routingReport = nlohmann::json{
+            {"clientId", "scmixer"}, {"processId", GetCurrentProcessId()},
+            {"processName", "scsynth.exe"}, {"revision", 1},
+            // Shape emitted by timox/SCMixer engine/src/runtime/timoxvasio-client.js.
+            {"sources", nlohmann::json::array({nlohmann::json{{"id", "source-1"}, {"name", "Source 1"},
+                {"inputChannels", {9, 10}}, {"gain", 0.75}, {"mute", false}}})},
+            {"outputs", nlohmann::json::array({
+                nlohmann::json{{"id", "master"}, {"name", "Master"}, {"outputChannels", {1, 2}}, {"gain", 1.0}},
+                nlohmann::json{{"id", "cue"}, {"name", "Cue"}, {"outputChannels", {3, 4}}, {"gain", 0.8}}})},
+            {"routes", nlohmann::json::array({
+                nlohmann::json{{"sourceId", "source-1"}, {"outputId", "master"}, {"gain", 1.0}},
+                nlohmann::json{{"sourceId", "source-1"}, {"outputId", "cue"}, {"gain", 0.25}}})}};
+        const auto unattachedRouting = clockCommand({{"id", "unattached-routing"},
+            {"command", "client.routing.publish"}, {"payload", routingReport}});
+        passed = require(!unattachedRouting.value("success", true) &&
+            unattachedRouting.value("error", nlohmann::json{}).value("code", std::string{}) == "CLIENT_NOT_ATTACHED",
+            "ConAPI publication rejects a process that is not an attached Timox ASIO client") && passed;
+
+        wchar_t systemDirectory[MAX_PATH]{};
+        const auto systemLength = GetSystemDirectoryW(systemDirectory, MAX_PATH);
+        std::wstring command = L"\"" + std::wstring(systemDirectory, systemLength) + L"\\timeout.exe\" /t 30 /nobreak";
+        std::vector<wchar_t> commandLine(command.begin(), command.end());
+        commandLine.push_back(L'\0');
+        STARTUPINFOW startup{}; startup.cb = sizeof(startup);
+        PROCESS_INFORMATION routingProcess{};
+        const BOOL childStarted = systemLength > 0 && systemLength < MAX_PATH && CreateProcessW(nullptr,
+            commandLine.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &startup, &routingProcess);
+        passed = require(childStarted != FALSE, "ConAPI fixture starts a temporary attached-client process") && passed;
+        std::unique_ptr<AudioClientMapping> routingClientMapping;
+        bool routingClientManagerStarted = false;
+        if (childStarted) {
+            routingClientMapping = AudioClientMapping::CreateClient(1, routingProcess.dwProcessId, 48000, 256);
+            AudioClientMapping::ChannelMask clientInputs{}, clientOutputs{};
+            clientInputs[0] = std::uint64_t{3} << 8;
+            clientOutputs[0] = std::uint64_t{15};
+            passed = require(routingClientMapping && routingClientMapping->SetActiveChannels(clientInputs, clientOutputs),
+                "ConAPI fixture exposes real shared-memory ASIO channel maps") && passed;
+            routingClientManagerStarted = clients.Start();
+            passed = require(routingClientManagerStarted, "client discovery starts for the ConAPI fixture") && passed;
+            bool attached = false;
+            for (int attempt = 0; attempt < 60 && !attached; ++attempt) {
+                const auto attachedClients = clients.GetClientSnapshots();
+                attached = std::any_of(attachedClients.begin(), attachedClients.end(), [&](const auto& item) {
+                    return item.info.processId == routingProcess.dwProcessId && item.mapping && item.mapping->EngineAttached();
+                });
+                if (!attached) Sleep(50);
+            }
+            passed = require(attached, "client manager attaches the temporary process through the Timox shared mapping") && passed;
+            if (attached) {
+                routingReport["processId"] = routingProcess.dwProcessId;
+                routingReport["processName"] = "timeout.exe";
+                httplib::ws::WebSocketClient routingWebSocket("ws://127.0.0.1:" + std::to_string(port) + "/api/v1/ws", websocketHeaders);
+                routingWebSocket.set_read_timeout(0, 100000);
+                passed = require(static_cast<bool>(routingWebSocket.connect()), "ConAPI publisher opens a separate WebSocket") && passed;
+                if (routingWebSocket.is_open()) {
+                    for (int event = 0; event < 6; ++event) routingWebSocket.read(websocketMessage);
+                    const auto routingCommand = [&](const nlohmann::json& request, bool* changedEvent = nullptr) {
+                        if (!routingWebSocket.send(request.dump())) return nlohmann::json{};
+                        nlohmann::json response;
+                        for (int attempt = 0; attempt < 30; ++attempt) {
+                            if (routingWebSocket.read(websocketMessage) != httplib::ws::Text) continue;
+                            const auto message = nlohmann::json::parse(websocketMessage);
+                            if (message.value("event", std::string{}) == "client.routing.changed" && changedEvent) {
+                                const auto reports = message["payload"]["clientRoutings"];
+                                if (reports.is_array() && !reports.empty() && reports[0].value("clientId", std::string{}) == "scmixer")
+                                    *changedEvent = true;
+                            }
+                            if (message.value("id", std::string{}) == request["id"].get<std::string>()) {
+                                response = message;
+                                if (!changedEvent || *changedEvent) break;
+                            }
+                        }
+                        return response;
+                    };
+                    bool publishedEvent = false;
+                    const auto acceptedRouting = routingCommand({{"id", "attached-routing"},
+                        {"command", "client.routing.publish"}, {"payload", routingReport}}, &publishedEvent);
+                    passed = require(acceptedRouting.value("success", false),
+                        "ConAPI accepts a full topology from an attached Timox ASIO process") && passed;
+                    passed = require(publishedEvent, "ConAPI publication reaches WebSocket subscribers as client.routing.changed") && passed;
+                    const auto publishedState = client.Get("/api/v1/state");
+                    if (publishedState && publishedState->status == 200) {
+                        const auto reports = nlohmann::json::parse(publishedState->body)["clientRoutings"];
+                        passed = require(reports.size() == 1 && reports[0]["sources"][0]["inputChannels"] == nlohmann::json::array({9, 10}) &&
+                            reports[0]["outputs"].size() == 2 &&
+                            reports[0]["outputs"][0]["outputChannels"] == nlohmann::json::array({1, 2}) &&
+                            reports[0]["outputs"][1]["id"] == "cue" &&
+                            reports[0]["outputs"][1]["outputChannels"] == nlohmann::json::array({3, 4}) &&
+                            reports[0]["routes"].size() == 2 && reports[0]["routes"][1]["outputId"] == "cue",
+                            "state retains the SCMixer source, master/cue buses and internal routes") && passed;
+                    } else passed = false;
+                    auto invalidChannels = routingReport;
+                    invalidChannels["sources"][0]["inputChannels"] = {257};
+                    const auto invalidChannelsReply = routingCommand({{"id", "invalid-routing-channels"},
+                        {"command", "client.routing.publish"}, {"payload", invalidChannels}});
+                    passed = require(!invalidChannelsReply.value("success", true) &&
+                        invalidChannelsReply.value("error", nlohmann::json{}).value("code", std::string{}) == "INVALID_CLIENT_ROUTING",
+                        "ConAPI rejects channels outside the Timox ASIO range") && passed;
+                    auto mismatchedProcess = routingReport;
+                    mismatchedProcess["processName"] = "scsynth.exe";
+                    const auto mismatchedProcessReply = routingCommand({{"id", "mismatched-routing-process"},
+                        {"command", "client.routing.publish"}, {"payload", mismatchedProcess}});
+                    passed = require(!mismatchedProcessReply.value("success", true) &&
+                        mismatchedProcessReply.value("error", nlohmann::json{}).value("code", std::string{}) == "CLIENT_NOT_ATTACHED",
+                        "ConAPI requires the reported process name to match the attached ASIO process") && passed;
+                    auto duplicateIds = routingReport;
+                    duplicateIds["sources"].push_back(duplicateIds["sources"][0]);
+                    const auto duplicateReply = routingCommand({{"id", "duplicate-routing"},
+                        {"command", "client.routing.publish"}, {"payload", duplicateIds}});
+                    passed = require(!duplicateReply.value("success", true) &&
+                        duplicateReply.value("error", nlohmann::json{}).value("code", std::string{}) == "INVALID_CLIENT_ROUTING",
+                        "ConAPI rejects duplicate node IDs") && passed;
+                    const auto staleReply = routingCommand({{"id", "stale-routing"},
+                        {"command", "client.routing.publish"}, {"payload", routingReport}});
+                    passed = require(!staleReply.value("success", true) &&
+                        staleReply.value("error", nlohmann::json{}).value("code", std::string{}) == "STALE_CLIENT_ROUTING",
+                        "ConAPI rejects a repeated revision on one publisher connection") && passed;
+                    routingWebSocket.close();
+                    bool cleared = false;
+                    for (int attempt = 0; attempt < 40 && !cleared; ++attempt) {
+                        const auto state = client.Get("/api/v1/state");
+                        cleared = state && state->status == 200 &&
+                            nlohmann::json::parse(state->body)["clientRoutings"].empty();
+                        if (!cleared) Sleep(50);
+                    }
+                    passed = require(cleared, "publisher disconnect removes its internal topology") && passed;
+                }
+            }
+            if (routingClientManagerStarted) clients.Stop();
+            routingClientMapping.reset();
+            TerminateProcess(routingProcess.hProcess, 0);
+            WaitForSingleObject(routingProcess.hProcess, 3000);
+            CloseHandle(routingProcess.hThread);
+            CloseHandle(routingProcess.hProcess);
+        }
         nlohmann::json softwarePayload{{"physicalDriverId", nullptr}, {"sampleRate", 48000},
             {"bufferFrames", 256}, {"routes", nlohmann::json::array()},
             {"clockSource", {{"kind", "software"}}}};
@@ -248,10 +401,41 @@ int wmain() {
         passed = require(clockState["engine"].value("clockSource", nlohmann::json{}) ==
             nlohmann::json{{"kind", "software"}} && clockState["engine"]["state"] == "running" &&
             clockState["engine"]["physicalDriverId"].is_null(), "state identifies a running software clock") && passed;
+        const auto routeProfile = client.Put("/api/v1/application-profiles",
+            R"({"profiles":[{"processName":"mixxx.exe","inputChannels":255,"outputChannels":255}]})",
+            "application/json");
+        passed = require(routeProfile && routeProfile->status == 200,
+            "route fixture restores the Mixxx endpoint profile") && passed;
+        const auto testRoute = nlohmann::json{{"id", "test-source-route"},
+            {"sourceEndpointId", "test-signal:source"},
+            {"destinationEndpointId", "virtual:TimoxVasio:app:mixxx.exe:input:1"},
+            {"gainDb", -6.0}, {"mute", false}};
+        auto testSignalPayload = softwarePayload;
+        testSignalPayload["routes"] = nlohmann::json::array({testRoute});
+        passed = require(clockCommand({{"id", "test-signal-route"}, {"command", "configuration.apply"},
+            {"payload", testSignalPayload}}).value("success", false),
+            "API accepts a normal saved route from the test source") && passed;
+        const auto routedState = client.Get("/api/v1/state");
+        if (routedState && routedState->status == 200)
+            softwarePayload["expectedConfigurationRevision"] =
+                nlohmann::json::parse(routedState->body)["configurationRevision"];
+        passed = require(clockCommand({{"id", "test-signal-start"}, {"command", "audio.testSignal.start"}})
+            .value("success", false), "test signal starts without SCMixer publication") && passed;
+        const auto activeSignalState = client.Get("/api/v1/state");
+        passed = require(activeSignalState && nlohmann::json::parse(activeSignalState->body).at("testSignal").at("active"),
+            "state reports test signal active") && passed;
+        passed = require(clockCommand({{"id", "test-signal-stop"}, {"command", "audio.testSignal.stop"}})
+            .value("success", false), "test signal stops through the API") && passed;
+        const auto stoppedSignalState = client.Get("/api/v1/state");
+        passed = require(stoppedSignalState && !nlohmann::json::parse(stoppedSignalState->body).at("testSignal").at("active"),
+            "state reports test signal stopped") && passed;
         softwarePayload.erase("clockSource");
-        softwarePayload["expectedConfigurationRevision"] = clockState["configurationRevision"];
+        softwarePayload["expectedConfigurationRevision"] = routedState && routedState->status == 200
+            ? nlohmann::json::parse(routedState->body)["configurationRevision"]
+            : clockState["configurationRevision"];
         passed = require(clockCommand({{"id", "software-preserve"}, {"command", "configuration.apply"},
             {"payload", softwarePayload}}).value("success", false), "old client preserves selected clock") && passed;
+        softwarePayload["expectedConfigurationRevision"] = clockState["configurationRevision"];
         passed = require(!clockCommand({{"id", "software-stale"}, {"command", "configuration.apply"},
             {"payload", softwarePayload}}).value("success", true), "stale clock configuration is rejected") && passed;
         softwarePayload.erase("expectedConfigurationRevision");

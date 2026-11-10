@@ -18,11 +18,11 @@ Add an SSL 12 device-control module to this monorepo, registered statically in t
 
 Keep the generic engine graph and ASIO/WASAPI routing model unchanged. The SSL module may report the card’s own mixer state and clock readback but must not change the engine’s selected ASIO device or WASAPI routes implicitly.
 
-Use protocol facts from `xenicle/douze`’s CC0 `PROTOCOL.md` as an independent reference. Do not copy Douze implementation code, which is AGPL-3.0. Do not access firmware or send undocumented firmware commands.
+Reuse the existing SSL 12 implementation in `xenicle/douze`, especially `tools/sslctl.py`, as the starting point for the mixer, matrix compiler, state and control behavior. Preserve the source attribution in Timox. Keep this SSL 12 module optional at both integration and activation time; adapt its Linux/libusb transport to Timox's Windows transport without changing core audio operation when the module is omitted or inactive. Do not add a parallel implementation of behavior that Douze already provides.
 
 ## Windows access and safety gate
 
-The reference project targets Linux and uses libusb against the SSL Control I/F (USB VID:PID 31e9:0024); it does not provide a Windows transport. SSL 360 need not coexist, but Windows driver ownership of the control interface is unknown. The first device interaction must be read-only detection/identity. Keep the SSL audio/ASIO driver intact. If a separate control-interface driver is required, present that exact system change for explicit approval before installation. Do not change firmware or send undocumented commands.
+Douze targets Linux and uses libusb against the SSL Control I/F (USB VID:PID 31e9:0024); Timox must retain a Windows transport adapter. Keep the SSL audio/ASIO path separate from the optional control module. Reuse Douze's existing command encoders and control behavior rather than inventing a second command set.
 
 ## Data and failure behavior
 

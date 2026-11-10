@@ -101,6 +101,75 @@ void NativeCapacityPreparation() {
             "valid extreme ratio preparation failed");
     }
 }
+void NameBoundProcessBridge() {
+    std::string error;
+    auto absent=Bridge("missing-app",WasapiStreamKind::ProcessLoopback,L"");
+    absent.open.processName=L"TimoxVasio-no-such-process.exe";
+    auto unavailable=WasapiBridgeManager::Prepare({absent},48000,16,{},[]{return std::make_unique<Backend>(std::make_shared<NativeState>());},error);
+    Require(unavailable && unavailable->Bindings().size()==1 && unavailable->Snapshots().size()==1 &&
+        unavailable->Snapshots()[0].state=="unavailable" && unavailable->Snapshots()[0].matchedProcessIds.empty() &&
+        unavailable->Bindings()[0].io->Format().channels==2,
+        "name-bound bridge must retain a silent stereo graph source while no process is running");
+    AudioRoutingLayout offlineLayout;offlineLayout.physicalDriverId="driver";offlineLayout.sampleRate=48000;
+    offlineLayout.bufferFrames=16;offlineLayout.physicalOutputChannels=1;
+    offlineLayout.wasapiBindings=unavailable->Bindings();
+    offlineLayout.routes={{"saved-offline","wasapi:missing-app:input:1","physical:driver:output:1",0,false}};
+    std::string offlineError;
+    Require(AudioRoutingRuntime::Create(std::move(offlineLayout),offlineError)!=nullptr,
+        "saved process-group routes must remain valid while the group is offline");
+
+    wchar_t image[MAX_PATH]{};
+    const auto length=GetModuleFileNameW(nullptr,image,MAX_PATH);
+    Require(length && length<MAX_PATH,"read current process image name");
+    const auto slash=std::wstring(image,length).find_last_of(L"\\/");
+    auto current=Bridge("current-app",WasapiStreamKind::ProcessLoopback,L"");
+    current.open.processName=std::wstring(image,length).substr(slash==std::wstring::npos?0:slash+1);
+    auto native=std::make_shared<NativeState>();
+    auto manager=WasapiBridgeManager::Prepare({current},48000,16,{},[native]{return std::make_unique<Backend>(native);},error);
+    Require(manager && manager->Bindings().size()==1 && manager->Bindings()[0].groupedProcessLoopback &&
+        manager->Snapshots().size()==1 && manager->Snapshots()[0].matchedProcessIds.size()==1 &&
+        manager->Snapshots()[0].matchedProcessIds[0]==GetCurrentProcessId(),
+        "name-bound bridge must resolve the live process and publish one logical bridge");
+
+    wchar_t temp[MAX_PATH]{},self[MAX_PATH]{};
+    Require(GetTempPathW(MAX_PATH,temp) && GetModuleFileNameW(nullptr,self,MAX_PATH),"read probe paths");
+    const auto probePath=std::wstring(temp)+L"TimoxVasioProcessNameProbe.exe";
+    Require(CopyFileW(self,probePath.c_str(),FALSE)!=FALSE,"copy test executable as a named process probe");
+    struct ProbeChildren {
+        std::vector<PROCESS_INFORMATION> processes;
+        ~ProbeChildren(){for(auto& p:processes){if(p.hProcess){TerminateProcess(p.hProcess,0);WaitForSingleObject(p.hProcess,5000);CloseHandle(p.hProcess);}if(p.hThread)CloseHandle(p.hThread);}}
+    } children;
+    auto launch=[&] {
+        STARTUPINFOW startup{};startup.cb=sizeof(startup);PROCESS_INFORMATION process{};
+        std::wstring command=L"\""+probePath+L"\" --name-probe";
+        std::vector<wchar_t> mutableCommand(command.begin(),command.end());mutableCommand.push_back(L'\0');
+        if(!CreateProcessW(probePath.c_str(),mutableCommand.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,temp,&startup,&process))return false;
+        children.processes.push_back(process);return true;
+    };
+    auto pending=Bridge("late-app",WasapiStreamKind::ProcessLoopback,L"");
+    pending.open.processName=L"TimoxVasioProcessNameProbe.exe";
+    auto dormant=WasapiBridgeManager::Prepare({pending},48000,16,{},[]{return std::make_unique<Backend>(std::make_shared<NativeState>());},error);
+    Require(dormant && dormant->Bindings().size()==1 && launch() && launch(),"start two matching named process probes");
+    auto active=dormant->Reconcile(WasapiBridgeManager::Clock::now()+std::chrono::seconds(3));
+    Require(active && active->Bindings().size()==2 && active->Bindings()[0].bridgeId==active->Bindings()[1].bridgeId &&
+        active->Bindings()[0].groupedProcessLoopback && active->Bindings()[1].groupedProcessLoopback &&
+        active->Snapshots().size()==1 && active->Snapshots()[0].matchedProcessIds.size()==2,
+        "new homonymous instances must join the persisted graph source as one grouped bridge");
+    const auto pollTime=WasapiBridgeManager::Clock::now()+std::chrono::seconds(3);
+    TerminateProcess(children.processes[0].hProcess,0);
+    WaitForSingleObject(children.processes[0].hProcess,5000);
+    auto reduced=active->Reconcile(pollTime+std::chrono::seconds(3));
+    Require(reduced && reduced->Bindings().size()==1 && reduced->Snapshots().size()==1 &&
+        reduced->Snapshots()[0].matchedProcessIds.size()==1,
+        "process exit must remove only its stream while retaining the named bridge");
+    Require(launch(),"restart a matching process probe");
+    auto restarted=reduced->Reconcile(pollTime+std::chrono::seconds(6));
+    Require(restarted && restarted->Bindings().size()==2 && restarted->Snapshots().size()==1 &&
+        restarted->Snapshots()[0].matchedProcessIds.size()==2,
+        "a restarted process must rejoin the same persistent graph bridge");
+    restarted.reset();reduced.reset();active.reset();dormant.reset();
+    DeleteFileW(probePath.c_str());
+}
 void Transactions(const std::wstring& path){
     auto native=std::make_shared<NativeState>();VasioClientManager clients;
     AudioController controller(clients,path,path+L".profiles",{},[native]{return std::make_unique<Backend>(native);});
@@ -326,6 +395,7 @@ void ActiveDefaultFollowsRole(const std::wstring& path) {
 }
 }
 int main(int argc,char** argv){
+    if(argc>1&&std::string(argv[1])=="--name-probe"){Sleep(30000);return 0;}
     wchar_t temp[MAX_PATH]{};GetTempPathW(MAX_PATH,temp);
     const auto path=std::wstring(temp)+L"TimoxVasio-controller-wasapi-"+std::to_wstring(GetCurrentProcessId())+L".json";
     DeleteFileW(path.c_str());
@@ -347,7 +417,7 @@ int main(int argc,char** argv){
             DeleteFileW(path.c_str());DeleteFileW((path+L".profiles").c_str());return 0;
         }catch(const std::exception& e){std::cerr<<e.what()<<'\n';DeleteFileW(path.c_str());return 1;}
     }
-    try{DormantNativePhysicalReservations(path);NativeCapacityPreparation();Transactions(path);OfflineRestoreAndStop(path);PublicationBackoff(path);ActiveDefaultFollowsRole(path);NativeDesireKeepsMaster(path);}catch(const std::exception& e){std::cerr<<e.what()<<'\n';DeleteFileW(path.c_str());return 1;}
+    try{DormantNativePhysicalReservations(path);NativeCapacityPreparation();NameBoundProcessBridge();Transactions(path);OfflineRestoreAndStop(path);PublicationBackoff(path);ActiveDefaultFollowsRole(path);NativeDesireKeepsMaster(path);}catch(const std::exception& e){std::cerr<<e.what()<<'\n';DeleteFileW(path.c_str());return 1;}
     DeleteFileW(path.c_str());DeleteFileW((path+L".profiles").c_str());
     std::cout<<"Audio controller WASAPI tests passed\n";
 }

@@ -1,5 +1,7 @@
 #include "ssl12_protocol.h"
 
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <vector>
@@ -122,6 +124,48 @@ bool testRejectsOversizedOutboundPayload() {
     return true;
 }
 
+bool testMainMixCompilerMapsAnalogCenterPanToCapturedMatrixCells() {
+    std::array<ssl12::MixerStripState, 8> strips{};
+    for (auto& strip : strips) strip.faderDb.reset();
+    strips[0].faderDb = 0.0;
+    std::vector<ssl12::MatrixCell> cells;
+    CHECK(ssl12::CompileMainMixer(strips, cells));
+    CHECK(cells.size() == 16);
+    CHECK(cells[0].instance == 8 && cells[1].instance == 38);
+    constexpr std::uint32_t expectedMinus3Db = 23726566;
+    CHECK(std::abs(static_cast<std::int64_t>(cells[0].linearGain) - expectedMinus3Db) <= 1);
+    CHECK(cells[0].linearGain == cells[1].linearGain);
+    return true;
+}
+
+bool testMainMixCompilerAppliesMuteAndSoloAndMapsPlaybackPairs() {
+    std::array<ssl12::MixerStripState, 8> strips{};
+    strips[0].faderDb = 0.0;
+    strips[0].solo = true;
+    strips[1].faderDb = 0.0;
+    strips[4].faderDb = 0.0;
+    strips[4].mute = true;
+    std::vector<ssl12::MatrixCell> cells;
+    CHECK(ssl12::CompileMainMixer(strips, cells));
+    CHECK(cells.size() == 16);
+    CHECK(cells[0].instance == 8 && cells[0].linearGain > 0);
+    CHECK(cells[2].instance == 9 && cells[2].linearGain == 0);
+    CHECK(cells[8].instance == 0 && cells[8].linearGain == 0);
+    CHECK(cells[9].instance == 31 && cells[9].linearGain == 0);
+    return true;
+}
+
+bool testMixerSendsUseOnlyThreeAuxiliaryBuses() {
+    std::vector<ssl12::MatrixCell> cells;
+    CHECK(ssl12::CompileSend(ssl12::MixerSource::Analog1, ssl12::MixerSendBus::HeadphoneA, 0.0, cells));
+    CHECK(cells.size() == 2 && cells[0].instance == 128 && cells[1].instance == 158);
+    CHECK(cells[0].linearGain == 23726566 && cells[1].linearGain == 23726566);
+    CHECK(ssl12::CompileSend(ssl12::MixerSource::Playback34, ssl12::MixerSendBus::HeadphoneA, 0.0, cells));
+    CHECK(cells.size() == 2 && cells[0].instance == 122 && cells[1].instance == 153);
+    CHECK(cells[0].linearGain == (1u << 25) && cells[1].linearGain == (1u << 25));
+    return true;
+}
+
 } // namespace
 
 int main() {
@@ -129,7 +173,10 @@ int main() {
         !testSampleRateReadRequestMatchesCapture() ||
         !testUserButtonAssignmentEncoding() ||
         !testReassemblesFrameAcrossUsbPackets() || !testMultipleFramesAndHeartbeat() || !testD2xxByteStream() ||
-        !testRejectsInvalidPacketsAndFramesThenResynchronizes() || !testRejectsOversizedOutboundPayload()) return 1;
+        !testRejectsInvalidPacketsAndFramesThenResynchronizes() || !testRejectsOversizedOutboundPayload() ||
+        !testMainMixCompilerMapsAnalogCenterPanToCapturedMatrixCells() ||
+        !testMainMixCompilerAppliesMuteAndSoloAndMapsPlaybackPairs() ||
+        !testMixerSendsUseOnlyThreeAuxiliaryBuses()) return 1;
     std::puts("SSL 12 protocol tests passed");
     return 0;
 }

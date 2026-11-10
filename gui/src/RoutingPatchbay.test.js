@@ -1,7 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Simulate } from 'react-dom/test-utils';
-import RoutingPatchbay from './RoutingPatchbay';
+import RoutingPatchbay, { clientRoutingGraph } from './RoutingPatchbay';
 
 const chooseContextAction = async (target, label) => {
     await act(async () => Simulate.contextMenu(target, { clientX: 100, clientY: 100 }));
@@ -41,9 +41,9 @@ test('Routing help explains ASIO and WASAPI while preserving the mounted graph a
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups}
             destinationGroups={[...destinationGroups, wasapi]} routes={routes}
             onToggleRoute={onToggleRoute} onEditRoute={onEditRoute} />));
-        expect(container.querySelector('.patchbay-interface.physical .routing-type-badge').textContent).toBe('ASIO');
-        expect(container.querySelector('.patchbay-interface.wasapi .routing-type-badge').textContent).toBe('WASAPI');
-        expect(container.querySelector('.patchbay-interface.process .routing-type-badge').textContent).toBe('App');
+        expect(container.querySelector('.patchbay-interface.physical .routing-type-badge').title).toBe('Physical ASIO audio interface');
+        expect(container.querySelector('.patchbay-interface.wasapi .routing-type-badge').title).toContain('existing Windows audio endpoint');
+        expect(container.querySelector('.patchbay-interface.process .routing-type-badge').title).toBe('Direct ASIO client: this application opened the TimoxVasio driver');
         const graph = container.querySelector('.patchbay-flow');
         const tabs = [...container.querySelectorAll('[role="tablist"][aria-label="Routing views"] [role="tab"]')];
         expect(tabs.map(tab => tab.textContent)).toEqual(['Graph', 'Help']);
@@ -53,8 +53,8 @@ test('Routing help explains ASIO and WASAPI while preserving the mounted graph a
         const helpPanel = document.getElementById(tabs[1].getAttribute('aria-controls'));
         expect(graphPanel.hidden).toBe(true);
         expect(helpPanel.hidden).toBe(false);
-        expect(helpPanel.textContent).toContain('not a physical ASIO interface');
-        expect(helpPanel.textContent).toContain('existing Windows recording or playback endpoint');
+        expect(helpPanel.textContent).toContain('physical ASIO interface remains selected independently');
+        expect(helpPanel.textContent).toContain('A bridge to a Windows endpoint');
         expect(helpPanel.textContent).toContain('Cable colors can be customized');
         await act(async () => Simulate.keyDown(tabs[1], { key: 'Home' }));
         expect(graphPanel.hidden).toBe(false);
@@ -64,6 +64,75 @@ test('Routing help explains ASIO and WASAPI while preserving the mounted graph a
         expect(document.querySelector('.patchbay-inspector')).toBeNull();
         expect(onToggleRoute).not.toHaveBeenCalled();
         expect(onEditRoute).not.toHaveBeenCalled();
+    } finally { await act(async () => root.unmount()); container.remove(); }
+});
+
+test('the fixed test source is a graph node and starts without client routing reports', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const testSource = { id: 'test-signal:source', label: 'Test signal', kind: 'virtual-output', alwaysVisible: true,
+        endpoints: [{ id: 'test-signal:source', name: 'Fixed sine · 1 kHz / −30 dBFS', direction: 'output', channel: 1 }] };
+    const nativeInput = { id: 'native:windows:output', label: 'Windows audio input', kind: 'native-destination', alwaysVisible: true,
+        endpoints: [{ id: 'native:windows:output:1', name: 'Windows In 1', direction: 'input', channel: 1 }] };
+    const onStartTestSignal = jest.fn();
+    const container = document.createElement('div'); document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+        await act(async () => root.render(<RoutingPatchbay sourceGroups={[...sourceGroups, testSource]}
+            destinationGroups={[...destinationGroups, nativeInput]} routes={[]} clientRoutings={[]}
+            testSignal={{ active: false }} onStartTestSignal={onStartTestSignal} />));
+        expect(container.textContent).toContain('Fixed sine · 1 kHz / −30 dBFS');
+        await act(async () => Simulate.click([...container.querySelectorAll('button')]
+            .find(button => button.textContent === 'Start test signal')));
+        expect(onStartTestSignal).toHaveBeenCalledTimes(1);
+        expect(container.querySelector('.patchbay-interface.process')).not.toBeNull();
+    } finally { await act(async () => root.unmount()); container.remove(); }
+});
+
+test('SCMixer ConAPI reports produce read-only topology and remove their taps when disconnected', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const report = { clientId: 'scmixer', processId: 42, processName: 'scsynth.exe', revision: 1,
+        sources: [{ id: 'renoise', name: 'Renoise', inputChannels: [1, 2], gain: 0.8, mute: false }],
+        outputs: [{ id: 'master', name: 'Master', outputChannels: [1, 2], gain: 1 },
+            { id: 'cue', name: 'Cue', outputChannels: [3, 4], gain: 1 }],
+        routes: [{ sourceId: 'renoise', outputId: 'master', gain: 1 },
+            { sourceId: 'renoise', outputId: 'cue', gain: 0.5 }] };
+    const withChannels = groups => groups.map(group => ({ ...group,
+        endpoints: group.endpoints.map((endpoint, index) => ({ ...endpoint, channel: index + 1 })) }));
+    const scsynthOutput = { id: 'scsynth-output', label: 'scsynth.exe PID 42', kind: 'virtual-output', endpoints:
+        [1, 2, 3, 4].map(channel => ({ id: `virtual:TimoxVasio:42:output:${channel}`, name: `Out ${channel}`, channel })) };
+    const scsynthInput = { id: 'scsynth-input', label: 'scsynth.exe PID 42', kind: 'virtual-input', endpoints:
+        [1, 2].map(channel => ({ id: `virtual:TimoxVasio:42:input:${channel}`, name: `In ${channel}`, channel })) };
+    const graphSources = [...withChannels(sourceGroups), scsynthOutput];
+    const graphDestinations = [...withChannels(destinationGroups), scsynthInput];
+    const reportGraph = clientRoutingGraph([report], graphSources, graphDestinations);
+    expect(reportGraph.links).toEqual(expect.arrayContaining([
+        expect.objectContaining({ sourceEndpointId: 'scmixer-source:scmixer:renoise:1',
+            destinationEndpointId: 'scmixer-input:scmixer:master:renoise:1', gain: 0.8, mute: false }),
+        expect.objectContaining({ sourceEndpointId: 'scmixer-source:scmixer:renoise:2',
+            destinationEndpointId: 'scmixer-input:scmixer:cue:renoise:2', gain: 0.4, mute: false }),
+        expect.objectContaining({ sourceEndpointId: 'scmixer-output:scmixer:cue:4',
+            destinationEndpointId: 'scmixer-return:scmixer:cue:4', gain: 1, mute: false })
+    ]));
+    const container = document.createElement('div'); document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+        await act(async () => root.render(<RoutingPatchbay sourceGroups={graphSources}
+            destinationGroups={graphDestinations} routes={[]} clientRoutings={[report]} />));
+        expect(container.textContent).toContain('Renoise');
+        expect(container.textContent).toContain('Master');
+        expect(container.textContent).toContain('Cue');
+        expect(container.querySelector('[data-port-id="scmixer-source:scmixer:renoise:1"]')).not.toBeNull();
+        expect(container.querySelector('[data-port-id="scmixer-return:scmixer:master:1"]')).not.toBeNull();
+        expect(container.querySelector('[data-port-id="scmixer-return:scmixer:cue:4"]')).not.toBeNull();
+        const refreshedReport = { ...report, revision: 2,
+            sources: [{ ...report.sources[0], name: 'Renoise refreshed', gain: 0.6 }] };
+        await act(async () => root.render(<RoutingPatchbay sourceGroups={graphSources}
+            destinationGroups={graphDestinations} routes={[]} clientRoutings={[refreshedReport]} />));
+        expect(container.textContent).toContain('Renoise refreshed');
+        await act(async () => root.render(<RoutingPatchbay sourceGroups={graphSources}
+            destinationGroups={graphDestinations} routes={[]} clientRoutings={[]} />));
+        expect(container.querySelector('[data-port-id="scmixer-source:scmixer:renoise:1"]')).toBeNull();
+        expect(container.textContent).not.toContain('Renoise');
     } finally { await act(async () => root.unmount()); container.remove(); }
 });
 

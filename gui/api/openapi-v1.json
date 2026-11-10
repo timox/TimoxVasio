@@ -28,13 +28,14 @@
           {"$ref": "#/components/schemas/Ssl12IoModeRequest"},
           {"$ref": "#/components/schemas/Ssl12PreampRequest"},
           {"$ref": "#/components/schemas/Ssl12MonitorRequest"},
+          {"$ref": "#/components/schemas/Ssl12HeadphoneBusModeRequest"},
           {"$ref": "#/components/schemas/Ssl12AnalogInputLevelRequest"},
           {"$ref": "#/components/schemas/Ssl12AnalogInputSendRequest"},
           {"$ref": "#/components/schemas/Ssl12BusMasterRequest"},
           {"$ref": "#/components/schemas/Ssl12LoopbackSourceRequest"}
         ]}}}},
         "responses": {
-          "202": {"description": "The request was queued; status is reported by the pending fields. Continuous input and bus fader and loopback source writes have no device acknowledgement; their last sent values are not device readback.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Ssl12State"}}}},
+          "202": {"description": "The request was queued; status is reported by the pending fields. Mixer, headphone bus mode and loopback writes have no device acknowledgement; last sent values are not device readback.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Ssl12State"}}}},
           "400": {"description": "Invalid request shape or value"},
           "409": {"description": "Another SSL 12 control change is in progress or a control precondition is unmet"},
           "503": {"description": "SSL Control I/F is unavailable"}
@@ -210,6 +211,7 @@
       "Ssl12IoModeRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12IoModeRequest" },
       "Ssl12PreampRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12PreampRequest" },
       "Ssl12MonitorRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12MonitorRequest" },
+      "Ssl12HeadphoneBusModeRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12HeadphoneBusModeRequest" },
       "Ssl12AnalogInputLevelRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12AnalogInputLevelRequest" },
       "Ssl12AnalogInputSendRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12AnalogInputSendRequest" },
       "Ssl12BusMasterRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12BusMasterRequest" },

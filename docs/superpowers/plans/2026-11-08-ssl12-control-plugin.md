@@ -13,10 +13,10 @@
 ## Global Constraints
 
 - Keep all source changes inside TimoxVasio.
-- Do not copy code from the AGPL-3.0 Douze implementation; use only its CC0 protocol facts.
+- Reuse Douze's existing SSL 12 mixer/control implementation as the module baseline, preserve the source URL, and adapt only the transport/integration needed by Timox on Windows.
 - Keep the SSL audio/ASIO driver untouched; SSL 360 need not coexist with TimoxVasio.
 - Do not install, replace, detach, or rebind a USB control-interface driver without explicit approval for that exact system change.
-- Do not access undocumented firmware operations.
+- Reuse Douze's existing SSL 12 control behavior and command implementation where present; adapt its Linux/libusb transport to the optional Timox Windows transport.
 - USB and UI work must never run on audio callbacks.
 - SSL module failure must not stop generic audio routing.
 - Preserve API 1.1 compatibility, authentication, user data, and single-instance behavior.
@@ -59,7 +59,7 @@
 
 - [ ] Add failing tests for checksum encoding, fragmented frames, multiple frames, heartbeat packets, invalid header, truncated frame, oversized length, and checksum rejection.
 - [ ] Run the focused codec test and confirm the new assertions fail.
-- [ ] Implement the codec using only documented frame facts; cap retained incomplete-frame data to one maximum-length frame.
+- [ ] Reuse Douze's command encoders and protocol behavior, adapting them to Timox's transport; cap retained incomplete-frame data to one maximum-length frame.
 - [ ] Run the focused codec test and verify all cases pass.
 
 ### Task 3: SSL 12 control session and state model
@@ -71,7 +71,7 @@
 - Modify: `engine/CMakeLists.txt`
 
 **Interfaces:**
-- `Ssl12Control` exposes `Connect`, `Disconnect`, `Snapshot`, and validated setter methods for controls explicitly documented in the design.
+- `Ssl12Control` exposes `Connect`, `Disconnect`, `Snapshot`, and validated setter methods for controls supported by the existing Douze implementation and Timox integration.
 - Platform I/O is behind `Ssl12Transport`; production implementation is chosen only from Task 1’s documented supported method. Tests use a fake transport.
 
 - [ ] Add fake-transport tests for discovery states, handshake failure, disconnect, command validation, and snapshot updates.
@@ -105,7 +105,7 @@
 - [x] Implement additive GET/PUT routes; PUT returns 202 after queueing, and GET reports the worker snapshot.
 - [x] Extend GET/PUT state and request schema for monitor controls.
 - [x] Add a validated bus master level request and report requested values as sent-only state.
-- [x] Add the verified loopback source values (None and Playback 1–2/3–4) as sent-only state; leave other enum values unavailable until verified.
+- [x] Add the loopback values implemented by the reused SSL control behavior as sent-only state; keep device acknowledgement distinct from last-sent state.
 - [x] Add output bus master faders with the protocol's linear u32 encoding; expose the last sent value separately because these writes have no SSL acknowledgement.
 - [x] Expose latest SSL hardware peak readings as an optional additive meter object in the API state.
 - [x] Expose actual device sample rate as an optional API state field, without inferring its clock source.

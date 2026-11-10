@@ -145,6 +145,8 @@ public:
     AudioControllerResult StartCorrelation(const std::string& leftEndpointId,
                                            const std::string& rightEndpointId);
     void StopCorrelation();
+    AudioControllerResult StartTestSignal();
+    AudioControllerResult StopTestSignal();
     AudioCorrelationSnapshot ReadCorrelation();
     ApplicationProfilesSnapshot GetApplicationProfiles();
     ApplicationProfilesUpdateResult ReplaceApplicationProfiles(

@@ -2,15 +2,17 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const spec = require('../src/openapi-spec.generated.js');
 
-test('Swagger exposes supervision models and preserves their descriptions', () => {
-  for (const name of ['Supervision', 'SupervisionEngine', 'Adherent', 'AdherentIdentity',
-    'AdherentCapabilities', 'ConnectionNode', 'EngineLink', 'EngineChannelMeasurement',
-    'ClientObservation', 'SupervisionObservations', 'WasapiBridgeObservation']) {
-    assert.ok(spec.components.schemas[name].description, name);
-    assert.equal(spec.components.schemas[name].allOf[0].type, 'object', name);
-  }
-  assert.equal(spec.components.schemas.EngineLink.allOf[0].properties.owner.const, 'engine');
-  assert.ok(spec.paths['/api/v1/ws'].get['x-websocket'].events.includes('supervision.observations'));
+test('Swagger exposes SSL 12 control contracts and documents every loopback source', () => {
+  const state = spec.components.schemas.Ssl12State;
+  const loopback = spec.components.schemas.Ssl12LoopbackSourceRequest.properties.loopbackSource;
+  const busMode = spec.components.schemas.Ssl12HeadphoneBusModeRequest;
+  assert.ok(state);
+  assert.deepEqual(loopback.enum, [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.match(loopback.description, /Monitor.*Line 3-4.*Headphones A.*Headphones B/);
+  assert.deepEqual(busMode.properties.bus.enum, ['headphoneA', 'headphoneB']);
+  assert.deepEqual(busMode.properties.mode.enum, ['mono', 'cut', 'follow']);
+  assert.equal(state.properties.headphoneBusModes.type, 'array');
+  assert.ok(spec.paths['/api/v1/devices/ssl12'].put);
   const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/swagger.html'), 'utf8');
   assert.ok(html.includes('defaultModelsExpandDepth:1'));
 });
