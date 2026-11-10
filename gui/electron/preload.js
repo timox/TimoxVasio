@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('vasio', {
     setDiagnosticLevel: level => ipcRenderer.invoke('api:set-diagnostic-level', level),
     httpRequest: (method, path, body) => ipcRenderer.invoke('api:http-request', method, path, body),
     executeCommand: command => ipcRenderer.invoke('api:execute-command', command),
+    chooseRecordingPath: () => ipcRenderer.invoke('audio:recording-choose-path'),
     startCorrelation: stereoPairId => ipcRenderer.invoke('api:execute-command', {
         id: `correlation-start-${Date.now()}`, command: 'audio.correlation.start', payload: { stereoPairId }
     }),

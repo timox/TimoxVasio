@@ -10,10 +10,13 @@ const mixerStripNames = ['Input 1', 'Input 2', 'Input 3', 'Input 4', 'Playback 1
 
 function PeakMeter({ label, value }) {
     const known = Number.isFinite(value);
+    const level = known ? Math.max(0, Math.min(60, value + 60)) : 0;
     return <div className="ssl12-meter-row">
         <span>{label}</span>
-        <progress max="60" value={known ? Math.max(0, Math.min(60, value + 60)) : 0} aria-label={`${label} peak level`} />
-        <strong>{known ? `${value.toFixed(1)} dBFS` : '—'}</strong>
+        <div className="ssl12-meter-track" role="meter" aria-label={`${label} peak level`} aria-valuemin="-60" aria-valuemax="0" aria-valuenow={known ? Math.max(-60, Math.min(0, value)) : undefined} aria-valuetext={known ? `${value.toFixed(1)} dBFS` : 'No data'}>
+            <span style={{ height: `${level / 60 * 100}%` }} />
+        </div>
+        <strong>{known ? `${value.toFixed(1)} dBFS` : 'No data'}</strong>
     </div>;
 }
 
@@ -57,12 +60,31 @@ function PanControl({ label, value, disabled, onCommit }) {
 
 const hexWord = (value, digits = 8) => `0x${Number(value).toString(16).toUpperCase().padStart(digits, '0')}`;
 
-export default function Ssl12Workspace() {
+export default function Ssl12Workspace({ apiState }) {
     const [snapshot, setSnapshot] = useState(null);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
     const [loopbackDraft, setLoopbackDraft] = useState(null);
-    const [tab, setTab] = useState('inputs');
+    const [tab, setTab] = useState('outputs');
+
+    const sslOutputBuses = [
+        ['monitor', 'Monitor', 'monitorDbfs', 1], ['line34', 'Line 3–4', 'line34Dbfs', 3],
+        ['headphoneA', 'Headphones A', 'headphoneADbfs', 5], ['headphoneB', 'Headphones B', 'headphoneBDbfs', 7]
+    ];
+    const physical = (apiState?.physicalDrivers || []).find(driver => driver.id === apiState?.engine?.physicalDriverId);
+    const clients = (apiState?.virtualDrivers || []).flatMap(driver => driver.clients || []);
+    const outputRoutes = sslOutputBuses.map(([, , , firstChannel]) => {
+        return (apiState?.routes || []).filter(item => {
+            const destination = /^physical:(.+):output:(\d+)$/.exec(item.destinationEndpointId || '');
+            return destination?.[1] === apiState?.engine?.physicalDriverId &&
+                [firstChannel, firstChannel + 1].includes(Number(destination[2]));
+        }).map(item => {
+            const source = /^virtual:TimoxVasio:(\d+):output:(\d+)$/.exec(item.sourceEndpointId || '');
+            const client = source && clients.find(entry => String(entry.pid) === source[1]);
+            const destination = physical?.outputEndpoints?.find(endpoint => endpoint.id === item.destinationEndpointId);
+            return `${client?.processName || 'Application'} ${source ? `ch ${source[2]}` : ''} → ${destination?.name || item.destinationEndpointId}`;
+        });
+    });
 
     const refresh = useCallback(async () => {
         try {
@@ -362,6 +384,29 @@ export default function Ssl12Workspace() {
                 })()}
             </details>
         </section>
+        <section className="section ssl12-card" aria-labelledby="ssl12-bus-master-title">
+            <div className="section-heading"><div><h3 id="ssl12-bus-master-title">Outputs · meters and volume</h3>
+                <p>Live SSL 12 output meters and the last master levels sent by Timox. Active Timox routes are listed for each physical output pair.</p></div></div>
+            <div className="ssl12-output-overview">
+                {sslOutputBuses.map(([bus, label, meterKey, firstChannel], index) => {
+                    const channels = `${firstChannel}–${firstChannel + 1}`;
+                    const sent = snapshot?.busMasterLevels?.find(level => level.bus === bus)?.lastSentDb;
+                    const pending = snapshot?.pendingBusMaster?.bus === bus;
+                    return <article className="ssl12-output-card" key={bus}>
+                        <h4>{label} <small>Outputs {channels}</small></h4>
+                        <div className="ssl12-output-meters">{(snapshot?.meters?.[meterKey] || [null, null]).map((value, channel) =>
+                            <PeakMeter key={channel} label={channel === 0 ? 'L' : 'R'} value={value} />)}</div>
+                        <LevelFader orientation="horizontal" label={`${label} master`} valueDb={sent ?? 0}
+                            disabled={!snapshot?.available || busy || controlsPending} pending={pending}
+                            onCommit={valueDb => setBusLevel(bus, valueDb)} />
+                        <small className="ssl12-route-summary">{apiState
+                            ? outputRoutes[index].length ? `Active Timox routes: ${outputRoutes[index].join('; ')}` : 'No active Timox route to this output pair'
+                            : 'Timox route status unavailable'}</small>
+                        <small>Last sent by Timox: {sent == null ? 'none' : `${sent} dB`}</small>
+                    </article>;
+                })}
+            </div>
+        </section>
         <SectionTabs id="ssl12-routing" label="SSL 12 sections" value={tab} onChange={setTab}
             tabs={[{id:'inputs',label:'Inputs'},{id:'outputs',label:'Outputs'},{id:'headphones',label:'Headphones A/B'}]} />
         {snapshot?.ioMode && <p className="ssl12-note" role="status">I/O Mode is active: fixed direct routing is in use. Timox continues to send matrix controls, but the SSL 12 does not confirm their application in this mode.</p>}
@@ -468,23 +513,6 @@ export default function Ssl12Workspace() {
                 })}
             </div>
         </section>
-        <section className="section ssl12-card" aria-labelledby="ssl12-bus-master-title">
-            <div className="section-heading"><div><h3 id="ssl12-bus-master-title">Output bus levels</h3>
-                <p>Set the software master level from mute (−∞, shown as −85) to +12 dB. The SSL Control I/F does not acknowledge these fader writes; Timox shows the last value it sent.</p></div></div>
-            <div className="ssl12-bus-grid">
-                {[["monitor", "Monitor"], ["line34", "Line 3–4"]].map(([bus, label]) => {
-                    const sent = snapshot?.busMasterLevels?.find(level => level.bus === bus)?.lastSentDb;
-                    const pending = snapshot?.pendingBusMaster?.bus === bus;
-                    return <article className="ssl12-preamp-channel" key={bus}>
-                        <h4>{label}</h4>
-                        <LevelFader label="Output level" valueDb={sent ?? 0}
-                            disabled={!snapshot?.available || busy || controlsPending} pending={pending}
-                            onCommit={next => setBusLevel(bus, next)} />
-                        <p className="ssl12-note">Last sent by Timox: {sent == null ? 'none' : `${sent} dB`}</p>
-                    </article>;
-                })}
-            </div>
-        </section>
         <section className="section ssl12-card" aria-labelledby="ssl12-loopback-title">
             <div className="section-heading"><div><h3 id="ssl12-loopback-title">Loopback source</h3>
                 <p>Select a playback pair, output bus or headphone bus. The SSL 12 does not acknowledge this enum; Timox reports the last value sent.</p></div></div>
@@ -505,30 +533,15 @@ export default function Ssl12Workspace() {
             </div>
         </section>
         {inputSends([0, 1, 2])}
-        <section className="section ssl12-card" aria-label="Output meters">
-            <div className="section-heading"><div><h3>Output meters</h3><p>Latest levels reported by the SSL 12 control interface.</p></div></div>
-            <div className="ssl12-meter-grid">
-                {[["monitorDbfs", "Monitor"], ["line34Dbfs", "Line 3–4"]].map(([key, label]) =>
-                    <article className="ssl12-preamp-channel" key={key}><h4>{label}</h4>
-                        {(snapshot?.meters?.[key] || [null, null]).map((value, index) =>
-                            <PeakMeter key={index} label={index === 0 ? 'Left' : 'Right'} value={value} />)}
-                    </article>)}
-            </div>
-        </section>
         </div>
         <div className="ssl12-tab-panel" role="tabpanel" id="ssl12-routing-panel-headphones" aria-labelledby="ssl12-routing-tab-headphones" hidden={tab !== 'headphones'}>
         <section className="section ssl12-card" aria-labelledby="ssl12-headphone-master-title">
             <div className="section-heading"><div><h3 id="ssl12-headphone-master-title">Headphone outputs</h3>
                 <p>Independent master levels. These are the last values sent by Timox.</p></div></div>
             <div className="ssl12-channel-grid ssl12-output-grid">
-                {[["headphoneA", "Headphones A", "headphoneADbfs"], ["headphoneB", "Headphones B", "headphoneBDbfs"]].map(([bus, label, meterKey]) => {
-                    const sent = snapshot?.busMasterLevels?.find(level => level.bus === bus)?.lastSentDb;
-                    const pending = snapshot?.pendingBusMaster?.bus === bus;
+                {[["headphoneA", "Headphones A"], ["headphoneB", "Headphones B"]].map(([bus, label]) => {
                     return <article className="ssl12-preamp-channel" key={bus}>
                         <h4>{label}</h4>
-                        <LevelFader label="Output level" valueDb={sent ?? 0} disabled={!snapshot?.available || busy || controlsPending}
-                            pending={pending} onCommit={valueDb => setBusLevel(bus, valueDb)} />
-                        <p className="ssl12-note">Last sent by Timox: {sent == null ? 'none' : `${sent} dB`}</p>
                         <div className="ssl12-preamp-grid" aria-label={`${label} modes`}>
                             {[['mono', 'Mono', 'monoLastSent'], ['cut', 'Cut', 'cutLastSent'], ['follow', 'Follow Mix 1–2', 'followMixLastSent']].map(([mode, modeLabel, stateKey]) => {
                                 const modeSent = snapshot?.headphoneBusModes?.find(item => item.bus === bus)?.[stateKey];
@@ -540,8 +553,6 @@ export default function Ssl12Workspace() {
                                 </button>;
                             })}
                         </div>
-                        {(snapshot?.meters?.[meterKey] || [null, null]).map((value, index) =>
-                            <PeakMeter key={index} label={index === 0 ? 'Left' : 'Right'} value={value} />)}
                     </article>;
                 })}
             </div>

@@ -268,6 +268,13 @@ button:hover:not(:disabled) { background: #344e64; }
 .notice { border-left-color: var(--accent); background: #233642; color: #e3f3f5; }
 .route-matrix { font-size: 13px; }
 .matrix-axis-summary, .matrix-pager { color: #d2dbe4; font-size: 14px; }
+.recording-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 14px 0; }
+.recording-controls .field { display: grid; gap: 6px; min-width: 0; }
+.recording-controls select { min-width: 0; }
+.recording-file-picker { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.recording-file-picker span { min-width: 0; color: var(--text-secondary); overflow-wrap: anywhere; }
+.audio-recording-error { color: #ff9696; }
+@media (max-width: 640px) { .recording-controls { grid-template-columns: 1fr; } }
 .route-matrix .matrix-zone-headings th:not(.matrix-corner) { color: #ffe09a; }
 .route-cell { min-height: 36px; }
 .route-cell.active { background: #5eacba; color: #10202a; box-shadow: inset 0 0 0 1px #b1e1e8; }

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Menu } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -171,6 +171,16 @@ ipcMain.handle('api:replace-application-profiles', async (_event, profiles) =>
 ipcMain.handle('api:get-diagnostics', async (_event, limit) => (await getApiClient()).getDiagnostics(limit));
 ipcMain.handle('api:set-diagnostic-level', async (_event, level) => (await getApiClient()).setDiagnosticLevel(level));
 ipcMain.handle('api:execute-command', async (_event, command) => (await getApiClient()).sendCommand(command));
+ipcMain.handle('audio:recording-choose-path', async () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return null;
+    const defaultName = `TimoxVasio-${new Date().toISOString().replace(/[:.]/g, '-')}.wav`;
+    const result = await dialog.showSaveDialog(mainWindow, {
+        title: 'Choose WAV recording file',
+        defaultPath: path.join(app.getPath('music'), defaultName),
+        filters: [{ name: 'WAV audio', extensions: ['wav'] }]
+    });
+    return result.canceled ? null : result.filePath;
+});
 ipcMain.handle('api:http-request', async (_event, method, path, body) =>
     (await getApiClient()).httpRequest(method, path, body));
 ipcMain.handle('api:configuration-apply', async (_event, configuration) =>

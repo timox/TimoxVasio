@@ -14,10 +14,17 @@
 .ssl12-preamp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap: 10px; }
 .ssl12-channel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 10px; }
 .ssl12-output-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.ssl12-meter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 10px; }
-.ssl12-meter-row { display: grid; grid-template-columns: 64px minmax(70px, 1fr) 76px; align-items: center; gap: 8px; font-size: 12px; }
-.ssl12-meter-row progress { width: 100%; height: 10px; accent-color: var(--accent); }
-.ssl12-meter-row strong { text-align: right; font-variant-numeric: tabular-nums; }
+.ssl12-meter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 100px), 1fr)); gap: 10px; }
+.ssl12-output-overview { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.ssl12-output-card { display: grid; align-content: start; gap: 10px; min-width: 0; padding: 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); background: var(--surface-raised); }
+.ssl12-output-card h4 { display: flex; justify-content: space-between; gap: 6px; margin: 0; }
+.ssl12-output-card h4 small, .ssl12-output-card > small { color: var(--text-secondary); font-size: 11px; font-weight: 400; }
+.ssl12-output-meters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); justify-items: center; gap: 10px; }
+.ssl12-meter-row { display: grid; grid-template-rows: auto 120px auto; justify-items: center; align-items: end; gap: 4px; min-width: 44px; font-size: 11px; }
+.ssl12-meter-track { display: flex; align-items: end; width: 16px; height: 120px; overflow: hidden; border: 1px solid var(--border-subtle); border-radius: 3px; background: var(--surface-panel); }
+.ssl12-meter-track span { display: block; width: 100%; background: #45c779; transition: height 80ms linear; }
+.ssl12-meter-row strong { min-height: 1em; color: var(--text-secondary); font-size: 10px; font-weight: 400; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ssl12-route-summary { overflow-wrap: anywhere; }
 .ssl12-preamp-channel { display: grid; min-width: 0; gap: 8px; padding: 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); background: var(--surface-raised); }
 .ssl12-preamp-channel h4 { margin: 0 0 3px; }
 .ssl12-preamp-channel h5 { margin: 12px 0 0; }
@@ -52,7 +59,9 @@
 .ssl12-observation-history th, .ssl12-observation-history td { padding: 5px 8px; border: 1px solid var(--border-subtle); text-align: left; font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; }
 @media (max-width: 640px) {
   .ssl12-output-grid { grid-template-columns: 1fr; }
+  .ssl12-output-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ssl12-fader-vertical { grid-template-columns: 1fr; grid-template-rows: auto auto 190px auto; min-height: 0; }
   .ssl12-fader-vertical input[type="range"] { grid-column: 1; grid-row: 3; justify-self: center; }
   .ssl12-fader-scale { flex-direction: row; grid-column: 1; grid-row: 4; width: min(190px, 100%); height: auto; justify-self: center; }
 }
+@media (max-width: 420px) { .ssl12-output-overview { grid-template-columns: 1fr; } }

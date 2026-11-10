@@ -19,6 +19,7 @@ import AudioFlowIcon from './AudioFlowIcon';
 import QuickRouting from './QuickRouting';
 import BufferTimingDiagram from './BufferTimingDiagram';
 import AnalysisTimeline from './AnalysisTimeline';
+import AudioRecordingPanel from './AudioRecordingPanel';
 import { readHardwareTransfer, saveHardwareTransfer, transferRoutesToDriver } from './hardware-transfer';
 import { DEFAULT_ROUTE_COLOR, readRouteVisuals, routeVisualKey, saveRouteVisuals } from './route-visuals';
 import { transferProcessConnections } from './process-connection-transfer';
@@ -1080,11 +1081,12 @@ function App() {
                     </div>
                     <dl className="about-contracts"><div><dt>Version GUI</dt><dd>{releaseInfo.product.version}</dd></div><div><dt>API requise</dt><dd>{releaseInfo.apiVersion}</dd></div></dl>
                 </section>
-            </main> : activeView === 'ssl12' ? <main className="main-content"><Ssl12Workspace /></main>
+            </main> : activeView === 'ssl12' ? <main className="main-content"><Ssl12Workspace apiState={apiState} /></main>
                 : activeView === 'midi' ? <main className="main-content midi-content">
                 <MidiWorkspace />
             </main> : activeView === 'analysis' ? <main className="main-content api-console">
                 <div className="workspace-heading"><h2>Analysis</h2><ContextHelp topic={analysisTab === 'help' ? 'analysis' : 'analysis-' + analysisTab} onOpen={setHelpTopic} label="Help with this analysis" /></div>
+                <AudioRecordingPanel apiState={apiState} engine={engine} onRefresh={refreshState} />
                 <SectionTabs id="analysis" label="analysis topics" value={analysisTab} onChange={setAnalysisTab} tabs={[{"id":"timeline","label":"Timeline"},{"id":"transport","label":"Transport incidents"},{"id":"channels","label":"Channels"},{"id":"correlation","label":"Stereo correlation"},{"id":"help","label":"Help"}]} />
                 <div className="subtopic-panel" hidden={['correlation', 'help'].includes(analysisTab)}>
                 <AnalysisTimeline view={analysisTab} onHelp={setHelpTopic} performanceHistory={performanceHistory} transportHistory={transportHistory}
