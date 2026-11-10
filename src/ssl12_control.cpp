@@ -34,7 +34,8 @@ bool validMixerPreferences(const std::array<ssl12::MixerStripState, 8>& strips,
 }
 
 bool loadMixerPreferences(const std::wstring& path, std::array<ssl12::MixerStripState, 8>& strips,
-    std::array<std::array<std::optional<double>, 3>, 8>& sends, bool& exists, std::string& error) {
+    std::array<std::array<std::optional<double>, 3>, 8>& sends,
+    std::array<std::optional<bool>, 2>& followMix, bool& exists, std::string& error) {
     if (path.empty()) return true;
     const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
         OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -61,6 +62,7 @@ bool loadMixerPreferences(const std::wstring& path, std::array<ssl12::MixerStrip
         }
         auto decodedStrips = strips;
         auto decodedSends = sends;
+        auto decodedFollowMix = followMix;
         for (std::size_t i = 0; i < decodedStrips.size(); ++i) {
             const auto& item = json["strips"][i];
             if (!item.is_object() || !item.contains("faderDb") || !item.contains("pan") ||
@@ -85,9 +87,22 @@ bool loadMixerPreferences(const std::wstring& path, std::array<ssl12::MixerStrip
                 decodedSends[i][bus] = item.is_null() ? std::optional<double>{} : std::optional<double>{item.get<double>()};
             }
         }
+        if (json.contains("followMix")) {
+            if (!json["followMix"].is_array() || json["followMix"].size() != decodedFollowMix.size()) {
+                error = "SSL 12 headphone follow preferences are malformed"; return false;
+            }
+            for (std::size_t i = 0; i < decodedFollowMix.size(); ++i) {
+                const auto& item = json["followMix"][i];
+                if (!(item.is_null() || item.is_boolean())) {
+                    error = "SSL 12 headphone follow preference is malformed"; return false;
+                }
+                decodedFollowMix[i] = item.is_null() ? std::optional<bool>{} : std::optional<bool>{item.get<bool>()};
+            }
+        }
         if (!validMixerPreferences(decodedStrips, decodedSends)) { error = "SSL 12 mixer preference value is out of range"; return false; }
         strips = std::move(decodedStrips);
         sends = std::move(decodedSends);
+        followMix = std::move(decodedFollowMix);
         exists = true;
         return true;
     } catch (const Json::exception&) {
@@ -97,10 +112,11 @@ bool loadMixerPreferences(const std::wstring& path, std::array<ssl12::MixerStrip
 }
 
 bool saveMixerPreferences(const std::wstring& path, const std::array<ssl12::MixerStripState, 8>& strips,
-    const std::array<std::array<std::optional<double>, 3>, 8>& sends, std::string& error) {
+    const std::array<std::array<std::optional<double>, 3>, 8>& sends,
+    const std::array<std::optional<bool>, 2>& followMix, std::string& error) {
     if (path.empty()) return true;
     if (!validMixerPreferences(strips, sends)) { error = "SSL 12 mixer preference value is out of range"; return false; }
-    Json encoded{{"version", 1}, {"strips", Json::array()}, {"sends", Json::array()}};
+    Json encoded{{"version", 1}, {"strips", Json::array()}, {"sends", Json::array()}, {"followMix", Json::array()}};
     for (const auto& strip : strips)
         encoded["strips"].push_back({{"faderDb", strip.faderDb ? Json(*strip.faderDb) : Json(nullptr)},
             {"pan", strip.pan}, {"mute", strip.mute}, {"solo", strip.solo}});
@@ -109,6 +125,8 @@ bool saveMixerPreferences(const std::wstring& path, const std::array<ssl12::Mixe
         for (const auto& send : strip) row.push_back(send ? Json(*send) : Json(nullptr));
         encoded["sends"].push_back(std::move(row));
     }
+    for (const auto& follow : followMix)
+        encoded["followMix"].push_back(follow ? Json(*follow) : Json(nullptr));
     const auto content = encoded.dump();
     if (content.size() > kMaximumMixerPreferencesBytes) { error = "SSL 12 mixer preferences exceed the supported size"; return false; }
     const auto separator = path.find_last_of(L"\\/");
@@ -264,7 +282,7 @@ Ssl12Control::Ssl12Control(std::unique_ptr<Ssl12Transport> transport, bool enabl
     std::string preferencesError;
     bool preferencesLoaded = false;
     if (!loadMixerPreferences(mixerPreferencesPath_, snapshot_.mixerStrips, snapshot_.mixerStripSends,
-            preferencesLoaded, preferencesError)) snapshot_.error = std::move(preferencesError);
+            desiredHeadphoneFollowMix_, preferencesLoaded, preferencesError)) snapshot_.error = std::move(preferencesError);
     mixerPreferencesLoaded_ = preferencesLoaded;
     if (debugLog) transport_ = std::make_unique<LoggingTransport>(std::move(transport_), std::move(debugLog));
     snapshot_.enabled = enabled_;
@@ -379,6 +397,14 @@ bool Ssl12Control::SetHeadphoneBusMode(const std::string& bus, const std::string
         error = "An SSL 12 control change is already in progress";
         return false;
     }
+    if (mode == "follow") {
+        auto desired = desiredHeadphoneFollowMix_;
+        desired[busIndex] = value;
+        if (!saveMixerPreferences(mixerPreferencesPath_, snapshot_.mixerStrips,
+                snapshot_.mixerStripSends, desired, error)) return false;
+        desiredHeadphoneFollowMix_ = desired;
+        if (!mixerPreferencesPath_.empty()) mixerPreferencesLoaded_ = true;
+    }
     queuedHeadphoneBusMode_ = HeadphoneBusModeRequest{busIndex, control, bus, mode, value};
     snapshot_.pendingHeadphoneBusMode = Ssl12HeadphoneBusModeRequest{bus, mode, value};
     error.clear();
@@ -409,7 +435,7 @@ bool Ssl12Control::SetMixerStripInternal(std::uint8_t strip, const ssl12::MixerS
         error = "SSL 12 mixer strip values are invalid";
         return false;
     }
-    if (!saveMixerPreferences(mixerPreferencesPath_, desired, snapshot_.mixerStripSends, error)) return false;
+    if (!saveMixerPreferences(mixerPreferencesPath_, desired, snapshot_.mixerStripSends, desiredHeadphoneFollowMix_, error)) return false;
     if (!mixerPreferencesPath_.empty()) mixerPreferencesLoaded_ = true;
     MixerMatrixRequest request{};
     request.strip = strip;
@@ -496,7 +522,7 @@ bool Ssl12Control::SetMixerStripSend(std::uint8_t strip, const std::string& bus,
     }
     auto desiredSends = snapshot_.mixerStripSends;
     desiredSends[stripIndex][busIndex] = db <= -85.0 ? std::optional<double>{} : std::optional<double>{db};
-    if (!saveMixerPreferences(mixerPreferencesPath_, snapshot_.mixerStrips, desiredSends, error)) return false;
+    if (!saveMixerPreferences(mixerPreferencesPath_, snapshot_.mixerStrips, desiredSends, desiredHeadphoneFollowMix_, error)) return false;
     if (!mixerPreferencesPath_.empty()) mixerPreferencesLoaded_ = true;
     queuedMixerStripSend_ = MixerStripSendRequest{stripIndex, busIndex, db,
         cells[0].instance, cells[1].instance, cells[0].linearGain};
@@ -715,6 +741,35 @@ void Ssl12Control::Run() {
             snapshot_.pendingMixerStripSendStrip = 0;
             snapshot_.pendingMixerStripSendBus.clear();
             snapshot_.pendingMixerStripSendDb.reset();
+        }
+        {
+            std::array<std::optional<bool>, 2> followMix;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                followMix = desiredHeadphoneFollowMix_;
+            }
+            bool restored = true;
+            for (std::size_t i = 0; i < followMix.size(); ++i) {
+                const auto value = followMix[i].value_or(false);
+                if (!followMix[i].has_value() && i != 0) continue;
+                if (!ssl12::EncodeModeSet(7, i == 0 ? 4 : 6, value, encoded) ||
+                    !transport_->Write(encoded.data(), encoded.size(), error)) { restored = false; break; }
+            }
+            if (!restored) {
+                transport_->Close();
+                {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    snapshot_.available = false;
+                    snapshot_.error = error.empty() ? "Unable to restore SSL 12 headphone follow mode" : error;
+                }
+                std::unique_lock<std::mutex> lock(mutex_);
+                workerWake_.wait_for(lock, seconds(2), [this] { return stopping_ || !enabled_; });
+                if (stopping_) return;
+                continue;
+            }
+            std::lock_guard<std::mutex> lock(mutex_);
+            for (std::size_t i = 0; i < followMix.size(); ++i)
+                if (followMix[i].has_value() || i == 0) snapshot_.headphoneBusModes[i].followMixLastSent = followMix[i].value_or(false);
         }
         {
             std::lock_guard<std::mutex> lock(mutex_);

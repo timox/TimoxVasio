@@ -141,6 +141,7 @@ private:
     mutable std::mutex mutex_;
     std::condition_variable workerWake_;
     Ssl12Snapshot snapshot_;
+    std::array<std::optional<bool>, 2> desiredHeadphoneFollowMix_{};
     std::optional<bool> queuedIoMode_;
     struct PreampRequest { std::uint16_t control; std::uint8_t channel; bool value; };
     std::optional<PreampRequest> queuedPreamp_;

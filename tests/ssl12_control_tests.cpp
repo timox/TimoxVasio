@@ -353,11 +353,14 @@ bool testMixerPreferencesPersistAndReplayAfterRestart() {
         auto fake = std::make_unique<FakeTransport>();
         Ssl12Control control(std::move(fake), true, {}, path);
         CHECK(waitFor([&] { return control.Snapshot().available; }, 1500ms));
+        CHECK(waitFor([&] { return control.Snapshot().headphoneBusModes[0].followMixLastSent == false; }, 500ms));
         std::string error;
         CHECK(control.SetMixerStrip(5, ssl12::MixerStripState{-9.0, -25.0, true, false}, error));
         CHECK(waitFor([&] { return control.Snapshot().pendingMixerStripChannel == 0; }, 500ms));
         CHECK(control.SetMixerStripSend(5, "headphoneA", -12.0, error));
         CHECK(waitFor([&] { return control.Snapshot().pendingMixerStripSendDb == std::nullopt; }, 500ms));
+        CHECK(control.SetHeadphoneBusMode("headphoneA", "follow", true, error));
+        CHECK(waitFor([&] { return control.Snapshot().headphoneBusModes[0].followMixLastSent == true; }, 500ms));
     }
     auto fake = std::make_unique<FakeTransport>();
     auto* observed = fake.get();
@@ -366,7 +369,7 @@ bool testMixerPreferencesPersistAndReplayAfterRestart() {
         const auto state = restored.Snapshot();
         return state.available && state.mixerStrips[4].faderDb == -9.0 && state.mixerStrips[4].pan == -25.0 &&
             state.mixerStrips[4].mute && state.mixerStripSends[4][1] == -12.0 &&
-            state.mixerMatrixLastSent[8].has_value();
+            state.mixerMatrixLastSent[8].has_value() && state.headphoneBusModes[0].followMixLastSent == true;
     }, 1500ms));
     std::vector<std::uint8_t> expected;
     std::vector<ssl12::MatrixCell> cells;
@@ -377,6 +380,8 @@ bool testMixerPreferencesPersistAndReplayAfterRestart() {
     CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
     CHECK(ssl12::CompileSend(ssl12::MixerSource::Playback12, ssl12::MixerSendBus::HeadphoneA, -12.0, cells));
     CHECK(ssl12::EncodeContinuousSet(1, cells[0].instance, cells[0].linearGain, expected));
+    CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
+    CHECK(ssl12::EncodeModeSet(7, 4, true, expected));
     CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
     DeleteFileW(path.c_str());
     DeleteFileW((path + L".tmp").c_str());
