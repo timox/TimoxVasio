@@ -39,7 +39,7 @@ ne sont pas implémentés.
 | `PUT /api/v1/pwar` | Enregistre l’adresse et le port de destination PWAR sous Windows |
 | `ws://127.0.0.1:<port>/api/v1/ws` | Commandes de configuration et événements d’état/audio |
 
-Les niveaux de mix d’entrée, sends et faders de bus sont rejetés tant que la carte est en I/O Mode : ce mode contourne le mixer SSL 12. La dernière valeur d’un fader est une valeur envoyée par Timox, pas une confirmation matérielle.
+I/O Mode contourne la matrice du mixer SSL 12 et impose son routage direct ; il ne coupe pas le flux audio. Timox ne bloque donc pas les commandes de mixage sur la seule valeur I/O Mode. En I/O Mode, l’application des commandes de matrice par la carte n’est pas garantie : les valeurs de faders et de sends affichées sont les dernières valeurs envoyées par Timox, pas une confirmation matérielle. Le mode permet notamment aux sorties de fonctionner à 176,4/192 kHz sans downsampling.
 
 Ces deux routes gèrent uniquement les paramètres réseau Windows enregistrés.
 `PUT` renvoie `reopenRequired` : il faut redémarrer le client PWAR Windows pour

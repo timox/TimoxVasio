@@ -260,6 +260,44 @@ bool testMixerStripCompilesAndWritesMainMatrix() {
     return true;
 }
 
+bool testMixerCommandsAreNotBlockedByIoModeState() {
+    auto fake = std::make_unique<FakeTransport>(true, false, true);
+    auto* observed = fake.get();
+    Ssl12Control control(std::move(fake));
+    CHECK(waitFor([&] { return control.Snapshot().available; }, 1500ms));
+
+    std::string error;
+    CHECK(control.SetIoMode(true, error));
+    CHECK(waitFor([&] { return control.Snapshot().ioMode == true && !control.Snapshot().pendingIoMode; }, 500ms));
+    CHECK(control.SetMixerStrip(1, ssl12::MixerStripState{-6.0, 0.0, false, false}, error));
+    std::vector<ssl12::MatrixCell> cells;
+    CHECK(ssl12::CompileMainMixer(control.Snapshot().mixerStrips, cells));
+    std::vector<std::uint8_t> expected;
+    CHECK(ssl12::EncodeContinuousSet(1, cells[0].instance, cells[0].linearGain, expected));
+    CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
+    CHECK(waitFor([&] { return control.Snapshot().pendingMixerStripChannel == 0; }, 500ms));
+
+    CHECK(control.SetMixerStripSend(1, "line34", -12.0, error));
+    std::vector<ssl12::MatrixCell> sendCells;
+    CHECK(ssl12::CompileSend(ssl12::MixerSource::Analog1, ssl12::MixerSendBus::Line34, -12.0, sendCells));
+    for (const auto& cell : sendCells) {
+        CHECK(ssl12::EncodeContinuousSet(1, cell.instance, cell.linearGain, expected));
+        CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
+    }
+    CHECK(waitFor([&] { return !control.Snapshot().pendingMixerStripSendDb.has_value(); }, 500ms));
+
+    CHECK(control.SetBusMasterLevel("monitor", -12.0, error));
+    const auto masterGain = static_cast<std::uint32_t>(std::llround(33554432.0 * std::pow(10.0, -12.0 / 20.0)));
+    CHECK(ssl12::EncodeContinuousSet(9, 0, masterGain, expected));
+    CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
+    CHECK(waitFor([&] { return control.Snapshot().pendingBusMaster.empty(); }, 500ms));
+
+    CHECK(control.SetLoopbackSource(5, error));
+    CHECK(ssl12::EncodeEnumSet(11, 0, 5, expected));
+    CHECK(waitFor([&] { return observed->HasWrite(expected); }, 500ms));
+    return true;
+}
+
 bool testLegacyInputLevelKeepsMainMixerStateCoherent() {
     auto fake = std::make_unique<FakeTransport>();
     auto* observed = fake.get();
@@ -547,7 +585,8 @@ bool testDisabledModuleShutsDownWhileWorkerIsWaiting() {
 int main() {
     if (!testWorkerHandshakeAndButtonCommand() || !testHandshakeFailureStaysUnavailable() ||
         !testHardwareMeterAndSampleRateSnapshots() || !testIoModeChangesOnlyAfterReadback() ||
-        !testMixerStripCompilesAndWritesMainMatrix() || !testLegacyInputLevelKeepsMainMixerStateCoherent() ||
+        !testMixerStripCompilesAndWritesMainMatrix() || !testMixerCommandsAreNotBlockedByIoModeState() ||
+        !testLegacyInputLevelKeepsMainMixerStateCoherent() ||
         !testPlaybackStripAuxiliarySendUsesTheSharedMatrixCompiler() || !testDouzeDirectRoutesUseMainMixAndFixedPlaybackBuses() ||
         !testHeadphoneBusModesUseDouzeModeWrites() ||
         !testDouzePlaybackDefaultsStayClosedOnFirstMixerEdit() ||

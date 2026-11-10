@@ -488,7 +488,6 @@ bool Ssl12Control::SetMixerStripInternal(std::uint8_t strip, const ssl12::MixerS
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopping_) { error = "SSL control module is stopping"; return false; }
     if (!snapshot_.available) { error = snapshot_.error.empty() ? "SSL Control I/F is unavailable" : snapshot_.error; return false; }
-    if (snapshot_.ioMode == true) { error = "SSL 12 mixer levels are unavailable while I/O Mode bypasses the mixer"; return false; }
     if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingMixerStripChannel || snapshot_.pendingMixerStripSendDb || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction || snapshot_.pendingHeadphoneBusMode) {
         error = "An SSL 12 control change is already in progress";
         return false;
@@ -537,7 +536,6 @@ bool Ssl12Control::SetBusMasterLevel(const std::string& bus, double db, std::str
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopping_) { error = "SSL control module is stopping"; return false; }
     if (!snapshot_.available) { error = snapshot_.error.empty() ? "SSL Control I/F is unavailable" : snapshot_.error; return false; }
-    if (snapshot_.ioMode == true) { error = "SSL 12 mixer levels are unavailable while I/O Mode bypasses the mixer"; return false; }
     if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingMixerStripChannel || snapshot_.pendingMixerStripSendDb || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction || snapshot_.pendingHeadphoneBusMode) {
         error = "An SSL 12 control change is already in progress";
         return false;
@@ -604,7 +602,6 @@ bool Ssl12Control::SetMixerStripSend(std::uint8_t strip, const std::string& bus,
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopping_) { error = "SSL control module is stopping"; return false; }
     if (!snapshot_.available) { error = snapshot_.error.empty() ? "SSL Control I/F is unavailable" : snapshot_.error; return false; }
-    if (snapshot_.ioMode == true) { error = "SSL 12 mixer levels are unavailable while I/O Mode bypasses the mixer"; return false; }
     if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingMixerStripChannel || snapshot_.pendingMixerStripSendDb || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction || snapshot_.pendingHeadphoneBusMode) {
         error = "An SSL 12 control change is already in progress";
         return false;
@@ -635,7 +632,6 @@ bool Ssl12Control::SetLoopbackSource(std::uint16_t source, std::string& error) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopping_) { error = "SSL control module is stopping"; return false; }
     if (!snapshot_.available) { error = snapshot_.error.empty() ? "SSL Control I/F is unavailable" : snapshot_.error; return false; }
-    if (snapshot_.ioMode == true) { error = "SSL 12 mixer levels are unavailable while I/O Mode bypasses the mixer"; return false; }
     if (snapshot_.pendingIoMode || snapshot_.pendingPreampValue || snapshot_.pendingMonitorValue || snapshot_.pendingMixerStripChannel || snapshot_.pendingMixerStripSendDb || snapshot_.pendingBusMasterDb || snapshot_.pendingAnalogInputLevelDb || snapshot_.pendingAnalogInputSendDb || snapshot_.pendingLoopbackSource || snapshot_.pendingUserButtonFunction || snapshot_.pendingHeadphoneBusMode) {
         error = "An SSL 12 control change is already in progress";
         return false;

@@ -63,7 +63,6 @@ export default function Ssl12Workspace() {
     const [busy, setBusy] = useState(false);
     const [loopbackDraft, setLoopbackDraft] = useState(null);
     const [tab, setTab] = useState('inputs');
-    const mixerBypassed = snapshot?.ioMode === true;
 
     const refresh = useCallback(async () => {
         try {
@@ -150,7 +149,7 @@ export default function Ssl12Workspace() {
     };
 
     const setBusLevel = async (bus, valueDb) => {
-        if (!snapshot?.available || mixerBypassed || busy) return;
+        if (!snapshot?.available || busy) return;
         setBusy(true);
         setError('');
         try {
@@ -182,7 +181,7 @@ export default function Ssl12Workspace() {
     };
 
     const setMixerStripSend = async (strip, bus, valueDb) => {
-        if (!snapshot?.available || mixerBypassed || busy || controlsPending) return;
+        if (!snapshot?.available || busy || controlsPending) return;
         setBusy(true);
         setError('');
         try {
@@ -198,7 +197,7 @@ export default function Ssl12Workspace() {
     };
 
     const setMixerStrip = async (strip, patch) => {
-        if (!snapshot?.available || mixerBypassed || busy || controlsPending) return;
+        if (!snapshot?.available || busy || controlsPending) return;
         const current = snapshot.mixerStrips?.[strip - 1] || { faderDb: 0, pan: 0, mute: false, solo: false };
         const faderDb = patch.faderDb === undefined ? current.faderDb : patch.faderDb <= -85 ? null : patch.faderDb;
         setBusy(true);
@@ -218,7 +217,7 @@ export default function Ssl12Workspace() {
     };
 
     const setDirectRoute = async (strip, enabled) => {
-        if (!snapshot?.available || mixerBypassed || busy || controlsPending) return;
+        if (!snapshot?.available || busy || controlsPending) return;
         setBusy(true);
         setError('');
         try {
@@ -297,7 +296,7 @@ export default function Ssl12Workspace() {
                     const pending = snapshot?.pendingMixerStripSend?.strip === index + 1 && snapshot?.pendingMixerStripSend?.bus === bus;
                     return <div className="ssl12-send-fader" key={bus}>
                         <LevelFader orientation="horizontal" label={label} valueDb={desired ?? -85}
-                            disabled={!snapshot?.available || mixerBypassed || busy || controlsPending} pending={pending}
+                            disabled={!snapshot?.available || busy || controlsPending} pending={pending}
                             onCommit={valueDb => setMixerStripSend(index + 1, bus, valueDb)} />
                         <small>{desired == null ? 'Muted' : `${desired} dB`}; last sent: {sent == null ? 'none' : `${sent} dB`}</small>
                     </div>;
@@ -335,7 +334,7 @@ export default function Ssl12Workspace() {
                 {busy ? 'Sending…' : snapshot?.ioMode ? 'Disable I/O Mode' : 'Enable I/O Mode'}
             </button>
             {error && <p className="ssl12-error" role="status">{error}</p>}
-            {snapshot?.ioMode && <p className="ssl12-note">The SSL 12 internal mixer routing is bypassed while I/O Mode is enabled.</p>}
+            {snapshot?.ioMode && <p className="ssl12-note">I/O Mode uses the SSL 12 fixed direct routing. Audio continues; matrix controls are sent by Timox but hardware application is not confirmed.</p>}
             <details className="ssl12-observations">
                 <summary>Device status observations ({snapshot?.statusNotification?.observationCount || 0})</summary>
                 <p>Unidentified fields are shown as raw values. Change counts compare consecutive notifications; up to 32 observations are retained while this SSL 12 serial remains selected.</p>
@@ -365,7 +364,7 @@ export default function Ssl12Workspace() {
         </section>
         <SectionTabs id="ssl12-routing" label="SSL 12 sections" value={tab} onChange={setTab}
             tabs={[{id:'inputs',label:'Inputs'},{id:'outputs',label:'Outputs'},{id:'headphones',label:'Headphones A/B'}]} />
-        {mixerBypassed && <p className="ssl12-note" role="status">I/O Mode bypasses the SSL 12 mixer. Turn it off to use Timox volume faders; Timox leaves the mode unchanged.</p>}
+        {snapshot?.ioMode && <p className="ssl12-note" role="status">I/O Mode is active: fixed direct routing is in use. Timox continues to send matrix controls, but the SSL 12 does not confirm their application in this mode.</p>}
         <div className="ssl12-tab-panel" role="tabpanel" id="ssl12-routing-panel-inputs" aria-labelledby="ssl12-routing-tab-inputs" hidden={tab !== 'inputs'}>
         <section className="section ssl12-card" aria-labelledby="ssl12-preamps-title">
             <div className="section-heading"><div><h3 id="ssl12-preamps-title">Analog inputs</h3>
@@ -382,7 +381,7 @@ export default function Ssl12Workspace() {
                         const pending = snapshot?.pendingMixerStrip === input.channel;
                         return <>
                             <LevelFader label="Input mix" valueDb={strip.faderDb ?? -85}
-                                disabled={!snapshot?.available || mixerBypassed || busy || controlsPending} pending={pending}
+                                disabled={!snapshot?.available || busy || controlsPending} pending={pending}
                                 onCommit={faderDb => setMixerStrip(input.channel, { faderDb })} />
                             <p className="ssl12-note">Fader value: {strip.faderDb == null ? 'mute' : `${strip.faderDb} dB`}</p>
                         </>;
@@ -412,24 +411,24 @@ export default function Ssl12Workspace() {
                     return <article className="ssl12-preamp-channel" key={label}>
                         <h4>{label}</h4>
                         <LevelFader orientation="horizontal" label="Main level" valueDb={strip.faderDb ?? -85}
-                            disabled={!snapshot?.available || mixerBypassed || busy || controlsPending} pending={pending}
+                            disabled={!snapshot?.available || busy || controlsPending} pending={pending}
                             onCommit={faderDb => setMixerStrip(index + 1, { faderDb })} />
                         <PanControl label={label} value={strip.pan}
-                            disabled={!snapshot?.available || mixerBypassed || busy || controlsPending}
+                            disabled={!snapshot?.available || busy || controlsPending}
                             onCommit={pan => setMixerStrip(index + 1, { pan })} />
                         <div className="ssl12-preamp-grid">
                             <button type="button" className="ssl12-preamp-toggle" aria-pressed={strip.mute}
-                                disabled={!snapshot?.available || mixerBypassed || busy || controlsPending}
+                                disabled={!snapshot?.available || busy || controlsPending}
                                 onClick={() => setMixerStrip(index + 1, { mute: !strip.mute })}>Mute</button>
                             <button type="button" className="ssl12-preamp-toggle" aria-pressed={strip.solo}
-                                disabled={!snapshot?.available || mixerBypassed || busy || controlsPending}
+                                disabled={!snapshot?.available || busy || controlsPending}
                                 onClick={() => setMixerStrip(index + 1, { solo: !strip.solo })}>Solo</button>
                             {index >= 4 && (() => {
                                 const sendIndex = index - 5;
                                 const routed = index === 4 ? strip.faderDb != null : snapshot?.mixerStripSends?.[index]?.[sendIndex] != null;
                                 const target = ['Monitor', 'Line 3–4', 'Headphones A', 'Headphones B'][index - 4];
                                 return <button type="button" className="ssl12-preamp-toggle" aria-pressed={routed}
-                                    disabled={!snapshot?.available || mixerBypassed || busy || controlsPending}
+                                    disabled={!snapshot?.available || busy || controlsPending}
                                     onClick={() => setDirectRoute(index + 1, !routed)}>Direct to {target}</button>;
                             })()}
                         </div>
@@ -479,7 +478,7 @@ export default function Ssl12Workspace() {
                     return <article className="ssl12-preamp-channel" key={bus}>
                         <h4>{label}</h4>
                         <LevelFader label="Output level" valueDb={sent ?? 0}
-                            disabled={!snapshot?.available || mixerBypassed || busy || controlsPending} pending={pending}
+                            disabled={!snapshot?.available || busy || controlsPending} pending={pending}
                             onCommit={next => setBusLevel(bus, next)} />
                         <p className="ssl12-note">Last sent by Timox: {sent == null ? 'none' : `${sent} dB`}</p>
                     </article>;
@@ -527,7 +526,7 @@ export default function Ssl12Workspace() {
                     const pending = snapshot?.pendingBusMaster?.bus === bus;
                     return <article className="ssl12-preamp-channel" key={bus}>
                         <h4>{label}</h4>
-                        <LevelFader label="Output level" valueDb={sent ?? 0} disabled={!snapshot?.available || mixerBypassed || busy || controlsPending}
+                        <LevelFader label="Output level" valueDb={sent ?? 0} disabled={!snapshot?.available || busy || controlsPending}
                             pending={pending} onCommit={valueDb => setBusLevel(bus, valueDb)} />
                         <p className="ssl12-note">Last sent by Timox: {sent == null ? 'none' : `${sent} dB`}</p>
                         <div className="ssl12-preamp-grid" aria-label={`${label} modes`}>
