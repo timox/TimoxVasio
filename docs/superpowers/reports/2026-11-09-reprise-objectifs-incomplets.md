@@ -116,3 +116,9 @@ Les modes Mono, Cut et Follow Mix 1–2 des sorties Headphones A/B sont raccord�
 - Le moteur extrait du Setup et du ZIP correspond au moteur canonique (`f421d322…6affd3`). Le pilote extrait du Setup correspond au pilote canonique (`9381b110…278f1`).
 - Ces paquets restent `testOnly`; ils n’ont pas été lancés ni installés. La publication SCmix réelle et la qualification sur SSL12 physique restent ouvertes. La journalisation TX/RX hexadécimale est raccordée à `EngineDiagnostics` au niveau Debug, mais son observation sur carte reste à faire.
 
+
+## Vérifications WASAPI supplémentaires — 2026-11-10
+
+- `AudioControllerWasapiTests.exe` reconstruit en Release passe. Son test crée deux processus portant le même nom d’image, confirme qu’ils rejoignent une même entrée de pont, en arrête un puis le redémarre; l’identifiant logique persiste et la liste des PID suit les instances actives. Le backend WASAPI reste simulé.
+- Nouveau test `TestGroupedProcessLoopbackMix` dans `audio_routing_runtime_tests.cpp` : deux flux capturés pour le même pont sont additionnés avant routage vers les sorties physiques. `AudioRoutingRuntimeTests.exe` reconstruit en Release passe.
+- `ApplicationProfilesApiTests.exe` reconstruit en Release passe, y compris le fixture de publication ConAPI SCMixer et la vérification du sous-graphe Master/Cue. Ce test utilise un client attaché simulé; il ne remplace pas une publication depuis SCmix réel.

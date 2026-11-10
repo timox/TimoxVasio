@@ -10,6 +10,44 @@
 namespace {
 bool closeTo(float left, float right) { return std::fabs(left - right) < 1.0e-5f; }
 
+bool TestGroupedProcessLoopbackMix() {
+    constexpr std::uint32_t frames = 48;
+    auto first = std::make_shared<WasapiBridgeIo>(WasapiBridgeFormat{
+        WasapiBridgeDirection::Capture, 2, 48000, frames, 1, 128});
+    auto second = std::make_shared<WasapiBridgeIo>(WasapiBridgeFormat{
+        WasapiBridgeDirection::Capture, 2, 48000, frames, 2, 128});
+    std::vector<float> firstSamples(frames * 2);
+    std::vector<float> secondSamples(frames * 2);
+    for (std::uint32_t frame = 0; frame < frames; ++frame) {
+        firstSamples[frame * 2] = 0.1f;
+        firstSamples[frame * 2 + 1] = 0.2f;
+        secondSamples[frame * 2] = 0.3f;
+        secondSamples[frame * 2 + 1] = 0.4f;
+    }
+    if (first->WriteCaptureInterleaved(firstSamples.data(), frames, firstSamples.size()) != frames ||
+        second->WriteCaptureInterleaved(secondSamples.data(), frames, secondSamples.size()) != frames)
+        return false;
+
+    AudioRoutingLayout layout;
+    layout.physicalDriverId = "{test-driver}";
+    layout.sampleRate = 48000;
+    layout.bufferFrames = frames;
+    layout.physicalOutputChannels = 2;
+    layout.wasapiBindings = {
+        {"same-name", first, L"process-name:audio.exe", false, true, 2},
+        {"same-name", second, L"process-name:audio.exe", false, true, 2}};
+    layout.routes = {
+        {"left", "wasapi:same-name:input:1", "physical:{test-driver}:output:1", 0.0, false},
+        {"right", "wasapi:same-name:input:2", "physical:{test-driver}:output:2", 0.0, false}};
+    std::string error;
+    auto runtime = AudioRoutingRuntime::Create(std::move(layout), error);
+    if (!runtime) return false;
+    float left[frames]{}, right[frames]{};
+    float* outputs[]{left, right};
+    runtime->Process(nullptr, outputs, frames);
+    return closeTo(left[0], 0.4f) && closeTo(right[0], 0.6f);
+}
+
 bool TestSignalUsesConfiguredRoute() {
     constexpr std::uint32_t frames = 48;
     AudioRoutingLayout layout;
@@ -57,6 +95,10 @@ bool TestSignalUsesConfiguredRoute() {
 }
 
 int main() {
+    if (!TestGroupedProcessLoopbackMix()) {
+        std::fprintf(stderr, "Named process loopback members were not summed into one graph source.\n");
+        return 29;
+    }
     if (!TestSignalUsesConfiguredRoute()) {
         std::fprintf(stderr, "Test signal did not follow its configured gain/mute route.\n");
         return 20;
