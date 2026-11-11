@@ -114,6 +114,7 @@ const graphNodes = (sources, destinations, sourceGroups, destinationGroups) => {
     });
     const nodeKey = group => {
         if (group.clientRoutingNodeKey) return group.clientRoutingNodeKey;
+        if (group.clientRoutingProcessKey) return `process:${group.clientRoutingProcessKey}`;
         if (group.bridgeId) return `wasapi:${group.bridgeId}`;
         if (group.id.startsWith('profile:') || group.id.startsWith('saved:')) {
             const name = processName(group);
@@ -131,7 +132,7 @@ const graphNodes = (sources, destinations, sourceGroups, destinationGroups) => {
             group.bridgeId ? (group.badgeType || 'wasapi') : group.kind.startsWith('physical') ? 'physical' : 'process',
             bridgeId: group.bridgeId, bridgeKind: group.bridgeKind, readOnly: !!group.readOnly, inputs: [], outputs: [] });
         const node = nodes.get(key);
-        node.readOnly ||= !!group.readOnly;
+        node.readOnly ||= !!group.readOnly && !group.clientRoutingProcessKey;
         if ((node.type === 'profile' || node.type === 'saved') && !group.id.startsWith('profile:') && !group.id.startsWith('saved:')) {
             node.type = 'process'; node.label = group.label;
         }
@@ -198,10 +199,13 @@ export const clientRoutingGraph = (reports, sourceGroups, destinationGroups) => 
                 meterEndpointId: `virtual:TimoxVasio:${report.processId}:output:${channel}`,
                 gain: bus.gain, mute: bus.gain === 0 });
         }
+        const processKey = `TimoxVasio:${report.processId}`;
         if (inputTapEndpoints.length) sources.push({ id: inputGroupId, label: 'SCMixer input taps',
-            kind: 'virtual-output', endpoints: inputTapEndpoints, alwaysVisible: true, readOnly: true });
+            kind: 'virtual-output', clientRoutingProcessKey: processKey,
+            endpoints: inputTapEndpoints, alwaysVisible: true, readOnly: true });
         if (outputTapEndpoints.length) destinations.push({ id: outputGroupId, label: 'SCMixer output taps',
-            kind: 'virtual-input', endpoints: outputTapEndpoints, alwaysVisible: true, readOnly: true });
+            kind: 'virtual-input', clientRoutingProcessKey: processKey,
+            endpoints: outputTapEndpoints, alwaysVisible: true, readOnly: true });
     }
     return { sources, destinations, links };
 };
