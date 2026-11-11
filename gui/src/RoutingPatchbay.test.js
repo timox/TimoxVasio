@@ -88,9 +88,9 @@ test('the fixed test source is a graph node and starts without client routing re
     } finally { await act(async () => root.unmount()); container.remove(); }
 });
 
-test('SCMixer ConAPI reports produce read-only topology and remove their taps when disconnected', async () => {
+test('SCMixer ConAPI annotates scsynth ports without adding endpoints', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    const report = { clientId: 'scmixer', processId: 42, processName: 'scsynth.exe', revision: 1,
+    const report = { clientId: 'scmixer', processId: 99, processName: 'scsynth.exe', revision: 1,
         sources: [{ id: 'renoise', name: 'Renoise', inputChannels: [1, 2], gain: 0.8, mute: false }],
         outputs: [{ id: 'master', name: 'Master', outputChannels: [1, 2], gain: 1 },
             { id: 'cue', name: 'Cue', outputChannels: [3, 4], gain: 1 }],
@@ -98,32 +98,30 @@ test('SCMixer ConAPI reports produce read-only topology and remove their taps wh
             { sourceId: 'renoise', outputId: 'cue', gain: 0.5 }] };
     const withChannels = groups => groups.map(group => ({ ...group,
         endpoints: group.endpoints.map((endpoint, index) => ({ ...endpoint, channel: index + 1 })) }));
-    const scsynthOutput = { id: 'scsynth-output', label: 'scsynth.exe PID 42', kind: 'virtual-output', endpoints:
-        [1, 2, 3, 4].map(channel => ({ id: `virtual:TimoxVasio:42:output:${channel}`, name: `Out ${channel}`, channel })) };
-    const scsynthInput = { id: 'scsynth-input', label: 'scsynth.exe PID 42', kind: 'virtual-input', endpoints:
-        [1, 2].map(channel => ({ id: `virtual:TimoxVasio:42:input:${channel}`, name: `In ${channel}`, channel })) };
+    const scsynthOutput = { id: 'virtual:TimoxVasio:99:output', label: 'scsynth.exe · PID 99', kind: 'virtual-output', endpoints:
+        [1, 2, 3, 4].map(channel => ({ id: `virtual:TimoxVasio:99:output:${channel}`, name: `Out ${channel}`, channel })) };
+    const scsynthInput = { id: 'virtual:TimoxVasio:99:input', label: 'scsynth.exe · PID 99', kind: 'virtual-input', endpoints:
+        [1, 2].map(channel => ({ id: `virtual:TimoxVasio:99:input:${channel}`, name: `In ${channel}`, channel })) };
     const graphSources = [...withChannels(sourceGroups), scsynthOutput];
     const graphDestinations = [...withChannels(destinationGroups), scsynthInput];
     const reportGraph = clientRoutingGraph([report], graphSources, graphDestinations);
-    expect(reportGraph.links).toEqual(expect.arrayContaining([
-        expect.objectContaining({ sourceEndpointId: 'scmixer-source:scmixer:renoise:1',
-            destinationEndpointId: 'scmixer-input:scmixer:master:renoise:1', gain: 0.8, mute: false }),
-        expect.objectContaining({ sourceEndpointId: 'scmixer-source:scmixer:renoise:2',
-            destinationEndpointId: 'scmixer-input:scmixer:cue:renoise:2', gain: 0.4, mute: false }),
-        expect.objectContaining({ sourceEndpointId: 'scmixer-output:scmixer:cue:4',
-            destinationEndpointId: 'scmixer-return:scmixer:cue:4', gain: 1, mute: false })
-    ]));
+    expect(reportGraph.sources).toHaveLength(graphSources.length);
+    expect(reportGraph.destinations).toHaveLength(graphDestinations.length);
+    expect(reportGraph.destinations.find(group => group.id === scsynthInput.id).endpoints[0].name).toBe('Renoise · In 1');
+    expect(reportGraph.sources.find(group => group.id === scsynthOutput.id).endpoints.map(endpoint => endpoint.id))
+        .toEqual(scsynthOutput.endpoints.map(endpoint => endpoint.id));
+    expect(reportGraph.sources.find(group => group.id === scsynthOutput.id).alwaysVisible).toBe(true);
+    expect(reportGraph.destinations.find(group => group.id === scsynthInput.id).alwaysVisible).toBe(true);
     const container = document.createElement('div'); document.body.appendChild(container);
     const root = createRoot(container);
     try {
         await act(async () => root.render(<RoutingPatchbay sourceGroups={graphSources}
             destinationGroups={graphDestinations} routes={[]} clientRoutings={[report]} />));
         expect(container.textContent).toContain('Renoise');
-        expect(container.textContent).toContain('Master');
-        expect(container.textContent).toContain('Cue');
-        expect(container.querySelector('[data-port-id="scmixer-source:scmixer:renoise:1"]')).not.toBeNull();
-        expect(container.querySelector('[data-port-id="scmixer-return:scmixer:master:1"]')).not.toBeNull();
-        expect(container.querySelector('[data-port-id="scmixer-return:scmixer:cue:4"]')).not.toBeNull();
+        expect(container.querySelector('[data-port-id="virtual:TimoxVasio:99:input:1"]')).not.toBeNull();
+        expect(container.querySelector('[data-port-id="virtual:TimoxVasio:99:output:3"]')).not.toBeNull();
+        expect(container.textContent).not.toContain('Master');
+        expect(container.textContent).not.toContain('Cue');
         const refreshedReport = { ...report, revision: 2,
             sources: [{ ...report.sources[0], name: 'Renoise refreshed', gain: 0.6 }] };
         await act(async () => root.render(<RoutingPatchbay sourceGroups={graphSources}
@@ -131,7 +129,7 @@ test('SCMixer ConAPI reports produce read-only topology and remove their taps wh
         expect(container.textContent).toContain('Renoise refreshed');
         await act(async () => root.render(<RoutingPatchbay sourceGroups={graphSources}
             destinationGroups={graphDestinations} routes={[]} clientRoutings={[]} />));
-        expect(container.querySelector('[data-port-id="scmixer-source:scmixer:renoise:1"]')).toBeNull();
+        expect(container.querySelector('[data-port-id="virtual:TimoxVasio:99:input:1"]')).not.toBeNull();
         expect(container.textContent).not.toContain('Renoise');
     } finally { await act(async () => root.unmount()); container.remove(); }
 });

@@ -144,70 +144,27 @@ const graphNodes = (sources, destinations, sourceGroups, destinationGroups) => {
 };
 
 export const clientRoutingGraph = (reports, sourceGroups, destinationGroups) => {
-    const sources = [], destinations = [], links = [];
+    const inputNames = new Map(), processIds = new Set();
     for (const report of reports || []) {
-        const inputGroupId = `virtual:TimoxVasio:${report.processId}:input`;
-        const outputGroupId = `virtual:TimoxVasio:${report.processId}:output`;
+        processIds.add(String(report.processId));
         const findEndpoint = (groups, direction, channel) => groups.find(group => group.kind === `virtual-${direction}` &&
-            (group.id.includes(`:${report.processId}:`) || group.label.endsWith(`PID ${report.processId}`) ||
-                group.label.toLocaleLowerCase().includes(report.processName.toLocaleLowerCase())))?.endpoints
+            group.id.includes(`:${report.processId}:${direction}`))?.endpoints
             .find(endpoint => endpoint.channel === channel);
-        const buses = new Map(report.outputs.map(output => [output.id, output]));
-        const inputTapEndpoints = [];
-        const outputTapEndpoints = [];
         for (const source of report.sources) {
-            const channels = source.inputChannels.filter(channel => findEndpoint(destinationGroups, 'input', channel));
-            if (!channels.length) continue;
-            const endpoints = channels.map(channel => ({ id: `scmixer-source:${report.clientId}:${source.id}:${channel}`,
-                name: `${source.name} · In ${channel}`, direction: 'output', channel,
-                meterEndpointId: `virtual:TimoxVasio:${report.processId}:input:${channel}` }));
-            inputTapEndpoints.push(...endpoints);
-            for (const route of report.routes.filter(item => item.sourceId === source.id)) {
-                const bus = buses.get(route.outputId);
-                if (!bus) continue;
-                const nodeKey = `scmixer:${report.clientId}:${bus.id}`;
-                const busInputId = `scmixer-input:${report.clientId}:${bus.id}:${source.id}`;
-                const inputEndpoints = channels.map(channel => ({ id: `${busInputId}:${channel}`,
-                    name: `${source.name} · ${channel}`, direction: 'input', channel,
-                    meterEndpointId: `virtual:TimoxVasio:${report.processId}:input:${channel}` }));
-                destinations.push({ id: busInputId, label: bus.name, kind: 'scmixer-bus',
-                    clientRoutingNodeKey: nodeKey, endpoints: inputEndpoints, alwaysVisible: true, readOnly: true });
-                for (const channel of channels) links.push({ id: `client-routing:${report.clientId}:${source.id}:${bus.id}:input:${channel}`,
-                    sourceEndpointId: `scmixer-source:${report.clientId}:${source.id}:${channel}`,
-                    destinationEndpointId: `${busInputId}:${channel}`,
-                    meterEndpointId: `virtual:TimoxVasio:${report.processId}:input:${channel}`,
-                    gain: source.gain * route.gain, mute: source.mute || source.gain === 0 || route.gain === 0 });
+            for (const channel of source.inputChannels) {
+                const endpoint = findEndpoint(destinationGroups, 'input', channel);
+                if (endpoint) inputNames.set(endpoint.id, `${source.name} · In ${channel}`);
             }
         }
-        for (const bus of report.outputs) {
-            const nodeKey = `scmixer:${report.clientId}:${bus.id}`;
-            const channels = bus.outputChannels.filter(channel => findEndpoint(sourceGroups, 'output', channel));
-            if (!channels.length) continue;
-            const busOutputId = `scmixer-output:${report.clientId}:${bus.id}`;
-            sources.push({ id: busOutputId, label: bus.name, kind: 'scmixer-bus',
-                clientRoutingNodeKey: nodeKey, endpoints: channels.map(channel => ({
-                    id: `${busOutputId}:${channel}`, name: `${bus.name} · Out ${channel}`,
-                    direction: 'output', channel, meterEndpointId: `virtual:TimoxVasio:${report.processId}:output:${channel}`
-                })), alwaysVisible: true, readOnly: true });
-            const returnId = `scmixer-return:${report.clientId}:${bus.id}`;
-            outputTapEndpoints.push(...channels.map(channel => ({
-                id: `${returnId}:${channel}`, name: `${bus.name} · Out ${channel}`, direction: 'input', channel,
-                meterEndpointId: `virtual:TimoxVasio:${report.processId}:output:${channel}`
-            })));
-            for (const channel of channels) links.push({ id: `client-routing:${report.clientId}:${bus.id}:output:${channel}`,
-                sourceEndpointId: `${busOutputId}:${channel}`, destinationEndpointId: `${returnId}:${channel}`,
-                meterEndpointId: `virtual:TimoxVasio:${report.processId}:output:${channel}`,
-                gain: bus.gain, mute: bus.gain === 0 });
-        }
-        const processKey = `TimoxVasio:${report.processId}`;
-        if (inputTapEndpoints.length) sources.push({ id: inputGroupId, label: 'SCMixer input taps',
-            kind: 'virtual-output', clientRoutingProcessKey: processKey,
-            endpoints: inputTapEndpoints, alwaysVisible: true, readOnly: true });
-        if (outputTapEndpoints.length) destinations.push({ id: outputGroupId, label: 'SCMixer output taps',
-            kind: 'virtual-input', clientRoutingProcessKey: processKey,
-            endpoints: outputTapEndpoints, alwaysVisible: true, readOnly: true });
     }
-    return { sources, destinations, links };
+    const annotate = (groups, names, side) => groups.map(group => {
+        const reportClient = [...processIds].some(pid => group.id.includes(`:${pid}:${side}`));
+        const endpoints = group.endpoints.map(endpoint => names.has(endpoint.id)
+            ? { ...endpoint, name: names.get(endpoint.id) } : endpoint);
+        return { ...group, ...(reportClient ? { alwaysVisible: true } : {}), endpoints };
+    });
+    return { sources: annotate(sourceGroups, new Map(), 'output'),
+        destinations: annotate(destinationGroups, inputNames, 'input') };
 };
 
 const layoutStorageKey = 'timoxvasio.patchbay.layout.v1';
@@ -285,8 +242,8 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
         catch { /* Local storage may be disabled. */ }
     }, [nodeLayout]);
     const internalRouting = clientRoutingGraph(clientRoutings, sourceGroups, destinationGroups);
-    const graphSourceGroups = [...sourceGroups, ...internalRouting.sources];
-    const graphDestinationGroups = [...destinationGroups, ...internalRouting.destinations];
+    const graphSourceGroups = internalRouting.sources;
+    const graphDestinationGroups = internalRouting.destinations;
     const sourceGroupByEndpoint = new Map(sourceGroups.flatMap(group => group.endpoints.map(endpoint => [endpoint.id, group])));
     const destinationGroupByEndpoint = new Map(destinationGroups.flatMap(group => group.endpoints.map(endpoint => [endpoint.id, group])));
     const connectionPairs = [...new Map(routes.map(route => {
@@ -614,32 +571,14 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
             label: route.gainDb > 0 ? '▲' : undefined,
             ariaLabel: `${describeRoute(route)}${signalFlowing ? ' · estimated signal from source level and gain' : ''}` };
     }).filter(Boolean);
-    const internalEdges = internalRouting.links.map(link => {
-        const sourceGroup = graphSourceGroups.find(group => group.endpoints.some(endpoint => endpoint.id === link.sourceEndpointId));
-        const destinationGroup = graphDestinationGroups.find(group => group.endpoints.some(endpoint => endpoint.id === link.destinationEndpointId));
-        const source = sourceGroup && groupKey('source', sourceGroup);
-        const target = destinationGroup && groupKey('destination', destinationGroup);
-        if (!visibleSourceIds.has(link.sourceEndpointId) || !visibleDestinationIds.has(link.destinationEndpointId) ||
-            !visibleNodeKeys.has(source) || !visibleNodeKeys.has(target)) return null;
-        const peak = meterPeakDbfs(meters[link.meterEndpointId]);
-        const signalFlowing = Number.isFinite(peak) && !link.mute && peak + 20 * Math.log10(link.gain || 1) > -90;
-        return { id: link.id, source, target, sourceHandle: link.sourceEndpointId,
-            targetHandle: link.destinationEndpointId, type: 'default', interactionWidth: 0,
-            selectable: false, deletable: false, reconnectable: false, animated: signalFlowing,
-            className: `connection active scmixer-internal${link.testSignal ? ' test-signal-route' : ''}${link.mute ? ' muted' : ''}`,
-            style: { stroke: link.testSignal ? '#c77b22' : '#547f91', strokeWidth: link.testSignal ? 3 : 2,
-                strokeDasharray: link.testSignal ? '6 3' : '5 4' },
-            ariaLabel: link.testSignal ? 'Generated test signal to SCMixer input' :
-                `SCMixer internal route${signalFlowing ? ' · measured level is present at the connected engine endpoint' : ''}` };
-    }).filter(Boolean);
     // A collapsed block hides handles/cables, but remains connected for layout.
-    const layoutEdges = [...routes.map(route => {
+    const layoutEdges = routes.map(route => {
         const sourceGroup = sourceGroupByEndpoint.get(route.sourceEndpointId);
         const destinationGroup = destinationGroupByEndpoint.get(route.destinationEndpointId);
         const source = sourceGroup && groupKey('source', sourceGroup);
         const target = destinationGroup && groupKey('destination', destinationGroup);
         return visibleNodeKeys.has(source) && visibleNodeKeys.has(target) ? { source, target } : null;
-    }), ...internalEdges.map(({ source, target }) => ({ source, target }))].filter(Boolean);
+    }).filter(Boolean);
     const validFlowConnection = connection => {
         const sourceGroup = sourceGroupByEndpoint.get(connection.sourceHandle);
         const destinationGroup = destinationGroupByEndpoint.get(connection.targetHandle);
@@ -715,7 +654,7 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
                     event.preventDefault(); setContextMenu({ kind: 'pane', x: 24, y: 140 });
                 }
             }}>
-            <PatchbayCanvas modelNodes={flowNodes} edges={[...flowEdges, ...internalEdges]} layoutEdges={layoutEdges}
+            <PatchbayCanvas modelNodes={flowNodes} edges={flowEdges} layoutEdges={layoutEdges}
                 visibleKey={flowNodes.length ? visibleKey : ''} layoutResetVersion={layoutResetVersion}
                 disabled={disabled} validConnection={validFlowConnection}
                 onSaveLayout={arranged => {
