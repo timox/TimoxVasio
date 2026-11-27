@@ -111,6 +111,48 @@ sequenceDiagram
 
 On each physical callback, the engine reads available client output blocks, applies the graph, fills physical outputs, writes virtual inputs into the mappings, and wakes client callbacks. A client callback reads its ASIO inputs, lets the application produce outputs, then publishes them for a later engine callback. Callbacks do not communicate directly between applications; they pass through the engine and graph. The engine processes active channels declared at allocation.
 
+### Timeline of one clock cycle
+
+The diagram below places the same steps on the time axis, for a block of
+256 frames at 48 kHz, that is 5.33 ms between two card ticks. It follows a
+single block, noted `k`, from the application to the card.
+
+![Timeline of one clock cycle: at tick k, the engine callback reads the applications' output rings, applies the graph, writes the card outputs, writes the input rings and signals the applications; the TimoxVasio driver copies the ring into the ASIO buffers, calls bufferSwitch, copies the outputs back into the ring; the produced block is read by the engine at the next tick.](images/asio-clock-cycle-en.svg)
+
+How to read it:
+
+1. **Tick.** The physical card has finished playing one half of its buffers
+   and calls `bufferSwitch` naming the other half. That is the system's only
+   cadence: neither the engine nor the applications have a clock of their
+   own.
+2. **Engine callback, steps ① to ④.** On the card thread, the engine reads
+   from each application's output ring the block produced during the
+   previous cycle, applies the graph (gain, mute, sum), copies the physical
+   destinations into the buffer half the card just released, writes the
+   virtual destinations into each application's input ring and signals its
+   driver. The whole takes a few tens of microseconds.
+3. **TimoxVasio driver, steps ① to ③.** In the application's process, the
+   driver thread was waiting for that signal. It copies the block from the
+   input ring into the ASIO input buffers, calls the application's
+   `bufferSwitch` with the index of the current half, then copies the ASIO
+   output buffers into the output ring and flips the index.
+4. **Wait.** Block `k` stays in the output ring until tick `k+1`, where the
+   engine reads it and writes it into the card; the card plays it during
+   cycle `k+1`. There is therefore one block of latency per direction, and it
+   is constant.
+5. **Overrun.** If the application has not returned its block before tick
+   `k+1`, the engine reads zeros, increments the underrun counter and carries
+   on: the other applications and the card are not interrupted.
+
+An ASIO channel is not a queue: it is a pair of fixed-size buffers per
+channel, created by `createBuffers`, of which the hardware uses one half while
+the software fills the other. The queue is TimoxVasio's shared ring: a
+circular buffer in shared memory holding 16,384 frames, interleaved over the
+channels actually opened, with a write counter and a read counter whose
+position is taken modulo the capacity. There is no allocation and no lock:
+each side only writes its own counter, and the underrun and overrun counters
+published by the API measure the mismatches.
+
 Profiles do not resize the rings: each client keeps transport capacity for up to 256 channels per direction. They only limit what the application can discover and allocate. Thus two applications with different profiles can communicate through common channels made active and connected by API routes.
 
 ## 4. Sequence relevant to a Mixxx PR
@@ -154,3 +196,101 @@ flowchart LR
 ```
 
 ASIO `channelNum` is zero-based; endpoint identifiers published by the API use one-based channel numbers. The mapping preserves channel identity and does not imply that index 255 exists in a profile advertising 255 channels.
+
+## 6. Startup and shutdown
+
+The two diagrams below place the startup and shutdown sequences on one
+lifeline per thread. The threads are those of the "Threads and
+synchronisation" diagram in [STRUCTURE.en.md](STRUCTURE.en.md): E1 to E5
+in the engine, T1 and T2 in the application, Control apart. Primitives S1
+to S12 are described there.
+
+![Startup sequence: Control launches the engine; the main thread starts discovery, the worker (ASIO window, profiles, configuration, card) and the API, prints api.ready; Control connects over WebSocket; an application initialises the DLL, is attached by discovery, creates its buffers, the worker reconciles and acknowledges, the application starts and the card callback paces the driver.](images/startup-sequence-en.svg)
+
+### Startup
+
+1. **Control launches the engine.** At startup, the Electron main process
+   first tries to attach to an engine already running on the known port;
+   otherwise it launches `TimoxVirtualAsioEngine.exe` as a detached process
+   with a hidden window and reads its standard output.
+2. **Log and discovery.** The engine's main thread initialises the
+   `engine.log` log, then `VasioClientManager::Start` creates the discovery
+   thread, which enumerates processes every 250 ms.
+3. **Controller.** `AudioController::Start` creates the worker thread and
+   waits for its startup event (S10). The worker creates the ASIO message
+   window, instantiates the physical host, loads
+   `application-profiles.json`, then `configuration.json`: if a
+   configuration exists, it reopens the card with the same sequence as a
+   `configuration.apply` (`stopped` without routes, `running` with routes).
+   An unreadable configuration or a missing card leave the engine `stopped`
+   with `lastError`.
+4. **API.** `ControlApiServer::Start` reads the OpenAPI documents,
+   enumerates the ASIO drivers without opening them, binds `127.0.0.1` to
+   the requested port (52525, or a free port) and starts the listener
+   thread.
+5. **Ready.** The main thread prints `{"event":"api.ready","port":N}` on
+   standard output, installs the console handler and waits on the stop
+   event (S9). Any error before that point stops the components already
+   started and exits with a non-zero code.
+6. **Control connection.** Control reads `api.ready`, opens the WebSocket
+   with the `vasio.api.v1` subprotocol and immediately receives
+   `engine.status`, `devices.changed` and `audio.stereoPairs.changed`, then
+   state changes on every read turn and meters every 500 ms.
+7. **DLL initialisation.** The host instantiates the COM driver and calls
+   `init`. The DLL creates the control mapping and the event, publishes the
+   `Initialized` state and the requested format, then polls the engine
+   attachment every 10 ms for at most 2.5 s. Without an engine, `init` still
+   returns `ASIOTrue` to stay enumerable; `createBuffers` will refuse.
+8. **Attachment.** On the next scan, discovery opens the new process's
+   mapping, writes the preferred rate and block size into it, then
+   `engineAttached = 1`. `init` returns with the engine's rate.
+9. **Buffers.** The host reads the announced channels (per-executable
+   profile) and calls `createBuffers`: the DLL allocates its buffers,
+   publishes a new audio epoch (section `Audio-…-<epoch>`) and the
+   `BuffersReady` state.
+10. **Reconciliation.** The worker, on its 250 ms turn, sees the new
+    generation: it builds the runtime, hot-swaps it (S6) or, if the card is
+    not started yet, opens and starts it, then acknowledges the generation
+    with the confirmed rate and block (`AckAudioGeneration`). The API
+    publishes `engine.status` and `devices.changed`.
+11. **Application start.** `start` waits for that acknowledgement for at most
+    2.5 s, creates the driver thread and publishes `Running`. From then on
+    the card callback writes the input ring and signals S1 on every block;
+    the driver thread calls the application's `bufferSwitch` and publishes
+    the outputs.
+
+![Shutdown sequences: an application closes, audio stop on request refused while a client is attached, Control closes and leaves the engine running, and the engine process stops from the console, closing the API, the controller, the card and detaching the clients.](images/shutdown-sequence-en.svg)
+
+### Shutdown
+
+The four stops are independent; none triggers the others.
+
+12. **An application closes.** `stop` sets `running_`, signals S1 and joins
+    the driver thread, then publishes `Stopped`. `disposeBuffers` retires
+    the audio epoch. Destroying the COM object publishes `Detached`. If the
+    format changes while the application runs, the driver thread stops on
+    its own and the Windows pool delivers `kAsioResetRequest` to the host.
+13. **Detachment.** On the next scan, discovery no longer finds the DLL in
+    the process (or the process is gone): it writes `engineAttached = 0`,
+    signals S1 and removes the client. The worker reconciles: the
+    application's routes stay in `configuredRoutes`, waiting, and the graph
+    is recompiled without them.
+14. **Audio stop on request.** `engine.stop` is refused with
+    `ENGINE_CLIENTS_CONNECTED` while a client is attached. Otherwise the
+    worker goes `reconfiguring`, removes the runtime from the slot, stops
+    the card, waits for the callback to go quiescent, closes the card and
+    publishes `stopped`. The configuration is kept; `engine.start`
+    reapplies it.
+15. **Control closes.** `before-quit` closes the WebSocket and detaches the
+    engine process's pipes (`unref`) without stopping it. The engine keeps
+    serving the API and the applications; the next Control attaches to it
+    (step 1).
+16. **Engine process stop.** There is no API command to stop the process:
+    only Ctrl+C, Ctrl+Break, closing the console and Windows shutdown
+    signal S9. The main thread then stops the API (connections closed,
+    listener joined; Control receives `disconnect`), the controller (worker
+    woken through S4, runtime removed, card stopped and closed, window
+    destroyed, thread joined), then discovery (thread joined,
+    `engineAttached = 0` and S1 for every client, so that their driver
+    thread notices the detachment and stops). It logs "Engine process
+    stopped" and exits.

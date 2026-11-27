@@ -30,6 +30,255 @@ The product has three separate components: the virtual ASIO driver `TimoxVasio.d
 - `src/control_api_server.cpp`: inventory, configuration, and HTTP/WebSocket events.
 - `gui/electron/` and `gui/src/`: client interface for the documented API.
 
+## Memory spaces
+
+The diagram below locates every memory space in the system. Each box shows
+its type (private memory, shared section, kernel object, card driver
+buffers, file), the actors that write and read it, and its dimension; the
+numbers refer to the details that follow. The numeric examples correspond to
+a stereo application with 256-frame blocks.
+
+![TimoxVasio memory spaces, numbered 1 to 16: ASIO buffers, transport block and profile in the application process; control mapping, event and audio mapping in Windows shared memory; controller state, working buffers, planes, conversion planes, card ASIO buffers, compiled graph and meters in the engine process; configuration, profiles and log on disk. Each box carries its type, its actors and its dimension.](images/memory-spaces-en.svg)
+
+Five actors touch these spaces:
+
+- **C, card callback.** The physical ASIO driver's thread calls
+  `bufferSwitch`; `PhysicalAsioHost` converts the card buffers, then
+  `AudioRoutingRuntime::Process` reads the rings, applies the graph and
+  writes the rings. It is the engine's only real-time code.
+- **P, driver thread in the application.** Created by `TimoxVasio.dll` in
+  the host process, it waits for the event, copies the input ring into the
+  ASIO buffers, calls the application's `bufferSwitch`, then copies the
+  outputs back into the ring. The application only works inside that call.
+- **W, controller worker.** The `AudioController` thread that applies
+  configurations, opens the card, compiles and publishes the graph, and
+  writes the files.
+- **A, API threads.** The HTTP and WebSocket threads of `ControlApiServer`,
+  which read snapshots and meters and put commands on the worker's queue.
+- **D, card driver.** The hardware and its driver, which read and fill their
+  own ASIO buffers while C works on the other half.
+
+Application process (ASIO host and `TimoxVasio.dll`):
+
+1. **Driver ASIO buffers.** For each channel requested by `createBuffers`,
+   two buffers of `bufferFrames` float32 samples, one per channel (planar),
+   that P and the application alternate. Only P touches them, since the
+   application's `bufferSwitch` runs on that thread. Dimension: channels × 2
+   × frames × 4 B, that is 4 KiB for a stereo application.
+2. **Transport block.** Interleaved buffer used as a copy between the planar
+   ASIO buffers and the interleaved shared rings; this is where the
+   transposition happens (see "Interleaved or planar" below). P only.
+   Dimension: frames × max(input channels, output channels) × 4 B, that is
+   2 KiB for two channels.
+3. **Application profile.** Channel count announced to the host, read once by
+   P at DLL initialisation from `application-profiles.json` (15).
+
+Windows shared memory (named sections `Local\VASIO-<kind>-v9-<pid>-<driver>-<creation>`):
+
+4. **Control mapping "Map".** One section per application, for its whole
+   session: client state, requested and confirmed format, active channel
+   masks, underrun and overrun counters, stage measurements. P and W write
+   disjoint fields with atomic operations; C reads the epoch and the
+   attachment on every block, A and read-only tools (`vasio-status`) read
+   the state. About 2.6 KiB, one page.
+5. **Event "Event".** Auto-reset kernel object. C signals it after placing a
+   block in the input ring; P waits on it.
+6. **Audio mapping "Audio-…-<epoch>".** One section per application and per
+   `createBuffers`; the previous epoch is unmapped once the next is
+   published. It holds the active channel tables (2 × 256 × u16), two
+   interleaved rings of 16,384 frames × 256 float32 channels (16 MiB each)
+   and a measured-block index (16,384 × 40 B = 640 KiB). Each ring has
+   exactly one writer and one reader: P writes the application-to-engine
+   ring that C reads; C writes the engine-to-application ring that P reads.
+   About 34 MB committed per application; only active channels × 16,384
+   frames are actually used.
+
+Engine process (`TimoxVirtualAsioEngine.exe`):
+
+7. **Controller state and command queue.** State snapshot, event history and
+   the command queue to the worker. Under a mutex: W writes, A reads; the
+   queue has n producers (A) and one consumer (W). Bounded by the kept
+   history. Configuration (14) and profiles (15) go through here.
+8. **Working buffers.** Per client, `clientOutput` and `clientInput`:
+   interleaved copies of the block read from the ring and of the block to
+   write into it. C only; allocated off the callback, never reallocated.
+   Dimension: channels × frames × 4 B per direction, that is 2 KiB × 2 for
+   two channels.
+9. **Source and destination planes.** One row of `bufferFrames` per
+   endpoint, physical and active virtual alike, planar: the form on which the
+   graph applies gains and sums. C only. Dimension: endpoints × frames × 4 B
+   × 2, that is 8 KiB × 2 for two card channels and two application channels
+   in each direction.
+10. **Conversion planes.** In `PhysicalAsioHost`, one float32 row per routed
+    card channel, into and from which C converts the card's native type. C
+    only. Dimension: routed channels × frames × 4 B per direction.
+11. **Card ASIO buffers.** Allocated by the card driver in its native type,
+    two per routed channel. D uses one half while C fills or reads the
+    other; the tick swaps them. Dimension: 2 × frames × native size per
+    routed channel.
+12. **Compiled graph and `RealtimeCallbackSlot`.** Routes compiled into
+    {source, destination, linear gain, mute}, immutable after
+    `RoutingGraph::Create`. C reads them lock-free; W replaces the whole
+    runtime through an atomic pointer, then waits for quiescence before
+    destroying the old one. A few tens of bytes per route.
+13. **Meters.** Peak per endpoint in an `atomic<float>`, double banks of
+    stage counters, correlation sums. C writes; A reads at about 2 Hz.
+    Dimension: endpoints × 4 B plus fixed counters.
+
+Disk (`%LOCALAPPDATA%\TimoxVasio`):
+
+14. **`configuration.json`.** Physical driver, rate, block size and routes. W
+    writes it through atomic file replacement and reads it at engine start.
+    A few KiB.
+15. **`application-profiles.json`.** Channels announced per executable. W
+    writes it on `PUT /api/v1/application-profiles`; W reads it at start and
+    P at each DLL's initialisation (3). A few hundred bytes.
+16. **`logs\engine.log`.** Engine log and four rotated archives. W and A
+    write, never C or P; A reads it for `GET /api/v1/diagnostics`.
+
+### Interleaved or planar
+
+Two layouts coexist, and each serves a different need.
+
+- **Planar** (1, 9, 10, 11): one array per channel, frames in sequence. It is
+  ASIO's own form, which hands one buffer per channel, and the most efficient
+  form for the graph: applying a gain or summing two channels walks one
+  contiguous row, and an absent channel costs nothing.
+- **Interleaved** (2, 6, 8): the channels of one frame are contiguous
+  (`f0c0 f0c1 f1c0 f1c1 …`), with a stride equal to the number of active
+  channels. It is the form of the shared rings, for three reasons. A block of
+  `bufferFrames` for all channels is a single contiguous region, so one copy
+  per block (two at the ring's wrap) instead of one per channel. A single pair
+  of write and read counters covers all channels, so an application's
+  channels cannot drift relative to one another, and a block is either wholly
+  present or absent. The ring capacity does not depend on the channel count:
+  16,384 frames whatever the stride, and an application that opens only two
+  channels occupies only two channels per frame.
+
+The transport blocks (2) and the working buffers (8) are the two places
+where the transposition between these forms happens, once on each side of
+the ring, outside any lock.
+
+Two rules run through this map. Everything C touches (6, 8, 9, 10, 11, 12,
+13) is allocated before it and never reallocated while it runs; replacements
+go through a pointer swap and a wait for quiescence. Each shared ring (6) has
+a single writer and a single reader, which removes the need for a lock: each
+side only changes its own counter.
+
+## Threads and synchronisation
+
+The diagram below lists the threads of each process and the primitives
+through which they synchronise. Arrows go from the side that signals,
+writes or publishes to the side that waits or reads.
+
+![TimoxVasio threads and synchronisation: in each application, the host thread, the driver thread and the Windows pool; in the engine, the card callback, the controller worker, client discovery, API threads, per-command tasks and the main thread; between them, Win32 events, lock-free rings and atomics, mutexes, a command queue with futures and polling.](images/threads-sync-en.svg)
+
+Threads in each application (`TimoxVasio.dll`):
+
+- **T1, host thread.** The thread on which the application calls the
+  driver's COM methods: `init`, `createBuffers`, `start`, `stop`. It never
+  blocks on an engine primitive: `init` polls the engine attachment in the
+  control mapping (S3) every 10 ms for at most 2.5 s, and `start` polls the
+  audio generation acknowledgement the same way. `stop` sets `running_`,
+  signals event S1 to wake T2 and joins it (S11).
+- **T2, driver thread.** Created by `start`. On each turn it waits on S1 with
+  a 250 ms timeout, checks that the engine is still attached and that the
+  format has not changed, then, while a full block is available in the input
+  ring (S2), copies into the ASIO buffers, calls the application's
+  `bufferSwitch` and publishes the outputs into the output ring. If the
+  format changes, it stops on its own.
+- **T3, Windows thread pool.** `QueueUserWorkItem` serves two one-off tasks
+  that T2 cannot do itself: deliver `kAsioResetRequest` to the host off the
+  audio thread, and join T2 after its spontaneous stop to release the COM
+  reference it held.
+
+Engine threads (`TimoxVirtualAsioEngine.exe`):
+
+- **E1, main thread.** Starts E3, E2 then E5, prints `api.ready` on standard
+  output and waits on the stop event (S9). It then stops the three
+  components in reverse order.
+- **E2, controller worker.** The only thread allowed to open the card,
+  compile the graph, write the files and publish the state. Its loop waits
+  at most 20 ms on `MsgWaitForMultipleObjectsEx`: either the S4 queue holds
+  tasks, or the ASIO message window received a message (some drivers need
+  one), or the timeout expires. On each turn it checks the sample-rate
+  change flagged by E4, reconciles routes with the present clients (hot
+  swap at most every 250 ms, 2 s after a failure), and every 5 s consumes
+  the buffer-health and stage-measurement counters.
+- **E3, client discovery.** Every 250 ms, enumerates processes, opens the
+  control mapping of new clients, marks them attached (S3) and detaches
+  those whose process vanished or whose PID was recycled. The list is
+  protected by the clients mutex (S8).
+- **E4, card callback.** Thread created and paced by the physical ASIO
+  driver. It never waits: it reads the available rings (S2), applies the
+  graph, writes the rings, signals S1 for each client, drops its
+  measurements into atomics (S7) and reads the epoch and attachment in S3.
+  It reaches the current runtime through the callback slot (S6).
+- **E5, API threads.** A `cpp-httplib` listener thread accepts connections
+  and hands them to a pool of at least eight threads. An HTTP request reads
+  a snapshot (S5), the meters (S7) or the log. A WebSocket connection
+  occupies one pool thread for its whole lifetime: read with a 100 ms
+  timeout, state changes sent on every turn, meters every 500 ms, inventory
+  when changed, correlation every 100 ms.
+- **E6, per-command task.** Each WebSocket command runs in a `std::async` so
+  that the connection loop keeps relaying state changes while the command
+  waits for the worker through S4 (it polls the future every 10 ms).
+- **C, Timox VASIO Control.** A separate process: the Electron main process
+  launches the engine, opens a WebSocket connection (S12) to E5 and reopens
+  it if it drops; the renderer only talks to main through IPC.
+
+Synchronisation primitives:
+
+- **S1, block event.** Auto-reset kernel object `Local\VASIO-Event-…`. E4
+  signals it after writing the input ring; T2 waits on it. E3 also signals
+  it when detaching a client, so that T2 wakes up and notices the engine is
+  gone.
+- **S2, SPSC rings.** Two rings per application in the audio mapping, each
+  with a write counter and a read counter changed through `Interlocked`
+  operations. One writer and one reader per ring, hence no lock.
+- **S3, control mapping.** Shared fields changed through atomic operations:
+  T1 publishes the state and requested format, E3 the attachment, E2 the
+  confirmed format and the generation acknowledgement, E4 reads the current
+  epoch on every block, T1 polls the attachment and the acknowledgement.
+- **S4, command queue and future.** `AudioController::Invoke` wraps the task
+  in a `packaged_task`, pushes it onto a mutex-protected `deque`, signals an
+  auto-reset event, then blocks on the future. E2 drains the queue on each
+  wake-up. The caller (E5 or E6) therefore waits for its command to actually
+  finish; the controller's `Start` and `Stop` wait the same way on the
+  startup event (S10).
+- **S5, state mutex.** Protects the state snapshot and the event history: E2
+  writes, E5 reads (`Snapshot`, `EventsSince`). Two neighbouring mutexes
+  protect the buffer health and the measurement window the same way.
+- **S6, callback slot.** `RealtimeCallbackSlot`: an atomic pointer to the
+  current runtime and a counter of callbacks in flight. E2 publishes the new
+  pointer, then waits for the counter to drop to zero (`Sleep(1)` in a loop)
+  before destroying the old runtime; E4 only does an atomic load.
+- **S7, measurement atomics.** Peaks per endpoint, card timing counters,
+  double banks of stage counters, correlation sums, sample-rate change flag.
+  E4 writes; E2 and E5 read or consume. The double banks use a generation
+  and an in-flight counter so that E2 can reset a bank without losing a
+  write from E4.
+- **S8, clients mutex.** Protects E3's client list. Readers (E2, E5) get a
+  `shared_ptr` copy to each mapping, which pins its lifetime while a runtime
+  or a snapshot is built.
+- **S9, stop event.** Manual-reset event signalled by the console handler
+  (Ctrl+C, close) or by a stop request received by E5; E1 waits on it.
+- **S10, startup event.** Manual-reset event signalled by E2 once its window
+  is created and its configuration restored; `AudioController::Start` waits
+  on it before returning to E1.
+- **S11, `running_` and thread mutex.** In the DLL, an atomic `running_` and a
+  mutex protect the creation and joining of T2 from T1 or T3; a
+  `thread_local` variable keeps T2 from trying to join itself.
+- **S12, WebSocket.** Local connection between Control and E5, with a
+  declared subprotocol; commands carry an identifier and are acknowledged
+  one by one.
+
+Three rules sum up this diagram. E4 and T2 never take a mutex or wait for
+another thread: they only touch atomics, rings and one event. Everything
+that changes the configuration goes through E2, serially, through the S4
+queue. API threads only block on short mutexes or on the future of a
+command they submitted themselves.
+
 ## Artifacts and contracts
 
 - Driver DLL: `TimoxVasio.dll`; CMake target: `TimoxVasio`.
