@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" font-family="Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">One TimoxVasio clock cycle: 256 frames at 48 kHz, 5.33 ms between two ticks</title>
+<desc id="d">At tick k, the engine callback reads the applications' output rings, applies the graph, writes the card outputs, writes the input rings and signals the applications. Each application's TimoxVasio driver copies the ring into the ASIO buffers, calls bufferSwitch, then copies the outputs back into the ring. The produced block is read by the engine at the next tick and played by the card during the next cycle.</desc>
+<defs>
+  <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#555"/></marker>
+  <marker id="ac" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0f8b8d"/></marker>
+</defs>
+<rect width="1280" height="720" fill="#ffffff"/>
+<text x="30" y="34" font-size="18" text-anchor="start" fill="#222" font-weight="700">One TimoxVasio clock cycle: 256 frames at 48 kHz, 5.33 ms between two ticks</text>
+<rect x="190" y="92" width="1072" height="60" rx="4" fill="#f6f6f6"/>
+<rect x="190" y="172" width="1072" height="80" rx="4" fill="#f6f6f6"/>
+<rect x="190" y="272" width="1072" height="90" rx="4" fill="#f6f6f6"/>
+<rect x="190" y="382" width="1072" height="80" rx="4" fill="#f6f6f6"/>
+<rect x="190" y="482" width="1072" height="60" rx="4" fill="#f6f6f6"/>
+<text x="178" y="120" font-size="14" text-anchor="end" fill="#222" font-weight="700">ASIO card</text>
+<text x="178" y="137" font-size="11.5" text-anchor="end" fill="#666">master clock</text>
+<text x="178" y="208" font-size="14" text-anchor="end" fill="#222" font-weight="700">Engine callback</text>
+<text x="178" y="225" font-size="11.5" text-anchor="end" fill="#666">card thread</text>
+<text x="178" y="312" font-size="14" text-anchor="end" fill="#222" font-weight="700">Shared ring</text>
+<text x="178" y="329" font-size="11.5" text-anchor="end" fill="#666">one per application</text>
+<text x="178" y="418" font-size="14" text-anchor="end" fill="#222" font-weight="700">TimoxVasio.dll</text>
+<text x="178" y="435" font-size="11.5" text-anchor="end" fill="#666">thread in the application</text>
+<text x="178" y="510" font-size="14" text-anchor="end" fill="#222" font-weight="700">Application</text>
+<text x="178" y="527" font-size="11.5" text-anchor="end" fill="#666">DAW, Mixxx…</text>
+<line x1="190" y1="72" x2="1262" y2="72" stroke="#555" stroke-width="1.3" marker-end="url(#a)"/>
+<text x="1260" y="66" font-size="11.5" text-anchor="end" fill="#666">time</text>
+<line x1="200" y1="48" x2="200" y2="556" stroke="#222" stroke-width="1" stroke-dasharray="5 4" opacity="0.6"/>
+<text x="200" y="60" font-size="13" text-anchor="middle" fill="#222" font-weight="700" font-family="Cascadia Mono, Consolas, Menlo, monospace">tick k</text>
+<line x1="1010" y1="48" x2="1010" y2="556" stroke="#222" stroke-width="1" stroke-dasharray="5 4" opacity="0.6"/>
+<text x="1010" y="60" font-size="13" text-anchor="middle" fill="#222" font-weight="700" font-family="Cascadia Mono, Consolas, Menlo, monospace">tick k+1</text>
+<text x="605.0" y="86" font-size="11.5" text-anchor="middle" fill="#666">cycle k: one block of 256 frames</text>
+<text x="1136.0" y="86" font-size="11.5" text-anchor="middle" fill="#666">cycle k+1: same, halves swapped</text>
+<rect x="206" y="102" width="798" height="40" rx="4" fill="#ffffff" stroke="#555" stroke-width="1"/>
+<text x="605.0" y="126.5" font-size="13" text-anchor="middle" fill="#222">hardware plays output [1] and captures input [1]; software works on half [0]</text>
+<rect x="1016" y="102" width="244" height="40" rx="4" fill="#dff3f3" stroke="#0f8b8d" stroke-width="1.6"/>
+<text x="1138.0" y="126.4" font-size="12.5" text-anchor="middle" fill="#0f8b8d" font-weight="700">plays output [0]: block k leaves</text>
+<rect x="206" y="180" width="110" height="64" rx="4" fill="#ffffff" stroke="#555" stroke-width="1"/>
+<text x="261.0" y="200.5" font-size="11.5" text-anchor="middle" fill="#222">① reads the</text>
+<text x="261.0" y="216.0" font-size="11.5" text-anchor="middle" fill="#222">applications'</text>
+<text x="261.0" y="231.5" font-size="11.5" text-anchor="middle" fill="#222">output rings</text>
+<rect x="320" y="180" width="110" height="64" rx="4" fill="#ffffff" stroke="#555" stroke-width="1"/>
+<text x="375.0" y="200.5" font-size="11.5" text-anchor="middle" fill="#222">② applies the</text>
+<text x="375.0" y="216.0" font-size="11.5" text-anchor="middle" fill="#222">graph: gains,</text>
+<text x="375.0" y="231.5" font-size="11.5" text-anchor="middle" fill="#222">mute, sum</text>
+<rect x="434" y="180" width="110" height="64" rx="4" fill="#ffffff" stroke="#555" stroke-width="1"/>
+<text x="489.0" y="200.5" font-size="11.5" text-anchor="middle" fill="#222">③ writes the</text>
+<text x="489.0" y="216.0" font-size="11.5" text-anchor="middle" fill="#222">card outputs,</text>
+<text x="489.0" y="231.5" font-size="11.5" text-anchor="middle" fill="#222">half [0]</text>
+<rect x="548" y="180" width="110" height="64" rx="4" fill="#ffffff" stroke="#555" stroke-width="1"/>
+<text x="603.0" y="200.5" font-size="11.5" text-anchor="middle" fill="#222">④ writes the</text>
+<text x="603.0" y="216.0" font-size="11.5" text-anchor="middle" fill="#222">input rings,</text>
+<text x="603.0" y="231.5" font-size="11.5" text-anchor="middle" fill="#222">signals the apps</text>
+<text x="836.0" y="216" font-size="11.5" text-anchor="middle" fill="#666">free margin until the next tick</text>
+<rect x="1016" y="180" width="110" height="64" rx="4" fill="#dff3f3" stroke="#0f8b8d" stroke-width="1.6"/>
+<text x="1071.0" y="200.5" font-size="11.5" text-anchor="middle" fill="#0f8b8d" font-weight="700">① reads block k</text>
+<text x="1071.0" y="216.0" font-size="11.5" text-anchor="middle" fill="#222">from the</text>
+<text x="1071.0" y="231.5" font-size="11.5" text-anchor="middle" fill="#222">output ring</text>
+<rect x="1130" y="180" width="110" height="64" rx="4" fill="#dff3f3" stroke="#0f8b8d" stroke-width="1.6"/>
+<text x="1185.0" y="200.5" font-size="11.5" text-anchor="middle" fill="#0f8b8d" font-weight="700">③ writes block k</text>
+<text x="1185.0" y="216.0" font-size="11.5" text-anchor="middle" fill="#222">into the card,</text>
+<text x="1185.0" y="231.5" font-size="11.5" text-anchor="middle" fill="#222">half [1]</text>
+<rect x="206" y="280" width="1054" height="32" rx="16" fill="#ffffff" stroke="#555" stroke-dasharray="3 3"/>
+<text x="222" y="301" font-size="11.5" text-anchor="start" fill="#666">input ring: engine to application</text>
+<rect x="206" y="322" width="1054" height="32" rx="16" fill="#ffffff" stroke="#555" stroke-dasharray="3 3"/>
+<text x="222" y="343" font-size="11.5" text-anchor="start" fill="#666">output ring: application to engine</text>
+<rect x="640" y="285" width="84" height="22" rx="4" fill="#ffffff" stroke="#555" stroke-width="1"/>
+<text x="682.0" y="300.0" font-size="11.5" text-anchor="middle" fill="#222">inputs k</text>
+<rect x="900" y="327" width="84" height="22" rx="4" fill="#dff3f3" stroke="#0f8b8d" stroke-width="1.6"/>
+<text x="942.0" y="342.0" font-size="11.5" text-anchor="middle" fill="#0f8b8d" font-weight="700">block k</text>
+<text x="582" y="343" font-size="11.5" text-anchor="start" fill="#666">block k waits here until tick k+1</text>
+<text x="440.0" y="418" font-size="12.5" text-anchor="middle" fill="#666">waits for the engine signal</text>
+<text x="440.0" y="436" font-size="11.5" text-anchor="middle" fill="#666" font-family="Cascadia Mono, Consolas, Menlo, monospace">WaitForClientSignal</text>
+<rect x="680" y="390" width="100" height="64" rx="4" fill="#ffffff" stroke="#555" stroke-width="1"/>
+<text x="730.0" y="410.5" font-size="11.5" text-anchor="middle" fill="#222">① input ring</text>
+<text x="730.0" y="426.0" font-size="11.5" text-anchor="middle" fill="#222">to ASIO</text>
+<text x="730.0" y="441.5" font-size="11.5" text-anchor="middle" fill="#222">buffers [0]</text>
+<rect x="784" y="390" width="100" height="64" rx="4" fill="#ffffff" stroke="#555" stroke-width="1"/>
+<text x="834.0" y="410.5" font-size="11.5" text-anchor="middle" fill="#222">② calls the</text>
+<text x="834.0" y="426.0" font-size="11.5" text-anchor="middle" fill="#222">application's</text>
+<text x="834.0" y="441.5" font-size="11.5" text-anchor="middle" fill="#222">bufferSwitch(0)</text>
+<rect x="888" y="390" width="100" height="64" rx="4" fill="#dff3f3" stroke="#0f8b8d" stroke-width="1.6"/>
+<text x="938.0" y="410.5" font-size="11.5" text-anchor="middle" fill="#0f8b8d" font-weight="700">③ buffers [0]</text>
+<text x="938.0" y="426.0" font-size="11.5" text-anchor="middle" fill="#222">to the</text>
+<text x="938.0" y="441.5" font-size="11.5" text-anchor="middle" fill="#222">output ring</text>
+<text x="440.0" y="508" font-size="12.5" text-anchor="middle" fill="#222">the application reads its inputs [0] and writes its outputs [0]:</text>
+<text x="440.0" y="526" font-size="12.5" text-anchor="middle" fill="#0f8b8d" font-weight="700">this is where block k is born</text>
+<rect x="784" y="492" width="100" height="40" rx="4" fill="#dff3f3" stroke="#0f8b8d" stroke-width="1.6"/>
+<text x="834.0" y="508.2" font-size="12" text-anchor="middle" fill="#0f8b8d" font-weight="700">processes</text>
+<text x="834.0" y="524.2" font-size="12" text-anchor="middle" fill="#222">256 frames</text>
+<line x1="600" y1="244" x2="660" y2="285" stroke="#555" stroke-width="1.3" marker-end="url(#a)"/>
+<line x1="690" y1="307" x2="720" y2="390" stroke="#555" stroke-width="1.3" marker-end="url(#a)"/>
+<line x1="824" y1="454" x2="824" y2="492" stroke="#555" stroke-width="1.3" marker-end="url(#a)"/>
+<line x1="844" y1="492" x2="844" y2="454" stroke="#555" stroke-width="1.3" marker-end="url(#a)"/>
+<line x1="938" y1="390" x2="940" y2="349" stroke="#0f8b8d" stroke-width="1.8" marker-end="url(#ac)"/>
+<path d="M 984 338 L 1061 338 L 1061 245" fill="none" stroke="#0f8b8d" stroke-width="1.8" marker-end="url(#ac)"/>
+<path d="M 1185 180 L 1185 143" fill="none" stroke="#0f8b8d" stroke-width="1.8" marker-end="url(#ac)"/>
+<line x1="680" y1="566" x2="988" y2="566" stroke="#222" stroke-width="1.2"/>
+<line x1="680" y1="560" x2="680" y2="572" stroke="#222" stroke-width="1.2"/>
+<line x1="988" y1="560" x2="988" y2="572" stroke="#222" stroke-width="1.2"/>
+<text x="834" y="586" font-size="12" text-anchor="middle" fill="#222">the application has the rest of the cycle: everything must finish before tick k+1</text>
+<text x="834" y="603" font-size="12" text-anchor="middle" fill="#666">otherwise the engine reads zeros at tick k+1, counts an underrun and carries on</text>
+<rect x="30" y="637" width="28" height="14" rx="3" fill="#dff3f3" stroke="#0f8b8d" stroke-width="1.6"/>
+<text x="68" y="648" font-size="12" text-anchor="start" fill="#222">path of block k: produced during cycle k, read by the engine at tick k+1, played by the card during cycle k+1</text>
+<line x1="30" y1="670" x2="58" y2="670" stroke="#222" stroke-dasharray="5 4" opacity="0.6"/>
+<text x="68" y="674" font-size="12" text-anchor="start" fill="#222">clock tick: bufferSwitch call of the physical card, the system's only cadence source</text>
+<text x="30" y="700" font-size="11.5" text-anchor="start" fill="#666">Callback durations are stretched for legibility: a few tens of microseconds in practice, against a 5.33 ms budget.</text>
+</svg>

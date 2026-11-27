@@ -111,6 +111,48 @@ sequenceDiagram
 
 On each physical callback, the engine reads available client output blocks, applies the graph, fills physical outputs, writes virtual inputs into the mappings, and wakes client callbacks. A client callback reads its ASIO inputs, lets the application produce outputs, then publishes them for a later engine callback. Callbacks do not communicate directly between applications; they pass through the engine and graph. The engine processes active channels declared at allocation.
 
+### Timeline of one clock cycle
+
+The diagram below places the same steps on the time axis, for a block of
+256 frames at 48 kHz, that is 5.33 ms between two card ticks. It follows a
+single block, noted `k`, from the application to the card.
+
+![Timeline of one clock cycle: at tick k, the engine callback reads the applications' output rings, applies the graph, writes the card outputs, writes the input rings and signals the applications; the TimoxVasio driver copies the ring into the ASIO buffers, calls bufferSwitch, copies the outputs back into the ring; the produced block is read by the engine at the next tick.](images/asio-clock-cycle-en.svg)
+
+How to read it:
+
+1. **Tick.** The physical card has finished playing one half of its buffers
+   and calls `bufferSwitch` naming the other half. That is the system's only
+   cadence: neither the engine nor the applications have a clock of their
+   own.
+2. **Engine callback, steps ① to ④.** On the card thread, the engine reads
+   from each application's output ring the block produced during the
+   previous cycle, applies the graph (gain, mute, sum), copies the physical
+   destinations into the buffer half the card just released, writes the
+   virtual destinations into each application's input ring and signals its
+   driver. The whole takes a few tens of microseconds.
+3. **TimoxVasio driver, steps ① to ③.** In the application's process, the
+   driver thread was waiting for that signal. It copies the block from the
+   input ring into the ASIO input buffers, calls the application's
+   `bufferSwitch` with the index of the current half, then copies the ASIO
+   output buffers into the output ring and flips the index.
+4. **Wait.** Block `k` stays in the output ring until tick `k+1`, where the
+   engine reads it and writes it into the card; the card plays it during
+   cycle `k+1`. There is therefore one block of latency per direction, and it
+   is constant.
+5. **Overrun.** If the application has not returned its block before tick
+   `k+1`, the engine reads zeros, increments the underrun counter and carries
+   on: the other applications and the card are not interrupted.
+
+An ASIO channel is not a queue: it is a pair of fixed-size buffers per
+channel, created by `createBuffers`, of which the hardware uses one half while
+the software fills the other. The queue is TimoxVasio's shared ring: a
+circular buffer in shared memory holding 16,384 frames, interleaved over the
+channels actually opened, with a write counter and a read counter whose
+position is taken modulo the capacity. There is no allocation and no lock:
+each side only writes its own counter, and the underrun and overrun counters
+published by the API measure the mismatches.
+
 Profiles do not resize the rings: each client keeps transport capacity for up to 256 channels per direction. They only limit what the application can discover and allocate. Thus two applications with different profiles can communicate through common channels made active and connected by API routes.
 
 ## 4. Sequence relevant to a Mixxx PR

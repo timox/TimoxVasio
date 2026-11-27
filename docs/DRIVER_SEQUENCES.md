@@ -143,6 +143,47 @@ sorties, puis publie celles-ci pour un callback moteur suivant. Les callbacks
 ne communiquent pas directement entre applications : ils passent par le moteur
 et le graphe. Le moteur traite les canaux actifs déclarés à l'allocation.
 
+### Chronologie d'un cycle d'horloge
+
+Le schéma ci-dessous place les mêmes étapes sur l'axe du temps, pour un
+bloc de 256 frames à 48 kHz, soit 5,33 ms entre deux ticks de la carte. Il
+suit un seul bloc, noté `k`, depuis l'application jusqu'à la carte.
+
+![Chronologie d'un cycle d'horloge : au tick k, le callback du moteur lit les anneaux de sortie des applications, applique le graphe, écrit les sorties de la carte, écrit les anneaux d'entrée et signale les applications ; le pilote TimoxVasio copie l'anneau dans les tampons ASIO, appelle bufferSwitch, recopie les sorties dans l'anneau ; le bloc produit est lu par le moteur au tick suivant.](images/asio-clock-cycle-fr.svg)
+
+Lecture du schéma :
+
+1. **Tick.** La carte physique a fini de jouer une moitié de ses tampons et
+   appelle `bufferSwitch` en désignant l'autre moitié. C'est la seule
+   cadence du système : ni le moteur ni les applications n'ont d'horloge
+   propre.
+2. **Callback moteur, étapes ① à ④.** Sur le thread de la carte, le moteur
+   lit dans l'anneau de sortie de chaque application le bloc produit au cycle
+   précédent, applique le graphe (gain, mute, somme), copie les destinations
+   physiques dans la moitié de tampon libérée par la carte, écrit les
+   destinations virtuelles dans l'anneau d'entrée de chaque application et
+   signale son pilote. L'ensemble prend quelques dizaines de microsecondes.
+3. **Pilote TimoxVasio, étapes ① à ③.** Dans le processus de l'application,
+   le thread du pilote attendait ce signal. Il copie le bloc de l'anneau
+   d'entrée vers les tampons ASIO d'entrée, appelle le `bufferSwitch` de
+   l'application avec l'indice de la moitié courante, puis recopie les
+   tampons ASIO de sortie vers l'anneau de sortie et inverse l'indice.
+4. **Attente.** Le bloc `k` reste dans l'anneau de sortie jusqu'au tick
+   `k+1`, où le moteur le lit et l'écrit dans la carte ; la carte le joue
+   pendant le cycle `k+1`. Il y a donc un bloc de latence par sens, constant.
+5. **Dépassement.** Si l'application n'a pas rendu son bloc avant le tick
+   `k+1`, le moteur lit des zéros, incrémente le compteur d'underrun et
+   continue : les autres applications et la carte ne sont pas interrompues.
+
+Un canal ASIO n'est pas une file d'attente : c'est une paire de tampons de
+taille fixe par canal, créée par `createBuffers`, dont le matériel utilise une
+moitié pendant que le logiciel remplit l'autre. La file est l'anneau partagé
+de TimoxVasio : un tampon circulaire en mémoire partagée de 16 384 frames,
+entrelacé sur les canaux réellement ouverts, avec un compteur d'écriture et un
+compteur de lecture dont la position est prise modulo la capacité. Il n'y a
+ni allocation ni verrou : chaque côté n'écrit que son compteur, et les
+compteurs d'underrun et d'overrun publiés par l'API mesurent les décalages.
+
 Les profils ne redimensionnent pas les anneaux : chaque client conserve un
 transport pouvant contenir jusqu'à 256 canaux par direction. Ils limitent
 uniquement ce que l'application est autorisée à découvrir et à allouer. Ainsi,
