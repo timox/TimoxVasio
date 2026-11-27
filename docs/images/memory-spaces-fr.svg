@@ -1,0 +1,163 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1202 1231" width="1202" height="1231" font-family="Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">Espaces mémoire de TimoxVasio : fonction, accès et dimensions</title>
+<desc id="d">Carte des espaces mémoire par emplacement : tampons ASIO et bloc de transport dans le processus de l'application ; mapping de contrôle, événement et mapping audio à deux anneaux en mémoire partagée Windows ; tampons de travail, plans, graphe compilé, mesures, hôte physique et état du contrôleur dans le processus moteur ; fichiers de configuration, profils et journaux sur disque. Chaque espace indique ses écrivains et lecteurs et sa taille.</desc>
+<defs>
+  <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#555"/></marker>
+  <marker id="ac" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0f8b8d"/></marker>
+</defs>
+<rect width="1202" height="1231" fill="#ffffff"/>
+<text x="30" y="36" font-size="18" text-anchor="start" fill="#222" font-weight="700">Espaces mémoire de TimoxVasio : fonction, accès et dimensions</text>
+<text x="30" y="63" font-size="11" text-anchor="start" fill="#666">accès : qui écrit, qui lit</text>
+<text x="30" y="83" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">#</text>
+<text x="50" y="83" font-size="11" text-anchor="start" fill="#666">dimension : formule, puis exemple pour une application stéréo à 256 frames</text>
+<line x1="640" y1="58" x2="670" y2="58" stroke="#0f8b8d" stroke-width="2" marker-end="url(#ac)"/>
+<text x="680" y="62" font-size="11" text-anchor="start" fill="#666">chemin des échantillons audio</text>
+<line x1="640" y1="79" x2="670" y2="79" stroke="#555" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#a)"/>
+<text x="680" y="83" font-size="11" text-anchor="start" fill="#666">contrôle et configuration</text>
+<rect x="30" y="110" width="272" height="1055.5" rx="6" fill="#f6f6f6"/>
+<text x="166.0" y="130" font-size="13.5" text-anchor="middle" fill="#222" font-weight="700">Processus de l'application</text>
+<text x="166.0" y="146" font-size="10.5" text-anchor="middle" fill="#666" font-family="Cascadia Mono, Consolas, Menlo, monospace">hôte ASIO + TimoxVasio.dll</text>
+<rect x="320" y="110" width="272" height="1055.5" rx="6" fill="#f6f6f6"/>
+<text x="456.0" y="130" font-size="13.5" text-anchor="middle" fill="#222" font-weight="700">Mémoire partagée Windows</text>
+<text x="456.0" y="146" font-size="10.5" text-anchor="middle" fill="#666" font-family="Cascadia Mono, Consolas, Menlo, monospace">Local\VASIO-&lt;type&gt;-v9-&lt;pid&gt;-&lt;pilote&gt;-…</text>
+<rect x="610" y="110" width="272" height="1055.5" rx="6" fill="#f6f6f6"/>
+<text x="746.0" y="130" font-size="13.5" text-anchor="middle" fill="#222" font-weight="700">Processus moteur</text>
+<text x="746.0" y="146" font-size="10.5" text-anchor="middle" fill="#666" font-family="Cascadia Mono, Consolas, Menlo, monospace">TimoxVirtualAsioEngine.exe</text>
+<rect x="900" y="110" width="272" height="1055.5" rx="6" fill="#f6f6f6"/>
+<text x="1036.0" y="130" font-size="13.5" text-anchor="middle" fill="#222" font-weight="700">Disque</text>
+<text x="1036.0" y="146" font-size="10.5" text-anchor="middle" fill="#666" font-family="Cascadia Mono, Consolas, Menlo, monospace">%LOCALAPPDATA%\TimoxVasio</text>
+<rect x="38" y="154" width="256" height="123" rx="5" fill="#ffffff" stroke="#555"/>
+<text x="48" y="174" font-size="12.5" text-anchor="start" fill="#222" font-weight="700">Tampons ASIO du pilote virtuel</text>
+<text x="48" y="191" font-size="11" text-anchor="start" fill="#222">2 tampons × bufferFrames float32 par voie</text>
+<text x="48" y="205.5" font-size="11" text-anchor="start" fill="#222">ouverte par createBuffers (double buffer)</text>
+<text x="48" y="220.0" font-size="11" text-anchor="start" fill="#666">écrit et lu par le thread du pilote, qui</text>
+<text x="48" y="234.5" font-size="11" text-anchor="start" fill="#666">appelle aussi le bufferSwitch de l'appli</text>
+<text x="48" y="249.0" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">voies × 2 × frames × 4 o</text>
+<text x="48" y="263.5" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">stéréo, 256 frames : 4 Kio</text>
+<rect x="38" y="289.0" width="256" height="108" rx="5" fill="#ffffff" stroke="#555"/>
+<text x="48" y="309.0" font-size="12.5" text-anchor="start" fill="#222" font-weight="700">Bloc de transport (transportBlock_)</text>
+<text x="48" y="326.0" font-size="11" text-anchor="start" fill="#222">tampon entrelacé de copie entre les</text>
+<text x="48" y="340.5" font-size="11" text-anchor="start" fill="#222">tampons ASIO et les anneaux partagés</text>
+<text x="48" y="355.0" font-size="11" text-anchor="start" fill="#666">1 seul thread : celui du pilote</text>
+<text x="48" y="369.5" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">frames × max(in, out) × 4 o</text>
+<text x="48" y="384.0" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">2 voies, 256 frames : 2 Kio</text>
+<rect x="38" y="409.5" width="256" height="94" rx="5" fill="#ffffff" stroke="#555"/>
+<text x="48" y="429.5" font-size="12.5" text-anchor="start" fill="#222" font-weight="700">Profil d'application</text>
+<text x="48" y="446.5" font-size="11" text-anchor="start" fill="#222">nombre de voies annoncé par exécutable</text>
+<text x="48" y="461.0" font-size="11" text-anchor="start" fill="#666">lu par la DLL à son initialisation</text>
+<text x="48" y="475.5" font-size="11" text-anchor="start" fill="#666">dans application-profiles.json</text>
+<text x="48" y="490.0" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">quelques lignes JSON</text>
+<rect x="328" y="154" width="256" height="138" rx="5" fill="#ffffff" stroke="#555"/>
+<text x="338" y="174" font-size="12.5" text-anchor="start" fill="#222" font-weight="700">Mapping de contrôle « Map »</text>
+<text x="338" y="191" font-size="11" text-anchor="start" fill="#222">1 par application, pour toute sa session :</text>
+<text x="338" y="205.5" font-size="11" text-anchor="start" fill="#222">état, format demandé et confirmé, masques</text>
+<text x="338" y="220.0" font-size="11" text-anchor="start" fill="#222">de voies actives, compteurs, mesures d'étape</text>
+<text x="338" y="234.5" font-size="11" text-anchor="start" fill="#666">écrit par la DLL et par le moteur, sur des</text>
+<text x="338" y="249.0" font-size="11" text-anchor="start" fill="#666">champs disjoints, en opérations atomiques</text>
+<text x="338" y="263.5" font-size="11" text-anchor="start" fill="#666">lu par le moteur, la DLL, vasio-status</text>
+<text x="338" y="278.0" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">≈ 2,6 Kio (une page)</text>
+<rect x="328" y="303.5" width="256" height="108" rx="5" fill="#ffffff" stroke="#555"/>
+<text x="338" y="323.5" font-size="12.5" text-anchor="start" fill="#222" font-weight="700">Événement « Event »</text>
+<text x="338" y="340.5" font-size="11" text-anchor="start" fill="#222">réveil du thread du pilote après chaque</text>
+<text x="338" y="355.0" font-size="11" text-anchor="start" fill="#222">bloc déposé dans l'anneau d'entrée</text>
+<text x="338" y="369.5" font-size="11" text-anchor="start" fill="#666">signalé par le callback carte (moteur)</text>
+<text x="338" y="384.0" font-size="11" text-anchor="start" fill="#666">attendu par le thread du pilote</text>
+<text x="338" y="398.5" font-size="11" text-anchor="start" fill="#222">objet noyau, remise à zéro automatique</text>
+<rect x="328" y="424.0" width="256" height="254" rx="5" fill="#ffffff" stroke="#555"/>
+<text x="338" y="444.0" font-size="12.5" text-anchor="start" fill="#222" font-weight="700">Mapping audio « Audio-…-&lt;époque&gt; »</text>
+<text x="338" y="461.0" font-size="11" text-anchor="start" fill="#222">1 par application et par createBuffers ;</text>
+<text x="338" y="475.5" font-size="11" text-anchor="start" fill="#222">l'ancienne époque est démappée à la suivante</text>
+<text x="338" y="490.0" font-size="11" text-anchor="start" fill="#222">tables de voies actives : 2 × 256 × u16</text>
+<text x="338" y="504.5" font-size="11" text-anchor="start" fill="#222">anneau appli → moteur (clientToEngine)</text>
+<text x="338" y="519.0" font-size="11" text-anchor="start" fill="#666">1 écrivain : thread du pilote</text>
+<text x="338" y="533.5" font-size="11" text-anchor="start" fill="#666">1 lecteur : callback carte</text>
+<text x="338" y="548.0" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">16 384 × 256 voies × 4 o = 16 Mio</text>
+<text x="338" y="562.5" font-size="11" text-anchor="start" fill="#222">anneau moteur → appli (engineToClient)</text>
+<text x="338" y="577.0" font-size="11" text-anchor="start" fill="#666">1 écrivain : callback carte</text>
+<text x="338" y="591.5" font-size="11" text-anchor="start" fill="#666">1 lecteur : thread du pilote</text>
+<text x="338" y="606.0" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">16 Mio, même forme</text>
+<text x="338" y="620.5" font-size="11" text-anchor="start" fill="#222">index des blocs mesurés (sampledOutput)</text>
+<text x="338" y="635.0" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">16 384 × 40 o = 640 Kio</text>
+<text x="338" y="649.5" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">total ≈ 34 Mo engagés par appli ;</text>
+<text x="338" y="664.0" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">utilisé : voies actives × 16 384</text>
+<rect x="618" y="154" width="256" height="123" rx="5" fill="#ffffff" stroke="#555"/>
+<text x="628" y="174" font-size="12.5" text-anchor="start" fill="#222" font-weight="700">Tampons de travail par client</text>
+<text x="628" y="191" font-size="11" text-anchor="start" fill="#222">clientOutput, clientInput : copies</text>
+<text x="628" y="205.5" font-size="11" text-anchor="start" fill="#222">entrelacées du bloc lu ou à écrire</text>
+<text x="628" y="220.0" font-size="11" text-anchor="start" fill="#666">1 thread : callback carte ; alloués</text>
+<text x="628" y="234.5" font-size="11" text-anchor="start" fill="#666">hors callback, jamais réalloués</text>
+<text x="628" y="249.0" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">voies × frames × 4 o par sens</text>
+<text x="628" y="263.5" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">2 voies, 256 frames : 2 Kio × 2</text>
+<rect x="618" y="289.0" width="256" height="108" rx="5" fill="#ffffff" stroke="#555"/>
+<text x="628" y="309.0" font-size="12.5" text-anchor="start" fill="#222" font-weight="700">Plans source et destination</text>
+<text x="628" y="326.0" font-size="11" text-anchor="start" fill="#222">une ligne de bufferFrames par endpoint :</text>
+<text x="628" y="340.5" font-size="11" text-anchor="start" fill="#222">voies de la carte + voies actives des clients</text>
+<text x="628" y="355.0" font-size="11" text-anchor="start" fill="#666">1 thread : callback carte</text>
+<text x="628" y="369.5" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">endpoints × frames × 4 o × 2</text>
+<text x="628" y="384.0" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">8 endpoints, 256 frames : 8 Kio × 2</text>
+<rect x="618" y="409.5" width="256" height="123" rx="5" fill="#ffffff" stroke="#555"/>
+<text x="628" y="429.5" font-size="12.5" text-anchor="start" fill="#222" font-weight="700">Hôte physique</text>
+<text x="628" y="446.5" font-size="11" text-anchor="start" fill="#222">plans de conversion float32 pour les voies</text>
+<text x="628" y="461.0" font-size="11" text-anchor="start" fill="#222">routées, et tampons ASIO de la carte</text>
+<text x="628" y="475.5" font-size="11" text-anchor="start" fill="#222">(type natif, alloués par son pilote)</text>
+<text x="628" y="490.0" font-size="11" text-anchor="start" fill="#666">1 thread : callback carte</text>
+<text x="628" y="504.5" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">voies routées × frames × 4 o</text>
+<text x="628" y="519.0" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">carte : 2 × frames × taille native</text>
+<rect x="618" y="544.5" width="256" height="123" rx="5" fill="#ffffff" stroke="#555"/>
+<text x="628" y="564.5" font-size="12.5" text-anchor="start" fill="#222" font-weight="700">Graphe compilé et slot de callback</text>
+<text x="628" y="581.5" font-size="11" text-anchor="start" fill="#222">routes {source, destination, gain, mute}</text>
+<text x="628" y="596.0" font-size="11" text-anchor="start" fill="#222">immuable après RoutingGraph::Create</text>
+<text x="628" y="610.5" font-size="11" text-anchor="start" fill="#666">lu sans verrou par le callback ; remplacé</text>
+<text x="628" y="625.0" font-size="11" text-anchor="start" fill="#666">par pointeur atomique (RealtimeCallbackSlot)</text>
+<text x="628" y="639.5" font-size="11" text-anchor="start" fill="#666">1 écrivain : worker · 1 lecteur : callback</text>
+<text x="628" y="654.0" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">quelques dizaines d'octets par route</text>
+<rect x="618" y="679.5" width="256" height="108" rx="5" fill="#ffffff" stroke="#555"/>
+<text x="628" y="699.5" font-size="12.5" text-anchor="start" fill="#222" font-weight="700">Mesures : crêtes, étapes, corrélation</text>
+<text x="628" y="716.5" font-size="11" text-anchor="start" fill="#222">atomic&lt;float&gt; par endpoint, banques doubles</text>
+<text x="628" y="731.0" font-size="11" text-anchor="start" fill="#222">de compteurs, sommes de corrélation</text>
+<text x="628" y="745.5" font-size="11" text-anchor="start" fill="#666">1 écrivain : callback carte</text>
+<text x="628" y="760.0" font-size="11" text-anchor="start" fill="#666">n lecteurs : threads API, environ 2 Hz</text>
+<text x="628" y="774.5" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">endpoints × 4 o + compteurs fixes</text>
+<rect x="618" y="800.0" width="256" height="123" rx="5" fill="#ffffff" stroke="#555"/>
+<text x="628" y="820.0" font-size="12.5" text-anchor="start" fill="#222" font-weight="700">État du contrôleur et file de commandes</text>
+<text x="628" y="837.0" font-size="11" text-anchor="start" fill="#222">snapshot d'état, historique d'événements</text>
+<text x="628" y="851.5" font-size="11" text-anchor="start" fill="#666">sous mutex : 1 écrivain (worker),</text>
+<text x="628" y="866.0" font-size="11" text-anchor="start" fill="#666">n lecteurs (threads HTTP et WebSocket)</text>
+<text x="628" y="880.5" font-size="11" text-anchor="start" fill="#222">file de commandes vers le worker</text>
+<text x="628" y="895.0" font-size="11" text-anchor="start" fill="#666">n producteurs (API) · 1 consommateur</text>
+<text x="628" y="909.5" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">borné par l'historique conservé</text>
+<rect x="908" y="800.0" width="256" height="108" rx="5" fill="#ffffff" stroke="#555"/>
+<text x="918" y="820.0" font-size="12.5" text-anchor="start" fill="#222" font-weight="700">configuration.json</text>
+<text x="918" y="837.0" font-size="11" text-anchor="start" fill="#222">pilote physique, fréquence, bloc, routes</text>
+<text x="918" y="851.5" font-size="11" text-anchor="start" fill="#666">écrit par le worker du contrôleur par</text>
+<text x="918" y="866.0" font-size="11" text-anchor="start" fill="#666">remplacement atomique du fichier</text>
+<text x="918" y="880.5" font-size="11" text-anchor="start" fill="#666">lu au démarrage du moteur</text>
+<text x="918" y="895.0" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">quelques Kio</text>
+<rect x="908" y="920.5" width="256" height="108" rx="5" fill="#ffffff" stroke="#555"/>
+<text x="918" y="940.5" font-size="12.5" text-anchor="start" fill="#222" font-weight="700">application-profiles.json</text>
+<text x="918" y="957.5" font-size="11" text-anchor="start" fill="#222">voies annoncées par exécutable</text>
+<text x="918" y="972.0" font-size="11" text-anchor="start" fill="#666">écrit par le worker (PUT de l'API)</text>
+<text x="918" y="986.5" font-size="11" text-anchor="start" fill="#666">lu par le moteur au démarrage et par</text>
+<text x="918" y="1001.0" font-size="11" text-anchor="start" fill="#666">chaque DLL à son initialisation</text>
+<text x="918" y="1015.5" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">quelques centaines d'octets</text>
+<rect x="908" y="1041.0" width="256" height="108" rx="5" fill="#ffffff" stroke="#555"/>
+<text x="918" y="1061.0" font-size="12.5" text-anchor="start" fill="#222" font-weight="700">logs\engine.log</text>
+<text x="918" y="1078.0" font-size="11" text-anchor="start" fill="#222">journal du moteur et 4 archives</text>
+<text x="918" y="1092.5" font-size="11" text-anchor="start" fill="#666">écrit par les threads de contrôle et API,</text>
+<text x="918" y="1107.0" font-size="11" text-anchor="start" fill="#666">jamais par un callback audio</text>
+<text x="918" y="1121.5" font-size="11" text-anchor="start" fill="#666">lu par GET /api/v1/diagnostics</text>
+<text x="918" y="1136.0" font-size="10.5" text-anchor="start" fill="#0f8b8d" font-family="Cascadia Mono, Consolas, Menlo, monospace">rotation par taille</text>
+<line x1="166" y1="279" x2="166" y2="287" stroke="#0f8b8d" stroke-width="2" marker-start="url(#ac)" marker-end="url(#ac)"/>
+<line x1="296" y1="343" x2="326" y2="538" stroke="#0f8b8d" stroke-width="2" marker-start="url(#ac)" marker-end="url(#ac)"/>
+<line x1="586" y1="500" x2="616" y2="216" stroke="#0f8b8d" stroke-width="2" marker-start="url(#ac)" marker-end="url(#ac)"/>
+<line x1="746" y1="279" x2="746" y2="287" stroke="#0f8b8d" stroke-width="2" marker-start="url(#ac)" marker-end="url(#ac)"/>
+<line x1="746" y1="400" x2="746" y2="408" stroke="#0f8b8d" stroke-width="2" marker-start="url(#ac)" marker-end="url(#ac)"/>
+<line x1="326" y1="358" x2="296" y2="376" stroke="#555" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#a)"/>
+<line x1="616" y1="259" x2="586" y2="358" stroke="#555" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#a)"/>
+<line x1="296" y1="191" x2="326" y2="209" stroke="#555" stroke-width="1.2" stroke-dasharray="4 3" marker-start="url(#a)" marker-end="url(#a)"/>
+<line x1="586" y1="236" x2="616" y2="179" stroke="#555" stroke-width="1.2" stroke-dasharray="4 3" marker-start="url(#a)" marker-end="url(#a)"/>
+<line x1="876" y1="849" x2="906" y2="854" stroke="#555" stroke-width="1.2" stroke-dasharray="4 3" marker-start="url(#a)" marker-end="url(#a)"/>
+<line x1="876" y1="886" x2="906" y2="975" stroke="#555" stroke-width="1.2" stroke-dasharray="4 3" marker-start="url(#a)" marker-end="url(#a)"/>
+<path d="M 1166 975 L 1190 975 L 1190 1184 L 166 1184 L 166 506" fill="none" stroke="#555" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#a)"/>
+<text x="601.0" y="1197.5" font-size="10.5" text-anchor="middle" fill="#666">application-profiles.json est aussi lu par chaque DLL à son initialisation</text>
+</svg>
