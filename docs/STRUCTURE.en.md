@@ -32,32 +32,92 @@ The product has three separate components: the virtual ASIO driver `TimoxVasio.d
 
 ## Memory spaces
 
-The diagram below locates every memory space in the system, with its
-function, its access (who writes, who reads) and its dimensions. The
-numeric examples correspond to a stereo application with 256-frame blocks.
+The diagram below locates every memory space in the system. Each box gives
+its function, its access pattern (who writes, who reads) and its dimension;
+the numbers refer to the details that follow. The numeric examples
+correspond to a stereo application with 256-frame blocks.
 
-![TimoxVasio memory spaces: ASIO buffers and transport block in the application process; control mapping, event and two-ring audio mapping in Windows shared memory; working buffers, planes, compiled graph, meters, physical host and controller state in the engine process; configuration, profile and log files on disk.](images/memory-spaces-en.svg)
+![TimoxVasio memory spaces, numbered 1 to 15: ASIO buffers, transport block and profile in the application process; control mapping, event and audio mapping in Windows shared memory; controller state, working buffers, planes, physical host, compiled graph and meters in the engine process; configuration, profiles and log on disk.](images/memory-spaces-en.svg)
 
-| Space | Where | Function | Access | Dimension |
-|---|---|---|---|---|
-| Virtual driver ASIO buffers | Application process | Double buffer per channel opened by `createBuffers` | Driver thread only, which also calls the application's `bufferSwitch` | channels × 2 × frames × 4 B |
-| Transport block | Application process | Interleaved copy between ASIO buffers and rings | Driver thread only | frames × max(in, out channels) × 4 B |
-| Control mapping `Local\VASIO-Map-v9-…` | Shared memory | State, format, active channel masks, counters, stage measurements; one per application | DLL and engine write disjoint fields with atomic operations; engine, DLL and tools read | ≈ 2.6 KiB |
-| Event `Local\VASIO-Event-v9-…` | Kernel object | Wakes the driver thread after each block | Signalled by the card callback, waited on by the driver thread | Auto-reset |
-| Audio mapping `Local\VASIO-Audio-v9-…-<epoch>` | Shared memory | Two rings of 16,384 frames × 256 float32 channels and a measured-block index; one per application and per `createBuffers` | Each ring has one writer and one reader: driver thread and card callback, in one direction then the other | ≈ 34 MB committed; used: active channels × 16,384 frames |
-| Per-client working buffers | Engine process | Interleaved copies of the block read and the block to write | Card callback only; allocated off the callback | channels × frames × 4 B per direction |
-| Source and destination planes | Engine process | One row of frames per active physical or virtual endpoint | Card callback only | endpoints × frames × 4 B × 2 |
-| Physical host | Engine process | float32 conversion planes and the card's ASIO buffers for routed channels | Card callback only | routed channels × frames × 4 B, plus 2 × frames × native size on the card side |
-| Compiled graph and `RealtimeCallbackSlot` | Engine process | Compiled, immutable routes; replacement through an atomic pointer | Worker writes, callback reads lock-free | A few tens of bytes per route |
-| Meters | Engine process | Peaks per endpoint, stage counter banks, correlation | Callback writes, API threads read at about 2 Hz | endpoints × 4 B + fixed counters |
-| Controller state and command queue | Engine process | Snapshot, event history, commands to the worker | Under a mutex: worker writes, HTTP and WebSocket threads read; queue with n producers and one consumer | Bounded by the kept history |
-| `configuration.json`, `application-profiles.json`, `logs\engine.log` | `%LOCALAPPDATA%\TimoxVasio` | Configuration, per-executable profiles, log | Worker writes by atomic replacement; engine reads at start; each DLL reads the profiles at initialisation; callbacks never write | A few KiB; log with rotation |
+Application process (ASIO host and `TimoxVasio.dll`):
 
-Two rules run through this table. Everything the card callback touches is
-allocated before it and never reallocated while it runs; replacements go
-through a pointer swap and a wait for quiescence. Each shared ring has a
-single writer and a single reader, which removes the need for a lock: each
-side only changes its own counter.
+1. **Driver ASIO buffers.** For each channel requested by `createBuffers`,
+   two buffers of `bufferFrames` float32 samples that hardware and software
+   alternate. Only the driver thread touches them, and it also calls the
+   application's `bufferSwitch` itself. Dimension: channels × 2 × frames ×
+   4 B, that is 4 KiB for a stereo application.
+2. **Transport block.** Interleaved buffer used as a copy between the ASIO
+   buffers and the shared rings. A single thread, the driver's. Dimension:
+   frames × max(input channels, output channels) × 4 B, that is 2 KiB for two
+   channels.
+3. **Application profile.** Channel count announced to the host, read once by
+   the DLL at initialisation from `application-profiles.json` (see 14).
+
+Windows shared memory (named objects `Local\VASIO-<kind>-v9-<pid>-<driver>-<creation>`):
+
+4. **Control mapping "Map".** One per application, for its whole session:
+   client state, requested and confirmed format, active channel masks,
+   underrun and overrun counters, stage measurements. The DLL and the engine
+   each write disjoint fields with atomic operations; the engine, the DLL and
+   read-only tools (`vasio-status`) read it. About 2.6 KiB, one page.
+5. **Event "Event".** Auto-reset kernel object. The card callback signals it
+   after placing a block in the input ring; the driver thread waits on it.
+6. **Audio mapping "Audio-…-<epoch>".** One per application and per
+   `createBuffers`; the previous epoch is unmapped once the next is published.
+   It holds the active channel tables (2 × 256 × u16), two rings of 16,384
+   frames × 256 float32 channels (16 MiB each) and a measured-block index
+   (16,384 × 40 B = 640 KiB). Each ring has exactly one writer and one reader:
+   the driver thread writes the application-to-engine ring that the card
+   callback reads, and the reverse for the engine-to-application ring. About
+   34 MB committed per application; only active channels × 16,384 frames are
+   actually used.
+
+Engine process (`TimoxVirtualAsioEngine.exe`):
+
+7. **Controller state and command queue.** State snapshot, event history and
+   the command queue to the worker. Under a mutex: the worker writes, HTTP and
+   WebSocket threads read; the queue has n producers (API) and one consumer
+   (worker). Bounded by the kept history. Configuration (13) and profiles (14)
+   go through here.
+8. **Working buffers.** Per client, `clientOutput` and `clientInput`:
+   interleaved copies of the block read from the ring and of the block to
+   write into it. Card callback only; allocated off the callback, never
+   reallocated. Dimension: channels × frames × 4 B per direction, that is
+   2 KiB × 2 for two channels.
+9. **Source and destination planes.** One row of `bufferFrames` per endpoint,
+   physical and active virtual alike, planar. Card callback only. Dimension:
+   endpoints × frames × 4 B × 2, that is 8 KiB × 2 for two card channels and
+   two application channels in each direction.
+10. **Physical host.** float32 conversion planes for the routed channels, and
+    the card's ASIO buffers, allocated by its driver in its native type. Card
+    callback only. Dimension: routed channels × frames × 4 B per direction,
+    plus 2 × frames × native size per channel on the card side.
+11. **Compiled graph and `RealtimeCallbackSlot`.** Routes compiled into
+    {source, destination, linear gain, mute}, immutable after
+    `RoutingGraph::Create`. The callback reads them lock-free; the worker
+    replaces the whole runtime through an atomic pointer, then waits for
+    quiescence before destroying the old one. A few tens of bytes per route.
+12. **Meters.** Peak per endpoint in an `atomic<float>`, double banks of
+    stage counters, correlation sums. The callback writes; API threads read at
+    about 2 Hz. Dimension: endpoints × 4 B plus fixed counters.
+
+Disk (`%LOCALAPPDATA%\TimoxVasio`):
+
+13. **`configuration.json`.** Physical driver, rate, block size and routes.
+    Written by the worker through atomic file replacement, read at engine
+    start. A few KiB.
+14. **`application-profiles.json`.** Channels announced per executable.
+    Written by the worker on `PUT /api/v1/application-profiles`, read by the
+    engine at start and by each DLL at initialisation (3). A few hundred bytes.
+15. **`logs\engine.log`.** Engine log and four rotated archives. Written by
+    control and API threads, never by an audio callback; read by
+    `GET /api/v1/diagnostics`.
+
+Two rules run through this map. Everything the card callback touches (1, 2,
+6, 8, 9, 10, 11) is allocated before it and never reallocated while it runs;
+replacements go through a pointer swap and a wait for quiescence. Each shared
+ring (6) has a single writer and a single reader, which removes the need for
+a lock: each side only changes its own counter.
 
 ## Artifacts and contracts
 
