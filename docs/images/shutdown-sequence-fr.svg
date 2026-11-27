@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1300 1070" width="1300" height="1070" font-family="Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">Séquences d'arrêt de TimoxVasio</title>
+<desc id="d">Quatre arrêts indépendants : une application, l'audio à la demande, Control, le processus moteur. Numéros dans DRIVER_SEQUENCES.md.</desc>
+<defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#222"/></marker></defs>
+<rect width="1300" height="1070" fill="#ffffff"/>
+<text x="30" y="36" font-size="20" text-anchor="start" fill="#222" font-weight="700">Séquences d'arrêt de TimoxVasio</text>
+<text x="30" y="56" font-size="11.5" text-anchor="start" fill="#666">Quatre arrêts indépendants : une application, l'audio à la demande, Control, le processus moteur. Numéros dans DRIVER_SEQUENCES.md.</text>
+<rect x="30" y="73" width="14" height="14" rx="3" fill="#d35400"/>
+<text x="50" y="84" font-size="11" text-anchor="start" fill="#666">thread temps réel</text>
+<rect x="172.3" y="73" width="14" height="14" rx="3" fill="#2471a3"/>
+<text x="192" y="84" font-size="11" text-anchor="start" fill="#666">thread de contrôle</text>
+<rect x="320.5" y="73" width="14" height="14" rx="3" fill="#5d6d7e"/>
+<text x="340" y="84" font-size="11" text-anchor="start" fill="#666">autre processus</text>
+<line x1="451.0" y1="80" x2="479.0" y2="80" stroke="#222" stroke-width="1.2" marker-end="url(#m)"/>
+<text x="487" y="84" font-size="11" text-anchor="start" fill="#666">appel, signal, écriture</text>
+<line x1="644.7" y1="80" x2="672.7" y2="80" stroke="#222" stroke-width="1.2" stroke-dasharray="5 4" marker-end="url(#m)"/>
+<text x="681" y="84" font-size="11" text-anchor="start" fill="#666">réponse, événement, notification</text>
+<line x1="100" y1="200" x2="100" y2="1050" stroke="#cfd2cc" stroke-dasharray="4 4"/>
+<rect x="34" y="150" width="132" height="44" rx="6" fill="#ffffff" stroke="#5d6d7e" stroke-width="1.6"/>
+<rect x="34" y="150" width="132" height="6" rx="3" fill="#5d6d7e"/>
+<text x="100" y="174" font-size="12.5" text-anchor="middle" fill="#222" font-weight="700">Control</text>
+<text x="100" y="188" font-size="10.5" text-anchor="middle" fill="#666">Electron main</text>
+<line x1="258" y1="200" x2="258" y2="1050" stroke="#cfd2cc" stroke-dasharray="4 4"/>
+<rect x="192" y="150" width="132" height="44" rx="6" fill="#ffffff" stroke="#2471a3" stroke-width="1.6"/>
+<rect x="192" y="150" width="132" height="6" rx="3" fill="#2471a3"/>
+<text x="258" y="174" font-size="12.5" text-anchor="middle" fill="#222" font-weight="700">E1</text>
+<text x="258" y="188" font-size="10.5" text-anchor="middle" fill="#666">principal</text>
+<line x1="416" y1="200" x2="416" y2="1050" stroke="#cfd2cc" stroke-dasharray="4 4"/>
+<rect x="350" y="150" width="132" height="44" rx="6" fill="#ffffff" stroke="#2471a3" stroke-width="1.6"/>
+<rect x="350" y="150" width="132" height="6" rx="3" fill="#2471a3"/>
+<text x="416" y="174" font-size="12.5" text-anchor="middle" fill="#222" font-weight="700">E2</text>
+<text x="416" y="188" font-size="10.5" text-anchor="middle" fill="#666">worker</text>
+<line x1="574" y1="200" x2="574" y2="1050" stroke="#cfd2cc" stroke-dasharray="4 4"/>
+<rect x="508" y="150" width="132" height="44" rx="6" fill="#ffffff" stroke="#2471a3" stroke-width="1.6"/>
+<rect x="508" y="150" width="132" height="6" rx="3" fill="#2471a3"/>
+<text x="574" y="174" font-size="12.5" text-anchor="middle" fill="#222" font-weight="700">E3</text>
+<text x="574" y="188" font-size="10.5" text-anchor="middle" fill="#666">découverte</text>
+<line x1="732" y1="200" x2="732" y2="1050" stroke="#cfd2cc" stroke-dasharray="4 4"/>
+<rect x="666" y="150" width="132" height="44" rx="6" fill="#ffffff" stroke="#2471a3" stroke-width="1.6"/>
+<rect x="666" y="150" width="132" height="6" rx="3" fill="#2471a3"/>
+<text x="732" y="174" font-size="12.5" text-anchor="middle" fill="#222" font-weight="700">E5</text>
+<text x="732" y="188" font-size="10.5" text-anchor="middle" fill="#666">API</text>
+<line x1="890" y1="200" x2="890" y2="1050" stroke="#cfd2cc" stroke-dasharray="4 4"/>
+<rect x="824" y="150" width="132" height="44" rx="6" fill="#ffffff" stroke="#d35400" stroke-width="1.6"/>
+<rect x="824" y="150" width="132" height="6" rx="3" fill="#d35400"/>
+<text x="890" y="174" font-size="12.5" text-anchor="middle" fill="#222" font-weight="700">E4</text>
+<text x="890" y="188" font-size="10.5" text-anchor="middle" fill="#666">carte ASIO</text>
+<line x1="1048" y1="200" x2="1048" y2="1050" stroke="#cfd2cc" stroke-dasharray="4 4"/>
+<rect x="982" y="150" width="132" height="44" rx="6" fill="#ffffff" stroke="#2471a3" stroke-width="1.6"/>
+<rect x="982" y="150" width="132" height="6" rx="3" fill="#2471a3"/>
+<text x="1048" y="174" font-size="12.5" text-anchor="middle" fill="#222" font-weight="700">T1</text>
+<text x="1048" y="188" font-size="10.5" text-anchor="middle" fill="#666">hôte ASIO</text>
+<line x1="1206" y1="200" x2="1206" y2="1050" stroke="#cfd2cc" stroke-dasharray="4 4"/>
+<rect x="1140" y="150" width="132" height="44" rx="6" fill="#ffffff" stroke="#d35400" stroke-width="1.6"/>
+<rect x="1140" y="150" width="132" height="6" rx="3" fill="#d35400"/>
+<text x="1206" y="174" font-size="12.5" text-anchor="middle" fill="#222" font-weight="700">T2</text>
+<text x="1206" y="188" font-size="10.5" text-anchor="middle" fill="#666">pilote</text>
+<rect x="30" y="214" width="1240" height="30" rx="4" fill="#f4f4f1"/>
+<text x="40" y="233" font-size="12" text-anchor="start" fill="#222" font-weight="700">D · Une application se ferme</text>
+<line x1="1051" y1="266" x2="1203" y2="266" stroke="#222" stroke-width="1.2" marker-end="url(#m)"/>
+<text x="1127" y="260" font-size="10.5" text-anchor="middle" fill="#222">12 stop : running_ = 0, S1, join</text>
+<path d="M 1048 290 L 1026 290 L 1026 302 L 1044 302" fill="none" stroke="#222" stroke-width="1.2" marker-end="url(#m)"/>
+<text x="1018" y="300" font-size="10.5" text-anchor="end" fill="#222">12 disposeBuffers : RetireAudioGeneration ; Release : Detached</text>
+<path d="M 574 320 L 596 320 L 596 332 L 578 332" fill="none" stroke="#222" stroke-width="1.2" marker-end="url(#m)"/>
+<text x="604" y="330" font-size="10.5" text-anchor="start" fill="#222">13 scan : DLL absente → attached = 0, S1, retrait</text>
+<path d="M 416 350 L 438 350 L 438 362 L 420 362" fill="none" stroke="#222" stroke-width="1.2" marker-end="url(#m)"/>
+<text x="446" y="360" font-size="10.5" text-anchor="start" fill="#222">13 réconcilie : routes en attente, graphe recompilé</text>
+<line x1="729" y1="386" x2="103" y2="386" stroke="#222" stroke-width="1.2" stroke-dasharray="5 4" marker-end="url(#m)"/>
+<text x="416" y="380" font-size="10.5" text-anchor="middle" fill="#222">13 devices.changed, routes.changed</text>
+<rect x="30" y="404" width="1240" height="30" rx="4" fill="#f4f4f1"/>
+<text x="40" y="423" font-size="12" text-anchor="start" fill="#222" font-weight="700">E · Arrêt audio à la demande</text>
+<line x1="103" y1="456" x2="729" y2="456" stroke="#222" stroke-width="1.2" marker-end="url(#m)"/>
+<text x="416" y="450" font-size="10.5" text-anchor="middle" fill="#222">14 engine.stop</text>
+<path d="M 732 480 L 754 480 L 754 492 L 736 492" fill="none" stroke="#222" stroke-width="1.2" marker-end="url(#m)"/>
+<text x="762" y="490" font-size="10.5" text-anchor="start" fill="#222">14 ENGINE_CLIENTS_CONNECTED si un client est attaché</text>
+<line x1="729" y1="516" x2="419" y2="516" stroke="#222" stroke-width="1.2" marker-end="url(#m)"/>
+<text x="574" y="510" font-size="10.5" text-anchor="middle" fill="#222">14 S4 : StopAudio</text>
+<line x1="419" y1="546" x2="887" y2="546" stroke="#222" stroke-width="1.2" marker-end="url(#m)"/>
+<text x="653" y="540" font-size="10.5" text-anchor="middle" fill="#222">14 slot = null, stop, quiescence, close</text>
+<line x1="729" y1="576" x2="103" y2="576" stroke="#222" stroke-width="1.2" stroke-dasharray="5 4" marker-end="url(#m)"/>
+<text x="416" y="570" font-size="10.5" text-anchor="middle" fill="#222">14 reconfiguring, puis stopped</text>
+<rect x="30" y="594" width="1240" height="30" rx="4" fill="#f4f4f1"/>
+<text x="40" y="613" font-size="12" text-anchor="start" fill="#222" font-weight="700">F · Fermeture de Control</text>
+<path d="M 100 640 L 122 640 L 122 652 L 104 652" fill="none" stroke="#222" stroke-width="1.2" marker-end="url(#m)"/>
+<text x="130" y="650" font-size="10.5" text-anchor="start" fill="#222">15 before-quit : ferme la WebSocket, unref du moteur</text>
+<line x1="103" y1="676" x2="729" y2="676" stroke="#222" stroke-width="1.2" stroke-dasharray="5 4" marker-end="url(#m)"/>
+<text x="416" y="670" font-size="10.5" text-anchor="middle" fill="#222">15 connexion fermée</text>
+<path d="M 258 700 L 280 700 L 280 712 L 262 712" fill="none" stroke="#222" stroke-width="1.2" marker-end="url(#m)"/>
+<text x="288" y="710" font-size="10.5" text-anchor="start" fill="#222">15 le moteur continue ; le prochain Control s'y rattache</text>
+<rect x="30" y="724" width="1240" height="30" rx="4" fill="#f4f4f1"/>
+<text x="40" y="743" font-size="12" text-anchor="start" fill="#222" font-weight="700">G · Arrêt du processus moteur</text>
+<path d="M 258 770 L 280 770 L 280 782 L 262 782" fill="none" stroke="#222" stroke-width="1.2" marker-end="url(#m)"/>
+<text x="288" y="780" font-size="10.5" text-anchor="start" fill="#222">16 console : Ctrl+C, fermeture, arrêt Windows → S9</text>
+<line x1="261" y1="806" x2="729" y2="806" stroke="#222" stroke-width="1.2" marker-end="url(#m)"/>
+<text x="495" y="800" font-size="10.5" text-anchor="middle" fill="#222">16 api.Stop : ferme les connexions, join</text>
+<line x1="729" y1="836" x2="103" y2="836" stroke="#222" stroke-width="1.2" stroke-dasharray="5 4" marker-end="url(#m)"/>
+<text x="416" y="830" font-size="10.5" text-anchor="middle" fill="#222">16 disconnect</text>
+<line x1="261" y1="866" x2="413" y2="866" stroke="#222" stroke-width="1.2" marker-end="url(#m)"/>
+<text x="337" y="860" font-size="10.5" text-anchor="middle" fill="#222">16 controller.Stop : S4, join</text>
+<line x1="419" y1="896" x2="887" y2="896" stroke="#222" stroke-width="1.2" marker-end="url(#m)"/>
+<text x="653" y="890" font-size="10.5" text-anchor="middle" fill="#222">16 stop, close, fenêtre détruite</text>
+<line x1="261" y1="926" x2="571" y2="926" stroke="#222" stroke-width="1.2" marker-end="url(#m)"/>
+<text x="416" y="920" font-size="10.5" text-anchor="middle" fill="#222">16 clients.Stop : join</text>
+<line x1="577" y1="956" x2="1045" y2="956" stroke="#222" stroke-width="1.2" marker-end="url(#m)"/>
+<text x="811" y="950" font-size="10.5" text-anchor="middle" fill="#222">16 attached = 0 et S1 pour chaque client</text>
+<path d="M 1206 980 L 1184 980 L 1184 992 L 1202 992" fill="none" stroke="#222" stroke-width="1.2" marker-end="url(#m)"/>
+<text x="1176" y="990" font-size="10.5" text-anchor="end" fill="#222">16 voit le détachement et s'arrête ; T3 le rejoint</text>
+<path d="M 258 1010 L 280 1010 L 280 1022 L 262 1022" fill="none" stroke="#222" stroke-width="1.2" marker-end="url(#m)"/>
+<text x="288" y="1020" font-size="10.5" text-anchor="start" fill="#222">16 journal « Engine process stopped », fin</text>
+</svg>
