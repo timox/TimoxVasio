@@ -173,6 +173,129 @@ quiescence. Chaque anneau partagé (6) n'a qu'un écrivain et qu'un lecteur,
 ce qui permet de se passer de verrou : chaque côté ne modifie que son propre
 compteur.
 
+## Threads et synchronisation
+
+Le schéma ci-dessous recense les threads de chaque processus et les
+primitives par lesquelles ils se synchronisent. Les flèches vont du côté qui
+signale, écrit ou publie vers le côté qui attend ou lit.
+
+![Threads et synchronisation de TimoxVasio : dans chaque application, le thread de l'hôte, le thread du pilote et le pool Windows ; dans le moteur, le callback de la carte, le worker du contrôleur, la découverte des clients, les threads de l'API, les tâches par commande et le thread principal ; entre eux, événements Win32, anneaux et atomiques sans verrou, mutex, file de commandes avec futur et scrutation.](images/threads-sync-fr.svg)
+
+Threads dans chaque application (`TimoxVasio.dll`) :
+
+- **T1, thread de l'hôte.** Le thread sur lequel l'application appelle les
+  méthodes COM du pilote : `init`, `createBuffers`, `start`, `stop`. Il ne
+  bloque jamais sur une primitive du moteur : `init` scrute l'attachement du
+  moteur dans le mapping de contrôle (S3) toutes les 10 ms pendant 2,5 s au
+  plus, et `start` scrute de la même façon l'acquittement de la génération
+  audio. `stop` positionne `running_`, signale l'événement S1 pour réveiller
+  T2 et le rejoint (S11).
+- **T2, thread du pilote.** Créé par `start`. À chaque tour il attend S1 avec
+  un délai de 250 ms, vérifie que le moteur est toujours attaché et que le
+  format n'a pas changé, puis, tant qu'un bloc complet est disponible dans
+  l'anneau d'entrée (S2), copie vers les tampons ASIO, appelle le
+  `bufferSwitch` de l'application et publie les sorties dans l'anneau de
+  sortie. Si le format change, il s'arrête de lui-même.
+- **T3, pool de threads Windows.** `QueueUserWorkItem` sert à deux tâches
+  ponctuelles que T2 ne peut pas faire lui-même : livrer `kAsioResetRequest`
+  à l'hôte hors du thread audio, et rejoindre T2 après son arrêt spontané
+  pour libérer la référence COM qu'il détenait.
+
+Threads du moteur (`TimoxVirtualAsioEngine.exe`) :
+
+- **E1, thread principal.** Démarre E3, E2 puis E5, publie `api.ready` sur la
+  sortie standard et attend l'événement d'arrêt (S9). Il arrête ensuite les
+  trois composants dans l'ordre inverse.
+- **E2, worker du contrôleur.** Seul thread autorisé à ouvrir la carte,
+  compiler le graphe, écrire les fichiers et publier l'état. Sa boucle
+  attend 20 ms au plus sur `MsgWaitForMultipleObjectsEx` : soit la file S4
+  contient des tâches, soit la fenêtre de messages ASIO a reçu un message
+  (certains pilotes en ont besoin), soit le délai expire. À chaque tour il
+  vérifie le changement de fréquence signalé par E4, réconcilie les routes
+  avec les clients présents (permutation à chaud au plus toutes les 250 ms,
+  2 s après un échec), et consomme toutes les 5 s les compteurs de santé de
+  buffer et de mesure d'étape.
+- **E3, découverte des clients.** Toutes les 250 ms, énumère les processus,
+  ouvre le mapping de contrôle des nouveaux clients, les marque attachés
+  (S3) et détache ceux dont le processus a disparu ou dont le PID a été
+  recyclé. La liste est protégée par le mutex des clients (S8).
+- **E4, callback de la carte.** Thread créé et cadencé par le pilote ASIO
+  physique. Il n'attend jamais : il lit les anneaux disponibles (S2),
+  applique le graphe, écrit les anneaux, signale S1 pour chaque client,
+  dépose ses mesures dans des atomiques (S7) et lit l'époque et
+  l'attachement dans S3. Il accède au runtime courant par le slot de
+  callback (S6).
+- **E5, threads de l'API.** Un thread écouteur `cpp-httplib` accepte les
+  connexions et les confie à un pool d'au moins huit threads. Une requête
+  HTTP lit un snapshot (S5), les mesures (S7) ou le journal. Une connexion
+  WebSocket occupe un thread du pool pour toute sa durée : lecture avec un
+  délai de 100 ms, envoi des changements d'état à chaque tour, mesures toutes
+  les 500 ms, inventaire si changé, corrélation toutes les 100 ms.
+- **E6, tâche par commande.** Chaque commande WebSocket est exécutée dans un
+  `std::async` pour que la boucle de la connexion continue à relayer les
+  changements d'état pendant que la commande attend le worker via S4 (elle
+  scrute le futur toutes les 10 ms).
+- **C, Timox VASIO Control.** Processus séparé : le processus main d'Electron
+  lance le moteur, ouvre une connexion WebSocket (S12) vers E5 et la
+  rouvre si elle tombe ; le renderer ne parle qu'au main par IPC.
+
+Primitives de synchronisation :
+
+- **S1, événement de bloc.** Objet noyau `Local\VASIO-Event-…` à remise à
+  zéro automatique. E4 le signale après avoir écrit l'anneau d'entrée ; T2
+  l'attend. E3 le signale aussi lorsqu'il détache un client, pour que T2 se
+  réveille et constate la perte du moteur.
+- **S2, anneaux SPSC.** Deux anneaux par application dans le mapping audio,
+  chacun avec un compteur d'écriture et un compteur de lecture modifiés par
+  opérations `Interlocked`. Un seul écrivain et un seul lecteur par anneau,
+  donc aucun verrou.
+- **S3, mapping de contrôle.** Champs partagés modifiés par opérations
+  atomiques : T1 publie l'état et le format demandé, E3 l'attachement, E2 le
+  format confirmé et l'acquittement de génération, E4 lit l'époque courante
+  à chaque bloc, T1 scrute l'attachement et l'acquittement.
+- **S4, file de commandes et futur.** `AudioController::Invoke` empaquette la
+  tâche dans un `packaged_task`, la pousse dans une `deque` protégée par
+  mutex, signale un événement à remise à zéro automatique, puis bloque sur le
+  futur. E2 vide la file à chaque réveil. L'appelant (E5 ou E6) attend donc la
+  fin effective de sa commande ; `Start` et `Stop` du contrôleur attendent de
+  la même façon l'événement de démarrage (S10).
+- **S5, mutex d'état.** Protège le snapshot d'état et l'historique
+  d'événements : E2 écrit, E5 lit (`Snapshot`, `EventsSince`). Deux mutex
+  voisins protègent de la même façon la santé de buffer et la fenêtre de
+  mesures.
+- **S6, slot de callback.** `RealtimeCallbackSlot` : un pointeur atomique vers
+  le runtime courant et un compteur de callbacks en cours. E2 publie le
+  nouveau pointeur puis attend que le compteur retombe à zéro (`Sleep(1)` en
+  boucle) avant de détruire l'ancien runtime ; E4 ne fait qu'un chargement
+  atomique.
+- **S7, atomiques de mesure.** Crêtes par endpoint, compteurs de cadence de
+  la carte, banques doubles de compteurs d'étape, sommes de corrélation,
+  drapeau de changement de fréquence. E4 écrit ; E2 et E5 lisent ou
+  consomment. Les banques doubles utilisent une génération et un compteur
+  d'entrées en cours pour qu'E2 puisse remettre une banque à zéro sans
+  perdre une écriture d'E4.
+- **S8, mutex des clients.** Protège la liste des clients de E3. Les lecteurs
+  (E2, E5) obtiennent une copie de `shared_ptr` vers chaque mapping, ce qui
+  en fixe la durée de vie le temps de construire un runtime ou un snapshot.
+- **S9, événement d'arrêt.** Événement manuel signalé par le gestionnaire de
+  console (Ctrl+C, fermeture) ou par une demande d'arrêt reçue par E5 ; E1
+  l'attend.
+- **S10, événement de démarrage.** Événement manuel signalé par E2 une fois
+  sa fenêtre créée et sa configuration restaurée ; `AudioController::Start`
+  l'attend avant de rendre la main à E1.
+- **S11, `running_` et mutex du thread.** Dans la DLL, un atomique `running_`
+  et un mutex protègent la création et la jonction de T2 depuis T1 ou T3 ;
+  une variable `thread_local` empêche T2 de tenter de se rejoindre lui-même.
+- **S12, WebSocket.** Connexion locale entre Control et E5, avec un
+  sous-protocole déclaré ; les commandes portent un identifiant et sont
+  acquittées une à une.
+
+Trois règles résument ce schéma. E4 et T2 ne prennent jamais de mutex ni
+n'attendent un autre thread : ils ne touchent que des atomiques, des anneaux
+et un événement. Tout ce qui modifie la configuration passe par E2, en série,
+par la file S4. Les threads de l'API ne bloquent que sur des mutex courts ou
+sur le futur d'une commande qu'ils ont eux-mêmes soumise.
+
 ## Artefacts et contrats
 
 - DLL pilote : `TimoxVasio.dll` ; cible CMake : `TimoxVasio`.
