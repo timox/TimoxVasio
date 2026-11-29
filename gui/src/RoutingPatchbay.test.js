@@ -55,7 +55,7 @@ test('Routing help explains ASIO and WASAPI while preserving the mounted graph a
         expect(helpPanel.hidden).toBe(false);
         expect(helpPanel.textContent).toContain('physical ASIO interface remains selected independently');
         expect(helpPanel.textContent).toContain('A bridge to a Windows endpoint');
-        expect(helpPanel.textContent).toContain('Cable colors can be customized');
+        expect(helpPanel.textContent).toContain('Cable colors remain customizable');
         await act(async () => Simulate.keyDown(tabs[1], { key: 'Home' }));
         expect(graphPanel.hidden).toBe(false);
         expect(helpPanel.hidden).toBe(true);

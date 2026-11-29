@@ -8,10 +8,11 @@ test('Swagger exposes only core TimoxVasio engine controls', () => {
   assert.ok(html.includes('defaultModelsExpandDepth:1'));
 });
 
-test('Swagger documents the MIDI controls used by the patchbay', () => {
-  assert.ok(spec.paths['/api/v1/midi'].get.responses['200']);
-  for (const path of ['/api/v1/midi/configuration', '/api/v1/midi/clock', '/api/v1/midi/clock/learn'])
-    assert.ok(spec.paths[path].put.requestBody);
+test('preview Swagger omits MIDI controls because MIDI is not shipped', () => {
+  for (const path of ['/api/v1/midi', '/api/v1/midi/configuration', '/api/v1/midi/clock', '/api/v1/midi/clock/learn'])
+    assert.equal(spec.paths[path], undefined);
+  assert.equal(spec.components.schemas.MidiPatchbay, undefined);
+  assert.equal(spec.components.schemas.MidiConfiguration, undefined);
 });
 
 test('the bundled Swagger document has no references to resolve from file://', () => {
