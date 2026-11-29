@@ -1,0 +1,182 @@
+    static Json midiSnapshotJson(const MidiPatchbaySnapshot& snapshot) {
+        Json ports = Json::array();
+        for (const auto& port : snapshot.ports)
+            ports.push_back({{"id", port.id}, {"name", port.name}, {"kind", port.kind},
+                {"endpointId", port.endpointId.empty() ? Json(nullptr) : Json(port.endpointId)},
+                {"endpointName", port.endpointName.empty() ? Json(nullptr) : Json(port.endpointName)},
+                {"framework", port.framework.empty() ? Json(nullptr) : Json(port.framework)},
+                {"transport", port.endpointTransport.empty() ? Json(nullptr) : Json(port.endpointTransport)},
+                {"manufacturer", port.manufacturer.empty() ? Json(nullptr) : Json(port.manufacturer)},
+                {"serialNumber", port.serialNumber.empty() ? Json(nullptr) : Json(port.serialNumber)},
+                {"vendorId", port.vendorId.empty() ? Json(nullptr) : Json(port.vendorId)},
+                {"productId", port.productId.empty() ? Json(nullptr) : Json(port.productId)},
+                {"nativeDataFormat", port.nativeDataFormat.empty() ? Json(nullptr) : Json(port.nativeDataFormat)},
+                {"supportsMultiClient", port.kind == "port" && port.online ? Json(port.supportsMultiClient) : Json(nullptr)},
+                {"activeClients", port.activeClients ? Json(*port.activeClients) : Json(nullptr)},
+                {"clients", [&] {
+                    Json clients = Json::array();
+                    for (const auto& client : port.clients)
+                        clients.push_back({{"processId", client.processId},
+                            {"processName", client.processName}, {"sessionName", client.sessionName}});
+                    return clients;
+                }()},
+                {"group", port.group}, {"source", port.source}, {"destination", port.destination},
+                {"online", port.online}, {"open", port.open},
+                {"received", port.received}, {"sent", port.sent},
+                {"lastReceivedUnixMs", port.lastReceivedUnixMs > 0 ? Json(port.lastReceivedUnixMs) : Json(nullptr)},
+                {"lastSentUnixMs", port.lastSentUnixMs > 0 ? Json(port.lastSentUnixMs) : Json(nullptr)},
+                {"activity", {{"messages", port.activity},
+                    {"lastUnixMs", port.lastActivityUnixMs > 0 ? Json(port.lastActivityUnixMs) : Json(nullptr)}}},
+                {"clock", {{"ticks", port.clockTicks}, {"running", port.clockRunning},
+                    {"bpm", port.clockBpm > 0 ? Json(port.clockBpm) : Json(nullptr)},
+                    {"lastTickUnixMs", port.lastClockUnixMs > 0 ? Json(port.lastClockUnixMs) : Json(nullptr)},
+                    {"echoSuspected", port.clockEchoSuspected},
+                    {"transport", port.transport.empty() ? Json(nullptr) : Json(port.transport)},
+                    {"transportUnixMs", port.transportUnixMs > 0 ? Json(port.transportUnixMs) : Json(nullptr)}}},
+                {"activeSensing", {{"messages", port.activeSensing},
+                    {"lastUnixMs", port.lastActiveSensingUnixMs > 0 ? Json(port.lastActiveSensingUnixMs) : Json(nullptr)}}},
+                {"recentMessages", [&] { Json messages = Json::array(); for (const auto& message : port.recentMessages)
+                    messages.push_back({{"sequence", message.sequence}, {"unixMs", message.unixMs}, {"words", message.words}}); return messages; }()},
+                {"inputEndpointId", port.inputEndpointId.empty() ? Json(nullptr) : Json(port.inputEndpointId)},
+                {"outputEndpointId", port.outputEndpointId.empty() ? Json(nullptr) : Json(port.outputEndpointId)},
+                {"error", port.error.empty() ? Json(nullptr) : Json(port.error)}});
+        Json routes = Json::array();
+        for (const auto& route : snapshot.routes)
+            routes.push_back({{"id", route.id}, {"active", route.active},
+                {"forwarded", route.forwarded}, {"filtered", route.filtered}, {"reclocked", route.reclocked},
+                {"dominantChannel", route.dominantChannel ? Json(*route.dominantChannel + 1) : Json(nullptr)},
+                {"dominantChannelMessages", route.dominantChannelMessages}, {"dominantChannelTie", route.dominantChannelTie}});
+        auto configuration = Json::parse(midi_patchbay_json::Encode(snapshot.configuration));
+        configuration.erase("version");
+        return Json{{"available", snapshot.available},
+            {"backend", snapshot.backend.empty() ? Json(nullptr) : Json(snapshot.backend)},
+            {"error", snapshot.error.empty() ? Json(nullptr) : Json(snapshot.error)},
+            {"configuration", std::move(configuration)}, {"ports", std::move(ports)},
+            {"routes", std::move(routes)},
+            {"referenceClock", {{"source", snapshot.referenceClock.source},
+                {"nominalSampleRate", snapshot.referenceClock.running ? Json(snapshot.referenceClock.nominalRate) : Json(nullptr)},
+                {"measuredSampleRate", snapshot.referenceClock.spanSeconds > 0 ? Json(snapshot.referenceClock.measuredRate) : Json(nullptr)},
+                {"driftPpm", snapshot.referenceClock.spanSeconds > 0 ? Json(snapshot.referenceClock.driftPpm) : Json(nullptr)},
+                {"measuredOverSeconds", snapshot.referenceClock.spanSeconds}}},
+            {"engineClock", {{"bpm", snapshot.engineClock.bpm}, {"running", snapshot.engineClock.running},
+                {"waitingForReferenceClock", snapshot.engineClock.waitingForReferenceClock},
+                {"ticks", snapshot.engineClock.ticks},
+                {"transport", snapshot.engineClock.transport.empty() ? Json(nullptr) : Json(snapshot.engineClock.transport)},
+                {"mode", snapshot.engineClock.mode},
+                {"source", snapshot.engineClock.source.empty() ? Json(nullptr) : Json(snapshot.engineClock.source)},
+                {"locked", snapshot.engineClock.locked},
+                {"learningSlot", snapshot.engineClock.learningSlot.empty() ? Json(nullptr) : Json(snapshot.engineClock.learningSlot)},
+                {"learnedSignals", [&] { Json result = Json::object(); for (const auto& item : snapshot.engineClock.learnedSignals)
+                    result[item.first] = {{"port", item.second.portId}, {"status", item.second.status},
+                        {"channel", item.second.channel ? Json(*item.second.channel) : Json(nullptr)},
+                        {"data1", item.second.data1}, {"data2", item.second.data2 ? Json(*item.second.data2) : Json(nullptr)}}; return result; }()}}}};
+    }
+
+    void configureMidiRoutes() {
+        server.Get("/api/v1/midi", [this](const httplib::Request& request, httplib::Response& response) {
+            setCors(request, response);
+            if (!midi) {
+                response.status = 503;
+                response.set_content(Json{{"code", "MIDI_UNAVAILABLE"},
+                    {"message", "The MIDI patchbay is not running in this engine"}}.dump(), "application/json; charset=utf-8");
+                return;
+            }
+            midi->Refresh();
+            response.set_content(midiSnapshotJson(midi->Snapshot()).dump(), "application/json; charset=utf-8");
+        });
+        server.Put("/api/v1/midi/clock", [this](const httplib::Request& request, httplib::Response& response) {
+            setCors(request, response);
+            if (!midi) {
+                response.status = 503;
+                response.set_content(Json{{"code", "MIDI_UNAVAILABLE"},
+                    {"message", "The MIDI patchbay is not running in this engine"}}.dump(), "application/json; charset=utf-8");
+                return;
+            }
+            std::optional<double> bpm;
+            std::string transport;
+            std::optional<std::string> source;
+            try {
+                const auto body = Json::parse(request.body);
+                bool valid = body.is_object() && !body.empty() && body.size() <= 3;
+                if (valid) for (const auto& entry : body.items()) {
+                    if (entry.key() == "bpm" && entry.value().is_number()) bpm = entry.value().get<double>();
+                    else if (entry.key() == "transport" && entry.value().is_string()) transport = entry.value().get<std::string>();
+                    else if (entry.key() == "source" && entry.value().is_string()) source = entry.value().get<std::string>();
+                    else valid = false;
+                }
+                if (!valid) throw std::invalid_argument("shape");
+            } catch (const std::exception&) {
+                response.status = 400;
+                response.set_content(Json{{"code", "INVALID_MIDI_CLOCK"},
+                    {"message", "Expected bpm (20 to 300), source, and/or transport (start, stop, continue)"}}.dump(),
+                    "application/json; charset=utf-8");
+                return;
+            }
+            const auto applied = midi->SetEngineClock(bpm, transport, source);
+            if (!applied.success) {
+                const auto state = midi->Snapshot();
+                const bool unavailable = !state.available;
+                const bool noReference = !unavailable && !state.referenceClock.running &&
+                    (transport == "start" || transport == "continue");
+                response.status = unavailable ? 503 : noReference ? 409 : 400;
+                response.set_content(Json{{"code", unavailable ? "MIDI_UNAVAILABLE" : noReference ? "NO_REFERENCE_CLOCK" : "INVALID_MIDI_CLOCK"},
+                    {"message", applied.error}}.dump(), "application/json; charset=utf-8");
+                return;
+            }
+            response.set_content(midiSnapshotJson(midi->Snapshot()).dump(), "application/json; charset=utf-8");
+        });
+        server.Put("/api/v1/midi/clock/learn", [this](const httplib::Request& request, httplib::Response& response) {
+            setCors(request, response);
+            if (!midi) { response.status = 503; response.set_content(Json{{"code", "MIDI_UNAVAILABLE"}}.dump(), "application/json; charset=utf-8"); return; }
+            try {
+                const auto body = Json::parse(request.body);
+                if (!body.is_object() || !body.contains("slot") || !body["slot"].is_string()) throw std::invalid_argument("slot");
+                const auto slot = body["slot"].get<std::string>();
+                const auto action = body.value("action", "begin");
+                const auto port = body.value("port", std::string{});
+                const auto result = action == "commit" ? midi->CommitMidiClockLearn(slot)
+                    : action == "cancel" ? midi->CancelMidiClockLearn() : midi->BeginMidiClockLearn(slot, port);
+                if (!result.success) { response.status = 400; response.set_content(Json{{"code", "INVALID_MIDI_LEARN"}, {"message", result.error}}.dump(), "application/json; charset=utf-8"); return; }
+                response.set_content(midiSnapshotJson(midi->Snapshot()).dump(), "application/json; charset=utf-8");
+            } catch (const std::exception&) {
+                response.status = 400; response.set_content(Json{{"code", "INVALID_MIDI_LEARN"}, {"message", "Expected slot and optional action begin, commit or cancel"}}.dump(), "application/json; charset=utf-8");
+            }
+        });
+        server.Put("/api/v1/midi/configuration", [this](const httplib::Request& request, httplib::Response& response) {
+            setCors(request, response);
+            if (!midi) {
+                response.status = 503;
+                response.set_content(Json{{"code", "MIDI_UNAVAILABLE"},
+                    {"message", "The MIDI patchbay is not running in this engine"}}.dump(), "application/json; charset=utf-8");
+                return;
+            }
+            MidiPatchbayConfiguration configuration;
+            std::string error;
+            if (!midi_patchbay_json::Decode(request.body, configuration, error) ||
+                !MidiPatchbay::Validate(configuration, error)) {
+                response.status = 400;
+                response.set_content(Json{{"code", "INVALID_MIDI_CONFIGURATION"}, {"message", error}}.dump(),
+                    "application/json; charset=utf-8");
+                return;
+            }
+            const auto before = midi->Snapshot();
+            if (!before.available) {
+                response.status = 503;
+                response.set_content(Json{{"code", "MIDI_UNAVAILABLE"}, {"message", before.error}}.dump(),
+                    "application/json; charset=utf-8");
+                return;
+            }
+            const auto applied = midi->Apply(configuration);
+            if (!applied.success) {
+                diagnostics.Write(EngineDiagnostics::Level::Error, "midi", applied.error);
+                response.status = 500;
+                response.set_content(Json{{"code", "MIDI_CONFIGURATION_FAILED"}, {"message", applied.error}}.dump(),
+                    "application/json; charset=utf-8");
+                return;
+            }
+            diagnostics.Write(EngineDiagnostics::Level::Info, "midi", "MIDI patchbay applied with " +
+                std::to_string(configuration.virtualPorts.size()) + " virtual ports and " +
+                std::to_string(configuration.routes.size()) + " routes");
+            response.set_content(midiSnapshotJson(midi->Snapshot()).dump(), "application/json; charset=utf-8");
+        });
+    }

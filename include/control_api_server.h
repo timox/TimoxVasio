@@ -8,12 +8,14 @@
 class AudioController;
 class VasioClientManager;
 class EngineDiagnostics;
+class MidiPatchbay;
 
 class ControlApiServer final {
 public:
     ControlApiServer(VasioClientManager& clients, AudioController& controller, EngineDiagnostics& diagnostics,
         std::function<void()> stopRequest);
     ~ControlApiServer();
+    void AttachMidiPatchbay(MidiPatchbay* patchbay) noexcept;
     ControlApiServer(const ControlApiServer&) = delete;
     ControlApiServer& operator=(const ControlApiServer&) = delete;
 

@@ -13,6 +13,7 @@ test('release packaging rejects incompatible engine/PWAR versions, pins, receipt
     lock.release.ssl12Module = { optional: true, defaultSelected: false };
     const ssl12Fixture = 'fixture SSL 12 module';
     const ssl12Sha256 = crypto.createHash('sha256').update(ssl12Fixture).digest('hex');
+    lock.artifacts = lock.artifacts.filter(item => item.component !== 'ssl12');
     lock.artifacts.push({ path: 'artifacts/backend/TimoxSsl12Module.exe', repository: 'timox/TimoxVasio',
         component: 'ssl12', revision: lock.release.engine.revision, sha256: ssl12Sha256 });
     const backend = path.join(root, 'artifacts/backend');

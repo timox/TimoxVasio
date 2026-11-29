@@ -4,9 +4,6 @@ project(VirtualASIODrivers)
 include("${CMAKE_SOURCE_DIR}/engine/cmake/EngineVersion.cmake")
 include("${CMAKE_SOURCE_DIR}/engine/cmake/PwarClient.cmake")
 option(TIMOX_ENABLE_WINDOWS_MIDI_SERVICES "Build Windows MIDI Services into the canonical engine" OFF)
-if(TIMOX_ENABLE_WINDOWS_MIDI_SERVICES)
-    message(FATAL_ERROR "Windows MIDI Services is not implemented in the canonical engine")
-endif()
 find_package(Git REQUIRED)
 execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${CMAKE_SOURCE_DIR}" rev-parse HEAD
     OUTPUT_VARIABLE TIMOX_ENGINE_REVISION OUTPUT_STRIP_TRAILING_WHITESPACE
@@ -387,6 +384,29 @@ if(WIN32)
     )
 
     add_executable(TimoxVirtualAsioEngine ${SOURCES})
+    set(MIDI_SOURCE_DIR "${CMAKE_SOURCE_DIR}/engine/src")
+    add_library(TimoxMidiPatchbay STATIC
+        "${MIDI_SOURCE_DIR}/audio_timebase.cpp"
+        "${MIDI_SOURCE_DIR}/midi_patchbay.cpp"
+        "${MIDI_SOURCE_DIR}/midi_routing_graph.cpp")
+    target_include_directories(TimoxMidiPatchbay PUBLIC "${CMAKE_SOURCE_DIR}/engine/include"
+        PRIVATE "${CMAKE_SOURCE_DIR}/vendor")
+    target_sources(TimoxVirtualAsioEngine PRIVATE "${MIDI_SOURCE_DIR}/windows_midi_services_backend.cpp")
+    target_link_libraries(TimoxVirtualAsioEngine PRIVATE TimoxMidiPatchbay)
+    if(TIMOX_ENABLE_WINDOWS_MIDI_SERVICES)
+        target_compile_definitions(TimoxVirtualAsioEngine PRIVATE TIMOX_ENGINE_MIDI_CLOCK)
+    endif()
+    include(engine/cmake/WindowsMidiServices.cmake)
+    timox_configure_windows_midi(TimoxVirtualAsioEngine "${MIDI_SOURCE_DIR}/windows_midi_services_backend.cpp")
+
+    add_executable(MidiRoutingGraphTests engine/tests/midi_routing_graph_tests.cpp)
+    add_executable(MidiPatchbayTests engine/tests/midi_patchbay_tests.cpp)
+    add_executable(AudioTimebaseTests engine/tests/audio_timebase_tests.cpp)
+    enable_testing()
+    foreach(midi_test MidiRoutingGraphTests MidiPatchbayTests AudioTimebaseTests)
+        target_link_libraries(${midi_test} PRIVATE TimoxMidiPatchbay)
+        add_test(NAME ${midi_test} COMMAND ${midi_test})
+    endforeach()
     add_executable(TimoxSsl12Module
         ${SRC_DIR}/ssl12_module_main.cpp
         ${SRC_DIR}/ssl12_module_api.cpp
@@ -788,7 +808,7 @@ if(WIN32)
     )
     target_compile_definitions(ApplicationProfilesApiTests PRIVATE CPPHTTPLIB_WEBSOCKET_MAX_PAYLOAD_LENGTH=1048576)
     target_link_libraries(ApplicationProfilesApiTests PRIVATE
-        ole32 oleaut32 winmm user32 ws2_32 bcrypt
+        ole32 oleaut32 winmm user32 ws2_32 bcrypt TimoxMidiPatchbay
     )
     target_sources(ApplicationProfilesApiTests PRIVATE
         ${SRC_DIR}/pwar_client_supervisor.cpp
@@ -810,7 +830,7 @@ if(WIN32)
     target_include_directories(WasapiBridgeApiTests PRIVATE ${INCLUDE_DIR} ${SRC_DIR}
         ${CMAKE_SOURCE_DIR}/vendor ${CMAKE_SOURCE_DIR}/vendor/cpp-httplib)
     target_compile_definitions(WasapiBridgeApiTests PRIVATE CPPHTTPLIB_WEBSOCKET_MAX_PAYLOAD_LENGTH=1048576)
-    target_link_libraries(WasapiBridgeApiTests PRIVATE ole32 oleaut32 winmm user32 ws2_32 bcrypt)
+    target_link_libraries(WasapiBridgeApiTests PRIVATE ole32 oleaut32 winmm user32 ws2_32 bcrypt TimoxMidiPatchbay)
 
 
     add_executable(VasioClientManagerProbe

@@ -2,6 +2,7 @@
 #include <nlohmann/json.hpp>
 
 #include "control_api_server.h"
+#include "midi_patchbay.h"
 #include "native_audio_api.h"
 #include "audio_controller.h"
 #include "routing_graph.h"
@@ -417,6 +418,7 @@ struct ControlApiServer::Impl {
     PwarConfigurationStore pwarConfiguration;
     PwarClientSupervisor pwarClient;
     EngineDiagnostics& diagnostics;
+    MidiPatchbay* midi = nullptr;
     std::function<void()> stopRequest;
     std::vector<PhysicalAsioDriverInfo> physicalInventory;
     httplib::Server server;
@@ -1145,6 +1147,8 @@ struct ControlApiServer::Impl {
         });
     }
 
+#include "../engine/src/midi_control_api.inl"
+
     void configureRoutes() {
         if (configured) return;
         configured = true;
@@ -1270,6 +1274,7 @@ struct ControlApiServer::Impl {
             }
         });
         configureApplicationProfileRoutes();
+        configureMidiRoutes();
         const auto optionsHandler = [](const httplib::Request& request, httplib::Response& response) {
             setCors(request, response);
             response.set_header("Access-Control-Allow-Methods", "GET, PUT, OPTIONS");
@@ -1283,6 +1288,8 @@ struct ControlApiServer::Impl {
         server.Options("/api/v1/application-profiles", optionsHandler);
         server.Options("/api/v1/pwar", optionsHandler);
         server.Options("/api/v1/diagnostics", optionsHandler);
+        for (const auto* route : {"/api/v1/midi", "/api/v1/midi/configuration", "/api/v1/midi/clock", "/api/v1/midi/clock/learn"})
+            server.Options(route, optionsHandler);
         server.set_pre_request_handler([](const httplib::Request& request, httplib::Response& response) {
             const auto origin = request.get_header_value("Origin");
             if (!validOrigin(origin)) {
@@ -1518,6 +1525,10 @@ ControlApiServer::ControlApiServer(VasioClientManager& clients, AudioController&
     std::function<void()> stopRequest)
     : impl_(std::make_unique<Impl>(clients, controller, diagnostics, std::move(stopRequest))) {}
 ControlApiServer::~ControlApiServer() = default;
+
+void ControlApiServer::AttachMidiPatchbay(MidiPatchbay* patchbay) noexcept {
+    impl_->midi = patchbay;
+}
 
 bool ControlApiServer::Start(std::uint16_t requestedPort, std::uint16_t& boundPort, std::string& error) {
     return impl_->Start(requestedPort, boundPort, error);

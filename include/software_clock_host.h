@@ -10,6 +10,7 @@ public:
     SoftwareClockDeadline(std::int64_t origin, std::int64_t frequency,
         double sampleRate, std::uint32_t frames) noexcept;
     std::int64_t deadline() const noexcept;
+    std::uint64_t index() const noexcept { return index_; }
     std::uint64_t advancePast(std::int64_t now) noexcept;
 private:
     std::int64_t origin_;

@@ -1,5 +1,8 @@
 
 #include "software_clock_host.h"
+#ifdef TIMOX_ENGINE_MIDI_CLOCK
+#include "audio_timebase.h"
+#endif
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -107,6 +110,11 @@ struct SoftwareClockHost::Session {
             // Whole-quantum delays, excluding ordinary sub-quantum timer jitter.
             if (begin.QuadPart - schedule.deadline() >= period)
                 delayedStarts.fetch_add(1, std::memory_order_relaxed);
+#ifdef TIMOX_ENGINE_MIDI_CLOCK
+            const auto due = schedule.deadline();
+            AudioTimebase::Shared().Publish(schedule.index() * frames,
+                (due / frequency) * 1'000'000'000 + (due % frequency) * 1'000'000'000 / frequency);
+#endif
             callback(nullptr, nullptr, frames, context);
             QueryPerformanceCounter(&end);
             callbacks.fetch_add(1, std::memory_order_relaxed);
@@ -192,9 +200,15 @@ bool SoftwareClockHost::start(std::uint32_t frames, const std::vector<std::uint3
     s.timer = CreateWaitableTimerExW(nullptr, nullptr, highResolution, TIMER_ALL_ACCESS);
     if (!s.timer) s.timer = CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
     if (!s.timer) return handleFailure();
+#ifdef TIMOX_ENGINE_MIDI_CLOCK
+    AudioTimebase::Shared().Begin(s.rate, AudioTimebaseSource::Software);
+#endif
     try { s.worker = std::thread([&s] { s.run(); }); }
     catch (const std::system_error& e) {
         error = std::string("Software clock thread creation failed: ") + e.what();
+#ifdef TIMOX_ENGINE_MIDI_CLOCK
+        AudioTimebase::Shared().End();
+#endif
         s.releaseHandles(); return false;
     }
     const auto wait = WaitForSingleObject(s.readyEvent, INFINITE);
@@ -208,7 +222,13 @@ bool SoftwareClockHost::start(std::uint32_t frames, const std::vector<std::uint3
 void SoftwareClockHost::stop() noexcept {
     if (!session_) return;
     auto& s = *session_;
-    if (s.worker.joinable()) { SetEvent(s.stopEvent); s.worker.join(); }
+    if (s.worker.joinable()) {
+        SetEvent(s.stopEvent);
+        s.worker.join();
+#ifdef TIMOX_ENGINE_MIDI_CLOCK
+        AudioTimebase::Shared().End();
+#endif
+    }
     s.releaseHandles();
 }
 void SoftwareClockHost::close() noexcept { stop(); session_.reset(); }

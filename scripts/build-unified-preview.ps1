@@ -1,5 +1,8 @@
 param(
     [string]$BuildRoot,
+    [string]$MidiWinmd = $env:TIMOX_MIDI2_WINMD,
+    [string]$CppWinrt = $env:TIMOX_CPPWINRT,
+    [string]$CppWinrtHeaders = $env:TIMOX_CPPWINRT_HEADERS,
     [switch]$Package
 )
 
@@ -8,6 +11,18 @@ $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $gui = Join-Path $repo 'gui'
 $lockPath = Join-Path $gui 'artifacts.lock.json'
 $lock = Get-Content -LiteralPath $lockPath -Raw | ConvertFrom-Json
+foreach ($input in @(
+    @{ Path = $MidiWinmd; Hash = $lock.buildInputs.windowsMidiMetadata.sha256; Name = 'MIDI WinMD' },
+    @{ Path = $CppWinrt; Hash = $lock.buildInputs.cppwinrt.sha256; Name = 'cppwinrt.exe' }
+)) {
+    if (-not $input.Path -or -not (Test-Path -LiteralPath $input.Path -PathType Leaf) -or
+        (Get-FileHash -LiteralPath $input.Path -Algorithm SHA256).Hash -ne $input.Hash) {
+        throw "Missing or unpinned $($input.Name). See docs/BUILD_UNIFIED_PREVIEW.md."
+    }
+}
+$midiOptions = @('-DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=ON',
+    "-DTIMOX_MIDI2_WINMD=$MidiWinmd", "-DTIMOX_CPPWINRT=$CppWinrt")
+if ($CppWinrtHeaders) { $midiOptions += "-DTIMOX_CPPWINRT_HEADERS=$CppWinrtHeaders" }
 
 $revision = (& git -C $repo rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0) { throw 'Cannot identify the monorepo revision.' }
@@ -44,8 +59,8 @@ Invoke-Checked 'cmake' (@('-S', (Join-Path $repo 'pwar'), '-B', $pwarBuild) + $t
 Invoke-Checked 'cmake' @('--build', $pwarBuild, '--config', 'Release', '--target', 'PwarAsioClient', 'PwarBuildInfo')
 $pwarClient = Join-Path $pwarBuild 'Release\PwarAsioClient.exe'
 $pwarSha256 = (Get-FileHash -LiteralPath $pwarClient -Algorithm SHA256).Hash
-Invoke-Checked 'cmake' (@('-S', $repo, '-B', $engineBuild) + $toolchain + @(
-    '-DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF', "-DTIMOX_ENGINE_REVISION=$revision",
+Invoke-Checked 'cmake' (@('-S', $repo, '-B', $engineBuild) + $toolchain + $midiOptions + @(
+    "-DTIMOX_ENGINE_REVISION=$revision",
     "-DTIMOX_PWAR_CLIENT_VERSION=0.1.0-alpha.1",
     "-DTIMOX_PWAR_CLIENT_REVISION=$revision", "-DTIMOX_PWAR_CLIENT_SHA256=$pwarSha256"))
 Invoke-Checked 'cmake' @('--build', $engineBuild, '--config', 'Release', '--target', 'TimoxVirtualAsioEngine', 'TimoxSsl12Module', 'EngineBuildInfo')
@@ -72,7 +87,7 @@ foreach ($name in @('openapi-v1.json', 'schemas\api-v1.json')) {
 }
 foreach ($name in @('Windows.Devices.Midi2.dll', 'Windows.Devices.Midi2.pri')) {
     $input = $lock.artifacts | Where-Object path -eq "artifacts/backend/$name" | Select-Object -First 1
-    if (-not $input) { continue }
+    if (-not $input) { throw "Missing pinned Windows MIDI runtime: $name" }
     $source = Join-Path $gui $input.path
     $hash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($hash -ne $input.sha256) { throw "Pinned Windows MIDI runtime changed: $name" }
@@ -107,13 +122,13 @@ $lock.release.driver.revision = $revision
 $lock.release.driver.sha256 = ($lock.artifacts | Where-Object component -eq 'driver').sha256
 $lock.release.engine.repository = 'timox/TimoxVasio'
 $lock.release.engine.revision = $revision
-$lock.release.engine.windowsMidiServices = $false
+$lock.release.engine.windowsMidiServices = $true
 $lock.release | Add-Member -NotePropertyName ssl12Module -NotePropertyValue ([pscustomobject]@{
     optional = $true; defaultSelected = $false; executable = 'TimoxSsl12Module.exe'
 }) -Force
 $lock.release.guiVersion = (Get-Content -LiteralPath (Join-Path $gui 'package.json') -Raw | ConvertFrom-Json).version
 $lock.release | Add-Member -NotePropertyName testOnly -NotePropertyValue $true -Force
-$lock.release.qualification.windowsMidiBackend = 'not-included-in-ssl12-test-preview'
+$lock.release.qualification.windowsMidiBackend = 'optional-at-runtime'
 $lock.release.pwar.repository = 'timox/TimoxVasio'
 $lock.release.pwar.revision = $revision
 foreach ($schema in $lock.schemas) {

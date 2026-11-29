@@ -111,6 +111,10 @@ int wmain() {
     const auto ssl12EngineRoute = client.Get("/api/v1/devices/ssl12");
     passed = require(ssl12EngineRoute && ssl12EngineRoute->status == 404,
         "SSL 12 controls are not part of the core engine API") && passed;
+    const auto midiRoute = client.Get("/api/v1/midi");
+    passed = require(midiRoute && midiRoute->status == 503 &&
+        nlohmann::json::parse(midiRoute->body)["code"] == "MIDI_UNAVAILABLE",
+        "MIDI API reports an unavailable patchbay without hiding the route") && passed;
     const auto diagnosticState = client.Get("/api/v1/diagnostics?limit=10");
     passed = require(diagnosticState && diagnosticState->status == 200 &&
         nlohmann::json::parse(diagnosticState->body)["level"] == "info",
