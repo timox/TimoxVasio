@@ -20,7 +20,7 @@ import QuickRouting from './QuickRouting';
 import BufferTimingDiagram from './BufferTimingDiagram';
 import AnalysisTimeline from './AnalysisTimeline';
 import AudioRecordingPanel from './AudioRecordingPanel';
-import { readHardwareTransfer, saveHardwareTransfer, transferRoutesToDriver } from './hardware-transfer';
+import { readHardwareTransfer, routesForOtherDrivers, saveHardwareTransfer, transferRoutesToDriver } from './hardware-transfer';
 import { DEFAULT_ROUTE_COLOR, readRouteVisuals, routeVisualKey, saveRouteVisuals } from './route-visuals';
 import { transferProcessConnections } from './process-connection-transfer';
 import releaseInfo from './release-info';
@@ -753,44 +753,60 @@ function App() {
             throw new Error(message);
         } finally { setApplying(false); }
     };
-    const restoreHardwareTransfer = async (plan, state) => {
+    const restoreHardwareTransfer = async (plan, state, skipTransfer = false) => {
         const driver = state.physicalDrivers?.find(item => item.id === plan.targetDriverId);
-        if (!driver?.capabilitiesKnown) {
+        if (state.engine.physicalDriverId !== plan.targetDriverId || state.engine.state === 'error')
+            throw new Error('The target driver is not active. The original connections remain saved.');
+        if (!driver?.capabilitiesKnown && !skipTransfer) {
             setNotice('The new physical driver did not publish its ports. The original connections remain saved for recovery.');
             return;
         }
         const result = transferRoutesToDriver(plan.routes, driver);
-        if (result.missing.length) {
-            setNotice(`The new driver lacks ${result.missing.join(', ')}. The original connections remain saved for recovery; choose a driver with these ports.`);
-            return;
-        }
         const confirmed = configurationFromState(state);
-        const affected = new Set(plan.routes.map(route => route.id));
+        const archiveOnly = skipTransfer || result.missing.length > 0;
+        const obsolete = routesForOtherDrivers(confirmed.routes, plan.targetDriverId);
+        const backupCoversRoutes = plan.backupPath && obsolete.every(route =>
+            plan.routes.some(item => JSON.stringify(item) === JSON.stringify(route)));
+        const backupPath = archiveOnly && !backupCoversRoutes
+            ? await window.vasio.saveDriverBackup({ ...plan,
+                previousConfiguration: plan.previousConfiguration || confirmed, routes: obsolete }) : plan.backupPath;
+        const affected = new Set((archiveOnly ? obsolete : plan.routes).map(route => route.id));
         const migrated = { ...confirmed, routes: [
-            ...confirmed.routes.filter(route => !affected.has(route.id)), ...result.routes] };
-        await window.vasio.applyConfiguration(migrated);
+            ...confirmed.routes.filter(route => !affected.has(route.id)),
+            ...(archiveOnly ? [] : result.routes)] };
+        await window.vasio.applyConfiguration(Number.isInteger(state.configurationRevision)
+            ? { ...migrated, expectedConfigurationRevision: state.configurationRevision } : migrated);
         const final = await refreshState({ resetDraft: true });
         const saved = configurationFromState(final).routes;
-        if (!result.routes.every(route => saved.some(item => item.sourceEndpointId === route.sourceEndpointId &&
+        if (final.engine.physicalDriverId !== plan.targetDriverId || final.engine.state === 'error' ||
+            (archiveOnly && routesForOtherDrivers(saved, plan.targetDriverId).length) ||
+            (!archiveOnly && !result.routes.every(route => saved.some(item => item.sourceEndpointId === route.sourceEndpointId &&
             item.destinationEndpointId === route.destinationEndpointId && item.gainDb === route.gainDb && item.mute === route.mute)))
-            throw new Error('The new driver opened, but the migrated connections were not confirmed. Their backup remains available.');
+        ) throw new Error('The new driver or its connections could not be confirmed. Their backup remains available.');
         setHardwareTransfer(null);
         saveHardwareTransfer(null);
-        setNotice(`${result.routes.length} hardware ${result.routes.length === 1 ? 'connection' : 'connections'} transferred to ${driver.name}.`);
+        setNotice(archiveOnly
+            ? `Driver switched. Previous hardware connections were removed. Backup: ${backupPath}`
+            : `${result.routes.length} hardware ${result.routes.length === 1 ? 'connection' : 'connections'} transferred to ${driver.name}.`);
     };
     const migrateHardwareConnections = async () => {
         if (!configuration?.physicalDriverId || configurationLocked || !incompatiblePhysicalRoutes.length) return;
-        const plan = { targetDriverId: configuration.physicalDriverId,
-            previousConfiguration: apiState ? configurationFromState(apiState) : null,
-            routes: incompatiblePhysicalRoutes.map(route => ({ ...route })) };
-        setHardwareTransfer(plan);
-        saveHardwareTransfer(plan);
         setApplying(true);
-        setNotice('Opening the selected physical driver; the existing connections are saved for transfer…');
+        setNotice('Saving the existing audio configuration before opening the selected driver…');
         try {
+            const latest = await window.vasio.getState();
+            const previousConfiguration = configurationFromState(latest);
+            const merged = mergeConfigurationDraft(draftBaseConfiguration.current || previousConfiguration,
+                configuration, previousConfiguration);
+            const plan = { targetDriverId: merged.physicalDriverId, previousConfiguration,
+                routes: routesForOtherDrivers(merged.routes, merged.physicalDriverId) };
+            plan.backupPath = await window.vasio.saveDriverBackup(plan);
+            setHardwareTransfer(plan);
+            saveHardwareTransfer(plan);
             // Keep old-card endpoints persisted while discovering the target.
             // They remain dormant, and an absent card can still be restored.
-            await window.vasio.applyConfiguration(configuration);
+            await window.vasio.applyConfiguration(Number.isInteger(latest.configurationRevision)
+                ? { ...merged, expectedConfigurationRevision: latest.configurationRevision } : merged);
             const opened = await refreshState({ resetDraft: true });
             if (opened.engine.physicalDriverId !== plan.targetDriverId)
                 throw new Error('The selected driver did not open. The original connections remain saved for recovery.');
@@ -798,10 +814,10 @@ function App() {
         } catch (error) { setNotice(error.message); }
         finally { setApplying(false); }
     };
-    const retryHardwareTransfer = async () => {
+    const retryHardwareTransfer = async (skipTransfer = false) => {
         if (!hardwareTransfer || configurationLocked || !apiState) return;
         setApplying(true);
-        try { await restoreHardwareTransfer(hardwareTransfer, apiState); }
+        try { await restoreHardwareTransfer(hardwareTransfer, await window.vasio.getState(), skipTransfer); }
         catch (error) { setNotice(error.message); }
         finally { setApplying(false); }
     };
@@ -841,7 +857,7 @@ function App() {
     const applyConfiguration = async () => {
         if (!configuration || configurationLocked || hardwareTransfer || invalidSoftwareFormat) return;
         if (incompatiblePhysicalRoutes.length) {
-            setNotice('Use “Switch driver and transfer connections” to keep the saved connections when changing the physical driver.');
+            setNotice('Use “Back up and apply driver configuration” to resolve connections to the previous driver.');
             return;
         }
         setApplying(true);
@@ -889,11 +905,8 @@ function App() {
         bufferFrames: kind === 'software' ? 256 : null }));
     const dormantPhysicalRoutes = softwareClock ? (configuration?.routes || []).filter(route =>
         [route.sourceEndpointId, route.destinationEndpointId].some(endpointId => endpointId.startsWith('physical:'))) : [];
-    const incompatiblePhysicalRoutes = softwareClock ? [] : (configuration?.routes || []).filter(route =>
-        [route.sourceEndpointId, route.destinationEndpointId].some(endpointId =>
-            endpointId.startsWith('physical:') &&
-            (!configuration.physicalDriverId ||
-                !endpointId.startsWith(`physical:${configuration.physicalDriverId}:`))));
+    const incompatiblePhysicalRoutes = softwareClock ? []
+        : routesForOtherDrivers(configuration?.routes || [], configuration?.physicalDriverId);
     const keepRunningPhysicalDriver = () => {
         if (!apiState) return;
         const confirmed = configurationFromState(apiState);
@@ -1056,7 +1069,7 @@ function App() {
             </header>
             <nav className="view-tabs" aria-label="Application sections">
                 <div className="view-tabs-heading">Sections</div>
-                {[['configuration', 'Audio setup'], ['channels', 'Routing'], ['ssl12', 'SSL 12'], ['midi', 'MIDI'], ['analysis', 'Analysis'], ['performance', 'Performance'], ['api', 'API and Swagger'], ['diagnostics', 'Logs'], ['about', 'À propos']].map(([id, label]) =>
+                {[['configuration', 'Audio setup'], ['channels', 'Routing'], ...(window.vasio.ssl12ModuleInstalled ? [['ssl12', 'SSL 12']] : []), ['midi', 'MIDI'], ['analysis', 'Analysis'], ['performance', 'Performance'], ['api', 'API and Swagger'], ['diagnostics', 'Logs'], ['about', 'À propos']].map(([id, label]) =>
                     <button key={id} type="button" className={activeView === id ? 'selected' : ''} aria-current={activeView === id ? 'page' : undefined}
                         onClick={() => { setRoutingDialog(null); setProfileCatalogOpen(false); setActiveView(id); if (id === 'diagnostics') refreshDiagnostics(); }}>{label}</button>)}
                 {activeView === 'channels' && <div className="view-tabs-actions">
@@ -1295,31 +1308,33 @@ function App() {
                     <div className="driver-change-blocker" role="alert">
                         <strong>{physicalDriverChangePending ? 'Physical driver change not applied' : 'Connections target another physical driver'}</strong>
                         <p>Running: <b>{runningPhysical?.name || 'none'}</b> · Replacement: <b>{selectedPhysical?.name || 'choose a driver below'}</b>.</p>
-                        <p>{incompatiblePhysicalRoutes.length} saved {incompatiblePhysicalRoutes.length === 1 ? 'connection still points' : 'connections still point'} to the old card. Select the replacement driver, then transfer the connections to the same channel numbers.</p>
+                        <p>{incompatiblePhysicalRoutes.length} saved {incompatiblePhysicalRoutes.length === 1 ? 'connection still points' : 'connections still point'} to the old card. Control saves a backup and transfers these connections if the replacement has all the required channels. If a channel is missing, Control removes the old card’s connections.</p>
                         <label className="field driver-change-target">Replacement physical ASIO driver
                             <select aria-label="Replacement physical ASIO driver" disabled={configurationLocked || !!hardwareTransfer}
                                 value={selectedPhysical?.id || ''} onChange={event => selectPhysicalDriver(event.target.value)}>
                                 <option value="">Choose a replacement driver…</option>
-                                {physicalDrivers.filter(driver => driver.id !== engine?.physicalDriverId).map(driver =>
+                                {physicalDrivers.map(driver =>
                                     <option key={driver.id} value={driver.id}>{driver.name}</option>)}
                             </select>
                         </label>
                         {physicalDrivers.every(driver => driver.id === engine?.physicalDriverId) &&
                             <p>No other physical ASIO driver is detected. Connect or install the replacement driver first.</p>}
                         <div className="driver-change-actions">
-                            <button type="button" className="migrate-hardware-routes" disabled={configurationLocked || !!hardwareTransfer || !selectedPhysical || !physicalDriverChangePending}
-                                onClick={migrateHardwareConnections}>{selectedPhysical ? `Switch driver and transfer ${incompatiblePhysicalRoutes.length} ${incompatiblePhysicalRoutes.length === 1 ? 'connection' : 'connections'}` : 'Choose a replacement driver first'}</button>
+                            <button type="button" className="migrate-hardware-routes" disabled={configurationLocked || !!hardwareTransfer || !selectedPhysical}
+                                onClick={migrateHardwareConnections}>{selectedPhysical ? 'Back up and apply driver configuration' : 'Choose a replacement driver first'}</button>
                             {physicalDriverChangePending && <button type="button" onClick={keepRunningPhysicalDriver}>Keep running driver</button>}
                         </div>
                     </div>}
                 {['configuration', 'channels'].includes(activeView) && hardwareTransfer &&
                     <div className="driver-change-recovery" role="alert">
                         <strong>{hardwareTransfer.routes.length} {hardwareTransfer.routes.length === 1 ? 'connection saved' : 'connections saved'} for transfer</strong>
-                        <p>The original connections are backed up in Control. The target driver is {transferTarget?.name || hardwareTransfer.targetDriverId}.</p>
-                        {transferMissingPorts.length > 0 && <p>The new driver has no {transferMissingPorts.join(', ')}. Restore the previous driver, or choose another card with these channels.</p>}
+                        <p>The target driver is {transferTarget?.name || hardwareTransfer.targetDriverId}.</p>
+                        {hardwareTransfer.backupPath && <p>Backup: {hardwareTransfer.backupPath}</p>}
+                        {transferMissingPorts.length > 0 && <p>The new driver has no {transferMissingPorts.join(', ')}.</p>}
                         {engine?.physicalDriverId === hardwareTransfer.targetDriverId ?
-                            <button type="button" disabled={configurationLocked || !transferTarget?.capabilitiesKnown || transferMissingPorts.length > 0}
-                                onClick={retryHardwareTransfer}>Restore connections on the new driver</button> :
+                            transferTarget?.capabilitiesKnown && !transferMissingPorts.length
+                                ? <button type="button" disabled={configurationLocked} onClick={() => retryHardwareTransfer()}>Restore connections on the new driver</button>
+                                : <button type="button" disabled={configurationLocked} onClick={() => retryHardwareTransfer(true)}>Keep this driver and archive the old connections</button> :
                             <p>Open the target driver to discover its ports, then restore these connections.</p>}
                         {hardwareTransfer.previousConfiguration &&
                             <button type="button" disabled={configurationLocked} onClick={restorePreviousPhysicalDriver}>

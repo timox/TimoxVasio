@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import './Ssl12Workspace.css';
 import SectionTabs from './SectionTabs';
 
-const route = '/api/v1/devices/ssl12';
 const sendBuses = [['line34', 'Line 3–4'], ['headphoneA', 'Headphones A'], ['headphoneB', 'Headphones B']];
 const userButtonFunctions = ['Dim', 'Cut', 'Mono sum', 'Invert left phase', 'ALT', 'Talkback'];
 const physicalButtons = ['CUT', 'ALT', 'TALK'];
@@ -88,7 +87,7 @@ export default function Ssl12Workspace({ apiState }) {
 
     const refresh = useCallback(async () => {
         try {
-            const response = await window.vasio.httpRequest('GET', route);
+            const response = await window.vasio.ssl12Request('GET');
             if (response.status !== 200) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
             setError(response.body.error || '');
@@ -111,7 +110,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await window.vasio.httpRequest('PUT', route, { enabled });
+            const response = await window.vasio.ssl12Request('PUT', { enabled });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -127,7 +126,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await window.vasio.httpRequest('PUT', route, { ioMode: !snapshot.ioMode });
+            const response = await window.vasio.ssl12Request('PUT', { ioMode: !snapshot.ioMode });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -143,7 +142,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await window.vasio.httpRequest('PUT', route, { control, channel, value });
+            const response = await window.vasio.ssl12Request('PUT', { control, channel, value });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -159,7 +158,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await window.vasio.httpRequest('PUT', route, { control, value });
+            const response = await window.vasio.ssl12Request('PUT', { control, value });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -175,7 +174,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await window.vasio.httpRequest('PUT', route, { bus, valueDb });
+            const response = await window.vasio.ssl12Request('PUT', { bus, valueDb });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -191,7 +190,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await window.vasio.httpRequest('PUT', route, { bus, mode, value });
+            const response = await window.vasio.ssl12Request('PUT', { bus, mode, value });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -207,7 +206,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await window.vasio.httpRequest('PUT', route, { strip, bus, valueDb });
+            const response = await window.vasio.ssl12Request('PUT', { strip, bus, valueDb });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -225,7 +224,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await window.vasio.httpRequest('PUT', route, {
+            const response = await window.vasio.ssl12Request('PUT', {
                 strip, pan: current.pan, mute: current.mute, solo: current.solo, ...patch, faderDb
             });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
@@ -243,7 +242,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await window.vasio.httpRequest('PUT', route, { directRoute: { strip, enabled } });
+            const response = await window.vasio.ssl12Request('PUT', { directRoute: { strip, enabled } });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -259,7 +258,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await window.vasio.httpRequest('PUT', route, { loopbackSource });
+            const response = await window.vasio.ssl12Request('PUT', { loopbackSource });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -275,7 +274,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await window.vasio.httpRequest('PUT', route, { button, function: functionId });
+            const response = await window.vasio.ssl12Request('PUT', { button, function: functionId });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {

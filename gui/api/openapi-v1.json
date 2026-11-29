@@ -13,39 +13,6 @@
     }
   ],
   "paths": {
-    "/api/v1/devices/ssl12": {
-      "get": {
-        "operationId": "getSsl12State",
-        "summary": "Read SSL 12 control-interface state",
-        "responses": {
-          "200": {"description": "Latest state observed by the SSL control worker", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Ssl12State"}}}}
-        }
-      },
-      "put": {
-        "operationId": "setSsl12Control",
-        "summary": "Request an SSL 12 control or mixer-strip change",
-        "requestBody": {"required": true, "content": {"application/json": {"schema": {"oneOf": [
-          {"$ref": "#/components/schemas/Ssl12EnableRequest"},
-          {"$ref": "#/components/schemas/Ssl12IoModeRequest"},
-          {"$ref": "#/components/schemas/Ssl12PreampRequest"},
-          {"$ref": "#/components/schemas/Ssl12MonitorRequest"},
-          {"$ref": "#/components/schemas/Ssl12HeadphoneBusModeRequest"},
-          {"$ref": "#/components/schemas/Ssl12MixerStripRequest"},
-          {"$ref": "#/components/schemas/Ssl12MixerStripSendRequest"},
-          {"$ref": "#/components/schemas/Ssl12DirectRouteRequest"},
-          {"$ref": "#/components/schemas/Ssl12AnalogInputLevelRequest"},
-          {"$ref": "#/components/schemas/Ssl12AnalogInputSendRequest"},
-          {"$ref": "#/components/schemas/Ssl12BusMasterRequest"},
-          {"$ref": "#/components/schemas/Ssl12LoopbackSourceRequest"}
-        ]}}}},
-        "responses": {
-          "202": {"description": "The request was queued; status is reported by the pending fields. Mixer, headphone bus mode and loopback writes have no device acknowledgement; last sent values are not device readback.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Ssl12State"}}}},
-          "400": {"description": "Invalid request shape or value"},
-          "409": {"description": "Another SSL 12 control change is in progress or a control precondition is unmet"},
-          "503": {"description": "SSL Control I/F is unavailable"}
-        }
-      }
-    },
     "/api/v1/pwar": {
       "get": {
         "operationId": "getPwarSettings",
@@ -211,19 +178,6 @@
       "ReplaceApplicationProfiles": { "$ref": "./schemas/api-v1.json#/definitions/replaceApplicationProfiles" },
       "ApplicationProfilesUpdate": { "$ref": "./schemas/api-v1.json#/definitions/applicationProfilesUpdate" },
       "Diagnostics": { "$ref": "./schemas/api-v1.json#/definitions/diagnostics" },
-      "Ssl12State": { "$ref": "./schemas/api-v1.json#/definitions/ssl12State" },
-      "Ssl12EnableRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12EnableRequest" },
-      "Ssl12IoModeRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12IoModeRequest" },
-      "Ssl12PreampRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12PreampRequest" },
-      "Ssl12MonitorRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12MonitorRequest" },
-      "Ssl12HeadphoneBusModeRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12HeadphoneBusModeRequest" },
-      "Ssl12MixerStripRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12MixerStripRequest" },
-      "Ssl12MixerStripSendRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12MixerStripSendRequest" },
-      "Ssl12DirectRouteRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12DirectRouteRequest" },
-      "Ssl12AnalogInputLevelRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12AnalogInputLevelRequest" },
-      "Ssl12AnalogInputSendRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12AnalogInputSendRequest" },
-      "Ssl12BusMasterRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12BusMasterRequest" },
-      "Ssl12LoopbackSourceRequest": { "$ref": "./schemas/api-v1.json#/definitions/ssl12LoopbackSourceRequest" },
       "DiagnosticLevel": { "$ref": "./schemas/api-v1.json#/definitions/diagnosticLevel" },
       "ApplyCommand": { "$ref": "./schemas/api-v1.json#/definitions/applyCommand" },
       "ClientCommand": { "$ref": "./schemas/api-v1.json#/definitions/clientCommand" },

@@ -108,19 +108,9 @@ int wmain() {
         nlohmann::json::parse(initialState->body).at("testSignal") ==
             nlohmann::json{{"active", false}, {"frequencyHz", 1000}, {"levelDbfs", -30}},
         "GET state exposes the fixed test-signal source state") && passed;
-    const auto ssl12State = client.Get("/api/v1/devices/ssl12");
-    const auto ssl12Json = ssl12State ? nlohmann::json::parse(ssl12State->body) : nlohmann::json::object();
-    passed = require(ssl12State && ssl12State->status == 200 &&
-        !ssl12Json.at("enabled").get<bool>() && !ssl12Json.at("available").get<bool>() &&
-        ssl12Json.at("mixerStrips").size() == 8 && ssl12Json.at("mixerMatrixLastSent").size() == 16 &&
-        ssl12Json.at("mixerStripSends").size() == 8 &&
-        ssl12Json.at("mixerStripSendsLastSentDb").size() == 8 &&
-        ssl12Json.at("pendingMixerStrip").is_null(),
-        "engine API runs with the optional SSL 12 module disabled and untouched") && passed;
-    const auto unavailableDirectRoute = client.Put("/api/v1/devices/ssl12",
-        R"({"directRoute":{"strip":6,"enabled":true}})", "application/json");
-    passed = require(unavailableDirectRoute && unavailableDirectRoute->status == 503,
-        "valid SSL 12 DIR requests report unavailable while the optional module is disabled") && passed;
+    const auto ssl12EngineRoute = client.Get("/api/v1/devices/ssl12");
+    passed = require(ssl12EngineRoute && ssl12EngineRoute->status == 404,
+        "SSL 12 controls are not part of the core engine API") && passed;
     const auto diagnosticState = client.Get("/api/v1/diagnostics?limit=10");
     passed = require(diagnosticState && diagnosticState->status == 200 &&
         nlohmann::json::parse(diagnosticState->body)["level"] == "info",

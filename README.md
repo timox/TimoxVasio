@@ -101,6 +101,8 @@ de raison de la réserver aux utilisateurs Linux.
 TimoxVasio vise donc à offrir sous Windows un contrôle SSL 12 direct et
 efficace : faders graphiques, sections séparées pour les entrées, la sortie
 principale et les casques A et B, avec le routage audio visible dans le graphe.
+Ce contrôle est distribué en module facultatif séparé : il communique
+directement avec la SSL 12 et n’est pas intégré au moteur de routage.
 Omarchy360 et douze servent de références indépendantes, pas de dépendances de
 TimoxVasio.
 

@@ -1,17 +1,21 @@
 # TimoxVasio preview packaging
 
-The current candidate is **1.3.0-alpha.2**. It bundles engine **1.3.0-alpha.2**,
+The current GUI candidate is **1.3.0-alpha.6**. It bundles the generic engine,
 API **1.1**, PWAR **0.1.0-alpha.1**, and the canonical ASIO driver **1.2.7**.
-The SSL12 test installer is explicitly test-only and omits Windows MIDI
-Services; it is not a release candidate. The setup registers the driver from
+The installer offers the separate SSL 12 control module as an optional,
+unchecked-by-default component. The module owns its local API and talks directly
+to the device; the engine does not contain its protocol, USB transport or API.
+The test installer omits Windows MIDI Services and is not a release candidate.
+The setup registers the driver from
 `C:\Program Files\Steinberg\VirtualASIO\1.2.7`; the portable executable does
 not register or install the driver. This is an unsigned preview, not a stable
 1.3.0 release.
 
 `artifacts.lock.json` records the component revisions and SHA-256 pins. The
-unified build script compiles the canonical engine, PWAR and driver from one
-clean source revision, creates the driver ZIP and SSL12 test installer, then verifies packaged
-engine binaries and API schema copies. `gui/dist/TimoxVasio Driver 1.2.7.zip`
+unified build script compiles the canonical engine, SSL 12 module, PWAR and
+driver from one clean source revision, creates the driver ZIP and test installer,
+then verifies packaged engine binaries and API schema copies.
+`gui/dist/TimoxVasio Driver 1.2.7.zip`
 contains the same driver hash as the setup and canonical driver build.
 
 The SSL 12 module is still an alpha feature. Hardware control, disconnect and

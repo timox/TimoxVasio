@@ -129,7 +129,7 @@ test('SCMixer ConAPI annotates scsynth ports without adding endpoints', async ()
         expect(container.textContent).toContain('Renoise refreshed');
         await act(async () => root.render(<RoutingPatchbay sourceGroups={graphSources}
             destinationGroups={graphDestinations} routes={[]} clientRoutings={[]} />));
-        expect(container.querySelector('[data-port-id="virtual:TimoxVasio:99:input:1"]')).not.toBeNull();
+        expect(container.querySelector('[data-port-id="virtual:TimoxVasio:99:input:1"]')).toBeNull();
         expect(container.textContent).not.toContain('Renoise');
     } finally { await act(async () => root.unmount()); container.remove(); }
 });

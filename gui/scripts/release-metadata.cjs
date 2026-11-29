@@ -18,6 +18,12 @@ function checkSource(root, lock) {
         throw new Error('Preview driver is missing or does not match its pinned SHA-256');
     for (const component of [release.driver, release.engine, release.pwar])
         if (!/^[a-f0-9]{40}$/.test(component.revision || '')) throw new Error('Missing exact component revision');
+    if (!release.ssl12Module?.optional || release.ssl12Module.defaultSelected !== false)
+        throw new Error('SSL 12 module must remain optional and deselected by default');
+    const ssl12Module = lock.artifacts.find(entry => entry.component === 'ssl12');
+    if (!ssl12Module || !/^[a-f0-9]{40}$/.test(ssl12Module.revision || '') ||
+        hash(path.join(root, ssl12Module.path)) !== ssl12Module.sha256)
+        throw new Error('SSL 12 module is missing or does not match its pinned SHA-256');
     if (release.engine.windowsMidiServices !== true &&
         !(release.testOnly === true && release.engine.windowsMidiServices === false))
         throw new Error('Only an explicitly test-only candidate may omit Windows MIDI Services');
@@ -65,6 +71,7 @@ function assertPackageSourcesCommitted(root) {
         'api/schemas/api-v1.json',
         'artifacts/driver/TimoxVasio.dll',
         'artifacts/backend/TimoxVirtualAsioEngine.exe',
+        'artifacts/backend/TimoxSsl12Module.exe',
         'artifacts/backend/PwarAsioClient.exe',
         'artifacts/backend/engine-build.json',
         'artifacts/backend/pwar-build.json'

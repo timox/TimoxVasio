@@ -10,6 +10,11 @@ test('release packaging rejects incompatible engine/PWAR versions, pins, receipt
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'timox-release-'));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const lock = structuredClone(require('../artifacts.lock.json'));
+    lock.release.ssl12Module = { optional: true, defaultSelected: false };
+    const ssl12Fixture = 'fixture SSL 12 module';
+    const ssl12Sha256 = crypto.createHash('sha256').update(ssl12Fixture).digest('hex');
+    lock.artifacts.push({ path: 'artifacts/backend/TimoxSsl12Module.exe', repository: 'timox/TimoxVasio',
+        component: 'ssl12', revision: lock.release.engine.revision, sha256: ssl12Sha256 });
     const backend = path.join(root, 'artifacts/backend');
     fs.mkdirSync(backend, { recursive: true });
     fs.mkdirSync(path.join(root, 'artifacts/driver'), { recursive: true });
@@ -18,8 +23,10 @@ test('release packaging rejects incompatible engine/PWAR versions, pins, receipt
     for (const item of lock.schemas) {
         fs.mkdirSync(path.dirname(path.join(root, item.path)), { recursive: true });
         fs.copyFileSync(path.join(__dirname, '..', item.path), path.join(root, item.path));
+        item.sha256 = crypto.createHash('sha256').update(fs.readFileSync(path.join(root, item.path))).digest('hex');
     }
     fs.writeFileSync(path.join(backend, 'TimoxVirtualAsioEngine.exe'), 'fixture engine');
+    fs.writeFileSync(path.join(backend, 'TimoxSsl12Module.exe'), ssl12Fixture);
     const engine = lock.artifacts.find(item => item.component === 'engine');
     engine.sha256 = crypto.createHash('sha256').update('fixture engine').digest('hex');
     const pwar = lock.artifacts.find(item => item.component === 'pwar');

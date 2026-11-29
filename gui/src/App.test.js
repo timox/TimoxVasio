@@ -856,7 +856,7 @@ test('switching physical drivers migrates existing hardware connections by chann
     window.vasio = { getState: jest.fn().mockImplementation(async () => currentState),
         getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}),
-        applyConfiguration };
+        applyConfiguration, saveDriverBackup: jest.fn().mockResolvedValue('driver-backup.json') };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}),
         onEngineDiagnostic: jest.fn(() => () => {}) };
     const container = document.createElement('div');
@@ -889,47 +889,74 @@ test('switching physical drivers migrates existing hardware connections by chann
     }
 });
 
-test('a missing new-driver channel keeps a recoverable copy of the old connection', async () => {
+test.each(['switch', 'backup failure', 'existing recovery'])(
+    'a missing channel is cleared only after a driver backup (%s)', async scenario => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     window.localStorage.clear();
     const route = { id: 'right', sourceEndpointId: 'virtual:TimoxVasio:42:output:1',
         destinationEndpointId: 'physical:interface-1:output:2', gainDb: 0, mute: false };
     const target = { id: 'new-card', name: 'New card', inputEndpoints: [], outputEndpoints: [],
         sampleRates: [], bufferSizes: null, capabilitiesKnown: false };
-    let currentState = { ...state, configuredRoutes: [route], routes: [route],
+    const virtualRoute = { ...route, id: 'virtual',
+        destinationEndpointId: 'virtual:TimoxVasio:42:input:1' };
+    let currentState = { ...state, configurationRevision: 15, configuredRoutes: [route, virtualRoute], routes: [route, virtualRoute],
         physicalDrivers: [...state.physicalDrivers, target] };
+    const knownTarget = { ...target, capabilitiesKnown: true,
+        outputEndpoints: [{ id: 'physical:new-card:output:1' }] };
+    if (scenario === 'existing recovery') {
+        window.localStorage.setItem('timoxvasio.hardware-transfer.v1', JSON.stringify({
+            targetDriverId: target.id, previousConfiguration: { physicalDriverId: 'interface-1', routes: [route, virtualRoute] },
+            routes: [route]
+        }));
+        currentState = { ...currentState, engine: { ...state.engine, physicalDriverId: target.id },
+            physicalDrivers: [...state.physicalDrivers, knownTarget] };
+    }
+    const saveDriverBackup = jest.fn().mockImplementation(async () => {
+        if (scenario === 'backup failure') throw new Error('Backup disk is full');
+        return 'driver-backup.json';
+    });
     const applyConfiguration = jest.fn().mockImplementation(async draft => {
+        expect(saveDriverBackup).toHaveBeenCalledTimes(1);
+        expect(draft.expectedConfigurationRevision).toBe(currentState.configurationRevision);
         currentState = { ...currentState, engine: { ...currentState.engine, physicalDriverId: draft.physicalDriverId },
+            configurationRevision: currentState.configurationRevision + 1,
             configuredRoutes: draft.routes, routes: draft.routes,
-            physicalDrivers: [...state.physicalDrivers, { ...target, capabilitiesKnown: true,
-                outputEndpoints: [{ id: 'physical:new-card:output:1' }] }] };
+            physicalDrivers: [...state.physicalDrivers, knownTarget] };
         return { accepted: true };
     });
     window.vasio = { getState: jest.fn().mockImplementation(async () => currentState),
         getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}),
-        applyConfiguration };
+        applyConfiguration, saveDriverBackup };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}),
         onEngineDiagnostic: jest.fn(() => () => {}) };
     const container = document.createElement('div'); document.body.appendChild(container);
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.change([...container.querySelectorAll('select')]
-            .find(select => select.value === 'interface-1'), { target: { value: 'new-card' } }));
-        await act(async () => { Simulate.click(container.querySelector('.migrate-hardware-routes'));
-            await new Promise(resolve => setTimeout(resolve, 0)); });
-        expect(applyConfiguration).toHaveBeenCalledTimes(1);
-        expect(container.textContent).toContain('new driver lacks output 2');
-        expect(container.querySelector('.driver-change-recovery')).not.toBeNull();
-        expect(window.localStorage.getItem('timoxvasio.hardware-transfer.v1')).toContain('physical:interface-1:output:2');
-        expect(container.querySelector('.driver-change-recovery button').disabled).toBe(true);
-        await act(async () => { Simulate.click([...container.querySelectorAll('.driver-change-recovery button')]
-            .find(button => button.textContent.includes('Restore previous driver')));
-            await new Promise(resolve => setTimeout(resolve, 0)); });
-        expect(applyConfiguration).toHaveBeenCalledTimes(3);
-        expect(applyConfiguration.mock.calls[2][0].routes).toEqual([route]);
-        expect(container.textContent).toContain('Previous driver and connections restored.');
+        if (scenario === 'existing recovery') {
+            const archive = [...container.querySelectorAll('.driver-change-recovery button')]
+                .find(button => button.textContent.includes('archive the old connections'));
+            await act(async () => Simulate.click(archive));
+        } else {
+            await act(async () => Simulate.change([...container.querySelectorAll('select')]
+                .find(select => select.value === 'interface-1'), { target: { value: 'new-card' } }));
+            await act(async () => Simulate.click(container.querySelector('.migrate-hardware-routes')));
+        }
+        expect(saveDriverBackup).toHaveBeenCalledWith(expect.objectContaining({
+            previousConfiguration: expect.objectContaining({ physicalDriverId: 'interface-1', routes: [route, virtualRoute] })
+        }));
+        if (scenario === 'backup failure') {
+            expect(applyConfiguration).not.toHaveBeenCalled();
+            expect(container.textContent).toContain('Backup disk is full');
+        } else {
+            expect(applyConfiguration).toHaveBeenCalledTimes(scenario === 'switch' ? 2 : 1);
+            expect(applyConfiguration).toHaveBeenLastCalledWith(expect.objectContaining({
+                physicalDriverId: 'new-card', routes: [virtualRoute]
+            }));
+            expect(container.textContent).toContain('driver-backup.json');
+        }
+        expect(container.querySelector('.driver-change-recovery')).toBeNull();
         expect(window.localStorage.getItem('timoxvasio.hardware-transfer.v1')).toBeNull();
     } finally {
         await act(async () => root.unmount()); container.remove(); window.localStorage.clear();
@@ -949,9 +976,12 @@ test.each(['1.0', '1.1'])('failed hardware transfer restores software clock, dor
         configuredRoutes: [route], routes: [], physicalDrivers: [target] };
     await withClockApp(current, async container => {
         window.vasio.getState.mockImplementation(async () => current);
+        window.vasio.saveDriverBackup = jest.fn().mockResolvedValue('driver-backup.json');
         window.vasio.applyConfiguration.mockImplementation(async draft => {
             if (apiVersion === '1.1') expect(draft.wasapiBridges).toEqual(bridges);
             else expect(draft).not.toHaveProperty('wasapiBridges');
+            if (draft.physicalDriverId === target.id && !draft.routes.length)
+                throw new Error('Could not clear incompatible hardware routes');
             const knownEndpoints = new Set([
                 ...current.physicalDrivers.flatMap(driver => [...driver.inputEndpoints, ...driver.outputEndpoints].map(endpoint => endpoint.id)),
                 ...current.virtualDrivers.flatMap(driver => [...driver.inputEndpoints, ...driver.outputEndpoints].map(endpoint => endpoint.id)),
@@ -968,7 +998,7 @@ test.each(['1.0', '1.1'])('failed hardware transfer restores software clock, dor
         await act(async () => Simulate.change(container.querySelector('[aria-label="Clock source"]'), { target: { value: 'asio' } }));
         await act(async () => Simulate.change(container.querySelector('[aria-label="Replacement physical ASIO driver"]'), { target: { value: 'new-card' } }));
         await act(async () => Simulate.click(container.querySelector('.migrate-hardware-routes')));
-        expect(container.textContent).toContain('new driver lacks output 2');
+        expect(container.textContent).toContain('Could not clear incompatible hardware routes');
         const restore = [...container.querySelectorAll('.driver-change-recovery button')]
             .find(button => button.textContent.includes('Restore previous'));
         expect(restore).toBeDefined();

@@ -329,7 +329,6 @@ endif()
 set(ASIO_SDK_PATH "${CMAKE_SOURCE_DIR}/asiosdk" CACHE PATH "Chemin vers ASIO SDK")
 set(SRC_DIR "${CMAKE_SOURCE_DIR}/src")
 set(INCLUDE_DIR "${CMAKE_SOURCE_DIR}/include")
-option(TIMOX_ENABLE_SSL12 "Include optional SSL 12 device-control extension" ON)
 
 # Headers ASIO SDK
 if(NOT EXISTS "${ASIO_SDK_PATH}/common/asio.h")
@@ -361,12 +360,6 @@ set(SOURCES
     ${SRC_DIR}/engine_diagnostics.cpp
     ${SRC_DIR}/engine_version.rc
 )
-if(TIMOX_ENABLE_SSL12)
-    list(APPEND SOURCES ${SRC_DIR}/ssl12_protocol.cpp ${SRC_DIR}/ssl12_control.cpp)
-else()
-    list(APPEND SOURCES ${SRC_DIR}/ssl12_control_stub.cpp)
-endif()
-
 # Windows-specific
 if(WIN32)
     # Kernel IOCTL ownership belongs to the future broker service. This library
@@ -379,9 +372,6 @@ if(WIN32)
         target_compile_options(NativeAudioWindowsDriverTransport PRIVATE /W4 /WX /EHsc)
     endif()
 
-    if(TIMOX_ENABLE_SSL12)
-        list(APPEND SOURCES ${SRC_DIR}/ssl12_transport_win32.cpp)
-    endif()
     set(SOURCES ${SOURCES}
         ${ASIO_SDK_PATH}/host/pc/asiolist.cpp
         ${SRC_DIR}/native_audio_installed_transport_win32.cpp
@@ -397,8 +387,21 @@ if(WIN32)
     )
 
     add_executable(TimoxVirtualAsioEngine ${SOURCES})
+    add_executable(TimoxSsl12Module
+        ${SRC_DIR}/ssl12_module_main.cpp
+        ${SRC_DIR}/ssl12_module_api.cpp
+        ${SRC_DIR}/ssl12_control.cpp
+        ${SRC_DIR}/ssl12_protocol.cpp
+        ${SRC_DIR}/ssl12_transport_win32.cpp)
+    target_include_directories(TimoxSsl12Module PRIVATE
+        ${INCLUDE_DIR}
+        ${CMAKE_SOURCE_DIR}/vendor
+        ${CMAKE_SOURCE_DIR}/vendor/cpp-httplib)
+    target_compile_definitions(TimoxSsl12Module PRIVATE NOMINMAX)
+    target_link_libraries(TimoxSsl12Module PRIVATE ws2_32)
     if(MSVC)
         target_compile_options(TimoxVirtualAsioEngine PRIVATE /EHsc)
+        target_compile_options(TimoxSsl12Module PRIVATE /EHsc)
     endif()
     add_executable(Ssl12ProtocolTests tests/ssl12_protocol_tests.cpp src/ssl12_protocol.cpp)
     target_include_directories(Ssl12ProtocolTests PRIVATE ${INCLUDE_DIR})
@@ -415,14 +418,6 @@ if(WIN32)
     endif()
     add_test(NAME Ssl12ControlTests COMMAND Ssl12ControlTests)
     set_tests_properties(Ssl12ControlTests PROPERTIES TIMEOUT 10)
-    if(NOT TIMOX_ENABLE_SSL12)
-        add_executable(Ssl12ControlStubTests tests/ssl12_control_stub_tests.cpp src/ssl12_control_stub.cpp)
-        target_include_directories(Ssl12ControlStubTests PRIVATE ${INCLUDE_DIR})
-        if(MSVC)
-            target_compile_options(Ssl12ControlStubTests PRIVATE /EHsc)
-        endif()
-        add_test(NAME Ssl12ControlStubTests COMMAND Ssl12ControlStubTests)
-    endif()
     add_executable(EngineInstanceGuardTests tests/engine_instance_guard_tests.cpp)
     target_include_directories(EngineInstanceGuardTests PRIVATE ${SRC_DIR})
     add_executable(PwarConfigurationStoreTests tests/pwar_configuration_store_tests.cpp)
@@ -798,9 +793,6 @@ if(WIN32)
     target_sources(ApplicationProfilesApiTests PRIVATE
         ${SRC_DIR}/pwar_client_supervisor.cpp
         ${SRC_DIR}/audio_transport_status_reader.cpp
-        ${SRC_DIR}/ssl12_control.cpp
-        ${SRC_DIR}/ssl12_protocol.cpp
-        ${SRC_DIR}/ssl12_transport_win32.cpp
     )
 
     get_target_property(controller_test_sources AudioControllerClockTests SOURCES)

@@ -1,14 +1,17 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 
-async function launch(ownsLock, isPackaged = true) {
+async function launch(ownsLock, isPackaged = true, appData = '/app-data') {
     const calls = { fetch: 0, spawn: 0, windows: 0, quit: 0, focus: 0, restore: 0, paths: {}, name: null };
+    const handlers = new Map();
     const app = Object.assign(new EventEmitter(), {
         isPackaged,
-        getPath: () => '/app-data',
+        getPath: key => calls.paths[key] || appData,
         setPath: (key, value) => { calls.paths[key] = value; },
         setName: value => { calls.name = value; },
         requestSingleInstanceLock: () => ownsLock,
@@ -26,7 +29,8 @@ async function launch(ownsLock, isPackaged = true) {
     vm.runInNewContext(fs.readFileSync(require.resolve('./main'), 'utf8'), {
         require: name => {
             if (name === 'electron') return { app, BrowserWindow: Window,
-                ipcMain: { handle() {} }, Menu: { buildFromTemplate: x => x, setApplicationMenu() {} } };
+                ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
+                Menu: { buildFromTemplate: x => x, setApplicationMenu() {} } };
             if (name === 'fs') return { ...fs, readFileSync(file, ...args) {
                 if (String(file).includes('build_codex_110') && String(file).endsWith('engine-build.json'))
                     return JSON.stringify({ version: '1.3.0-alpha.2', revision: 'b'.repeat(40) });
@@ -44,7 +48,7 @@ async function launch(ownsLock, isPackaged = true) {
         __dirname, process, fetch: () => {}, console: { log() {}, error() {} }
     });
     await new Promise(resolve => setImmediate(resolve));
-    return { calls, app };
+    return { calls, app, handlers };
 }
 test('second GUI quits before discovery, engine launch or window creation', async () => {
     const { calls, app } = await launch(false);
@@ -70,4 +74,26 @@ test('development GUI pins discovery to the canonical engine build receipt', asy
     const { calls } = await launch(true, false);
     assert.equal(calls.discoveryOptions.requiredEngineVersion, '1.3.0-alpha.2');
     assert.equal(calls.discoveryOptions.requiredEngineRevision, 'b'.repeat(40));
+});
+
+test('driver backups are complete separate JSON files in the user profile', async t => {
+    const appData = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'timox-driver-backup-'));
+    t.after(() => fs.promises.rm(appData, { recursive: true, force: true }));
+    const { handlers } = await launch(false, true, appData);
+    const save = handlers.get('api:driver-backup');
+    const route = { id: 'out', sourceEndpointId: 'virtual:TimoxVasio:42:output:1',
+        destinationEndpointId: 'physical:old:output:1', gainDb: -2, mute: false };
+    const plan = { targetDriverId: 'new', previousConfiguration: { physicalDriverId: 'old',
+        sampleRate: 48000, bufferFrames: 256, routes: [route] }, routes: [route] };
+    const backups = await Promise.all([save(null, plan), save(null, plan)]);
+    const directory = path.join(appData, 'timox-vsounddealer', 'driver-backups');
+    assert.notEqual(backups[0], backups[1]);
+    assert.deepEqual((await fs.promises.readdir(directory)).sort(), backups.map(file => path.basename(file)).sort());
+    for (const file of backups) {
+        assert.equal(path.dirname(file), directory);
+        const { createdAt, formatVersion, ...savedPlan } = JSON.parse(await fs.promises.readFile(file, 'utf8'));
+        assert.equal(formatVersion, 1);
+        assert.ok(Number.isFinite(Date.parse(createdAt)));
+        assert.deepEqual(savedPlan, plan);
+    }
 });

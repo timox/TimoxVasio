@@ -1,3 +1,33 @@
+!include nsDialogs.nsh
+
+!ifndef BUILD_UNINSTALLER
+  Var SSL12Option
+  Var SSL12Selected
+
+  Function ssl12OptionsPage
+    !insertmacro MUI_HEADER_TEXT "Optional component" "Choose whether to install SSL 12 hardware control."
+    nsDialogs::Create 1018
+    Pop $0
+    ${If} $0 == error
+      Abort
+    ${EndIf}
+    ${NSD_CreateCheckbox} 0 12u 100% 14u "Install the SSL 12 control module"
+    Pop $SSL12Option
+    ${If} $SSL12Selected == ${BST_CHECKED}
+      ${NSD_Check} $SSL12Option
+    ${EndIf}
+    nsDialogs::Show
+  FunctionEnd
+
+  Function ssl12OptionsLeave
+    ${NSD_GetState} $SSL12Option $SSL12Selected
+  FunctionEnd
+!endif
+
+!macro customPageAfterChangeDir
+  Page custom ssl12OptionsPage ssl12OptionsLeave
+!macroend
+
 !macro customInstall
   ; NSIS itself is 32-bit. Write the native ASIO and COM keys explicitly.
   File /oname=$PLUGINSDIR\stop-preview-processes.ps1 "${PROJECT_DIR}\assets\stop-preview-processes.ps1"
@@ -38,6 +68,11 @@
       MessageBox MB_ICONSTOP "L'enregistrement du pilote ASIO a échoué. L'installation de Control est annulée."
     ${EndIf}
     Abort
+  ${EndIf}
+  ${If} $SSL12Selected == ${BST_CHECKED}
+    SetOutPath "$INSTDIR\resources\ssl12"
+    File "${PROJECT_DIR}\artifacts\backend\TimoxSsl12Module.exe"
+    SetOutPath "$INSTDIR"
   ${EndIf}
 !macroend
 

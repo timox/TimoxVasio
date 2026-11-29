@@ -14,6 +14,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Cannot identify the monorepo revision.' }
 $generatedPaths = @(
     'gui/api/openapi-v1.json', 'gui/api/schemas/api-v1.json', 'gui/artifacts.lock.json',
     'gui/artifacts/driver/TimoxVasio.dll', 'gui/artifacts/backend/TimoxVirtualAsioEngine.exe',
+    'gui/artifacts/backend/TimoxSsl12Module.exe',
     'gui/artifacts/backend/PwarAsioClient.exe', 'gui/artifacts/backend/engine-build.json',
     'gui/artifacts/backend/pwar-build.json')
 $sourceChanges = @(& git -C $repo status --porcelain --untracked-files=normal | Where-Object {
@@ -35,7 +36,7 @@ function Invoke-Checked([string]$Exe, [string[]]$Arguments) {
 
 $pwarBuild = Join-Path $build 'pwar'
 $engineBuild = Join-Path $repo 'build_codex_110'
-$driverBuild = Join-Path $build 'driver'
+$driverBuild = Join-Path $repo 'build_driver_110'
 $toolchain = @('-G', 'Visual Studio 18 2026', '-A', 'x64', '-DCMAKE_SYSTEM_VERSION=10.0.26100.0')
 Invoke-Checked 'cmake' (@('-S', (Join-Path $repo 'pwar'), '-B', $pwarBuild) + $toolchain + @(
     '-DPWAR_BUILD_LINUX=OFF', '-DPWAR_BUILD_WINDOWS_CLIENT=ON', '-DPWAR_BUILD_LEGACY_DRIVER=OFF')
@@ -47,7 +48,7 @@ Invoke-Checked 'cmake' (@('-S', $repo, '-B', $engineBuild) + $toolchain + @(
     '-DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF', "-DTIMOX_ENGINE_REVISION=$revision",
     "-DTIMOX_PWAR_CLIENT_VERSION=0.1.0-alpha.1",
     "-DTIMOX_PWAR_CLIENT_REVISION=$revision", "-DTIMOX_PWAR_CLIENT_SHA256=$pwarSha256"))
-Invoke-Checked 'cmake' @('--build', $engineBuild, '--config', 'Release', '--target', 'TimoxVirtualAsioEngine', 'EngineBuildInfo')
+Invoke-Checked 'cmake' @('--build', $engineBuild, '--config', 'Release', '--target', 'TimoxVirtualAsioEngine', 'TimoxSsl12Module', 'EngineBuildInfo')
 Invoke-Checked 'cmake' (@('-S', $repo, '-B', $driverBuild) + $toolchain + @('-DVASIO_BUILD_DRIVERS=ON'))
 Invoke-Checked 'cmake' @('--build', $driverBuild, '--config', 'Release', '--target', 'TimoxVasio')
 
@@ -58,6 +59,7 @@ $outputs = @(
     @{ Source = (Join-Path $pwarBuild 'Release\PwarAsioClient.exe'); Target = (Join-Path $backend 'PwarAsioClient.exe') },
     @{ Source = (Join-Path $pwarBuild 'Release\pwar-build.json'); Target = (Join-Path $backend 'pwar-build.json') },
     @{ Source = (Join-Path $engineBuild 'Release\TimoxVirtualAsioEngine.exe'); Target = (Join-Path $backend 'TimoxVirtualAsioEngine.exe') },
+    @{ Source = (Join-Path $engineBuild 'Release\TimoxSsl12Module.exe'); Target = (Join-Path $backend 'TimoxSsl12Module.exe') },
     @{ Source = (Join-Path $engineBuild 'Release\engine-build.json'); Target = (Join-Path $backend 'engine-build.json') },
     @{ Source = (Join-Path $driverBuild 'Release\TimoxVasio.dll'); Target = (Join-Path $driverArtifacts 'TimoxVasio.dll') }
 )
@@ -79,18 +81,24 @@ foreach ($name in @('Windows.Devices.Midi2.dll', 'Windows.Devices.Midi2.pri')) {
 $files = @(
     @{ Path = 'artifacts/driver/TimoxVasio.dll'; Component = 'driver' },
     @{ Path = 'artifacts/backend/TimoxVirtualAsioEngine.exe'; Component = 'engine' },
+    @{ Path = 'artifacts/backend/TimoxSsl12Module.exe'; Component = 'ssl12' },
     @{ Path = 'artifacts/backend/PwarAsioClient.exe'; Component = 'pwar' }
 )
 foreach ($file in $files) {
     $item = $lock.artifacts | Where-Object component -eq $file.Component | Select-Object -First 1
+    if (-not $item) {
+        $item = [pscustomobject]@{ path = $file.Path; repository = ''; component = $file.Component; revision = ''; sha256 = ''; sourcePath = ''; sizeBytes = 0 }
+        $lock.artifacts += $item
+    }
     $path = Join-Path $gui $file.Path
     $item.repository = 'timox/TimoxVasio'
     $item.revision = $revision
     $item.sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
     $item.sizeBytes = (Get-Item -LiteralPath $path).Length
     $item.sourcePath = switch ($file.Component) {
-        'driver' { "$relativeBuildRoot/driver/Release/TimoxVasio.dll" }
+        'driver' { 'build_driver_110/Release/TimoxVasio.dll' }
         'engine' { 'build_codex_110/Release/TimoxVirtualAsioEngine.exe' }
+        'ssl12' { 'build_codex_110/Release/TimoxSsl12Module.exe' }
         'pwar' { "$relativeBuildRoot/pwar/Release/PwarAsioClient.exe" }
     }
 }
@@ -100,6 +108,10 @@ $lock.release.driver.sha256 = ($lock.artifacts | Where-Object component -eq 'dri
 $lock.release.engine.repository = 'timox/TimoxVasio'
 $lock.release.engine.revision = $revision
 $lock.release.engine.windowsMidiServices = $false
+$lock.release | Add-Member -NotePropertyName ssl12Module -NotePropertyValue ([pscustomobject]@{
+    optional = $true; defaultSelected = $false; executable = 'TimoxSsl12Module.exe'
+}) -Force
+$lock.release.guiVersion = (Get-Content -LiteralPath (Join-Path $gui 'package.json') -Raw | ConvertFrom-Json).version
 $lock.release | Add-Member -NotePropertyName testOnly -NotePropertyValue $true -Force
 $lock.release.qualification.windowsMidiBackend = 'not-included-in-ssl12-test-preview'
 $lock.release.pwar.repository = 'timox/TimoxVasio'
@@ -120,7 +132,8 @@ if ($Package) {
     } finally {
         Pop-Location
     }
-    Write-Output "Verified SSL12 test installer: $(Join-Path $gui 'dist\TimoxVasio-1.3.0-alpha.2-ssl12-test-preview.exe')"
+    $guiVersion = (Get-Content -LiteralPath (Join-Path $gui 'package.json') -Raw | ConvertFrom-Json).version
+    Write-Output "Verified test installer: $(Join-Path $gui "dist\TimoxVasio-$guiVersion-test-preview.exe")"
 } else {
     Write-Output "Preview components built from $revision. Artifacts and API schemas are staged in gui; commit them before packaging."
 }

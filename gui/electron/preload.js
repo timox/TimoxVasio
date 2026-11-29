@@ -1,4 +1,5 @@
 const { contextBridge, ipcRenderer } = require('electron');
+const ssl12ModuleInstalled = process.argv.includes('--ssl12-module-installed');
 
 contextBridge.exposeInMainWorld('electronAPI', {
     onEngineConnection: callback => {
@@ -14,6 +15,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
 });
 
 contextBridge.exposeInMainWorld('vasio', {
+    ssl12ModuleInstalled,
+    ssl12Request: (method, body) => ipcRenderer.invoke('ssl12:http-request', method, body),
     getState: () => ipcRenderer.invoke('api:get-state'),
     getDrivers: () => ipcRenderer.invoke('api:get-drivers'),
     getWasapiDevices: () => ipcRenderer.invoke('api:get-wasapi-devices'),
@@ -43,6 +46,7 @@ contextBridge.exposeInMainWorld('vasio', {
         id: `engine-stop-${Date.now()}`, command: 'engine.stop'
     }),
     applyConfiguration: configuration => ipcRenderer.invoke('api:configuration-apply', configuration),
+    saveDriverBackup: plan => ipcRenderer.invoke('api:driver-backup', plan),
     subscribeEvents: callback => {
         const listener = (_event, payload) => callback(payload);
         ipcRenderer.on('api:event', listener);

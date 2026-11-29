@@ -2,6 +2,7 @@ const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const { randomUUID } = require('node:crypto');
 const { launchEngine, releaseEngine } = require('./engine-process');
 const { discoverEngine } = require('./engine-discovery');
 const WebSocket = require('ws');
@@ -13,6 +14,9 @@ let engineProcess;
 let apiPort;
 let apiClient;
 let engineStopping = false;
+let ssl12Process;
+let ssl12Port;
+let ssl12ModuleInstalled = false;
 // Acquire before discovery: two launchers must not both observe a refused API
 // connection and start competing audio engines.
 // Keep the TVSD preview profile and its process lock across the product rename.
@@ -97,6 +101,58 @@ function startEngine() {
     return readiness.promise;
 }
 
+function startSsl12Module() {
+    const modulePath = isDev
+        ? path.resolve(__dirname, '../../build_codex_110/Release/TimoxSsl12Module.exe')
+        : path.join(process.resourcesPath, 'ssl12/TimoxSsl12Module.exe');
+    if (!fs.existsSync(modulePath)) return Promise.resolve(false);
+    return new Promise((resolve, reject) => {
+        let ready = false;
+        const startupTimeout = setTimeout(() => {
+            if (ready) return;
+            ssl12ModuleInstalled = false;
+            ssl12Process?.kill();
+            reject(new Error('SSL 12 module did not report a ready API'));
+        }, 10000);
+        ssl12Process = launchEngine(modulePath, [], path.dirname(modulePath));
+        let buffer = '';
+        ssl12Process.stdout.on('data', data => {
+            buffer += data.toString();
+            const lines = buffer.split(/\r?\n/);
+            buffer = lines.pop();
+            for (const line of lines) {
+                try {
+                    const message = JSON.parse(line);
+                    if (message.event === 'ssl12.ready' && Number.isInteger(message.port)) {
+                        ready = true;
+                        ssl12ModuleInstalled = true;
+                        clearTimeout(startupTimeout);
+                        ssl12Port = message.port;
+                        resolve(true);
+                    }
+                } catch (_) {
+                    if (line.trim()) console.log(`SSL12: ${line}`);
+                }
+            }
+        });
+        ssl12Process.stderr.on('data', data => console.error(`SSL12: ${data.toString()}`));
+        ssl12Process.once('error', error => {
+            clearTimeout(startupTimeout);
+            ssl12ModuleInstalled = false;
+            reject(error);
+        });
+        ssl12Process.once('exit', () => {
+            clearTimeout(startupTimeout);
+            if (!ready) {
+                ssl12ModuleInstalled = false;
+                reject(new Error('SSL 12 module stopped before its API started'));
+            }
+            ssl12Port = undefined;
+            ssl12Process = null;
+        });
+    });
+}
+
 async function attachToExistingEngine() {
     const requiredApiVersion = '1.1';
     const expectedEngine = isDev
@@ -134,6 +190,7 @@ function createWindow() {
         width: 1400, height: 900,
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
+            additionalArguments: ssl12ModuleInstalled ? ['--ssl12-module-installed'] : [],
             nodeIntegration: false,
             contextIsolation: true,
             enableRemoteModule: false
@@ -183,8 +240,40 @@ ipcMain.handle('audio:recording-choose-path', async () => {
 });
 ipcMain.handle('api:http-request', async (_event, method, path, body) =>
     (await getApiClient()).httpRequest(method, path, body));
+ipcMain.handle('ssl12:http-request', async (_event, method, body) => {
+    if (!ssl12Port || !['GET', 'PUT'].includes(method)) throw new Error('SSL 12 module is unavailable');
+    const response = await fetch(`http://127.0.0.1:${ssl12Port}/api/v1/devices/ssl12`, {
+        method,
+        headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body)
+    });
+    return { status: response.status, body: await response.json() };
+});
 ipcMain.handle('api:configuration-apply', async (_event, configuration) =>
     (await getApiClient()).applyConfiguration(configuration));
+ipcMain.handle('api:driver-backup', async (_event, { targetDriverId, previousConfiguration, routes }) => {
+    if (typeof targetDriverId !== 'string' || !Array.isArray(previousConfiguration?.routes) || !Array.isArray(routes))
+        throw new Error('Driver backup requires the previous configuration and its connections.');
+    const directory = path.join(app.getPath('userData'), 'driver-backups');
+    const createdAt = new Date().toISOString();
+    const backupPath = path.join(directory, `driver-${createdAt.replace(/[:.]/g, '-')}-${randomUUID()}.json`);
+    const temporaryPath = `${backupPath}.tmp`;
+    await fs.promises.mkdir(directory, { recursive: true });
+    try {
+        const file = await fs.promises.open(temporaryPath, 'wx');
+        try {
+            await file.writeFile(JSON.stringify({ formatVersion: 1, createdAt, targetDriverId, previousConfiguration, routes }, null, 2) + '\n');
+            await file.sync();
+        } finally {
+            await file.close();
+        }
+        await fs.promises.rename(temporaryPath, backupPath);
+        return backupPath;
+    } catch (error) {
+        await fs.promises.rm(temporaryPath, { force: true }).catch(() => {});
+        throw error;
+    }
+});
 ipcMain.handle('engine:start', async () => {
     const port = await apiReady.promise;
     await (await getApiClient()).sendCommand({ id: `engine-start-${Date.now()}`, command: 'engine.start' });
@@ -203,6 +292,8 @@ app.whenReady().then(async () => {
         apiReady.reject(error);
         console.error(error.message);
     }
+    try { await startSsl12Module(); }
+    catch (error) { console.error(`Unable to start SSL 12 module: ${error.message}`); }
     createWindow();
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
@@ -210,6 +301,7 @@ app.on('activate', () => { if (ownsGuiLock && !mainWindow) createWindow(); });
 app.on('before-quit', () => {
     if (apiClient) apiClient.close();
     if (engineProcess) releaseEngine(engineProcess);
+    if (ssl12Process) ssl12Process.kill();
 });
 
 Menu.setApplicationMenu(Menu.buildFromTemplate([

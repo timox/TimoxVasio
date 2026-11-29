@@ -19,6 +19,10 @@ const physicalPort = endpointId => {
     return match ? { direction: match[2], channel: Number(match[3]) } : null;
 };
 
+export const routesForOtherDrivers = (routes, driverId) => routes.filter(route =>
+    [route.sourceEndpointId, route.destinationEndpointId].some(endpointId =>
+        endpointId.startsWith('physical:') && (!driverId || !endpointId.startsWith(`physical:${driverId}:`))));
+
 export const transferRoutesToDriver = (routes, driver) => {
     const available = new Set([...(driver?.inputEndpoints || []), ...(driver?.outputEndpoints || [])]
         .map(endpoint => endpoint.id));
