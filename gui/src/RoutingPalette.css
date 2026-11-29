@@ -25,6 +25,10 @@
 .patchbay .patchbay-interface.scmixer .patchbay-interface-title { background: #e7f3f1; }
 .patchbay .connection.scmixer-internal { opacity: .86; }
 .patchbay .connection.test-signal-route { opacity: 1; }
+.patchbay .routing-cable-label { display: flex; align-items: center; gap: 4px; padding: 2px 5px; border: 1px solid; border-radius: 4px; background: #fff; box-shadow: 0 1px 3px #26364430; font-size: 10px; font-weight: 700; line-height: 14px; white-space: nowrap; pointer-events: none; }
+.patchbay .routing-cable-label.asio { color: #24536d; border-color: #326984; background: #e5eef4; }
+.patchbay .routing-cable-label.wasapi { color: #225e57; border-color: #28736b; background: #e4f0ed; }
+.patchbay .routing-cable-label .routing-link-icon { width: 14px; height: 14px; flex: 0 0 14px; }
 .patchbay .patchbay-interface.wasapi { border-color: #83aaa5; border-left: 4px solid var(--routing-wasapi); }
 .patchbay .patchbay-interface.wasapiApp { border-color: #d6bd98; border-left: 4px dashed var(--routing-copy); }
 .patchbay .patchbay-interface.profile { border-color: #b79d73; }

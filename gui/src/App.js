@@ -7,7 +7,6 @@ import './RoutingPalette.css';
 import AudioHelpDialog, { AudioHelpContent } from './AudioHelpDialog';
 import ContextHelp from './ContextHelp';
 import SectionTabs from './SectionTabs';
-import MidiWorkspace from './MidiWorkspace';
 import Ssl12Workspace from './Ssl12Workspace';
 import RoutingPatchbay from './RoutingPatchbay';
 import NativeAudioDialog from './NativeAudioDialog';
@@ -1069,7 +1068,7 @@ function App() {
             </header>
             <nav className="view-tabs" aria-label="Application sections">
                 <div className="view-tabs-heading">Sections</div>
-                {[['configuration', 'Audio setup'], ['channels', 'Routing'], ...(window.vasio.ssl12ModuleInstalled ? [['ssl12', 'SSL 12']] : []), ['midi', 'MIDI'], ['analysis', 'Analysis'], ['performance', 'Performance'], ['api', 'API and Swagger'], ['diagnostics', 'Logs'], ['about', 'À propos']].map(([id, label]) =>
+                {[['configuration', 'Audio setup'], ['channels', 'Routing'], ...(window.vasio.ssl12ModuleInstalled ? [['ssl12', 'SSL 12']] : []), ['recording', 'Recording'], ['analysis', 'Analysis'], ['performance', 'Performance'], ['api', 'API and Swagger'], ['diagnostics', 'Logs'], ['about', 'À propos']].map(([id, label]) =>
                     <button key={id} type="button" className={activeView === id ? 'selected' : ''} aria-current={activeView === id ? 'page' : undefined}
                         onClick={() => { setRoutingDialog(null); setProfileCatalogOpen(false); setActiveView(id); if (id === 'diagnostics') refreshDiagnostics(); }}>{label}</button>)}
                 {activeView === 'channels' && <div className="view-tabs-actions">
@@ -1095,11 +1094,11 @@ function App() {
                     <dl className="about-contracts"><div><dt>Version GUI</dt><dd>{releaseInfo.product.version}</dd></div><div><dt>API requise</dt><dd>{releaseInfo.apiVersion}</dd></div></dl>
                 </section>
             </main> : activeView === 'ssl12' ? <main className="main-content"><Ssl12Workspace apiState={apiState} /></main>
-                : activeView === 'midi' ? <main className="main-content midi-content">
-                <MidiWorkspace />
+                : activeView === 'recording' ? <main className="main-content api-console">
+                <div className="workspace-heading"><h2>Recording</h2></div>
+                <AudioRecordingPanel apiState={apiState} engine={engine} onRefresh={refreshState} />
             </main> : activeView === 'analysis' ? <main className="main-content api-console">
                 <div className="workspace-heading"><h2>Analysis</h2><ContextHelp topic={analysisTab === 'help' ? 'analysis' : 'analysis-' + analysisTab} onOpen={setHelpTopic} label="Help with this analysis" /></div>
-                <AudioRecordingPanel apiState={apiState} engine={engine} onRefresh={refreshState} />
                 <SectionTabs id="analysis" label="analysis topics" value={analysisTab} onChange={setAnalysisTab} tabs={[{"id":"timeline","label":"Timeline"},{"id":"transport","label":"Transport incidents"},{"id":"channels","label":"Channels"},{"id":"correlation","label":"Stereo correlation"},{"id":"help","label":"Help"}]} />
                 <div className="subtopic-panel" hidden={['correlation', 'help'].includes(analysisTab)}>
                 <AnalysisTimeline view={analysisTab} onHelp={setHelpTopic} performanceHistory={performanceHistory} transportHistory={transportHistory}

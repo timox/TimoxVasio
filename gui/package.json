@@ -1,6 +1,6 @@
 {
   "name": "timox-vasio",
-  "version": "1.3.0-alpha.7",
+  "version": "1.3.0-alpha.8",
   "description": "TimoxVasio audio control preview",
   "main": "electron/main.js",
   "homepage": "./",
@@ -73,9 +73,7 @@
           "TimoxVirtualAsioEngine.exe",
           "PwarAsioClient.exe",
           "engine-build.json",
-          "pwar-build.json",
-          "Windows.Devices.Midi2.dll",
-          "Windows.Devices.Midi2.pri"
+          "pwar-build.json"
         ]
       },
       {

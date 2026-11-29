@@ -45,7 +45,7 @@ function checkEngine(root, lock) {
         receipt.pwarClientVersion !== release.pwar.version || receipt.pwarClientRevision !== release.pwar.revision ||
         receipt.pwarClientSha256 !== pwar.sha256 ||
         item.sha256 !== receipt.binarySha256 || hash(path.join(root, item.path)) !== receipt.binarySha256)
-        throw new Error('Engine build does not match the clean, MIDI-enabled release candidate');
+        throw new Error('Engine build does not match the clean release candidate');
     return receipt;
 }
 function checkPwar(root, lock) {

@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 
 export default function AudioRecordingPanel({ apiState, engine, onRefresh }) {
-    const [endpointId, setEndpointId] = useState('');
+    const [leftEndpointId, setLeftEndpointId] = useState('');
+    const [rightEndpointId, setRightEndpointId] = useState('');
     const [filePath, setFilePath] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
@@ -31,7 +32,7 @@ export default function AudioRecordingPanel({ apiState, engine, onRefresh }) {
         setError('');
         try {
             const request = { id: `audio-recording-${Date.now()}`, command };
-            if (command === 'audio.recording.start') request.payload = { endpointId, filePath };
+            if (command === 'audio.recording.start') request.payload = { leftEndpointId, rightEndpointId, filePath };
             await window.vasio.executeCommand(request);
             await onRefresh();
         } catch (requestError) { setError(requestError.message || 'Recording command failed'); }
@@ -40,18 +41,24 @@ export default function AudioRecordingPanel({ apiState, engine, onRefresh }) {
 
     return <section className="section" aria-labelledby="audio-recording-title">
         <h2 id="audio-recording-title">Record to WAV</h2>
-        <p className="hint">Records one active routed endpoint as mono, 32-bit float at the current engine sample rate. Existing files are never overwritten.</p>
+        <p className="hint">Records two active routed endpoints as stereo, 32-bit float at the current engine sample rate. Existing files are never overwritten.</p>
         {recording.active ? <>
-            <p role="status"><strong>Recording</strong> · {endpoints.find(item => item.id === recording.endpointId)?.name || recording.endpointId}</p>
-            <p className="hint">{recording.filePath} · {recording.sampleRate?.toLocaleString()} Hz · {recording.format || 'WAV mono float32'}</p>
+            <p role="status"><strong>Recording</strong> · L: {endpoints.find(item => item.id === recording.leftEndpointId)?.name || recording.leftEndpointId} · R: {endpoints.find(item => item.id === recording.rightEndpointId)?.name || recording.rightEndpointId}</p>
+            <p className="hint">{recording.filePath} · {recording.sampleRate?.toLocaleString()} Hz · {recording.format || 'WAV stereo float32'}</p>
             {recording.overrunCount > 0 && <p role="alert">Audio blocks dropped: {recording.overrunCount}</p>}
             <button type="button" onClick={() => runCommand('audio.recording.stop')} disabled={busy}>{busy ? 'Stopping…' : 'Stop recording'}</button>
         </> : <>
             <div className="recording-controls">
-                <label className="field">Routed endpoint
-                    <select value={endpointId} onChange={event => setEndpointId(event.target.value)} disabled={busy || engine?.state !== 'running'}>
-                        <option value="">Select an active routed endpoint</option>
+                <label className="field">Left channel
+                    <select value={leftEndpointId} onChange={event => setLeftEndpointId(event.target.value)} disabled={busy || engine?.state !== 'running'}>
+                        <option value="">Select the left channel</option>
                         {endpoints.map(endpoint => <option key={endpoint.id} value={endpoint.id}>{endpoint.name}</option>)}
+                    </select>
+                </label>
+                <label className="field">Right channel
+                    <select value={rightEndpointId} onChange={event => setRightEndpointId(event.target.value)} disabled={busy || engine?.state !== 'running'}>
+                        <option value="">Select the right channel</option>
+                        {endpoints.map(endpoint => <option key={endpoint.id} value={endpoint.id} disabled={endpoint.id === leftEndpointId}>{endpoint.name}</option>)}
                     </select>
                 </label>
                 <div className="field"><span>WAV file</span>
@@ -60,7 +67,7 @@ export default function AudioRecordingPanel({ apiState, engine, onRefresh }) {
                 </div>
             </div>
             <button type="button" onClick={() => runCommand('audio.recording.start')}
-                disabled={busy || engine?.state !== 'running' || !endpointId || !filePath}>
+                disabled={busy || engine?.state !== 'running' || !leftEndpointId || !rightEndpointId || leftEndpointId === rightEndpointId || !filePath}>
                 {busy ? 'Starting…' : 'Start recording'}
             </button>
         </>}

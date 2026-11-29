@@ -377,8 +377,8 @@
               { "$ref": "#/components/schemas/Event" }
             ]
           },
-          "commands": ["engine.start", "engine.stop", "configuration.apply", "audio.correlation.start", "audio.correlation.stop", "audio.testSignal.start", "audio.testSignal.stop", "client.routing.publish", "performance.measurements.set"],
-          "events": ["engine.status", "devices.changed", "routes.changed", "audio.meter", "audio.stereoPairs.changed", "audio.correlation", "audio.testSignal.changed", "client.routing.changed", "engine.error"]
+          "commands": ["engine.start", "engine.stop", "configuration.apply", "audio.correlation.start", "audio.correlation.stop", "audio.testSignal.start", "audio.testSignal.stop", "audio.recording.start", "audio.recording.stop", "client.routing.publish", "performance.measurements.set"],
+          "events": ["engine.status", "devices.changed", "routes.changed", "audio.meter", "audio.stereoPairs.changed", "audio.correlation", "audio.testSignal.changed", "audio.recording.changed", "client.routing.changed", "engine.error"]
         }
       }
     }
@@ -405,6 +405,9 @@
       "CorrelationStopCommand": { "$ref": "./schemas/api-v1.json#/definitions/correlationStopCommand" },
       "TestSignalStartCommand": { "$ref": "./schemas/api-v1.json#/definitions/testSignalStartCommand" },
       "TestSignalStopCommand": { "$ref": "./schemas/api-v1.json#/definitions/testSignalStopCommand" },
+      "RecordingStartCommand": { "$ref": "./schemas/api-v1.json#/definitions/recordingStartCommand" },
+      "RecordingStopCommand": { "$ref": "./schemas/api-v1.json#/definitions/recordingStopCommand" },
+      "RecordingState": { "$ref": "./schemas/api-v1.json#/definitions/recordingState" },
       "ClientRoutingReport": { "$ref": "./schemas/api-v1.json#/definitions/clientRoutingReport" },
       "ClientRoutingPublishCommand": { "$ref": "./schemas/api-v1.json#/definitions/clientRoutingPublishCommand" },
       "PerformanceMeasurementsSetCommand": { "$ref": "./schemas/api-v1.json#/definitions/performanceMeasurementsSetCommand" },

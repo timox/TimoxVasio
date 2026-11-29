@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
-import RoutingHelp, { RoutingTypeBadge } from './RoutingHelp';
+import RoutingHelp, { RoutingLinkIcon, RoutingTypeBadge } from './RoutingHelp';
 import { createPortal } from 'react-dom';
-import { ReactFlow, Background, Handle, Position, useNodesState, useReactFlow, useUpdateNodeInternals } from '@xyflow/react';
+import { ReactFlow, Background, BaseEdge, EdgeLabelRenderer, Handle, Position, getBezierPath, useNodesState, useReactFlow, useUpdateNodeInternals } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { DEFAULT_ROUTE_COLOR, routeVisualKey } from './route-visuals';
 import { transferProcessConnections } from './process-connection-transfer';
@@ -25,6 +25,17 @@ const withSearch = (groups, search) => {
 
 const PatchbayFlowNode = ({ data }) => data.render();
 const flowNodeTypes = { patchbay: PatchbayFlowNode };
+const RoutingLinkEdge = ({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, style, markerEnd, interactionWidth, data }) => {
+    const [path, labelX, labelY] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
+    return <>
+        <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} interactionWidth={interactionWidth} />
+        <EdgeLabelRenderer><div className={`routing-cable-label ${data.routeType} nodrag nopan`}
+            style={{ position: 'absolute', pointerEvents: 'none', transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }} aria-hidden="true">
+            <RoutingLinkIcon type={data.routeType} /><span>{data.label}</span>
+        </div></EdgeLabelRenderer>
+    </>;
+};
+const flowEdgeTypes = { 'routing-link': RoutingLinkEdge };
 const PatchbayHandleLayoutUpdater = ({ modelNodes }) => {
     const updateNodeInternals = useUpdateNodeInternals();
     const updateNodeInternalsRef = useRef(updateNodeInternals);
@@ -76,7 +87,7 @@ const PatchbayCanvas = ({ modelNodes, edges, layoutEdges, visibleKey, layoutRese
             });
         });
     }, [modelNodes, layoutResetVersion, setNodes]);
-    return <ReactFlow nodes={nodes} edges={edges} nodeTypes={flowNodeTypes}
+    return <ReactFlow nodes={nodes} edges={edges} nodeTypes={flowNodeTypes} edgeTypes={flowEdgeTypes}
         fitView fitViewOptions={{ padding: 0.15, maxZoom: 1 }} minZoom={0.45} maxZoom={2}
         panOnDrag zoomOnScroll={false} zoomOnPinch zoomOnDoubleClick={false}
         deleteKeyCode={null} selectionKeyCode={null} nodesConnectable={!disabled}
@@ -246,6 +257,26 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
     const graphDestinationGroups = internalRouting.destinations;
     const sourceGroupByEndpoint = new Map(sourceGroups.flatMap(group => group.endpoints.map(endpoint => [endpoint.id, group])));
     const destinationGroupByEndpoint = new Map(destinationGroups.flatMap(group => group.endpoints.map(endpoint => [endpoint.id, group])));
+    const stereoRoutes = new Map();
+    for (const route of routes) {
+        const sourceGroup = sourceGroupByEndpoint.get(route.sourceEndpointId);
+        const destinationGroup = destinationGroupByEndpoint.get(route.destinationEndpointId);
+        const sourceChannel = sourceGroup?.endpoints.find(endpoint => endpoint.id === route.sourceEndpointId)?.channel;
+        const destinationChannel = destinationGroup?.endpoints.find(endpoint => endpoint.id === route.destinationEndpointId)?.channel;
+        if (!Number.isInteger(sourceChannel) || !Number.isInteger(destinationChannel)) continue;
+        const key = `${sourceGroup.id}|${destinationGroup.id}|${Math.floor((sourceChannel - 1) / 2)}|${Math.floor((destinationChannel - 1) / 2)}`;
+        if (!stereoRoutes.has(key)) stereoRoutes.set(key, []);
+        stereoRoutes.get(key).push({ id: route.id, sourceChannel, destinationChannel });
+    }
+    const stereoRouteSides = new Map();
+    for (const pair of stereoRoutes.values()) {
+        if (pair.length !== 2 || Math.abs(pair[0].sourceChannel - pair[1].sourceChannel) !== 1 ||
+            Math.abs(pair[0].destinationChannel - pair[1].destinationChannel) !== 1) continue;
+        const left = pair[0].sourceChannel < pair[1].sourceChannel ? pair[0] : pair[1];
+        const right = left === pair[0] ? pair[1] : pair[0];
+        stereoRouteSides.set(left.id, 'L');
+        stereoRouteSides.set(right.id, 'R');
+    }
     const connectionPairs = [...new Map(routes.map(route => {
         const source = sourceGroupByEndpoint.get(route.sourceEndpointId);
         const destination = destinationGroupByEndpoint.get(route.destinationEndpointId);
@@ -558,18 +589,20 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
         if (!visibleNodeKeys.has(source) || !visibleNodeKeys.has(target)) return null;
         const state = routeState(route);
         const selected = route.id === selectedRouteId;
+        const routeType = route.sourceEndpointId.startsWith('wasapi:') || route.destinationEndpointId.startsWith('wasapi:') ? 'wasapi' : 'asio';
+        const stereoSide = stereoRouteSides.get(route.id);
         const sourceLevel = meterPeakDbfs(meters[route.sourceEndpointId]);
         const routeLevel = sourceLevel + (route.gainDb ?? 0);
         const signalFlowing = Number.isFinite(sourceLevel) && state === 'active' && !route.mute && routeLevel > -90;
         return { id: route.id, source, target, sourceHandle: route.sourceEndpointId,
-            targetHandle: route.destinationEndpointId, type: 'default', interactionWidth: 28,
+            targetHandle: route.destinationEndpointId, type: 'routing-link', interactionWidth: 28,
             reconnectable: !disabled, selected, animated: signalFlowing,
-            className: `connection ${state}${route.mute ? ' muted' : ''}${selected ? ' selected' : selectedRouteId ? ' subdued' : ''}`,
+            className: `connection ${routeType}-link ${state}${route.mute ? ' muted' : ''}${selected ? ' selected' : selectedRouteId ? ' subdued' : ''}`,
             style: { stroke: routeVisuals[routeVisualKey(route)]?.color || DEFAULT_ROUTE_COLOR,
-                strokeWidth: selected ? 4 : state === 'active' ? 2.8 : 2.2,
+                strokeWidth: selected ? 4 : routeType === 'wasapi' ? (state === 'active' ? 3.2 : 2.5) : state === 'active' ? 2.8 : 2.2,
                 strokeDasharray: route.mute ? '2 5' : state === 'pending' ? '7 4' : undefined },
-            label: route.gainDb > 0 ? '▲' : undefined,
-            ariaLabel: `${describeRoute(route)}${signalFlowing ? ' · estimated signal from source level and gain' : ''}` };
+            data: { routeType, label: `${routeType === 'wasapi' ? 'WASAPI' : 'ASIO'}${stereoSide ? ` · ${stereoSide}` : ''}${route.gainDb > 0 ? ' ▲' : ''}` },
+            ariaLabel: `${routeType === 'wasapi' ? 'WASAPI bridge' : 'ASIO'}${stereoSide ? ` ${stereoSide} channel` : ''}: ${describeRoute(route)}${signalFlowing ? ' · estimated signal from source level and gain' : ''}` };
     }).filter(Boolean);
     // A collapsed block hides handles/cables, but remains connected for layout.
     const layoutEdges = routes.map(route => {

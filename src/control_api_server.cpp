@@ -2,7 +2,9 @@
 #include <nlohmann/json.hpp>
 
 #include "control_api_server.h"
+#if defined(TIMOX_ENGINE_MIDI)
 #include "midi_patchbay.h"
+#endif
 #include "native_audio_api.h"
 #include "audio_controller.h"
 #include "routing_graph.h"
@@ -418,7 +420,9 @@ struct ControlApiServer::Impl {
     PwarConfigurationStore pwarConfiguration;
     PwarClientSupervisor pwarClient;
     EngineDiagnostics& diagnostics;
+#if defined(TIMOX_ENGINE_MIDI)
     MidiPatchbay* midi = nullptr;
+#endif
     std::function<void()> stopRequest;
     std::vector<PhysicalAsioDriverInfo> physicalInventory;
     httplib::Server server;
@@ -432,6 +436,8 @@ struct ControlApiServer::Impl {
     std::mutex correlationMutex;
     std::optional<CorrelationSelection> correlationSelection;
     std::atomic<bool> testSignalActive{false};
+    mutable std::mutex recordingMutex;
+    Json recordingState = {{"active", false}};
     struct ClientRouting { std::uint64_t connectionId; Json payload; };
     mutable std::mutex clientRoutingMutex;
     std::unordered_map<std::string, ClientRouting> clientRoutings;
@@ -693,7 +699,17 @@ struct ControlApiServer::Impl {
                 {"sampleEveryCallbacks", 16}, {"window", std::move(measurementWindow)}}},
             {"routes", std::move(routes)}, {"configuredRoutes", std::move(configuredRoutes)},
             {"stereoPairs", stereoPairsJson()}, {"testSignal", testSignalStateJson()},
+            {"recording", recordingJson()},
             {"clientRoutings", clientRoutingsJson()}};
+    }
+
+    Json recordingJson() const {
+        std::lock_guard<std::mutex> lock(recordingMutex);
+        auto result = recordingState;
+        const auto status = controller.ReadRecordingStatus();
+        result["active"] = status.active;
+        result["overrunCount"] = status.overrunCount;
+        return result;
     }
 
     Json applyCommand(const Json& request, std::uint64_t websocketId) {
@@ -866,6 +882,33 @@ struct ControlApiServer::Impl {
             if (request.size() != 2) return errorEnvelope(id, "INVALID_COMMAND", "audio.correlation.stop accepts only id and command", "validate");
             { std::lock_guard<std::mutex> lock(correlationMutex); correlationSelection.reset(); }
             controller.StopCorrelation();
+            return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
+        }
+        if (request["command"] == "audio.recording.start") {
+            if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object() ||
+                request["payload"].size() != 3 || !request["payload"].contains("leftEndpointId") ||
+                !request["payload"]["leftEndpointId"].is_string() || request["payload"]["leftEndpointId"].get<std::string>().empty() ||
+                !request["payload"].contains("rightEndpointId") || !request["payload"]["rightEndpointId"].is_string() ||
+                request["payload"]["rightEndpointId"].get<std::string>().empty() ||
+                !request["payload"].contains("filePath") || !request["payload"]["filePath"].is_string() ||
+                request["payload"]["filePath"].get<std::string>().empty() || request["payload"]["filePath"].get<std::string>().size() > 2048)
+                return errorEnvelope(id, "INVALID_RECORDING", "Expected leftEndpointId, rightEndpointId and filePath", "validate");
+            { std::lock_guard<std::mutex> lock(recordingMutex); if (recordingState.value("active", false)) return errorEnvelope(id, "RECORDING_ALREADY_ACTIVE", "Stop the current recording first", "validate"); }
+            const auto left = request["payload"]["leftEndpointId"].get<std::string>();
+            const auto right = request["payload"]["rightEndpointId"].get<std::string>();
+            const auto path = request["payload"]["filePath"].get<std::string>();
+            const auto result = controller.StartRecording(left, right, path);
+            if (!result.success) return errorEnvelope(id, "RECORDING_START_FAILED", result.error, "start");
+            const auto state = controller.Snapshot();
+            { std::lock_guard<std::mutex> lock(recordingMutex); recordingState = {{"active", true}, {"leftEndpointId", left}, {"rightEndpointId", right}, {"filePath", path}, {"sampleRate", state.sampleRate.value_or(0)}, {"format", "wav-f32le-stereo"}, {"overrunCount", 0}}; }
+            return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
+        }
+        if (request["command"] == "audio.recording.stop") {
+            if (request.size() != 2) return errorEnvelope(id, "INVALID_RECORDING", "audio.recording.stop accepts only id and command", "validate");
+            const auto result = controller.StopRecording();
+            if (!result.success) return errorEnvelope(id, "RECORDING_STOP_FAILED", result.error, "stop");
+            const auto status = controller.ReadRecordingStatus();
+            { std::lock_guard<std::mutex> lock(recordingMutex); recordingState["active"] = false; recordingState["overrunCount"] = status.overrunCount; }
             return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
         }
         if (request["command"] == "audio.testSignal.start") {
@@ -1147,7 +1190,9 @@ struct ControlApiServer::Impl {
         });
     }
 
+#if defined(TIMOX_ENGINE_MIDI)
 #include "../engine/src/midi_control_api.inl"
+#endif
 
     void configureRoutes() {
         if (configured) return;
@@ -1274,7 +1319,9 @@ struct ControlApiServer::Impl {
             }
         });
         configureApplicationProfileRoutes();
+#if defined(TIMOX_ENGINE_MIDI)
         configureMidiRoutes();
+#endif
         const auto optionsHandler = [](const httplib::Request& request, httplib::Response& response) {
             setCors(request, response);
             response.set_header("Access-Control-Allow-Methods", "GET, PUT, OPTIONS");
@@ -1288,8 +1335,10 @@ struct ControlApiServer::Impl {
         server.Options("/api/v1/application-profiles", optionsHandler);
         server.Options("/api/v1/pwar", optionsHandler);
         server.Options("/api/v1/diagnostics", optionsHandler);
+#if defined(TIMOX_ENGINE_MIDI)
         for (const auto* route : {"/api/v1/midi", "/api/v1/midi/configuration", "/api/v1/midi/clock", "/api/v1/midi/clock/learn"})
             server.Options(route, optionsHandler);
+#endif
         server.set_pre_request_handler([](const httplib::Request& request, httplib::Response& response) {
             const auto origin = request.get_header_value("Origin");
             if (!validOrigin(origin)) {
@@ -1312,6 +1361,9 @@ struct ControlApiServer::Impl {
                 websocket.send(Json{{"event", "audio.testSignal.changed"},
                     {"payload", testSignalStateJson()}}.dump());
                 auto lastTestSignal = testSignalStateJson().dump();
+                auto lastRecordingState = recordingJson().dump();
+                websocket.send(Json{{"event", "audio.recording.changed"},
+                    {"payload", Json::parse(lastRecordingState)}}.dump());
                 auto lastClientRoutings = clientRoutingsJson().dump();
                 auto lastRevision = initialState.revision;
                 auto lastPwarRevision = pwarClient.Revision();
@@ -1356,6 +1408,12 @@ struct ControlApiServer::Impl {
                             lastTestSignal = testSignalText;
                             if (!websocket.send(Json{{"event", "audio.testSignal.changed"},
                                 {"payload", testSignal}}.dump())) break;
+                        }
+                        const auto currentRecording = recordingJson().dump();
+                        if (currentRecording != lastRecordingState) {
+                            lastRecordingState = currentRecording;
+                            if (!websocket.send(Json{{"event", "audio.recording.changed"},
+                                {"payload", Json::parse(currentRecording)}}.dump())) break;
                         }
                         const auto clientRoutingsText = clientRoutingsJson().dump();
                         if (clientRoutingsText != lastClientRoutings) {
@@ -1411,6 +1469,12 @@ struct ControlApiServer::Impl {
                         reply = errorEnvelope("", "INVALID_CONFIGURATION", "Malformed JSON command", "parse");
                     }
                     if (!websocket.send(reply.dump())) break;
+                    if (request.is_object() && (request.value("command", std::string{}) == "audio.recording.start" ||
+                        request.value("command", std::string{}) == "audio.recording.stop") && reply.value("success", false)) {
+                        lastRecordingState = recordingJson().dump();
+                        if (!websocket.send(Json{{"event", "audio.recording.changed"},
+                            {"payload", Json::parse(lastRecordingState)}}.dump())) break;
+                    }
                     if (request.is_object() && request.value("command", std::string{}) == "client.routing.publish" &&
                         reply.value("success", false)) {
                         lastClientRoutings = clientRoutingsJson().dump();
@@ -1526,9 +1590,11 @@ ControlApiServer::ControlApiServer(VasioClientManager& clients, AudioController&
     : impl_(std::make_unique<Impl>(clients, controller, diagnostics, std::move(stopRequest))) {}
 ControlApiServer::~ControlApiServer() = default;
 
+#if defined(TIMOX_ENGINE_MIDI)
 void ControlApiServer::AttachMidiPatchbay(MidiPatchbay* patchbay) noexcept {
     impl_->midi = patchbay;
 }
+#endif
 
 bool ControlApiServer::Start(std::uint16_t requestedPort, std::uint16_t& boundPort, std::string& error) {
     return impl_->Start(requestedPort, boundPort, error);

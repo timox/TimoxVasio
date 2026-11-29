@@ -70,6 +70,8 @@ public:
     StageCounters ConsumeStageCounters() noexcept;
     bool SetCorrelationPair(const std::string& leftEndpointId,
                             const std::string& rightEndpointId) noexcept;
+    bool SetRecordingEndpoints(const std::string& leftEndpointId,
+        const std::string& rightEndpointId, class SpscAudioRing* ring) noexcept;
     void StopCorrelation() noexcept;
     AudioCorrelationSnapshot ReadCorrelation() const noexcept;
     bool MatchesClientGenerations(const std::vector<VasioClientSnapshot>& clients) const noexcept;
@@ -161,6 +163,9 @@ private:
     std::vector<MeterBinding> meterBindings_;
     std::atomic<std::size_t> correlationLeftIndex_{static_cast<std::size_t>(-1)};
     std::atomic<std::size_t> correlationRightIndex_{static_cast<std::size_t>(-1)};
+    std::atomic<class SpscAudioRing*> recordingRing_{nullptr};
+    std::atomic<std::size_t> recordingLeftIndex_{static_cast<std::size_t>(-1)};
+    std::atomic<std::size_t> recordingRightIndex_{static_cast<std::size_t>(-1)};
     std::atomic<std::uint64_t> correlationGeneration_{0};
     std::atomic<std::uint64_t> correlationPublishedGeneration_{0};
     std::atomic<float> correlationValue_{0.0f};

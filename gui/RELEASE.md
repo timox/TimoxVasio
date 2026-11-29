@@ -1,12 +1,12 @@
 # TimoxVasio preview packaging
 
-The current GUI candidate is **1.3.0-alpha.7**. It bundles the generic engine,
+The current GUI candidate is **1.3.0-alpha.8**. It bundles the generic engine,
 API **1.1**, PWAR **0.1.0-alpha.1**, and the canonical ASIO driver **1.2.7**.
 The installer offers the separate SSL 12 control module as an optional,
 unchecked-by-default component. The module owns its local API and talks directly
 to the device; the engine does not contain its protocol, USB transport or API.
-The engine activates MIDI when Windows MIDI Services is available. Audio can run
-with MIDI unavailable. This installer is for testing.
+The MIDI patchbay is not part of this preview. The test installer is not a stable
+1.3.0 release.
 The setup registers the driver from
 `C:\Program Files\Steinberg\VirtualASIO\1.2.7`; the portable executable does
 not register or install the driver. This is an unsigned preview, not a stable

@@ -6,6 +6,7 @@
 #include "wasapi_device_notifications.h"
 #include "persistent_routes.h"
 #include "vasio_client_manager.h"
+#include "spsc_audio_ring.h"
 
 #include <windows.h>
 
@@ -13,8 +14,70 @@
 #include <algorithm>
 #include <chrono>
 #include <charconv>
+#include <cstring>
+#include <filesystem>
 #include <stdexcept>
 #include <utility>
+#include <vector>
+
+class AudioFileRecording final {
+public:
+    AudioFileRecording(const std::string& leftId, const std::string& rightId,
+        const std::string& filePath, std::uint32_t sampleRate)
+        : leftId_(leftId), rightId_(rightId), ring_(2, static_cast<std::size_t>(sampleRate) * 5), sampleRate_(sampleRate) {
+        if (leftId_.empty() || rightId_.empty() || leftId_ == rightId_ || !sampleRate_)
+            throw std::invalid_argument("Invalid stereo recording endpoints or sample rate");
+        const auto path = std::filesystem::u8path(filePath);
+        if (!path.is_absolute() || path.extension() != L".wav" || !std::filesystem::exists(path.parent_path()))
+            throw std::invalid_argument("Recording path must be an absolute .wav path in an existing directory");
+        file_ = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file_ == INVALID_HANDLE_VALUE) throw std::runtime_error("Unable to create recording file without overwriting an existing file");
+        WriteHeader();
+        if (failed_.load(std::memory_order_acquire)) { CloseHandle(file_); file_ = INVALID_HANDLE_VALUE; throw std::runtime_error("Unable to initialize WAV recording file"); }
+        try { worker_ = std::thread([this] { WriteLoop(); }); }
+        catch (...) { CloseHandle(file_); file_ = INVALID_HANDLE_VALUE; throw; }
+    }
+    ~AudioFileRecording() { Stop(); if (file_ != INVALID_HANDLE_VALUE) CloseHandle(file_); }
+    AudioFileRecording(const AudioFileRecording&) = delete;
+    AudioFileRecording& operator=(const AudioFileRecording&) = delete;
+    SpscAudioRing* Ring() noexcept { return &ring_; }
+    const std::string& LeftId() const noexcept { return leftId_; }
+    const std::string& RightId() const noexcept { return rightId_; }
+    void Stop() noexcept { running_.store(false, std::memory_order_release); if (worker_.joinable()) worker_.join(); }
+    std::uint64_t DroppedBlocks() const noexcept { return ring_.Overruns(); }
+private:
+    static void put16(unsigned char* out, std::uint16_t value) noexcept { out[0] = static_cast<unsigned char>(value); out[1] = static_cast<unsigned char>(value >> 8); }
+    static void put32(unsigned char* out, std::uint32_t value) noexcept { for (unsigned i = 0; i < 4; ++i) out[i] = static_cast<unsigned char>(value >> (i * 8)); }
+    void WriteHeader() {
+        unsigned char header[44]{};
+        std::memcpy(header, "RIFF", 4); put32(header + 4, static_cast<std::uint32_t>(dataBytes_ + 36));
+        std::memcpy(header + 8, "WAVEfmt ", 8); put32(header + 16, 16); put16(header + 20, 3);
+        put16(header + 22, 2); put32(header + 24, sampleRate_); put32(header + 28, sampleRate_ * 8);
+        put16(header + 32, 8); put16(header + 34, 32); std::memcpy(header + 36, "data", 4);
+        put32(header + 40, static_cast<std::uint32_t>(dataBytes_));
+        LARGE_INTEGER position{}; SetFilePointerEx(file_, position, nullptr, FILE_BEGIN);
+        DWORD written = 0; if (!WriteFile(file_, header, sizeof(header), &written, nullptr) || written != sizeof(header)) failed_.store(true, std::memory_order_release);
+    }
+    void WriteLoop() noexcept {
+        std::vector<float> buffer(8192);
+        while (running_.load(std::memory_order_acquire) || ring_.Available()) {
+            const auto frames = ring_.Read(buffer.data(), buffer.size() / 2);
+            if (!frames) { Sleep(2); continue; }
+            const auto bytes = frames * 2 * sizeof(float);
+            if (dataBytes_ > UINT32_MAX - 36u - bytes) { failed_.store(true, std::memory_order_release); break; }
+            DWORD written = 0; if (!WriteFile(file_, buffer.data(), static_cast<DWORD>(bytes), &written, nullptr) || written != bytes) { failed_.store(true, std::memory_order_release); break; }
+            dataBytes_ += bytes;
+        }
+        WriteHeader(); FlushFileBuffers(file_);
+    }
+    std::string leftId_, rightId_;
+    SpscAudioRing ring_;
+    std::uint32_t sampleRate_;
+    HANDLE file_ = INVALID_HANDLE_VALUE;
+    std::thread worker_;
+    std::atomic<bool> running_{true}, failed_{false};
+    std::uint64_t dataBytes_ = 0;
+};
 
 namespace {
 constexpr wchar_t kHostWindowClass[] = L"VirtualASIO.AudioController.MessageWindow";
@@ -135,11 +198,19 @@ AudioController::AudioController(VasioClientManager& clients, std::wstring confi
 AudioController::~AudioController() { Stop(); }
 
 void AudioController::StopPhysicalRuntime() noexcept {
-    ResetPerformanceMeasurementsWindow();
     callbackSlot_.Publish(nullptr);
+    if (recording_) {
+        if (runtime_) runtime_->SetRecordingEndpoints({}, {}, nullptr);
+        callbackSlot_.WaitForQuiescence();
+        recording_->Stop();
+        lastRecordingDroppedBlocks_.store(recording_->DroppedBlocks(), std::memory_order_relaxed);
+        recording_.reset();
+    }
+    ResetPerformanceMeasurementsWindow();
     nativePublishedEpoch_=0;
     if (physicalHost_) physicalHost_->stop();
     callbackSlot_.WaitForQuiescence();
+    retiredRecording_.reset();
     runtime_.reset();
     if(nativeManager_)nativeManager_->StopAfterQuiescence(NativeAudioManager::Clock::now());
     nativeManager_.reset();
@@ -184,6 +255,8 @@ bool AudioController::TryHotSwapRoutes(const std::vector<AudioRoute>& routes,
         !std::includes(hostPhysicalOutputs_.begin(), hostPhysicalOutputs_.end(),
             replacement->RoutedPhysicalOutputChannels().begin(),
             replacement->RoutedPhysicalOutputChannels().end()))
+        return false;
+    if (recording_ && !replacement->SetRecordingEndpoints(recording_->LeftId(), recording_->RightId(), recording_->Ring()))
         return false;
 
     ResetPerformanceMeasurementsWindow();
@@ -594,6 +667,48 @@ AudioControllerResult AudioController::StopAudio() {
     } catch (const std::exception& exception) {
         return {false, exception.what()};
     }
+}
+
+AudioControllerResult AudioController::StartRecording(const std::string& leftEndpointId,
+    const std::string& rightEndpointId, const std::string& filePath) {
+    try {
+        return Invoke([this, leftEndpointId, rightEndpointId, filePath] {
+            const auto state = Snapshot();
+            if (state.state != "running" || !runtime_ || !state.sampleRate)
+                return AudioControllerResult{false, "Audio engine is not running"};
+            if (recording_) return AudioControllerResult{false, "A recording is already active"};
+            if (retiredRecording_) {
+                callbackSlot_.Publish(nullptr);
+                callbackSlot_.WaitForQuiescence();
+                retiredRecording_.reset();
+                callbackSlot_.Publish(runtime_.get());
+            }
+            auto recording = std::make_unique<AudioFileRecording>(leftEndpointId, rightEndpointId, filePath, *state.sampleRate);
+            if (!runtime_->SetRecordingEndpoints(leftEndpointId, rightEndpointId, recording->Ring()))
+                return AudioControllerResult{false, "Recording endpoints are not active routed endpoints"};
+            lastRecordingDroppedBlocks_.store(0, std::memory_order_relaxed);
+            recording_ = std::move(recording);
+            return AudioControllerResult{true, {}};
+        });
+    } catch (const std::exception& exception) { return {false, exception.what()}; }
+}
+
+AudioControllerResult AudioController::StopRecording() {
+    try {
+        return Invoke([this] {
+            if (!recording_) return AudioControllerResult{true, {}};
+            if (runtime_) runtime_->SetRecordingEndpoints({}, {}, nullptr);
+            recording_->Stop();
+            lastRecordingDroppedBlocks_.store(recording_->DroppedBlocks(), std::memory_order_relaxed);
+            retiredRecording_ = std::move(recording_);
+            return AudioControllerResult{true, {}};
+        });
+    } catch (const std::exception& exception) { return {false, exception.what()}; }
+}
+
+AudioRecordingStatus AudioController::ReadRecordingStatus() {
+    try { return Invoke([this] { return AudioRecordingStatus{static_cast<bool>(recording_), recording_ ? recording_->DroppedBlocks() : lastRecordingDroppedBlocks_.load()}; }); }
+    catch (...) { return {false, lastRecordingDroppedBlocks_.load()}; }
 }
 
 AudioControllerResult AudioController::StartCorrelation(const std::string& leftEndpointId,

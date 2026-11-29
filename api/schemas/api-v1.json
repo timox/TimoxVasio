@@ -16,6 +16,8 @@
     { "$ref": "#/definitions/correlationStopCommand" },
     { "$ref": "#/definitions/testSignalStartCommand" },
     { "$ref": "#/definitions/testSignalStopCommand" },
+    { "$ref": "#/definitions/recordingStartCommand" },
+    { "$ref": "#/definitions/recordingStopCommand" },
     { "$ref": "#/definitions/clientRoutingPublishCommand" },
     { "$ref": "#/definitions/performanceMeasurementsSetCommand" },
     { "$ref": "#/definitions/response" },
@@ -1003,6 +1005,7 @@
         "performanceMeasurements": { "$ref": "#/definitions/performanceMeasurements" },
         "stereoPairs": { "type": "array", "items": { "$ref": "#/definitions/stereoPair" } },
         "testSignal": { "$ref": "#/definitions/testSignalState" },
+        "recording": { "$ref": "#/definitions/recordingState" },
         "clientRoutings": { "type": "array", "items": { "$ref": "#/definitions/clientRoutingReport" } }
       },
       "additionalProperties": false,
@@ -1249,6 +1252,23 @@
       "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "command": { "const": "audio.testSignal.stop" } },
       "additionalProperties": false
     },
+    "recordingStartCommand": {
+      "type": "object", "required": ["id", "command", "payload"],
+      "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "command": { "const": "audio.recording.start" },
+        "payload": { "type": "object", "required": ["leftEndpointId", "rightEndpointId", "filePath"],
+          "properties": { "leftEndpointId": { "type": "string", "minLength": 1, "maxLength": 512 }, "rightEndpointId": { "type": "string", "minLength": 1, "maxLength": 512 }, "filePath": { "type": "string", "minLength": 1, "maxLength": 2048 } }, "additionalProperties": false } },
+      "additionalProperties": false
+    },
+    "recordingStopCommand": {
+      "type": "object", "required": ["id", "command"],
+      "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "command": { "const": "audio.recording.stop" } },
+      "additionalProperties": false
+    },
+    "recordingState": {
+      "type": "object", "required": ["active", "overrunCount"],
+      "properties": { "active": { "type": "boolean" }, "leftEndpointId": { "type": "string" }, "rightEndpointId": { "type": "string" }, "filePath": { "type": "string" }, "sampleRate": { "type": "integer", "minimum": 0 }, "format": { "const": "wav-f32le-stereo" }, "overrunCount": { "type": "integer", "minimum": 0 } },
+      "additionalProperties": false
+    },
     "testSignalState": {
       "type": "object", "required": ["active", "frequencyHz", "levelDbfs"],
       "properties": { "active": { "type": "boolean" }, "frequencyHz": { "const": 1000 }, "levelDbfs": { "const": -30 } },
@@ -1292,6 +1312,8 @@
         { "$ref": "#/definitions/correlationStopCommand" },
         { "$ref": "#/definitions/testSignalStartCommand" },
         { "$ref": "#/definitions/testSignalStopCommand" },
+        { "$ref": "#/definitions/recordingStartCommand" },
+        { "$ref": "#/definitions/recordingStopCommand" },
         { "$ref": "#/definitions/clientRoutingPublishCommand" },
         { "$ref": "#/definitions/performanceMeasurementsSetCommand" }
       ]
@@ -1375,6 +1397,15 @@
               },
               "additionalProperties": false
             }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["event", "payload"],
+          "properties": {
+            "event": { "const": "audio.recording.changed" },
+            "payload": { "$ref": "#/definitions/recordingState" }
           },
           "additionalProperties": false
         },

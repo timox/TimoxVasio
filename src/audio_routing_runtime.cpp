@@ -1,4 +1,5 @@
 #include "audio_routing_runtime.h"
+#include "spsc_audio_ring.h"
 #include "native_audio_backend.h"
 
 #include <algorithm>
@@ -462,6 +463,26 @@ bool AudioRoutingRuntime::SetCorrelationPair(const std::string& leftEndpointId,
     return true;
 }
 
+bool AudioRoutingRuntime::SetRecordingEndpoints(const std::string& leftEndpointId,
+    const std::string& rightEndpointId, SpscAudioRing* ring) noexcept {
+    if (!ring) {
+        recordingRing_.store(nullptr, std::memory_order_release);
+        recordingLeftIndex_.store(static_cast<std::size_t>(-1), std::memory_order_relaxed);
+        recordingRightIndex_.store(static_cast<std::size_t>(-1), std::memory_order_relaxed);
+        return true;
+    }
+    std::size_t left = static_cast<std::size_t>(-1), right = static_cast<std::size_t>(-1);
+    for (const auto& binding : meterBindings_) {
+        if (binding.endpointId == leftEndpointId) left = binding.endpointIndex;
+        if (binding.endpointId == rightEndpointId) right = binding.endpointIndex;
+    }
+    if (left == static_cast<std::size_t>(-1) || right == static_cast<std::size_t>(-1) || left == right) return false;
+    recordingLeftIndex_.store(left, std::memory_order_relaxed);
+    recordingRightIndex_.store(right, std::memory_order_relaxed);
+    recordingRing_.store(ring, std::memory_order_release);
+    return true;
+}
+
 void AudioRoutingRuntime::StopCorrelation() noexcept {
     correlationGeneration_.fetch_add(1, std::memory_order_acq_rel);
     correlationLeftIndex_.store(static_cast<std::size_t>(-1), std::memory_order_relaxed);
@@ -661,6 +682,15 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
         const auto index = binding.endpointIndex;
         const float* samples = sourceBlocks_[index]
             ? sourceBlocks_[index] : destinationBlocks_[index];
+        auto* recordingRing = recordingRing_.load(std::memory_order_acquire);
+        if (samples && recordingRing && index == recordingLeftIndex_.load(std::memory_order_relaxed)) {
+            const auto rightIndex = recordingRightIndex_.load(std::memory_order_relaxed);
+            if (rightIndex < endpointCount_) {
+                const float* rightSamples = sourceBlocks_[rightIndex]
+                    ? sourceBlocks_[rightIndex] : destinationBlocks_[rightIndex];
+                if (rightSamples) { const float* channels[] = {samples, rightSamples}; recordingRing->WritePlanar(channels, frames); }
+            }
+        }
         auto& filter = meterFilterStates_[index];
         if (!samples) {
             peakLinear_[index].store(0.0f, std::memory_order_release);

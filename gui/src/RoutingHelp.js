@@ -26,6 +26,12 @@ export function RoutingTypeBadge({ type, direction }) {
     </span>;
 }
 
+export function RoutingLinkIcon({ type }) {
+    const item = type === 'wasapi' ? blockTypes.wasapi : blockTypes.physical;
+    return <svg className="routing-link-icon" viewBox="0 0 20 20" aria-hidden="true" fill="none"
+        stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{item.path}</svg>;
+}
+
 export default function RoutingHelp() {
     return <article className="routing-help">
         <h3>Reading the routing graph</h3>
@@ -57,7 +63,7 @@ export default function RoutingHelp() {
                 <dt><i className="routing-help-line selected" aria-hidden="true" />Selected</dt><dd>The cable is emphasized and its ports are outlined. Selection alone opens no properties panel.</dd>
                 <dt><span className="routing-help-gain" aria-hidden="true">▲</span>Positive gain</dt><dd>Gain above 0 dB is applied. Open the connection’s context menu to inspect the value.</dd>
             </dl>
-            <p>Cable colors can be customized. They do not identify ASIO versus WASAPI. Use the block badge, cable state and moving dashes together.</p>
+            <p>Each cable is labeled ASIO or WASAPI with its local device icon. L and R identify adjacent left/right channels routed as a stereo pair. Cable colors remain customizable; only pending and muted cables use dashed or dotted patterns.</p>
         </section>
         <section><h4>Actions and layout</h4>
             <p>Right-click the background to add a connection or device. Right-click a block for its actions, or a cable to edit that connection. Detailed settings open in a dialog.</p>
