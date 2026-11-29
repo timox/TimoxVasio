@@ -16,27 +16,27 @@
       "path": "artifacts/driver/TimoxVasio.dll",
       "repository": "timox/TimoxVasio",
       "component": "driver",
-      "revision": "b15b7c4d3e4609e57d2d6100389cb19059776d02",
-      "sha256": "8255d1d907ebef3a62a42d0535916c141df793bb75cd410ec683be3a5d21a7f3",
-      "sourcePath": "build/unified-preview/b15b7c4d3e4609e57d2d6100389cb19059776d02/driver/Release/TimoxVasio.dll",
-      "sizeBytes": 162816
+      "revision": "d12f9ac50f7c218020d7855d213b619c1209124d",
+      "sha256": "ba0dfe7bc84cfd01c28e4b308dc0d25ba1cb357bdd0c585fb851f5e233245fdc",
+      "sourcePath": "build_driver_110/Release/TimoxVasio.dll",
+      "sizeBytes": 163328
     },
     {
       "path": "artifacts/backend/TimoxVirtualAsioEngine.exe",
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "revision": "b15b7c4d3e4609e57d2d6100389cb19059776d02",
-      "sha256": "b8c76640c24f73bdd2ed2f7a1feacf9bb1e225e7e73966963d9aa34690976c97",
+      "revision": "d12f9ac50f7c218020d7855d213b619c1209124d",
+      "sha256": "ee677f0e415147d3613b23ee0eb4e45301d344586be26c1e48049492711be1a3",
       "sourcePath": "build_codex_110/Release/TimoxVirtualAsioEngine.exe",
-      "sizeBytes": 1657856
+      "sizeBytes": 1520128
     },
     {
       "path": "artifacts/backend/PwarAsioClient.exe",
       "repository": "timox/TimoxVasio",
       "component": "pwar",
-      "revision": "b15b7c4d3e4609e57d2d6100389cb19059776d02",
-      "sha256": "b5c9eed0adcfd31e3c68b545c08997c0dcba98bc7dfebc161c4f291758b9703b",
-      "sourcePath": "build/unified-preview/b15b7c4d3e4609e57d2d6100389cb19059776d02/pwar/Release/PwarAsioClient.exe",
+      "revision": "d12f9ac50f7c218020d7855d213b619c1209124d",
+      "sha256": "07d88072aba304dc42adf2cdd1aa0d58385be0147a20e717949f40d4c54ac070",
+      "sourcePath": "build/unified-preview/d12f9ac50f7c218020d7855d213b619c1209124d/pwar/Release/PwarAsioClient.exe",
       "sizeBytes": 152576
     },
     {
@@ -52,42 +52,51 @@
       "revision": "1.0.16.0",
       "sha256": "d04a030d84c77c6be8c0f2018a6d70fcd142ab5c940644b74223523f975da9fa",
       "sizeBytes": 712
+    },
+    {
+      "path": "artifacts/backend/TimoxSsl12Module.exe",
+      "repository": "timox/TimoxVasio",
+      "component": "ssl12",
+      "revision": "d12f9ac50f7c218020d7855d213b619c1209124d",
+      "sha256": "298717045054b6da9510cd6adb21ebfc0c951619e4ca136ba99dbd0e1b28c806",
+      "sourcePath": "build_codex_110/Release/TimoxSsl12Module.exe",
+      "sizeBytes": 611328
     }
   ],
   "schemas": [
     {
       "path": "api/openapi-v1.json",
-      "sha256": "84b27483e3b54df95801cfc701c180fded34986f06a4461c2d1063573420dcb7"
+      "sha256": "914bb875ef5e0abfcd7e5fd83e7ef3431e51db9d96da982d06de54b66d435201"
     },
     {
       "path": "api/schemas/api-v1.json",
-      "sha256": "2eb3ae5b6949ff7bcfd186769f2bca06a8a44e11b12de464c2318cea0976fc44"
+      "sha256": "c5280d08f482b6f17239b54e23b8df18dba4b40a1749fa27e509543b8aff8029"
     }
   ],
   "release": {
     "channel": "alpha",
     "productVersion": "1.3.0",
-    "guiVersion": "1.3.0-alpha.5",
+    "guiVersion": "1.3.0-alpha.6",
     "status": "1.3.0-preview-not-released",
     "driver": {
       "repository": "timox/TimoxVasio",
       "version": "1.2.7",
-      "revision": "b15b7c4d3e4609e57d2d6100389cb19059776d02",
+      "revision": "d12f9ac50f7c218020d7855d213b619c1209124d",
       "bundled": true,
-      "sha256": "8255d1d907ebef3a62a42d0535916c141df793bb75cd410ec683be3a5d21a7f3"
+      "sha256": "ba0dfe7bc84cfd01c28e4b308dc0d25ba1cb357bdd0c585fb851f5e233245fdc"
     },
     "engine": {
       "repository": "timox/TimoxVasio",
       "component": "engine",
       "version": "1.3.0-alpha.2",
-      "revision": "b15b7c4d3e4609e57d2d6100389cb19059776d02",
+      "revision": "d12f9ac50f7c218020d7855d213b619c1209124d",
       "apiVersion": "1.1",
       "windowsMidiServices": false
     },
     "pwar": {
       "repository": "timox/TimoxVasio",
       "component": "pwar",
-      "revision": "b15b7c4d3e4609e57d2d6100389cb19059776d02",
+      "revision": "d12f9ac50f7c218020d7855d213b619c1209124d",
       "controlProtocolVersion": 1,
       "audioContinuityQualified": false,
       "version": "0.1.0-alpha.1"
@@ -99,6 +108,11 @@
       "hardwareIntegration": "not-qualified",
       "pwarWindowsSuite": "22/22 passed in Windows CI",
       "pwarLinuxSuite": "23/23 passed in Linux CI"
+    },
+    "ssl12Module": {
+      "optional": true,
+      "defaultSelected": false,
+      "executable": "TimoxSsl12Module.exe"
     },
     "testOnly": true
   }
