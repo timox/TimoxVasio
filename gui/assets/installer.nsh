@@ -3,7 +3,10 @@
 !ifndef BUILD_UNINSTALLER
   Var SSL12Option
   Var SSL12Selected
+!endif
 
+!macro customPageAfterChangeDir
+  Page custom ssl12OptionsPage ssl12OptionsLeave
   Function ssl12OptionsPage
     !insertmacro MUI_HEADER_TEXT "Optional component" "Choose whether to install SSL 12 hardware control."
     nsDialogs::Create 1018
@@ -22,10 +25,6 @@
   Function ssl12OptionsLeave
     ${NSD_GetState} $SSL12Option $SSL12Selected
   FunctionEnd
-!endif
-
-!macro customPageAfterChangeDir
-  Page custom ssl12OptionsPage ssl12OptionsLeave
 !macroend
 
 !macro customInstall
