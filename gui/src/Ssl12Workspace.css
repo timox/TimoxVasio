@@ -1,5 +1,6 @@
 .ssl12-workspace { width: 100%; max-width: 1180px; margin: 0 auto; min-width: 0; }
 .ssl12-card { width: 100%; max-width: none; box-sizing: border-box; }
+.ssl360-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .ssl12-tab-panel { min-width: 0; }
 .ssl12-tab-panel[hidden] { display: none; }
 .ssl12-status { padding: 5px 10px; border: 1px solid var(--border-subtle); border-radius: 999px; color: var(--text-secondary); font-size: 12px; white-space: nowrap; }

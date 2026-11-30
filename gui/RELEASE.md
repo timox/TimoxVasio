@@ -1,6 +1,6 @@
 # TimoxVasio preview packaging
 
-The current GUI candidate is **1.3.0-alpha.11**. It bundles the generic engine,
+The current GUI candidate is **1.3.0-alpha.12**. It bundles the generic engine,
 API **1.1**, PWAR **0.1.0-alpha.1**, and the canonical ASIO driver **1.2.7**.
 The installer offers the separate SSL 12 control module as an optional,
 unchecked-by-default component. The module owns its local API and talks directly

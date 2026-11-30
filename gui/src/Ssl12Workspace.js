@@ -59,6 +59,55 @@ function PanControl({ label, value, disabled, onCommit }) {
 
 const hexWord = (value, digits = 8) => `0x${Number(value).toString(16).toUpperCase().padStart(digits, '0')}`;
 
+function Ssl360Controls() {
+    const [processes, setProcesses] = useState(null);
+    const [message, setMessage] = useState('');
+    const [busy, setBusy] = useState(false);
+    const refresh = useCallback(async () => {
+        if (!window.vasio?.getSsl360Processes) return;
+        setBusy(true);
+        setMessage('');
+        try { setProcesses(await window.vasio.getSsl360Processes()); }
+        catch (error) { setMessage(error.message); }
+        finally { setBusy(false); }
+    }, []);
+    useEffect(() => { refresh(); }, [refresh]);
+
+    const changeProcesses = async action => {
+        setBusy(true);
+        setMessage('');
+        try {
+            const result = await (action === 'restart' ? window.vasio.restartSsl360Processes() : window.vasio.stopSsl360Processes());
+            const { canceled, processes: remaining, started } = result;
+            setProcesses(remaining);
+            if (canceled) return;
+            if (started) setMessage(remaining.length === 2 ? 'SSL 360° restarted.' :
+                `Restart requested. Detected processes: ${remaining.join(', ') || 'none'}.`);
+            else setMessage(remaining.length ? `Still running: ${remaining.join(', ')}` : 'SSL 360° processes closed.');
+        } catch (error) {
+            setMessage(error.message);
+            try { setProcesses(await window.vasio.getSsl360Processes()); } catch { }
+        }
+        finally { setBusy(false); }
+    };
+
+    if (!window.vasio?.getSsl360Processes) return null;
+    const running = Boolean(processes?.length);
+    return <section className="section ssl12-card" aria-label="SSL 360° processes">
+        <div className="section-heading"><div><h3>SSL 360°</h3>
+            <p role="status">{message || (running ? `Running: ${processes.join(', ')}` :
+                processes ? 'No SSL 360° processes detected.' : 'Checking for SSL 360°…')}</p>
+        </div><div className="ssl360-actions">
+            <button type="button" disabled={busy} onClick={running ? () => changeProcesses('stop') : refresh}>
+                {running ? 'Close SSL 360°…' : 'Check SSL 360°'}
+            </button>
+            <button type="button" disabled={busy} onClick={() => changeProcesses('restart')}>
+                {running ? 'Restart SSL 360°…' : 'Open SSL 360°…'}
+            </button>
+        </div></div>
+    </section>;
+}
+
 export default function Ssl12Workspace({ apiState }) {
     const [snapshot, setSnapshot] = useState(null);
     const [error, setError] = useState('');
@@ -328,6 +377,7 @@ export default function Ssl12Workspace({ apiState }) {
 
     return <div className="ssl12-workspace">
         <div className="workspace-heading"><div><h2>SSL 12</h2><p>Hardware controls</p></div></div>
+        {snapshot?.enabled && <Ssl360Controls />}
         <section className="section ssl12-card" aria-label="Optional SSL 12 module">
             <div className="section-heading"><div><h3>Optional module</h3>
                 <p>{snapshot?.enabled ? snapshot.available ? 'SSL Control I/F connected.' : snapshot.error || 'Looking for SSL Control I/F…' : 'Disabled. Timox will not contact the SSL 12 control interface.'}</p></div>

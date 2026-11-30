@@ -17,6 +17,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
 contextBridge.exposeInMainWorld('vasio', {
     ssl12ModuleInstalled,
     ssl12Request: (method, body) => ipcRenderer.invoke('ssl12:http-request', method, body),
+    getSsl360Processes: () => ipcRenderer.invoke('ssl12:ssl360-processes'),
+    stopSsl360Processes: () => ipcRenderer.invoke('ssl12:ssl360-action', 'stop'),
+    restartSsl360Processes: () => ipcRenderer.invoke('ssl12:ssl360-action', 'restart'),
     getState: () => ipcRenderer.invoke('api:get-state'),
     getDrivers: () => ipcRenderer.invoke('api:get-drivers'),
     getWasapiDevices: () => ipcRenderer.invoke('api:get-wasapi-devices'),

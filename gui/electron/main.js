@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const { randomUUID } = require('node:crypto');
 const { launchEngine, releaseEngine } = require('./engine-process');
+const { ssl360Processes } = require('./ssl360-processes');
 const { discoverEngine } = require('./engine-discovery');
 const WebSocket = require('ws');
 const { ApiClient } = require('./api-client');
@@ -235,7 +236,7 @@ ipcMain.handle('audio:recording-choose-path', async () => {
 });
 ipcMain.handle('api:http-request', async (_event, method, path, body) =>
     (await getApiClient()).httpRequest(method, path, body));
-ipcMain.handle('ssl12:http-request', async (_event, method, body) => {
+async function requestSsl12(method, body) {
     if (!ssl12Port || !['GET', 'PUT'].includes(method)) throw new Error('SSL 12 module is unavailable');
     const response = await fetch(`http://127.0.0.1:${ssl12Port}/api/v1/devices/ssl12`, {
         method,
@@ -243,6 +244,27 @@ ipcMain.handle('ssl12:http-request', async (_event, method, body) => {
         body: body === undefined ? undefined : JSON.stringify(body)
     });
     return { status: response.status, body: await response.json() };
+}
+ipcMain.handle('ssl12:http-request', (_event, method, body) => requestSsl12(method, body));
+ipcMain.handle('ssl12:ssl360-processes', async () => ssl12Port ? (await ssl360Processes()).processes : []);
+ipcMain.handle('ssl12:ssl360-action', async (event, action) => {
+    if (!ssl12Port || !['stop', 'restart'].includes(action) || !mainWindow || mainWindow.isDestroyed() ||
+        event.senderFrame !== mainWindow.webContents.mainFrame)
+        throw new Error('SSL 12 workspace is unavailable');
+    const module = await requestSsl12('GET');
+    if (module.status !== 200 || module.body.enabled !== true) throw new Error('Enable the SSL 12 module first');
+    const { processes } = await ssl360Processes();
+    const restart = action === 'restart';
+    if (!processes.length && !restart) return { canceled: false, processes };
+    const title = restart ? 'Restart SSL 360°' : 'Close SSL 360°';
+    const { response } = await dialog.showMessageBox(mainWindow, {
+        type: 'warning', title, message: `${title}?`,
+        detail: processes.length ? `${processes.join(', ')}\n\nSave your SSL 360° work first. SSL 360° controllers and integrations will stop. Windows may force the listed processes to exit.` :
+            'Timox will open the SSL 360° application and its background process.',
+        buttons: ['Cancel', title], defaultId: 0, cancelId: 0
+    });
+    if (response !== 1) return { canceled: true, processes };
+    return { canceled: false, ...(await ssl360Processes(action)) };
 });
 ipcMain.handle('api:configuration-apply', async (_event, configuration) =>
     (await getApiClient()).applyConfiguration(configuration));

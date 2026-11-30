@@ -33,6 +33,49 @@ const initialState = {
     error: null
 };
 
+test('SSL 12 offers to close the two detected SSL 360 processes', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const previousVasio = window.vasio;
+    const processes = ['SSL360Gui.exe', 'SSL360Core.exe'];
+    const stopSsl360Processes = jest.fn().mockResolvedValueOnce({ canceled: true, processes })
+        .mockResolvedValueOnce({ canceled: false, processes: ['SSL360Core.exe'] });
+    const restartSsl360Processes = jest.fn().mockResolvedValue({ canceled: false, started: true, processes });
+    let enabled = false;
+    window.vasio = {
+        ssl12Request: jest.fn(async (method, body) => {
+            if (method === 'PUT') enabled = body.enabled;
+            return { status: method === 'PUT' ? 202 : 200, body: { ...initialState, enabled } };
+        }),
+        getSsl360Processes: jest.fn().mockResolvedValue(processes),
+        stopSsl360Processes, restartSsl360Processes
+    };
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+        await act(async () => root.render(<Ssl12Workspace />));
+        expect(container.querySelector('[aria-label="SSL 360° processes"]')).toBeNull();
+        expect(window.vasio.getSsl360Processes).not.toHaveBeenCalled();
+        await act(async () => container.querySelector('[aria-label="Optional SSL 12 module"] button').click());
+        const panel = container.querySelector('[aria-label="SSL 360° processes"]');
+        expect(panel?.textContent).toContain('SSL360Gui.exe, SSL360Core.exe');
+        expect(stopSsl360Processes).not.toHaveBeenCalled();
+        await act(async () => panel.querySelector('button').click());
+        expect(panel.textContent).toContain('SSL360Gui.exe, SSL360Core.exe');
+        await act(async () => panel.querySelector('button').click());
+        expect(panel.textContent).toContain('Still running: SSL360Core.exe');
+        const restart = [...panel.querySelectorAll('button')].find(button => button.textContent === 'Restart SSL 360°…');
+        expect(restart).toBeDefined();
+        await act(async () => restart.click());
+        expect(restartSsl360Processes).toHaveBeenCalledTimes(1);
+        expect(panel.textContent).toContain('SSL 360° restarted');
+    } finally {
+        await act(async () => root.unmount());
+        container.remove();
+        window.vasio = previousVasio;
+    }
+});
+
 test('SSL 12 workspace groups fader controls by section and sends output fader changes', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const previousVasio = window.vasio;
