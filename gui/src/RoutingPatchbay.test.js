@@ -179,7 +179,10 @@ test('the test signal is traced on an active WASAPI cable while the generator ru
 test('block appearance saves a palette and styles only outgoing links', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const storageKey = 'timoxvasio.patchbay.appearance.v1';
-    const appSource = { ...sourceGroups[0], id: 'TimoxVasio:42:output' };
+    const [runtimeOutput] = sourceGroups[0].endpoints;
+    const appSource = { ...sourceGroups[0], id: 'TimoxVasio:42:output', endpoints: [
+        { ...runtimeOutput, id: 'virtual:TimoxVasio:app:audioapp.exe:output:1' }
+    ] };
     const appInput = { ...destinationGroups[1], id: 'TimoxVasio:42:input' };
     const wasapi = { id: 'wasapi:render', bridgeId: 'render', label: 'Windows output', kind: 'wasapi-render',
         endpoints: [{ id: 'wasapi:render:output:1', name: 'Speaker 1' }] };
@@ -205,8 +208,9 @@ test('block appearance saves a palette and styles only outgoing links', async ()
     const renderGraph = (peakDbfs, changes) => {
         const currentRoutes = [inbound, { ...outbound, ...changes }];
         return act(async () => root.render(<RoutingPatchbay sourceGroups={[appSource, sourceGroups[1]]}
-            destinationGroups={[appInput, wasapi]} routes={currentRoutes} confirmedRoutes={currentRoutes} activeRoutes={currentRoutes}
-            meters={{ [outbound.sourceEndpointId]: { peakDbfs } }} routeVisuals={routeVisuals} onEditRoute={onEditRoute} />));
+            destinationGroups={[appInput, wasapi]} routes={currentRoutes} confirmedRoutes={currentRoutes}
+            activeRoutes={[inbound, { ...currentRoutes[1], sourceEndpointId: runtimeOutput.id }]}
+            meters={{ [runtimeOutput.id]: { peakDbfs } }} routeVisuals={routeVisuals} onEditRoute={onEditRoute} />));
     };
     try {
         await renderGraph(-30);

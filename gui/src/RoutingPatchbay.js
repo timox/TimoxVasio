@@ -335,12 +335,12 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
     const effectiveFocusPairId = connectionPairs.some(pair => pair.id === focusPairId) ? focusPairId : '';
     const confirmedByPair = new Map(confirmedRoutes.map(route => [`${route.sourceEndpointId}|${route.destinationEndpointId}`, route]));
     const activePairs = new Set(activeRoutes.map(route => `${route.sourceEndpointId}|${route.destinationEndpointId}`));
-    const activeRouteIds = new Set(activeRoutes.map(route => route.id));
+    const activeRouteById = new Map(activeRoutes.map(route => [route.id, route]));
     const routeState = route => {
         const key = `${route.sourceEndpointId}|${route.destinationEndpointId}`;
         const saved = confirmedByPair.get(key);
         return !saved || saved.mute !== route.mute || saved.gainDb !== route.gainDb
-            ? 'pending' : activeRouteIds.has(route.id) || activePairs.has(key) ? 'active' : 'saved';
+            ? 'pending' : activeRouteById.has(route.id) || activePairs.has(key) ? 'active' : 'saved';
     };
     const focusedRoutes = connectedOnly && effectiveFocusPairId ? routes.filter(route => {
         const source = sourceGroupByEndpoint.get(route.sourceEndpointId);
@@ -690,7 +690,8 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
         const selected = route.id === selectedRouteId;
         const routeType = route.sourceEndpointId.startsWith('wasapi:') || route.destinationEndpointId.startsWith('wasapi:') ? 'wasapi' : 'asio';
         const stereoSide = stereoRouteSides.get(route.id);
-        const sourceLevel = meterPeakDbfs(meters[route.sourceEndpointId]);
+        const sourceId = activeRouteById.get(route.id)?.sourceEndpointId ?? route.sourceEndpointId;
+        const sourceLevel = meterPeakDbfs(meters[sourceId]);
         const routeLevel = sourceLevel + (route.gainDb ?? 0);
         const signalFlowing = Number.isFinite(sourceLevel) && state === 'active' && !route.mute && routeLevel > -90;
         const testSignalFlowing = testSignal?.active && route.sourceEndpointId === TEST_SIGNAL_SOURCE_ID && state === 'active' && !route.mute;
