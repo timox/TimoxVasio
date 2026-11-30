@@ -42,6 +42,13 @@
 .patchbay .patchbay-interface.wasapiApp .patchbay-interface-title { background: #fbf1e2; }
 .patchbay .patchbay-interface.profile .patchbay-interface-title { background: #f5f0e5; }
 .patchbay .patchbay-interface.saved .patchbay-interface-title { background: #eef1f3; }
+.patchbay .patchbay-interface[data-block-palette] { border-left-color: var(--block-accent); }
+.patchbay .patchbay-interface[data-block-palette] .patchbay-interface-title { background: var(--block-header); }
+.patchbay .routing-flow-marker { stroke: #fff; stroke-width: 1.5; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+    .patchbay .routing-flow-marker { display: none; }
+    .patchbay .react-flow__edge.animated .react-flow__edge-path { animation: none; stroke-dasharray: none; }
+}
 .patchbay .patchbay-object-icon.physical, .patchbay .patchbay-legend b.physical { color: var(--routing-asio); }
 .patchbay .patchbay-object-icon.process, .patchbay .patchbay-legend b.process { color: var(--routing-process); }
 .patchbay .patchbay-object-icon.wasapi { color: var(--routing-wasapi); }

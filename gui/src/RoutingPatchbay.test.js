@@ -176,6 +176,66 @@ test('the test signal is traced on an active WASAPI cable while the generator ru
     }
 });
 
+test('block appearance saves a palette and styles only outgoing links', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const storageKey = 'timoxvasio.patchbay.appearance.v1';
+    const appSource = { ...sourceGroups[0], id: 'TimoxVasio:42:output' };
+    const appInput = { ...destinationGroups[1], id: 'TimoxVasio:42:input' };
+    const wasapi = { id: 'wasapi:render', bridgeId: 'render', label: 'Windows output', kind: 'wasapi-render',
+        endpoints: [{ id: 'wasapi:render:output:1', name: 'Speaker 1' }] };
+    const inbound = { id: 'inbound', sourceEndpointId: sourceGroups[1].endpoints[0].id,
+        destinationEndpointId: appInput.endpoints[0].id, gainDb: 0, mute: false };
+    const outbound = { id: 'outbound', sourceEndpointId: appSource.endpoints[0].id,
+        destinationEndpointId: wasapi.endpoints[0].id, gainDb: 0, mute: false };
+    const routes = [inbound, outbound];
+    const routeVisuals = { [JSON.stringify([outbound.sourceEndpointId, outbound.destinationEndpointId])]: { color: '#663b70' } };
+    const originalObserver = global.ResizeObserver;
+    const measureNodes = [];
+    global.ResizeObserver = class extends originalObserver {
+        constructor(callback) { super(); this.callback = callback; }
+        observe(target) {
+            if (target.matches('.react-flow__node')) measureNodes.push(() => this.callback([{ target }]));
+        }
+    };
+    const onEditRoute = jest.fn();
+    const container = document.createElement('div'); document.body.appendChild(container);
+    const root = createRoot(container);
+    const preset = label => [...document.querySelectorAll('[role="menuitemradio"]')].find(button => button.textContent.includes(label));
+    const edge = id => container.querySelector(`[data-testid="rf__edge-${id}"] .react-flow__edge-path`);
+    try {
+        await act(async () => root.render(<RoutingPatchbay sourceGroups={[appSource, sourceGroups[1]]}
+            destinationGroups={[appInput, wasapi]} routes={routes} confirmedRoutes={routes} activeRoutes={routes}
+            meters={{ [outbound.sourceEndpointId]: { peakDbfs: -30 } }} routeVisuals={routeVisuals} onEditRoute={onEditRoute} />));
+        const nodes = [...container.querySelectorAll('.react-flow__node')];
+        for (const node of nodes) Object.defineProperties(node, { offsetWidth: { value: 160 }, offsetHeight: { value: 80 } });
+        await act(async () => measureNodes.forEach(measure => measure()));
+        const block = container.querySelector('[data-node-key="process:TimoxVasio:42"]');
+        await chooseContextAction(block, 'Appearance…');
+        await act(async () => preset('Ocean').click());
+        expect(block.dataset.blockPalette).toBe('ocean');
+        expect(preset('Ocean').getAttribute('aria-checked')).toBe('true');
+        await act(async () => preset('Flow').click());
+        expect(edge('inbound').hasAttribute('marker-end')).toBe(false);
+        expect(edge('outbound').getAttribute('marker-end')).toMatch(/^url\(/);
+        expect(edge('outbound').style.strokeDasharray).toBe('none');
+        expect(edge('outbound').style.stroke).toBe('#663b70');
+        expect(container.querySelector('[data-testid="rf__edge-outbound"] .routing-flow-marker animateMotion').getAttribute('path'))
+            .toBe(edge('outbound').getAttribute('d'));
+        expect(JSON.parse(window.localStorage.getItem(storageKey))['application:audioapp.exe']).toEqual({ palette: 'ocean', outgoing: 'flow' });
+        await act(async () => Simulate.keyDown(preset('Flow'), { key: 'ArrowLeft' }));
+        expect(document.activeElement.textContent).toBe('Appearance…');
+        await act(async () => root.render(<RoutingPatchbay sourceGroups={[{ ...appSource, id: 'TimoxVasio:99:output' }, sourceGroups[1]]}
+            destinationGroups={[{ ...appInput, id: 'TimoxVasio:99:input' }, wasapi]} routes={routes} />));
+        expect(container.querySelector('[data-node-key="process:TimoxVasio:99"]').dataset.blockPalette).toBe('ocean');
+        expect(onEditRoute).not.toHaveBeenCalled();
+    } finally {
+        await act(async () => root.unmount());
+        container.remove();
+        window.localStorage.removeItem(storageKey);
+        global.ResizeObserver = originalObserver;
+    }
+});
+
 test('SCMixer ConAPI annotates scsynth ports without adding endpoints', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const report = { clientId: 'scmixer', processId: 99, processName: 'scsynth.exe', revision: 1,
