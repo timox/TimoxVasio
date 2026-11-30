@@ -14,6 +14,7 @@ const permitted = (sourceKind, destinationKind) =>
             : sourceKind === 'virtual-output' &&
                 ['physical-output', 'virtual-input', 'wasapi-render', 'native-destination'].includes(destinationKind);
 const emptyProfiles = [];
+const testSignalSourceId = 'test-signal:source';
 const meterPeakDbfs = meter => meter?.displayPeakDbfs ?? meter?.peakDbfs;
 const channelSearchName = (group, endpoint) => `${group.label} ${endpoint.name}`;
 
@@ -155,7 +156,7 @@ const graphNodes = (sources, destinations, sourceGroups, destinationGroups) => {
         const key = nodeKey(group);
         if (!nodes.has(key)) nodes.set(key, { key, label: group.label, activity: group.activity, type: group.clientRoutingNodeKey ? 'scmixer' : group.id.startsWith('profile:') ? 'profile' :
             group.id.startsWith('saved:') ? 'saved' :
-            group.bridgeId ? (group.badgeType || 'wasapi') : group.kind.startsWith('physical') ? 'physical' : 'process',
+            group.badgeType || (group.bridgeId ? 'wasapi' : group.kind.startsWith('physical') ? 'physical' : 'process'),
             bridgeId: group.bridgeId, bridgeKind: group.bridgeKind, readOnly: !!group.readOnly, inputs: [], outputs: [] });
         const node = nodes.get(key);
         node.readOnly ||= !!group.readOnly && !group.clientRoutingProcessKey;
@@ -201,7 +202,7 @@ const readNodeLayout = () => {
 
 export default function RoutingPatchbay({ sourceGroups = [], destinationGroups = [], routes = [], onToggleRoute,
     clientRoutings = [],
-    testSignal = { active: false }, onStartTestSignal = () => {}, onStopTestSignal = () => {},
+    testSignal, onStartTestSignal = () => {}, onStopTestSignal = () => {},
     onReconnectRoute = () => {},
     selectedRouteId = null, onSelectRoute = () => {}, routeVisuals = {}, onChangeRouteVisual = () => {},
     onBulkChangeRouteVisuals = () => {}, onEditRoute = () => {}, confirmedRoutes = [], activeRoutes = [],
@@ -320,7 +321,8 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
     const focusGroups = (groups, linked) => connectedOnly ? groups.map(group => ({ ...group,
         endpoints: group.endpoints.filter(endpoint => group.alwaysVisible || linked.has(endpoint.id)) })) : groups;
     const searchableSources = focusGroups(graphSourceGroups, linkedSources);
-    const searchableDestinations = focusGroups(graphDestinationGroups, linkedDestinations);
+    const searchableDestinations = selectedSourceId === testSignalSourceId
+        ? graphDestinationGroups : focusGroups(graphDestinationGroups, linkedDestinations);
     const sources = withSearch(searchableSources, sourceSearch);
     const destinations = withSearch(searchableDestinations, destinationSearch);
     const nodes = graphNodes(sources, destinations, graphSourceGroups, graphDestinationGroups);
@@ -580,7 +582,7 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
 
     const columnY = [30, 30, 30];
     const flowNodes = nodes.map(node => {
-        const column = ['physical', 'wasapi', 'wasapiApp'].includes(node.type) ? node.outputs.length ? 0 : 2 : 1;
+        const column = ['physical', 'wasapi', 'wasapiApp', 'testSignal'].includes(node.type) ? node.outputs.length ? 0 : 2 : 1;
         const groups = [...node.inputs, ...node.outputs];
         const portCount = groups.reduce((total, group) => total + group.endpoints.length, 0);
         const collapsed = groups.length && isCollapsed(groups[0], node.inputs.length ? 'destination' : 'source');
@@ -611,7 +613,7 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
         const sourceLevel = meterPeakDbfs(meters[route.sourceEndpointId]);
         const routeLevel = sourceLevel + (route.gainDb ?? 0);
         const signalFlowing = Number.isFinite(sourceLevel) && state === 'active' && !route.mute && routeLevel > -90;
-        const testSignalFlowing = testSignal.active && route.sourceEndpointId === 'test-signal:source' && state === 'active' && !route.mute;
+        const testSignalFlowing = testSignal?.active && route.sourceEndpointId === testSignalSourceId && state === 'active' && !route.mute;
         return { id: route.id, source, target, sourceHandle: route.sourceEndpointId,
             targetHandle: route.destinationEndpointId, type: 'routing-link', interactionWidth: 28,
             reconnectable: !disabled, selected, animated: signalFlowing && !testSignalFlowing,
@@ -622,6 +624,9 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
             data: { routeType, testSignalFlowing, label: `${routeType === 'wasapi' ? 'WASAPI' : 'ASIO'}${stereoSide ? ` · ${stereoSide}` : ''}${route.gainDb > 0 ? ' ▲' : ''}` },
             ariaLabel: `${routeType === 'wasapi' ? 'WASAPI bridge' : 'ASIO'}${stereoSide ? ` ${stereoSide} channel` : ''}: ${describeRoute(route)}${testSignalFlowing ? ' · test signal flowing' : signalFlowing ? ' · estimated signal from source level and gain' : ''}` };
     }).filter(Boolean);
+    const testSignalStatus = flowEdges.some(edge => edge.data.testSignalFlowing) ? 'Test signal running' :
+        routes.some(route => route.sourceEndpointId === testSignalSourceId) ? 'No active test route visible' :
+            'Select Fixed sine, choose an output, then apply configuration.';
     // A collapsed block hides handles/cables, but remains connected for layout.
     const layoutEdges = routes.map(route => {
         const sourceGroup = sourceGroupByEndpoint.get(route.sourceEndpointId);
@@ -691,14 +696,12 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
                     <span>Profiles</span><span className="patchbay-profile-count">{profiles.length}</span>
                 </button>
             </div>
-            <div className={`patchbay-test-controls${testSignal.active ? ' running' : ''}`} role="group" aria-label="Test signal">
-                <span role="status">{testSignal.active
-                    ? (flowEdges.some(edge => edge.data.testSignalFlowing) ? 'Test signal running' : 'No active test route visible')
-                    : '1 kHz · −30 dBFS'}</span>
+            {testSignal && <div className={`patchbay-test-controls${testSignal.active ? ' running' : ''}`} role="group" aria-label="Test signal">
+                <span role="status">{testSignal.active ? testSignalStatus : '1 kHz · −30 dBFS'}</span>
                 <button type="button" onClick={testSignal.active ? onStopTestSignal : onStartTestSignal}>
                     {testSignal.active ? 'Stop test signal' : 'Start test signal'}
                 </button>
-            </div>
+            </div>}
         </div>
         <div className="patchbay-workspace">
         <div className="patchbay-flow" role="region" aria-label="Graphical connections"
@@ -973,7 +976,7 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
                     setEditingNodeKey(contextNode.key);
                     setRenameDraft(layout.label || contextNode.label);
                 })}>Rename block…</button>
-                {!['physical', 'wasapi', 'wasapiApp'].includes(contextNode.type) && <>
+                {!['physical', 'wasapi', 'wasapiApp', 'testSignal'].includes(contextNode.type) && <>
                 <button type="button" role="menuitem" onClick={() => menuAction(() => {
                     setSelectedNodeKey(contextNode.key); setConnectionDialogOpen(false);
                     setBulkOpen(false); setConfirmProcessRemoval(false); setProcessNotice('');
@@ -993,6 +996,8 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
                 </>}
                 {contextNode.type === 'physical' && <button type="button" role="menuitem"
                     onClick={() => menuAction(onCreateConnection)}>Add a connection…</button>}
+                {contextNode.type === 'testSignal' && <button type="button" role="menuitem"
+                    onClick={() => menuAction(() => selectSource(testSignalSourceId))}>Select as source</button>}
                 {['wasapi', 'wasapiApp'].includes(contextNode.type) && <>
                     <button type="button" role="menuitem" disabled={disabled} onClick={() => menuAction(() => onEditBridge(contextNode.bridgeId))}>Configure Windows audio bridge…</button>
                     <button type="button" role="menuitem" disabled={disabled} onClick={() => menuAction(() => onRemoveBridge(contextNode.bridgeId))}>Remove Windows audio bridge…</button>

@@ -67,6 +67,27 @@ const withClockApp = async (initialState, check) => {
     }
 };
 
+test('the engine test generator appears in Routing and can be connected to an output', async () => {
+    const sourceEndpointId = 'test-signal:source';
+    const destinationEndpointId = 'physical:interface-1:output:1';
+    await withClockApp({ ...state, apiVersion: '1.1', testSignal: { active: false, frequencyHz: 1000, levelDbfs: -30 } }, async container => {
+        await act(async () => container.querySelectorAll('.view-tabs > button')[1].click());
+        const port = container.querySelector(`[data-port-id="${sourceEndpointId}"]`);
+        expect(port?.textContent).toContain('Fixed sine');
+        expect(port.closest('.patchbay-interface').querySelector('.routing-type-badge').textContent).toBe('Generator');
+        await act(async () => port.click());
+        const output = container.querySelector(`[data-port-id="${destinationEndpointId}"]`);
+        expect(output).not.toBeNull();
+        await act(async () => output.click());
+        await act(async () => container.querySelector('.apply-configuration').click());
+        expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({
+            routes: [expect.objectContaining({ sourceEndpointId, destinationEndpointId })]
+        }));
+        await act(async () => container.querySelector('.patchbay-test-controls button').click());
+        expect(window.vasio.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ command: 'audio.testSignal.start' }));
+    });
+});
+
 test('subject tabs isolate API and analysis while keeping the console draft', async () => {
     await withClockApp(state, async container => {
         const section = async name => act(async () => Simulate.click([...container.querySelectorAll('.view-tabs > button')].find(button => button.textContent === name)));

@@ -21,6 +21,7 @@
 .patchbay .patchbay-interface-title { color: var(--routing-text); border-bottom-color: #c7d1da; }
 .patchbay .patchbay-interface.physical { border-left-color: var(--routing-asio); }
 .patchbay .patchbay-interface.process { border-left-color: var(--routing-process); }
+.patchbay .patchbay-interface.testSignal { border-left: 4px solid #a63e0b; }
 .patchbay .patchbay-interface.scmixer { border-left: 4px solid #438a80; }
 .patchbay .patchbay-interface.scmixer .patchbay-interface-title { background: #e7f3f1; }
 .patchbay .connection.scmixer-internal { opacity: .86; }

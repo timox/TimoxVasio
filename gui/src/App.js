@@ -425,8 +425,6 @@ function App() {
                 ...nativeSources.flatMap(group => group.endpoints), ...nativeDestinations.flatMap(group => group.endpoints)],
             profiled,
             sourceGroups: [
-                { id: 'test-signal:source', label: 'Test signal', kind: 'virtual-output', alwaysVisible: true,
-                    endpoints: [{ id: 'test-signal:source', name: 'Fixed sine · 1 kHz / −30 dBFS', direction: 'output', channel: 1 }] },
                 ...nativeSources,
                 { id: 'physical-input', label: 'Physical inputs', endpoints: physicalInputs, alwaysVisible: true },
                 { id: 'physical-output', label: 'Physical outputs', endpoints: physicalOutputs, alwaysVisible: true },
@@ -580,7 +578,10 @@ function App() {
                 ...physical.filter(driver => driver.inputEndpoints.length).map(driver => ({
                     id: `${driver.id}:input`, label: `${driver.name} · Inputs`, kind: 'physical-input',
                     endpoints: driver.inputEndpoints
-                }))
+                })),
+                ...(apiState.testSignal ? [{ id: 'test-signal:source', label: 'Test signal', kind: 'virtual-output',
+                    badgeType: 'testSignal', alwaysVisible: true,
+                    endpoints: [{ id: 'test-signal:source', name: 'Fixed sine · 1 kHz / −30 dBFS', direction: 'output', channel: 1 }] }] : [])
             ],
             destinations: [
                 ...bridgeGroups.filter(group => group.kind === 'wasapi-render'),
@@ -1492,7 +1493,7 @@ function App() {
                     <RoutingPatchbay sourceGroups={patchbayGroups.sources}
                         destinationGroups={patchbayGroups.destinations} routes={configuration?.routes || []}
                         clientRoutings={apiState?.clientRoutings || []}
-                        testSignal={apiState?.testSignal || { active: false }}
+                        testSignal={apiState?.testSignal}
                         onStartTestSignal={() => setTestSignal('audio.testSignal.start')}
                         onStopTestSignal={() => setTestSignal('audio.testSignal.stop')}
                         confirmedRoutes={confirmedRoutes} activeRoutes={apiState?.routes || []}
