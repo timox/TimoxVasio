@@ -1,5 +1,4 @@
-/* Routing colors only. Geometry, audio state and user cable colors stay owned
-   by RoutingPatchbay. WASAPI cables stay solid. */
+/* Routing appearance. WASAPI cables stay solid. */
 .patchbay {
     --routing-canvas: #edf1f4;
     --routing-outline: #aebcc7;
@@ -33,7 +32,7 @@
 .patchbay .routing-cable-label.test-signal-label { color: #81320e; border-color: #a63e0b; background: #fff1dd; }
 .patchbay .routing-cable-label .routing-link-icon { width: 14px; height: 14px; flex: 0 0 14px; }
 .patchbay .patchbay-interface.wasapi { border-color: #83aaa5; border-left: 4px solid var(--routing-wasapi); }
-.patchbay .patchbay-interface.wasapiApp { border-color: #d6bd98; border-left: 4px dashed var(--routing-copy); }
+.patchbay .patchbay-interface.wasapiApp { border-color: #d6bd98; border-left: 4px solid var(--routing-copy); }
 .patchbay .patchbay-interface.profile { border-color: #b79d73; }
 .patchbay .patchbay-interface.saved { border-color: #a0acb5; }
 .patchbay .patchbay-interface.physical .patchbay-interface-title { background: #e5eef4; }
@@ -44,9 +43,10 @@
 .patchbay .patchbay-interface.saved .patchbay-interface-title { background: #eef1f3; }
 .patchbay .patchbay-interface[data-block-palette] { border-left-color: var(--block-accent); }
 .patchbay .patchbay-interface[data-block-palette] .patchbay-interface-title { background: var(--block-header); }
-.patchbay .routing-flow-marker { stroke: #fff; stroke-width: 1.5; pointer-events: none; }
+.patchbay .routing-flow-marker,
+.patchbay .routing-level-dot { stroke: #fff; stroke-width: 1.5; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {
-    .patchbay .routing-flow-marker { display: none; }
+    .patchbay .routing-flow-marker, .patchbay .routing-level-dot { display: none; }
     .patchbay .react-flow__edge.animated .react-flow__edge-path { animation: none; stroke-dasharray: none; }
 }
 .patchbay .patchbay-object-icon.physical, .patchbay .patchbay-legend b.physical { color: var(--routing-asio); }
@@ -78,7 +78,7 @@
 .patchbay .patchbay-flow-handle.physical-output { border-color: var(--routing-asio); }
 .patchbay .patchbay-flow-handle.wasapi-capture,
 .patchbay .patchbay-flow-handle.wasapi-render { border-color: var(--routing-wasapi); }
-.patchbay .patchbay-flow-handle.wasapiApp { border-color: var(--routing-copy); border-style: dashed; }
+.patchbay .patchbay-flow-handle.wasapiApp { border-color: var(--routing-copy); }
 .patchbay .patchbay-port.selected .patchbay-flow-handle { border-color: var(--routing-selection); background: var(--routing-selection); }
 .patchbay .patchbay-port.route-selected .patchbay-flow-handle { border-color: var(--selected-route-color); background: var(--selected-route-color); }
 .patchbay .patchbay-flow-handle:hover { background: #dcebf3; }
@@ -92,19 +92,21 @@
 .patchbay .patchbay-legend .line.pending { border-top-color: #2c6572; }
 .patchbay .patchbay-legend .line.muted { border-top-color: #89919a; }
 
-/* Type labels occupy the existing title row; node dimensions and ports stay put. */
+/* Larger icons are scoped to graph block headers. */
 .patchbay .routing-type-badge { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 5px; min-height: 28px; padding: 2px 6px; border: 1px solid currentColor; border-radius: 4px; color: var(--routing-process); background: #fff; font-size: 11px; line-height: 16px; font-weight: 700; white-space: nowrap; }
 .patchbay .routing-type-badge > svg:first-child { display: block; flex: 0 0 18px; width: 18px; height: 18px; }
+.patchbay .patchbay-interface-title .routing-type-badge > svg:first-child { flex-basis: 24px; width: 24px; height: 24px; }
 .patchbay .routing-type-badge > span { margin: 0; color: inherit; font-size: inherit; }
 .patchbay .routing-flow-direction { display: inline-flex; align-items: center; gap: 4px; font-size: 11px !important; letter-spacing: .01em; }
 .patchbay .routing-flow-direction .audio-flow-icon { display: block; flex: 0 0 20px; width: 20px; height: 20px; padding: 1px; border-radius: 3px; background: #fff; }
+.patchbay .patchbay-interface-title .routing-flow-direction .audio-flow-icon { flex-basis: 24px; width: 24px; height: 24px; }
 .patchbay .routing-flow-direction.copy { color: #7b460d; }
 .patchbay .routing-flow-direction.input { color: #135b70; }
 .patchbay .routing-flow-direction.output { color: #236445; }
 .patchbay .routing-flow-direction.duplex { color: #334f79; }
 .patchbay .routing-type-badge.physical { color: var(--routing-asio); }
 .patchbay .routing-type-badge.wasapi { color: var(--routing-wasapi); }
-.patchbay .routing-type-badge.wasapiApp { color: var(--routing-copy); border-style: dashed; }
+.patchbay .routing-type-badge.wasapiApp { color: var(--routing-copy); }
 .patchbay .routing-type-badge.profile { color: var(--routing-profile); }
 .patchbay .routing-type-badge.saved { color: var(--routing-saved); }
 .routing-view-tabs { display: flex; gap: 0; margin-bottom: 12px; border-bottom: 1px solid var(--border-subtle); }

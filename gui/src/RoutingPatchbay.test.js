@@ -205,12 +205,14 @@ test('block appearance saves a palette and styles only outgoing links', async ()
     const root = createRoot(container);
     const preset = label => [...document.querySelectorAll('[role="menuitemradio"]')].find(button => button.textContent.includes(label));
     const edge = id => container.querySelector(`[data-testid="rf__edge-${id}"] .react-flow__edge-path`);
-    const renderGraph = (peakDbfs, changes) => {
+    const levelDots = id => [...container.querySelectorAll(`[data-testid="rf__edge-${id}"] .routing-level-dot`)];
+    const renderGraph = (shortTermLufs, changes, peakDbfs = -12) => {
         const currentRoutes = [inbound, { ...outbound, ...changes }];
         return act(async () => root.render(<RoutingPatchbay sourceGroups={[appSource, sourceGroups[1]]}
             destinationGroups={[appInput, wasapi]} routes={currentRoutes} confirmedRoutes={currentRoutes}
             activeRoutes={[inbound, { ...currentRoutes[1], sourceEndpointId: runtimeOutput.id }]}
-            meters={{ [runtimeOutput.id]: { peakDbfs } }} routeVisuals={routeVisuals} onEditRoute={onEditRoute} />));
+            meters={{ [runtimeOutput.id]: { peakDbfs, shortTermLufs },
+                [inbound.sourceEndpointId]: { peakDbfs: -12, shortTermLufs: -18 } }} routeVisuals={routeVisuals} onEditRoute={onEditRoute} />));
     };
     try {
         await renderGraph(-30);
@@ -231,16 +233,28 @@ test('block appearance saves a palette and styles only outgoing links', async ()
             .toBe(edge('outbound').getAttribute('d'));
         expect(JSON.parse(window.localStorage.getItem(storageKey))['application:audioapp.exe']).toEqual({ palette: 'ocean', outgoing: 'flow' });
         await act(async () => preset('Level').click());
-        const inboundWidth = edge('inbound').style.strokeWidth;
-        const widthAtMinus30 = Number(edge('outbound').style.strokeWidth);
+        const cableWidth = edge('outbound').style.strokeWidth;
+        const dots = levelDots('outbound');
+        expect(dots).toHaveLength(2);
+        expect(levelDots('inbound')).toHaveLength(0);
+        expect(JSON.parse(window.localStorage.getItem(storageKey))['application:audioapp.exe'].outgoing).toBe('level');
+        expect(dots.map(dot => dot.querySelector('animateMotion').getAttribute('path')))
+            .toEqual([edge('outbound').getAttribute('d'), edge('outbound').getAttribute('d')]);
+        const radiusAtMinus30 = Number(dots[0].getAttribute('r'));
         await renderGraph(-12);
-        const widthAtMinus12 = Number(edge('outbound').style.strokeWidth);
-        expect(widthAtMinus12).toBeGreaterThan(widthAtMinus30);
+        const radiusAtMinus12 = Number(levelDots('outbound')[0].getAttribute('r'));
+        expect(radiusAtMinus12).toBeGreaterThan(radiusAtMinus30);
+        expect(edge('outbound').style.strokeWidth).toBe(cableWidth);
+        await renderGraph(-12, undefined, -30);
+        expect(Number(levelDots('outbound')[0].getAttribute('r'))).toBeCloseTo(radiusAtMinus12);
         await renderGraph(-12, { gainDb: -18 });
-        expect(Number(edge('outbound').style.strokeWidth)).toBeCloseTo(widthAtMinus30);
+        expect(Number(levelDots('outbound')[0].getAttribute('r'))).toBeCloseTo(radiusAtMinus30);
+        await renderGraph(null);
+        expect(Number(levelDots('outbound')[0].getAttribute('r'))).toBeLessThan(radiusAtMinus30);
+        await renderGraph(-12, undefined, -120);
+        expect(levelDots('outbound')).toHaveLength(0);
         await renderGraph(-12, { mute: true });
-        expect(Number(edge('outbound').style.strokeWidth)).toBeLessThan(widthAtMinus30);
-        expect(edge('inbound').style.strokeWidth).toBe(inboundWidth);
+        expect(levelDots('outbound')).toHaveLength(0);
         expect(edge('outbound').style.strokeDasharray).toBe('none');
         await act(async () => Simulate.keyDown(preset('Level'), { key: 'ArrowLeft' }));
         expect(document.activeElement.textContent).toBe('Appearance…');

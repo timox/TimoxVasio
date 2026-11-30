@@ -44,10 +44,14 @@ const RoutingLinkEdge = ({ id, sourceX, sourceY, targetX, targetY, sourcePositio
     const [path, labelX, labelY] = data.outgoingStyle === 'step' ? getSmoothStepPath(geometry) : getBezierPath(geometry);
     return <>
         <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} interactionWidth={interactionWidth} />
-        {(data.testSignalFlowing || data.showFlow) && <path className={data.testSignalFlowing ? 'test-signal-marker' : 'routing-flow-marker'}
+        {!data.levelRadius && (data.testSignalFlowing || data.showFlow) && <path className={data.testSignalFlowing ? 'test-signal-marker' : 'routing-flow-marker'}
             fill={style?.stroke} d="M -10 -7 L 6 0 L -10 7 Z" aria-hidden="true">
             <animateMotion path={path} rotate="auto" dur="1.25s" repeatCount="indefinite" />
         </path>}
+        {data.levelRadius > 0 && ['0s', '-0.8s'].map(begin => <circle key={begin} className="routing-level-dot"
+            fill={style?.stroke} r={data.levelRadius} aria-hidden="true">
+            <animateMotion path={path} begin={begin} dur="1.6s" repeatCount="indefinite" />
+        </circle>)}
         <EdgeLabelRenderer><div className={`routing-cable-label ${data.routeType}${data.testSignalFlowing ? ' test-signal-label' : ''} nodrag nopan`}
             style={{ position: 'absolute', pointerEvents: 'none', transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }} aria-hidden="true">
             <RoutingLinkIcon type={data.routeType} /><span>{data.label}{data.testSignalFlowing && ' · Test signal'}</span>
@@ -60,7 +64,7 @@ const LinkStyleSample = ({ preset }) => <svg className="routing-style-sample" vi
     <path d={preset.id === 'step' ? 'M2 12H12Q16 12 16 8Q16 4 20 4H29' : 'M2 12C13 12 18 4 29 4'} />
     {preset.arrow && <path d="M24 1L29 4L24 7" />}
     {preset.id === 'flow' && <path d="M11 7L16 9L12 13" />}
-    {preset.id === 'level' && <path d="M16 8Q22 4 29 4" strokeWidth="3" />}
+    {preset.id === 'level' && <><circle cx="11" cy="10.8" r="1.4" fill="currentColor" /><circle cx="22" cy="5.1" r="2.3" fill="currentColor" /></>}
 </svg>;
 
 const BlockAppearanceMenu = ({ node, appearance, onChoose, onBack }) => <>
@@ -691,15 +695,18 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
         const routeType = route.sourceEndpointId.startsWith('wasapi:') || route.destinationEndpointId.startsWith('wasapi:') ? 'wasapi' : 'asio';
         const stereoSide = stereoRouteSides.get(route.id);
         const sourceId = activeRouteById.get(route.id)?.sourceEndpointId ?? route.sourceEndpointId;
-        const sourceLevel = meterPeakDbfs(meters[sourceId]);
-        const routeLevel = sourceLevel + (route.gainDb ?? 0);
+        const meter = meters[sourceId];
+        const gainDb = route.gainDb ?? 0;
+        const sourceLevel = meterPeakDbfs(meter);
+        const routeLevel = sourceLevel + gainDb;
         const signalFlowing = Number.isFinite(sourceLevel) && state === 'active' && !route.mute && routeLevel > -90;
         const testSignalFlowing = testSignal?.active && route.sourceEndpointId === TEST_SIGNAL_SOURCE_ID && state === 'active' && !route.mute;
         const outgoing = OUTGOING_LINK_STYLES.find(preset => preset.id === blockAppearance[appearanceFor(source)]?.outgoing)
             || OUTGOING_LINK_STYLES[0];
         const color = routeVisuals[routeVisualKey(route)]?.color || DEFAULT_ROUTE_COLOR;
         const baseWidth = testSignalFlowing ? 4.5 : selected ? 4 : routeType === 'wasapi' ? (state === 'active' ? 3.2 : 2.5) : state === 'active' ? 2.8 : 2.2;
-        const levelWidth = outgoing.id === 'level' && signalFlowing ? 5 * Math.min(1, Math.max(0, (routeLevel + 60) / 60)) : 0;
+        const routeLufs = Number.isFinite(meter?.shortTermLufs) ? meter.shortTermLufs + gainDb : -60;
+        const levelRadius = outgoing.id === 'level' && signalFlowing ? 3 + 5 * Math.min(1, Math.max(0, (routeLufs + 60) / 60)) : 0;
         return { id: route.id, source, target, sourceHandle: route.sourceEndpointId,
             targetHandle: route.destinationEndpointId, type: 'routing-link', interactionWidth: 28,
             reconnectable: !disabled, selected, animated: outgoing.id === 'default' && routeType === 'asio' && signalFlowing && !testSignalFlowing,
@@ -707,9 +714,9 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
                 width: 15, height: 15, markerUnits: 'userSpaceOnUse' } : undefined,
             className: `connection ${routeType}-link ${state}${route.mute ? ' muted' : ''}${selected ? ' selected' : selectedRouteId && !testSignalFlowing ? ' subdued' : ''}`,
             style: { stroke: color,
-                strokeWidth: baseWidth + levelWidth,
+                strokeWidth: baseWidth,
                 strokeDasharray: routeType === 'wasapi' ? 'none' : route.mute ? '2 5' : state === 'pending' ? '7 4' : undefined },
-            data: { routeType, testSignalFlowing, outgoingStyle: outgoing.id, showFlow: outgoing.id === 'flow' && signalFlowing,
+            data: { routeType, testSignalFlowing, outgoingStyle: outgoing.id, levelRadius, showFlow: outgoing.id === 'flow' && signalFlowing,
                 label: `${routeType === 'wasapi' ? 'WASAPI' : 'ASIO'}${stereoSide ? ` · ${stereoSide}` : ''}${route.gainDb > 0 ? ' ▲' : ''}` },
             ariaLabel: `${routeType === 'wasapi' ? 'WASAPI bridge' : 'ASIO'}${stereoSide ? ` ${stereoSide} channel` : ''}: ${describeRoute(route)}${testSignalFlowing ? ' · test signal flowing' : signalFlowing ? ' · estimated signal from source level and gain' : ''}` };
     }).filter(Boolean);
