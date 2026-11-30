@@ -60,6 +60,7 @@ const LinkStyleSample = ({ preset }) => <svg className="routing-style-sample" vi
     <path d={preset.id === 'step' ? 'M2 12H12Q16 12 16 8Q16 4 20 4H29' : 'M2 12C13 12 18 4 29 4'} />
     {preset.arrow && <path d="M24 1L29 4L24 7" />}
     {preset.id === 'flow' && <path d="M11 7L16 9L12 13" />}
+    {preset.id === 'level' && <path d="M16 8Q22 4 29 4" strokeWidth="3" />}
 </svg>;
 
 const BlockAppearanceMenu = ({ node, appearance, onChoose, onBack }) => <>
@@ -696,6 +697,8 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
         const outgoing = OUTGOING_LINK_STYLES.find(preset => preset.id === blockAppearance[appearanceFor(source)]?.outgoing)
             || OUTGOING_LINK_STYLES[0];
         const color = routeVisuals[routeVisualKey(route)]?.color || DEFAULT_ROUTE_COLOR;
+        const baseWidth = testSignalFlowing ? 4.5 : selected ? 4 : routeType === 'wasapi' ? (state === 'active' ? 3.2 : 2.5) : state === 'active' ? 2.8 : 2.2;
+        const levelWidth = outgoing.id === 'level' && signalFlowing ? 5 * Math.min(1, Math.max(0, (routeLevel + 60) / 60)) : 0;
         return { id: route.id, source, target, sourceHandle: route.sourceEndpointId,
             targetHandle: route.destinationEndpointId, type: 'routing-link', interactionWidth: 28,
             reconnectable: !disabled, selected, animated: outgoing.id === 'default' && routeType === 'asio' && signalFlowing && !testSignalFlowing,
@@ -703,7 +706,7 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
                 width: 15, height: 15, markerUnits: 'userSpaceOnUse' } : undefined,
             className: `connection ${routeType}-link ${state}${route.mute ? ' muted' : ''}${selected ? ' selected' : selectedRouteId && !testSignalFlowing ? ' subdued' : ''}`,
             style: { stroke: color,
-                strokeWidth: testSignalFlowing ? 4.5 : selected ? 4 : routeType === 'wasapi' ? (state === 'active' ? 3.2 : 2.5) : state === 'active' ? 2.8 : 2.2,
+                strokeWidth: baseWidth + levelWidth,
                 strokeDasharray: routeType === 'wasapi' ? 'none' : route.mute ? '2 5' : state === 'pending' ? '7 4' : undefined },
             data: { routeType, testSignalFlowing, outgoingStyle: outgoing.id, showFlow: outgoing.id === 'flow' && signalFlowing,
                 label: `${routeType === 'wasapi' ? 'WASAPI' : 'ASIO'}${stereoSide ? ` · ${stereoSide}` : ''}${route.gainDb > 0 ? ' ▲' : ''}` },

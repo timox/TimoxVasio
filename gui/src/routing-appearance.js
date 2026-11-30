@@ -15,7 +15,8 @@ export const OUTGOING_LINK_STYLES = [
     { id: 'plain', label: 'Plain', description: 'Static curve.' },
     { id: 'arrow', label: 'Arrow', description: 'Curve with an arrow at the destination.', arrow: true },
     { id: 'step', label: 'Step', description: 'Rounded corners with an arrow at the destination.', arrow: true },
-    { id: 'flow', label: 'Flow', description: 'A moving arrow indicates signal activity.', arrow: true }
+    { id: 'flow', label: 'Flow', description: 'A moving arrow indicates signal activity.', arrow: true },
+    { id: 'level', label: 'Level', description: 'Cable width follows the estimated peak level after route gain.' }
 ];
 
 export const readBlockAppearance = () => {

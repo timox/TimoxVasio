@@ -52,7 +52,7 @@
   "release": {
     "channel": "alpha",
     "productVersion": "1.3.0",
-    "guiVersion": "1.3.0-alpha.17",
+    "guiVersion": "1.3.0-alpha.18",
     "status": "1.3.0-preview-not-released",
     "driver": {
       "repository": "timox/TimoxVasio",

@@ -202,10 +202,14 @@ test('block appearance saves a palette and styles only outgoing links', async ()
     const root = createRoot(container);
     const preset = label => [...document.querySelectorAll('[role="menuitemradio"]')].find(button => button.textContent.includes(label));
     const edge = id => container.querySelector(`[data-testid="rf__edge-${id}"] .react-flow__edge-path`);
+    const renderGraph = (peakDbfs, changes) => {
+        const currentRoutes = [inbound, { ...outbound, ...changes }];
+        return act(async () => root.render(<RoutingPatchbay sourceGroups={[appSource, sourceGroups[1]]}
+            destinationGroups={[appInput, wasapi]} routes={currentRoutes} confirmedRoutes={currentRoutes} activeRoutes={currentRoutes}
+            meters={{ [outbound.sourceEndpointId]: { peakDbfs } }} routeVisuals={routeVisuals} onEditRoute={onEditRoute} />));
+    };
     try {
-        await act(async () => root.render(<RoutingPatchbay sourceGroups={[appSource, sourceGroups[1]]}
-            destinationGroups={[appInput, wasapi]} routes={routes} confirmedRoutes={routes} activeRoutes={routes}
-            meters={{ [outbound.sourceEndpointId]: { peakDbfs: -30 } }} routeVisuals={routeVisuals} onEditRoute={onEditRoute} />));
+        await renderGraph(-30);
         const nodes = [...container.querySelectorAll('.react-flow__node')];
         for (const node of nodes) Object.defineProperties(node, { offsetWidth: { value: 160 }, offsetHeight: { value: 80 } });
         await act(async () => measureNodes.forEach(measure => measure()));
@@ -222,7 +226,19 @@ test('block appearance saves a palette and styles only outgoing links', async ()
         expect(container.querySelector('[data-testid="rf__edge-outbound"] .routing-flow-marker animateMotion').getAttribute('path'))
             .toBe(edge('outbound').getAttribute('d'));
         expect(JSON.parse(window.localStorage.getItem(storageKey))['application:audioapp.exe']).toEqual({ palette: 'ocean', outgoing: 'flow' });
-        await act(async () => Simulate.keyDown(preset('Flow'), { key: 'ArrowLeft' }));
+        await act(async () => preset('Level').click());
+        const inboundWidth = edge('inbound').style.strokeWidth;
+        const widthAtMinus30 = Number(edge('outbound').style.strokeWidth);
+        await renderGraph(-12);
+        const widthAtMinus12 = Number(edge('outbound').style.strokeWidth);
+        expect(widthAtMinus12).toBeGreaterThan(widthAtMinus30);
+        await renderGraph(-12, { gainDb: -18 });
+        expect(Number(edge('outbound').style.strokeWidth)).toBeCloseTo(widthAtMinus30);
+        await renderGraph(-12, { mute: true });
+        expect(Number(edge('outbound').style.strokeWidth)).toBeLessThan(widthAtMinus30);
+        expect(edge('inbound').style.strokeWidth).toBe(inboundWidth);
+        expect(edge('outbound').style.strokeDasharray).toBe('none');
+        await act(async () => Simulate.keyDown(preset('Level'), { key: 'ArrowLeft' }));
         expect(document.activeElement.textContent).toBe('Appearance…');
         await act(async () => root.render(<RoutingPatchbay sourceGroups={[{ ...appSource, id: 'TimoxVasio:99:output' }, sourceGroups[1]]}
             destinationGroups={[{ ...appInput, id: 'TimoxVasio:99:input' }, wasapi]} routes={routes} />));
