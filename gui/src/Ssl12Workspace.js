@@ -59,61 +59,17 @@ function PanControl({ label, value, disabled, onCommit }) {
 
 const hexWord = (value, digits = 8) => `0x${Number(value).toString(16).toUpperCase().padStart(digits, '0')}`;
 
-function Ssl360Controls() {
-    const [processes, setProcesses] = useState(null);
-    const [message, setMessage] = useState('');
-    const [busy, setBusy] = useState(false);
-    const refresh = useCallback(async () => {
-        if (!window.vasio?.getSsl360Processes) return;
-        setBusy(true);
-        setMessage('');
-        try { setProcesses(await window.vasio.getSsl360Processes()); }
-        catch (error) { setMessage(error.message); }
-        finally { setBusy(false); }
-    }, []);
-    useEffect(() => { refresh(); }, [refresh]);
-
-    const changeProcesses = async action => {
-        setBusy(true);
-        setMessage('');
-        try {
-            const result = await (action === 'restart' ? window.vasio.restartSsl360Processes() : window.vasio.stopSsl360Processes());
-            const { canceled, processes: remaining, started } = result;
-            setProcesses(remaining);
-            if (canceled) return;
-            if (started) setMessage(remaining.length === 2 ? 'SSL 360° restarted.' :
-                `Restart requested. Detected processes: ${remaining.join(', ') || 'none'}.`);
-            else setMessage(remaining.length ? `Still running: ${remaining.join(', ')}` : 'SSL 360° processes closed.');
-        } catch (error) {
-            setMessage(error.message);
-            try { setProcesses(await window.vasio.getSsl360Processes()); } catch { }
-        }
-        finally { setBusy(false); }
-    };
-
-    if (!window.vasio?.getSsl360Processes) return null;
-    const running = Boolean(processes?.length);
-    return <section className="section ssl12-card" aria-label="SSL 360° processes">
-        <div className="section-heading"><div><h3>SSL 360°</h3>
-            <p role="status">{message || (running ? `Running: ${processes.join(', ')}` :
-                processes ? 'No SSL 360° processes detected.' : 'Checking for SSL 360°…')}</p>
-        </div><div className="ssl360-actions">
-            <button type="button" disabled={busy} onClick={running ? () => changeProcesses('stop') : refresh}>
-                {running ? 'Close SSL 360°…' : 'Check SSL 360°'}
-            </button>
-            <button type="button" disabled={busy} onClick={() => changeProcesses('restart')}>
-                {running ? 'Restart SSL 360°…' : 'Open SSL 360°…'}
-            </button>
-        </div></div>
-    </section>;
-}
-
 export default function Ssl12Workspace({ apiState }) {
     const [snapshot, setSnapshot] = useState(null);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
+    const [processes, setProcesses] = useState(null);
+    const [processMessage, setProcessMessage] = useState('');
+    const snapshotGeneration = useRef(0);
     const [loopbackDraft, setLoopbackDraft] = useState(null);
     const [tab, setTab] = useState('outputs');
+    const directEnabled = snapshot?.enabled === true;
+    const ssl360Running = Boolean(processes?.length);
 
     const sslOutputBuses = [
         ['monitor', 'Monitor', 'monitorDbfs', 1], ['line34', 'Line 3–4', 'line34Dbfs', 3],
@@ -135,27 +91,58 @@ export default function Ssl12Workspace({ apiState }) {
     });
 
     const refresh = useCallback(async () => {
+        const generation = snapshotGeneration.current;
         try {
             const response = await window.vasio.ssl12Request('GET');
+            if (generation !== snapshotGeneration.current) return;
             if (response.status !== 200) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
             setError(response.body.error || '');
         } catch (requestError) {
-            setError(requestError.message || 'SSL 12 status is unavailable');
+            if (generation === snapshotGeneration.current) setError(requestError.message || 'SSL 12 status is unavailable');
         }
     }, []);
 
     useEffect(() => {
-        refresh();
+        if (!directEnabled || busy) return undefined;
         const timer = window.setInterval(refresh, 1000);
         return () => window.clearInterval(timer);
-    }, [refresh]);
+    }, [busy, directEnabled, refresh]);
+
+    const checkSsl360 = async () => {
+        setBusy(true);
+        setProcessMessage('');
+        try {
+            setProcesses(await window.vasio.getSsl360Processes());
+            await refresh();
+        } catch (requestError) {
+            setProcesses(null);
+            setProcessMessage(requestError.message);
+        } finally { setBusy(false); }
+    };
+
+    const changeProcesses = async action => {
+        setBusy(true);
+        setProcessMessage('');
+        try {
+            const starting = action === 'start';
+            const { canceled, processes: remaining } = await (starting ? window.vasio.startSsl360Processes() : window.vasio.stopSsl360Processes());
+            setProcesses(remaining);
+            if (!canceled && !starting && remaining.length) setProcessMessage(`Still running: ${remaining.join(', ')}`);
+            if (!canceled && starting && !remaining.length) setProcessMessage('SSL 360° did not report a running process. Check again before enabling direct control.');
+            if (starting && !remaining.length) setProcesses(null);
+        } catch (requestError) {
+            setProcesses(null);
+            setProcessMessage(requestError.message);
+        } finally { setBusy(false); }
+    };
 
     const controlsPending = snapshot?.pendingIoMode != null || snapshot?.pendingPreamp != null ||
         snapshot?.pendingMonitor != null || snapshot?.pendingHeadphoneBusMode != null || snapshot?.pendingMixerStrip != null || snapshot?.pendingMixerStripSend != null || snapshot?.pendingAnalogInputLevel != null || snapshot?.pendingAnalogInputSend != null || snapshot?.pendingBusMaster != null || snapshot?.pendingLoopbackSource != null || snapshot?.pendingUserButtonAssignment != null;
 
     const setModuleEnabled = async enabled => {
-        if (!snapshot || busy) return;
+        if (!snapshot || busy || (enabled && (processes === null || ssl360Running))) return;
+        snapshotGeneration.current++;
         setBusy(true);
         setError('');
         try {
@@ -164,9 +151,10 @@ export default function Ssl12Workspace({ apiState }) {
             setSnapshot(response.body);
         } catch (requestError) {
             setError(requestError.message || 'SSL 12 module change failed');
+            if (enabled) setProcesses(null);
         } finally {
+            snapshotGeneration.current++;
             setBusy(false);
-            refresh();
         }
     };
 
@@ -376,17 +364,26 @@ export default function Ssl12Workspace({ apiState }) {
     </section>;
 
     return <div className="ssl12-workspace">
-        <div className="workspace-heading"><div><h2>SSL 12</h2><p>Hardware controls</p></div></div>
-        {snapshot?.enabled && <Ssl360Controls />}
-        <section className="section ssl12-card" aria-label="Optional SSL 12 module">
-            <div className="section-heading"><div><h3>Optional module</h3>
-                <p>{snapshot?.enabled ? snapshot.available ? 'SSL Control I/F connected.' : snapshot.error || 'Looking for SSL Control I/F…' : 'Disabled. Timox will not contact the SSL 12 control interface.'}</p></div>
-                <button type="button" disabled={!snapshot || busy} aria-pressed={snapshot?.enabled === true}
-                    onClick={() => setModuleEnabled(!snapshot?.enabled)}>
-                    {snapshot?.enabled ? 'Disable SSL 12 module' : 'Enable SSL 12 module'}
-                </button>
+        <section className="section ssl12-card" aria-label="SSL 12 Direct Control">
+            <div className="section-heading"><div><h2>SSL 12 Direct Control</h2>
+                <p role="status">{processMessage || (ssl360Running ? `Running: ${processes.join(', ')}` :
+                    processes ? 'No SSL 360° processes are running.' : 'Check for SSL 360° processes first.')}</p>
+                {directEnabled && <p>{snapshot.available ? 'SSL Control I/F connected.' : 'Looking for SSL Control I/F…'}</p>}
             </div>
+                <div className="ssl360-actions">
+                    <button type="button" disabled={busy} onClick={checkSsl360}>Check for SSL 360° processes</button>
+                    {ssl360Running && <button type="button" disabled={busy} onClick={() => changeProcesses('stop')}>Stop SSL 360°…</button>}
+                    {!directEnabled && !ssl360Running && processes && <button type="button" disabled={busy || !snapshot}
+                        onClick={() => changeProcesses('start')}>Start SSL 360°</button>}
+                    <button type="button" disabled={busy || !snapshot || (!directEnabled && (processes === null || ssl360Running))}
+                        aria-pressed={directEnabled} onClick={() => setModuleEnabled(!directEnabled)}>
+                        {directEnabled ? 'Disable SSL 12 Direct Control' : 'Enable SSL 12 Direct Control'}
+                    </button>
+                </div>
+            </div>
+            {error && <p className="ssl12-error" role="status">{error}</p>}
         </section>
+        {directEnabled && <>
         <section className="section ssl12-card" aria-labelledby="ssl12-iomode-title">
             <div className="section-heading"><div><h3 id="ssl12-iomode-title">I/O Mode</h3>
                 <p>Switch the SSL 12 between its internal mixer routing and direct I/O operation.</p></div>
@@ -404,7 +401,6 @@ export default function Ssl12Workspace({ apiState }) {
                 disabled={!snapshot?.available || typeof snapshot?.ioMode !== 'boolean' || busy || controlsPending}>
                 {busy ? 'Sending…' : snapshot?.ioMode ? 'Disable I/O Mode' : 'Enable I/O Mode'}
             </button>
-            {error && <p className="ssl12-error" role="status">{error}</p>}
             {snapshot?.ioMode && <p className="ssl12-note">I/O Mode uses the SSL 12 fixed direct routing. Audio continues; matrix controls are sent by Timox but hardware application is not confirmed.</p>}
             <details className="ssl12-observations">
                 <summary>Device status observations ({snapshot?.statusNotification?.observationCount || 0})</summary>
@@ -607,5 +603,6 @@ export default function Ssl12Workspace({ apiState }) {
             </div>
         </section>
         </div>
+        </>}
     </div>;
 }

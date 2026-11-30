@@ -78,8 +78,8 @@ foreach ($process in Get-Ssl360Process) {
 async function ssl360Processes(action = 'status') {
     if (process.platform !== 'win32') return { processes: [], started: false, events: [] };
     const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    const script = listProcesses + '\n$started = $false\n$errorMessage = $null\ntry {\n' + (action === 'restart' ? findLaunchers : '') +
-        (action === 'stop' || action === 'restart' ? stopProcesses : '') + (action === 'restart' ? startProcesses : '') +
+    const steps = action === 'start' ? findLaunchers + startProcesses : action === 'stop' ? stopProcesses : '';
+    const script = listProcesses + '\n$started = $false\n$errorMessage = $null\ntry {\n' + steps +
         '\n} catch { $errorMessage = $_.Exception.GetBaseException().Message }\n' +
         `ConvertTo-Json -Compress -InputObject @{ started = $started; error = $errorMessage; events = $events; processes = @(Get-Ssl360Process | Select-Object -ExpandProperty ProcessName -Unique | ForEach-Object { $_ + '.exe' }) }`;
     try {

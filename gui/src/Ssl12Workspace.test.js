@@ -33,42 +33,46 @@ const initialState = {
     error: null
 };
 
-test('SSL 12 offers to close the two detected SSL 360 processes', async () => {
+const buttonNamed = (container, label) => [...container.querySelectorAll('button')].find(button => button.textContent === label);
+const checkSsl360 = container => act(async () => buttonNamed(container, 'Check for SSL 360° processes').click());
+
+test('checks for SSL 360 processes before offering a process stop or either control mode', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const previousVasio = window.vasio;
     const processes = ['SSL360Gui.exe', 'SSL360Core.exe'];
     const stopSsl360Processes = jest.fn().mockResolvedValueOnce({ canceled: true, processes })
-        .mockResolvedValueOnce({ canceled: false, processes: ['SSL360Core.exe'] });
-    const restartSsl360Processes = jest.fn().mockResolvedValue({ canceled: false, started: true, processes });
-    let enabled = false;
+        .mockResolvedValueOnce({ canceled: false, processes: ['SSL360Core.exe'] })
+        .mockResolvedValueOnce({ canceled: false, processes: [] });
+    const startSsl360Processes = jest.fn().mockResolvedValue({ canceled: false, started: true, processes });
     window.vasio = {
-        ssl12Request: jest.fn(async (method, body) => {
-            if (method === 'PUT') enabled = body.enabled;
-            return { status: method === 'PUT' ? 202 : 200, body: { ...initialState, enabled } };
-        }),
+        ssl12Request: jest.fn().mockResolvedValue({ status: 200, body: { ...initialState, enabled: false } }),
         getSsl360Processes: jest.fn().mockResolvedValue(processes),
-        stopSsl360Processes, restartSsl360Processes
+        stopSsl360Processes, startSsl360Processes
     };
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
     try {
         await act(async () => root.render(<Ssl12Workspace />));
-        expect(container.querySelector('[aria-label="SSL 360° processes"]')).toBeNull();
+        const band = container.querySelector('[aria-label="SSL 12 Direct Control"]');
+        expect(buttonNamed(band, 'Enable SSL 12 Direct Control').disabled).toBe(true);
+        expect(buttonNamed(band, 'Start SSL 360°')).toBeUndefined();
         expect(window.vasio.getSsl360Processes).not.toHaveBeenCalled();
-        await act(async () => container.querySelector('[aria-label="Optional SSL 12 module"] button').click());
-        const panel = container.querySelector('[aria-label="SSL 360° processes"]');
-        expect(panel?.textContent).toContain('SSL360Gui.exe, SSL360Core.exe');
+        expect(window.vasio.ssl12Request).not.toHaveBeenCalled();
+        await checkSsl360(band);
+        expect(band.textContent).toContain('SSL360Gui.exe, SSL360Core.exe');
+        expect(buttonNamed(band, 'Enable SSL 12 Direct Control').disabled).toBe(true);
         expect(stopSsl360Processes).not.toHaveBeenCalled();
-        await act(async () => panel.querySelector('button').click());
-        expect(panel.textContent).toContain('SSL360Gui.exe, SSL360Core.exe');
-        await act(async () => panel.querySelector('button').click());
-        expect(panel.textContent).toContain('Still running: SSL360Core.exe');
-        const restart = [...panel.querySelectorAll('button')].find(button => button.textContent === 'Restart SSL 360°…');
-        expect(restart).toBeDefined();
-        await act(async () => restart.click());
-        expect(restartSsl360Processes).toHaveBeenCalledTimes(1);
-        expect(panel.textContent).toContain('SSL 360° restarted');
+        const stop = buttonNamed(band, 'Stop SSL 360°…');
+        await act(async () => stop.click());
+        expect(band.textContent).toContain('SSL360Gui.exe, SSL360Core.exe');
+        await act(async () => stop.click());
+        expect(band.textContent).toContain('Still running: SSL360Core.exe');
+        await act(async () => stop.click());
+        expect(buttonNamed(band, 'Enable SSL 12 Direct Control').disabled).toBe(false);
+        await act(async () => buttonNamed(band, 'Start SSL 360°').click());
+        expect(startSsl360Processes).toHaveBeenCalledTimes(1);
+        expect(buttonNamed(band, 'Enable SSL 12 Direct Control').disabled).toBe(true);
     } finally {
         await act(async () => root.unmount());
         container.remove();
@@ -83,12 +87,13 @@ test('SSL 12 workspace groups fader controls by section and sends output fader c
         status: method === 'GET' ? 200 : 202,
         body: { ...initialState, ioMode: false }
     }));
-    window.vasio = { ssl12Request: httpRequest };
+    window.vasio = { ssl12Request: httpRequest, getSsl360Processes: jest.fn().mockResolvedValue([]) };
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
     try {
         await act(async () => root.render(<Ssl12Workspace />));
+        await checkSsl360(container);
 
         expect(httpRequest).toHaveBeenCalledWith('GET');
         expect(container.querySelectorAll('#ssl12-routing-panel-inputs input[type="range"]')).toHaveLength(4);
@@ -173,12 +178,13 @@ test('keeps mixer controls available while I/O Mode is reported active', async (
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const previousVasio = window.vasio;
     const httpRequest = jest.fn(async method => ({ status: method === 'GET' ? 200 : 202, body: initialState }));
-    window.vasio = { ssl12Request: httpRequest };
+    window.vasio = { ssl12Request: httpRequest, getSsl360Processes: jest.fn().mockResolvedValue([]) };
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
     try {
         await act(async () => root.render(<Ssl12Workspace />));
+        await checkSsl360(container);
         expect(container.textContent).toContain('I/O Mode is active');
         expect(container.querySelectorAll('.ssl12-fader input[type="range"]:disabled')).toHaveLength(0);
         const inputMix = container.querySelector('#ssl12-routing-panel-inputs .ssl12-fader input[type="range"]');
@@ -204,16 +210,24 @@ test('keeps the SSL 12 module disabled until explicitly enabled', async () => {
         enabled = body.enabled;
         return { status: 202, body: { ...disabledState, enabled } };
     });
-    window.vasio = { ssl12Request: httpRequest };
+    window.vasio = { ssl12Request: httpRequest, getSsl360Processes: jest.fn().mockResolvedValue([]) };
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
     try {
         await act(async () => root.render(<Ssl12Workspace />));
-        expect(container.textContent).toContain('Timox will not contact the SSL 12 control interface.');
-        await act(async () => Simulate.click(container.querySelector('button[aria-pressed="false"]')));
+        expect(httpRequest).not.toHaveBeenCalled();
+        await checkSsl360(container);
+        const enable = buttonNamed(container, 'Enable SSL 12 Direct Control');
+        expect(enable.disabled).toBe(false);
+        expect(buttonNamed(container, 'Start SSL 360°').disabled).toBe(false);
+        await act(async () => enable.click());
         expect(httpRequest).toHaveBeenCalledWith('PUT', { enabled: true });
-        expect(container.querySelector('button[aria-pressed="true"]').textContent).toBe('Disable SSL 12 module');
+        expect(buttonNamed(container, 'Start SSL 360°')).toBeUndefined();
+        await act(async () => buttonNamed(container, 'Disable SSL 12 Direct Control').click());
+        expect(httpRequest).toHaveBeenCalledWith('PUT', { enabled: false });
+        expect(buttonNamed(container, 'Start SSL 360°').disabled).toBe(false);
+        expect(container.querySelector('#ssl12-iomode-title')).toBeNull();
     } finally {
         await act(async () => root.unmount());
         container.remove();
