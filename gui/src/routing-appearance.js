@@ -16,7 +16,9 @@ export const OUTGOING_LINK_STYLES = [
     { id: 'arrow', label: 'Arrow', description: 'Curve with an arrow at the destination.', arrow: true },
     { id: 'step', label: 'Step', description: 'Rounded corners with an arrow at the destination.', arrow: true },
     { id: 'flow', label: 'Flow', description: 'A moving arrow indicates signal activity.', arrow: true },
-    { id: 'level', label: 'Level (animated)', description: 'Enables moving dots on outgoing cables. Their size shows estimated short-term loudness after route gain.' }
+    { id: 'level', label: 'Level (animated)', description: 'Enables moving dots on outgoing cables. Their size shows estimated short-term loudness after route gain.' },
+    { id: 'level-segments', label: 'Segments', description: 'Moving segments lengthen as the signal gets louder.' },
+    { id: 'level-meter', label: 'VU meter', description: 'A stationary circle with a vertical bar that shows loudness.' }
 ];
 
 export const readBlockAppearance = () => {

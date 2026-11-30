@@ -31,6 +31,8 @@
 .patchbay .routing-cable-label.wasapi { color: #225e57; border-color: #28736b; background: #e4f0ed; }
 .patchbay .routing-cable-label.test-signal-label { color: #81320e; border-color: #a63e0b; background: #fff1dd; }
 .patchbay .routing-cable-label .routing-link-icon { width: 14px; height: 14px; flex: 0 0 14px; }
+.patchbay .routing-cable-meter { position: absolute; top: 0; left: 0; width: 34px; height: 34px; pointer-events: none; }
+.patchbay .routing-level-segments { pointer-events: none; }
 .patchbay .patchbay-interface.wasapi { border-color: #83aaa5; border-left: 4px solid var(--routing-wasapi); }
 .patchbay .patchbay-interface.wasapiApp { border-color: #d6bd98; border-left: 4px solid var(--routing-copy); }
 .patchbay .patchbay-interface.profile { border-color: #b79d73; }
