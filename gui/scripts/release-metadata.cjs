@@ -19,7 +19,7 @@ function checkSource(root, lock) {
     for (const component of [release.driver, release.engine, release.pwar])
         if (!/^[a-f0-9]{40}$/.test(component.revision || '')) throw new Error('Missing exact component revision');
     if (!release.ssl12Module?.optional || release.ssl12Module.defaultSelected !== false)
-        throw new Error('SSL 12 module must remain optional and deselected by default');
+        throw new Error('SSL 12 module must be optional and deselected on fresh installs');
     const ssl12Module = lock.artifacts.find(entry => entry.component === 'ssl12');
     if (!ssl12Module || !/^[a-f0-9]{40}$/.test(ssl12Module.revision || '') ||
         hash(path.join(root, ssl12Module.path)) !== ssl12Module.sha256)

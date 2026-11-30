@@ -3,18 +3,36 @@
 !ifndef BUILD_UNINSTALLER
   Var SSL12Option
   Var SSL12Selected
+  Var SSL12PreviouslyInstalled
 !endif
+
+!macro customInit
+  ; Detect the registered installation before Electron Builder removes it.
+  StrCpy $SSL12PreviouslyInstalled 0
+  StrCpy $SSL12Selected ${BST_UNCHECKED}
+  ${If} $perMachineInstallationFolder != ""
+  ${AndIf} ${FileExists} "$perMachineInstallationFolder\resources\ssl12\TimoxSsl12Module.exe"
+    StrCpy $SSL12PreviouslyInstalled 1
+    StrCpy $SSL12Selected ${BST_CHECKED}
+  ${EndIf}
+!macroend
 
 !macro customPageAfterChangeDir
   Page custom ssl12OptionsPage ssl12OptionsLeave
   Function ssl12OptionsPage
-    !insertmacro MUI_HEADER_TEXT "Optional component" "Choose whether to install SSL 12 hardware control."
+    ${If} $SSL12PreviouslyInstalled == 1
+      !insertmacro MUI_HEADER_TEXT "Optional component" "SSL 12 is already installed. Clear the checkbox to remove it during this upgrade."
+      StrCpy $1 "Keep the SSL 12 control module"
+    ${Else}
+      !insertmacro MUI_HEADER_TEXT "Optional component" "Choose whether to install SSL 12 hardware control."
+      StrCpy $1 "Install the SSL 12 control module"
+    ${EndIf}
     nsDialogs::Create 1018
     Pop $0
     ${If} $0 == error
       Abort
     ${EndIf}
-    ${NSD_CreateCheckbox} 0 12u 100% 14u "Install the SSL 12 control module"
+    ${NSD_CreateCheckbox} 0 12u 100% 14u "$1"
     Pop $SSL12Option
     ${If} $SSL12Selected == ${BST_CHECKED}
       ${NSD_Check} $SSL12Option
