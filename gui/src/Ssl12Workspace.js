@@ -137,7 +137,7 @@ export default function Ssl12Workspace({ apiState }) {
         } finally { setBusy(false); }
     };
 
-    const controlsPending = snapshot?.pendingIoMode != null || snapshot?.pendingPreamp != null ||
+    const controlsPending = snapshot?.pendingPreamp != null ||
         snapshot?.pendingMonitor != null || snapshot?.pendingHeadphoneBusMode != null || snapshot?.pendingMixerStrip != null || snapshot?.pendingMixerStripSend != null || snapshot?.pendingAnalogInputLevel != null || snapshot?.pendingAnalogInputSend != null || snapshot?.pendingBusMaster != null || snapshot?.pendingLoopbackSource != null || snapshot?.pendingUserButtonAssignment != null;
 
     const setModuleEnabled = async enabled => {
@@ -155,22 +155,6 @@ export default function Ssl12Workspace({ apiState }) {
         } finally {
             snapshotGeneration.current++;
             setBusy(false);
-        }
-    };
-
-    const setIoMode = async () => {
-        if (!snapshot?.available || typeof snapshot.ioMode !== 'boolean' || busy) return;
-        setBusy(true);
-        setError('');
-        try {
-            const response = await window.vasio.ssl12Request('PUT', { ioMode: !snapshot.ioMode });
-            if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
-            setSnapshot(response.body);
-        } catch (requestError) {
-            setError(requestError.message || 'I/O Mode change failed');
-        } finally {
-            setBusy(false);
-            refresh();
         }
     };
 
@@ -384,9 +368,8 @@ export default function Ssl12Workspace({ apiState }) {
             {error && <p className="ssl12-error" role="status">{error}</p>}
         </section>
         {directEnabled && <>
-        <section className="section ssl12-card" aria-labelledby="ssl12-iomode-title">
-            <div className="section-heading"><div><h3 id="ssl12-iomode-title">I/O Mode</h3>
-                <p>Switch the SSL 12 between its internal mixer routing and direct I/O operation.</p></div>
+        <section className="section ssl12-card" aria-labelledby="ssl12-device-status-title">
+            <div className="section-heading"><h3 id="ssl12-device-status-title">Device status</h3>
                 <span className={`ssl12-status ${snapshot?.available ? 'connected' : 'disconnected'}`}>
                     {snapshot?.available ? 'Connected' : 'Not detected'}
                 </span>
@@ -394,14 +377,7 @@ export default function Ssl12Workspace({ apiState }) {
             <dl className="ssl12-details">
                 <div><dt>Device</dt><dd>{snapshot?.serial || '—'}</dd></div>
                 <div><dt>Device sample rate</dt><dd>{snapshot?.actualSampleRateHz == null ? 'Reading…' : `${snapshot.actualSampleRateHz.toLocaleString()} Hz`}</dd></div>
-                <div><dt>Current mode</dt><dd>{snapshot?.ioMode == null ? 'Reading…' : snapshot.ioMode ? 'I/O Mode enabled' : 'I/O Mode disabled'}</dd></div>
-                {snapshot?.pendingIoMode != null && <div><dt>Requested mode</dt><dd>{snapshot.pendingIoMode ? 'I/O Mode enabled' : 'I/O Mode disabled'} (waiting for device)</dd></div>}
             </dl>
-            <button type="button" className="ssl12-toggle" onClick={setIoMode}
-                disabled={!snapshot?.available || typeof snapshot?.ioMode !== 'boolean' || busy || controlsPending}>
-                {busy ? 'Sending…' : snapshot?.ioMode ? 'Disable I/O Mode' : 'Enable I/O Mode'}
-            </button>
-            {snapshot?.ioMode && <p className="ssl12-note">I/O Mode uses the SSL 12 fixed direct routing. Audio continues; matrix controls are sent by Timox but hardware application is not confirmed.</p>}
             <details className="ssl12-observations">
                 <summary>Device status observations ({snapshot?.statusNotification?.observationCount || 0})</summary>
                 <p>Unidentified fields are shown as raw values. Change counts compare consecutive notifications; up to 32 observations are retained while this SSL 12 serial remains selected.</p>
@@ -454,7 +430,6 @@ export default function Ssl12Workspace({ apiState }) {
         </section>
         <SectionTabs id="ssl12-routing" label="SSL 12 sections" value={tab} onChange={setTab}
             tabs={[{id:'inputs',label:'Inputs'},{id:'outputs',label:'Outputs'},{id:'headphones',label:'Headphones A/B'}]} />
-        {snapshot?.ioMode && <p className="ssl12-note" role="status">I/O Mode is active: fixed direct routing is in use. Timox continues to send matrix controls, but the SSL 12 does not confirm their application in this mode.</p>}
         <div className="ssl12-tab-panel" role="tabpanel" id="ssl12-routing-panel-inputs" aria-labelledby="ssl12-routing-tab-inputs" hidden={tab !== 'inputs'}>
         <section className="section ssl12-card" aria-labelledby="ssl12-preamps-title">
             <div className="section-heading"><div><h3 id="ssl12-preamps-title">Analog inputs</h3>

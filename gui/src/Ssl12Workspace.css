@@ -9,7 +9,6 @@
 .ssl12-details div { min-width: 0; padding: 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); background: var(--surface-raised); }
 .ssl12-details dt { color: var(--text-secondary); font-size: 12px; }
 .ssl12-details dd { margin: 5px 0 0; font-weight: 600; overflow-wrap: anywhere; }
-.ssl12-toggle { min-height: 42px; padding: 8px 16px; }
 .ssl12-error { margin: 14px 0 0; color: #ff9696; }
 .ssl12-note { margin: 10px 0 0; color: var(--text-secondary); }
 .ssl12-preamp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap: 10px; }

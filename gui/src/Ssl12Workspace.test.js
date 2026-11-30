@@ -96,6 +96,7 @@ test('SSL 12 workspace groups fader controls by section and sends output fader c
         await checkSsl360(container);
 
         expect(httpRequest).toHaveBeenCalledWith('GET');
+        expect(container.textContent).not.toContain('I/O Mode');
         expect(container.querySelectorAll('#ssl12-routing-panel-inputs input[type="range"]')).toHaveLength(4);
         expect(container.querySelector('#ssl12-routing-panel-outputs').hidden).toBe(false);
         expect(container.querySelector('#ssl12-routing-panel-inputs').hidden).toBe(true);
@@ -174,10 +175,11 @@ test('SSL 12 workspace groups fader controls by section and sends output fader c
     }
 });
 
-test('keeps mixer controls available while I/O Mode is reported active', async () => {
+test('shows device status and mixer controls without exposing the reported I/O mode', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const previousVasio = window.vasio;
-    const httpRequest = jest.fn(async method => ({ status: method === 'GET' ? 200 : 202, body: initialState }));
+    const httpRequest = jest.fn(async method => ({ status: method === 'GET' ? 200 : 202,
+        body: { ...initialState, pendingIoMode: false } }));
     window.vasio = { ssl12Request: httpRequest, getSsl360Processes: jest.fn().mockResolvedValue([]) };
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -185,7 +187,9 @@ test('keeps mixer controls available while I/O Mode is reported active', async (
     try {
         await act(async () => root.render(<Ssl12Workspace />));
         await checkSsl360(container);
-        expect(container.textContent).toContain('I/O Mode is active');
+        expect(container.querySelector('#ssl12-device-status-title').textContent).toBe('Device status');
+        expect(container.textContent).toContain('S12-TEST');
+        expect(container.textContent).not.toContain('I/O Mode');
         expect(container.querySelectorAll('.ssl12-fader input[type="range"]:disabled')).toHaveLength(0);
         const inputMix = container.querySelector('#ssl12-routing-panel-inputs .ssl12-fader input[type="range"]');
         await act(async () => Simulate.change(inputMix, { target: { value: '-6' } }));
@@ -227,7 +231,7 @@ test('keeps the SSL 12 module disabled until explicitly enabled', async () => {
         await act(async () => buttonNamed(container, 'Disable SSL 12 Direct Control').click());
         expect(httpRequest).toHaveBeenCalledWith('PUT', { enabled: false });
         expect(buttonNamed(container, 'Start SSL 360°').disabled).toBe(false);
-        expect(container.querySelector('#ssl12-iomode-title')).toBeNull();
+        expect(container.querySelector('#ssl12-device-status-title')).toBeNull();
     } finally {
         await act(async () => root.unmount());
         container.remove();
