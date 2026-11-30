@@ -67,14 +67,18 @@ const withClockApp = async (initialState, check) => {
     }
 };
 
-test('the engine test generator appears in Routing and can be connected to an output', async () => {
+test('the signal generator is added from the graph menu and started from its block', async () => {
     const sourceEndpointId = 'test-signal:source';
     const destinationEndpointId = 'physical:interface-1:output:1';
     await withClockApp({ ...state, apiVersion: '1.1', testSignal: { active: false, frequencyHz: 1000, levelDbfs: -30 } }, async container => {
         await act(async () => container.querySelectorAll('.view-tabs > button')[1].click());
+        expect(container.querySelector(`[data-port-id="${sourceEndpointId}"]`)).toBeNull();
+        await chooseContextAction(container.querySelector('.patchbay-flow'), 'Add signal generator');
         const port = container.querySelector(`[data-port-id="${sourceEndpointId}"]`);
         expect(port?.textContent).toContain('Fixed sine');
-        expect(port.closest('.patchbay-interface').querySelector('.routing-type-badge').textContent).toBe('Generator');
+        const generator = port.closest('.patchbay-interface');
+        expect(generator.querySelector('.patchbay-interface-title strong').textContent).toBe('Signal generator');
+        expect(container.querySelector('.patchbay-toolbar .patchbay-test-controls')).toBeNull();
         await act(async () => port.click());
         const output = container.querySelector(`[data-port-id="${destinationEndpointId}"]`);
         expect(output).not.toBeNull();
@@ -83,8 +87,17 @@ test('the engine test generator appears in Routing and can be connected to an ou
         expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({
             routes: [expect.objectContaining({ sourceEndpointId, destinationEndpointId })]
         }));
-        await act(async () => container.querySelector('.patchbay-test-controls button').click());
+        await act(async () => generator.querySelector('.patchbay-test-controls button').click());
         expect(window.vasio.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ command: 'audio.testSignal.start' }));
+    });
+});
+
+test('a saved test route reveals the generator when opening the graph', async () => {
+    const route = { id: 'test-route', sourceEndpointId: 'test-signal:source',
+        destinationEndpointId: 'physical:interface-1:output:1', gainDb: 0, mute: false };
+    await withClockApp({ ...state, apiVersion: '1.1', routes: [], configuredRoutes: [route], testSignal: { active: false } }, async container => {
+        await act(async () => container.querySelectorAll('.view-tabs > button')[1].click());
+        expect(container.querySelector('[data-port-id="test-signal:source"]')).not.toBeNull();
     });
 });
 

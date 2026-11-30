@@ -58,7 +58,7 @@ export default function RoutingHelp() {
             <dl className="routing-help-cables">
                 <dt><i className="routing-help-line active" aria-hidden="true" />Active</dt><dd>The saved connection is present in the running graph. This does not prove that a signal is audible.</dd>
                 <dt><i className="routing-help-line flowing" aria-hidden="true" />Signal detected</dt><dd>Moving dashes on ASIO cables indicate an estimated signal above −90 dBFS after route gain.</dd>
-                <dt>Test signal</dt><dd>Select Fixed sine on the Test signal block, then select an output. Apply the configuration and start the signal. An arrow follows each active, unmuted test cable.</dd>
+                <dt>Test signal</dt><dd>Right-click the graph background and choose Add signal generator. Select Fixed sine, then select an output. Apply the configuration and start the signal from the block. An arrow follows each active, unmuted test cable.</dd>
                 <dt><i className="routing-help-line saved" aria-hidden="true" />Saved</dt><dd>The connection is saved but is waiting for its channels to become available.</dd>
                 <dt><i className="routing-help-line pending" aria-hidden="true" />Pending</dt><dd>A pending route is a draft change. Apply configuration to send it to the engine. Pending ASIO cables are dashed.</dd>
                 <dt><i className="routing-help-line muted" aria-hidden="true" />Muted</dt><dd>Muted cables are gray. Muted ASIO cables are also dotted. The connection stays saved.</dd>

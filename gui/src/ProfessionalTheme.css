@@ -235,9 +235,9 @@ button:disabled { opacity: 1; color: var(--text-muted); background: var(--surfac
 .patchbay-legend .line.pending { border-color: #a36c1c; border-top-style: dashed; }
 .patchbay-legend .line.muted { border-color: #89919a; border-top-style: dotted; }
 .patchbay-toolbar { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 14px; margin-bottom: 8px; padding: 8px; border: 1px solid var(--border-subtle); border-radius: var(--radius-card); background: var(--surface-inset); }
-.patchbay-toolbar-actions, .patchbay-view-actions, .patchbay-test-controls { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; max-width: 100%; }
-.patchbay-toolbar-actions, .patchbay-view-actions { align-items: flex-start; }
-.patchbay-test-controls { align-items: center; color: var(--text-secondary); font-size: 12px; }
+.patchbay-toolbar-actions, .patchbay-view-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; min-width: 0; max-width: 100%; }
+.patchbay-test-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); color: var(--text-secondary); font-size: 12px; }
+.patchbay-test-controls button { flex-shrink: 0; }
 .patchbay-test-controls.running { color: #81320e; }
 .patchbay-test-controls.running button { border-color: #a63e0b; background: #fff1dd; color: #81320e; }
 .patchbay-profile-button { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 6px 10px; }

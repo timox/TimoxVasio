@@ -14,14 +14,14 @@ const permitted = (sourceKind, destinationKind) =>
             : sourceKind === 'virtual-output' &&
                 ['physical-output', 'virtual-input', 'wasapi-render', 'native-destination'].includes(destinationKind);
 const emptyProfiles = [];
-const testSignalSourceId = 'test-signal:source';
+export const TEST_SIGNAL_SOURCE_ID = 'test-signal:source';
 const meterPeakDbfs = meter => meter?.displayPeakDbfs ?? meter?.peakDbfs;
 const channelSearchName = (group, endpoint) => `${group.label} ${endpoint.name}`;
 
-const withSearch = (groups, search) => {
+const withSearch = (groups, search, keepGroupId) => {
     const query = search.trim().toLocaleLowerCase();
     return groups.map(group => ({ ...group, endpoints: group.endpoints.filter(endpoint =>
-        !query || `${channelSearchName(group, endpoint)} ${endpoint.channel || ''}`.toLocaleLowerCase().includes(query)) }))
+        !query || group.id === keepGroupId || `${channelSearchName(group, endpoint)} ${endpoint.channel || ''}`.toLocaleLowerCase().includes(query)) }))
         .filter(group => !query || group.endpoints.length);
 };
 
@@ -42,7 +42,7 @@ const RoutingLinkEdge = ({ id, sourceX, sourceY, targetX, targetY, sourcePositio
     const [path, labelX, labelY] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
     return <>
         <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} interactionWidth={interactionWidth} />
-        {data.testSignalFlowing && <path className="test-signal-marker" d="M -8 -6 L 4 0 L -8 6 Z" aria-hidden="true">
+        {data.testSignalFlowing && <path className="test-signal-marker" d="M -10 -7 L 6 0 L -10 7 Z" aria-hidden="true">
             <animateMotion path={path} rotate="auto" dur="1.25s" repeatCount="indefinite" />
         </path>}
         <EdgeLabelRenderer><div className={`routing-cable-label ${data.routeType}${data.testSignalFlowing ? ' test-signal-label' : ''} nodrag nopan`}
@@ -202,7 +202,7 @@ const readNodeLayout = () => {
 
 export default function RoutingPatchbay({ sourceGroups = [], destinationGroups = [], routes = [], onToggleRoute,
     clientRoutings = [],
-    testSignal, onStartTestSignal = () => {}, onStopTestSignal = () => {},
+    testSignal, onAddSignalGenerator, onStartTestSignal = () => {}, onStopTestSignal = () => {},
     onReconnectRoute = () => {},
     selectedRouteId = null, onSelectRoute = () => {}, routeVisuals = {}, onChangeRouteVisual = () => {},
     onBulkChangeRouteVisuals = () => {}, onEditRoute = () => {}, confirmedRoutes = [], activeRoutes = [],
@@ -321,9 +321,9 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
     const focusGroups = (groups, linked) => connectedOnly ? groups.map(group => ({ ...group,
         endpoints: group.endpoints.filter(endpoint => group.alwaysVisible || linked.has(endpoint.id)) })) : groups;
     const searchableSources = focusGroups(graphSourceGroups, linkedSources);
-    const searchableDestinations = selectedSourceId === testSignalSourceId
+    const searchableDestinations = selectedSourceId === TEST_SIGNAL_SOURCE_ID
         ? graphDestinationGroups : focusGroups(graphDestinationGroups, linkedDestinations);
-    const sources = withSearch(searchableSources, sourceSearch);
+    const sources = withSearch(searchableSources, sourceSearch, testSignal?.active ? TEST_SIGNAL_SOURCE_ID : undefined);
     const destinations = withSearch(searchableDestinations, destinationSearch);
     const nodes = graphNodes(sources, destinations, graphSourceGroups, graphDestinationGroups);
     const allNodes = graphNodes(graphSourceGroups, graphDestinationGroups, graphSourceGroups, graphDestinationGroups);
@@ -557,6 +557,12 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
             <span>{linkCount} {linkCount === 1 ? 'link' : 'links'}</span>
         </div>
         </div>
+        {node.type === 'testSignal' && testSignal && <div className={`patchbay-test-controls nodrag${testSignal.active ? ' running' : ''}`} role="group" aria-label="Signal generator controls">
+            <span role="status">{testSignalStatus}</span>
+            <button type="button" onClick={testSignal.active ? onStopTestSignal : onStartTestSignal}>
+                {testSignal.active ? 'Stop test signal' : 'Start test signal'}
+            </button>
+        </div>}
         <div className="patchbay-capacity" title="Connected channels / available channel capacity. ASIO callback counts are observations, not proof of non-silent audio.">
             {node.type === 'process' && !hasAllocatedAsioChannels ? 'ASIO client connected · no channels allocated' :
                 node.type === 'process' && !hasVisiblePorts ? 'ASIO client connected · channels allocated, no linked ports shown' :
@@ -586,15 +592,16 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
         const groups = [...node.inputs, ...node.outputs];
         const portCount = groups.reduce((total, group) => total + group.endpoints.length, 0);
         const collapsed = groups.length && isCollapsed(groups[0], node.inputs.length ? 'destination' : 'source');
+        const blockHeight = (collapsed ? 66 : 82 + portCount * 35) + (node.type === 'testSignal' ? 74 : 0);
         const base = { x: [30, 445, 860][column], y: columnY[column] };
-        columnY[column] += (collapsed ? 66 : 82 + portCount * 35) + 36;
+        columnY[column] += blockHeight + 36;
         const legacyGroup = node.outputs[0] || node.inputs[0];
         const layout = nodeLayout[node.key] || nodeLayout[layoutKey(legacyGroup, node.outputs.length ? 'source' : 'destination')] || {};
         const handleLayoutKey = [...node.inputs, ...node.outputs].map(group =>
             `${group.id}[${group.endpoints.map(endpoint => endpoint.id).join(',')}]`).join('|');
         return { id: node.key, type: 'patchbay', position: { x: layout.x ?? base.x + (layout.dx || 0),
             y: layout.y ?? base.y + (layout.dy || 0) }, data: { render: () => renderNode(node),
-                layoutColumn: column, layoutHeight: collapsed ? 66 : 82 + portCount * 35, handleLayoutKey },
+                layoutColumn: column, layoutHeight: blockHeight, handleLayoutKey },
             draggable: true, selectable: false };
     });
     const visibleNodeKeys = new Set(flowNodes.map(node => node.id));
@@ -613,7 +620,7 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
         const sourceLevel = meterPeakDbfs(meters[route.sourceEndpointId]);
         const routeLevel = sourceLevel + (route.gainDb ?? 0);
         const signalFlowing = Number.isFinite(sourceLevel) && state === 'active' && !route.mute && routeLevel > -90;
-        const testSignalFlowing = testSignal?.active && route.sourceEndpointId === testSignalSourceId && state === 'active' && !route.mute;
+        const testSignalFlowing = testSignal?.active && route.sourceEndpointId === TEST_SIGNAL_SOURCE_ID && state === 'active' && !route.mute;
         return { id: route.id, source, target, sourceHandle: route.sourceEndpointId,
             targetHandle: route.destinationEndpointId, type: 'routing-link', interactionWidth: 28,
             reconnectable: !disabled, selected, animated: signalFlowing && !testSignalFlowing,
@@ -624,9 +631,10 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
             data: { routeType, testSignalFlowing, label: `${routeType === 'wasapi' ? 'WASAPI' : 'ASIO'}${stereoSide ? ` · ${stereoSide}` : ''}${route.gainDb > 0 ? ' ▲' : ''}` },
             ariaLabel: `${routeType === 'wasapi' ? 'WASAPI bridge' : 'ASIO'}${stereoSide ? ` ${stereoSide} channel` : ''}: ${describeRoute(route)}${testSignalFlowing ? ' · test signal flowing' : signalFlowing ? ' · estimated signal from source level and gain' : ''}` };
     }).filter(Boolean);
-    const testSignalStatus = flowEdges.some(edge => edge.data.testSignalFlowing) ? 'Test signal running' :
-        routes.some(route => route.sourceEndpointId === testSignalSourceId) ? 'No active test route visible' :
-            'Select Fixed sine, choose an output, then apply configuration.';
+    const hasTestRoute = routes.some(route => route.sourceEndpointId === TEST_SIGNAL_SOURCE_ID);
+    const testSignalStatus = !hasTestRoute ? 'Select Fixed sine, choose an output, then apply configuration.' :
+        !testSignal?.active ? '1 kHz · −30 dBFS' : flowEdges.some(edge => edge.data.testSignalFlowing)
+            ? 'Test signal running' : 'No active test route visible';
     // A collapsed block hides handles/cables, but remains connected for layout.
     const layoutEdges = routes.map(route => {
         const sourceGroup = sourceGroupByEndpoint.get(route.sourceEndpointId);
@@ -696,12 +704,6 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
                     <span>Profiles</span><span className="patchbay-profile-count">{profiles.length}</span>
                 </button>
             </div>
-            {testSignal && <div className={`patchbay-test-controls${testSignal.active ? ' running' : ''}`} role="group" aria-label="Test signal">
-                <span role="status">{testSignal.active ? testSignalStatus : '1 kHz · −30 dBFS'}</span>
-                <button type="button" onClick={testSignal.active ? onStopTestSignal : onStartTestSignal}>
-                    {testSignal.active ? 'Stop test signal' : 'Start test signal'}
-                </button>
-            </div>}
         </div>
         <div className="patchbay-workspace">
         <div className="patchbay-flow" role="region" aria-label="Graphical connections"
@@ -957,6 +959,11 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
             onPointerDown={event => event.stopPropagation()}>
             {contextMenu.kind === 'pane' && <button type="button" role="menuitem"
                 onClick={() => menuAction(onCreateConnection)}>Create a new connection</button>}
+            {contextMenu.kind === 'pane' && testSignal && onAddSignalGenerator && !sourceGroupByEndpoint.has(TEST_SIGNAL_SOURCE_ID) &&
+                <button type="button" role="menuitem" disabled={disabled} onClick={() => menuAction(() => {
+                    setSourceSearch('');
+                    onAddSignalGenerator();
+                })}>Add signal generator</button>}
             {contextMenu.kind === 'pane' && onCreateBridge && <button type="button" role="menuitem" disabled={disabled}
                 onClick={() => menuAction(onCreateBridge)}>Add Windows audio bridge…</button>}
             {contextMenu.kind === 'pane' && onConfigurePwar && <button type="button" role="menuitem"
@@ -997,7 +1004,7 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
                 {contextNode.type === 'physical' && <button type="button" role="menuitem"
                     onClick={() => menuAction(onCreateConnection)}>Add a connection…</button>}
                 {contextNode.type === 'testSignal' && <button type="button" role="menuitem"
-                    onClick={() => menuAction(() => selectSource(testSignalSourceId))}>Select as source</button>}
+                    onClick={() => menuAction(() => selectSource(TEST_SIGNAL_SOURCE_ID))}>Select as source</button>}
                 {['wasapi', 'wasapiApp'].includes(contextNode.type) && <>
                     <button type="button" role="menuitem" disabled={disabled} onClick={() => menuAction(() => onEditBridge(contextNode.bridgeId))}>Configure Windows audio bridge…</button>
                     <button type="button" role="menuitem" disabled={disabled} onClick={() => menuAction(() => onRemoveBridge(contextNode.bridgeId))}>Remove Windows audio bridge…</button>

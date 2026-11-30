@@ -67,16 +67,15 @@ test('Routing help explains ASIO and WASAPI while preserving the mounted graph a
     } finally { await act(async () => root.unmount()); container.remove(); }
 });
 
-test('graph toolbar groups filters and view options while keeping the test signal in reach', async () => {
+test('graph toolbar groups filters and view options', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const route = { id: 'configured', sourceEndpointId: sourceGroups[0].endpoints[0].id,
         destinationEndpointId: destinationGroups[0].endpoints[0].id };
-    const stop = jest.fn();
     const container = document.createElement('div'); document.body.appendChild(container);
     const root = createRoot(container);
     try {
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups}
-            destinationGroups={destinationGroups} routes={[route]} testSignal={{ active: true }} onStopTestSignal={stop} />));
+            destinationGroups={destinationGroups} routes={[route]} />));
         const toolbar = container.querySelector('[aria-label="Routing graph controls"]');
         const sections = [...toolbar.querySelectorAll('details')];
         expect(sections.map(section => section.querySelector('summary').textContent)).toEqual(['Search & filters', 'Graph view']);
@@ -97,37 +96,41 @@ test('graph toolbar groups filters and view options while keeping the test signa
         await act(async () => filters.querySelector('summary').click());
         expect(filters.open).toBe(false);
         expect(filters.querySelector('summary').textContent).toContain('Filters active');
-        const stopButton = [...toolbar.querySelectorAll('button')].find(button => button.textContent === 'Stop test signal');
-        expect(stopButton.closest('details')).toBeNull();
-        await act(async () => stopButton.click());
-        expect(stop).toHaveBeenCalledTimes(1);
     } finally { await act(async () => root.unmount()); container.remove(); }
 });
 
 test('the fixed test source is a graph node and starts without client routing reports', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    const testSource = { id: 'test-signal:source', label: 'Test signal', kind: 'virtual-output', alwaysVisible: true,
+    const testSource = { id: 'test-signal:source', label: 'Signal generator', kind: 'virtual-output', badgeType: 'testSignal', alwaysVisible: true,
         endpoints: [{ id: 'test-signal:source', name: 'Fixed sine · 1 kHz / −30 dBFS', direction: 'output', channel: 1 }] };
     const nativeInput = { id: 'native:windows:output', label: 'Windows audio input', kind: 'native-destination', alwaysVisible: true,
         endpoints: [{ id: 'native:windows:output:1', name: 'Windows In 1', direction: 'input', channel: 1 }] };
     const onStartTestSignal = jest.fn();
+    const onStopTestSignal = jest.fn();
     const container = document.createElement('div'); document.body.appendChild(container);
     const root = createRoot(container);
     try {
-        await act(async () => root.render(<RoutingPatchbay sourceGroups={[...sourceGroups, testSource]}
+        const render = active => act(async () => root.render(<RoutingPatchbay sourceGroups={[...sourceGroups, testSource]}
             destinationGroups={[...destinationGroups, nativeInput]} routes={[]} clientRoutings={[]}
-            testSignal={{ active: false }} onStartTestSignal={onStartTestSignal} />));
+            testSignal={{ active }} onStartTestSignal={onStartTestSignal} onStopTestSignal={onStopTestSignal} />));
+        await render(false);
         expect(container.textContent).toContain('Fixed sine · 1 kHz / −30 dBFS');
-        await act(async () => Simulate.click([...container.querySelectorAll('button')]
-            .find(button => button.textContent === 'Start test signal')));
+        const generatorButton = container.querySelector('.patchbay-interface.testSignal .patchbay-test-controls button');
+        expect(generatorButton.textContent).toBe('Start test signal');
+        generatorButton.focus();
+        await act(async () => generatorButton.click());
         expect(onStartTestSignal).toHaveBeenCalledTimes(1);
-        expect(container.querySelector('.patchbay-interface.process')).not.toBeNull();
+        await render(true);
+        expect(document.activeElement).toBe(generatorButton);
+        expect(generatorButton.textContent).toBe('Stop test signal');
+        await act(async () => generatorButton.click());
+        expect(onStopTestSignal).toHaveBeenCalledTimes(1);
     } finally { await act(async () => root.unmount()); container.remove(); }
 });
 
 test('the test signal is traced on an active WASAPI cable while the generator runs', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    const source = { id: 'test-signal:source', label: 'Test signal', kind: 'virtual-output',
+    const source = { id: 'test-signal:source', label: 'Signal generator', kind: 'virtual-output', badgeType: 'testSignal',
         endpoints: [{ id: 'test-signal:source', name: 'Sine' }] };
     const speaker = { id: 'wasapi:speaker', label: 'Speaker', kind: 'wasapi-render',
         endpoints: [{ id: 'wasapi:speaker:output:1', name: 'Speaker 1' }] };
@@ -156,6 +159,7 @@ test('the test signal is traced on an active WASAPI cable while the generator ru
         const cable = container.querySelector('.wasapi-link .react-flow__edge-path');
         expect(cable.style.strokeDasharray).toBe('none');
         expect(marker()?.getAttribute('path')).toBe(cable.getAttribute('d'));
+        expect(marker().getAttribute('rotate')).toBe('auto');
         expect(container.querySelector('.test-signal-label').textContent).toBe('WASAPI · Test signal');
         const muted = { ...route, mute: true };
         await render(true, muted, muted);

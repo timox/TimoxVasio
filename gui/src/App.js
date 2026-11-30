@@ -8,7 +8,7 @@ import AudioHelpDialog, { AudioHelpContent } from './AudioHelpDialog';
 import ContextHelp from './ContextHelp';
 import SectionTabs from './SectionTabs';
 import Ssl12Workspace from './Ssl12Workspace';
-import RoutingPatchbay from './RoutingPatchbay';
+import RoutingPatchbay, { TEST_SIGNAL_SOURCE_ID } from './RoutingPatchbay';
 import NativeAudioDialog from './NativeAudioDialog';
 import PwarDialog from './PwarDialog';
 import WasapiDeviceTree from './WasapiDeviceTree';
@@ -56,6 +56,7 @@ function App() {
     const [applying, setApplying] = useState(false);
     const [selectedRouteId, setSelectedRouteId] = useState(null);
     const [routingDialog, setRoutingDialog] = useState(null);
+    const [signalGeneratorAdded, setSignalGeneratorAdded] = useState(false);
     const [profileCatalogOpen, setProfileCatalogOpen] = useState(false);
     const [bridgeDialog, setBridgeDialog] = useState(null);
     const [nativeDialogOpen, setNativeDialogOpen] = useState(false);
@@ -579,9 +580,11 @@ function App() {
                     id: `${driver.id}:input`, label: `${driver.name} · Inputs`, kind: 'physical-input',
                     endpoints: driver.inputEndpoints
                 })),
-                ...(apiState.testSignal ? [{ id: 'test-signal:source', label: 'Test signal', kind: 'virtual-output',
+                ...(apiState.testSignal && (signalGeneratorAdded || apiState.testSignal.active ||
+                    configuration?.routes.some(route => route.sourceEndpointId === TEST_SIGNAL_SOURCE_ID))
+                    ? [{ id: TEST_SIGNAL_SOURCE_ID, label: 'Signal generator', kind: 'virtual-output',
                     badgeType: 'testSignal', alwaysVisible: true,
-                    endpoints: [{ id: 'test-signal:source', name: 'Fixed sine · 1 kHz / −30 dBFS', direction: 'output', channel: 1 }] }] : [])
+                    endpoints: [{ id: TEST_SIGNAL_SOURCE_ID, name: 'Fixed sine · 1 kHz / −30 dBFS', direction: 'output', channel: 1 }] }] : [])
             ],
             destinations: [
                 ...bridgeGroups.filter(group => group.kind === 'wasapi-render'),
@@ -593,7 +596,7 @@ function App() {
             ]
         };
     }, [apiState, endpoints.profiled, configuration?.routes, softwareClock, bridgeGroups,
-        activeProfileNames, shownProfileNames]);
+        activeProfileNames, shownProfileNames, signalGeneratorAdded]);
     const confirmedRoutes = apiState ? configurationFromState(apiState).routes : [];
 
     const configurationLocked = applying || engine?.state === 'reconfiguring';
@@ -1494,6 +1497,7 @@ function App() {
                         destinationGroups={patchbayGroups.destinations} routes={configuration?.routes || []}
                         clientRoutings={apiState?.clientRoutings || []}
                         testSignal={apiState?.testSignal}
+                        onAddSignalGenerator={() => setSignalGeneratorAdded(true)}
                         onStartTestSignal={() => setTestSignal('audio.testSignal.start')}
                         onStopTestSignal={() => setTestSignal('audio.testSignal.stop')}
                         confirmedRoutes={confirmedRoutes} activeRoutes={apiState?.routes || []}
