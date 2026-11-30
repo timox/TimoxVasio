@@ -46,7 +46,7 @@
 .patchbay .routing-flow-marker,
 .patchbay .routing-level-dot { stroke: #fff; stroke-width: 1.5; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {
-    .patchbay .routing-flow-marker, .patchbay .routing-level-dot { display: none; }
+    .patchbay .routing-flow-marker { display: none; }
     .patchbay .react-flow__edge.animated .react-flow__edge-path { animation: none; stroke-dasharray: none; }
 }
 .patchbay .patchbay-object-icon.physical, .patchbay .patchbay-legend b.physical { color: var(--routing-asio); }

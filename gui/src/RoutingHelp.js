@@ -69,7 +69,7 @@ export default function RoutingHelp() {
         </section>
         <section><h4>Actions and layout</h4>
             <p>Right-click the background to add a connection or device. Right-click a block for its actions, or a cable to edit that connection. Detailed settings open in a dialog.</p>
-            <p>Right-click a block and open Appearance to choose a palette or a style for its outgoing links. Flow adds a moving arrow when the source carries signal. Level sends dots along the cable. They grow from −60 to 0 LUFS using the estimated short-term loudness after route gain. Small dots appear while the first measurement is pending.</p>
+            <p>Right-click a block and open Appearance to choose a palette or a style for its outgoing links. Flow adds a moving arrow when the source carries signal. Level (animated) explicitly enables moving dots for that block. They grow from −60 to 0 LUFS using the estimated short-term loudness after route gain. Small dots appear while the first measurement is pending.</p>
             <p>Open Search &amp; filters to find source or destination channels. Type a name or choose a suggested block or channel. Use Connection pair to focus on one pair. Open Graph view to reveal a connection, collapse blocks or reset their layout.</p>
             <p>Auto-arrange repositions the blocks. Recenter graph fits them into the visible area.</p>
         </section>
