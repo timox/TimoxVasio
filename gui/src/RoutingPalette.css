@@ -1,5 +1,5 @@
 /* Routing colors only. Geometry, audio state and user cable colors stay owned
-   by RoutingPatchbay. Pending/muted retain their dashed/dotted line patterns. */
+   by RoutingPatchbay. WASAPI cables stay solid. */
 .patchbay {
     --routing-canvas: #edf1f4;
     --routing-outline: #aebcc7;
@@ -24,10 +24,12 @@
 .patchbay .patchbay-interface.scmixer { border-left: 4px solid #438a80; }
 .patchbay .patchbay-interface.scmixer .patchbay-interface-title { background: #e7f3f1; }
 .patchbay .connection.scmixer-internal { opacity: .86; }
-.patchbay .connection.test-signal-route { opacity: 1; }
+.patchbay .test-signal-marker { fill: #a63e0b; stroke: #fff; stroke-width: 1.5; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .patchbay .test-signal-marker { display: none; } }
 .patchbay .routing-cable-label { display: flex; align-items: center; gap: 4px; padding: 2px 5px; border: 1px solid; border-radius: 4px; background: #fff; box-shadow: 0 1px 3px #26364430; font-size: 10px; font-weight: 700; line-height: 14px; white-space: nowrap; pointer-events: none; }
 .patchbay .routing-cable-label.asio { color: #24536d; border-color: #326984; background: #e5eef4; }
 .patchbay .routing-cable-label.wasapi { color: #225e57; border-color: #28736b; background: #e4f0ed; }
+.patchbay .routing-cable-label.test-signal-label { color: #81320e; border-color: #a63e0b; background: #fff1dd; }
 .patchbay .routing-cable-label .routing-link-icon { width: 14px; height: 14px; flex: 0 0 14px; }
 .patchbay .patchbay-interface.wasapi { border-color: #83aaa5; border-left: 4px solid var(--routing-wasapi); }
 .patchbay .patchbay-interface.wasapiApp { border-color: #d6bd98; border-left: 4px dashed var(--routing-copy); }
@@ -76,7 +78,7 @@
 .patchbay .patchbay-flow .react-flow__edge.selected .react-flow__edge-path { filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 2px #526b7d); }
 .patchbay .patchbay-flow .react-flow__edge.subdued { opacity: .38; }
 .patchbay .patchbay-flow .react-flow__edge-text { fill: #855a17; }
-.patchbay .patchbay-flow-controls, .patchbay .patchbay-tools > div { border-color: var(--routing-outline); background: #fff; box-shadow: 0 2px 7px #2636441a; }
+.patchbay .patchbay-flow-controls { border-color: var(--routing-outline); background: #fff; box-shadow: 0 2px 7px #2636441a; }
 .patchbay .patchbay-legend { color: var(--routing-muted-text); background: #f8fafb; border-color: #cbd5dd; }
 .patchbay .patchbay-legend .line { border-top-color: #2c6572; }
 .patchbay .patchbay-legend .line.pending { border-top-color: #2c6572; }

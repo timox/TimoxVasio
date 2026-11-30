@@ -67,6 +67,43 @@ test('Routing help explains ASIO and WASAPI while preserving the mounted graph a
     } finally { await act(async () => root.unmount()); container.remove(); }
 });
 
+test('graph toolbar groups filters and view options while keeping the test signal in reach', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const route = { id: 'configured', sourceEndpointId: sourceGroups[0].endpoints[0].id,
+        destinationEndpointId: destinationGroups[0].endpoints[0].id };
+    const stop = jest.fn();
+    const container = document.createElement('div'); document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+        await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups}
+            destinationGroups={destinationGroups} routes={[route]} testSignal={{ active: true }} onStopTestSignal={stop} />));
+        const toolbar = container.querySelector('[aria-label="Routing graph controls"]');
+        const sections = [...toolbar.querySelectorAll('details')];
+        expect(sections.map(section => section.querySelector('summary').textContent)).toEqual(['Search & filters', 'Graph view']);
+        const [filters, view] = sections;
+        expect(filters.open).toBe(false);
+        expect(filters.querySelector('select')).not.toBeNull();
+        expect(view.textContent).toContain('Collapse all');
+        await act(async () => filters.querySelector('summary').click());
+        expect(filters.open).toBe(true);
+        const [searchSource, searchDestination] = filters.querySelectorAll('input');
+        const suggestions = input => [...input.list.options].map(option => option.value);
+        expect(suggestions(searchSource)).toEqual(['AudioApp.exe', 'AudioApp.exe Out 1']);
+        expect(suggestions(searchDestination)).toEqual(['Interface output', 'Interface output Output 1']);
+        await act(async () => Simulate.change(searchSource, { target: { value: searchSource.list.options[1].value } }));
+        await act(async () => Simulate.change(searchDestination, { target: { value: searchDestination.list.options[1].value } }));
+        expect(container.querySelector(`[data-port-id="${route.sourceEndpointId}"]`)).not.toBeNull();
+        expect(container.querySelector(`[data-port-id="${route.destinationEndpointId}"]`)).not.toBeNull();
+        await act(async () => filters.querySelector('summary').click());
+        expect(filters.open).toBe(false);
+        expect(filters.querySelector('summary').textContent).toContain('Filters active');
+        const stopButton = [...toolbar.querySelectorAll('button')].find(button => button.textContent === 'Stop test signal');
+        expect(stopButton.closest('details')).toBeNull();
+        await act(async () => stopButton.click());
+        expect(stop).toHaveBeenCalledTimes(1);
+    } finally { await act(async () => root.unmount()); container.remove(); }
+});
+
 test('the fixed test source is a graph node and starts without client routing reports', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const testSource = { id: 'test-signal:source', label: 'Test signal', kind: 'virtual-output', alwaysVisible: true,
@@ -86,6 +123,53 @@ test('the fixed test source is a graph node and starts without client routing re
         expect(onStartTestSignal).toHaveBeenCalledTimes(1);
         expect(container.querySelector('.patchbay-interface.process')).not.toBeNull();
     } finally { await act(async () => root.unmount()); container.remove(); }
+});
+
+test('the test signal is traced on an active WASAPI cable while the generator runs', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const source = { id: 'test-signal:source', label: 'Test signal', kind: 'virtual-output',
+        endpoints: [{ id: 'test-signal:source', name: 'Sine' }] };
+    const speaker = { id: 'wasapi:speaker', label: 'Speaker', kind: 'wasapi-render',
+        endpoints: [{ id: 'wasapi:speaker:output:1', name: 'Speaker 1' }] };
+    const route = { id: 'test-route', sourceEndpointId: source.endpoints[0].id,
+        destinationEndpointId: speaker.endpoints[0].id, gainDb: 0, mute: false };
+    const originalObserver = global.ResizeObserver;
+    const measureNodes = [];
+    global.ResizeObserver = class extends originalObserver {
+        constructor(callback) { super(); this.callback = callback; }
+        observe(target) {
+            if (target.matches('.react-flow__node')) measureNodes.push(() => this.callback([{ target }]));
+        }
+    };
+    const container = document.createElement('div'); document.body.appendChild(container);
+    const root = createRoot(container);
+    const render = (active, draft = route, confirmed = route) => act(async () => root.render(<RoutingPatchbay
+        sourceGroups={[source]} destinationGroups={[speaker]} routes={[draft]}
+        confirmedRoutes={[confirmed]} activeRoutes={[confirmed]} testSignal={{ active }} />));
+    const marker = () => container.querySelector('.test-signal-marker animateMotion');
+    try {
+        await render(true);
+        const nodes = [...container.querySelectorAll('.react-flow__node')];
+        expect(nodes).toHaveLength(2);
+        for (const node of nodes) Object.defineProperties(node, { offsetWidth: { value: 160 }, offsetHeight: { value: 80 } });
+        await act(async () => measureNodes.forEach(measure => measure()));
+        const cable = container.querySelector('.wasapi-link .react-flow__edge-path');
+        expect(cable.style.strokeDasharray).toBe('none');
+        expect(marker()?.getAttribute('path')).toBe(cable.getAttribute('d'));
+        expect(container.querySelector('.test-signal-label').textContent).toBe('WASAPI · Test signal');
+        const muted = { ...route, mute: true };
+        await render(true, muted, muted);
+        expect(marker()).toBeNull();
+        expect(container.textContent).toContain('No active test route visible');
+        await render(true, { ...route, gainDb: -6 });
+        expect(marker()).toBeNull();
+        await render(false);
+        expect(marker()).toBeNull();
+    } finally {
+        await act(async () => root.unmount());
+        container.remove();
+        global.ResizeObserver = originalObserver;
+    }
 });
 
 test('SCMixer ConAPI annotates scsynth ports without adding endpoints', async () => {

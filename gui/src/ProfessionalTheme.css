@@ -234,10 +234,12 @@ button:disabled { opacity: 1; color: var(--text-muted); background: var(--surfac
 .patchbay-legend .line { display: inline-block; width: 22px; border-top: 3px solid #27765a; }
 .patchbay-legend .line.pending { border-color: #a36c1c; border-top-style: dashed; }
 .patchbay-legend .line.muted { border-color: #89919a; border-top-style: dotted; }
-.patchbay-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
-.patchbay-toolbar p { max-width: 80ch; color: var(--text-secondary); font-size: 13px; }
-.patchbay-toolbar button { flex: 0 0 auto; }
-.patchbay-toolbar-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.patchbay-toolbar { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 14px; margin-bottom: 8px; padding: 8px; border: 1px solid var(--border-subtle); border-radius: var(--radius-card); background: var(--surface-inset); }
+.patchbay-toolbar-actions, .patchbay-view-actions, .patchbay-test-controls { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; max-width: 100%; }
+.patchbay-toolbar-actions, .patchbay-view-actions { align-items: flex-start; }
+.patchbay-test-controls { align-items: center; color: var(--text-secondary); font-size: 12px; }
+.patchbay-test-controls.running { color: #81320e; }
+.patchbay-test-controls.running button { border-color: #a63e0b; background: #fff1dd; color: #81320e; }
 .patchbay-profile-button { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 6px 10px; }
 .patchbay-profile-button svg, .patchbay-search-disclosure summary svg { width: 18px; height: 18px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
 .patchbay-profile-count { display: inline-grid; min-width: 20px; height: 20px; place-items: center; border-radius: 10px; background: var(--accent-surface); color: var(--text-primary); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -246,20 +248,17 @@ button:disabled { opacity: 1; color: var(--text-muted); background: var(--surfac
 .patchbay-zoom button:first-child { border-radius: 5px 0 0 5px; }
 .patchbay-zoom button:last-child { border-radius: 0 5px 5px 0; }
 .patchbay-zoom span { min-width: 50px; padding: 6px; border-block: 1px solid var(--border-control); text-align: center; font-variant-numeric: tabular-nums; font-size: 12px; }
-.patchbay-tools { position: relative; align-self: center; color: var(--accent); font-size: 12px; }
-.patchbay-tools summary { cursor: pointer; padding: 7px; }
-.patchbay-tools > div { position: absolute; z-index: 5; right: 0; display: grid; gap: 5px; min-width: 210px; padding: 8px; border: 1px solid var(--border-subtle); border-radius: 5px; background: #fff; box-shadow: 0 5px 18px #1b374326; }
-.patchbay-focus { display: grid; gap: 3px; min-width: min(280px, 100%); color: var(--text-secondary); font-size: 11px; }
+.patchbay-toolbar-foldout { min-width: 0; max-width: 100%; }
+.patchbay-toolbar-foldout > div { display: grid; width: min(240px, 100%); gap: 6px; margin-top: 6px; padding: 8px; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); background: var(--surface-section); }
+.patchbay-tool-actions > button { text-align: left; }
 .patchbay-focus select { width: 100%; min-height: 34px; }
-.patchbay-search-disclosure { margin: 4px 0 6px; }
-.patchbay-search-disclosure summary { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 3px 8px; border: 1px solid var(--border-control); border-radius: 4px; background: #fff; color: var(--text-primary); cursor: pointer; font-size: 13px; font-weight: 550; list-style: none; }
+.patchbay-toolbar-foldout summary { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 7px; min-height: 34px; padding: 6px 10px; border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--surface-control); color: var(--text-primary); cursor: pointer; font-size: 13px; font-weight: 550; list-style: none; }
+.patchbay-toolbar-foldout summary:hover, .patchbay-toolbar-foldout[open] summary { border-color: var(--accent); background: var(--accent-surface); }
 .patchbay-search-active { padding: 2px 6px; border-radius: 10px; background: var(--accent-surface); color: var(--text-primary); font-size: 11px; font-weight: 600; }
-.patchbay-search-disclosure summary::-webkit-details-marker { display: none; }
-.patchbay-search-disclosure summary::before { content: '›'; color: var(--accent); font-size: 18px; line-height: 1; transform: rotate(0); }
-.patchbay-search-disclosure[open] summary::before { transform: rotate(90deg); }
-.patchbay-search-disclosure summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.patchbay-search-disclosure .patchbay-search { margin: 6px 0 0; }
-.patchbay-search { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 12px 0; }
+.patchbay-toolbar-foldout summary::-webkit-details-marker { display: none; }
+.patchbay-toolbar-foldout summary::after { content: ''; width: 6px; height: 6px; margin: -3px 1px 0 2px; border: solid var(--accent); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.patchbay-toolbar-foldout[open] summary::after { margin-top: 3px; transform: rotate(225deg); }
+.patchbay-toolbar-foldout summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .patchbay-search label { display: flex; flex-direction: column; }
 .patchbay-workspace { display: block; }
 .patchbay-capacity { padding: 5px 12px; font-size: 12px; color: var(--text-secondary, #456078); border-bottom: 1px solid #d5e1e8; }
@@ -574,8 +573,6 @@ button:disabled { opacity: 1; color: var(--text-muted); background: var(--surfac
     .view-channels .apply-bar .apply-configuration, .view-channels .apply-bar .discard-draft { display: none; }
     .routing-workspace-section { padding: 8px; }
     .routing-workspace-section .patchbay { margin-top: 0; }
-    .routing-workspace-section .patchbay-toolbar p { margin: 5px 0; }
-    .routing-workspace-section .patchbay-search-disclosure { margin: 3px 0 5px; }
     .routing-workspace-section .patchbay-flow { height: max(430px, calc(100vh - 280px)); }
 }
 
@@ -594,8 +591,6 @@ button:disabled { opacity: 1; color: var(--text-muted); background: var(--surfac
     .main-content { padding: 12px; }
     .section { padding: 12px; }
     .patchbay-toolbar { align-items: flex-start; flex-direction: column; }
-    .patchbay-toolbar-actions { justify-content: flex-start; }
-    .patchbay-search { grid-template-columns: 1fr; }
     .profile-catalog-list li { grid-template-columns: minmax(0, 1fr); }
     .profile-catalog-action { justify-self: start; }
     .apply-bar { flex-direction: column; align-items: stretch; }

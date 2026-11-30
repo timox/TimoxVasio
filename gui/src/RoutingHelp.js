@@ -56,18 +56,20 @@ export default function RoutingHelp() {
         <section><h4>Cables and states</h4>
             <dl className="routing-help-cables">
                 <dt><i className="routing-help-line active" aria-hidden="true" />Active</dt><dd>The saved connection is present in the running graph. This does not prove that a signal is audible.</dd>
-                <dt><i className="routing-help-line flowing" aria-hidden="true" />Signal detected</dt><dd>Small moving dashes show that signal above −90 dBFS is passing on this active, unmuted connection after its gain.</dd>
+                <dt><i className="routing-help-line flowing" aria-hidden="true" />Signal detected</dt><dd>Moving dashes on ASIO cables indicate an estimated signal above −90 dBFS after route gain.</dd>
+                <dt>Test signal</dt><dd>A moving arrow follows each active, unmuted cable from the test generator to its destination. The cable label also shows Test signal.</dd>
                 <dt><i className="routing-help-line saved" aria-hidden="true" />Saved</dt><dd>The connection is saved but is waiting for its channels to become available.</dd>
-                <dt><i className="routing-help-line pending" aria-hidden="true" />Pending</dt><dd>A dashed cable is a draft change. Apply configuration to send it to the engine.</dd>
-                <dt><i className="routing-help-line muted" aria-hidden="true" />Muted</dt><dd>A gray dotted cable is muted. The connection stays saved.</dd>
+                <dt><i className="routing-help-line pending" aria-hidden="true" />Pending</dt><dd>A pending route is a draft change. Apply configuration to send it to the engine. Pending ASIO cables are dashed.</dd>
+                <dt><i className="routing-help-line muted" aria-hidden="true" />Muted</dt><dd>Muted cables are gray. Muted ASIO cables are also dotted. The connection stays saved.</dd>
                 <dt><i className="routing-help-line selected" aria-hidden="true" />Selected</dt><dd>The cable is emphasized and its ports are outlined. Selection alone opens no properties panel.</dd>
                 <dt><span className="routing-help-gain" aria-hidden="true">▲</span>Positive gain</dt><dd>Gain above 0 dB is applied. Open the connection’s context menu to inspect the value.</dd>
             </dl>
-            <p>Each cable is labeled ASIO or WASAPI with its local device icon. L and R identify adjacent left/right channels routed as a stereo pair. Cable colors remain customizable; only pending and muted cables use dashed or dotted patterns.</p>
+            <p>Each cable is labeled ASIO or WASAPI with its local device icon. L and R identify adjacent left/right channels routed as a stereo pair. Cable colors remain customizable. WASAPI cables are always solid.</p>
         </section>
         <section><h4>Actions and layout</h4>
             <p>Right-click the background to add a connection or device. Right-click a block for its actions, or a cable to edit that connection. Detailed settings open in a dialog.</p>
-            <p>Auto-arrange moves the blocks; Recenter graph changes the view. Neither changes audio connections. Search and Connection pair only filter what is displayed.</p>
+            <p>Open Search &amp; filters to find source or destination channels. Type a name or choose a suggested block or channel. Use Connection pair to focus on one pair. Open Graph view to reveal a connection, collapse blocks or reset their layout.</p>
+            <p>Auto-arrange repositions the blocks. Recenter graph fits them into the visible area.</p>
         </section>
     </article>;
 }
