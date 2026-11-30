@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const { randomUUID } = require('node:crypto');
 const { launchEngine, releaseEngine } = require('./engine-process');
-const { ssl360Processes } = require('./ssl360-processes');
+const { ssl360Processes, writeSsl360Log, readSsl360Log } = require('./ssl360-processes');
 const { discoverEngine } = require('./engine-discovery');
 const WebSocket = require('ws');
 const { ApiClient } = require('./api-client');
@@ -22,6 +22,9 @@ let ssl12ModuleInstalled = false;
 // connection and start competing audio engines.
 // Keep the TVSD preview profile and its process lock across the product rename.
 app.setPath('userData', path.join(app.getPath('appData'), 'timox-vsounddealer'));
+const ssl360LogFile = path.join(process.env.LOCALAPPDATA || app.getPath('userData'), 'TimoxVasio', 'logs', 'ssl360.log');
+const logSsl360 = (level, message) => writeSsl360Log(ssl360LogFile, level, message)
+    .catch(error => console.error('Could not write SSL 360° log:', error.message));
 app.setName('TimoxVSSC');
 const ownsGuiLock = app.requestSingleInstanceLock();
 if (!ownsGuiLock) app.quit();
@@ -221,7 +224,20 @@ ipcMain.handle('system:get-network-addresses', () => Object.entries(os.networkIn
 ipcMain.handle('api:get-application-profiles', async () => (await getApiClient()).getApplicationProfiles());
 ipcMain.handle('api:replace-application-profiles', async (_event, profiles) =>
     (await getApiClient()).replaceApplicationProfiles(profiles));
-ipcMain.handle('api:get-diagnostics', async (_event, limit) => (await getApiClient()).getDiagnostics(limit));
+ipcMain.handle('api:get-diagnostics', async (_event, limit = 200) => {
+    const count = Number.isInteger(limit) ? Math.min(500, Math.max(1, limit)) : 200;
+    const [engine, ssl360] = await Promise.allSettled([
+        getApiClient().then(client => client.getDiagnostics(count)), readSsl360Log(ssl360LogFile, count)
+    ]);
+    if (ssl360.status === 'rejected') console.error('Could not read SSL 360° log:', ssl360.reason.message);
+    const sslEntries = ssl360.status === 'fulfilled' ? ssl360.value : [];
+    if (engine.status === 'rejected') {
+        if (!sslEntries.length) throw engine.reason;
+        return { level: 'info', entries: sslEntries, engineError: engine.reason.message };
+    }
+    return { ...engine.value, entries: [...engine.value.entries, ...sslEntries]
+        .sort((left, right) => left.timestamp.localeCompare(right.timestamp)).slice(-count) };
+});
 ipcMain.handle('api:set-diagnostic-level', async (_event, level) => (await getApiClient()).setDiagnosticLevel(level));
 ipcMain.handle('api:execute-command', async (_event, command) => (await getApiClient()).sendCommand(command));
 ipcMain.handle('audio:recording-choose-path', async () => {
@@ -251,20 +267,38 @@ ipcMain.handle('ssl12:ssl360-action', async (event, action) => {
     if (!ssl12Port || !['stop', 'restart'].includes(action) || !mainWindow || mainWindow.isDestroyed() ||
         event.senderFrame !== mainWindow.webContents.mainFrame)
         throw new Error('SSL 12 workspace is unavailable');
-    const module = await requestSsl12('GET');
-    if (module.status !== 200 || module.body.enabled !== true) throw new Error('Enable the SSL 12 module first');
-    const { processes } = await ssl360Processes();
     const restart = action === 'restart';
-    if (!processes.length && !restart) return { canceled: false, processes };
     const title = restart ? 'Restart SSL 360°' : 'Close SSL 360°';
-    const { response } = await dialog.showMessageBox(mainWindow, {
-        type: 'warning', title, message: `${title}?`,
-        detail: processes.length ? `${processes.join(', ')}\n\nSave your SSL 360° work first. SSL 360° controllers and integrations will stop. Windows may force the listed processes to exit.` :
-            'Timox will open the SSL 360° application and its background process.',
-        buttons: ['Cancel', title], defaultId: 0, cancelId: 0
-    });
-    if (response !== 1) return { canceled: true, processes };
-    return { canceled: false, ...(await ssl360Processes(action)) };
+    await logSsl360('info', `${title} requested.`);
+    try {
+        const module = await requestSsl12('GET');
+        if (module.status !== 200 || module.body.enabled !== true) throw new Error('Enable the SSL 12 module first');
+        const { processes } = await ssl360Processes();
+        if (!processes.length && !restart) {
+            await logSsl360('info', 'SSL 360° was already closed.');
+            return { canceled: false, processes };
+        }
+        const { response } = await dialog.showMessageBox(mainWindow, {
+            type: 'warning', title, message: `${title}?`,
+            detail: processes.length ? `${processes.join(', ')}\n\nSave your SSL 360° work first. SSL 360° controllers and integrations will stop. Windows may force the listed processes to exit.` :
+                'Timox will open the SSL 360° application and its background process.',
+            buttons: ['Cancel', title], defaultId: 0, cancelId: 0
+        });
+        if (response !== 1) {
+            await logSsl360('info', `${title} cancelled.`);
+            return { canceled: true, processes };
+        }
+        const result = await ssl360Processes(action);
+        for (const { level, message } of result.events) await logSsl360(level, message);
+        if (result.error) throw new Error(result.error);
+        const complete = restart ? result.started && result.processes.length === 2 : !result.processes.length;
+        await logSsl360(complete ? 'info' : 'warning',
+            `${title} ${complete ? 'completed' : 'incomplete'}. Processes detected: ${result.processes.join(', ') || 'none'}.`);
+        return { canceled: false, started: result.started, processes: result.processes };
+    } catch (error) {
+        await logSsl360('error', `${title} failed. ${error.message}`);
+        throw error;
+    }
 });
 ipcMain.handle('api:configuration-apply', async (_event, configuration) =>
     (await getApiClient()).applyConfiguration(configuration));
