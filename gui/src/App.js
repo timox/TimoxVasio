@@ -20,7 +20,7 @@ import BufferTimingDiagram from './BufferTimingDiagram';
 import AnalysisTimeline from './AnalysisTimeline';
 import AudioRecordingPanel from './AudioRecordingPanel';
 import { readHardwareTransfer, routesForOtherDrivers, saveHardwareTransfer, transferRoutesToDriver } from './hardware-transfer';
-import { DEFAULT_ROUTE_COLOR, readRouteVisuals, routeVisualKey, saveRouteVisuals } from './route-visuals';
+import { readRouteVisuals, routeVisualKey, saveRouteVisuals } from './route-visuals';
 import { transferProcessConnections } from './process-connection-transfer';
 import releaseInfo from './release-info';
 const { configurationFromState, deviceTopologyKey, mergeClientObservations } = require('./api-contract');
@@ -142,7 +142,7 @@ function App() {
         const next = { ...current };
         for (const route of routes) {
             const key = routeVisualKey(route);
-            next[key] = { label: '', color: DEFAULT_ROUTE_COLOR, ...current[key], ...changes };
+            next[key] = { ...current[key], ...changes };
         }
         return next;
     });

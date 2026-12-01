@@ -1,10 +1,10 @@
 import React, { useRef, useState } from 'react';
 import RoutingHelp, { RoutingLinkIcon, RoutingTypeBadge } from './RoutingHelp';
 import { createPortal } from 'react-dom';
-import { ReactFlow, Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, getBezierPath, getSmoothStepPath, useNodesState, useReactFlow, useUpdateNodeInternals } from '@xyflow/react';
+import { ReactFlow, Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, getBezierPath, getSmoothStepPath, getStraightPath, useNodesState, useReactFlow, useUpdateNodeInternals } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { DEFAULT_ROUTE_COLOR, routeVisualKey } from './route-visuals';
-import { BLOCK_PALETTES, OUTGOING_LINK_STYLES, readBlockAppearance, saveBlockAppearance } from './routing-appearance';
+import { routeVisualKey } from './route-visuals';
+import { BLOCK_PALETTES, OUTGOING_LINK_STYLES, blockPalette, cableColor, cableVariant, cableVariants, readBlockAppearance, saveBlockAppearance } from './routing-appearance';
 import { transferProcessConnections } from './process-connection-transfer';
 import { arrangePatchbayNodes } from './patchbay-layout';
 
@@ -41,12 +41,25 @@ const PatchbayFlowNode = ({ data }) => data.render();
 const flowNodeTypes = { patchbay: PatchbayFlowNode };
 const RoutingLinkEdge = ({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, style, markerEnd, interactionWidth, data }) => {
     const geometry = { sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition };
-    const [path, labelX, labelY] = data.outgoingStyle === 'step' ? getSmoothStepPath(geometry) : getBezierPath(geometry);
+    const [path, labelX, labelY] = (() => {
+        switch (data.outgoingStyle) {
+        case 'straight': return getStraightPath(geometry);
+        case 'step': return getSmoothStepPath({ ...geometry, borderRadius: 24 });
+        case 'arc': {
+            const x = (sourceX + targetX) / 2;
+            const y = (sourceY + targetY) / 2;
+            const rise = Math.max(50, Math.min(140, Math.abs(targetX - sourceX) * .45));
+            return [`M${sourceX},${sourceY} Q${x},${y - rise} ${targetX},${targetY}`, x, y - rise / 2];
+        }
+        default: return getBezierPath(geometry);
+        }
+    })();
     const showDots = data.outgoingStyle === 'level' && data.levelFraction !== null;
     const showSegments = data.outgoingStyle === 'level-segments' && data.levelFraction !== null;
     const showMeter = data.outgoingStyle === 'level-meter';
-    const segmentLength = 5 + 14 * data.levelFraction;
-    const meterHeight = 18 * (data.levelFraction ?? 0);
+    const motionLevel = Math.sqrt(data.levelFraction ?? 0);
+    const segmentLength = 3 + 32 * motionLevel;
+    const meterHeight = 30 * motionLevel;
     return <>
         <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} interactionWidth={interactionWidth} />
         {!showDots && !showSegments && (data.testSignalFlowing || data.showFlow) && <path className={data.testSignalFlowing ? 'test-signal-marker' : 'routing-flow-marker'}
@@ -54,24 +67,24 @@ const RoutingLinkEdge = ({ id, sourceX, sourceY, targetX, targetY, sourcePositio
             <animateMotion path={path} rotate="auto" dur="1.25s" repeatCount="indefinite" />
         </path>}
         {showDots && ['0s', '-0.8s'].map(begin => <circle key={begin} className="routing-level-dot"
-            fill={style?.stroke} r={3 + 5 * data.levelFraction} aria-hidden="true">
+            fill={style?.stroke} r={3 + 8 * motionLevel} aria-hidden="true">
             <animateMotion path={path} begin={begin} dur="1.6s" repeatCount="indefinite" />
         </circle>)}
         {showSegments && <path className="routing-level-segments" d={path} pathLength="100" fill="none"
-            stroke={style?.stroke} strokeWidth="7" strokeLinecap="round" strokeDasharray={`${segmentLength} ${50 - segmentLength}`} aria-hidden="true">
+            strokeWidth="8" strokeDasharray={`${segmentLength} ${50 - segmentLength}`} aria-hidden="true">
             <animate attributeName="stroke-dashoffset" from="0" to="-50" dur="0.8s" repeatCount="indefinite" />
         </path>}
         <EdgeLabelRenderer>
             <div className={`routing-cable-label ${data.routeType}${data.testSignalFlowing ? ' test-signal-label' : ''} nodrag nopan`}
-                style={{ position: 'absolute', pointerEvents: 'none', transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY - (showMeter ? 28 : 0)}px)` }} aria-hidden="true">
+                style={{ position: 'absolute', pointerEvents: 'none', transform: `translate(${labelX}px, ${labelY}px) translate(-50%, ${showMeter ? 'calc(-100% - 34px)' : '-50%'})` }} aria-hidden="true">
                 <RoutingLinkIcon type={data.routeType} /><span>{data.label}{data.testSignalFlowing && ' · Test signal'}</span>
             </div>
-            {showMeter && <svg className="routing-cable-meter" viewBox="0 0 34 34" aria-hidden="true"
+            {showMeter && <svg className="routing-cable-meter" viewBox="0 0 52 52" aria-hidden="true"
                 style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}>
-                <circle cx="17" cy="17" r="15.5" fill="#fff" stroke={style?.stroke} strokeWidth="2" />
-                <rect x="12" y="8" width="8" height="18" rx="2" fill="#dce4ea" />
-                <rect className="routing-cable-meter-fill" x="12" y={26 - meterHeight} width="8" height={meterHeight} rx="2" fill={style?.stroke} />
-                <path d="M22 9h3m-3 8h3m-3 8h3" stroke="#627787" />
+                <circle cx="26" cy="26" r="24.5" fill="#fff" stroke={style?.stroke} strokeWidth="2" />
+                <rect x="18" y="11" width="12" height="30" rx="2" fill="#dce4ea" />
+                <rect className="routing-cable-meter-fill" x="18" y={41 - meterHeight} width="12" height={meterHeight} rx="2" fill={style?.stroke} />
+                <path d="M34 12h5m-5 14h5m-5 14h5" stroke="#627787" />
             </svg>}
         </EdgeLabelRenderer>
     </>;
@@ -79,7 +92,8 @@ const RoutingLinkEdge = ({ id, sourceX, sourceY, targetX, targetY, sourcePositio
 const flowEdgeTypes = { 'routing-link': RoutingLinkEdge };
 
 const LinkStyleSample = ({ preset }) => <svg className="routing-style-sample" viewBox="0 0 32 16" aria-hidden="true">
-    <path d={preset.id === 'step' ? 'M2 12H12Q16 12 16 8Q16 4 20 4H29' : 'M2 12C13 12 18 4 29 4'} />
+    <path d={preset.id === 'step' ? 'M2 12H12Q16 12 16 8Q16 4 20 4H29' :
+        preset.id === 'straight' ? 'M2 12L29 4' : preset.id === 'arc' ? 'M2 12Q14 -4 29 4' : 'M2 12C13 12 18 4 29 4'} />
     {preset.arrow && <path d="M24 1L29 4L24 7" />}
     {preset.id === 'flow' && <path d="M11 7L16 9L12 13" />}
     {preset.id === 'level' && <><circle cx="11" cy="10.8" r="1.4" fill="currentColor" /><circle cx="22" cy="5.1" r="2.3" fill="currentColor" /></>}
@@ -94,14 +108,14 @@ const BlockAppearanceMenu = ({ node, appearance, onChoose, onBack }) => <>
         <span>Block palette</span>
         {BLOCK_PALETTES.map(preset => <button key={preset.id} type="button" role="menuitemradio"
             aria-checked={(appearance?.palette || 'default') === preset.id} onClick={() => onChoose('palette', preset.id)}>
-            <i aria-hidden="true" className="routing-palette-sample" style={{ background: preset.header, borderLeftColor: preset.accent }} />{preset.label}
+            <i aria-hidden="true" className="routing-palette-sample" style={{ background: preset.header, borderLeftColor: preset.cable }} />{preset.label}
         </button>)}
     </div>
     {node.outputs.some(group => group.endpoints.length > 0) && <div className="routing-appearance-options" role="group" aria-label="Outgoing links">
         <span>Outgoing links</span>
         {OUTGOING_LINK_STYLES.map(preset => <button key={preset.id} type="button" role="menuitemradio" title={preset.description}
             aria-checked={(appearance?.outgoing || 'default') === preset.id} onClick={() => onChoose('outgoing', preset.id)}>
-            <LinkStyleSample preset={preset} />{preset.label}
+            <span style={{ color: blockPalette(appearance?.palette).cable }}><LinkStyleSample preset={preset} /></span>{preset.label}
         </button>)}
     </div>}
 </>;
@@ -302,7 +316,6 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
     const [bulkSearch, setBulkSearch] = useState('');
     const [bulkSelectedKeys, setBulkSelectedKeys] = useState([]);
     const [bulkLabel, setBulkLabel] = useState('');
-    const [bulkColor, setBulkColor] = useState(DEFAULT_ROUTE_COLOR);
     const [bulkUseLabel, setBulkUseLabel] = useState(false);
     const [bulkUseColor, setBulkUseColor] = useState(false);
     const [bulkNotice, setBulkNotice] = useState('');
@@ -395,6 +408,15 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
         const applicationKey = applicationAppearanceKeys.get(nodeKey);
         return appearanceKeyCounts.get(applicationKey) === 1 ? applicationKey : nodeKey;
     };
+    const sourceAppearance = route => {
+        const group = sourceGroupByEndpoint.get(route.sourceEndpointId);
+        return group && blockAppearance[appearanceFor(groupKey('source', group))];
+    };
+    const routeTypeFor = route => [route.sourceEndpointId, route.destinationEndpointId].some(id => id.startsWith('wasapi:')) ? 'wasapi' : 'asio';
+    const defaultRouteLabel = route => {
+        const side = stereoRouteSides.get(route.id);
+        return `${routeTypeFor(route).toUpperCase()}${side ? ` · ${side}` : ''}`;
+    };
     const selectedNode = allNodes.find(node => node.key === selectedNodeKey);
     const selectedProcessName = selectedNode?.label.split(' · ')[0].trim();
     const assignedProfile = profiles.find(profile => profile.processName.toLocaleLowerCase() === selectedProcessName?.toLocaleLowerCase());
@@ -455,6 +477,7 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
         };
     }, [matrixOpen]);
     const selectedVisual = selectedRoute && routeVisuals[routeVisualKey(selectedRoute)];
+    const selectedPalette = blockPalette(selectedRoute && sourceAppearance(selectedRoute)?.palette);
     const endpointNames = new Map([...sourceGroups, ...destinationGroups]
         .flatMap(group => group.endpoints.map(endpoint => [endpoint.id, endpoint.name])));
     const describeRoute = route => `${routeVisuals[routeVisualKey(route)]?.label ? `${routeVisuals[routeVisualKey(route)].label} · ` : ''}${endpointNames.get(route.sourceEndpointId) || route.sourceEndpointId} → ${endpointNames.get(route.destinationEndpointId) || route.destinationEndpointId}`;
@@ -712,7 +735,7 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
         if (!visibleNodeKeys.has(source) || !visibleNodeKeys.has(target)) return null;
         const state = routeState(route);
         const selected = route.id === selectedRouteId;
-        const routeType = route.sourceEndpointId.startsWith('wasapi:') || route.destinationEndpointId.startsWith('wasapi:') ? 'wasapi' : 'asio';
+        const routeType = routeTypeFor(route);
         const stereoSide = stereoRouteSides.get(route.id);
         const sourceId = activeRouteById.get(route.id)?.sourceEndpointId ?? route.sourceEndpointId;
         const meter = meters[sourceId];
@@ -721,9 +744,11 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
         const routeLevel = sourceLevel + gainDb;
         const signalFlowing = Number.isFinite(sourceLevel) && state === 'active' && !route.mute && routeLevel > -90;
         const testSignalFlowing = testSignal?.active && route.sourceEndpointId === TEST_SIGNAL_SOURCE_ID && state === 'active' && !route.mute;
-        const outgoing = OUTGOING_LINK_STYLES.find(preset => preset.id === blockAppearance[appearanceFor(source)]?.outgoing)
-            || OUTGOING_LINK_STYLES[0];
-        const color = routeVisuals[routeVisualKey(route)]?.color || DEFAULT_ROUTE_COLOR;
+        const visual = routeVisuals[routeVisualKey(route)];
+        const blockStyle = blockAppearance[appearanceFor(source)];
+        const outgoing = OUTGOING_LINK_STYLES.find(preset => preset.id === visual?.outgoing)
+            || OUTGOING_LINK_STYLES.find(preset => preset.id === blockStyle?.outgoing) || OUTGOING_LINK_STYLES[0];
+        const color = cableColor(blockPalette(blockStyle?.palette), visual);
         const baseWidth = testSignalFlowing ? 4.5 : selected ? 4 : routeType === 'wasapi' ? (state === 'active' ? 3.2 : 2.5) : state === 'active' ? 2.8 : 2.2;
         const routeLufs = Number.isFinite(meter?.shortTermLufs) ? meter.shortTermLufs + gainDb : -60;
         const levelFraction = signalFlowing ? Math.min(1, Math.max(0, (routeLufs + 60) / 60)) : null;
@@ -737,7 +762,7 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
                 strokeWidth: baseWidth,
                 strokeDasharray: routeType === 'wasapi' ? 'none' : route.mute ? '2 5' : state === 'pending' ? '7 4' : undefined },
             data: { routeType, testSignalFlowing, outgoingStyle: outgoing.id, levelFraction, showFlow: outgoing.id === 'flow' && signalFlowing,
-                label: `${routeType === 'wasapi' ? 'WASAPI' : 'ASIO'}${stereoSide ? ` · ${stereoSide}` : ''}${route.gainDb > 0 ? ' ▲' : ''}` },
+                label: `${visual?.label?.trim() || defaultRouteLabel(route)}${route.gainDb > 0 ? ' ▲' : ''}` },
             ariaLabel: `${routeType === 'wasapi' ? 'WASAPI bridge' : 'ASIO'}${stereoSide ? ` ${stereoSide} channel` : ''}: ${describeRoute(route)}${testSignalFlowing ? ' · test signal flowing' : signalFlowing ? ' · estimated signal from source level and gain' : ''}` };
     }).filter(Boolean);
     const hasTestRoute = routes.some(route => route.sourceEndpointId === TEST_SIGNAL_SOURCE_ID);
@@ -759,7 +784,7 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
             isConnectionAllowed(connection.sourceHandle, connection.targetHandle);
     };
 
-    return <div className="patchbay" style={{ '--selected-route-color': selectedVisual?.color || DEFAULT_ROUTE_COLOR }}>
+    return <div className="patchbay" style={{ '--selected-route-color': cableColor(selectedPalette, selectedVisual) }}>
         <div className="routing-view-tabs" role="tablist" aria-label="Routing views">
             {['graph', 'help'].map(tab => <button key={tab} type="button" role="tab" id={`${routingTabsId}-${tab}-tab`}
                 aria-controls={`${routingTabsId}-${tab}-panel`} aria-selected={routingTab === tab} tabIndex={routingTab === tab ? 0 : -1}
@@ -968,15 +993,13 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
                 <input className="bulk-label-input" maxLength="60" value={bulkLabel} placeholder="e.g. Headphone"
                     onChange={event => { setBulkLabel(event.target.value); setBulkUseLabel(true); setBulkNotice(''); }} />
                 <label className="bulk-property-toggle"><input type="checkbox" checked={bulkUseColor}
-                    onChange={event => setBulkUseColor(event.target.checked)} /> Apply color</label>
-                <input className="bulk-color-input" type="color" value={bulkColor}
-                    onChange={event => { setBulkColor(event.target.value); setBulkUseColor(true); setBulkNotice(''); }} />
+                    onChange={event => setBulkUseColor(event.target.checked)} /> Restore block cable colors</label>
                 <button type="button" className="bulk-apply"
                     disabled={!bulkSelectedRoutes.length || (!bulkUseLabel && !bulkUseColor)}
                     onClick={() => {
                         onBulkChangeRouteVisuals(bulkSelectedRoutes, {
                             ...(bulkUseLabel ? { label: bulkLabel.slice(0, 60) } : {}),
-                            ...(bulkUseColor ? { color: bulkColor } : {})
+                            ...(bulkUseColor ? { variant: null } : {})
                         });
                         setBulkNotice(`Appearance updated for ${bulkSelectedRoutes.length} ${bulkSelectedRoutes.length === 1 ? 'connection' : 'connections'}.`);
                     }}>Apply appearance to selected</button>
@@ -998,12 +1021,25 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
             <div className="route-visual-editor">
                 <label>Connection label
                     <input className="route-label-input" maxLength="60" value={selectedVisual?.label || ''}
-                        placeholder="e.g. Headphone" onChange={event => onChangeRouteVisual(selectedRoute, 'label', event.target.value)} />
+                        placeholder={defaultRouteLabel(selectedRoute)} onChange={event => onChangeRouteVisual(selectedRoute, 'label', event.target.value)} />
                 </label>
-                <label>Connection color
-                    <input className="route-color-input" type="color" value={selectedVisual?.color || DEFAULT_ROUTE_COLOR}
-                        onChange={event => onChangeRouteVisual(selectedRoute, 'color', event.target.value)} />
+                <label>Connection style
+                    <select value={selectedVisual?.outgoing || ''} onChange={event => onChangeRouteVisual(selectedRoute, 'outgoing', event.target.value)}>
+                        <option value="">Follow source block</option>
+                        {OUTGOING_LINK_STYLES.map(style => <option key={style.id} value={style.id}>{style.label}</option>)}
+                    </select>
                 </label>
+                <fieldset className="route-color-variants"><legend>Connection color · {selectedPalette.label}</legend>
+                    <div className="route-color-swatches">
+                        {[selectedPalette.cable, ...cableVariants(selectedPalette)].map((color, index) => {
+                            const variant = index === 0 ? null : index - 1;
+                            const label = index ? `Variant ${index}` : 'Block color';
+                            return <button key={label} type="button" title={label} aria-label={label}
+                                aria-pressed={cableVariant(selectedVisual) === variant} style={{ '--swatch': color }}
+                                onClick={() => onChangeRouteVisual(selectedRoute, 'variant', variant)} />;
+                        })}
+                    </div>
+                </fieldset>
                 <span className="route-visual-note">Appearance only · saved locally for this source and destination.</span>
             </div>
             <div className="route-audio-editor">

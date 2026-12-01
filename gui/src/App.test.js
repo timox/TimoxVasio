@@ -1071,9 +1071,12 @@ test('a connection label and color persist locally without applying audio config
         expect(document.querySelector('.patchbay-inspector')).toBeNull();
         await chooseContextAction(container.querySelector('[data-node-key="process:TimoxVasio:42"]'), 'Modify a connection…');
         await act(async () => Simulate.click(document.querySelector('.process-dialog-routes button')));
+        expect(document.querySelector('.route-label-input').placeholder).toBe('ASIO');
+        expect(document.querySelectorAll('.route-color-swatches button')).toHaveLength(13);
         await act(async () => Simulate.change(document.querySelector('.route-label-input'), { target: { value: 'Headphone' } }));
-        await act(async () => Simulate.change(document.querySelector('.route-color-input'), { target: { value: '#bd3f47' } }));
-        expect(document.querySelector('.route-color-input').value).toBe('#bd3f47');
+        await act(async () => Simulate.click(document.querySelector('.route-color-swatches button[aria-label="Variant 4"]')));
+        await act(async () => Simulate.change(document.querySelector('.route-visual-editor select'), { target: { value: 'arc' } }));
+        expect(document.querySelector('.route-color-swatches button[aria-pressed="true"]').getAttribute('aria-label')).toBe('Variant 4');
         expect(document.body.textContent).toContain('Headphone');
         expect(container.textContent).toContain('Configuration applied');
         expect(container.querySelector('.apply-configuration').disabled).toBe(true);
@@ -1087,7 +1090,8 @@ test('a connection label and color persist locally without applying audio config
         await chooseContextAction(container.querySelector('[data-node-key="process:TimoxVasio:42"]'), 'Modify a connection…');
         await act(async () => Simulate.click(document.querySelector('.process-dialog-routes button')));
         expect(document.querySelector('.route-label-input').value).toBe('Headphone');
-        expect(document.querySelector('.route-color-input').value).toBe('#bd3f47');
+        expect(document.querySelector('.route-color-swatches button[aria-pressed="true"]').getAttribute('aria-label')).toBe('Variant 4');
+        expect(document.querySelector('.route-visual-editor select').value).toBe('arc');
     } finally {
         await act(async () => root.unmount());
         container.remove();
@@ -1105,6 +1109,9 @@ test('bulk appearance edits update several connections without applying audio co
         { id: 'monitor-route', sourceEndpointId: 'physical:interface-1:input:1',
             destinationEndpointId: 'virtual:TimoxVasio:42:input:1', gainDb: 0, mute: false }
     ];
+    const visualKey = route => JSON.stringify([route.sourceEndpointId, route.destinationEndpointId]);
+    window.localStorage.setItem('timoxvasio.route-visuals.v1', JSON.stringify(Object.fromEntries(routes.map(route =>
+        [visualKey(route), { variant: 5 }]))));
     const applyConfiguration = jest.fn().mockResolvedValue({ accepted: true });
     window.vasio = {
         getState: jest.fn().mockResolvedValue({ ...state, routes }),
@@ -1125,15 +1132,15 @@ test('bulk appearance edits update several connections without applying audio co
         expect(checkboxes).toHaveLength(2);
         for (const checkbox of checkboxes) await act(async () => Simulate.change(checkbox, { target: { checked: true } }));
         await act(async () => Simulate.change(document.querySelector('.bulk-label-input'), { target: { value: 'Headphone' } }));
-        await act(async () => Simulate.change(document.querySelector('.bulk-color-input'), { target: { value: '#bd3f47' } }));
         await act(async () => Simulate.click(document.querySelector('.bulk-apply')));
         expect(window.localStorage.getItem('timoxvasio.route-visuals.v1')).toContain('Headphone');
-        expect(window.localStorage.getItem('timoxvasio.route-visuals.v1')).toContain('#bd3f47');
-        await act(async () => Simulate.change(document.querySelector('.bulk-property-toggle input'), { target: { checked: false } }));
-        await act(async () => Simulate.change(document.querySelector('.bulk-color-input'), { target: { value: '#3f725a' } }));
+        const [applyLabel, restoreColors] = document.querySelectorAll('.bulk-property-toggle input');
+        await act(async () => Simulate.change(applyLabel, { target: { checked: false } }));
+        await act(async () => Simulate.change(restoreColors, { target: { checked: true } }));
         await act(async () => Simulate.click(document.querySelector('.bulk-apply')));
         expect(document.querySelector('.bulk-route-list').textContent).toContain('Headphone');
-        expect(window.localStorage.getItem('timoxvasio.route-visuals.v1')).toContain('#3f725a');
+        const visuals = JSON.parse(window.localStorage.getItem('timoxvasio.route-visuals.v1'));
+        expect(routes.map(route => visuals[visualKey(route)])).toEqual(routes.map(() => ({ label: 'Headphone', variant: null })));
         expect(container.textContent).toContain('Configuration applied');
         expect(container.querySelector('.apply-configuration').disabled).toBe(true);
         await act(async () => { await Simulate.click(container.querySelector('.apply-configuration')); });

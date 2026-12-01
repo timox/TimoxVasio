@@ -65,11 +65,11 @@ export default function RoutingHelp() {
                 <dt><i className="routing-help-line selected" aria-hidden="true" />Selected</dt><dd>The cable is emphasized and its ports are outlined. Selection alone opens no properties panel.</dd>
                 <dt><span className="routing-help-gain" aria-hidden="true">▲</span>Positive gain</dt><dd>Gain above 0 dB is applied. Open the connection’s context menu to inspect the value.</dd>
             </dl>
-            <p>Each cable is labeled ASIO or WASAPI with its local device icon. L and R identify adjacent left/right channels routed as a stereo pair. Cable colors remain customizable. WASAPI cables are always solid.</p>
+            <p>Each cable is labeled ASIO or WASAPI with its local device icon. L and R identify adjacent left/right channels routed as a stereo pair. Cable colors remain customizable within the source block palette. Right-click a cable and choose Edit this connection to give it a custom label, a color variant, or its own style.</p>
         </section>
         <section><h4>Actions and layout</h4>
             <p>Right-click the background to add a connection or device. Right-click a block for its actions, or a cable to edit that connection. Detailed settings open in a dialog.</p>
-            <p>Right-click a block and open Appearance to choose a palette or a style for its outgoing links. Flow adds a moving arrow when the source carries signal. Level (animated) grows moving dots, Segments lengthens moving strokes, and VU meter fills a vertical bar inside a fixed circle. These three styles use the estimated short-term loudness after route gain, from −60 to 0 LUFS.</p>
+            <p>Right-click a block and open Appearance to choose a palette or a style for its outgoing links. Cable variants follow palette changes. Flow adds a moving arrow when the source carries signal. Level (animated) grows moving dots, Segments lengthens moving gaps, and VU meter fills a vertical bar inside a fixed circle. These three styles use the estimated short-term loudness after route gain, from −60 to 0 LUFS.</p>
             <p>Open Search &amp; filters to find source or destination channels. Type a name or choose a suggested block or channel. Use Connection pair to focus on one pair. Open Graph view to reveal a connection, collapse blocks or reset their layout.</p>
             <p>Auto-arrange repositions the blocks. Recenter graph fits them into the visible area.</p>
         </section>

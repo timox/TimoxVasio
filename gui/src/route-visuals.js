@@ -11,7 +11,10 @@ export const readRouteVisuals = () => {
         return Object.fromEntries(Object.entries(stored).filter(([, value]) =>
             value && typeof value === 'object' && !Array.isArray(value)).map(([key, value]) => [key, {
             label: typeof value.label === 'string' ? value.label.slice(0, 60) : '',
-            color: isColor(value.color) ? value.color.toLowerCase() : DEFAULT_ROUTE_COLOR
+            ...(isColor(value.color) ? { color: value.color.toLowerCase() } : {}),
+            ...(value.variant === null || (Number.isInteger(value.variant) && value.variant >= 0 && value.variant < 12)
+                ? { variant: value.variant } : {}),
+            ...(typeof value.outgoing === 'string' ? { outgoing: value.outgoing } : {})
         }]));
     } catch (_) {
         return {};

@@ -2,6 +2,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Simulate } from 'react-dom/test-utils';
 import RoutingPatchbay, { clientRoutingGraph } from './RoutingPatchbay';
+import { blockPalette, cableVariants } from './routing-appearance';
 
 const chooseContextAction = async (target, label) => {
     await act(async () => Simulate.contextMenu(target, { clientX: 100, clientY: 100 }));
@@ -191,7 +192,8 @@ test('block appearance saves a palette and styles only outgoing links', async ()
     const outbound = { id: 'outbound', sourceEndpointId: appSource.endpoints[0].id,
         destinationEndpointId: wasapi.endpoints[0].id, gainDb: 0, mute: false };
     const routes = [inbound, outbound];
-    const routeVisuals = { [JSON.stringify([outbound.sourceEndpointId, outbound.destinationEndpointId])]: { color: '#663b70' } };
+    const routeKey = JSON.stringify([outbound.sourceEndpointId, outbound.destinationEndpointId]);
+    let routeVisuals = {};
     const originalObserver = global.ResizeObserver;
     const measureNodes = [];
     global.ResizeObserver = class extends originalObserver {
@@ -228,7 +230,19 @@ test('block appearance saves a palette and styles only outgoing links', async ()
         expect(edge('inbound').hasAttribute('marker-end')).toBe(false);
         expect(edge('outbound').getAttribute('marker-end')).toMatch(/^url\(/);
         expect(edge('outbound').style.strokeDasharray).toBe('none');
-        expect(edge('outbound').style.stroke).toBe('#663b70');
+        expect(edge('outbound').style.stroke).toBe(blockPalette('ocean').cable);
+        routeVisuals = { [routeKey]: { variant: 4, label: 'Headphone', outgoing: 'arc' } };
+        await renderGraph(-30);
+        expect(edge('outbound').style.stroke).toBe(cableVariants(blockPalette('ocean'))[4]);
+        expect(edge('outbound').getAttribute('d')).toMatch(/ Q/);
+        expect(container.querySelector('.routing-cable-label.wasapi').textContent).toBe('Headphone');
+        await act(async () => preset('Amber').click());
+        expect(edge('outbound').style.stroke).toBe(cableVariants(blockPalette('amber'))[4]);
+        expect(edge('inbound').style.stroke).toBe(blockPalette('default').cable);
+        await act(async () => preset('Ocean').click());
+        routeVisuals = {};
+        await renderGraph(-30);
+        expect(container.querySelector('.routing-cable-label.wasapi').textContent).toBe('WASAPI');
         expect(container.querySelector('[data-testid="rf__edge-outbound"] .routing-flow-marker animateMotion').getAttribute('path'))
             .toBe(edge('outbound').getAttribute('d'));
         expect(JSON.parse(window.localStorage.getItem(storageKey))['application:audioapp.exe']).toEqual({ palette: 'ocean', outgoing: 'flow' });
@@ -274,6 +288,8 @@ test('block appearance saves a palette and styles only outgoing links', async ()
         const barHeight = () => Number(meter().querySelector('.routing-cable-meter-fill').getAttribute('height'));
         await renderGraph(-30);
         const meterPosition = meter().style.transform;
+        expect(meter().getAttribute('viewBox')).toBe('0 0 52 52');
+        expect(container.querySelector('.routing-cable-label.wasapi').style.transform).toContain('calc(-100% - 34px)');
         const quietBar = barHeight();
         await renderGraph(-12);
         expect(barHeight()).toBeGreaterThan(quietBar);
