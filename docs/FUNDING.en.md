@@ -1,8 +1,8 @@
-# Support TimoxVasio
+# TimoxVasio funding
 
 [Français](FUNDING.md) | **English**
 
-TimoxVasio is a free-software project. If the driver, engine, or control application is useful to you, you can help fund their development and maintenance through [GitHub Sponsors](https://github.com/sponsors/timox).
+The project uses [GitHub Sponsors](https://github.com/sponsors/timox) for funding.
 
 Funds will primarily be used to buy or rent audio hardware for compatibility testing with hosts and devices, and to rent servers for building, testing, and improving TimoxVasio. They will also help address reported issues, prepare Windows releases, and maintain documentation.
 

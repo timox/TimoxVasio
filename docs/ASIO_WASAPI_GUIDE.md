@@ -127,10 +127,10 @@ Un buffer plus petit réduit la réserve de sécurité face aux retards d'ordonn
 
 ### Contraintes Windows et récupération
 
-| Contrainte | Conséquence pour notre solution |
+| Contrainte | Effet sur le pont |
 |---|---|
 | Mode partagé | Plusieurs applications coexistent ; le pont doit négocier le format et la période réellement disponibles. |
-| Mode exclusif | Réserve l'endpoint ; peut interrompre les autres usages. Il reste un lot ultérieur, pas un raccourci gratuit vers une meilleure solution. |
+| Mode exclusif | Réserve le périphérique et peut interrompre les autres flux. Ce mode reste prévu pour une étape ultérieure. |
 | Périphérique débranché ou format modifié | Préparer de nouveaux buffers et une nouvelle génération ; conserver les routes, signaler l'indisponibilité, puis reprendre. |
 | Capture refusée | Afficher l'erreur ; une élévation administrateur ne garantit pas que la capture sera autorisée. |
 | FIFO vide ou plein | Produire du silence ou appliquer une politique de rejet bornée et comptabilisée ; ne pas bloquer le graphe. |
@@ -140,7 +140,7 @@ Les formats sont négociés selon le mode et le périphérique, et l'exclusivit�
 
 En cas de capture refusée, vérifier dans Windows l'accès au microphone pour l'appareil et pour les applications de bureau. Un accès permis à l'application ne suffit pas si l'accès général est désactivé. Le loopback d'une sortie et la capture d'un microphone sont deux usages distincts ; réussir le premier ne valide pas le second. [Confidentialité microphone Microsoft](https://support.microsoft.com/en-us/windows/privacy/windows-camera-microphone-and-privacy).
 
-## Où en est le projet ?
+## État relevé pendant l’intégration
 
 | Élément | État de cette branche de travail |
 |---|---|
@@ -154,6 +154,6 @@ En cas de capture refusée, vérifier dans Windows l'accès au microphone pour l
 | Copie audio par processus (process loopback) | Implémentée dans cette branche ; crée une source indépendante à partir du son partagé du processus et de ses enfants, sans remplacer la lecture originale. Qualification réelle complète en attente. |
 | Exclusif et maître WASAPI matériel | Travaux ultérieurs non livrés dans cette tranche. |
 
-L'exigence reste une GUI, une API et des performances au moins au niveau de TimoxVasio. **Cette parité n'est pas encore démontrée.** Le chemin ASIO sans pont doit être comparé séparément : il ne doit pas payer le traitement SRC des ponts inutilisés.
+Mesurer séparément le coût du rééchantillonnage des ponts et les performances du trajet ASIO sans pont.
 
-Voir le [plan](superpowers/plans/2026-10-21-wasapi-bridge.md) et le [journal de vérification](superpowers/plans/2026-10-21-wasapi-bridge-progress.md) pour les preuves détaillées et les étapes restantes.
+Le [plan](superpowers/plans/2026-10-21-wasapi-bridge.md) et le [journal de vérification](superpowers/plans/2026-10-21-wasapi-bridge-progress.md) décrivent les essais et les étapes restantes.

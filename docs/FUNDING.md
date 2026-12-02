@@ -1,10 +1,8 @@
-# Soutenir TimoxVasio
+# Financement de TimoxVasio
 
 **Français** | [English](FUNDING.en.md)
 
-TimoxVasio est un projet libre. Si le pilote, le moteur ou l’interface vous
-sont utiles, vous pouvez contribuer à financer leur développement et leur
-maintenance via [GitHub Sponsors](https://github.com/sponsors/timox).
+Le canal de financement du projet est [GitHub Sponsors](https://github.com/sponsors/timox).
 
 Le financement servira en priorité à acheter ou louer du matériel audio pour
 tester la compatibilité avec les hôtes et périphériques, et à louer des

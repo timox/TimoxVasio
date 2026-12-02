@@ -128,10 +128,10 @@ A smaller buffer provides less margin for Windows scheduling delays. End-to-end 
 
 ### Windows constraints and recovery
 
-| Constraint | Consequence for our solution |
+| Constraint | Effect on the bridge |
 |---|---|
 | Shared mode | Several applications coexist; the bridge must negotiate the format and period that are actually available. |
-| Exclusive mode | Reserves the endpoint and can interrupt other uses. It remains a later work package, not a free shortcut to a better solution. |
+| Exclusive mode | Reserves the endpoint and can interrupt other streams. Support is planned for a later stage. |
 | Device unplugged or format changed | Prepare new buffers and a new generation; preserve routes, report unavailability, then resume. |
 | Capture denied | Display the error; administrator elevation does not guarantee that capture will be allowed. |
 | Empty or full FIFO | Produce silence or apply a bounded, accounted rejection policy; do not block the graph. |
@@ -141,7 +141,7 @@ Formats are negotiated according to the mode and device, and exclusivity changes
 
 If capture is denied, check Windows microphone access for the device and desktop apps. Allowing an application is insufficient when overall access is disabled. Output loopback and microphone capture are separate uses; success with the former does not validate the latter. [Microsoft microphone privacy](https://support.microsoft.com/en-us/windows/privacy/windows-camera-microphone-and-privacy).
 
-## Where does the project stand?
+## Status during integration
 
 | Element | Status in this working branch |
 |---|---|
@@ -155,6 +155,6 @@ If capture is denied, check Windows microphone access for the device and desktop
 | App audio copy (process loopback) from shared Windows playback | Implemented in this branch; it creates an independent graph source from a copy of the target process tree's shared audio. Runtime qualification remains. It does not include ASIO or WASAPI-exclusive streams, and the process list does not identify which API an application selected. |
 | Exclusive mode, WASAPI hardware master | Later work, not delivered in this increment. |
 
-The requirement remains a GUI, an API and performance at least on par with TimoxVasio. **That parity has not yet been demonstrated.** The ASIO path without bridges must be compared separately: it must not incur SRC processing for unused bridges.
+Measure the cost of resampling in the bridges separately from ASIO performance with bridges disabled.
 
-See the [plan](superpowers/plans/2026-10-21-wasapi-bridge.md) and [verification log](superpowers/plans/2026-10-21-wasapi-bridge-progress.md) for detailed evidence and remaining steps.
+The [plan](superpowers/plans/2026-10-21-wasapi-bridge.md) and [verification log](superpowers/plans/2026-10-21-wasapi-bridge-progress.md) describe the tests and remaining steps.

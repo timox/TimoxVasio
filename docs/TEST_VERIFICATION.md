@@ -54,7 +54,7 @@ node --check electron/main.js
 
 ## Parcours hôte ASIO et matériel
 
-Le moteur doit démarrer avant l’hôte : `TimoxVasio::init()` attend l’attachement du moteur. Dans Mixxx, ouvrir **Preferences > Sound Hardware**, choisir **ASIO** comme *Sound API*, puis sélectionner `TimoxVasio` dans le périphérique de sortie. L’API ASIO est distincte du nom du périphérique. Après sélection/allocation, l’API du moteur publie le processus et ses endpoints actifs. Le mainteneur confirme avoir exécuté le parcours jusqu’au matériel dans son environnement.
+Démarrer le moteur avant l’hôte ASIO. Dans Mixxx, ouvrir **Preferences → Sound Hardware**, choisir **ASIO** dans **Sound API**, puis sélectionner `TimoxVasio` comme périphérique de sortie. Après allocation des canaux, l’API du moteur publie le processus et ses endpoints actifs.
 
 Pour le probe ASIO externe, démarrer le nouveau `TimoxVirtualAsioEngine.exe`, puis lancer `VasioExternalHostProbe.exe --driver TimoxVasio`. Le probe initialise le client et teste `createBuffers`, `start` et les cycles d’arrêt/réouverture. Ne pas le lancer contre un moteur déjà actif d’identité ou de session inconnue.
 

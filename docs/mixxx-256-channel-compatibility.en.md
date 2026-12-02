@@ -2,7 +2,7 @@
 
 [Français](mixxx-256-channel-compatibility.md) | **English**
 
-> **Overall project status:** The maintainer confirms that end-to-end ASIO host and hardware tests were performed in their environment. This document preserves the account of a specific Mixxx 2.7 test whose first step was driver discovery; that historical observation alone does not describe later tests.
+This note describes ASIO driver discovery in the Mixxx builds tested below.
 
 ## Established diagnosis
 

@@ -54,7 +54,7 @@ node --check electron/main.js
 
 ## ASIO host and hardware workflow
 
-The engine must start before the host: `TimoxVasio::init()` waits for the engine to attach. In Mixxx, open **Preferences > Sound Hardware**, choose **ASIO** as the *Sound API*, then select `TimoxVasio` as the output device. The ASIO API is separate from the device name. After selection/allocation, the engine API publishes the process and its active endpoints. The maintainer confirms having completed the workflow through the hardware in their environment.
+Start the engine before the ASIO host. In Mixxx, open **Preferences → Sound Hardware**, choose **ASIO** under **Sound API**, then select `TimoxVasio` as the output device. After channel allocation, the engine API reports the process and its active endpoints.
 
 For the external ASIO probe, start the new `TimoxVirtualAsioEngine.exe`, then run `VasioExternalHostProbe.exe --driver TimoxVasio`. The probe initializes the client and tests `createBuffers`, `start`, and stop/reopen cycles. Do not run it against an already active engine with an unknown identity or session.
 
