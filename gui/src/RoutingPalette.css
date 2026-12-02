@@ -26,12 +26,17 @@
 .patchbay .connection.scmixer-internal { opacity: .86; }
 .patchbay .test-signal-marker { fill: #a63e0b; stroke: #fff; stroke-width: 1.5; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .patchbay .test-signal-marker { display: none; } }
-.patchbay .routing-cable-label { display: flex; align-items: center; gap: 4px; padding: 2px 5px; border: 1px solid; border-radius: 4px; background: #fff; box-shadow: 0 1px 3px #26364430; font-size: 10px; font-weight: 700; line-height: 14px; white-space: nowrap; pointer-events: none; }
+.patchbay .routing-cable-label { position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center; width: max-content; gap: 4px; padding: 2px 5px; border: 1px solid; border-radius: 4px; background: #fff; box-shadow: 0 1px 3px #26364430; font-size: 10px; font-weight: 700; line-height: 14px; white-space: nowrap; pointer-events: none; }
 .patchbay .routing-cable-label.asio { color: #24536d; border-color: #326984; background: #e5eef4; }
 .patchbay .routing-cable-label.wasapi { color: #225e57; border-color: #28736b; background: #e4f0ed; }
 .patchbay .routing-cable-label.test-signal-label { color: #81320e; border-color: #a63e0b; background: #fff1dd; }
 .patchbay .routing-cable-label .routing-link-icon { width: 14px; height: 14px; flex: 0 0 14px; }
-.patchbay .routing-cable-meter { position: absolute; top: 0; left: 0; width: 52px; height: 52px; pointer-events: none; }
+.patchbay .routing-cable-caption { display: flex; align-items: center; gap: 4px; }
+.patchbay .routing-cable-label.with-meter { gap: 8px; padding: 3px 8px 3px 3px; border-radius: 8px; }
+.patchbay .with-meter .routing-cable-label-text { max-width: 20ch; white-space: normal; overflow-wrap: anywhere; }
+.patchbay .routing-cable-meter { flex: 0 0 52px; display: block; width: 52px; height: 52px; }
+.patchbay .routing-cable-label[data-meter-side="L"] { transform: translate(calc(-100% - 6px), -50%); }
+.patchbay .routing-cable-label[data-meter-side="R"] { transform: translate(6px, -50%); }
 .patchbay .routing-level-segments { stroke: var(--routing-canvas); pointer-events: none; }
 .patchbay .patchbay-interface.wasapi { border-color: #83aaa5; border-left: 4px solid var(--routing-wasapi); }
 .patchbay .patchbay-interface.wasapiApp { border-color: #d6bd98; border-left: 4px solid var(--routing-copy); }

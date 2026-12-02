@@ -1050,6 +1050,9 @@ test.each(['1.0', '1.1'])('failed hardware transfer restores software clock, dor
 test('a connection label and color persist locally without applying audio configuration', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     window.localStorage.clear();
+    window.localStorage.setItem('timoxvasio.patchbay.appearance.v1', JSON.stringify({
+        'application:audioapp.exe': { outgoing: 'level-meter' }
+    }));
     const route = { id: 'saved-route', sourceEndpointId: 'virtual:TimoxVasio:42:output:1',
         destinationEndpointId: 'wasapi:speakers:output:1', gainDb: 0, mute: false };
     const right = { ...route, id: 'right', sourceEndpointId: 'virtual:TimoxVasio:42:output:2',
@@ -1092,6 +1095,11 @@ test('a connection label and color persist locally without applying audio config
         await chooseContextAction(container.querySelector('[data-testid="rf__edge-saved-route"]'), 'Edit this connection…');
         expect(document.querySelector('.route-label-input').value).toBe('WASAPI L');
         expect(labels()).toEqual(['WASAPI L', 'WASAPI R']);
+        for (const side of ['L', 'R']) {
+            const badge = container.querySelector(`.routing-cable-label[data-meter-side="${side}"]`);
+            expect(badge.querySelector('.routing-cable-label-text').textContent).toBe(`WASAPI ${side}`);
+            expect(badge.querySelector('.routing-cable-meter')).not.toBeNull();
+        }
         expect(document.querySelectorAll('.route-color-swatches button')).toHaveLength(13);
         await act(async () => Simulate.change(document.querySelector('.route-label-input'), { target: { value: 'Headphone' } }));
         expect(labels()).toEqual(['Headphone', 'WASAPI R']);

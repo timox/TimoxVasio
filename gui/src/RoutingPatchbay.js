@@ -75,17 +75,19 @@ const RoutingLinkEdge = ({ id, sourceX, sourceY, targetX, targetY, sourcePositio
             <animate attributeName="stroke-dashoffset" from="0" to="-50" dur="0.8s" repeatCount="indefinite" />
         </path>}
         <EdgeLabelRenderer>
-            <div className={`routing-cable-label ${data.routeType}${data.testSignalFlowing ? ' test-signal-label' : ''} nodrag nopan`}
-                style={{ position: 'absolute', pointerEvents: 'none', transform: `translate(${labelX}px, ${labelY}px) translate(-50%, ${showMeter ? 'calc(-100% - 34px)' : '-50%'})` }} aria-hidden="true">
-                <RoutingLinkIcon type={data.routeType} /><span>{data.label}{data.testSignalFlowing && ' · Test signal'}</span>
+            <div className={`routing-cable-label ${data.routeType}${data.testSignalFlowing ? ' test-signal-label' : ''}${showMeter ? ' with-meter' : ''} nodrag nopan`}
+                data-meter-side={showMeter ? data.stereoSide : undefined}
+                style={{ left: labelX, top: labelY }} aria-hidden="true">
+                {showMeter && <svg className="routing-cable-meter" viewBox="0 0 52 52">
+                    <circle cx="26" cy="26" r="24.5" fill="#fff" stroke={style?.stroke} strokeWidth="2" />
+                    <rect x="18" y="11" width="12" height="30" rx="2" fill="#dce4ea" />
+                    <rect className="routing-cable-meter-fill" x="18" y={41 - meterHeight} width="12" height={meterHeight} rx="2" fill={style?.stroke} />
+                    <path d="M34 12h5m-5 14h5m-5 14h5" stroke="#627787" />
+                </svg>}
+                <span className="routing-cable-caption"><RoutingLinkIcon type={data.routeType} />
+                    <span className="routing-cable-label-text">{data.label}{data.testSignalFlowing && ' · Test signal'}</span>
+                </span>
             </div>
-            {showMeter && <svg className="routing-cable-meter" viewBox="0 0 52 52" aria-hidden="true"
-                style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}>
-                <circle cx="26" cy="26" r="24.5" fill="#fff" stroke={style?.stroke} strokeWidth="2" />
-                <rect x="18" y="11" width="12" height="30" rx="2" fill="#dce4ea" />
-                <rect className="routing-cable-meter-fill" x="18" y={41 - meterHeight} width="12" height={meterHeight} rx="2" fill={style?.stroke} />
-                <path d="M34 12h5m-5 14h5m-5 14h5" stroke="#627787" />
-            </svg>}
         </EdgeLabelRenderer>
     </>;
 };
@@ -772,7 +774,7 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
             style: { stroke: color,
                 strokeWidth: baseWidth,
                 strokeDasharray: routeType === 'wasapi' ? 'none' : route.mute ? '2 5' : state === 'pending' ? '7 4' : undefined },
-            data: { routeType, testSignalFlowing, outgoingStyle: outgoing.id, levelFraction, showFlow: outgoing.id === 'flow' && signalFlowing,
+            data: { routeType, stereoSide, testSignalFlowing, outgoingStyle: outgoing.id, levelFraction, showFlow: outgoing.id === 'flow' && signalFlowing,
                 label: `${visual?.label?.trim() || defaultRouteLabel(route)}${route.gainDb > 0 ? ' ▲' : ''}` },
             ariaLabel: `${routeType === 'wasapi' ? 'WASAPI bridge' : 'ASIO'}${stereoSide ? ` ${stereoSide} channel` : ''}: ${describeRoute(route)}${testSignalFlowing ? ' · test signal flowing' : signalFlowing ? ' · estimated signal from source level and gain' : ''}` };
     }).filter(Boolean);
