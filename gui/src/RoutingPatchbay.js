@@ -59,7 +59,7 @@ const RoutingLinkEdge = ({ id, sourceX, sourceY, targetX, targetY, sourcePositio
     const showMeter = data.outgoingStyle === 'level-meter';
     const motionLevel = Math.sqrt(data.levelFraction ?? 0);
     const segmentLength = 3 + 32 * motionLevel;
-    const meterHeight = 30 * motionLevel;
+    const meterHeight = 19 * motionLevel;
     return <>
         <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} interactionWidth={interactionWidth} />
         {!showDots && !showSegments && (data.testSignalFlowing || data.showFlow) && <path className={data.testSignalFlowing ? 'test-signal-marker' : 'routing-flow-marker'}
@@ -75,19 +75,19 @@ const RoutingLinkEdge = ({ id, sourceX, sourceY, targetX, targetY, sourcePositio
             <animate attributeName="stroke-dashoffset" from="0" to="-50" dur="0.8s" repeatCount="indefinite" />
         </path>}
         <EdgeLabelRenderer>
-            <div className={`routing-cable-label ${data.routeType}${data.testSignalFlowing ? ' test-signal-label' : ''}${showMeter ? ' with-meter' : ''} nodrag nopan`}
-                data-meter-side={showMeter ? data.stereoSide : undefined}
+            {showMeter ? <svg className="routing-cable-meter" viewBox="0 0 44 44" aria-hidden="true"
+                style={{ offsetPath: `path("${path}")`, offsetDistance: `${data.meterPosition}%` }}>
+                <circle cx="22" cy="22" r="20.5" fill={data.testSignalFlowing ? '#fff1dd' : '#fff'} stroke={style?.stroke} strokeWidth="2" />
+                <rect x="16" y="7" width="10" height="19" rx="2" fill="#dce4ea" />
+                <rect className="routing-cable-meter-fill" x="16" y={26 - meterHeight} width="10" height={meterHeight} rx="2" fill={style?.stroke} />
+                <path d="M29 8h4m-4 8.5h4m-4 8.5h4" stroke="#627787" />
+                <text x="22" y="37" className="routing-cable-meter-code">{data.meterCode}</text>
+            </svg> : <div className={`routing-cable-label ${data.routeType}${data.testSignalFlowing ? ' test-signal-label' : ''} nodrag nopan`}
                 style={{ left: labelX, top: labelY }} aria-hidden="true">
-                {showMeter && <svg className="routing-cable-meter" viewBox="0 0 52 52">
-                    <circle cx="26" cy="26" r="24.5" fill="#fff" stroke={style?.stroke} strokeWidth="2" />
-                    <rect x="18" y="11" width="12" height="30" rx="2" fill="#dce4ea" />
-                    <rect className="routing-cable-meter-fill" x="18" y={41 - meterHeight} width="12" height={meterHeight} rx="2" fill={style?.stroke} />
-                    <path d="M34 12h5m-5 14h5m-5 14h5" stroke="#627787" />
-                </svg>}
                 <span className="routing-cable-caption"><RoutingLinkIcon type={data.routeType} />
                     <span className="routing-cable-label-text">{data.label}{data.testSignalFlowing && ' · Test signal'}</span>
                 </span>
-            </div>
+            </div>}
         </EdgeLabelRenderer>
     </>;
 };
@@ -758,6 +758,7 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
         const signalFlowing = Number.isFinite(sourceLevel) && state === 'active' && !route.mute && routeLevel > -90;
         const testSignalFlowing = testSignal?.active && route.sourceEndpointId === TEST_SIGNAL_SOURCE_ID && state === 'active' && !route.mute;
         const visual = routeVisuals[routeVisualKey(route)];
+        const customLabel = visual?.label?.trim();
         const blockStyle = blockAppearance[appearanceFor(source)];
         const outgoing = OUTGOING_LINK_STYLES.find(preset => preset.id === visual?.outgoing)
             || OUTGOING_LINK_STYLES.find(preset => preset.id === blockStyle?.outgoing) || OUTGOING_LINK_STYLES[0];
@@ -774,10 +775,25 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
             style: { stroke: color,
                 strokeWidth: baseWidth,
                 strokeDasharray: routeType === 'wasapi' ? 'none' : route.mute ? '2 5' : state === 'pending' ? '7 4' : undefined },
-            data: { routeType, stereoSide, testSignalFlowing, outgoingStyle: outgoing.id, levelFraction, showFlow: outgoing.id === 'flow' && signalFlowing,
-                label: `${visual?.label?.trim() || defaultRouteLabel(route)}${route.gainDb > 0 ? ' ▲' : ''}` },
+            data: { routeType, testSignalFlowing, outgoingStyle: outgoing.id, levelFraction, showFlow: outgoing.id === 'flow' && signalFlowing,
+                meterCode: customLabel ? Array.from(customLabel).slice(0, 2).join('') : stereoSide || (routeType === 'wasapi' ? 'WA' : 'AS'),
+                label: `${customLabel || defaultRouteLabel(route)}${route.gainDb > 0 ? ' ▲' : ''}` },
             ariaLabel: `${routeType === 'wasapi' ? 'WASAPI bridge' : 'ASIO'}${stereoSide ? ` ${stereoSide} channel` : ''}: ${describeRoute(route)}${testSignalFlowing ? ' · test signal flowing' : signalFlowing ? ' · estimated signal from source level and gain' : ''}` };
     }).filter(Boolean);
+    const meterBundles = new Map();
+    for (const edge of flowEdges) {
+        if (edge.data.outgoingStyle !== 'level-meter') continue;
+        const key = JSON.stringify([edge.source, edge.target].sort());
+        if (!meterBundles.has(key)) meterBundles.set(key, []);
+        meterBundles.get(key).push(edge);
+    }
+    for (const bundle of meterBundles.values()) {
+        const span = Math.min(72, 32 * (bundle.length - 1));
+        bundle.forEach((edge, index) => {
+            const position = bundle.length === 1 ? 50 : 50 - span / 2 + span * index / (bundle.length - 1);
+            edge.data.meterPosition = edge.source < edge.target ? position : 100 - position;
+        });
+    }
     const hasTestRoute = routes.some(route => route.sourceEndpointId === TEST_SIGNAL_SOURCE_ID);
     const testSignalStatus = !hasTestRoute ? 'Select Fixed sine, choose an output, then apply configuration.' :
         !testSignal?.active ? '1 kHz · −30 dBFS' : flowEdges.some(edge => edge.data.testSignalFlowing)

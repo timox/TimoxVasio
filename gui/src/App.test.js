@@ -1087,6 +1087,7 @@ test('a connection label and color persist locally without applying audio config
     document.body.appendChild(container);
     let root = createRoot(container);
     const labels = () => [...container.querySelectorAll('.routing-cable-label.wasapi')].map(label => label.textContent);
+    const meterCodes = () => [...container.querySelectorAll('.routing-cable-meter-code')].map(code => code.textContent);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
         await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
@@ -1094,15 +1095,13 @@ test('a connection label and color persist locally without applying audio config
         expect(document.querySelector('.patchbay-inspector')).toBeNull();
         await chooseContextAction(container.querySelector('[data-testid="rf__edge-saved-route"]'), 'Edit this connection…');
         expect(document.querySelector('.route-label-input').value).toBe('WASAPI L');
-        expect(labels()).toEqual(['WASAPI L', 'WASAPI R']);
-        for (const side of ['L', 'R']) {
-            const badge = container.querySelector(`.routing-cable-label[data-meter-side="${side}"]`);
-            expect(badge.querySelector('.routing-cable-label-text').textContent).toBe(`WASAPI ${side}`);
-            expect(badge.querySelector('.routing-cable-meter')).not.toBeNull();
-        }
+        expect(labels()).toEqual([]);
+        expect(meterCodes()).toEqual(['L', 'R']);
+        const meters = [...container.querySelectorAll('.routing-cable-meter')];
+        expect(meters.map(meter => meter.style.offsetDistance).sort()).toEqual(['34%', '66%']);
         expect(document.querySelectorAll('.route-color-swatches button')).toHaveLength(13);
         await act(async () => Simulate.change(document.querySelector('.route-label-input'), { target: { value: 'Headphone' } }));
-        expect(labels()).toEqual(['Headphone', 'WASAPI R']);
+        expect(meterCodes()).toEqual(['He', 'R']);
         await act(async () => Simulate.click(document.querySelector('.route-color-swatches button[aria-label="Variant 4"]')));
         await act(async () => Simulate.change(document.querySelector('.route-visual-editor select'), { target: { value: 'arc' } }));
         expect(document.querySelector('.route-color-swatches button[aria-pressed="true"]').getAttribute('aria-label')).toBe('Variant 4');
@@ -1119,13 +1118,13 @@ test('a connection label and color persist locally without applying audio config
         await act(async () => measureNodes.splice(0).forEach(measure => measure()));
         await chooseContextAction(container.querySelector('[data-testid="rf__edge-engine-reassigned-id"]'), 'Edit this connection…');
         expect(document.querySelector('.route-label-input').value).toBe('Headphone');
-        expect(labels()).toEqual(['Headphone', 'WASAPI R']);
+        expect(labels()).toEqual(['Headphone']);
         expect(document.querySelector('.route-color-swatches button[aria-pressed="true"]').getAttribute('aria-label')).toBe('Variant 4');
         expect(document.querySelector('.route-visual-editor select').value).toBe('arc');
         const labelInput = document.querySelector('.route-label-input');
         await act(async () => Simulate.change(labelInput, { target: { value: '' } }));
         expect(labelInput.value).toBe('');
-        expect(labels()).toEqual(['WASAPI L', 'WASAPI R']);
+        expect(labels()).toEqual(['WASAPI L']);
         await act(async () => Simulate.blur(labelInput));
         expect(labelInput.value).toBe('WASAPI L');
     } finally {
