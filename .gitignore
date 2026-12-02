@@ -1,6 +1,7 @@
 # Build outputs
 /build*/
 /build*.zip
+/tmp/
 /x64/
 /.vs/
 /ASIOHost/

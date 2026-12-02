@@ -14,6 +14,7 @@ struct WasapiOpenConfig {
     std::uint32_t processId = 0;
     std::uint64_t processCreationTime = 0;
     std::wstring processImagePath;
+    std::wstring processName;
     std::int64_t bufferDuration100ns = 0; // 0 requests the shared engine default; maximum one second.
 };
 

@@ -166,16 +166,20 @@ int wmain() {
     loopback.id = "loopback"; loopback.open.kind = WasapiStreamKind::EndpointLoopback;
     loopback.open.defaultRole = WasapiDefaultRole::Multimedia;
     loopback.open.bufferDuration100ns = 100000;
-    expected.wasapiBridges = {capture, render, loopback};
+    WasapiBridgeConfiguration processGroup;
+    processGroup.id = "music_apps"; processGroup.open.kind = WasapiStreamKind::ProcessLoopback;
+    processGroup.open.processName = L"Player.exe";
+    expected.wasapiBridges = {capture, render, loopback, processGroup};
     passed = require(store.Save(expected, error) && store.Load(restored, error) == ConfigurationLoadStatus::Loaded &&
-        restored.wasapiBridges.size() == 3, "WASAPI bridges save and reload") && passed;
-    if (restored.wasapiBridges.size() == 3) {
-        for (std::size_t i = 0; i < 3; ++i) {
+        restored.wasapiBridges.size() == 4, "WASAPI bridges save and reload") && passed;
+    if (restored.wasapiBridges.size() == 4) {
+        for (std::size_t i = 0; i < 4; ++i) {
             const auto& actual = restored.wasapiBridges[i];
             const auto& original = expected.wasapiBridges[i];
             passed = require(actual.id == original.id && actual.enabled == original.enabled &&
                 actual.open.kind == original.open.kind && actual.open.endpointId == original.open.endpointId &&
                 actual.open.defaultRole == original.open.defaultRole &&
+                actual.open.processName == original.open.processName &&
                 actual.open.bufferDuration100ns == original.open.bufferDuration100ns,
                 "WASAPI identity, Unicode selector, enabled state, mode and duration round-trip") && passed;
         }
@@ -184,7 +188,7 @@ int wmain() {
     invalidSave.wasapiBridges[0].open.endpointId = std::wstring(1, wchar_t{0xd800});
     passed = require(!store.Save(invalidSave, error) && !error.empty() &&
         store.Load(restored, error) == ConfigurationLoadStatus::Loaded &&
-        restored.wasapiBridges.size() == 3 &&
+        restored.wasapiBridges.size() == 4 &&
         restored.wasapiBridges[0].open.endpointId == capture.open.endpointId,
         "invalid UTF-16 save leaves existing file intact") && passed;
     std::wstring decodedEndpoint = L"unchanged";
@@ -222,6 +226,8 @@ int wmain() {
         std::string{R"([{"id":"a","kind":"capture","defaultRole":null}])"},
         std::string{R"([{"id":"a","kind":"capture","defaultRole":"unknown"}])"},
         std::string{R"([{"id":"a","kind":"processLoopback","endpointId":"a"}])"},
+        std::string{R"([{"id":"a","kind":"processLoopback","processName":"Player.exe","processId":42,"processCreationTime":"1","processImagePath":"C:/Player.exe"}])"},
+        std::string{R"([{"id":"one","kind":"processLoopback","processName":"Player.exe"},{"id":"two","kind":"processLoopback","processName":"player.EXE"}])"},
         std::string{R"([{"id":"a","kind":"future","endpointId":"a"}])"},
         std::string{R"([{"id":"a","kind":"capture","endpointId":"a","unknown":1}])"},
         std::string{R"([{"id":"a","kind":"capture","endpointId":"a","enabled":1}])"},

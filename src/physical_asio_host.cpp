@@ -1,6 +1,9 @@
 #include "physical_asio_host.h"
 #include "asio_error.h"
 #include "asio_sample_conversion.h"
+#ifdef TIMOX_ENGINE_MIDI_CLOCK
+#include "audio_timebase.h"
+#endif
 
 #include <windows.h>
 #include "asiolist.h"
@@ -16,18 +19,20 @@
 #include <vector>
 
 namespace {
-using BufferDispatch = void (*)(void*, long) noexcept;
+using BufferDispatch = void (*)(void*, long, const ASIOTime*) noexcept;
 std::atomic<void*> gActiveSession{nullptr};
 BufferDispatch gBufferDispatch = nullptr;
 std::atomic<bool>* gRateChanged = nullptr;
 
-void asioBufferSwitch(long index, ASIOBool) {
+void dispatchBuffer(long index, const ASIOTime* timeInfo) noexcept {
     if (void* session = gActiveSession.load(std::memory_order_acquire))
-        if (gBufferDispatch) gBufferDispatch(session, index);
+        if (gBufferDispatch) gBufferDispatch(session, index, timeInfo);
 }
 
+void asioBufferSwitch(long index, ASIOBool) { dispatchBuffer(index, nullptr); }
+
 ASIOTime* asioBufferSwitchTimeInfo(ASIOTime* timeInfo, long index, ASIOBool) {
-    asioBufferSwitch(index, ASIOFalse);
+    dispatchBuffer(index, timeInfo);
     return timeInfo;
 }
 
@@ -140,8 +145,11 @@ struct PhysicalAsioHost::Session {
     std::atomic<bool> stageMeasurementsEnabled{false};
     std::uint32_t stageSampleIndex = 0; // Physical callback thread only.
     StageTimingAccumulator outputCopyTiming;
+#ifdef TIMOX_ENGINE_MIDI_CLOCK
+    std::uint64_t framesPlayed = 0;
+#endif
 
-    void Process(long bufferIndex) noexcept {
+    void Process(long bufferIndex, [[maybe_unused]] const ASIOTime* timeInfo) noexcept {
         if (bufferIndex < 0 || bufferIndex > 1 || !process) return;
         LARGE_INTEGER callbackStart{};
         QueryPerformanceCounter(&callbackStart);
@@ -152,6 +160,21 @@ struct PhysicalAsioHost::Session {
         previousCallbackStart = startTick;
         const auto index = static_cast<std::size_t>(bufferIndex);
         const auto frames = bufferFrames;
+#ifdef TIMOX_ENGINE_MIDI_CLOCK
+        auto position = framesPlayed;
+        ASIOSamples driverPosition{};
+        ASIOTimeStamp driverTime{};
+        if (timeInfo && (timeInfo->timeInfo.flags & kSamplePositionValid)) {
+            driverPosition = timeInfo->timeInfo.samplePosition;
+            position = (static_cast<std::uint64_t>(driverPosition.hi) << 32) | driverPosition.lo;
+        } else if (driver->getSamplePosition(&driverPosition, &driverTime) == ASE_OK) {
+            position = (static_cast<std::uint64_t>(driverPosition.hi) << 32) | driverPosition.lo;
+        }
+        framesPlayed = position + frames;
+        AudioTimebase::Shared().Publish(position, static_cast<std::int64_t>(
+            (startTick / timingFrequency) * 1'000'000'000ull +
+            (startTick % timingFrequency) * 1'000'000'000ull / timingFrequency));
+#endif
         const auto inputCount = inputChannels.size();
         const auto outputCount = outputChannels.size();
         std::fill(inputPointers.begin(), inputPointers.end(), nullptr);
@@ -209,7 +232,12 @@ struct PhysicalAsioHost::Session {
 
     ~Session() {
         if (!driver) return;
-        if (started) driver->stop();
+        if (started) {
+            driver->stop();
+#ifdef TIMOX_ENGINE_MIDI_CLOCK
+            AudioTimebase::Shared().End();
+#endif
+        }
         if (buffersCreated) driver->disposeBuffers();
         if (gActiveSession.load(std::memory_order_acquire) == this) {
             gActiveSession.store(nullptr, std::memory_order_release);
@@ -565,8 +593,8 @@ bool PhysicalAsioHost::start(std::uint32_t bufferFrames,
         error = "Another physical ASIO callback session is already active";
         return false;
     }
-    gBufferDispatch = [](void* state, long index) noexcept {
-        static_cast<Session*>(state)->Process(index);
+    gBufferDispatch = [](void* state, long index, const ASIOTime* timeInfo) noexcept {
+        static_cast<Session*>(state)->Process(index, timeInfo);
     };
     gRateChanged = &session.sampleRateChanged;
     const ASIOError createResult = session.driver->createBuffers(session.buffers.data(),
@@ -588,8 +616,15 @@ bool PhysicalAsioHost::start(std::uint32_t bufferFrames,
             return false;
         }
     }
+#ifdef TIMOX_ENGINE_MIDI_CLOCK
+    session.framesPlayed = 0;
+    AudioTimebase::Shared().Begin(currentRate, AudioTimebaseSource::Asio);
+#endif
     const ASIOError startResult = session.driver->start();
     if (startResult != ASE_OK) {
+#ifdef TIMOX_ENGINE_MIDI_CLOCK
+        AudioTimebase::Shared().End();
+#endif
         error = DescribeAsioFailure(*session.driver, "start", startResult);
         session.driver->disposeBuffers();
         session.buffersCreated = false;
@@ -606,6 +641,9 @@ void PhysicalAsioHost::stop() noexcept {
     auto& session = *session_;
     if (session.started) {
         session.driver->stop();
+#ifdef TIMOX_ENGINE_MIDI_CLOCK
+        AudioTimebase::Shared().End();
+#endif
         session.started = false;
     }
     if (session.buffersCreated) {

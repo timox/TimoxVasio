@@ -7,6 +7,10 @@
 #include "native_audio_installed_transport_win32.h"
 #include "audio_configuration_store.h"
 #include "application_profile_store.h"
+#if defined(TIMOX_ENGINE_MIDI)
+#include "midi_patchbay.h"
+#include "windows_midi_services_backend.h"
+#endif
 
 #include <windows.h>
 #if defined(VASIO_ENABLE_CRASH_DUMP)
@@ -14,6 +18,7 @@
 #endif
 
 #include <cstdio>
+#include <filesystem>
 #include <iostream>
 #include <string>
 
@@ -121,9 +126,23 @@ int wmain(int argc, wchar_t** argv) {
         std::fprintf(stderr, "Impossible de démarrer le contrôleur audio.\n");
         return 1;
     }
+#if defined(TIMOX_ENGINE_MIDI)
+    std::string midiUnavailable;
+    auto midiBackend = CreateWindowsMidiServicesBackend(midiUnavailable);
+    const auto configurationPath = AudioConfigurationStore::DefaultPath();
+    MidiPatchbay midi(std::move(midiBackend), configurationPath.empty() ? std::filesystem::path{} :
+        std::filesystem::path(configurationPath).parent_path() / L"midi-patchbay.json", midiUnavailable);
+    const auto midiStarted = midi.Start();
+    diagnostics.Write(midiStarted.success ? EngineDiagnostics::Level::Info : EngineDiagnostics::Level::Error, "midi",
+        midiStarted.success ? "MIDI patchbay started" : "MIDI patchbay unavailable: " + midiStarted.error);
+#endif
+
     ControlApiServer api(clients, controller, diagnostics, [] {
         if (gStopEvent) SetEvent(gStopEvent);
     });
+#if defined(TIMOX_ENGINE_MIDI)
+    api.AttachMidiPatchbay(&midi);
+#endif
     std::uint16_t port = 0;
     std::string apiError;
     if (!api.Start(52525, port, apiError)) {
@@ -150,6 +169,9 @@ int wmain(int argc, wchar_t** argv) {
     WaitForSingleObject(gStopEvent, INFINITE);
     SetConsoleCtrlHandler(consoleControlHandler, FALSE);
     api.Stop();
+#if defined(TIMOX_ENGINE_MIDI)
+    midi.Stop();
+#endif
     controller.Stop();
     clients.Stop();
     diagnostics.Write(EngineDiagnostics::Level::Info, "engine", "Engine process stopped");

@@ -14,6 +14,8 @@
 #include <string>
 #include <vector>
 
+class SpscAudioRing;
+
 // Stable persisted identity: one or more ASCII letters, digits, '_' or '-'.
 // Owners must retire runtimes off RT and keep backend workers quiescent before
 // releasing their last generation reference. Process only borrows raw pointers.
@@ -62,6 +64,9 @@ public:
     void Process(const float* const* physicalInputs, float* const* physicalOutputs,
                  std::uint32_t frames, bool physicalOutputsPrecleared = false) noexcept;
     std::vector<AudioMeterSnapshot> ReadMeters();
+    bool StartTestSignal(std::uint32_t processId, const std::vector<std::uint32_t>& inputChannels) noexcept;
+    void StopTestSignal() noexcept;
+    bool SetRecordingEndpoint(const std::string& endpointId, SpscAudioRing* ring) noexcept;
     void SetStageMeasurementsEnabled(bool enabled) noexcept;
     StageCounters ConsumeStageCounters() noexcept;
     bool SetCorrelationPair(const std::string& leftEndpointId,
@@ -141,6 +146,16 @@ private:
     std::unique_ptr<std::atomic<float>[]> shortTermLufs_;
     std::unique_ptr<std::atomic<bool>[]> shortTermLufsReady_;
     std::vector<MeterFilterState> meterFilterStates_;
+    std::vector<float> testSignalSine_;
+    std::atomic<bool> testSignalActive_{false};
+    std::atomic<SpscAudioRing*> recordingRing_{nullptr};
+    std::atomic<std::size_t> recordingEndpointIndex_{static_cast<std::size_t>(-1)};
+    std::atomic<std::size_t> testSignalClientIndex_{static_cast<std::size_t>(-1)};
+    std::atomic<std::uint32_t> testSignalSlotCount_{0};
+    std::array<std::atomic<std::uint32_t>, AudioClientMapping::kChannelCount> testSignalSlots_{};
+    std::size_t testSignalPhaseIndex_ = 0;
+    double testSignalPhaseFraction_ = 0.0;
+    double testSignalPhaseStep_ = 0.0;
     std::array<double, 5> lufsShelf_{};
     std::array<double, 5> lufsHighPass_{};
     std::uint32_t lufsBucketFrames_ = 1;

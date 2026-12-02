@@ -14,8 +14,8 @@ test('preview installer bundles and conditionally removes only its ASIO registra
 
     assert.equal(driver.sha256, hash);
     assert.match(installer, /artifacts\\driver\\TimoxVasio\.dll/);
-    assert.match(installer, /VirtualASIO\\1\.2\.7-test\\TimoxVasio\.dll/);
-    assert.match(installer, /\$R0 == "\$PROGRAMFILES64\\Steinberg\\VirtualASIO\\1\.2\.7-test\\TimoxVasio\.dll"/);
+    assert.match(installer, /VirtualASIO\\1\.2\.7\\TimoxVasio\.dll/);
+    assert.match(installer, /\$R0 == "\$PROGRAMFILES64\\Steinberg\\VirtualASIO\\1\.2\.7\\TimoxVasio\.dll"/);
     assert.match(installer, /stop-preview-processes\.ps1/);
     assert.match(stopScript, /StartsWith\(\$root/);
     assert.match(stopScript, /Modules\.FileName -contains \$DriverPath/);
@@ -25,4 +25,25 @@ test('preview installer bundles and conditionally removes only its ASIO registra
     assert.match(stopScript, /PwarAsioClient\.exe/);
     assert.match(installer, /SetShellVarContext all/);
     assert.match(installer, /Delete "\$SMPROGRAMS\\Timox VASIO Control\.lnk"/);
+});
+
+test('PWAR can be selected independently and removed on upgrade', () => {
+    const root = path.join(__dirname, '..');
+    const installer = fs.readFileSync(path.join(root, 'assets/installer.nsh'), 'utf8');
+    const config = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+    assert.match(installer, /StrCpy \$PwarSelected \$\{BST_UNCHECKED\}[\s\S]*?\$perMachineInstallationFolder\\resources\\backend\\PwarAsioClient\.exe[\s\S]*?StrCpy \$PwarSelected \$\{BST_CHECKED\}/);
+    assert.match(installer, /\$\{NSD_GetState\} \$PwarOption \$PwarSelected/);
+    assert.match(installer, /\$\{If\} \$PwarSelected == \$\{BST_CHECKED\}\s+SetOutPath "\$INSTDIR\\resources\\backend"\s+File [^\n]+PwarAsioClient\.exe/);
+    assert.match(installer, /Delete "\$INSTDIR\\resources\\backend\\PwarAsioClient\.exe"/);
+    assert.match(installer, /!macro customCheckAppRunning\s+!insertmacro _CHECK_APP_RUNNING[\s\S]*?-StopPwarOnly/);
+    assert.ok(!config.build.extraResources.find(resource => resource.to === 'backend').filter.includes('PwarAsioClient.exe'));
+    assert.match(installer, /FileExists\} "\$WINDIR\\Sysnative\\ftd2xx\.dll"[\s\S]*?D2XX \(64-bit\) detected[\s\S]*?D2XX \(64-bit\) not detected/);
+    assert.match(installer, /Linux PipeWire relay and UDP port 8321/);
+});
+
+test('the 1.3 Setup refuses a registered stable 1.2.7 before module selection', () => {
+    const installer = fs.readFileSync(path.join(__dirname, '../assets/installer.nsh'), 'utf8');
+    const initialization = installer.split('!macro customInit')[1].split('!macroend')[0];
+    assert.match(initialization, /ReadRegStr \$0 HKLM [^\n]+abad1ceb-07c8-5fb9-8615-9e424666aab6[^\n]+DisplayVersion/);
+    assert.match(initialization, /\$\{If\} \$0 == "1\.2\.7"[\s\S]*?SetErrorLevel 1\s+Quit[\s\S]*?SSL12PreviouslyInstalled/);
 });

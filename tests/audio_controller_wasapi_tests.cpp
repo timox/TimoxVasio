@@ -2,8 +2,12 @@
 #include "audio_controller.h"
 #include "vasio_client_manager.h"
 #include <audioclient.h>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <mutex>
 #include <stdexcept>
@@ -100,6 +104,124 @@ void NativeCapacityPreparation() {
         Require(prepared && prepared->Bindings().at(0).io->Format().capacityFrames>=1024,
             "valid extreme ratio preparation failed");
     }
+}
+void NameBoundProcessBridge() {
+    std::string error;
+    auto absent=Bridge("missing-app",WasapiStreamKind::ProcessLoopback,L"");
+    absent.open.processName=L"TimoxVasio-no-such-process.exe";
+    auto unavailable=WasapiBridgeManager::Prepare({absent},48000,16,{},[]{return std::make_unique<Backend>(std::make_shared<NativeState>());},error);
+    Require(unavailable && unavailable->Bindings().size()==1 && unavailable->Snapshots().size()==1 &&
+        unavailable->Snapshots()[0].state=="unavailable" && unavailable->Snapshots()[0].matchedProcessIds.empty() &&
+        unavailable->Bindings()[0].io->Format().channels==2,
+        "name-bound bridge must retain a silent stereo graph source while no process is running");
+    AudioRoutingLayout offlineLayout;offlineLayout.physicalDriverId="driver";offlineLayout.sampleRate=48000;
+    offlineLayout.bufferFrames=16;offlineLayout.physicalOutputChannels=1;
+    offlineLayout.wasapiBindings=unavailable->Bindings();
+    offlineLayout.routes={{"saved-offline","wasapi:missing-app:input:1","physical:driver:output:1",0,false}};
+    std::string offlineError;
+    Require(AudioRoutingRuntime::Create(std::move(offlineLayout),offlineError)!=nullptr,
+        "saved process-group routes must remain valid while the group is offline");
+
+    wchar_t image[MAX_PATH]{};
+    const auto length=GetModuleFileNameW(nullptr,image,MAX_PATH);
+    Require(length && length<MAX_PATH,"read current process image name");
+    const auto slash=std::wstring(image,length).find_last_of(L"\\/");
+    auto current=Bridge("current-app",WasapiStreamKind::ProcessLoopback,L"");
+    current.open.processName=std::wstring(image,length).substr(slash==std::wstring::npos?0:slash+1);
+    auto native=std::make_shared<NativeState>();
+    auto manager=WasapiBridgeManager::Prepare({current},48000,16,{},[native]{return std::make_unique<Backend>(native);},error);
+    Require(manager && manager->Bindings().size()==1 && manager->Bindings()[0].groupedProcessLoopback &&
+        manager->Snapshots().size()==1 && manager->Snapshots()[0].matchedProcessIds.size()==1 &&
+        manager->Snapshots()[0].matchedProcessIds[0]==GetCurrentProcessId(),
+        "name-bound bridge must resolve the live process and publish one logical bridge");
+
+    wchar_t temp[MAX_PATH]{},self[MAX_PATH]{};
+    Require(GetTempPathW(MAX_PATH,temp) && GetModuleFileNameW(nullptr,self,MAX_PATH),"read probe paths");
+    const auto probePath=std::wstring(temp)+L"TimoxVasioProcessNameProbe.exe";
+    Require(CopyFileW(self,probePath.c_str(),FALSE)!=FALSE,"copy test executable as a named process probe");
+    struct ProbeChildren {
+        std::vector<PROCESS_INFORMATION> processes;
+        ~ProbeChildren(){for(auto& p:processes){if(p.hProcess){TerminateProcess(p.hProcess,0);WaitForSingleObject(p.hProcess,5000);CloseHandle(p.hProcess);}if(p.hThread)CloseHandle(p.hThread);}}
+    } children;
+    auto launch=[&] {
+        STARTUPINFOW startup{};startup.cb=sizeof(startup);PROCESS_INFORMATION process{};
+        std::wstring command=L"\""+probePath+L"\" --name-probe";
+        std::vector<wchar_t> mutableCommand(command.begin(),command.end());mutableCommand.push_back(L'\0');
+        if(!CreateProcessW(probePath.c_str(),mutableCommand.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,temp,&startup,&process))return false;
+        children.processes.push_back(process);return true;
+    };
+    auto pending=Bridge("late-app",WasapiStreamKind::ProcessLoopback,L"");
+    pending.open.processName=L"TimoxVasioProcessNameProbe.exe";
+    auto dormant=WasapiBridgeManager::Prepare({pending},48000,16,{},[]{return std::make_unique<Backend>(std::make_shared<NativeState>());},error);
+    Require(dormant && dormant->Bindings().size()==1 && launch() && launch(),"start two matching named process probes");
+    auto active=dormant->Reconcile(WasapiBridgeManager::Clock::now()+std::chrono::seconds(3));
+    Require(active && active->Bindings().size()==2 && active->Bindings()[0].bridgeId==active->Bindings()[1].bridgeId &&
+        active->Bindings()[0].groupedProcessLoopback && active->Bindings()[1].groupedProcessLoopback &&
+        active->Snapshots().size()==1 && active->Snapshots()[0].matchedProcessIds.size()==2,
+        "new homonymous instances must join the persisted graph source as one grouped bridge");
+    const auto pollTime=WasapiBridgeManager::Clock::now()+std::chrono::seconds(3);
+    TerminateProcess(children.processes[0].hProcess,0);
+    WaitForSingleObject(children.processes[0].hProcess,5000);
+    auto reduced=active->Reconcile(pollTime+std::chrono::seconds(3));
+    Require(reduced && reduced->Bindings().size()==1 && reduced->Snapshots().size()==1 &&
+        reduced->Snapshots()[0].matchedProcessIds.size()==1,
+        "process exit must remove only its stream while retaining the named bridge");
+    Require(launch(),"restart a matching process probe");
+    auto restarted=reduced->Reconcile(pollTime+std::chrono::seconds(6));
+    Require(restarted && restarted->Bindings().size()==2 && restarted->Snapshots().size()==1 &&
+        restarted->Snapshots()[0].matchedProcessIds.size()==2,
+        "a restarted process must rejoin the same persistent graph bridge");
+    restarted.reset();reduced.reset();active.reset();dormant.reset();
+    DeleteFileW(probePath.c_str());
+}
+void RecordingFileClosesOnStop(const std::wstring& path) {
+    const auto wav=std::filesystem::path(path+L".wav");
+    struct RemoveWav {const std::filesystem::path& path; ~RemoveWav(){std::error_code error;std::filesystem::remove(path,error);}} cleanup{wav};
+    auto native=std::make_shared<NativeState>();
+    VasioClientManager clients;
+    AudioController controller(clients,path,path+L".profiles",{},[native]{return std::make_unique<Backend>(native);});
+    Require(controller.Start(),"recording controller startup");
+    AudioControllerConfiguration config;
+    config.clockSource=AudioClockSource::Software;
+    config.sampleRate=48000;
+    config.bufferFrames=64;
+    config.wasapiBridges={Bridge("sink",WasapiStreamKind::Render,L"render")};
+    const std::string left="wasapi:sink:output:1",right="wasapi:sink:output:2";
+    config.routes={{"tone-left","test-signal:source",left,0,false},
+                   {"tone-right","test-signal:source",right,0,false}};
+    Require(controller.ApplyConfiguration(config).success,"recording graph configuration rejected");
+    Require(controller.StartTestSignal().success,"test tone failed to start");
+    Require(controller.StartRecording(left,right,wav.u8string()).success,"recording failed to start");
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    Require(controller.StopRecording().success,"recording failed to stop");
+    std::ifstream input(wav,std::ios::binary);
+    Require(input.is_open(),"completed WAV cannot be opened while the engine is still running");
+    unsigned char header[58]{};
+    Require(static_cast<bool>(input.read(reinterpret_cast<char*>(header),sizeof(header))),"completed WAV header is truncated");
+    const auto read32=[&](size_t offset){
+        return static_cast<std::uint32_t>(header[offset]) | (static_cast<std::uint32_t>(header[offset+1])<<8) |
+            (static_cast<std::uint32_t>(header[offset+2])<<16) | (static_cast<std::uint32_t>(header[offset+3])<<24);
+    };
+    Require(std::memcmp(header,"RIFF",4)==0 && std::memcmp(header+8,"WAVEfmt ",8)==0 &&
+        read32(16)==18 && header[20]==3 && header[21]==0 && header[36]==0 && header[37]==0,
+        "IEEE float WAV must contain the complete WAVEFORMATEX fields");
+    Require(std::memcmp(header+38,"fact",4)==0 && read32(42)==4 && std::memcmp(header+50,"data",4)==0,
+        "IEEE float WAV must contain a fact chunk before the data");
+    const auto dataBytes=read32(54);
+    Require(dataBytes>0 && dataBytes%8==0 && std::filesystem::file_size(wav)==sizeof(header)+dataBytes,
+        "completed WAV data size does not match the recorded stereo frames");
+    Require(read32(46)==dataBytes/8 && read32(4)==sizeof(header)+dataBytes-8,
+        "completed WAV fact and RIFF sizes must match the recorded stereo frames");
+    bool hasSignal=false;
+    float frame[2]{};
+    while(input.read(reinterpret_cast<char*>(frame),sizeof(frame))) {
+        Require(frame[0]==frame[1],"stereo recording did not preserve the two test-tone routes");
+        hasSignal=hasSignal || frame[0]!=0.0f;
+    }
+    Require(hasSignal,"completed WAV contains no test tone");
+    Require(controller.Snapshot().state=="running","stopping recording stopped the audio graph");
+    input.close();
+    controller.Stop();
 }
 void Transactions(const std::wstring& path){
     auto native=std::make_shared<NativeState>();VasioClientManager clients;
@@ -292,8 +414,12 @@ void PublicationBackoff(const std::wstring& path) {
         "unsafe recovered loopback was not rejected visibly");
     const auto opens=native->opens.load();std::this_thread::sleep_for(std::chrono::milliseconds(100));
     Require(native->opens==opens,"publication failure reopened streams every control tick");
-    Await([&]{const auto snapshot=controller.Snapshot();return native->opens>opens &&
-        !snapshot.wasapiBridges.empty() && snapshot.wasapiBridges[0].retryAttempt>=2;},
+    Await([&]{
+        const auto snapshot=controller.Snapshot();
+        // Either worker may recover first while the other waits to retry publication.
+        return native->opens>opens && std::any_of(snapshot.wasapiBridges.begin(),snapshot.wasapiBridges.end(),
+            [](const auto& bridge){return bridge.state=="retrying" && bridge.retryAttempt>=2;});
+    },
         "publication rejection did not use increasing retry backoff");
     Require(controller.Snapshot().state=="running" && controller.Snapshot().routes.empty() &&
         controller.Snapshot().configuredRoutes.size()==1,"publication rejection destroyed master or saved route");
@@ -326,6 +452,7 @@ void ActiveDefaultFollowsRole(const std::wstring& path) {
 }
 }
 int main(int argc,char** argv){
+    if(argc>1&&std::string(argv[1])=="--name-probe"){Sleep(30000);return 0;}
     wchar_t temp[MAX_PATH]{};GetTempPathW(MAX_PATH,temp);
     const auto path=std::wstring(temp)+L"TimoxVasio-controller-wasapi-"+std::to_wstring(GetCurrentProcessId())+L".json";
     DeleteFileW(path.c_str());
@@ -347,7 +474,14 @@ int main(int argc,char** argv){
             DeleteFileW(path.c_str());DeleteFileW((path+L".profiles").c_str());return 0;
         }catch(const std::exception& e){std::cerr<<e.what()<<'\n';DeleteFileW(path.c_str());return 1;}
     }
-    try{DormantNativePhysicalReservations(path);NativeCapacityPreparation();Transactions(path);OfflineRestoreAndStop(path);PublicationBackoff(path);ActiveDefaultFollowsRole(path);NativeDesireKeepsMaster(path);}catch(const std::exception& e){std::cerr<<e.what()<<'\n';DeleteFileW(path.c_str());return 1;}
+    try{
+        RecordingFileClosesOnStop(path);
+        if(argc<=1 || std::string(argv[1])!="--recording-probe") {
+            DeleteFileW(path.c_str());
+            DormantNativePhysicalReservations(path);NativeCapacityPreparation();NameBoundProcessBridge();Transactions(path);
+            OfflineRestoreAndStop(path);PublicationBackoff(path);ActiveDefaultFollowsRole(path);NativeDesireKeepsMaster(path);
+        }
+    }catch(const std::exception& e){std::cerr<<e.what()<<'\n';DeleteFileW(path.c_str());return 1;}
     DeleteFileW(path.c_str());DeleteFileW((path+L".profiles").c_str());
     std::cout<<"Audio controller WASAPI tests passed\n";
 }

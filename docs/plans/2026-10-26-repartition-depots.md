@@ -23,7 +23,7 @@ Plan établi le 26 octobre 2026 avec trois sous-agents en lecture seule : moteur
 - Seul TimoxVasio est actuellement une racine autorisée en écriture dans cette session. Avant exécution multi-dépôts, rendre les dépôts cibles accessibles en écriture et lire leurs consignes ; les droits décrits par une ancienne reprise ne prouvent pas les droits actuels.
 - Le présent travail autorise la planification, pas les builds, essais audio, installations, publications ou push.
 
-Références : `REPRISE_2026-10-26.md`, `AGENTS.md`, `docs/superpowers/specs/2026-10-26-timox-object-model-design.md`, `PWAR_REPRISE.md`, `PWAR_SUBAGENT_TASK.md`, `patches/pwar/REPLY_TIMOX.md`, `patches/pwar/client/CONTROL.md`.
+Références : `AGENTS.md`, `docs/superpowers/specs/2026-10-26-timox-object-model-design.md`, `patches/pwar/REPLY_TIMOX.md`, `pwar/client/CONTROL.md`.
 
 Les échanges PWAR récents remplacent la coordination par boîte aux lettres Markdown : utiliser un seul sous-agent PWAR et les messages inter-agents, avec le parent responsable du moteur partagé. Les anciens PID, ports libres et autorisations ponctuelles ne valent pas constat actuel.
 

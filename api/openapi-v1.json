@@ -3,7 +3,7 @@
   "info": {
     "title": "TimoxVasio Local Control API",
     "version": "1.1.0",
-    "description": "Control contract for the local TimoxVasio audio engine. API 1.1 retains /api/v1 paths and vasio.api.v1 WebSocket subprotocol. The API binds only to 127.0.0.1. HTTP exposes confirmed state, clockSource (asio or software), clockCapabilities and cached ASIO/WASAPI inventory. Direct TimoxVasio ASIO clients include read-only callback and block-exchange activity; this proves driver callback delivery, not non-silent audio. configuration.apply accepts optional clockSource and wasapiBridges; omission preserves each inside the revision transaction, while wasapiBridges:[] removes all bridges. Bridge arrays replace the complete bridge configuration, with at most 32 unique ASCII IDs of 1..128 letters, digits, underscore or hyphen. Capture, render and endpointLoopback use exactly one explicit endpointId or defaultRole selector. A processLoopback bridge instead requires processId, processCreationTime and processImagePath. It creates a separate Timox-owned graph source by copying shared audio from that process tree; it does not redirect the app's playback or make it a direct Timox ASIO client. If the same app opens TimoxVasio.dll, its ASIO buffers and the copied source remain separate graph objects. Software mode requires physicalDriverId null, integer sampleRate 8000..384000 and bufferFrames 16..8192. configuredWasapiBridges records intent; wasapiBridges reports one status per configured bridge, including disabled or unavailable bridges. generationId is a decimal string; formats and graph ports are available only for allocated generations. Health counters ending in Frames use frames, duration fields use 100 ns, HRESULT errors are signed integers (0 means success), and correctionPpm=(ratio/nominalRatio-1)*1000000. GET state reads cached inventory; GET wasapi-devices explicitly refreshes it. The WebSocket controls audio, routes, measurements and diagnostics. Audio samples use shared memory and never travel through this API."
+    "description": "Control contract for the local TimoxVasio audio engine. API 1.1 retains /api/v1 paths and vasio.api.v1 WebSocket subprotocol. The API binds only to 127.0.0.1. HTTP exposes confirmed state, clockSource (asio or software), clockCapabilities and cached ASIO/WASAPI inventory. Direct TimoxVasio ASIO clients include read-only callback and block-exchange activity; this proves driver callback delivery, not non-silent audio. configuration.apply accepts optional clockSource and wasapiBridges; omission preserves each inside the revision transaction, while wasapiBridges:[] removes all bridges. Bridge arrays replace the complete bridge configuration, with at most 32 unique ASCII IDs of 1..128 letters, digits, underscore or hyphen. Capture, render and endpointLoopback use exactly one explicit endpointId or defaultRole selector. A processLoopback bridge accepts a persistent processName selector that groups matching live process-tree roots under one stable graph source; the legacy processId, processCreationTime and processImagePath selector remains readable. It creates a separate Timox-owned graph source by copying shared audio from that process tree; it does not redirect the app's playback or make it a direct Timox ASIO client. If the same app opens TimoxVasio.dll, its ASIO buffers and the copied source remain separate graph objects. Software mode requires physicalDriverId null, integer sampleRate 8000..384000 and bufferFrames 16..8192. configuredWasapiBridges records intent; wasapiBridges reports one status per configured bridge, including disabled or unavailable bridges. generationId is a decimal string; formats and graph ports are available only for allocated generations. Health counters ending in Frames use frames, duration fields use 100 ns, HRESULT errors are signed integers (0 means success), and correctionPpm=(ratio/nominalRatio-1)*1000000. GET state reads cached inventory; GET wasapi-devices explicitly refreshes it. The WebSocket controls audio, routes, measurements and diagnostics. Audio samples use shared memory and never travel through this API."
   },
   "servers": [
     {
@@ -13,6 +13,221 @@
     }
   ],
   "paths": {
+    "/api/v1/midi": {
+      "get": {
+        "operationId": "getMidiPatchbay",
+        "summary": "Read the MIDI 1.0 patchbay: ports, configuration and route counters",
+        "description": "Re-enumerates the MIDI 1.0 ports (one per group) of native MIDI 1.0 Windows MIDI Services endpoints using the modern Windows.Devices.Midi2 framework; the legacy Windows.Devices.Midi, WinMM and DirectMusic APIs are not used. MIDI 2.0 endpoints are not listed, routed endpoints that came back are reopened and those that disappeared are closed, then the current state is returned. Every MIDI 1.0 port appears whether or not it is routed; routed ports that are absent are listed with online false. Endpoint capability fields such as transport, nativeDataFormat, supportsMultiClient and activeClients are optional because the Windows MIDI Services SDK may not expose every value on every endpoint.",
+        "responses": {
+          "200": {
+            "description": "Patchbay state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MidiPatchbay"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "MIDI_UNAVAILABLE: the engine runs without a MIDI patchbay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/midi/configuration": {
+      "put": {
+        "operationId": "replaceMidiConfiguration",
+        "summary": "Replace all application MIDI 1.0 ports and MIDI routes",
+        "description": "Validates, applies and saves the complete MIDI patchbay to %LOCALAPPDATA%\\TimoxVasio\\midi-patchbay.json. Unchanged virtual ports stay open for applications; renamed ports are recreated. Virtual ports require the Basic MIDI 1.0 Loopback transport (Windows MIDI Services preview 12 Transports package). If a virtual port cannot be created the previous configuration stays in effect. An endpoint that cannot be opened only leaves its routes inactive and is reported in ports[].error. Each application port's In and Out loopbacks are created or removed independently; turning one on or off leaves the other open.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MidiConfiguration"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Applied and saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MidiPatchbay"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_MIDI_CONFIGURATION",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "MIDI_CONFIGURATION_FAILED: not applied, or applied but not saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "MIDI_UNAVAILABLE: Windows MIDI Services is missing or the engine was built without it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/midi/clock": {
+      "put": {
+        "operationId": "setMidiEngineClock",
+        "summary": "Set the engine MIDI clock tempo and transport",
+        "description": "The engine clock (port midi:clock:engine) counts the samples of the reference clock, the clock that paces the audio graph (ASIO driver or software clock): each tick is scheduled at its sample time converted to a send timestamp with the measured reference frequency, so it never drifts from the audio. bpm is saved; transport sends start (FA), continue (FB) or stop (FC) to every port routed from the engine clock and starts or stops the ticks. start and continue require a running reference clock (409 NO_REFERENCE_CLOCK otherwise); if it stops later, the engine clock waits (waitingForReferenceClock) instead of using Windows timers.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "minProperties": 1,
+                "properties": {
+                  "bpm": {
+                    "type": "number",
+                    "minimum": 20,
+                    "maximum": 300
+                  },
+                  "transport": {
+                    "enum": [
+                      "start",
+                      "stop",
+                      "continue"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Applied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MidiPatchbay"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_MIDI_CLOCK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "MIDI_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NO_REFERENCE_CLOCK: start audio on an ASIO driver or on the software clock first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/midi/clock/learn": {
+      "put": {
+        "operationId": "learnMidiClock",
+        "summary": "Begin, commit or cancel learning a MIDI clock signal",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "slot"
+                ],
+                "properties": {
+                  "slot": {
+                    "type": "string"
+                  },
+                  "action": {
+                    "enum": [
+                      "begin",
+                      "commit",
+                      "cancel"
+                    ]
+                  },
+                  "port": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current MIDI patchbay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MidiPatchbay"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_MIDI_LEARN"
+          },
+          "503": {
+            "description": "MIDI_UNAVAILABLE"
+          }
+        }
+      }
+    },
     "/api/v1/pwar": {
       "get": {
         "operationId": "getPwarSettings",
@@ -151,7 +366,7 @@
       "get": {
         "operationId": "controlEngineWebSocket",
         "summary": "Upgrade to the TimoxVasio control WebSocket",
-        "description": "Connect with the vasio.api.v1 subprotocol. engine.start and engine.stop control audio while leaving the local API available; stopping is refused while a TimoxVasio ASIO client is attached. audio.meter events are sent only for routed endpoints at approximately two updates per second and include peakDbfs plus BS.1770 K-weighted shortTermLufs over a 3-second window (null until the window fills). audio.correlation reports a rolling wide-band L/R correlation for one active routed stereo pair. Audio sample transport remains on the ASIO/shared-memory path. See x-websocket for message schemas.",
+        "description": "Connect with the vasio.api.v1 subprotocol. engine.start and engine.stop control audio while leaving the local API available; stopping is refused while a TimoxVasio ASIO client is attached. audio.testSignal.start and audio.testSignal.stop control a fixed 1 kHz, -30 dBFS graph source which follows configured routes. audio.meter events are sent only for routed endpoints at approximately 10 updates per second per endpoint and include peakDbfs plus BS.1770 K-weighted shortTermLufs over a rolling 3-second window (null during initial fill, then refreshed as signal data arrives). This API publication cadence is independent of display refresh and the LUFS window. audio.correlation reports a rolling wide-band L/R correlation for one active routed stereo pair. Audio sample transport remains on the ASIO/shared-memory path. See x-websocket for message schemas.",
         "responses": { "101": { "description": "WebSocket protocol upgrade" } },
         "x-websocket": {
           "subprotocol": "vasio.api.v1",
@@ -162,14 +377,16 @@
               { "$ref": "#/components/schemas/Event" }
             ]
           },
-          "commands": ["engine.start", "engine.stop", "configuration.apply", "audio.correlation.start", "audio.correlation.stop", "performance.measurements.set"],
-          "events": ["engine.status", "devices.changed", "routes.changed", "audio.meter", "audio.stereoPairs.changed", "audio.correlation", "engine.error"]
+          "commands": ["engine.start", "engine.stop", "configuration.apply", "audio.correlation.start", "audio.correlation.stop", "audio.testSignal.start", "audio.testSignal.stop", "audio.recording.start", "audio.recording.stop", "client.routing.publish", "performance.measurements.set"],
+          "events": ["engine.status", "devices.changed", "routes.changed", "audio.meter", "audio.stereoPairs.changed", "audio.correlation", "audio.testSignal.changed", "audio.recording.changed", "client.routing.changed", "engine.error"]
         }
       }
     }
   },
   "components": {
     "schemas": {
+      "MidiPatchbay": { "$ref": "./schemas/api-v1.json#/definitions/midiPatchbay" },
+      "MidiConfiguration": { "$ref": "./schemas/api-v1.json#/definitions/midiConfiguration" },
       "State": { "$ref": "./schemas/api-v1.json#/definitions/state" },
       "PerformanceMeasurements": { "$ref": "./schemas/api-v1.json#/definitions/performanceMeasurements" },
       "Drivers": { "$ref": "./schemas/api-v1.json#/definitions/drivers" },
@@ -186,6 +403,13 @@
       "EngineResetCommand": { "$ref": "./schemas/api-v1.json#/definitions/engineResetCommand" },
       "CorrelationStartCommand": { "$ref": "./schemas/api-v1.json#/definitions/correlationStartCommand" },
       "CorrelationStopCommand": { "$ref": "./schemas/api-v1.json#/definitions/correlationStopCommand" },
+      "TestSignalStartCommand": { "$ref": "./schemas/api-v1.json#/definitions/testSignalStartCommand" },
+      "TestSignalStopCommand": { "$ref": "./schemas/api-v1.json#/definitions/testSignalStopCommand" },
+      "RecordingStartCommand": { "$ref": "./schemas/api-v1.json#/definitions/recordingStartCommand" },
+      "RecordingStopCommand": { "$ref": "./schemas/api-v1.json#/definitions/recordingStopCommand" },
+      "RecordingState": { "$ref": "./schemas/api-v1.json#/definitions/recordingState" },
+      "ClientRoutingReport": { "$ref": "./schemas/api-v1.json#/definitions/clientRoutingReport" },
+      "ClientRoutingPublishCommand": { "$ref": "./schemas/api-v1.json#/definitions/clientRoutingPublishCommand" },
       "PerformanceMeasurementsSetCommand": { "$ref": "./schemas/api-v1.json#/definitions/performanceMeasurementsSetCommand" },
       "Response": { "$ref": "./schemas/api-v1.json#/definitions/response" },
       "Event": { "$ref": "./schemas/api-v1.json#/definitions/event" },

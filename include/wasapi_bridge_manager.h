@@ -3,6 +3,7 @@
 #include "wasapi_bridge.h"
 #include "audio_routing_runtime.h"
 #include <chrono>
+#include <unordered_map>
 
 struct WasapiBridgeSnapshot {
     std::string id;
@@ -12,6 +13,7 @@ struct WasapiBridgeSnapshot {
     std::optional<WasapiBridgeFormat> graphFormat;
     std::uint64_t generation=0,bufferedFrames=0,rejectedFrames=0,silencedFrames=0;
     std::uint32_t retryAttempt=0,retryInMs=0;
+    std::vector<std::uint32_t> matchedProcessIds;
 };
 
 // Control-thread ownership only. A candidate shares unchanged sessions; new
@@ -26,7 +28,7 @@ public:
         const std::vector<WasapiBridgeConfiguration>& desired,std::uint32_t rate,std::uint32_t quantum,
         const std::shared_ptr<WasapiBridgeManager>& previous,const WasapiBridge::BackendFactory& factory,
         std::string& error,bool allowUnavailable=false,const EndpointResolver& resolver={},
-        const std::vector<std::string>& unavailableBridgeIds={});
+        const std::vector<std::string>& unavailableBridgeIds={},const std::vector<AudioRoute>& routes={});
     // Null means no change due. Failures detach the old generation first;
     // retries use monotonic deadlines (250/500/1000/2000/5000 ms), no sleeps.
     std::shared_ptr<WasapiBridgeManager> Reconcile(Clock::time_point now);
@@ -40,8 +42,11 @@ public:
 private:
     struct Session;
     std::shared_ptr<Session> Create(const WasapiBridgeConfiguration& config,std::string& error) const;
+    void EnsureOfflineProcessGroupIo(const std::shared_ptr<Session>& session) const;
     static bool Same(const WasapiBridgeConfiguration& a,const WasapiBridgeConfiguration& b);
     std::vector<std::shared_ptr<Session>> sessions_;
+    std::vector<WasapiBridgeConfiguration> desired_;
+    std::unordered_map<std::string,std::size_t> processGroupChannels_;
     WasapiBridge::BackendFactory factory_;
     EndpointResolver resolver_;
     std::shared_ptr<std::atomic<std::uint64_t>> nextGeneration_;
@@ -49,4 +54,5 @@ private:
     Clock::time_point publicationRetryAt_{};
     std::uint32_t publicationFailures_=0;
     Clock::time_point nextDefaultCheck_{};
+    Clock::time_point nextProcessCheck_{};
 };

@@ -2,6 +2,9 @@
 #include <nlohmann/json.hpp>
 
 #include "control_api_server.h"
+#if defined(TIMOX_ENGINE_MIDI)
+#include "midi_patchbay.h"
+#endif
 #include "native_audio_api.h"
 #include "audio_controller.h"
 #include "routing_graph.h"
@@ -193,9 +196,12 @@ Json wasapiConfigurationsJson(const std::vector<WasapiBridgeConfiguration>& brid
             item["defaultRole"] = *bridge.open.defaultRole == WasapiDefaultRole::Console ? "console" :
                 *bridge.open.defaultRole == WasapiDefaultRole::Multimedia ? "multimedia" : "communications";
         else if (bridge.open.kind == WasapiStreamKind::ProcessLoopback) {
-            item["processId"] = bridge.open.processId;
-            item["processCreationTime"] = std::to_string(bridge.open.processCreationTime);
-            item["processImagePath"] = utf8(bridge.open.processImagePath);
+            if (!bridge.open.processName.empty()) item["processName"] = utf8(bridge.open.processName);
+            else {
+                item["processId"] = bridge.open.processId;
+                item["processCreationTime"] = std::to_string(bridge.open.processCreationTime);
+                item["processImagePath"] = utf8(bridge.open.processImagePath);
+            }
         } else item["endpointId"] = utf8(bridge.open.endpointId);
         result.push_back(std::move(item));
     }
@@ -210,7 +216,8 @@ bool parseWasapiConfigurations(const Json& value, std::vector<WasapiBridgeConfig
         for (auto field = item.begin(); field != item.end(); ++field)
             if (field.key() != "id" && field.key() != "kind" && field.key() != "enabled" &&
                 field.key() != "endpointId" && field.key() != "defaultRole" && field.key() != "bufferDuration100ns" &&
-                field.key() != "processId" && field.key() != "processCreationTime" && field.key() != "processImagePath") return false;
+                field.key() != "processId" && field.key() != "processCreationTime" && field.key() != "processImagePath" &&
+                field.key() != "processName") return false;
         WasapiBridgeConfiguration bridge;
         bridge.id = item["id"].get<std::string>();
         if (item["kind"] == "capture") bridge.open.kind = WasapiStreamKind::Capture;
@@ -223,22 +230,28 @@ bool parseWasapiConfigurations(const Json& value, std::vector<WasapiBridgeConfig
             bridge.enabled = item["enabled"].get<bool>();
         }
         if (bridge.open.kind == WasapiStreamKind::ProcessLoopback) {
-            if (item.contains("endpointId") || item.contains("defaultRole") || !item.contains("processId") ||
-                !item["processId"].is_number_unsigned() || item["processId"].get<std::uint64_t>() == 0 ||
-                item["processId"].get<std::uint64_t>() > UINT32_MAX || !item.contains("processCreationTime") ||
-                !item["processCreationTime"].is_string() || !item.contains("processImagePath") ||
-                !item["processImagePath"].is_string()) return false;
-            const auto creation = item["processCreationTime"].get<std::string>();
-            if (creation.empty() || creation.size() > 20 || !std::all_of(creation.begin(), creation.end(), [](unsigned char c) { return c >= '0' && c <= '9'; })) return false;
-            try { bridge.open.processCreationTime = std::stoull(creation); } catch (...) { return false; }
-            bridge.open.processId = item["processId"].get<std::uint32_t>();
-            if (!WasapiEndpointFromUtf8(item["processImagePath"].get<std::string>(), bridge.open.processImagePath)) return false;
+            if (item.contains("endpointId") || item.contains("defaultRole")) return false;
+            if (item.contains("processName")) {
+                if (item.contains("processId") || item.contains("processCreationTime") || item.contains("processImagePath") ||
+                    !item["processName"].is_string() ||
+                    !WasapiEndpointFromUtf8(item["processName"].get<std::string>(), bridge.open.processName)) return false;
+            } else {
+                if (!item.contains("processId") || !item["processId"].is_number_unsigned() ||
+                    item["processId"].get<std::uint64_t>() == 0 || item["processId"].get<std::uint64_t>() > UINT32_MAX ||
+                    !item.contains("processCreationTime") || !item["processCreationTime"].is_string() ||
+                    !item.contains("processImagePath") || !item["processImagePath"].is_string()) return false;
+                const auto creation = item["processCreationTime"].get<std::string>();
+                if (creation.empty() || creation.size() > 20 || !std::all_of(creation.begin(), creation.end(), [](unsigned char c) { return c >= '0' && c <= '9'; })) return false;
+                try { bridge.open.processCreationTime = std::stoull(creation); } catch (...) { return false; }
+                bridge.open.processId = item["processId"].get<std::uint32_t>();
+                if (!WasapiEndpointFromUtf8(item["processImagePath"].get<std::string>(), bridge.open.processImagePath)) return false;
+            }
         } else if (item.contains("endpointId")) {
-            if (item.contains("defaultRole") || item.contains("processId") || item.contains("processCreationTime") || item.contains("processImagePath")) return false;
+            if (item.contains("defaultRole") || item.contains("processId") || item.contains("processCreationTime") || item.contains("processImagePath") || item.contains("processName")) return false;
             if (!item["endpointId"].is_string() ||
                 !WasapiEndpointFromUtf8(item["endpointId"].get<std::string>(), bridge.open.endpointId)) return false;
         } else {
-            if (item.contains("endpointId") || !item.contains("defaultRole") || item.contains("processId") || item.contains("processCreationTime") || item.contains("processImagePath")) return false;
+            if (item.contains("endpointId") || !item.contains("defaultRole") || item.contains("processId") || item.contains("processCreationTime") || item.contains("processImagePath") || item.contains("processName")) return false;
             if (!item["defaultRole"].is_string()) return false;
             if (item["defaultRole"] == "console") bridge.open.defaultRole = WasapiDefaultRole::Console;
             else if (item["defaultRole"] == "multimedia") bridge.open.defaultRole = WasapiDefaultRole::Multimedia;
@@ -292,8 +305,11 @@ Json wasapiBridgesJson(const AudioControllerSnapshot& state) {
             }
         }
         const auto& h = bridge.health;
+        Json matchedProcessIds = Json::array();
+        for(const auto processId:bridge.matchedProcessIds)matchedProcessIds.push_back(processId);
         result.push_back({{"id", bridge.id}, {"state", bridge.state}, {"generationId", std::to_string(bridge.generation)},
             {"retryAttempt", bridge.retryAttempt}, {"retryInMs", bridge.retryInMs},
+            {"matchedProcessIds",std::move(matchedProcessIds)},
             {"effectiveInfo", std::move(effective)}, {"graphFormat", std::move(graph)},
             {"inputEndpoints", std::move(inputs)}, {"outputEndpoints", std::move(outputs)},
             {"health", {{"error", static_cast<std::int32_t>(h.error)}, {"mmcssError", static_cast<std::int32_t>(h.mmcssError)},
@@ -322,47 +338,6 @@ Json applicationProfilesJson(const std::vector<ApplicationProfile>& profiles) {
 Json endpoint(const std::string& id, const std::string& name,
               const char* direction, long channel) {
     return Json{{"id", id}, {"name", name}, {"direction", direction}, {"channel", channel}};
-}
-
-bool matchesSsl12ChannelLayout(const PhysicalAsioCapabilities& capabilities) {
-    if (capabilities.inputChannels != 16 || capabilities.outputChannels != 8 ||
-        capabilities.inputChannelNames.size() != 16 || capabilities.outputChannelNames.size() != 8)
-        return false;
-
-    for (std::size_t channel = 0; channel < 4; ++channel) {
-        if (capabilities.inputChannelNames[channel] != L"Analogue " + std::to_wstring(channel + 1))
-            return false;
-    }
-    if (capabilities.inputChannelNames[4] != L"Talkback" ||
-        capabilities.inputChannelNames[5] != L"Talkback" ||
-        capabilities.inputChannelNames[6] != L"Loopback L" ||
-        capabilities.inputChannelNames[7] != L"Loopback R")
-        return false;
-    for (std::size_t channel = 8; channel < 16; ++channel) {
-        if (capabilities.inputChannelNames[channel] != L"ADAT " + std::to_wstring(channel - 7))
-            return false;
-    }
-    if (capabilities.outputChannelNames[0] != L"Mon L" ||
-        capabilities.outputChannelNames[1] != L"Mon R")
-        return false;
-    for (std::size_t channel = 2; channel < 8; ++channel) {
-        if (capabilities.outputChannelNames[channel] != L"Out " + std::to_wstring(channel + 1))
-            return false;
-    }
-    return true;
-}
-
-std::string physicalOutputChannelName(const PhysicalAsioDriverInfo& driver,
-                                      const PhysicalAsioCapabilities& capabilities,
-                                      long channel, const std::string& asioName) {
-    static constexpr std::array<const char*, 8> ssl12Names{
-        "Monitor L", "Monitor R", "Line 3", "Line 4",
-        "Headphone A L", "Headphone A R", "Headphone B L", "Headphone B R"
-    };
-    const bool sslAsioSlot = driver.name.rfind("SSL ASIO Driver ", 0) == 0;
-    if (sslAsioSlot && matchesSsl12ChannelLayout(capabilities) && channel >= 1 && channel <= 8)
-        return ssl12Names[static_cast<std::size_t>(channel - 1)];
-    return asioName;
 }
 
 Json meterEvent(const AudioMeterSnapshot& meter) {
@@ -445,6 +420,9 @@ struct ControlApiServer::Impl {
     PwarConfigurationStore pwarConfiguration;
     PwarClientSupervisor pwarClient;
     EngineDiagnostics& diagnostics;
+#if defined(TIMOX_ENGINE_MIDI)
+    MidiPatchbay* midi = nullptr;
+#endif
     std::function<void()> stopRequest;
     std::vector<PhysicalAsioDriverInfo> physicalInventory;
     httplib::Server server;
@@ -457,11 +435,19 @@ struct ControlApiServer::Impl {
     struct CorrelationSelection { std::string id, leftEndpointId, rightEndpointId; };
     std::mutex correlationMutex;
     std::optional<CorrelationSelection> correlationSelection;
+    std::atomic<bool> testSignalActive{false};
+    mutable std::mutex recordingMutex;
+    Json recordingState = {{"active", false}};
+    struct ClientRouting { std::uint64_t connectionId; Json payload; };
+    mutable std::mutex clientRoutingMutex;
+    std::unordered_map<std::string, ClientRouting> clientRoutings;
+    std::atomic<std::uint64_t> nextWebSocketId{1};
     mutable ProcessCpuMonitor processCpu;
 
     Impl(VasioClientManager& manager, AudioController& audioController, EngineDiagnostics& engineDiagnostics,
          std::function<void()> requestStop)
-        : clients(manager), controller(audioController), diagnostics(engineDiagnostics), stopRequest(std::move(requestStop)) {}
+        : clients(manager), controller(audioController), diagnostics(engineDiagnostics),
+          stopRequest(std::move(requestStop)) {}
     ~Impl() { Stop(); }
 
     Json physicalDriversJson() const {
@@ -488,8 +474,7 @@ struct ControlApiServer::Impl {
                     const auto index = static_cast<std::size_t>(channel - 1);
                     const auto channelName = index < state.physicalCapabilities.outputChannelNames.size()
                         ? utf8(state.physicalCapabilities.outputChannelNames[index]) : std::string{};
-                    const auto resolvedName = physicalOutputChannelName(driver,
-                        state.physicalCapabilities, channel, channelName);
+                    const auto& resolvedName = channelName;
                     outputs.push_back(endpoint("physical:" + id + ":output:" + std::to_string(channel),
                         resolvedName.empty() ? driver.name + " Out " + std::to_string(channel)
                             : driver.name + " · " + resolvedName, "output", channel));
@@ -631,6 +616,21 @@ struct ControlApiServer::Impl {
             {"state", hasSignal ? "measuring" : "no_signal"}}}};
     }
 
+    Json testSignalStateJson() const {
+        return Json{{"active", testSignalActive.load(std::memory_order_acquire)},
+            {"frequencyHz", 1000}, {"levelDbfs", -30}};
+    }
+
+    Json clientRoutingsJson() const {
+        Json result = Json::array();
+        std::lock_guard<std::mutex> lock(clientRoutingMutex);
+        for (const auto& [clientId, routing] : clientRoutings) {
+            (void)clientId;
+            result.push_back(routing.payload);
+        }
+        return result;
+    }
+
     Json stateJson() const {
         const auto state = controller.Snapshot();
         const auto bufferHealth = controller.ReadBufferHealth();
@@ -683,7 +683,8 @@ struct ControlApiServer::Impl {
             configuredRoutes.push_back(routeJson(route));
         return Json{{"apiVersion", "1.1"}, {"configurationRevision", state.configurationRevision},
             {"capabilities", {{"wasapiProcessLoopback", supportsWasapiProcessLoopback()}}},
-            {"engine", {{"state", state.state}, {"clockSource", clockSourceJson(state)},
+            {"engine", {{"state", state.state}, {"version", TIMOX_ENGINE_VERSION},
+                         {"revision", TIMOX_ENGINE_REVISION}, {"clockSource", clockSourceJson(state)},
                          {"clockCapabilities", clockCapabilitiesJson(state)}, {"physicalDriverId", std::move(physicalId)},
                          {"sampleRate", std::move(sampleRate)}, {"bufferFrames", std::move(bufferFrames)},
                          {"lastError", std::move(lastError)}}},
@@ -697,10 +698,21 @@ struct ControlApiServer::Impl {
             {"performanceMeasurements", {{"enabled", measurements.enabled},
                 {"sampleEveryCallbacks", 16}, {"window", std::move(measurementWindow)}}},
             {"routes", std::move(routes)}, {"configuredRoutes", std::move(configuredRoutes)},
-            {"stereoPairs", stereoPairsJson()}};
+            {"stereoPairs", stereoPairsJson()}, {"testSignal", testSignalStateJson()},
+            {"recording", recordingJson()},
+            {"clientRoutings", clientRoutingsJson()}};
     }
 
-    Json applyCommand(const Json& request) {
+    Json recordingJson() const {
+        std::lock_guard<std::mutex> lock(recordingMutex);
+        auto result = recordingState;
+        const auto status = controller.ReadRecordingStatus();
+        result["active"] = status.active;
+        result["overrunCount"] = status.overrunCount;
+        return result;
+    }
+
+    Json applyCommand(const Json& request, std::uint64_t websocketId) {
         std::string id;
         if (request.is_object() && request.contains("id") && request["id"].is_string())
             id = request["id"].get<std::string>();
@@ -708,6 +720,82 @@ struct ControlApiServer::Impl {
             !request.contains("command") || !request["command"].is_string())
             return errorEnvelope(id, "INVALID_CONFIGURATION", "Invalid request envelope", "validate");
         diagnostics.Write(EngineDiagnostics::Level::Debug, "api", "Received command " + request["command"].get<std::string>());
+        if (request["command"] == "client.routing.publish") {
+            if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object())
+                return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Expected a complete routing payload", "validate");
+            const auto& payload = request["payload"];
+            const auto stringField = [](const Json& object, const char* key, std::size_t maximum) {
+                return object.contains(key) && object[key].is_string() && !object[key].get_ref<const std::string&>().empty() &&
+                    object[key].get_ref<const std::string&>().size() <= maximum;
+            };
+            const auto unsignedField = [](const Json& object, const char* key) {
+                if (!object.contains(key) || !(object[key].is_number_integer() || object[key].is_number_unsigned())) return false;
+                if (object[key].is_number_integer() && object[key].get<std::int64_t>() < 0) return false;
+                return true;
+            };
+            if (payload.size() != 7 || !stringField(payload, "clientId", 128) ||
+                !unsignedField(payload, "processId") || payload["processId"].get<std::uint64_t>() == 0 ||
+                payload["processId"].get<std::uint64_t>() > UINT32_MAX || !stringField(payload, "processName", 260) ||
+                !unsignedField(payload, "revision") || !payload.contains("sources") || !payload["sources"].is_array() ||
+                payload["sources"].empty() || payload["sources"].size() > 64 || !payload.contains("outputs") ||
+                !payload["outputs"].is_array() || payload["outputs"].empty() || payload["outputs"].size() > 64 ||
+                !payload.contains("routes") || !payload["routes"].is_array() || payload["routes"].size() > 4096)
+                return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid client routing envelope", "validate");
+            const auto processId = payload["processId"].get<std::uint32_t>();
+            const auto attached = clients.GetClientSnapshots();
+            const auto process = std::find_if(attached.begin(), attached.end(), [processId](const auto& client) {
+                return client.info.processId == processId && client.info.driverId == kVasioId;
+            });
+            if (process == attached.end() || utf8(process->info.processName) != payload["processName"].get<std::string>())
+                return errorEnvelope(id, "CLIENT_NOT_ATTACHED", "The published process must be an attached TimoxVasio client", "validate");
+            const auto validChannels = [](const Json& channels) {
+                if (!channels.is_array() || channels.empty() || channels.size() > AudioClientMapping::kChannelCount) return false;
+                std::set<std::uint32_t> unique;
+                for (const auto& channel : channels) {
+                    if (!(channel.is_number_integer() || channel.is_number_unsigned()) ||
+                        (channel.is_number_integer() && channel.get<std::int64_t>() < 1) ||
+                        channel.get<std::uint64_t>() > AudioClientMapping::kChannelCount ||
+                        !unique.insert(channel.get<std::uint32_t>()).second) return false;
+                }
+                return true;
+            };
+            const auto validGain = [](const Json& value) {
+                return value.is_number() && std::isfinite(value.get<double>()) && value.get<double>() >= 0.0 && value.get<double>() <= 16.0;
+            };
+            std::set<std::string> sourceIds, outputIds;
+            for (const auto& source : payload["sources"]) {
+                if (!source.is_object() || source.size() != 5 || !stringField(source, "id", 128) ||
+                    !stringField(source, "name", 128) || !source.contains("inputChannels") || !validChannels(source["inputChannels"]) ||
+                    !source.contains("gain") || !validGain(source["gain"]) || !source.contains("mute") ||
+                    !source["mute"].is_boolean() || !sourceIds.insert(source["id"].get<std::string>()).second)
+                    return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid or duplicate source", "validate");
+            }
+            for (const auto& output : payload["outputs"]) {
+                if (!output.is_object() || output.size() != 4 || !stringField(output, "id", 128) ||
+                    !stringField(output, "name", 128) || !output.contains("outputChannels") || !validChannels(output["outputChannels"]) ||
+                    !output.contains("gain") || !validGain(output["gain"]) ||
+                    !outputIds.insert(output["id"].get<std::string>()).second)
+                    return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid or duplicate output", "validate");
+            }
+            std::set<std::pair<std::string, std::string>> routes;
+            for (const auto& route : payload["routes"]) {
+                if (!route.is_object() || route.size() != 3 || !stringField(route, "sourceId", 128) ||
+                    !stringField(route, "outputId", 128) || !route.contains("gain") || !validGain(route["gain"]) ||
+                    !sourceIds.count(route["sourceId"].get<std::string>()) || !outputIds.count(route["outputId"].get<std::string>()) ||
+                    !routes.emplace(route["sourceId"].get<std::string>(), route["outputId"].get<std::string>()).second)
+                    return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid or duplicate route", "validate");
+            }
+            const auto clientId = payload["clientId"].get<std::string>();
+            {
+                std::lock_guard<std::mutex> lock(clientRoutingMutex);
+                const auto existing = clientRoutings.find(clientId);
+                if (existing != clientRoutings.end() && existing->second.connectionId == websocketId &&
+                    existing->second.payload.value("revision", std::uint64_t{0}) >= payload["revision"].get<std::uint64_t>())
+                    return errorEnvelope(id, "STALE_CLIENT_ROUTING", "Routing revision must increase", "validate");
+                clientRoutings[clientId] = {websocketId, payload};
+            }
+            return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
+        }
         if (request["command"] == "pwar.client.start") {
             if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object() ||
                 request["payload"].size() != 2 || !request["payload"].contains("peerAddress") ||
@@ -766,6 +854,10 @@ struct ControlApiServer::Impl {
                     request["command"] == "engine.start" ? "AUDIO_ENGINE_START_FAILED" : "AUDIO_ENGINE_STOP_FAILED", result.error,
                     request["command"] == "engine.reset" ? "reset" :
                         request["command"] == "engine.start" ? "start" : "stop");
+            if (request["command"] != "engine.start") {
+                controller.StopTestSignal();
+                testSignalActive.store(false, std::memory_order_release);
+            }
             diagnostics.Write(EngineDiagnostics::Level::Info, "engine",
                 request["command"] == "engine.reset" ? "Audio driver reset requested through the API" :
                     request["command"] == "engine.start" ? "Audio engine start requested through the API" :
@@ -790,6 +882,49 @@ struct ControlApiServer::Impl {
             if (request.size() != 2) return errorEnvelope(id, "INVALID_COMMAND", "audio.correlation.stop accepts only id and command", "validate");
             { std::lock_guard<std::mutex> lock(correlationMutex); correlationSelection.reset(); }
             controller.StopCorrelation();
+            return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
+        }
+        if (request["command"] == "audio.recording.start") {
+            if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object() ||
+                request["payload"].size() != 3 || !request["payload"].contains("leftEndpointId") ||
+                !request["payload"]["leftEndpointId"].is_string() || request["payload"]["leftEndpointId"].get<std::string>().empty() ||
+                !request["payload"].contains("rightEndpointId") || !request["payload"]["rightEndpointId"].is_string() ||
+                request["payload"]["rightEndpointId"].get<std::string>().empty() ||
+                !request["payload"].contains("filePath") || !request["payload"]["filePath"].is_string() ||
+                request["payload"]["filePath"].get<std::string>().empty() || request["payload"]["filePath"].get<std::string>().size() > 2048)
+                return errorEnvelope(id, "INVALID_RECORDING", "Expected leftEndpointId, rightEndpointId and filePath", "validate");
+            { std::lock_guard<std::mutex> lock(recordingMutex); if (recordingState.value("active", false)) return errorEnvelope(id, "RECORDING_ALREADY_ACTIVE", "Stop the current recording first", "validate"); }
+            const auto left = request["payload"]["leftEndpointId"].get<std::string>();
+            const auto right = request["payload"]["rightEndpointId"].get<std::string>();
+            const auto path = request["payload"]["filePath"].get<std::string>();
+            const auto result = controller.StartRecording(left, right, path);
+            if (!result.success) return errorEnvelope(id, "RECORDING_START_FAILED", result.error, "start");
+            const auto state = controller.Snapshot();
+            { std::lock_guard<std::mutex> lock(recordingMutex); recordingState = {{"active", true}, {"leftEndpointId", left}, {"rightEndpointId", right}, {"filePath", path}, {"sampleRate", state.sampleRate.value_or(0)}, {"format", "wav-f32le-stereo"}, {"overrunCount", 0}}; }
+            return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
+        }
+        if (request["command"] == "audio.recording.stop") {
+            if (request.size() != 2) return errorEnvelope(id, "INVALID_RECORDING", "audio.recording.stop accepts only id and command", "validate");
+            const auto result = controller.StopRecording();
+            const auto status = controller.ReadRecordingStatus();
+            { std::lock_guard<std::mutex> lock(recordingMutex); recordingState["active"] = status.active; recordingState["overrunCount"] = status.overrunCount; }
+            if (!result.success) return errorEnvelope(id, "RECORDING_STOP_FAILED", result.error, "stop");
+            return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
+        }
+        if (request["command"] == "audio.testSignal.start") {
+            if (request.size() != 2)
+                return errorEnvelope(id, "INVALID_TEST_SIGNAL", "audio.testSignal.start accepts only id and command", "validate");
+            const auto result = controller.StartTestSignal();
+            if (!result.success) return errorEnvelope(id, "TEST_SIGNAL_START_FAILED", result.error, "start");
+            testSignalActive.store(true, std::memory_order_release);
+            return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
+        }
+        if (request["command"] == "audio.testSignal.stop") {
+            if (request.size() != 2)
+                return errorEnvelope(id, "INVALID_TEST_SIGNAL", "audio.testSignal.stop accepts only id and command", "validate");
+            const auto result = controller.StopTestSignal();
+            if (!result.success) return errorEnvelope(id, "TEST_SIGNAL_STOP_FAILED", result.error, "stop");
+            testSignalActive.store(false, std::memory_order_release);
             return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
         }
         if (request["command"] != "configuration.apply")
@@ -859,6 +994,7 @@ struct ControlApiServer::Impl {
         }
 
         std::unordered_map<std::string, RoutingEndpointType> endpointTypes;
+        endpointTypes.emplace("test-signal:source", RoutingEndpointType::VirtualOutput);
         const auto inventory = driversJson();
         for (const auto& driver : inventory["physicalDrivers"]) {
             for (const auto& item : driver["inputEndpoints"])
@@ -894,6 +1030,7 @@ struct ControlApiServer::Impl {
                         device.flow == (bridge.open.kind == WasapiStreamKind::Capture ? WasapiDataFlow::Capture : WasapiDataFlow::Render))
                         channels = device.mixFormat->channels;
             }
+            if (channels == 0 && bridge.open.kind == WasapiStreamKind::ProcessLoopback) channels = 2;
             const bool render = bridge.open.kind == WasapiStreamKind::Render;
             for (std::size_t channel = 1; channel <= channels && channel <= 256; ++channel)
                 endpointTypes.emplace("wasapi:" + bridge.id + (render ? ":output:" : ":input:") + std::to_string(channel),
@@ -956,6 +1093,8 @@ struct ControlApiServer::Impl {
             return errorEnvelope(id, applied.conflict ? "CONFIGURATION_CONFLICT" :
                 "AUDIO_CONFIGURATION_FAILED", applied.error, "apply");
         }
+        controller.StopTestSignal();
+        testSignalActive.store(false, std::memory_order_release);
         diagnostics.Write(EngineDiagnostics::Level::Info, "audio", "Audio configuration applied with " + std::to_string(configuration.routes.size()) + " routes");
         const auto confirmed = controller.Snapshot();
         if (confirmed.physicalDriverId && confirmed.sampleRate && confirmed.bufferFrames)
@@ -1050,6 +1189,10 @@ struct ControlApiServer::Impl {
             }
         });
     }
+
+#if defined(TIMOX_ENGINE_MIDI)
+#include "../engine/src/midi_control_api.inl"
+#endif
 
     void configureRoutes() {
         if (configured) return;
@@ -1176,6 +1319,9 @@ struct ControlApiServer::Impl {
             }
         });
         configureApplicationProfileRoutes();
+#if defined(TIMOX_ENGINE_MIDI)
+        configureMidiRoutes();
+#endif
         const auto optionsHandler = [](const httplib::Request& request, httplib::Response& response) {
             setCors(request, response);
             response.set_header("Access-Control-Allow-Methods", "GET, PUT, OPTIONS");
@@ -1189,6 +1335,10 @@ struct ControlApiServer::Impl {
         server.Options("/api/v1/application-profiles", optionsHandler);
         server.Options("/api/v1/pwar", optionsHandler);
         server.Options("/api/v1/diagnostics", optionsHandler);
+#if defined(TIMOX_ENGINE_MIDI)
+        for (const auto* route : {"/api/v1/midi", "/api/v1/midi/configuration", "/api/v1/midi/clock", "/api/v1/midi/clock/learn"})
+            server.Options(route, optionsHandler);
+#endif
         server.set_pre_request_handler([](const httplib::Request& request, httplib::Response& response) {
             const auto origin = request.get_header_value("Origin");
             if (!validOrigin(origin)) {
@@ -1204,9 +1354,17 @@ struct ControlApiServer::Impl {
         });
         server.WebSocket("/api/v1/ws",
             [this](const httplib::Request&, httplib::ws::WebSocket& websocket) {
+                const auto websocketId = nextWebSocketId.fetch_add(1, std::memory_order_relaxed);
                 websocket.set_read_timeout(std::chrono::milliseconds(100));
                 auto initialState = controller.Snapshot();
                 websocket.send(statusEvent(initialState).dump());
+                websocket.send(Json{{"event", "audio.testSignal.changed"},
+                    {"payload", testSignalStateJson()}}.dump());
+                auto lastTestSignal = testSignalStateJson().dump();
+                auto lastRecordingState = recordingJson().dump();
+                websocket.send(Json{{"event", "audio.recording.changed"},
+                    {"payload", Json::parse(lastRecordingState)}}.dump());
+                auto lastClientRoutings = clientRoutingsJson().dump();
                 auto lastRevision = initialState.revision;
                 auto lastPwarRevision = pwarClient.Revision();
                 websocket.send(Json{{"event", "pwar.client.status"},
@@ -1236,12 +1394,33 @@ struct ControlApiServer::Impl {
                 websocket.send(Json{{"event", "devices.changed"}, {"payload", devices}}.dump());
                 websocket.send(Json{{"event", "audio.stereoPairs.changed"},
                     {"payload", {{"stereoPairs", stereoPairsJson()}}}}.dump());
+                websocket.send(Json{{"event", "client.routing.changed"},
+                    {"payload", {{"clientRoutings", Json::parse(lastClientRoutings)}}}}.dump());
                 while (websocket.is_open()) {
                     std::string message;
                     const auto result = websocket.read(message);
                     if (result == httplib::ws::Timeout) {
                         if (!sendStatusChanges()) break;
                         const auto now = std::chrono::steady_clock::now();
+                        const auto testSignal = testSignalStateJson();
+                        const auto testSignalText = testSignal.dump();
+                        if (testSignalText != lastTestSignal) {
+                            lastTestSignal = testSignalText;
+                            if (!websocket.send(Json{{"event", "audio.testSignal.changed"},
+                                {"payload", testSignal}}.dump())) break;
+                        }
+                        const auto currentRecording = recordingJson().dump();
+                        if (currentRecording != lastRecordingState) {
+                            lastRecordingState = currentRecording;
+                            if (!websocket.send(Json{{"event", "audio.recording.changed"},
+                                {"payload", Json::parse(currentRecording)}}.dump())) break;
+                        }
+                        const auto clientRoutingsText = clientRoutingsJson().dump();
+                        if (clientRoutingsText != lastClientRoutings) {
+                            lastClientRoutings = clientRoutingsText;
+                            if (!websocket.send(Json{{"event", "client.routing.changed"},
+                                {"payload", {{"clientRoutings", Json::parse(clientRoutingsText)}}}}.dump())) break;
+                        }
                         if (now - lastMeterTime >= std::chrono::milliseconds(500)) {
                             lastMeterTime = now;
                             if (!sendAudioMeters()) break;
@@ -1280,7 +1459,7 @@ struct ControlApiServer::Impl {
                     try {
                         request = Json::parse(message);
                         auto pending = std::async(std::launch::async,
-                            [this, request] { return applyCommand(request); });
+                            [this, request, websocketId] { return applyCommand(request, websocketId); });
                         while (pending.wait_for(std::chrono::milliseconds(10)) != std::future_status::ready) {
                             if (!sendStatusChanges()) return;
                         }
@@ -1290,6 +1469,18 @@ struct ControlApiServer::Impl {
                         reply = errorEnvelope("", "INVALID_CONFIGURATION", "Malformed JSON command", "parse");
                     }
                     if (!websocket.send(reply.dump())) break;
+                    if (request.is_object() && (request.value("command", std::string{}) == "audio.recording.start" ||
+                        request.value("command", std::string{}) == "audio.recording.stop") && reply.value("success", false)) {
+                        lastRecordingState = recordingJson().dump();
+                        if (!websocket.send(Json{{"event", "audio.recording.changed"},
+                            {"payload", Json::parse(lastRecordingState)}}.dump())) break;
+                    }
+                    if (request.is_object() && request.value("command", std::string{}) == "client.routing.publish" &&
+                        reply.value("success", false)) {
+                        lastClientRoutings = clientRoutingsJson().dump();
+                        if (!websocket.send(Json{{"event", "client.routing.changed"},
+                            {"payload", {{"clientRoutings", Json::parse(lastClientRoutings)}}}}.dump())) break;
+                    }
                     if (!sendStatusChanges()) break;
                     if (reply.is_object() && reply.value("success", false)) {
                         const auto command = request.is_object()
@@ -1301,16 +1492,38 @@ struct ControlApiServer::Impl {
                             if (!websocket.send(Json{{"event", "audio.stereoPairs.changed"},
                                 {"payload", {{"stereoPairs", stereoPairsJson()}}}}.dump())) break;
                             if (!websocket.send(correlationEvent(std::nullopt).dump())) break;
+                            const auto testSignal = testSignalStateJson();
+                            lastTestSignal = testSignal.dump();
+                            if (!websocket.send(Json{{"event", "audio.testSignal.changed"},
+                                {"payload", testSignal}}.dump())) break;
                         } else if (command == "audio.correlation.start" || command == "audio.correlation.stop" || command == "engine.stop") {
                             std::optional<CorrelationSelection> selection;
                             { std::lock_guard<std::mutex> lock(correlationMutex); selection = correlationSelection; }
                             if (!websocket.send(correlationEvent(selection).dump())) break;
+                            if (command == "engine.stop") {
+                                const auto testSignal = testSignalStateJson();
+                                lastTestSignal = testSignal.dump();
+                                if (!websocket.send(Json{{"event", "audio.testSignal.changed"},
+                                    {"payload", testSignal}}.dump())) break;
+                            }
+                        } else if (command == "audio.testSignal.start" || command == "audio.testSignal.stop" || command == "engine.reset") {
+                            const auto testSignal = testSignalStateJson();
+                            lastTestSignal = testSignal.dump();
+                            if (!websocket.send(Json{{"event", "audio.testSignal.changed"},
+                                {"payload", testSignal}}.dump())) break;
                         }
                     } else if (controller.Snapshot().state == "error") {
                         const auto state = controller.Snapshot();
                         if (!websocket.send(Json{{"event", "engine.error"},
                             {"payload", {{"code", "AUDIO_CONFIGURATION_FAILED"},
                                 {"message", state.lastError}, {"operation", "apply"}}}}.dump())) break;
+                    }
+                }
+                {
+                    std::lock_guard<std::mutex> lock(clientRoutingMutex);
+                    for (auto it = clientRoutings.begin(); it != clientRoutings.end();) {
+                        if (it->second.connectionId == websocketId) it = clientRoutings.erase(it);
+                        else ++it;
                     }
                 }
             },
@@ -1376,6 +1589,12 @@ ControlApiServer::ControlApiServer(VasioClientManager& clients, AudioController&
     std::function<void()> stopRequest)
     : impl_(std::make_unique<Impl>(clients, controller, diagnostics, std::move(stopRequest))) {}
 ControlApiServer::~ControlApiServer() = default;
+
+#if defined(TIMOX_ENGINE_MIDI)
+void ControlApiServer::AttachMidiPatchbay(MidiPatchbay* patchbay) noexcept {
+    impl_->midi = patchbay;
+}
+#endif
 
 bool ControlApiServer::Start(std::uint16_t requestedPort, std::uint16_t& boundPort, std::string& error) {
     return impl_->Start(requestedPort, boundPort, error);

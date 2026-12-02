@@ -32,6 +32,12 @@ add_test(NAME MidiPatchbayTests COMMAND MidiPatchbayTests)
 add_executable(AudioTimebaseTests tests/audio_timebase_tests.cpp src/audio_timebase.cpp)
 target_include_directories(AudioTimebaseTests PRIVATE include)
 add_test(NAME AudioTimebaseTests COMMAND AudioTimebaseTests)
+add_executable(Ssl12ProtocolTests tests/ssl12_protocol_tests.cpp src/ssl12_protocol.cpp)
+target_include_directories(Ssl12ProtocolTests PRIVATE include)
+if(MSVC)
+    target_compile_options(Ssl12ProtocolTests PRIVATE /EHsc)
+endif()
+add_test(NAME Ssl12ProtocolTests COMMAND Ssl12ProtocolTests)
 include(cmake/PwarClient.cmake)
 string(LENGTH "${TIMOX_PWAR_CLIENT_SHA256}" pwar_hash_length)
 if(NOT pwar_hash_length EQUAL 64 OR NOT TIMOX_PWAR_CLIENT_SHA256 MATCHES "^[0-9A-F]+$")
@@ -66,6 +72,8 @@ include_directories(${ASIO_SDK_PATH}/host/pc)
 set(SOURCES
     ${SRC_DIR}/main.cpp
     ${SRC_DIR}/control_api_server.cpp
+    ${SRC_DIR}/ssl12_protocol.cpp
+    ${SRC_DIR}/ssl12_control.cpp
     ${SRC_DIR}/pwar_client_supervisor.cpp
     ${CMAKE_SOURCE_DIR}/vendor/timoxvasio/src/audio_transport.cpp
     ${CMAKE_SOURCE_DIR}/vendor/timoxvasio/src/audio_transport_status_reader.cpp
@@ -90,6 +98,7 @@ set(SOURCES
 if(WIN32)
 
     set(SOURCES ${SOURCES}
+        ${SRC_DIR}/ssl12_transport_win32.cpp
         ${ASIO_SDK_PATH}/host/pc/asiolist.cpp
         ${SRC_DIR}/native_audio_installed_transport_win32.cpp
         ${SRC_DIR}/native_audio_broker_transport.cpp
@@ -108,6 +117,18 @@ if(WIN32)
     if(MSVC)
         target_compile_options(TimoxVirtualAsioEngine PRIVATE /EHsc)
     endif()
+    add_executable(Ssl12ControlTests
+        tests/ssl12_control_tests.cpp
+        src/ssl12_control.cpp
+        src/ssl12_protocol.cpp
+        src/ssl12_transport_win32.cpp)
+    target_include_directories(Ssl12ControlTests PRIVATE ${INCLUDE_DIR} ${SRC_DIR})
+    target_compile_definitions(Ssl12ControlTests PRIVATE NOMINMAX)
+    if(MSVC)
+        target_compile_options(Ssl12ControlTests PRIVATE /EHsc)
+    endif()
+    add_test(NAME Ssl12ControlTests COMMAND Ssl12ControlTests)
+    set_tests_properties(Ssl12ControlTests PROPERTIES TIMEOUT 10)
     add_executable(EngineInstanceGuardTests tests/engine_instance_guard_tests.cpp)
     target_include_directories(EngineInstanceGuardTests PRIVATE ${SRC_DIR})
     add_executable(PwarConfigurationStoreTests tests/pwar_configuration_store_tests.cpp)
@@ -204,45 +225,9 @@ if(WIN32)
         target_link_libraries(TimoxVirtualAsioEngine PRIVATE dbghelp)
     endif()
 
-    # Optional MIDI patchbay backend for Windows MIDI Services (preview 12
-    # runtime). The projection is generated from the Windows.Devices.Midi2
-    # NuGet metadata (0.99.92-preview.11); builds never download it.
     option(TIMOX_ENABLE_WINDOWS_MIDI_SERVICES "Build the Windows MIDI Services patchbay backend" OFF)
-    set(TIMOX_MIDI2_WINMD "" CACHE FILEPATH "Windows.Devices.Midi2.winmd from the Windows.Devices.Midi2 NuGet package")
-    if(TIMOX_ENABLE_WINDOWS_MIDI_SERVICES)
-        # Current C++/WinRT projections use standard coroutines. C++17 selects
-        # MSVC's deprecated experimental coroutine implementation instead.
-        target_compile_features(TimoxVirtualAsioEngine PRIVATE cxx_std_20)
-        if(NOT EXISTS "${TIMOX_MIDI2_WINMD}")
-            message(FATAL_ERROR "Set TIMOX_MIDI2_WINMD to Windows.Devices.Midi2.winmd (NuGet Windows.Devices.Midi2 0.99.92-preview.11)")
-        endif()
-        find_program(TIMOX_CPPWINRT cppwinrt HINTS
-            "${CMAKE_WINDOWS_KITS_10_DIR}/bin/${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}/x64"
-            "$ENV{WindowsSdkVerBinPath}/x64")
-        if(NOT TIMOX_CPPWINRT)
-            message(FATAL_ERROR "cppwinrt.exe was not found in the Windows SDK; set TIMOX_CPPWINRT")
-        endif()
-        get_filename_component(cppwinrt_bin "${TIMOX_CPPWINRT}" DIRECTORY)
-        get_filename_component(midi_windows_sdk_root "${cppwinrt_bin}/../../.." ABSOLUTE)
-        find_path(TIMOX_CPPWINRT_HEADERS winrt/base.h HINTS
-            "${midi_windows_sdk_root}/Include/${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}/cppwinrt"
-            "$ENV{WindowsSdkDir}/Include/${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}/cppwinrt")
-        if(NOT TIMOX_CPPWINRT_HEADERS)
-            message(FATAL_ERROR "Windows SDK C++/WinRT headers are missing; set TIMOX_CPPWINRT_HEADERS")
-        endif()
-        set(midi2_projection "${CMAKE_BINARY_DIR}/generated/midi2-cppwinrt")
-        add_custom_command(OUTPUT "${midi2_projection}/winrt/Windows.Devices.Midi2.h"
-            COMMAND "${TIMOX_CPPWINRT}" -input sdk -input "${TIMOX_MIDI2_WINMD}" -output "${midi2_projection}"
-            DEPENDS "${TIMOX_MIDI2_WINMD}"
-            COMMENT "Generating the C++/WinRT projection for Windows MIDI Services...")
-        add_custom_target(Midi2Projection DEPENDS "${midi2_projection}/winrt/Windows.Devices.Midi2.h")
-        add_dependencies(TimoxVirtualAsioEngine Midi2Projection)
-        set_source_files_properties(${SRC_DIR}/windows_midi_services_backend.cpp PROPERTIES
-            COMPILE_DEFINITIONS TIMOX_ENABLE_WINDOWS_MIDI_SERVICES=1
-            COMPILE_OPTIONS "/bigobj;/permissive-")
-        target_include_directories(TimoxVirtualAsioEngine BEFORE PRIVATE "${midi2_projection}" "${TIMOX_CPPWINRT_HEADERS}")
-        target_link_libraries(TimoxVirtualAsioEngine PRIVATE windowsapp)
-    endif()
+    include(cmake/WindowsMidiServices.cmake)
+    timox_configure_windows_midi(TimoxVirtualAsioEngine "${SRC_DIR}/windows_midi_services_backend.cpp")
 
     add_executable(AsioBufferHealthTests tests/asio_buffer_health_tests.cpp)
     target_include_directories(AsioBufferHealthTests PRIVATE ${INCLUDE_DIR})
@@ -434,6 +419,7 @@ if(WIN32)
         ${ASIO_SDK_PATH}/host/pc
         ${CMAKE_SOURCE_DIR}/vendor
         ${CMAKE_SOURCE_DIR}/vendor/cpp-httplib
+        ${CMAKE_CURRENT_BINARY_DIR}/generated
     )
     target_compile_definitions(ApplicationProfilesApiTests PRIVATE CPPHTTPLIB_WEBSOCKET_MAX_PAYLOAD_LENGTH=1048576)
     target_link_libraries(ApplicationProfilesApiTests PRIVATE
@@ -451,9 +437,12 @@ if(WIN32)
 
     get_target_property(api_test_sources ApplicationProfilesApiTests SOURCES)
     list(REMOVE_ITEM api_test_sources "${CMAKE_SOURCE_DIR}/tests/application_profiles_api_tests.cpp")
+    list(APPEND api_test_sources ${SRC_DIR}/ssl12_control.cpp ${SRC_DIR}/ssl12_protocol.cpp
+        ${SRC_DIR}/ssl12_transport_win32.cpp)
     add_executable(WasapiBridgeApiTests tests/wasapi_bridge_api_tests.cpp ${api_test_sources})
     target_include_directories(WasapiBridgeApiTests PRIVATE ${INCLUDE_DIR} ${SRC_DIR}
-        ${CMAKE_SOURCE_DIR}/vendor ${CMAKE_SOURCE_DIR}/vendor/cpp-httplib)
+        ${CMAKE_SOURCE_DIR}/vendor ${CMAKE_SOURCE_DIR}/vendor/cpp-httplib
+        ${CMAKE_CURRENT_BINARY_DIR}/generated)
     target_compile_definitions(WasapiBridgeApiTests PRIVATE CPPHTTPLIB_WEBSOCKET_MAX_PAYLOAD_LENGTH=1048576)
     target_link_libraries(WasapiBridgeApiTests PRIVATE ole32 oleaut32 winmm user32 ws2_32)
 
@@ -517,7 +506,8 @@ add_custom_command(TARGET ApplicationProfilesApiTests POST_BUILD
 )
 
 
-target_sources(ApplicationProfilesApiTests PRIVATE src/pwar_client_supervisor.cpp vendor/timoxvasio/src/audio_transport_status_reader.cpp)
+target_sources(ApplicationProfilesApiTests PRIVATE src/pwar_client_supervisor.cpp vendor/timoxvasio/src/audio_transport_status_reader.cpp
+    src/ssl12_control.cpp src/ssl12_protocol.cpp src/ssl12_transport_win32.cpp)
 target_sources(WasapiBridgeApiTests PRIVATE src/pwar_client_supervisor.cpp vendor/timoxvasio/src/audio_transport_status_reader.cpp)
 target_link_libraries(ApplicationProfilesApiTests PRIVATE bcrypt)
 target_link_libraries(WasapiBridgeApiTests PRIVATE bcrypt)

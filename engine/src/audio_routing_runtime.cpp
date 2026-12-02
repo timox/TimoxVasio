@@ -1,5 +1,6 @@
 #include "audio_routing_runtime.h"
 #include "native_audio_backend.h"
+#include "spsc_audio_ring.h"
 
 #include <algorithm>
 #include <charconv>
@@ -89,6 +90,15 @@ AudioRoutingRuntime::AudioRoutingRuntime(std::uint32_t frames, std::uint32_t sam
       lufsBucketFrames_((std::max)(1u, sampleRate / 10u)) {
     static_assert(std::atomic<float>::is_always_lock_free,
         "Realtime peak meters require lock-free float atomics");
+    static_assert(std::atomic<std::uint32_t>::is_always_lock_free,
+        "Realtime test signal controls require lock-free channel atomics");
+    testSignalSine_.resize(2048);
+    for (std::size_t index = 0; index < testSignalSine_.size(); ++index)
+        testSignalSine_[index] = static_cast<float>(std::sin(2.0 * 3.14159265358979323846 *
+            static_cast<double>(index) / static_cast<double>(testSignalSine_.size())));
+    testSignalPhaseStep_ = 1000.0 * static_cast<double>(testSignalSine_.size()) /
+        static_cast<double>(sampleRate_);
+    for (auto& slot : testSignalSlots_) slot.store(UINT32_MAX, std::memory_order_relaxed);
     lufsShelf_ = makeHighShelf(static_cast<double>(sampleRate_));
     lufsHighPass_ = makeLufsHighPass(static_cast<double>(sampleRate_));
     for (std::size_t index = 0; index < endpointCount_; ++index) {
@@ -385,6 +395,57 @@ std::vector<AudioMeterSnapshot> AudioRoutingRuntime::ReadMeters() {
     return result;
 }
 
+bool AudioRoutingRuntime::StartTestSignal(std::uint32_t processId,
+    const std::vector<std::uint32_t>& inputChannels) noexcept {
+    if (inputChannels.empty() || inputChannels.size() > testSignalSlots_.size()) return false;
+    const auto client = std::find_if(clients_.begin(), clients_.end(), [processId](const ClientBuffers& item) {
+        return item.client.info.processId == processId;
+    });
+    if (client == clients_.end()) return false;
+    const auto clientIndex = static_cast<std::size_t>(client - clients_.begin());
+    std::array<std::uint32_t, AudioClientMapping::kChannelCount> slots{};
+    for (std::size_t index = 0; index < inputChannels.size(); ++index) {
+        if (inputChannels[index] == 0 || inputChannels[index] > AudioClientMapping::kChannelCount)
+            return false;
+        bool found = false;
+        for (std::uint32_t slot = 0; slot < client->inputStride; ++slot) {
+            if (client->client.mapping->InputChannelAt(slot) == static_cast<int>(inputChannels[index] - 1) &&
+                client->inputEndpointIndices[slot] != static_cast<std::size_t>(-1)) {
+                slots[index] = slot;
+                found = true;
+                break;
+            }
+        }
+        if (!found) return false;
+    }
+    testSignalActive_.store(false, std::memory_order_release);
+    for (std::size_t index = 0; index < testSignalSlots_.size(); ++index)
+        testSignalSlots_[index].store(index < inputChannels.size() ? slots[index] : UINT32_MAX,
+            std::memory_order_relaxed);
+    testSignalClientIndex_.store(clientIndex, std::memory_order_relaxed);
+    testSignalSlotCount_.store(static_cast<std::uint32_t>(inputChannels.size()), std::memory_order_relaxed);
+    testSignalActive_.store(true, std::memory_order_release);
+    return true;
+}
+
+void AudioRoutingRuntime::StopTestSignal() noexcept {
+    testSignalActive_.store(false, std::memory_order_release);
+}
+
+bool AudioRoutingRuntime::SetRecordingEndpoint(const std::string& endpointId, SpscAudioRing* ring) noexcept {
+    if (!ring) {
+        recordingRing_.store(nullptr, std::memory_order_release);
+        recordingEndpointIndex_.store(static_cast<std::size_t>(-1), std::memory_order_relaxed);
+        return true;
+    }
+    const auto binding = std::find_if(meterBindings_.begin(), meterBindings_.end(),
+        [&endpointId](const MeterBinding& item) { return item.endpointId == endpointId; });
+    if (binding == meterBindings_.end()) return false;
+    recordingEndpointIndex_.store(binding->endpointIndex, std::memory_order_relaxed);
+    recordingRing_.store(ring, std::memory_order_release);
+    return true;
+}
+
 bool AudioRoutingRuntime::SetCorrelationPair(const std::string& leftEndpointId,
                                              const std::string& rightEndpointId) noexcept {
     std::size_t left = static_cast<std::size_t>(-1);
@@ -504,6 +565,28 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
         if ((observedClient || !bridges_.empty()) && routingEnd.QuadPart >= routingStart.QuadPart)
             routingTiming_.Add(static_cast<std::uint64_t>(routingEnd.QuadPart - routingStart.QuadPart));
     }
+    if (testSignalActive_.load(std::memory_order_acquire)) {
+        const auto clientIndex = testSignalClientIndex_.load(std::memory_order_relaxed);
+        const auto slotCount = testSignalSlotCount_.load(std::memory_order_relaxed);
+        if (clientIndex < clients_.size() && slotCount <= testSignalSlots_.size()) {
+            auto& client = clients_[clientIndex];
+            constexpr float amplitude = 0.0316227766f; // 1 kHz at -30 dBFS.
+            for (std::uint32_t frame = 0; frame < frames; ++frame) {
+                const float sample = testSignalSine_[testSignalPhaseIndex_] * amplitude;
+                for (std::uint32_t index = 0; index < slotCount; ++index) {
+                    const auto slot = testSignalSlots_[index].load(std::memory_order_relaxed);
+                    if (slot >= client.inputEndpointIndices.size()) continue;
+                    const auto endpoint = client.inputEndpointIndices[slot];
+                    if (endpoint != static_cast<std::size_t>(-1))
+                        destinationSamples_[endpoint * bufferFrames_ + frame] += sample;
+                }
+                testSignalPhaseFraction_ += testSignalPhaseStep_;
+                const auto advance = static_cast<std::size_t>(testSignalPhaseFraction_);
+                testSignalPhaseIndex_ = (testSignalPhaseIndex_ + advance) % testSignalSine_.size();
+                testSignalPhaseFraction_ -= static_cast<double>(advance);
+            }
+        }
+    }
     for (auto& bridge : bridges_)
         if (!bridge.capture)
             bridge.io->WriteRenderBlock(bridge.renderPlanes.data(), frames, bridge.renderPlanes.size());
@@ -583,6 +666,9 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
         const auto index = binding.endpointIndex;
         const float* samples = sourceBlocks_[index]
             ? sourceBlocks_[index] : destinationBlocks_[index];
+        auto* recordingRing = recordingRing_.load(std::memory_order_acquire);
+        if (samples && recordingRing && index == recordingEndpointIndex_.load(std::memory_order_relaxed))
+            recordingRing->Write(samples, frames);
         auto& filter = meterFilterStates_[index];
         if (!samples) {
             peakLinear_[index].store(0.0f, std::memory_order_release);

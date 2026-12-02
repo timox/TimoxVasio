@@ -1,4 +1,5 @@
 const { contextBridge, ipcRenderer } = require('electron');
+const ssl12ModuleInstalled = process.argv.includes('--ssl12-module-installed');
 
 contextBridge.exposeInMainWorld('electronAPI', {
     onEngineConnection: callback => {
@@ -14,6 +15,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
 });
 
 contextBridge.exposeInMainWorld('vasio', {
+    ssl12ModuleInstalled,
+    pwarModuleInstalled: process.argv.includes('--pwar-module-installed'),
+    ssl12Request: (method, body) => ipcRenderer.invoke('ssl12:http-request', method, body),
+    getSsl360Processes: () => ipcRenderer.invoke('ssl12:ssl360-processes'),
+    stopSsl360Processes: () => ipcRenderer.invoke('ssl12:ssl360-action', 'stop'),
+    startSsl360Processes: () => ipcRenderer.invoke('ssl12:ssl360-action', 'start'),
     getState: () => ipcRenderer.invoke('api:get-state'),
     getDrivers: () => ipcRenderer.invoke('api:get-drivers'),
     getWasapiDevices: () => ipcRenderer.invoke('api:get-wasapi-devices'),
@@ -21,14 +28,11 @@ contextBridge.exposeInMainWorld('vasio', {
     getNetworkAddresses: () => ipcRenderer.invoke('system:get-network-addresses'),
     getApplicationProfiles: () => ipcRenderer.invoke('api:get-application-profiles'),
     replaceApplicationProfiles: profiles => ipcRenderer.invoke('api:replace-application-profiles', profiles),
-    getMidi: () => ipcRenderer.invoke('api:get-midi'),
-    replaceMidiConfiguration: configuration => ipcRenderer.invoke('api:replace-midi-configuration', configuration),
-    setMidiClock: settings => ipcRenderer.invoke('api:set-midi-clock', settings),
-    learnMidiClock: settings => ipcRenderer.invoke('api:learn-midi-clock', settings),
     getDiagnostics: limit => ipcRenderer.invoke('api:get-diagnostics', limit),
     setDiagnosticLevel: level => ipcRenderer.invoke('api:set-diagnostic-level', level),
     httpRequest: (method, path, body) => ipcRenderer.invoke('api:http-request', method, path, body),
     executeCommand: command => ipcRenderer.invoke('api:execute-command', command),
+    chooseRecordingPath: () => ipcRenderer.invoke('audio:recording-choose-path'),
     startCorrelation: stereoPairId => ipcRenderer.invoke('api:execute-command', {
         id: `correlation-start-${Date.now()}`, command: 'audio.correlation.start', payload: { stereoPairId }
     }),
@@ -42,6 +46,7 @@ contextBridge.exposeInMainWorld('vasio', {
         id: `engine-stop-${Date.now()}`, command: 'engine.stop'
     }),
     applyConfiguration: configuration => ipcRenderer.invoke('api:configuration-apply', configuration),
+    saveDriverBackup: plan => ipcRenderer.invoke('api:driver-backup', plan),
     subscribeEvents: callback => {
         const listener = (_event, payload) => callback(payload);
         ipcRenderer.on('api:event', listener);

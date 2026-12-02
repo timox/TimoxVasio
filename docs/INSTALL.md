@@ -2,17 +2,20 @@
 
 **Français** | [English](INSTALL.en.md)
 
-Le Setup de Timox VASIO Control installe l'interface, le moteur et le pilote ASIO `TimoxVasio.dll` en une opération. La version portable n'enregistre pas le pilote. Une archive du pilote reste disponible pour une installation manuelle. La DLL et le moteur doivent être de la même version.
+Le Setup de TimoxVasio installe l’interface, le moteur et le pilote ASIO `TimoxVasio.dll`. Utiliser le pilote livré avec cette version ou son archive associée.
 
 Prérequis : Windows 10 ou 11 x64, des applications ASIO 64 bits, les droits administrateur pour enregistrer le pilote et, pour sortir du son, un pilote ASIO physique.
 
 ## Installer depuis une release
 
-1. Télécharger `Timox.VASIO.Control.Setup.<version>.exe` depuis la [dernière release](https://github.com/timox/TimoxVasio/releases/latest).
-2. Lancer le Setup et accepter la demande de droits administrateur Windows. Il copie le pilote dans `C:\Program Files\Steinberg\VirtualASIO\<version>\` et l'enregistre sous le nom ASIO `TimoxVasio`. Le dossier est versionné pour préserver une ancienne DLL encore chargée.
-3. Relancer les applications audio qui avaient chargé une ancienne DLL.
+1. Télécharger `TimoxVasio-1.3.0-Setup.exe` depuis la [dernière release](https://github.com/timox/TimoxVasio/releases/latest).
+2. Fermer les applications ASIO. Le Setup bloque tant que **Timox VASIO Control 1.2.7** est installé. Retirer cette ancienne version depuis **Paramètres → Applications → Applications installées**.
+3. Lancer le Setup et accepter l’élévation Windows. Il enregistre le pilote ASIO sous `C:\Program Files\Steinberg\VirtualASIO\1.2.7\TimoxVasio.dll`.
+4. Démarrer TimoxVasio avant de rouvrir les applications ASIO.
 
-La version portable `Timox.VASIO.Control.<version>.exe` lance l'interface et le moteur sans installer le pilote. Si nécessaire, installer celui-ci depuis `TimoxVasio.Driver.<version>.zip` en exécutant `Installer TimoxVasio.bat` en administrateur après extraction.
+Le Setup propose les modules [SSL 12 et PWAR](MODULES.md). Ils sont décochés lors d’une installation neuve. En mise à niveau, les modules présents sont présélectionnés. Décocher un module retire ses binaires et conserve ses réglages.
+
+Pour une installation manuelle du pilote, extraire `TimoxVasio Driver 1.2.7.zip` livré avec cette release et exécuter `Installer TimoxVasio.bat` en administrateur.
 
 Pour enregistrer la DLL à la main depuis le dossier extrait, dans un PowerShell administrateur :
 

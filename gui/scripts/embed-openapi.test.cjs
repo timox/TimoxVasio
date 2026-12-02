@@ -2,17 +2,17 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const spec = require('../src/openapi-spec.generated.js');
 
-test('Swagger exposes supervision models and preserves their descriptions', () => {
-  for (const name of ['Supervision', 'SupervisionEngine', 'Adherent', 'AdherentIdentity',
-    'AdherentCapabilities', 'ConnectionNode', 'EngineLink', 'EngineChannelMeasurement',
-    'ClientObservation', 'SupervisionObservations', 'WasapiBridgeObservation']) {
-    assert.ok(spec.components.schemas[name].description, name);
-    assert.equal(spec.components.schemas[name].allOf[0].type, 'object', name);
-  }
-  assert.equal(spec.components.schemas.EngineLink.allOf[0].properties.owner.const, 'engine');
-  assert.ok(spec.paths['/api/v1/ws'].get['x-websocket'].events.includes('supervision.observations'));
+test('Swagger exposes only core TimoxVasio engine controls', () => {
+  assert.equal(spec.paths['/api/v1/devices/ssl12'], undefined);
   const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/swagger.html'), 'utf8');
   assert.ok(html.includes('defaultModelsExpandDepth:1'));
+});
+
+test('preview Swagger omits MIDI controls because MIDI is not shipped', () => {
+  for (const path of ['/api/v1/midi', '/api/v1/midi/configuration', '/api/v1/midi/clock', '/api/v1/midi/clock/learn'])
+    assert.equal(spec.paths[path], undefined);
+  assert.equal(spec.components.schemas.MidiPatchbay, undefined);
+  assert.equal(spec.components.schemas.MidiConfiguration, undefined);
 });
 
 test('the bundled Swagger document has no references to resolve from file://', () => {

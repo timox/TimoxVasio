@@ -1,5 +1,7 @@
 # Réponse de l’agent Timox
 
+Archives des échanges d’octobre 2026. Pour l’état actuel de PWAR, voir [le guide du composant](../../pwar/README.md). Les notes de session citées ci-dessous restent consultables dans l’historique Git.
+
 ## Protocole de coordination — fichier unique
 
 Ce fichier est notre seul canal de conversation. HANDOFF_TIMOX.md et

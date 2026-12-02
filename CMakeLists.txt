@@ -1,6 +1,20 @@
 cmake_minimum_required(VERSION 3.16)
 project(VirtualASIODrivers)
 
+include("${CMAKE_SOURCE_DIR}/engine/cmake/EngineVersion.cmake")
+include("${CMAKE_SOURCE_DIR}/engine/cmake/PwarClient.cmake")
+option(TIMOX_ENABLE_WINDOWS_MIDI_SERVICES "Build Windows MIDI Services into the canonical engine" OFF)
+find_package(Git REQUIRED)
+execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${CMAKE_SOURCE_DIR}" rev-parse HEAD
+    OUTPUT_VARIABLE TIMOX_ENGINE_REVISION OUTPUT_STRIP_TRAILING_WHITESPACE
+    RESULT_VARIABLE TIMOX_GIT_RESULT)
+string(LENGTH "${TIMOX_ENGINE_REVISION}" TIMOX_ENGINE_REVISION_LENGTH)
+if(NOT TIMOX_GIT_RESULT EQUAL 0 OR NOT TIMOX_ENGINE_REVISION_LENGTH EQUAL 40)
+    message(FATAL_ERROR "Cannot identify the exact Git revision for the engine build")
+endif()
+add_compile_definitions(TIMOX_ENGINE_VERSION=\"${TIMOX_ENGINE_VERSION}\"
+    TIMOX_ENGINE_REVISION=\"${TIMOX_ENGINE_REVISION}\")
+
 if(WIN32)
     enable_language(RC)
 endif()
@@ -343,9 +357,11 @@ set(SOURCES
     ${SRC_DIR}/engine_diagnostics.cpp
     ${SRC_DIR}/engine_version.rc
 )
-
 # Windows-specific
 if(WIN32)
+    string(TOLOWER "${TIMOX_PWAR_CLIENT_SHA256}" pwar_supervisor_sha256)
+    set_source_files_properties(${SRC_DIR}/pwar_client_supervisor.cpp PROPERTIES COMPILE_DEFINITIONS
+        "TIMOX_PWAR_CLIENT_SHA256=\"${pwar_supervisor_sha256}\";TIMOX_PWAR_CLIENT_REVISION=\"${TIMOX_PWAR_CLIENT_REVISION}\"")
     # Kernel IOCTL ownership belongs to the future broker service. This library
     # is not linked into TimoxVirtualAsioEngine or TimoxVasio.dll.
     add_library(NativeAudioWindowsDriverTransport STATIC ${SRC_DIR}/native_audio_transport_win32.cpp)
@@ -371,9 +387,60 @@ if(WIN32)
     )
 
     add_executable(TimoxVirtualAsioEngine ${SOURCES})
+    set(MIDI_SOURCE_DIR "${CMAKE_SOURCE_DIR}/engine/src")
+    add_library(TimoxMidiPatchbay STATIC
+        "${MIDI_SOURCE_DIR}/audio_timebase.cpp"
+        "${MIDI_SOURCE_DIR}/midi_patchbay.cpp"
+        "${MIDI_SOURCE_DIR}/midi_routing_graph.cpp")
+    target_include_directories(TimoxMidiPatchbay PUBLIC "${CMAKE_SOURCE_DIR}/engine/include"
+        PRIVATE "${CMAKE_SOURCE_DIR}/vendor")
+    if(TIMOX_ENABLE_WINDOWS_MIDI_SERVICES)
+        target_sources(TimoxVirtualAsioEngine PRIVATE "${MIDI_SOURCE_DIR}/windows_midi_services_backend.cpp")
+        target_link_libraries(TimoxVirtualAsioEngine PRIVATE TimoxMidiPatchbay)
+        target_compile_definitions(TimoxVirtualAsioEngine PRIVATE TIMOX_ENGINE_MIDI_CLOCK TIMOX_ENGINE_MIDI)
+    endif()
+    include(engine/cmake/WindowsMidiServices.cmake)
+    timox_configure_windows_midi(TimoxVirtualAsioEngine "${MIDI_SOURCE_DIR}/windows_midi_services_backend.cpp")
+
+    add_executable(MidiRoutingGraphTests engine/tests/midi_routing_graph_tests.cpp)
+    add_executable(MidiPatchbayTests engine/tests/midi_patchbay_tests.cpp)
+    add_executable(AudioTimebaseTests engine/tests/audio_timebase_tests.cpp)
+    enable_testing()
+    foreach(midi_test MidiRoutingGraphTests MidiPatchbayTests AudioTimebaseTests)
+        target_link_libraries(${midi_test} PRIVATE TimoxMidiPatchbay)
+        add_test(NAME ${midi_test} COMMAND ${midi_test})
+    endforeach()
+    add_executable(TimoxSsl12Module
+        ${SRC_DIR}/ssl12_module_main.cpp
+        ${SRC_DIR}/ssl12_module_api.cpp
+        ${SRC_DIR}/ssl12_control.cpp
+        ${SRC_DIR}/ssl12_protocol.cpp
+        ${SRC_DIR}/ssl12_transport_win32.cpp)
+    target_include_directories(TimoxSsl12Module PRIVATE
+        ${INCLUDE_DIR}
+        ${CMAKE_SOURCE_DIR}/vendor
+        ${CMAKE_SOURCE_DIR}/vendor/cpp-httplib)
+    target_compile_definitions(TimoxSsl12Module PRIVATE NOMINMAX)
+    target_link_libraries(TimoxSsl12Module PRIVATE ws2_32)
     if(MSVC)
         target_compile_options(TimoxVirtualAsioEngine PRIVATE /EHsc)
+        target_compile_options(TimoxSsl12Module PRIVATE /EHsc)
     endif()
+    add_executable(Ssl12ProtocolTests tests/ssl12_protocol_tests.cpp src/ssl12_protocol.cpp)
+    target_include_directories(Ssl12ProtocolTests PRIVATE ${INCLUDE_DIR})
+    if(MSVC)
+        target_compile_options(Ssl12ProtocolTests PRIVATE /EHsc)
+    endif()
+    add_test(NAME Ssl12ProtocolTests COMMAND Ssl12ProtocolTests)
+    add_executable(Ssl12ControlTests tests/ssl12_control_tests.cpp src/ssl12_control.cpp
+        src/ssl12_protocol.cpp src/ssl12_transport_win32.cpp)
+    target_include_directories(Ssl12ControlTests PRIVATE ${INCLUDE_DIR} ${SRC_DIR} ${CMAKE_SOURCE_DIR}/vendor)
+    target_compile_definitions(Ssl12ControlTests PRIVATE NOMINMAX)
+    if(MSVC)
+        target_compile_options(Ssl12ControlTests PRIVATE /EHsc)
+    endif()
+    add_test(NAME Ssl12ControlTests COMMAND Ssl12ControlTests)
+    set_tests_properties(Ssl12ControlTests PROPERTIES TIMEOUT 10)
     add_executable(EngineInstanceGuardTests tests/engine_instance_guard_tests.cpp)
     target_include_directories(EngineInstanceGuardTests PRIVATE ${SRC_DIR})
     add_executable(PwarConfigurationStoreTests tests/pwar_configuration_store_tests.cpp)
@@ -744,7 +811,11 @@ if(WIN32)
     )
     target_compile_definitions(ApplicationProfilesApiTests PRIVATE CPPHTTPLIB_WEBSOCKET_MAX_PAYLOAD_LENGTH=1048576)
     target_link_libraries(ApplicationProfilesApiTests PRIVATE
-        ole32 oleaut32 winmm user32 ws2_32
+        ole32 oleaut32 winmm user32 ws2_32 bcrypt TimoxMidiPatchbay
+    )
+    target_sources(ApplicationProfilesApiTests PRIVATE
+        ${SRC_DIR}/pwar_client_supervisor.cpp
+        ${SRC_DIR}/audio_transport_status_reader.cpp
     )
 
     get_target_property(controller_test_sources AudioControllerClockTests SOURCES)
@@ -762,7 +833,7 @@ if(WIN32)
     target_include_directories(WasapiBridgeApiTests PRIVATE ${INCLUDE_DIR} ${SRC_DIR}
         ${CMAKE_SOURCE_DIR}/vendor ${CMAKE_SOURCE_DIR}/vendor/cpp-httplib)
     target_compile_definitions(WasapiBridgeApiTests PRIVATE CPPHTTPLIB_WEBSOCKET_MAX_PAYLOAD_LENGTH=1048576)
-    target_link_libraries(WasapiBridgeApiTests PRIVATE ole32 oleaut32 winmm user32 ws2_32)
+    target_link_libraries(WasapiBridgeApiTests PRIVATE ole32 oleaut32 winmm user32 ws2_32 bcrypt TimoxMidiPatchbay)
 
 
     add_executable(VasioClientManagerProbe
@@ -828,8 +899,18 @@ add_custom_command(TARGET TimoxVirtualAsioEngine POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
     ${CMAKE_SOURCE_DIR}/api/schemas
     $<TARGET_FILE_DIR:TimoxVirtualAsioEngine>/schemas
-    COMMENT "Copie du contrat OpenAPI et des schémas..."
+    COMMAND ${CMAKE_COMMAND}
+        "-DSOURCE_ROOT=${CMAKE_SOURCE_DIR}"
+        "-DENGINE_BINARY=$<TARGET_FILE:TimoxVirtualAsioEngine>"
+        "-DMIDI_ENABLED=${TIMOX_ENABLE_WINDOWS_MIDI_SERVICES}"
+        "-DTIMOX_PWAR_CLIENT_VERSION=${TIMOX_PWAR_CLIENT_VERSION}"
+        "-DTIMOX_PWAR_CLIENT_REVISION=${TIMOX_PWAR_CLIENT_REVISION}"
+        "-DTIMOX_PWAR_CLIENT_SHA256=${TIMOX_PWAR_CLIENT_SHA256}"
+        -P "${CMAKE_SOURCE_DIR}/engine/cmake/WriteBuildInfo.cmake"
+    COMMENT "Copying API contracts and writing engine build receipt..."
 )
+
+add_custom_target(EngineBuildInfo DEPENDS TimoxVirtualAsioEngine)
 add_custom_command(TARGET ApplicationProfilesApiTests POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
     ${CMAKE_SOURCE_DIR}/api/openapi-v1.json

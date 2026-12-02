@@ -26,7 +26,7 @@ test('endpoint tree preserves distinct ports, exposes all channels and opens the
         expect(onAdd).toHaveBeenCalledWith(devices[2], 'render');
         await act(async () => Simulate.change(container.querySelector('input[type="checkbox"]'), { target: { checked: true } }));
         expect(container.textContent).toContain('Disconnected interface');
-        expect(container.querySelector('[data-endpoint-id="old"]').textContent).toContain('Channels unavailable');
+        expect(container.querySelector('[data-endpoint-id="old"]').textContent).toContain('Channel count unavailable');
         await act(async () => Simulate.change(container.querySelector('input[type="search"]'), { target: { value: 'Disconnected' } }));
         expect(container.querySelectorAll('[data-endpoint-id]').length).toBe(1);
         expect(container.querySelector('.wasapi-device-branch').open).toBe(true);

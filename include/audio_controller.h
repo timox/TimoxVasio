@@ -32,6 +32,7 @@
 
 class AudioRoutingRuntime;
 class VasioClientManager;
+class AudioFileRecording;
 struct VasioClientSnapshot;
 
 enum class AudioClockSource { Asio, Software };
@@ -51,6 +52,8 @@ struct AudioControllerResult {
     std::string error;
     bool conflict = false;
 };
+
+struct AudioRecordingStatus { bool active = false; std::uint64_t overrunCount = 0; };
 
 struct AudioControllerSnapshot {
     AudioClockSource clockSource = AudioClockSource::Asio;
@@ -145,6 +148,12 @@ public:
     AudioControllerResult StartCorrelation(const std::string& leftEndpointId,
                                            const std::string& rightEndpointId);
     void StopCorrelation();
+    AudioControllerResult StartRecording(const std::string& leftEndpointId,
+        const std::string& rightEndpointId, const std::string& filePath);
+    AudioControllerResult StopRecording();
+    AudioRecordingStatus ReadRecordingStatus();
+    AudioControllerResult StartTestSignal();
+    AudioControllerResult StopTestSignal();
     AudioCorrelationSnapshot ReadCorrelation();
     ApplicationProfilesSnapshot GetApplicationProfiles();
     ApplicationProfilesUpdateResult ReplaceApplicationProfiles(
@@ -199,6 +208,9 @@ private:
     std::unique_ptr<AudioClockHost> physicalHost_;
     AudioClockSource hostClockSource_ = AudioClockSource::Asio;
     std::unique_ptr<AudioRoutingRuntime> runtime_;
+    std::unique_ptr<AudioFileRecording> recording_;
+    std::unique_ptr<AudioFileRecording> retiredRecording_;
+    std::atomic<std::uint64_t> lastRecordingDroppedBlocks_{0};
     mutable std::mutex stateMutex_;
     AudioControllerSnapshot state_;
     std::deque<AudioControllerSnapshot> events_;

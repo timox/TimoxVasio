@@ -1,7 +1,7 @@
 {
   "name": "timox-vasio",
-  "version": "1.3.0-alpha.1",
-  "description": "TimoxVasio audio control preview",
+  "version": "1.3.0",
+  "description": "TimoxVasio audio control",
   "main": "electron/main.js",
   "homepage": "./",
   "scripts": {
@@ -71,11 +71,8 @@
         "to": "backend",
         "filter": [
           "TimoxVirtualAsioEngine.exe",
-          "PwarAsioClient.exe",
           "engine-build.json",
-          "pwar-build.json",
-          "Windows.Devices.Midi2.dll",
-          "Windows.Devices.Midi2.pri"
+          "pwar-build.json"
         ]
       },
       {
@@ -110,7 +107,7 @@
       "target": [
         "nsis"
       ],
-      "artifactName": "TimoxVasio-${version}-preview.${ext}"
+      "artifactName": "TimoxVasio-${version}-Setup.${ext}"
     },
     "nsis": {
       "oneClick": false,

@@ -33,6 +33,7 @@ bool ValidateWasapiBridgeConfigurations(const std::vector<WasapiBridgeConfigurat
     const auto fail = [&error](const char* message) { error = message; return false; };
     if (bridges.size() > 32) return fail("At most 32 WASAPI bridges are supported");
     std::unordered_set<std::string> ids;
+    std::vector<std::wstring> processNames;
     for (const auto& bridge : bridges) {
         if (bridge.id.empty() || bridge.id.size() > 128 ||
             !std::all_of(bridge.id.begin(), bridge.id.end(), [](unsigned char c) {
@@ -41,10 +42,23 @@ bool ValidateWasapiBridgeConfigurations(const std::vector<WasapiBridgeConfigurat
             }) || !ids.insert(bridge.id).second) return fail("Invalid or duplicate WASAPI bridge ID");
         const auto& config = bridge.open;
         if (config.kind == WasapiStreamKind::ProcessLoopback) {
-            std::string image;
-            if (!config.processId || !config.processCreationTime || !config.endpointId.empty() || config.defaultRole ||
-                !WasapiEndpointToUtf8(config.processImagePath, image) || image.size() > 32768)
-                return fail("Process loopback requires a valid process identity and no endpoint selector");
+            std::string image, processName;
+            const bool hasIdentity = config.processId || config.processCreationTime || !config.processImagePath.empty();
+            const bool validIdentity = config.processId && config.processCreationTime &&
+                WasapiEndpointToUtf8(config.processImagePath, image) && image.size() <= 32768;
+            const bool validName = WasapiEndpointToUtf8(config.processName, processName) &&
+                processName.size() <= 260 && config.processName != L"." && config.processName != L".." &&
+                config.processName.find_first_of(L"\\/") == std::wstring::npos;
+            if (!config.endpointId.empty() || config.defaultRole ||
+                (hasIdentity ? (!validIdentity || !config.processName.empty()) : !validName))
+                return fail("Process loopback requires exactly one valid executable name or legacy process identity");
+            if (!config.processName.empty()) {
+                if (std::any_of(processNames.begin(),processNames.end(),[&](const auto& name) {
+                    return CompareStringOrdinal(name.c_str(),static_cast<int>(name.size()),config.processName.c_str(),
+                        static_cast<int>(config.processName.size()),TRUE)==CSTR_EQUAL;
+                })) return fail("Only one process-name bridge may capture a given executable");
+                processNames.push_back(config.processName);
+            }
         } else {
             if (config.kind != WasapiStreamKind::Capture && config.kind != WasapiStreamKind::Render &&
                 config.kind != WasapiStreamKind::EndpointLoopback) return fail("Unsupported WASAPI bridge kind");

@@ -22,6 +22,8 @@ struct WasapiRoutingBinding {
     std::shared_ptr<WasapiBridgeIo> io;
     std::wstring resolvedEndpointId;
     bool endpointLoopback = false;
+    bool groupedProcessLoopback = false;
+    std::size_t logicalChannels = 0; // Zero uses the native IO channel count.
 };
 
 struct NativeAudioGeneration;
@@ -62,10 +64,14 @@ public:
     void Process(const float* const* physicalInputs, float* const* physicalOutputs,
                  std::uint32_t frames, bool physicalOutputsPrecleared = false) noexcept;
     std::vector<AudioMeterSnapshot> ReadMeters();
+    bool StartTestSignal() noexcept;
+    void StopTestSignal() noexcept;
     void SetStageMeasurementsEnabled(bool enabled) noexcept;
     StageCounters ConsumeStageCounters() noexcept;
     bool SetCorrelationPair(const std::string& leftEndpointId,
                             const std::string& rightEndpointId) noexcept;
+    bool SetRecordingEndpoints(const std::string& leftEndpointId,
+        const std::string& rightEndpointId, class SpscAudioRing* ring) noexcept;
     void StopCorrelation() noexcept;
     AudioCorrelationSnapshot ReadCorrelation() const noexcept;
     bool MatchesClientGenerations(const std::vector<VasioClientSnapshot>& clients) const noexcept;
@@ -83,7 +89,10 @@ private:
         std::shared_ptr<WasapiBridgeIo> owner;
         WasapiBridgeIo* io = nullptr;
         std::size_t endpointBase = 0;
+        std::size_t logicalChannels = 0;
         bool capture = false;
+        bool mixIntoCaptureSource = false;
+        bool clearCaptureGroup = false;
         std::vector<float*> capturePlanes;
         std::vector<const float*> renderPlanes;
     };
@@ -127,9 +136,16 @@ private:
     std::vector<std::uint32_t> routedPhysicalOutputChannels_;
     std::unique_ptr<RoutingGraph> graph_;
     std::vector<float> sourceSamples_;
+    std::vector<float> captureMixScratch_;
     std::vector<float> destinationSamples_;
     std::vector<const float*> sourceBlocks_;
     std::vector<float*> destinationBlocks_;
+    std::size_t testSignalEndpointIndex_ = static_cast<std::size_t>(-1);
+    std::vector<float> testSignalSine_;
+    std::atomic<bool> testSignalActive_{false};
+    std::size_t testSignalPhaseIndex_ = 0;
+    double testSignalPhaseFraction_ = 0.0;
+    double testSignalPhaseStep_ = 0.0;
     std::vector<ClientBuffers> clients_;
     std::vector<BridgeBuffers> bridges_;
     std::vector<std::shared_ptr<NativeAudioGeneration>> nativeGenerations_;
@@ -147,6 +163,9 @@ private:
     std::vector<MeterBinding> meterBindings_;
     std::atomic<std::size_t> correlationLeftIndex_{static_cast<std::size_t>(-1)};
     std::atomic<std::size_t> correlationRightIndex_{static_cast<std::size_t>(-1)};
+    std::atomic<class SpscAudioRing*> recordingRing_{nullptr};
+    std::atomic<std::size_t> recordingLeftIndex_{static_cast<std::size_t>(-1)};
+    std::atomic<std::size_t> recordingRightIndex_{static_cast<std::size_t>(-1)};
     std::atomic<std::uint64_t> correlationGeneration_{0};
     std::atomic<std::uint64_t> correlationPublishedGeneration_{0};
     std::atomic<float> correlationValue_{0.0f};

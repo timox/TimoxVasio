@@ -6,22 +6,33 @@ const hash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).d
 function checkSource(root, lock) {
     const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'))).version;
     const release = lock.release;
-    if (!release || release.channel !== 'alpha' || release.productVersion !== '1.3.0' ||
-        release.status !== '1.3.0-preview-not-released' || release.guiVersion !== version)
+    const stable = version === release?.productVersion;
+    if (!release || release.productVersion !== '1.3.0' || release.guiVersion !== version ||
+        release.channel !== (stable ? 'stable' : 'alpha') || release.testOnly !== !stable ||
+        release.status !== (stable ? '1.3.0-release' : '1.3.0-preview-not-released') ||
+        (!stable && !/^1\.3\.0-alpha\.\d+$/.test(version)))
         throw new Error('Release metadata must match the GUI candidate version/channel');
     if (lock.requiredApiVersion !== '1.1' || release.engine.apiVersion !== lock.requiredApiVersion)
         throw new Error('Release API version mismatch');
-    if (release.driver.version !== '1.2.7-test' || release.driver.bundled !== true)
-        throw new Error('The preview candidate requires the bundled 1.2.7-test driver');
+    if (release.driver.version !== '1.2.7' || release.driver.bundled !== true)
+        throw new Error('The preview candidate requires the bundled 1.2.7 driver');
     const driver = lock.artifacts.find(entry => entry.path === 'artifacts/driver/TimoxVasio.dll');
     if (!driver || driver.sha256 !== release.driver.sha256 || hash(path.join(root, driver.path)) !== driver.sha256)
         throw new Error('Preview driver is missing or does not match its pinned SHA-256');
     for (const component of [release.driver, release.engine, release.pwar])
         if (!/^[a-f0-9]{40}$/.test(component.revision || '')) throw new Error('Missing exact component revision');
-    if (release.engine.windowsMidiServices !== true)
-        throw new Error('The MIDI candidate requires Windows MIDI Services enabled');
+    if (!release.ssl12Module?.optional || release.ssl12Module.defaultSelected !== false)
+        throw new Error('SSL 12 module must be optional and deselected on fresh installs');
+    const ssl12Module = lock.artifacts.find(entry => entry.component === 'ssl12');
+    if (!ssl12Module || !/^[a-f0-9]{40}$/.test(ssl12Module.revision || '') ||
+        hash(path.join(root, ssl12Module.path)) !== ssl12Module.sha256)
+        throw new Error('SSL 12 module is missing or does not match its pinned SHA-256');
+    if (typeof release.engine.windowsMidiServices !== 'boolean')
+        throw new Error('The engine MIDI capability must be declared explicitly');
     if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(release.pwar.version || '') || release.pwar.controlProtocolVersion !== 1)
         throw new Error('PWAR requires an independent product version and control protocol v1');
+    if (release.pwar.optional !== true || release.pwar.defaultSelected !== false)
+        throw new Error('PWAR must be optional and deselected on fresh installs');
     for (const item of lock.schemas || [])
         if (hash(path.join(root, item.path)) !== item.sha256) throw new Error(`Schema hash mismatch: ${item.path}`);
     return release;
@@ -34,11 +45,11 @@ function checkEngine(root, lock) {
     if (receipt.formatVersion !== 1 || receipt.repository !== 'timox/TimoxVasio' || receipt.component !== 'engine' ||
         receipt.version !== release.engine.version || receipt.apiVersion !== release.engine.apiVersion ||
         receipt.revision !== release.engine.revision || receipt.dirty !== false ||
-        receipt.windowsMidiServices !== true || item.revision !== receipt.revision ||
+        receipt.windowsMidiServices !== release.engine.windowsMidiServices || item.revision !== receipt.revision ||
         receipt.pwarClientVersion !== release.pwar.version || receipt.pwarClientRevision !== release.pwar.revision ||
         receipt.pwarClientSha256 !== pwar.sha256 ||
         item.sha256 !== receipt.binarySha256 || hash(path.join(root, item.path)) !== receipt.binarySha256)
-        throw new Error('Engine build does not match the clean, MIDI-enabled release candidate');
+        throw new Error('Engine build does not match the clean release candidate');
     return receipt;
 }
 function checkPwar(root, lock) {
@@ -64,6 +75,7 @@ function assertPackageSourcesCommitted(root) {
         'api/schemas/api-v1.json',
         'artifacts/driver/TimoxVasio.dll',
         'artifacts/backend/TimoxVirtualAsioEngine.exe',
+        'artifacts/backend/TimoxSsl12Module.exe',
         'artifacts/backend/PwarAsioClient.exe',
         'artifacts/backend/engine-build.json',
         'artifacts/backend/pwar-build.json'

@@ -329,7 +329,7 @@ const contentFor = topic => Object.prototype.hasOwnProperty.call(topics, topic) 
 
 export function AudioHelpContent({ topic }) {
     const content = contentFor(topic);
-    return <div className="audio-help-content">
+    return <div className={topic === 'wasapi' ? 'audio-help-content audio-help-content--wasapi' : 'audio-help-content'}>
         {topic === 'wasapi' && <AudioAdhesionDiagram />}
         <p className="audio-help-intro">{content.intro}</p>
         {content.sections.map(([heading, paragraphs]) => <section key={heading}>
@@ -428,7 +428,7 @@ export default function AudioHelpDialog({ topic, onClose }) {
     return createPortal(<div className="audio-help-backdrop" onMouseDown={event => {
         if (event.target === event.currentTarget) onClose();
     }}>
-        <section className="audio-help-dialog" ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+        <section className="audio-help-dialog" data-topic={topic} ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId}>
             <header className="audio-help-header">
                 <h2 id={titleId}>{content.title}</h2>
                 <button type="button" ref={closeButton} onClick={onClose}>Close help</button>

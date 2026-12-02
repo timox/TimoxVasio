@@ -11,10 +11,26 @@ execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${SOURCE_ROOT}" status --porcela
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "Cannot determine whether PWAR sources are clean")
 endif()
+set(generated_paths
+    "gui/api/openapi-v1.json"
+    "gui/api/schemas/api-v1.json"
+    "gui/artifacts.lock.json"
+    "gui/artifacts/driver/TimoxVasio.dll"
+    "gui/artifacts/backend/TimoxVirtualAsioEngine.exe"
+    "gui/artifacts/backend/PwarAsioClient.exe"
+    "gui/artifacts/backend/engine-build.json"
+    "gui/artifacts/backend/pwar-build.json")
+string(REPLACE "\n" ";" changed_files "${changes}")
 set(dirty false)
-if(NOT "${changes}" STREQUAL "")
-    set(dirty true)
-endif()
+foreach(entry IN LISTS changed_files)
+    if(NOT "${entry}" STREQUAL "")
+        string(SUBSTRING "${entry}" 3 -1 changed_file)
+        if(NOT changed_file IN_LIST generated_paths)
+            set(dirty true)
+            break()
+        endif()
+    endif()
+endforeach()
 file(SHA256 "${BINARY_FILE}" binary_hash)
 get_filename_component(binary_name "${BINARY_FILE}" NAME)
 file(WRITE "${OUTPUT_FILE}"

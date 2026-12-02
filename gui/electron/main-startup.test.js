@@ -1,14 +1,17 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 
-async function launch(ownsLock) {
+async function launch(ownsLock, isPackaged = true, appData = '/app-data', pwarInstalled = false) {
     const calls = { fetch: 0, spawn: 0, windows: 0, quit: 0, focus: 0, restore: 0, paths: {}, name: null };
+    const handlers = new Map();
     const app = Object.assign(new EventEmitter(), {
-        isPackaged: true,
-        getPath: () => '/app-data',
+        isPackaged,
+        getPath: key => calls.paths[key] || appData,
         setPath: (key, value) => { calls.paths[key] = value; },
         setName: value => { calls.name = value; },
         requestSingleInstanceLock: () => ownsLock,
@@ -16,7 +19,7 @@ async function launch(ownsLock) {
         quit: () => { calls.quit++; }
     });
     class Window extends EventEmitter {
-        constructor() { super(); calls.windows++; this.webContents = { send() {} }; }
+        constructor(options) { super(); calls.windows++; calls.webPreferences = options.webPreferences; this.webContents = { send() {}, openDevTools() {} }; }
         loadURL() {}
         isDestroyed() { return false; }
         isMinimized() { return true; }
@@ -26,20 +29,31 @@ async function launch(ownsLock) {
     vm.runInNewContext(fs.readFileSync(require.resolve('./main'), 'utf8'), {
         require: name => {
             if (name === 'electron') return { app, BrowserWindow: Window,
-                ipcMain: { handle() {} }, Menu: { buildFromTemplate: x => x, setApplicationMenu() {} } };
+                ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
+                Menu: { buildFromTemplate: x => x, setApplicationMenu() {} } };
+            if (name === 'fs') return { ...fs, readFileSync(file, ...args) {
+                if (String(file).includes('build_codex_110') && String(file).endsWith('engine-build.json'))
+                    return JSON.stringify({ version: '1.3.0-alpha.2', revision: 'b'.repeat(40) });
+                return fs.readFileSync(file, ...args);
+            }, statSync(file, ...args) {
+                if (path.basename(file) !== 'PwarAsioClient.exe') return fs.statSync(file, ...args);
+                calls.pwarPath = file;
+                if (!pwarInstalled) throw new Error('PWAR module inaccessible');
+                return { isFile: () => true };
+            } };
             if (name === './engine-process') return { launchEngine() { calls.spawn++; throw new Error('Unexpected spawn'); } };
             if (name === 'ws') return class WebSocket {};
             if (name === './api-client') return { ApiClient: class ApiClient {} };
-            if (name === './engine-discovery') return { discoverEngine: async (_fetch, options) => { calls.fetch++;
+            if (name === './engine-discovery') return { discoverEngine: async (_fetch, options) => { calls.fetch++; calls.discoveryOptions = options;
                 assert.equal(options.requiredApiVersion, '1.1');
                 assert.equal(options.requiredEngineVersion, '1.3.0-alpha.2');
                 assert.match(options.requiredEngineRevision, /^[a-f0-9]{40}$/); return 52525; } };
             return require(name);
         },
-        __dirname, process, fetch: () => {}, console: { log() {}, error() {} }
+        __dirname, process: { ...process, resourcesPath: '/resources' }, fetch: () => {}, console: { log() {}, error() {} }
     });
     await new Promise(resolve => setImmediate(resolve));
-    return { calls, app };
+    return { calls, app, handlers };
 }
 test('second GUI quits before discovery, engine launch or window creation', async () => {
     const { calls, app } = await launch(false);
@@ -55,9 +69,43 @@ test('first GUI reuses engine and second launch restores its existing window', a
     assert.equal(calls.name, 'TimoxVSSC');
     assert.equal(calls.paths.userData, require('path').join('/app-data', 'timox-vsounddealer'));
     assert.equal(calls.windows, 1);
+    assert.ok(!calls.webPreferences.additionalArguments.includes('--pwar-module-installed'));
     app.emit('second-instance');
     assert.equal(calls.restore, 1);
     assert.equal(calls.focus, 1);
     assert.equal(calls.windows, 1);
     assert.equal(calls.spawn, 0);
+});
+test('only an installed PWAR binary advertises the module without launching it', async () => {
+    const { calls } = await launch(true, true, '/app-data', true);
+    assert.equal(calls.pwarPath, path.join('/resources', 'backend', 'PwarAsioClient.exe'));
+    assert.ok(calls.webPreferences.additionalArguments.includes('--pwar-module-installed'));
+    assert.equal(calls.spawn, 0);
+});
+test('development GUI pins discovery to the canonical engine build receipt', async () => {
+    const { calls } = await launch(true, false);
+    assert.equal(calls.discoveryOptions.requiredEngineVersion, '1.3.0-alpha.2');
+    assert.equal(calls.discoveryOptions.requiredEngineRevision, 'b'.repeat(40));
+});
+
+test('driver backups are complete separate JSON files in the user profile', async t => {
+    const appData = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'timox-driver-backup-'));
+    t.after(() => fs.promises.rm(appData, { recursive: true, force: true }));
+    const { handlers } = await launch(false, true, appData);
+    const save = handlers.get('api:driver-backup');
+    const route = { id: 'out', sourceEndpointId: 'virtual:TimoxVasio:42:output:1',
+        destinationEndpointId: 'physical:old:output:1', gainDb: -2, mute: false };
+    const plan = { targetDriverId: 'new', previousConfiguration: { physicalDriverId: 'old',
+        sampleRate: 48000, bufferFrames: 256, routes: [route] }, routes: [route] };
+    const backups = await Promise.all([save(null, plan), save(null, plan)]);
+    const directory = path.join(appData, 'timox-vsounddealer', 'driver-backups');
+    assert.notEqual(backups[0], backups[1]);
+    assert.deepEqual((await fs.promises.readdir(directory)).sort(), backups.map(file => path.basename(file)).sort());
+    for (const file of backups) {
+        assert.equal(path.dirname(file), directory);
+        const { createdAt, formatVersion, ...savedPlan } = JSON.parse(await fs.promises.readFile(file, 'utf8'));
+        assert.equal(formatVersion, 1);
+        assert.ok(Number.isFinite(Date.parse(createdAt)));
+        assert.deepEqual(savedPlan, plan);
+    }
 });

@@ -1,10 +1,13 @@
 # Licence et nom du produit
 
-**Français** | [English](LICENSING.en.md)
+Le code original du projet TimoxVasio est distribué sous licence GNU GPL version 3, version exacte (`GPL-3.0-only`). Dans le dépôt, le texte intégral se trouve dans [LICENSE](../LICENSE). Dans l’application installée, il se trouve dans `resources/legal/LICENSE.txt`.
 
-Le code original du projet TimoxVasio est distribué sous licence GNU GPL version 3, version exacte (`GPL-3.0-only`). Le texte intégral est dans [LICENSE](../LICENSE).
+Le SDK ASIO propose la GPLv3 ou une licence propriétaire Steinberg. Ses fichiers et les autres composants tiers conservent leurs propres avis de licence. [Licence SDK ASIO livrée avec l’application](ASIO-SDK-LICENSE.txt) · [Portail développeur Steinberg](https://www.steinberg.net/developers/).
 
-Ce choix permet de publier le projet avec la voie libre du SDK ASIO Steinberg : le SDK propose la GPLv3 ou une licence propriétaire Steinberg, et ses fichiers conservent leurs propres avis. Le projet ne peut donc pas être présenté comme un ensemble MIT. Voir les [conditions du SDK conservées dans le dépôt](../asiosdk/LICENSE.txt) et le [portail développeur Steinberg](https://www.steinberg.net/developers/). Les composants tiers sous `vendor/` conservent leurs licences respectives; la licence de ce dépôt ne les remplace pas.
+## Modules et sources amont
+
+- **SSL 12.** Le protocole public et les captures de Douze sont sous CC0 1.0. Le code de Douze est sous AGPL-3.0-or-later. L’en-tête TimoxVasio `include/ssl12_protocol.h` cite `tools/sslctl.py` pour l’adaptation des fonctions de mixage. [Protocole Douze](https://github.com/xenicle/douze/blob/main/PROTOCOL.md) · [Code cité](https://github.com/xenicle/douze/blob/main/tools/sslctl.py) · [Avis de licence Douze](https://github.com/xenicle/douze/blob/main/COPYING.md).
+- **PWAR.** PipeWire ASIO Relay est un projet GPLv3. Le manifeste d’import TimoxVasio consigne la révision amont et les empreintes des fichiers repris. [Projet PWAR](https://github.com/ripxorip/PWAR) · [Dépôt TimoxVasio](https://github.com/timox/TimoxVasio).
 
 ## Nom du produit
 

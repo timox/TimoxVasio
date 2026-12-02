@@ -67,6 +67,40 @@ const withClockApp = async (initialState, check) => {
     }
 };
 
+test('the signal generator is added from the graph menu and started from its block', async () => {
+    const sourceEndpointId = 'test-signal:source';
+    const destinationEndpointId = 'physical:interface-1:output:1';
+    await withClockApp({ ...state, apiVersion: '1.1', testSignal: { active: false, frequencyHz: 1000, levelDbfs: -30 } }, async container => {
+        await act(async () => container.querySelectorAll('.view-tabs > button')[1].click());
+        expect(container.querySelector(`[data-port-id="${sourceEndpointId}"]`)).toBeNull();
+        await chooseContextAction(container.querySelector('.patchbay-flow'), 'Add signal generator');
+        const port = container.querySelector(`[data-port-id="${sourceEndpointId}"]`);
+        expect(port?.textContent).toContain('Fixed sine');
+        const generator = port.closest('.patchbay-interface');
+        expect(generator.querySelector('.patchbay-interface-title strong').textContent).toBe('Signal generator');
+        expect(container.querySelector('.patchbay-toolbar .patchbay-test-controls')).toBeNull();
+        await act(async () => port.click());
+        const output = container.querySelector(`[data-port-id="${destinationEndpointId}"]`);
+        expect(output).not.toBeNull();
+        await act(async () => output.click());
+        await act(async () => container.querySelector('.apply-configuration').click());
+        expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({
+            routes: [expect.objectContaining({ sourceEndpointId, destinationEndpointId })]
+        }));
+        await act(async () => generator.querySelector('.patchbay-test-controls button').click());
+        expect(window.vasio.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ command: 'audio.testSignal.start' }));
+    });
+});
+
+test('a saved test route reveals the generator when opening the graph', async () => {
+    const route = { id: 'test-route', sourceEndpointId: 'test-signal:source',
+        destinationEndpointId: 'physical:interface-1:output:1', gainDb: 0, mute: false };
+    await withClockApp({ ...state, apiVersion: '1.1', routes: [], configuredRoutes: [route], testSignal: { active: false } }, async container => {
+        await act(async () => container.querySelectorAll('.view-tabs > button')[1].click());
+        expect(container.querySelector('[data-port-id="test-signal:source"]')).not.toBeNull();
+    });
+});
+
 test('subject tabs isolate API and analysis while keeping the console draft', async () => {
     await withClockApp(state, async container => {
         const section = async name => act(async () => Simulate.click([...container.querySelectorAll('.view-tabs > button')].find(button => button.textContent === name)));
@@ -101,7 +135,7 @@ test('WASAPI field help preserves the bridge draft and live counters stay outsid
         await act(async () => Simulate.click(container.querySelector('#wasapi-tab-devices')));
         await act(async () => Simulate.click([...container.querySelectorAll('button')].find(button => button.textContent === 'Configure mic')));
         const dialog = document.querySelector('[aria-label="Configure Windows audio bridge"]');
-        const help = dialog.querySelector('[aria-label="Choose the audio direction"]');
+        const help = dialog.querySelector('[aria-label="How do the bridge scopes differ?"]');
         help.focus();
         await act(async () => Simulate.click(help));
         expect(document.querySelector('.audio-help-dialog')).not.toBeNull();
@@ -179,12 +213,12 @@ test('API 1.1 bridges create, edit, disable and remove through context actions a
             mixFormat: null, error: 'Unsupported device format' }], wasapiInventoryError: null };
     await withClockApp(initial, async container => {
         const button = text => [...document.querySelectorAll('button')].find(item => item.textContent === text);
-        expect(container.textContent).toContain('Windows audio devices (WASAPI)');
+        expect(container.textContent).toContain('Windows audio');
         await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
         await chooseContextAction(container.querySelector('.patchbay-flow'), 'Add Windows audio bridge…');
         const field = name => document.querySelector(`[aria-label="${name}"]`);
         await act(async () => Simulate.change(field('Bridge ID'), { target: { value: 'desk' } }));
-        await act(async () => Simulate.change(field('Windows endpoint'), { target: { value: 'mic-device' } }));
+        await act(async () => Simulate.change(document.querySelector('input[name="wasapi-endpoint"][value="mic-device"]'), { target: { checked: true } }));
         expect(document.querySelector('[role="dialog"]').textContent).toContain('Unsupported device format');
         await act(async () => Simulate.click(button('Save bridge to draft')));
         expect(container.querySelector('[data-node-key="wasapi:desk"]')).not.toBeNull();
@@ -265,8 +299,9 @@ test.each(['render', 'endpointLoopback'])('Windows bridge %s selects render endp
         await chooseContextAction(container.querySelector('.patchbay-flow'), 'Add Windows audio bridge…');
         const field = name => document.querySelector(`[aria-label="${name}"]`);
         await act(async () => Simulate.change(field('Bridge ID'), { target: { value: kind } }));
-        await act(async () => Simulate.change(field('Bridge kind'), { target: { value: kind } }));
-        expect([...field('Windows endpoint').options].map(option => option.value)).toEqual(['', 'speaker']);
+        await act(async () => Simulate.change(document.querySelector('input[name="wasapi-bridge-scope"]'), { target: { checked: true } }));
+        await act(async () => Simulate.change(document.querySelector(`input[name="wasapi-device-mode"][value="${kind}"]`), { target: { checked: true } }));
+        expect([...document.querySelectorAll('input[name="wasapi-endpoint"]')].map(option => option.value)).toEqual(['speaker']);
         await act(async () => Simulate.change(field('Bridge selection'), { target: { value: 'default' } }));
         await act(async () => Simulate.change(field('Default endpoint role'), { target: { value: 'multimedia' } }));
         await act(async () => Simulate.click([...document.querySelectorAll('button')].find(button => button.textContent === 'Save bridge to draft')));
@@ -373,14 +408,23 @@ test('editing a durable route preserves its app ID alongside an existing PID rou
 
 test('PWAR settings open from the graph menu without changing audio configuration', async () => {
     await withClockApp(state, async container => {
+        window.vasio.pwarModuleInstalled = true;
         window.vasio.httpRequest = jest.fn().mockResolvedValue({ status: 200,
             body: { address: '192.168.66.2', port: 8321, exists: false } });
         await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
-        await chooseContextAction(container.querySelector('.patchbay-flow'), 'Configure PWAR / PipeWire…');
+        await chooseContextAction(container.querySelector('.patchbay-flow'), 'Manage PWAR client…');
         expect(document.querySelector('[aria-label="PWAR / PipeWire"]')).not.toBeNull();
         expect(window.vasio.httpRequest).toHaveBeenCalledWith('GET', '/api/v1/pwar', undefined);
         expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
         expect(window.vasio.executeCommand).not.toHaveBeenCalled();
+    });
+});
+
+test('the routing graph has no PWAR action when the module is absent', async () => {
+    await withClockApp(state, async container => {
+        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
+        await act(async () => Simulate.contextMenu(container.querySelector('.patchbay-flow'), { clientX: 100, clientY: 100 }));
+        expect(document.querySelector('.patchbay-context-menu').textContent).not.toContain('Manage PWAR client');
     });
 });
 
@@ -429,10 +473,10 @@ test('running software clock exposes reset and stop and excludes hardware from r
         expect(window.vasio.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ command: 'engine.reset' }));
         await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
         expect(container.querySelector('[data-port-id="physical:interface-1:output:1"]')).toBeNull();
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[4]));
-        expect(container.querySelector('.workspace-heading').textContent).toContain('Software');
+        await act(async () => Simulate.click([...container.querySelectorAll('.view-tabs button')].find(button => button.textContent === 'Performance')));
+        expect(container.querySelector('.workspace-heading').textContent).toContain('Software clock');
         expect(container.querySelector('.buffer-health h2').textContent).toBe('Software clock callback');
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[6]));
+        await act(async () => Simulate.click([...container.querySelectorAll('.view-tabs button')].find(button => button.textContent === 'Logs')));
         expect(container.querySelector('.engine-stop')).not.toBeNull();
         await act(async () => { Simulate.click(container.querySelector('.engine-stop')); await new Promise(resolve => setTimeout(resolve, 170)); });
         expect(window.vasio.stopAudio).toHaveBeenCalledTimes(1);
@@ -520,8 +564,7 @@ test('routing graph retains saved application ports outside the live channel inv
     const route = { id: 'saved-traktor', sourceEndpointId: sourceId,
         destinationEndpointId: 'physical:interface-1:output:1', gainDb: 0, mute: false };
     const savedState = { ...state, configuredRoutes: [route], routes: [],
-        virtualDrivers: [{ ...state.virtualDrivers[0], clients: [{
-            pid: 42, processName: 'Traktor Pro 4.exe', inputChannels: [], outputChannels: [1, 2] }] }] };
+        virtualDrivers: [{ ...state.virtualDrivers[0], clients: [] }] };
     window.vasio = { getState: jest.fn().mockResolvedValue(savedState),
         getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}) };
@@ -619,6 +662,12 @@ test('profiled virtual ports can be routed before their applications open channe
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
         await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
+        await act(async () => Simulate.click(container.querySelector('.patchbay-profile-button')));
+        for (const name of ['mixxx.exe', 'scsynth.exe']) {
+            const profile = [...document.querySelectorAll('.profile-catalog-list li')].find(item => item.textContent.includes(name));
+            await act(async () => Simulate.click([...profile.querySelectorAll('button')].find(button => button.textContent === 'Add to routing')));
+        }
+        await act(async () => Simulate.click([...document.querySelectorAll('[role="dialog"] button')].find(button => button.textContent === 'Close')));
         await act(async () => Simulate.click([...container.querySelectorAll('.patchbay-toolbar-actions button')]
             .find(button => button.textContent === 'Expand all')));
         const sourceId = 'virtual:TimoxVasio:app:mixxx.exe:output:1';
@@ -850,7 +899,7 @@ test('switching physical drivers migrates existing hardware connections by chann
     window.vasio = { getState: jest.fn().mockImplementation(async () => currentState),
         getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}),
-        applyConfiguration };
+        applyConfiguration, saveDriverBackup: jest.fn().mockResolvedValue('driver-backup.json') };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}),
         onEngineDiagnostic: jest.fn(() => () => {}) };
     const container = document.createElement('div');
@@ -883,47 +932,74 @@ test('switching physical drivers migrates existing hardware connections by chann
     }
 });
 
-test('a missing new-driver channel keeps a recoverable copy of the old connection', async () => {
+test.each(['switch', 'backup failure', 'existing recovery'])(
+    'a missing channel is cleared only after a driver backup (%s)', async scenario => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     window.localStorage.clear();
     const route = { id: 'right', sourceEndpointId: 'virtual:TimoxVasio:42:output:1',
         destinationEndpointId: 'physical:interface-1:output:2', gainDb: 0, mute: false };
     const target = { id: 'new-card', name: 'New card', inputEndpoints: [], outputEndpoints: [],
         sampleRates: [], bufferSizes: null, capabilitiesKnown: false };
-    let currentState = { ...state, configuredRoutes: [route], routes: [route],
+    const virtualRoute = { ...route, id: 'virtual',
+        destinationEndpointId: 'virtual:TimoxVasio:42:input:1' };
+    let currentState = { ...state, configurationRevision: 15, configuredRoutes: [route, virtualRoute], routes: [route, virtualRoute],
         physicalDrivers: [...state.physicalDrivers, target] };
+    const knownTarget = { ...target, capabilitiesKnown: true,
+        outputEndpoints: [{ id: 'physical:new-card:output:1' }] };
+    if (scenario === 'existing recovery') {
+        window.localStorage.setItem('timoxvasio.hardware-transfer.v1', JSON.stringify({
+            targetDriverId: target.id, previousConfiguration: { physicalDriverId: 'interface-1', routes: [route, virtualRoute] },
+            routes: [route]
+        }));
+        currentState = { ...currentState, engine: { ...state.engine, physicalDriverId: target.id },
+            physicalDrivers: [...state.physicalDrivers, knownTarget] };
+    }
+    const saveDriverBackup = jest.fn().mockImplementation(async () => {
+        if (scenario === 'backup failure') throw new Error('Backup disk is full');
+        return 'driver-backup.json';
+    });
     const applyConfiguration = jest.fn().mockImplementation(async draft => {
+        expect(saveDriverBackup).toHaveBeenCalledTimes(1);
+        expect(draft.expectedConfigurationRevision).toBe(currentState.configurationRevision);
         currentState = { ...currentState, engine: { ...currentState.engine, physicalDriverId: draft.physicalDriverId },
+            configurationRevision: currentState.configurationRevision + 1,
             configuredRoutes: draft.routes, routes: draft.routes,
-            physicalDrivers: [...state.physicalDrivers, { ...target, capabilitiesKnown: true,
-                outputEndpoints: [{ id: 'physical:new-card:output:1' }] }] };
+            physicalDrivers: [...state.physicalDrivers, knownTarget] };
         return { accepted: true };
     });
     window.vasio = { getState: jest.fn().mockImplementation(async () => currentState),
         getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}),
-        applyConfiguration };
+        applyConfiguration, saveDriverBackup };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}),
         onEngineDiagnostic: jest.fn(() => () => {}) };
     const container = document.createElement('div'); document.body.appendChild(container);
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.change([...container.querySelectorAll('select')]
-            .find(select => select.value === 'interface-1'), { target: { value: 'new-card' } }));
-        await act(async () => { Simulate.click(container.querySelector('.migrate-hardware-routes'));
-            await new Promise(resolve => setTimeout(resolve, 0)); });
-        expect(applyConfiguration).toHaveBeenCalledTimes(1);
-        expect(container.textContent).toContain('new driver lacks output 2');
-        expect(container.querySelector('.driver-change-recovery')).not.toBeNull();
-        expect(window.localStorage.getItem('timoxvasio.hardware-transfer.v1')).toContain('physical:interface-1:output:2');
-        expect(container.querySelector('.driver-change-recovery button').disabled).toBe(true);
-        await act(async () => { Simulate.click([...container.querySelectorAll('.driver-change-recovery button')]
-            .find(button => button.textContent.includes('Restore previous driver')));
-            await new Promise(resolve => setTimeout(resolve, 0)); });
-        expect(applyConfiguration).toHaveBeenCalledTimes(3);
-        expect(applyConfiguration.mock.calls[2][0].routes).toEqual([route]);
-        expect(container.textContent).toContain('Previous driver and connections restored.');
+        if (scenario === 'existing recovery') {
+            const archive = [...container.querySelectorAll('.driver-change-recovery button')]
+                .find(button => button.textContent.includes('archive the old connections'));
+            await act(async () => Simulate.click(archive));
+        } else {
+            await act(async () => Simulate.change([...container.querySelectorAll('select')]
+                .find(select => select.value === 'interface-1'), { target: { value: 'new-card' } }));
+            await act(async () => Simulate.click(container.querySelector('.migrate-hardware-routes')));
+        }
+        expect(saveDriverBackup).toHaveBeenCalledWith(expect.objectContaining({
+            previousConfiguration: expect.objectContaining({ physicalDriverId: 'interface-1', routes: [route, virtualRoute] })
+        }));
+        if (scenario === 'backup failure') {
+            expect(applyConfiguration).not.toHaveBeenCalled();
+            expect(container.textContent).toContain('Backup disk is full');
+        } else {
+            expect(applyConfiguration).toHaveBeenCalledTimes(scenario === 'switch' ? 2 : 1);
+            expect(applyConfiguration).toHaveBeenLastCalledWith(expect.objectContaining({
+                physicalDriverId: 'new-card', routes: [virtualRoute]
+            }));
+            expect(container.textContent).toContain('driver-backup.json');
+        }
+        expect(container.querySelector('.driver-change-recovery')).toBeNull();
         expect(window.localStorage.getItem('timoxvasio.hardware-transfer.v1')).toBeNull();
     } finally {
         await act(async () => root.unmount()); container.remove(); window.localStorage.clear();
@@ -943,9 +1019,12 @@ test.each(['1.0', '1.1'])('failed hardware transfer restores software clock, dor
         configuredRoutes: [route], routes: [], physicalDrivers: [target] };
     await withClockApp(current, async container => {
         window.vasio.getState.mockImplementation(async () => current);
+        window.vasio.saveDriverBackup = jest.fn().mockResolvedValue('driver-backup.json');
         window.vasio.applyConfiguration.mockImplementation(async draft => {
             if (apiVersion === '1.1') expect(draft.wasapiBridges).toEqual(bridges);
             else expect(draft).not.toHaveProperty('wasapiBridges');
+            if (draft.physicalDriverId === target.id && !draft.routes.length)
+                throw new Error('Could not clear incompatible hardware routes');
             const knownEndpoints = new Set([
                 ...current.physicalDrivers.flatMap(driver => [...driver.inputEndpoints, ...driver.outputEndpoints].map(endpoint => endpoint.id)),
                 ...current.virtualDrivers.flatMap(driver => [...driver.inputEndpoints, ...driver.outputEndpoints].map(endpoint => endpoint.id)),
@@ -962,7 +1041,7 @@ test.each(['1.0', '1.1'])('failed hardware transfer restores software clock, dor
         await act(async () => Simulate.change(container.querySelector('[aria-label="Clock source"]'), { target: { value: 'asio' } }));
         await act(async () => Simulate.change(container.querySelector('[aria-label="Replacement physical ASIO driver"]'), { target: { value: 'new-card' } }));
         await act(async () => Simulate.click(container.querySelector('.migrate-hardware-routes')));
-        expect(container.textContent).toContain('new driver lacks output 2');
+        expect(container.textContent).toContain('Could not clear incompatible hardware routes');
         const restore = [...container.querySelectorAll('.driver-change-recovery button')]
             .find(button => button.textContent.includes('Restore previous'));
         expect(restore).toBeDefined();
@@ -980,10 +1059,31 @@ test.each(['1.0', '1.1'])('failed hardware transfer restores software clock, dor
 test('a connection label and color persist locally without applying audio configuration', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     window.localStorage.clear();
+    window.localStorage.setItem('timoxvasio.patchbay.appearance.v1', JSON.stringify({
+        'application:audioapp.exe': { outgoing: 'level-meter' }
+    }));
     const route = { id: 'saved-route', sourceEndpointId: 'virtual:TimoxVasio:42:output:1',
-        destinationEndpointId: 'physical:interface-1:output:1', gainDb: 0, mute: false };
-    const savedState = { ...state, routes: [route] };
+        destinationEndpointId: 'wasapi:speakers:output:1', gainDb: 0, mute: false };
+    const right = { ...route, id: 'right', sourceEndpointId: 'virtual:TimoxVasio:42:output:2',
+        destinationEndpointId: 'wasapi:speakers:output:2' };
+    const driver = state.virtualDrivers[0];
+    const bridge = { id: 'speakers', kind: 'render', endpointId: 'speaker', enabled: true, bufferDuration100ns: 0 };
+    const savedState = { ...state, apiVersion: '1.1', routes: [route, right], configuredWasapiBridges: [bridge],
+        wasapiBridges: [{ id: bridge.id, state: 'running', effectiveInfo: { endpointId: bridge.endpointId },
+            outputEndpoints: [1, 2].map(channel => ({ id: `wasapi:speakers:output:${channel}`, name: `Speaker ${channel}`, direction: 'output', channel })) }],
+        virtualDrivers: [{ ...driver, outputEndpoints: [...driver.outputEndpoints,
+            { ...driver.outputEndpoints[0], id: right.sourceEndpointId, name: 'Out 2', channel: 2 }] }] };
     const applyConfiguration = jest.fn().mockResolvedValue({ accepted: true });
+    const originalObserver = global.ResizeObserver;
+    const measureNodes = [];
+    global.ResizeObserver = class extends originalObserver {
+        constructor(callback) { super(); this.callback = callback; }
+        observe(target) {
+            if (!target.matches('.react-flow__node')) return;
+            Object.defineProperties(target, { offsetWidth: { value: 160 }, offsetHeight: { value: 80 } });
+            measureNodes.push(() => this.callback([{ target }]));
+        }
+    };
     window.vasio = {
         getState: jest.fn().mockResolvedValue(savedState),
         getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
@@ -995,32 +1095,51 @@ test('a connection label and color persist locally without applying audio config
     const container = document.createElement('div');
     document.body.appendChild(container);
     let root = createRoot(container);
+    const labels = () => [...container.querySelectorAll('.routing-cable-label.wasapi')].map(label => label.textContent);
+    const meterCodes = () => [...container.querySelectorAll('.routing-cable-meter-code')].map(code => code.textContent);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
         await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
+        await act(async () => measureNodes.splice(0).forEach(measure => measure()));
         expect(document.querySelector('.patchbay-inspector')).toBeNull();
-        await chooseContextAction(container.querySelector('[data-node-key="process:TimoxVasio:42"]'), 'Modify a connection…');
-        await act(async () => Simulate.click(document.querySelector('.process-dialog-routes button')));
+        await chooseContextAction(container.querySelector('[data-testid="rf__edge-saved-route"]'), 'Edit this connection…');
+        expect(document.querySelector('.route-label-input').value).toBe('WASAPI L');
+        expect(labels()).toEqual([]);
+        expect(meterCodes()).toEqual(['L', 'R']);
+        const meters = [...container.querySelectorAll('.routing-cable-meter')];
+        expect(meters.map(meter => meter.style.offsetDistance).sort()).toEqual(['34%', '66%']);
+        expect(document.querySelectorAll('.route-color-swatches button')).toHaveLength(13);
         await act(async () => Simulate.change(document.querySelector('.route-label-input'), { target: { value: 'Headphone' } }));
-        await act(async () => Simulate.change(document.querySelector('.route-color-input'), { target: { value: '#bd3f47' } }));
-        expect(document.querySelector('.route-color-input').value).toBe('#bd3f47');
+        expect(meterCodes()).toEqual(['He', 'R']);
+        await act(async () => Simulate.click(document.querySelector('.route-color-swatches button[aria-label="Variant 4"]')));
+        await act(async () => Simulate.change(document.querySelector('.route-visual-editor select'), { target: { value: 'arc' } }));
+        expect(document.querySelector('.route-color-swatches button[aria-pressed="true"]').getAttribute('aria-label')).toBe('Variant 4');
         expect(document.body.textContent).toContain('Headphone');
         expect(container.textContent).toContain('Configuration applied');
         expect(container.querySelector('.apply-configuration').disabled).toBe(true);
         await act(async () => { await Simulate.click(container.querySelector('.apply-configuration')); });
         expect(applyConfiguration).not.toHaveBeenCalled();
         await act(async () => root.unmount());
-        window.vasio.getState.mockResolvedValue({ ...savedState, routes: [{ ...route, id: 'engine-reassigned-id' }] });
+        window.vasio.getState.mockResolvedValue({ ...savedState, routes: [{ ...route, id: 'engine-reassigned-id' }, right] });
         root = createRoot(container);
         await act(async () => { root.render(<App />); await Promise.resolve(); });
         await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
-        await chooseContextAction(container.querySelector('[data-node-key="process:TimoxVasio:42"]'), 'Modify a connection…');
-        await act(async () => Simulate.click(document.querySelector('.process-dialog-routes button')));
+        await act(async () => measureNodes.splice(0).forEach(measure => measure()));
+        await chooseContextAction(container.querySelector('[data-testid="rf__edge-engine-reassigned-id"]'), 'Edit this connection…');
         expect(document.querySelector('.route-label-input').value).toBe('Headphone');
-        expect(document.querySelector('.route-color-input').value).toBe('#bd3f47');
+        expect(labels()).toEqual(['Headphone']);
+        expect(document.querySelector('.route-color-swatches button[aria-pressed="true"]').getAttribute('aria-label')).toBe('Variant 4');
+        expect(document.querySelector('.route-visual-editor select').value).toBe('arc');
+        const labelInput = document.querySelector('.route-label-input');
+        await act(async () => Simulate.change(labelInput, { target: { value: '' } }));
+        expect(labelInput.value).toBe('');
+        expect(labels()).toEqual(['WASAPI L']);
+        await act(async () => Simulate.blur(labelInput));
+        expect(labelInput.value).toBe('WASAPI L');
     } finally {
         await act(async () => root.unmount());
         container.remove();
+        global.ResizeObserver = originalObserver;
         window.localStorage.clear();
         delete window.vasio; delete window.electronAPI;
     }
@@ -1035,6 +1154,9 @@ test('bulk appearance edits update several connections without applying audio co
         { id: 'monitor-route', sourceEndpointId: 'physical:interface-1:input:1',
             destinationEndpointId: 'virtual:TimoxVasio:42:input:1', gainDb: 0, mute: false }
     ];
+    const visualKey = route => JSON.stringify([route.sourceEndpointId, route.destinationEndpointId]);
+    window.localStorage.setItem('timoxvasio.route-visuals.v1', JSON.stringify(Object.fromEntries(routes.map(route =>
+        [visualKey(route), { variant: 5 }]))));
     const applyConfiguration = jest.fn().mockResolvedValue({ accepted: true });
     window.vasio = {
         getState: jest.fn().mockResolvedValue({ ...state, routes }),
@@ -1055,15 +1177,15 @@ test('bulk appearance edits update several connections without applying audio co
         expect(checkboxes).toHaveLength(2);
         for (const checkbox of checkboxes) await act(async () => Simulate.change(checkbox, { target: { checked: true } }));
         await act(async () => Simulate.change(document.querySelector('.bulk-label-input'), { target: { value: 'Headphone' } }));
-        await act(async () => Simulate.change(document.querySelector('.bulk-color-input'), { target: { value: '#bd3f47' } }));
         await act(async () => Simulate.click(document.querySelector('.bulk-apply')));
         expect(window.localStorage.getItem('timoxvasio.route-visuals.v1')).toContain('Headphone');
-        expect(window.localStorage.getItem('timoxvasio.route-visuals.v1')).toContain('#bd3f47');
-        await act(async () => Simulate.change(document.querySelector('.bulk-property-toggle input'), { target: { checked: false } }));
-        await act(async () => Simulate.change(document.querySelector('.bulk-color-input'), { target: { value: '#3f725a' } }));
+        const [applyLabel, restoreColors] = document.querySelectorAll('.bulk-property-toggle input');
+        await act(async () => Simulate.change(applyLabel, { target: { checked: false } }));
+        await act(async () => Simulate.change(restoreColors, { target: { checked: true } }));
         await act(async () => Simulate.click(document.querySelector('.bulk-apply')));
         expect(document.querySelector('.bulk-route-list').textContent).toContain('Headphone');
-        expect(window.localStorage.getItem('timoxvasio.route-visuals.v1')).toContain('#3f725a');
+        const visuals = JSON.parse(window.localStorage.getItem('timoxvasio.route-visuals.v1'));
+        expect(routes.map(route => visuals[visualKey(route)])).toEqual(routes.map(() => ({ label: 'Headphone', variant: null })));
         expect(container.textContent).toContain('Configuration applied');
         expect(container.querySelector('.apply-configuration').disabled).toBe(true);
         await act(async () => { await Simulate.click(container.querySelector('.apply-configuration')); });
@@ -1118,7 +1240,7 @@ test('the GUI waits for API inventory and renders only the returned drivers and 
             .find(button => button.textContent === 'Expand all')));
         const appNode = container.querySelector('[data-node-key="process:TimoxVasio:42"]');
         expect(appNode.querySelectorAll('.patchbay-port')).toHaveLength(0);
-        expect(appNode.querySelector('.patchbay-capacity').textContent).toContain('In 0/');
+        expect(appNode.querySelector('.patchbay-capacity').textContent).toContain('channels allocated, no linked ports shown');
     } finally {
         await act(async () => { root.unmount(); });
         container.remove();
@@ -1351,7 +1473,7 @@ test('active channels show meters and the Analyse and API views call documented 
         expect(document.querySelector('.routing-dialog').textContent).toContain('-9.0 dBFS');
         await act(async () => Simulate.click(document.querySelector('.routing-dialog-heading button')));
 
-        await act(async () => Simulate.click(tabs[2]));
+        await act(async () => Simulate.click([...tabs].find(button => button.textContent === 'Analysis')));
         expect(container.querySelector('.correlation-graph')).not.toBeNull();
         await act(async () => Simulate.change(container.querySelector('.analysis-view select'), { target: { value: pair.id } }));
         await act(async () => container.querySelector('.analysis-actions button').click());

@@ -10,6 +10,12 @@ test('release packaging rejects incompatible engine/PWAR versions, pins, receipt
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'timox-release-'));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const lock = structuredClone(require('../artifacts.lock.json'));
+    lock.release.ssl12Module = { optional: true, defaultSelected: false };
+    const ssl12Fixture = 'fixture SSL 12 module';
+    const ssl12Sha256 = crypto.createHash('sha256').update(ssl12Fixture).digest('hex');
+    lock.artifacts = lock.artifacts.filter(item => item.component !== 'ssl12');
+    lock.artifacts.push({ path: 'artifacts/backend/TimoxSsl12Module.exe', repository: 'timox/TimoxVasio',
+        component: 'ssl12', revision: lock.release.engine.revision, sha256: ssl12Sha256 });
     const backend = path.join(root, 'artifacts/backend');
     fs.mkdirSync(backend, { recursive: true });
     fs.mkdirSync(path.join(root, 'artifacts/driver'), { recursive: true });
@@ -18,8 +24,10 @@ test('release packaging rejects incompatible engine/PWAR versions, pins, receipt
     for (const item of lock.schemas) {
         fs.mkdirSync(path.dirname(path.join(root, item.path)), { recursive: true });
         fs.copyFileSync(path.join(__dirname, '..', item.path), path.join(root, item.path));
+        item.sha256 = crypto.createHash('sha256').update(fs.readFileSync(path.join(root, item.path))).digest('hex');
     }
     fs.writeFileSync(path.join(backend, 'TimoxVirtualAsioEngine.exe'), 'fixture engine');
+    fs.writeFileSync(path.join(backend, 'TimoxSsl12Module.exe'), ssl12Fixture);
     const engine = lock.artifacts.find(item => item.component === 'engine');
     engine.sha256 = crypto.createHash('sha256').update('fixture engine').digest('hex');
     const pwar = lock.artifacts.find(item => item.component === 'pwar');
@@ -34,11 +42,22 @@ test('release packaging rejects incompatible engine/PWAR versions, pins, receipt
     const receipt = { formatVersion: 1, repository: 'timox/TimoxVasio', component: 'engine',
         version: lock.release.engine.version, apiVersion: '1.1', revision: engine.revision,
         pwarClientVersion: lock.release.pwar.version, pwarClientRevision: pwar.revision, pwarClientSha256: pwar.sha256,
-        dirty: false, windowsMidiServices: true, binarySha256: engine.sha256 };
+        dirty: false, windowsMidiServices: lock.release.engine.windowsMidiServices, binarySha256: engine.sha256 };
     const write = () => fs.writeFileSync(path.join(backend, 'engine-build.json'), JSON.stringify(receipt));
     write();
     checkEngine(root, lock);
     checkPwar(root, lock);
+    lock.release.engine.windowsMidiServices = false;
+    receipt.windowsMidiServices = false;
+    write();
+    assert.doesNotThrow(() => checkEngine(root, lock));
+    const testOnly = lock.release.testOnly;
+    lock.release.testOnly = !testOnly;
+    assert.throws(() => checkEngine(root, lock), /candidate version\/channel/);
+    lock.release.testOnly = testOnly;
+    lock.release.engine.windowsMidiServices = true;
+    receipt.windowsMidiServices = true;
+    write();
     const git = (...args) => execFileSync('git', ['-C', root, ...args], {encoding:'utf8'}).trim();
     fs.writeFileSync(path.join(root, '.gitignore'), '/build/\n');
     fs.writeFileSync(path.join(root, 'artifacts.lock.json'), JSON.stringify(lock));
@@ -66,7 +85,7 @@ test('release packaging rejects incompatible engine/PWAR versions, pins, receipt
     fs.writeFileSync(path.join(backend, 'engine-build.json'), JSON.stringify(receipt));
     fs.writeFileSync(path.join(root, 'artifacts.lock.json'), `${JSON.stringify(lock)}\n`);
     assert.doesNotThrow(() => writeManifest(root, lock));
-    for (const [key, wrong] of Object.entries({version:'1.2.7', revision:'0'.repeat(40), dirty:true,
+    for (const [key, wrong] of Object.entries({version:'1.2.7-test', revision:'0'.repeat(40), dirty:true,
         windowsMidiServices:false, binarySha256:'f'.repeat(64), apiVersion:'1.0', pwarClientSha256:'0'.repeat(64)})) {
         const previous = receipt[key]; receipt[key] = wrong; write();
         assert.throws(() => checkEngine(root, lock), /Engine build does not match/);

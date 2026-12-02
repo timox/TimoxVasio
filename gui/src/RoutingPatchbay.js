@@ -1,27 +1,137 @@
 import React, { useRef, useState } from 'react';
-import RoutingHelp, { RoutingTypeBadge } from './RoutingHelp';
+import RoutingHelp, { RoutingLinkIcon, RoutingTypeBadge } from './RoutingHelp';
 import { createPortal } from 'react-dom';
-import { ReactFlow, Background, Handle, Position, useNodesState, useReactFlow, useUpdateNodeInternals } from '@xyflow/react';
+import { ReactFlow, Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, getBezierPath, getSmoothStepPath, getStraightPath, useNodesState, useReactFlow, useUpdateNodeInternals } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { DEFAULT_ROUTE_COLOR, routeVisualKey } from './route-visuals';
+import { routeVisualKey } from './route-visuals';
+import { BLOCK_PALETTES, OUTGOING_LINK_STYLES, blockPalette, cableColor, cableVariant, cableVariants, readBlockAppearance, saveBlockAppearance } from './routing-appearance';
 import { transferProcessConnections } from './process-connection-transfer';
 import { arrangePatchbayNodes } from './patchbay-layout';
 
 const permitted = (sourceKind, destinationKind) =>
-    sourceKind === 'physical-input' ? ['virtual-input', 'wasapi-render'].includes(destinationKind) :
-        ['virtual-output', 'wasapi-capture'].includes(sourceKind) && ['physical-output', 'virtual-input', 'wasapi-render'].includes(destinationKind);
+    sourceKind === 'physical-input' ? ['virtual-input', 'wasapi-render', 'native-destination'].includes(destinationKind) :
+        ['native-source', 'wasapi-capture'].includes(sourceKind)
+            ? ['physical-output', 'virtual-input', 'wasapi-render', 'native-destination'].includes(destinationKind)
+            : sourceKind === 'virtual-output' &&
+                ['physical-output', 'virtual-input', 'wasapi-render', 'native-destination'].includes(destinationKind);
 const emptyProfiles = [];
+export const TEST_SIGNAL_SOURCE_ID = 'test-signal:source';
 const meterPeakDbfs = meter => meter?.displayPeakDbfs ?? meter?.peakDbfs;
+const channelSearchName = (group, endpoint) => `${group.label} ${endpoint.name}`;
 
-const withSearch = (groups, search) => {
+const withSearch = (groups, search, keepGroupId) => {
     const query = search.trim().toLocaleLowerCase();
     return groups.map(group => ({ ...group, endpoints: group.endpoints.filter(endpoint =>
-        !query || `${group.label} ${endpoint.name} ${endpoint.channel || ''}`.toLocaleLowerCase().includes(query)) }))
+        !query || group.id === keepGroupId || `${channelSearchName(group, endpoint)} ${endpoint.channel || ''}`.toLocaleLowerCase().includes(query)) }))
         .filter(group => !query || group.endpoints.length);
+};
+
+const ChannelSearch = ({ label, groups, value, onChange }) => {
+    const listId = React.useId();
+    const suggestions = new Set(groups.filter(group => group.endpoints.length).flatMap(group =>
+        [group.label, ...group.endpoints.map(endpoint => channelSearchName(group, endpoint))]));
+    return <>
+        <label>{label}<input list={listId} value={value} onChange={event => onChange(event.target.value)}
+            placeholder="Interface or channel" /></label>
+        <datalist id={listId}>{[...suggestions].map(suggestion => <option key={suggestion} value={suggestion} />)}</datalist>
+    </>;
 };
 
 const PatchbayFlowNode = ({ data }) => data.render();
 const flowNodeTypes = { patchbay: PatchbayFlowNode };
+const RoutingLinkEdge = ({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, style, markerEnd, interactionWidth, data }) => {
+    const geometry = { sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition };
+    const [path, labelX, labelY] = (() => {
+        switch (data.outgoingStyle) {
+        case 'straight': return getStraightPath(geometry);
+        case 'step': return getSmoothStepPath({ ...geometry, borderRadius: 24 });
+        case 'arc': {
+            const x = (sourceX + targetX) / 2;
+            const y = (sourceY + targetY) / 2;
+            const rise = Math.max(50, Math.min(140, Math.abs(targetX - sourceX) * .45));
+            return [`M${sourceX},${sourceY} Q${x},${y - rise} ${targetX},${targetY}`, x, y - rise / 2];
+        }
+        default: return getBezierPath(geometry);
+        }
+    })();
+    const showDots = data.outgoingStyle === 'level' && data.levelFraction !== null;
+    const showSegments = data.outgoingStyle === 'level-segments' && data.levelFraction !== null;
+    const showMeter = data.outgoingStyle === 'level-meter';
+    const motionLevel = Math.sqrt(data.levelFraction ?? 0);
+    const segmentLength = 3 + 32 * motionLevel;
+    const meterHeight = 19 * motionLevel;
+    return <>
+        <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} interactionWidth={interactionWidth} />
+        {!showDots && !showSegments && (data.testSignalFlowing || data.showFlow) && <path className={data.testSignalFlowing ? 'test-signal-marker' : 'routing-flow-marker'}
+            fill={style?.stroke} d="M -10 -7 L 6 0 L -10 7 Z" aria-hidden="true">
+            <animateMotion path={path} rotate="auto" dur="1.25s" repeatCount="indefinite" />
+        </path>}
+        {showDots && ['0s', '-0.8s'].map(begin => <circle key={begin} className="routing-level-dot"
+            fill={style?.stroke} r={3 + 8 * motionLevel} aria-hidden="true">
+            <animateMotion path={path} begin={begin} dur="1.6s" repeatCount="indefinite" />
+        </circle>)}
+        {showSegments && <path className="routing-level-segments" d={path} pathLength="100" fill="none"
+            strokeWidth="8" strokeDasharray={`${segmentLength} ${50 - segmentLength}`} aria-hidden="true">
+            <animate attributeName="stroke-dashoffset" from="0" to="-50" dur="0.8s" repeatCount="indefinite" />
+        </path>}
+        <EdgeLabelRenderer>
+            {showMeter ? <svg className="routing-cable-meter" viewBox="0 0 44 44" aria-hidden="true"
+                style={{ offsetPath: `path("${path}")`, offsetDistance: `${data.meterPosition}%` }}>
+                <circle cx="22" cy="22" r="20.5" fill={data.testSignalFlowing ? '#fff1dd' : '#fff'} stroke={style?.stroke} strokeWidth="2" />
+                <rect x="16" y="7" width="10" height="19" rx="2" fill="#dce4ea" />
+                <rect className="routing-cable-meter-fill" x="16" y={26 - meterHeight} width="10" height={meterHeight} rx="2" fill={style?.stroke} />
+                <path d="M29 8h4m-4 8.5h4m-4 8.5h4" stroke="#627787" />
+                <text x="22" y="37" className="routing-cable-meter-code">{data.meterCode}</text>
+            </svg> : <div className={`routing-cable-label ${data.routeType}${data.testSignalFlowing ? ' test-signal-label' : ''} nodrag nopan`}
+                style={{ left: labelX, top: labelY }} aria-hidden="true">
+                <span className="routing-cable-caption"><RoutingLinkIcon type={data.routeType} />
+                    <span className="routing-cable-label-text">{data.label}{data.testSignalFlowing && ' · Test signal'}</span>
+                </span>
+            </div>}
+        </EdgeLabelRenderer>
+    </>;
+};
+const flowEdgeTypes = { 'routing-link': RoutingLinkEdge };
+
+const RouteLabelInput = ({ label, defaultLabel, onChange }) => {
+    const [draft, setDraft] = useState(null);
+    return <input className="route-label-input" maxLength="60" value={draft ?? (label?.trim() || defaultLabel)}
+        onChange={event => {
+            const value = event.target.value;
+            setDraft(value);
+            const trimmed = value.trim();
+            onChange(trimmed === defaultLabel ? '' : trimmed);
+        }} onBlur={() => setDraft(null)} />;
+};
+
+const LinkStyleSample = ({ preset }) => <svg className="routing-style-sample" viewBox="0 0 32 16" aria-hidden="true">
+    <path d={preset.id === 'step' ? 'M2 12H12Q16 12 16 8Q16 4 20 4H29' :
+        preset.id === 'straight' ? 'M2 12L29 4' : preset.id === 'arc' ? 'M2 12Q14 -4 29 4' : 'M2 12C13 12 18 4 29 4'} />
+    {preset.arrow && <path d="M24 1L29 4L24 7" />}
+    {preset.id === 'flow' && <path d="M11 7L16 9L12 13" />}
+    {preset.id === 'level' && <><circle cx="11" cy="10.8" r="1.4" fill="currentColor" /><circle cx="22" cy="5.1" r="2.3" fill="currentColor" /></>}
+    {preset.id === 'level-segments' && <path d="M6 11.6Q9 11.4 12 10.1M19 6.7Q23 4.7 27 4.1" strokeWidth="3" />}
+    {preset.id === 'level-meter' && <><circle cx="16" cy="8" r="6" fill="white" /><path d="M16 11V6" strokeWidth="3" /></>}
+</svg>;
+
+const BlockAppearanceMenu = ({ node, appearance, onChoose, onBack }) => <>
+    <button type="button" role="menuitem" onClick={onBack}>‹ Back</button>
+    <strong>{node.label}</strong>
+    <div className="routing-appearance-options" role="group" aria-label="Block palette">
+        <span>Block palette</span>
+        {BLOCK_PALETTES.map(preset => <button key={preset.id} type="button" role="menuitemradio"
+            aria-checked={(appearance?.palette || 'default') === preset.id} onClick={() => onChoose('palette', preset.id)}>
+            <i aria-hidden="true" className="routing-palette-sample" style={{ background: preset.header, borderLeftColor: preset.cable }} />{preset.label}
+        </button>)}
+    </div>
+    {node.outputs.some(group => group.endpoints.length > 0) && <div className="routing-appearance-options" role="group" aria-label="Outgoing links">
+        <span>Outgoing links</span>
+        {OUTGOING_LINK_STYLES.map(preset => <button key={preset.id} type="button" role="menuitemradio" title={preset.description}
+            aria-checked={(appearance?.outgoing || 'default') === preset.id} onClick={() => onChoose('outgoing', preset.id)}>
+            <span style={{ color: blockPalette(appearance?.palette).cable }}><LinkStyleSample preset={preset} /></span>{preset.label}
+        </button>)}
+    </div>}
+</>;
 const PatchbayHandleLayoutUpdater = ({ modelNodes }) => {
     const updateNodeInternals = useUpdateNodeInternals();
     const updateNodeInternalsRef = useRef(updateNodeInternals);
@@ -73,7 +183,7 @@ const PatchbayCanvas = ({ modelNodes, edges, layoutEdges, visibleKey, layoutRese
             });
         });
     }, [modelNodes, layoutResetVersion, setNodes]);
-    return <ReactFlow nodes={nodes} edges={edges} nodeTypes={flowNodeTypes}
+    return <ReactFlow nodes={nodes} edges={edges} nodeTypes={flowNodeTypes} edgeTypes={flowEdgeTypes}
         fitView fitViewOptions={{ padding: 0.15, maxZoom: 1 }} minZoom={0.45} maxZoom={2}
         panOnDrag zoomOnScroll={false} zoomOnPinch zoomOnDoubleClick={false}
         deleteKeyCode={null} selectionKeyCode={null} nodesConnectable={!disabled}
@@ -110,6 +220,8 @@ const graphNodes = (sources, destinations, sourceGroups, destinationGroups) => {
         runtimesByName.get(name).add(runtimeKey(group));
     });
     const nodeKey = group => {
+        if (group.clientRoutingNodeKey) return group.clientRoutingNodeKey;
+        if (group.clientRoutingProcessKey) return `process:${group.clientRoutingProcessKey}`;
         if (group.bridgeId) return `wasapi:${group.bridgeId}`;
         if (group.id.startsWith('profile:') || group.id.startsWith('saved:')) {
             const name = processName(group);
@@ -122,11 +234,12 @@ const graphNodes = (sources, destinations, sourceGroups, destinationGroups) => {
     const nodes = new Map();
     const add = (group, side) => {
         const key = nodeKey(group);
-        if (!nodes.has(key)) nodes.set(key, { key, label: group.label, activity: group.activity, type: group.id.startsWith('profile:') ? 'profile' :
+        if (!nodes.has(key)) nodes.set(key, { key, label: group.label, activity: group.activity, type: group.clientRoutingNodeKey ? 'scmixer' : group.id.startsWith('profile:') ? 'profile' :
             group.id.startsWith('saved:') ? 'saved' :
-            group.bridgeId ? (group.badgeType || 'wasapi') : group.kind.startsWith('physical') ? 'physical' : 'process',
-            bridgeId: group.bridgeId, bridgeKind: group.bridgeKind, inputs: [], outputs: [] });
+            group.badgeType || (group.bridgeId ? 'wasapi' : group.kind.startsWith('physical') ? 'physical' : 'process'),
+            bridgeId: group.bridgeId, bridgeKind: group.bridgeKind, readOnly: !!group.readOnly, inputs: [], outputs: [] });
         const node = nodes.get(key);
+        node.readOnly ||= !!group.readOnly && !group.clientRoutingProcessKey;
         if ((node.type === 'profile' || node.type === 'saved') && !group.id.startsWith('profile:') && !group.id.startsWith('saved:')) {
             node.type = 'process'; node.label = group.label;
         }
@@ -137,6 +250,30 @@ const graphNodes = (sources, destinations, sourceGroups, destinationGroups) => {
     return [...nodes.values()];
 };
 
+export const clientRoutingGraph = (reports, sourceGroups, destinationGroups) => {
+    const inputNames = new Map(), processIds = new Set();
+    for (const report of reports || []) {
+        processIds.add(String(report.processId));
+        const findEndpoint = (groups, direction, channel) => groups.find(group => group.kind === `virtual-${direction}` &&
+            group.id.includes(`:${report.processId}:${direction}`))?.endpoints
+            .find(endpoint => endpoint.channel === channel);
+        for (const source of report.sources) {
+            for (const channel of source.inputChannels) {
+                const endpoint = findEndpoint(destinationGroups, 'input', channel);
+                if (endpoint) inputNames.set(endpoint.id, `${source.name} · In ${channel}`);
+            }
+        }
+    }
+    const annotate = (groups, names, side) => groups.map(group => {
+        const reportClient = [...processIds].some(pid => group.id.includes(`:${pid}:${side}`));
+        const endpoints = group.endpoints.map(endpoint => names.has(endpoint.id)
+            ? { ...endpoint, name: names.get(endpoint.id) } : endpoint);
+        return { ...group, ...(reportClient ? { alwaysVisible: true } : {}), endpoints };
+    });
+    return { sources: annotate(sourceGroups, new Map(), 'output'),
+        destinations: annotate(destinationGroups, inputNames, 'input') };
+};
+
 const layoutStorageKey = 'timoxvasio.patchbay.layout.v1';
 const readNodeLayout = () => {
     try { return JSON.parse(window.localStorage.getItem(layoutStorageKey)) || {}; }
@@ -144,6 +281,8 @@ const readNodeLayout = () => {
 };
 
 export default function RoutingPatchbay({ sourceGroups = [], destinationGroups = [], routes = [], onToggleRoute,
+    clientRoutings = [],
+    testSignal, onAddSignalGenerator, onStartTestSignal = () => {}, onStopTestSignal = () => {},
     onReconnectRoute = () => {},
     selectedRouteId = null, onSelectRoute = () => {}, routeVisuals = {}, onChangeRouteVisual = () => {},
     onBulkChangeRouteVisuals = () => {}, onEditRoute = () => {}, confirmedRoutes = [], activeRoutes = [],
@@ -153,6 +292,7 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
     onCreateConnection = () => {}, onShowProcessDetail = () => {},
     onCreateBridge, onShowNativeAudio, onConfigurePwar, onEditBridge = () => {}, onRemoveBridge = () => {}, isConnectionAllowed = () => true }) {
     const [contextMenu, setContextMenu] = useState(null);
+    const contextMenuRef = useRef(null);
     const [routingTab, setRoutingTab] = useState('graph');
     const routingTabsId = React.useId();
     const [processDialogKey, setProcessDialogKey] = useState(null);
@@ -170,6 +310,7 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
     const matrixTriggerRef = useRef(null);
     const graphRef = useRef(null);
     const [nodeLayout, setNodeLayout] = useState(readNodeLayout);
+    const [blockAppearance, setBlockAppearance] = useState(readBlockAppearance);
     const [layoutResetVersion, setLayoutResetVersion] = useState(0);
     const [editingNodeKey, setEditingNodeKey] = useState(null);
     const [renameDraft, setRenameDraft] = useState('');
@@ -188,7 +329,6 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
     const [bulkSearch, setBulkSearch] = useState('');
     const [bulkSelectedKeys, setBulkSelectedKeys] = useState([]);
     const [bulkLabel, setBulkLabel] = useState('');
-    const [bulkColor, setBulkColor] = useState(DEFAULT_ROUTE_COLOR);
     const [bulkUseLabel, setBulkUseLabel] = useState(false);
     const [bulkUseColor, setBulkUseColor] = useState(false);
     const [bulkNotice, setBulkNotice] = useState('');
@@ -209,8 +349,32 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
         try { window.localStorage.setItem(layoutStorageKey, JSON.stringify(nodeLayout)); }
         catch { /* Local storage may be disabled. */ }
     }, [nodeLayout]);
+    React.useEffect(() => { saveBlockAppearance(blockAppearance); }, [blockAppearance]);
+    const internalRouting = clientRoutingGraph(clientRoutings, sourceGroups, destinationGroups);
+    const graphSourceGroups = internalRouting.sources;
+    const graphDestinationGroups = internalRouting.destinations;
     const sourceGroupByEndpoint = new Map(sourceGroups.flatMap(group => group.endpoints.map(endpoint => [endpoint.id, group])));
     const destinationGroupByEndpoint = new Map(destinationGroups.flatMap(group => group.endpoints.map(endpoint => [endpoint.id, group])));
+    const stereoRoutes = new Map();
+    for (const route of routes) {
+        const sourceGroup = sourceGroupByEndpoint.get(route.sourceEndpointId);
+        const destinationGroup = destinationGroupByEndpoint.get(route.destinationEndpointId);
+        const sourceChannel = sourceGroup?.endpoints.find(endpoint => endpoint.id === route.sourceEndpointId)?.channel;
+        const destinationChannel = destinationGroup?.endpoints.find(endpoint => endpoint.id === route.destinationEndpointId)?.channel;
+        if (!Number.isInteger(sourceChannel) || !Number.isInteger(destinationChannel)) continue;
+        const key = `${sourceGroup.id}|${destinationGroup.id}|${Math.floor((sourceChannel - 1) / 2)}|${Math.floor((destinationChannel - 1) / 2)}`;
+        if (!stereoRoutes.has(key)) stereoRoutes.set(key, []);
+        stereoRoutes.get(key).push({ id: route.id, sourceChannel, destinationChannel });
+    }
+    const stereoRouteSides = new Map();
+    for (const pair of stereoRoutes.values()) {
+        if (pair.length !== 2 || Math.abs(pair[0].sourceChannel - pair[1].sourceChannel) !== 1 ||
+            Math.abs(pair[0].destinationChannel - pair[1].destinationChannel) !== 1) continue;
+        const left = pair[0].sourceChannel < pair[1].sourceChannel ? pair[0] : pair[1];
+        const right = left === pair[0] ? pair[1] : pair[0];
+        stereoRouteSides.set(left.id, 'L');
+        stereoRouteSides.set(right.id, 'R');
+    }
     const connectionPairs = [...new Map(routes.map(route => {
         const source = sourceGroupByEndpoint.get(route.sourceEndpointId);
         const destination = destinationGroupByEndpoint.get(route.destinationEndpointId);
@@ -221,12 +385,12 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
     const effectiveFocusPairId = connectionPairs.some(pair => pair.id === focusPairId) ? focusPairId : '';
     const confirmedByPair = new Map(confirmedRoutes.map(route => [`${route.sourceEndpointId}|${route.destinationEndpointId}`, route]));
     const activePairs = new Set(activeRoutes.map(route => `${route.sourceEndpointId}|${route.destinationEndpointId}`));
-    const activeRouteIds = new Set(activeRoutes.map(route => route.id));
+    const activeRouteById = new Map(activeRoutes.map(route => [route.id, route]));
     const routeState = route => {
         const key = `${route.sourceEndpointId}|${route.destinationEndpointId}`;
         const saved = confirmedByPair.get(key);
         return !saved || saved.mute !== route.mute || saved.gainDb !== route.gainDb
-            ? 'pending' : activeRouteIds.has(route.id) || activePairs.has(key) ? 'active' : 'saved';
+            ? 'pending' : activeRouteById.has(route.id) || activePairs.has(key) ? 'active' : 'saved';
     };
     const focusedRoutes = connectedOnly && effectiveFocusPairId ? routes.filter(route => {
         const source = sourceGroupByEndpoint.get(route.sourceEndpointId);
@@ -238,10 +402,34 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
     const allLinkedDestinations = new Set(routes.map(route => route.destinationEndpointId));
     const focusGroups = (groups, linked) => connectedOnly ? groups.map(group => ({ ...group,
         endpoints: group.endpoints.filter(endpoint => group.alwaysVisible || linked.has(endpoint.id)) })) : groups;
-    const sources = withSearch(focusGroups(sourceGroups, linkedSources), sourceSearch);
-    const destinations = withSearch(focusGroups(destinationGroups, linkedDestinations), destinationSearch);
-    const nodes = graphNodes(sources, destinations, sourceGroups, destinationGroups);
-    const allNodes = graphNodes(sourceGroups, destinationGroups, sourceGroups, destinationGroups);
+    const searchableSources = focusGroups(graphSourceGroups, linkedSources);
+    const searchableDestinations = selectedSourceId === TEST_SIGNAL_SOURCE_ID
+        ? graphDestinationGroups : focusGroups(graphDestinationGroups, linkedDestinations);
+    const sources = withSearch(searchableSources, sourceSearch, testSignal?.active ? TEST_SIGNAL_SOURCE_ID : undefined);
+    const destinations = withSearch(searchableDestinations, destinationSearch);
+    const nodes = graphNodes(sources, destinations, graphSourceGroups, graphDestinationGroups);
+    const allNodes = graphNodes(graphSourceGroups, graphDestinationGroups, graphSourceGroups, graphDestinationGroups);
+    const appearanceKeyCounts = new Map();
+    const applicationAppearanceKeys = new Map();
+    for (const node of allNodes) {
+        if (!['process', 'profile', 'saved'].includes(node.type)) continue;
+        const key = `application:${processName(node)}`;
+        applicationAppearanceKeys.set(node.key, key);
+        appearanceKeyCounts.set(key, (appearanceKeyCounts.get(key) || 0) + 1);
+    }
+    const appearanceFor = nodeKey => {
+        const applicationKey = applicationAppearanceKeys.get(nodeKey);
+        return appearanceKeyCounts.get(applicationKey) === 1 ? applicationKey : nodeKey;
+    };
+    const sourceAppearance = route => {
+        const group = sourceGroupByEndpoint.get(route.sourceEndpointId);
+        return group && blockAppearance[appearanceFor(groupKey('source', group))];
+    };
+    const routeTypeFor = route => [route.sourceEndpointId, route.destinationEndpointId].some(id => id.startsWith('wasapi:')) ? 'wasapi' : 'asio';
+    const defaultRouteLabel = route => {
+        const side = stereoRouteSides.get(route.id);
+        return `${routeTypeFor(route).toUpperCase()}${side ? ` ${side}` : ''}`;
+    };
     const selectedNode = allNodes.find(node => node.key === selectedNodeKey);
     const selectedProcessName = selectedNode?.label.split(' · ')[0].trim();
     const assignedProfile = profiles.find(profile => profile.processName.toLocaleLowerCase() === selectedProcessName?.toLocaleLowerCase());
@@ -302,6 +490,7 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
         };
     }, [matrixOpen]);
     const selectedVisual = selectedRoute && routeVisuals[routeVisualKey(selectedRoute)];
+    const selectedPalette = blockPalette(selectedRoute && sourceAppearance(selectedRoute)?.palette);
     const endpointNames = new Map([...sourceGroups, ...destinationGroups]
         .flatMap(group => group.endpoints.map(endpoint => [endpoint.id, endpoint.name])));
     const describeRoute = route => `${routeVisuals[routeVisualKey(route)]?.label ? `${routeVisuals[routeVisualKey(route)].label} · ` : ''}${endpointNames.get(route.sourceEndpointId) || route.sourceEndpointId} → ${endpointNames.get(route.destinationEndpointId) || route.destinationEndpointId}`;
@@ -319,6 +508,7 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
     };
     React.useEffect(() => {
         if (!contextMenu) return undefined;
+        contextMenuRef.current?.querySelector('button:not(:disabled)')?.focus();
         const dismiss = event => {
             if (event.type === 'keydown' && event.key !== 'Escape') return;
             setContextMenu(null);
@@ -342,6 +532,31 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
     const processDialogNode = allNodes.find(node => node.key === processDialogKey);
     const processDialogRoutes = processDialogNode ? routesForNode(processDialogNode) : [];
     const menuAction = callback => { setContextMenu(null); callback(); };
+    const showAppearance = appearance => setContextMenu(current => ({ ...current, appearance }));
+    const contextMenuTop = contextMenu ? Math.max(8, Math.min(contextMenu.y,
+        window.innerHeight - (contextMenu.appearance ? 440 : 250))) : 8;
+    const navigateContextMenu = event => {
+        const { key } = event;
+        if (key === 'ArrowRight' && event.target.getAttribute('aria-haspopup') === 'menu') {
+            event.preventDefault();
+            showAppearance(true);
+        } else if (key === 'ArrowLeft' && contextMenu.appearance) {
+            event.preventDefault();
+            showAppearance(false);
+        } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) {
+            event.preventDefault();
+            const items = [...event.currentTarget.querySelectorAll('button:not(:disabled)')];
+            const index = items.indexOf(document.activeElement);
+            const next = key === 'Home' ? 0 : key === 'End' ? items.length - 1 :
+                (index + (key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+            items[next]?.focus();
+        }
+    };
+    const chooseAppearance = (field, value) => {
+        const key = appearanceFor(contextNode.key);
+        setBlockAppearance(current => ({ ...current,
+            [key]: { palette: 'default', outgoing: 'default', ...current[key], [field]: value } }));
+    };
 
     const setAllGroupsCollapsed = collapsed => {
         setCollapsedGroups(Object.fromEntries([
@@ -390,18 +605,18 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
                 (!permitted(selectedKind, group.kind) || !isConnectionAllowed(selectedSourceId, endpoint.id));
             return <li key={endpoint.id}>
                 <button type="button" className={`patchbay-port nodrag ${side}${selectedSourceId === endpoint.id ? ' selected' : ''}${connected ? ' linked' : ''}${selectedRoute && (side === 'source' ? selectedRoute.sourceEndpointId : selectedRoute.destinationEndpointId) === endpoint.id ? ' route-selected' : ''}`}
-                    data-port-id={endpoint.id} data-side={side} disabled={disabled || !!invalid}
+                    data-port-id={endpoint.id} data-side={side} disabled={disabled || !!invalid || group.readOnly}
                     aria-pressed={side === 'source' ? selectedSourceId === endpoint.id : undefined}
                     aria-label={side === 'source' ? `${group.label}, ${endpoint.name}, select as source` :
                         `${group.label}, ${endpoint.name}${connected ? ', connected' : ''}${selectedSourceId ? ', select as destination' : ''}`}
                     title={endpoint.name}
-                    onClick={() => { if (side === 'source') selectSource(endpoint.id);
+                    onClick={() => { if (group.readOnly) return; if (side === 'source') selectSource(endpoint.id);
                         else connect(endpoint.id, group.kind); }}>
                     {side === 'destination' && <Handle type="target" id={endpoint.id} position={Position.Left}
-                        isConnectable={!disabled} className={`patchbay-flow-handle ${handleType}`} />}
+                        isConnectable={!disabled && !group.readOnly} className={`patchbay-flow-handle ${handleType}`} />}
                     <span>{shortPortName(endpoint)}</span>
-                    {meters[endpoint.id]?.peakDbfs != null && (() => {
-                        const meter = meters[endpoint.id];
+                    {meters[endpoint.meterEndpointId || endpoint.id]?.peakDbfs != null && (() => {
+                        const meter = meters[endpoint.meterEndpointId || endpoint.id];
                         const peak = meterPeakDbfs(meter);
                         const levelPercent = Math.max(0, Math.min(100, (peak + 90) / 90 * 100));
                         const signalPresent = peak > -90;
@@ -416,7 +631,7 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
                         </span>;
                     })()}
                     {side === 'source' && <Handle type="source" id={endpoint.id} position={Position.Right}
-                        isConnectable={!disabled} className={`patchbay-flow-handle ${handleType}`} />}
+                        isConnectable={!disabled && !group.readOnly} className={`patchbay-flow-handle ${handleType}`} />}
                 </button>
             </li>;
         })}</ul>
@@ -426,6 +641,7 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
         const groups = [...node.inputs, ...node.outputs];
         const collapsed = groups.length > 0 && isCollapsed(groups[0], node.inputs.length ? 'destination' : 'source');
         const nodeKey = node.key;
+        const palette = BLOCK_PALETTES.find(preset => preset.id === blockAppearance[appearanceFor(nodeKey)]?.palette);
         const legacyGroup = node.outputs[0] || node.inputs[0];
         const legacySide = node.outputs.length ? 'source' : 'destination';
         const layout = nodeLayout[nodeKey] || nodeLayout[layoutKey(legacyGroup, legacySide)] || {};
@@ -455,7 +671,9 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
                     : activity.lastCallbackAgeMs > 500 ? `ASIO callback last seen ${activity.lastCallbackAgeMs} ms ago`
                         : `ASIO callbacks ${activity.callbackCount} · ${activity.exchangedFrames} frames exchanged`
                 : activity.state ? `ASIO ${activity.state}` : null;
-        return <section className={`patchbay-interface ${node.type}`} data-node-key={nodeKey}>
+        return <section className={`patchbay-interface ${node.type}`} data-node-key={nodeKey}
+            data-block-palette={palette?.accent ? palette.id : undefined}
+            style={palette?.accent ? { '--block-accent': palette.accent, '--block-header': palette.header } : undefined}>
         <div className="patchbay-interface-title"><div className="patchbay-group-toggle">
             <button type="button" className="patchbay-disclosure-button nodrag" aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${layout.label || node.label}`}
             data-group-key={nodeKey} aria-expanded={!collapsed}
@@ -472,6 +690,12 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
             <span>{linkCount} {linkCount === 1 ? 'link' : 'links'}</span>
         </div>
         </div>
+        {node.type === 'testSignal' && testSignal && <div className={`patchbay-test-controls nodrag${testSignal.active ? ' running' : ''}`} role="group" aria-label="Signal generator controls">
+            <span role="status">{testSignalStatus}</span>
+            <button type="button" onClick={testSignal.active ? onStopTestSignal : onStartTestSignal}>
+                {testSignal.active ? 'Stop test signal' : 'Start test signal'}
+            </button>
+        </div>}
         <div className="patchbay-capacity" title="Connected channels / available channel capacity. ASIO callback counts are observations, not proof of non-silent audio.">
             {node.type === 'process' && !hasAllocatedAsioChannels ? 'ASIO client connected · no channels allocated' :
                 node.type === 'process' && !hasVisiblePorts ? 'ASIO client connected · channels allocated, no linked ports shown' :
@@ -497,19 +721,20 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
 
     const columnY = [30, 30, 30];
     const flowNodes = nodes.map(node => {
-        const column = !['physical', 'wasapi', 'wasapiApp'].includes(node.type) ? 1 : node.outputs.length ? 0 : 2;
+        const column = ['physical', 'wasapi', 'wasapiApp', 'testSignal'].includes(node.type) ? node.outputs.length ? 0 : 2 : 1;
         const groups = [...node.inputs, ...node.outputs];
         const portCount = groups.reduce((total, group) => total + group.endpoints.length, 0);
         const collapsed = groups.length && isCollapsed(groups[0], node.inputs.length ? 'destination' : 'source');
+        const blockHeight = (collapsed ? 66 : 82 + portCount * 35) + (node.type === 'testSignal' ? 74 : 0);
         const base = { x: [30, 445, 860][column], y: columnY[column] };
-        columnY[column] += (collapsed ? 66 : 82 + portCount * 35) + 36;
+        columnY[column] += blockHeight + 36;
         const legacyGroup = node.outputs[0] || node.inputs[0];
         const layout = nodeLayout[node.key] || nodeLayout[layoutKey(legacyGroup, node.outputs.length ? 'source' : 'destination')] || {};
         const handleLayoutKey = [...node.inputs, ...node.outputs].map(group =>
             `${group.id}[${group.endpoints.map(endpoint => endpoint.id).join(',')}]`).join('|');
         return { id: node.key, type: 'patchbay', position: { x: layout.x ?? base.x + (layout.dx || 0),
             y: layout.y ?? base.y + (layout.dy || 0) }, data: { render: () => renderNode(node),
-                layoutColumn: column, layoutHeight: collapsed ? 66 : 82 + portCount * 35, handleLayoutKey },
+                layoutColumn: column, layoutHeight: blockHeight, handleLayoutKey },
             draggable: true, selectable: false };
     });
     const visibleNodeKeys = new Set(flowNodes.map(node => node.id));
@@ -523,19 +748,56 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
         if (!visibleNodeKeys.has(source) || !visibleNodeKeys.has(target)) return null;
         const state = routeState(route);
         const selected = route.id === selectedRouteId;
-        const sourceLevel = meterPeakDbfs(meters[route.sourceEndpointId]);
-        const routeLevel = sourceLevel + (route.gainDb ?? 0);
+        const routeType = routeTypeFor(route);
+        const stereoSide = stereoRouteSides.get(route.id);
+        const sourceId = activeRouteById.get(route.id)?.sourceEndpointId ?? route.sourceEndpointId;
+        const meter = meters[sourceId];
+        const gainDb = route.gainDb ?? 0;
+        const sourceLevel = meterPeakDbfs(meter);
+        const routeLevel = sourceLevel + gainDb;
         const signalFlowing = Number.isFinite(sourceLevel) && state === 'active' && !route.mute && routeLevel > -90;
+        const testSignalFlowing = testSignal?.active && route.sourceEndpointId === TEST_SIGNAL_SOURCE_ID && state === 'active' && !route.mute;
+        const visual = routeVisuals[routeVisualKey(route)];
+        const customLabel = visual?.label?.trim();
+        const blockStyle = blockAppearance[appearanceFor(source)];
+        const outgoing = OUTGOING_LINK_STYLES.find(preset => preset.id === visual?.outgoing)
+            || OUTGOING_LINK_STYLES.find(preset => preset.id === blockStyle?.outgoing) || OUTGOING_LINK_STYLES[0];
+        const color = cableColor(blockPalette(blockStyle?.palette), visual);
+        const baseWidth = testSignalFlowing ? 4.5 : selected ? 4 : routeType === 'wasapi' ? (state === 'active' ? 3.2 : 2.5) : state === 'active' ? 2.8 : 2.2;
+        const routeLufs = Number.isFinite(meter?.shortTermLufs) ? meter.shortTermLufs + gainDb : -60;
+        const levelFraction = signalFlowing ? Math.min(1, Math.max(0, (routeLufs + 60) / 60)) : null;
         return { id: route.id, source, target, sourceHandle: route.sourceEndpointId,
-            targetHandle: route.destinationEndpointId, type: 'default', interactionWidth: 28,
-            reconnectable: !disabled, selected, animated: signalFlowing,
-            className: `connection ${state}${route.mute ? ' muted' : ''}${selected ? ' selected' : selectedRouteId ? ' subdued' : ''}`,
-            style: { stroke: routeVisuals[routeVisualKey(route)]?.color || DEFAULT_ROUTE_COLOR,
-                strokeWidth: selected ? 4 : state === 'active' ? 2.8 : 2.2,
-                strokeDasharray: route.mute ? '2 5' : state === 'pending' ? '7 4' : undefined },
-            label: route.gainDb > 0 ? '▲' : undefined,
-            ariaLabel: `${describeRoute(route)}${signalFlowing ? ' · estimated signal from source level and gain' : ''}` };
+            targetHandle: route.destinationEndpointId, type: 'routing-link', interactionWidth: 28,
+            reconnectable: !disabled, selected, animated: outgoing.id === 'default' && routeType === 'asio' && signalFlowing && !testSignalFlowing,
+            markerEnd: outgoing.arrow ? { type: MarkerType.ArrowClosed, color: route.mute ? '#89919a' : color,
+                width: 15, height: 15, markerUnits: 'userSpaceOnUse' } : undefined,
+            className: `connection ${routeType}-link ${state}${route.mute ? ' muted' : ''}${selected ? ' selected' : selectedRouteId && !testSignalFlowing ? ' subdued' : ''}`,
+            style: { stroke: color,
+                strokeWidth: baseWidth,
+                strokeDasharray: routeType === 'wasapi' ? 'none' : route.mute ? '2 5' : state === 'pending' ? '7 4' : undefined },
+            data: { routeType, testSignalFlowing, outgoingStyle: outgoing.id, levelFraction, showFlow: outgoing.id === 'flow' && signalFlowing,
+                meterCode: customLabel ? Array.from(customLabel).slice(0, 2).join('') : stereoSide || (routeType === 'wasapi' ? 'WA' : 'AS'),
+                label: `${customLabel || defaultRouteLabel(route)}${route.gainDb > 0 ? ' ▲' : ''}` },
+            ariaLabel: `${routeType === 'wasapi' ? 'WASAPI bridge' : 'ASIO'}${stereoSide ? ` ${stereoSide} channel` : ''}: ${describeRoute(route)}${testSignalFlowing ? ' · test signal flowing' : signalFlowing ? ' · estimated signal from source level and gain' : ''}` };
     }).filter(Boolean);
+    const meterBundles = new Map();
+    for (const edge of flowEdges) {
+        if (edge.data.outgoingStyle !== 'level-meter') continue;
+        const key = JSON.stringify([edge.source, edge.target].sort());
+        if (!meterBundles.has(key)) meterBundles.set(key, []);
+        meterBundles.get(key).push(edge);
+    }
+    for (const bundle of meterBundles.values()) {
+        const span = Math.min(72, 32 * (bundle.length - 1));
+        bundle.forEach((edge, index) => {
+            const position = bundle.length === 1 ? 50 : 50 - span / 2 + span * index / (bundle.length - 1);
+            edge.data.meterPosition = edge.source < edge.target ? position : 100 - position;
+        });
+    }
+    const hasTestRoute = routes.some(route => route.sourceEndpointId === TEST_SIGNAL_SOURCE_ID);
+    const testSignalStatus = !hasTestRoute ? 'Select Fixed sine, choose an output, then apply configuration.' :
+        !testSignal?.active ? '1 kHz · −30 dBFS' : flowEdges.some(edge => edge.data.testSignalFlowing)
+            ? 'Test signal running' : 'No active test route visible';
     // A collapsed block hides handles/cables, but remains connected for layout.
     const layoutEdges = routes.map(route => {
         const sourceGroup = sourceGroupByEndpoint.get(route.sourceEndpointId);
@@ -551,7 +813,7 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
             isConnectionAllowed(connection.sourceHandle, connection.targetHandle);
     };
 
-    return <div className="patchbay" style={{ '--selected-route-color': selectedVisual?.color || DEFAULT_ROUTE_COLOR }}>
+    return <div className="patchbay" style={{ '--selected-route-color': cableColor(selectedPalette, selectedVisual) }}>
         <div className="routing-view-tabs" role="tablist" aria-label="Routing views">
             {['graph', 'help'].map(tab => <button key={tab} type="button" role="tab" id={`${routingTabsId}-${tab}-tab`}
                 aria-controls={`${routingTabsId}-${tab}-panel`} aria-selected={routingTab === tab} tabIndex={routingTab === tab ? 0 : -1}
@@ -565,43 +827,47 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
                 }}>{tab === 'graph' ? 'Graph' : 'Help'}</button>)}
         </div>
         <div className="routing-view-panel" role="tabpanel" id={`${routingTabsId}-graph-panel`} aria-labelledby={`${routingTabsId}-graph-tab`} hidden={routingTab !== 'graph'}>
-        <div className="patchbay-toolbar">
+        <div className="patchbay-toolbar" role="group" aria-label="Routing graph controls">
             <div className="patchbay-toolbar-actions">
+                <details className="patchbay-toolbar-foldout patchbay-search-disclosure" name={`${routingTabsId}-graph-controls`}>
+                    <summary>
+                        <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="8.5" cy="8.5" r="5.5" /><path d="m13 13 4 4" /></svg>
+                        Search &amp; filters
+                        {(sourceSearch.trim() || destinationSearch.trim() || effectiveFocusPairId) &&
+                            <span className="patchbay-search-active">Filters active</span>}
+                    </summary>
+                    <div className="patchbay-search">
+                        <ChannelSearch label="Search sources" groups={searchableSources} value={sourceSearch} onChange={setSourceSearch} />
+                        <ChannelSearch label="Search destinations" groups={searchableDestinations} value={destinationSearch} onChange={setDestinationSearch} />
+                        {connectedOnly && connectionPairs.length > 0 && <label className="patchbay-focus">Connection pair
+                            <select value={effectiveFocusPairId} onChange={event => { setFocusPairId(event.target.value); setMatrixOpen(false); selectSource(null); }}>
+                                <option value="">All saved connections</option>
+                                {connectionPairs.map(pair => <option key={pair.id} value={pair.id}>{pair.label}</option>)}
+                            </select>
+                        </label>}
+                    </div>
+                </details>
+                <div className="patchbay-view-actions" role="group" aria-label="Graph view actions">
+                    <button type="button" title="Expand configured connections only" onClick={showConnectionView}>Expand all</button>
+                    <details className="patchbay-toolbar-foldout patchbay-tools" name={`${routingTabsId}-graph-controls`}>
+                        <summary>Graph view</summary>
+                        <div className="patchbay-tool-actions">
+                            {routes.length > 0 && <button type="button" onClick={() => revealRoute(selectedRoute || routes[0], true)}>Show a configured connection</button>}
+                            <button type="button" onClick={() => setAllGroupsCollapsed(true)}>Collapse all</button>
+                            <button type="button" onClick={() => selectSource(null)} disabled={!selectedSourceId}>Cancel selection</button>
+                            {Object.keys(nodeLayout).length > 0 && <button type="button" onClick={() => {
+                                setNodeLayout({}); setLayoutResetVersion(current => current + 1);
+                            }}>Reset block layout and names</button>}
+                        </div>
+                    </details>
+                </div>
                 <button type="button" className="patchbay-profile-button" onClick={onShowProfiles}
-                    aria-haspopup="dialog" title="Show or hide saved application profiles">
-                    <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="2.5" y="3.5" width="15" height="13" rx="1.5" /><circle cx="7" cy="8" r="2" /><path d="M4.5 13c.4-1.5 1.3-2.2 2.5-2.2s2.1.7 2.5 2.2M12 7h3M12 10h3M12 13h2" /></svg>
+                    aria-haspopup="dialog" title="Manage saved application profiles">
+                    <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="2.5" y="3.5" width="15" height="13" rx="1.5" /><circle cx="7" cy="8" r="2" /><path d="M4.5 13c.4-1.5 1.3-2.5 2.5-2.5s2.1 1 2.5 2.5M12 7h3M12 10h3M12 13h2" /></svg>
                     <span>Profiles</span><span className="patchbay-profile-count">{profiles.length}</span>
                 </button>
-                {connectedOnly && connectionPairs.length > 0 && <label className="patchbay-focus">Connection pair
-                    <select value={effectiveFocusPairId} onChange={event => { setFocusPairId(event.target.value); setMatrixOpen(false); selectSource(null); }}>
-                        <option value="">All saved connections</option>
-                        {connectionPairs.map(pair => <option key={pair.id} value={pair.id}>{pair.label}</option>)}
-                    </select></label>}
-                <button type="button" title="Expand configured connections only" onClick={showConnectionView}>
-                    Expand all
-                </button>
-                <details className="patchbay-tools"><summary>Graph tools</summary><div>
-                {Object.keys(nodeLayout).length > 0 && <button type="button" onClick={() => {
-                    setNodeLayout({}); setLayoutResetVersion(current => current + 1);
-                }}>
-                    Reset block layout and names
-                </button>}
-                {routes.length > 0 && <button type="button" onClick={() => revealRoute(selectedRoute || routes[0], true)}>
-                    Show a configured connection
-                </button>}
-                <button type="button" onClick={() => setAllGroupsCollapsed(true)}>Collapse all</button>
-                <button type="button" onClick={() => selectSource(null)} disabled={!selectedSourceId}>Cancel selection</button>
-                </div></details>
             </div>
         </div>
-        <details className="patchbay-search-disclosure">
-            <summary><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="8.5" cy="8.5" r="5.5" /><path d="m13 13 4 4" /></svg>Search channels
-                {(sourceSearch.trim() || destinationSearch.trim()) && <span className="patchbay-search-active">Filters active</span>}</summary>
-            <div className="patchbay-search">
-                <label>Search sources<input value={sourceSearch} onChange={event => setSourceSearch(event.target.value)} placeholder="Interface or channel" /></label>
-                <label>Search destinations<input value={destinationSearch} onChange={event => setDestinationSearch(event.target.value)} placeholder="Interface or channel" /></label>
-            </div>
-        </details>
         <div className="patchbay-workspace">
         <div className="patchbay-flow" role="region" aria-label="Graphical connections"
             ref={graphRef}
@@ -613,7 +879,12 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
             tabIndex="0" onKeyDown={event => {
                 if (event.key === 'Escape') { selectSource(null); setContextMenu(null); }
                 if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
-                    event.preventDefault(); setContextMenu({ kind: 'pane', x: 24, y: 140 });
+                    event.preventDefault();
+                    const block = event.target.closest('[data-node-key]');
+                    if (block) {
+                        const { left, bottom } = block.getBoundingClientRect();
+                        openContextMenu({ clientX: left, clientY: bottom }, 'node', block.dataset.nodeKey);
+                    } else setContextMenu({ kind: 'pane', x: 24, y: 140 });
                 }
             }}>
             <PatchbayCanvas modelNodes={flowNodes} edges={flowEdges} layoutEdges={layoutEdges}
@@ -751,15 +1022,13 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
                 <input className="bulk-label-input" maxLength="60" value={bulkLabel} placeholder="e.g. Headphone"
                     onChange={event => { setBulkLabel(event.target.value); setBulkUseLabel(true); setBulkNotice(''); }} />
                 <label className="bulk-property-toggle"><input type="checkbox" checked={bulkUseColor}
-                    onChange={event => setBulkUseColor(event.target.checked)} /> Apply color</label>
-                <input className="bulk-color-input" type="color" value={bulkColor}
-                    onChange={event => { setBulkColor(event.target.value); setBulkUseColor(true); setBulkNotice(''); }} />
+                    onChange={event => setBulkUseColor(event.target.checked)} /> Restore block cable colors</label>
                 <button type="button" className="bulk-apply"
                     disabled={!bulkSelectedRoutes.length || (!bulkUseLabel && !bulkUseColor)}
                     onClick={() => {
                         onBulkChangeRouteVisuals(bulkSelectedRoutes, {
                             ...(bulkUseLabel ? { label: bulkLabel.slice(0, 60) } : {}),
-                            ...(bulkUseColor ? { color: bulkColor } : {})
+                            ...(bulkUseColor ? { variant: null } : {})
                         });
                         setBulkNotice(`Appearance updated for ${bulkSelectedRoutes.length} ${bulkSelectedRoutes.length === 1 ? 'connection' : 'connections'}.`);
                     }}>Apply appearance to selected</button>
@@ -780,13 +1049,26 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
             </div>
             <div className="route-visual-editor">
                 <label>Connection label
-                    <input className="route-label-input" maxLength="60" value={selectedVisual?.label || ''}
-                        placeholder="e.g. Headphone" onChange={event => onChangeRouteVisual(selectedRoute, 'label', event.target.value)} />
+                    <RouteLabelInput key={routeVisualKey(selectedRoute)} label={selectedVisual?.label} defaultLabel={defaultRouteLabel(selectedRoute)}
+                        onChange={value => onChangeRouteVisual(selectedRoute, 'label', value)} />
                 </label>
-                <label>Connection color
-                    <input className="route-color-input" type="color" value={selectedVisual?.color || DEFAULT_ROUTE_COLOR}
-                        onChange={event => onChangeRouteVisual(selectedRoute, 'color', event.target.value)} />
+                <label>Connection style
+                    <select value={selectedVisual?.outgoing || ''} onChange={event => onChangeRouteVisual(selectedRoute, 'outgoing', event.target.value)}>
+                        <option value="">Follow source block</option>
+                        {OUTGOING_LINK_STYLES.map(style => <option key={style.id} value={style.id}>{style.label}</option>)}
+                    </select>
                 </label>
+                <fieldset className="route-color-variants"><legend>Connection color · {selectedPalette.label}</legend>
+                    <div className="route-color-swatches">
+                        {[selectedPalette.cable, ...cableVariants(selectedPalette)].map((color, index) => {
+                            const variant = index === 0 ? null : index - 1;
+                            const label = index ? `Variant ${index}` : 'Block color';
+                            return <button key={label} type="button" title={label} aria-label={label}
+                                aria-pressed={cableVariant(selectedVisual) === variant} style={{ '--swatch': color }}
+                                onClick={() => onChangeRouteVisual(selectedRoute, 'variant', variant)} />;
+                        })}
+                    </div>
+                </fieldset>
                 <span className="route-visual-note">Appearance only · saved locally for this source and destination.</span>
             </div>
             <div className="route-audio-editor">
@@ -850,12 +1132,21 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
                     onToggleRoute(route.sourceEndpointId, route.destinationEndpointId)}>Remove</button>
             </div>)}</div>
         </div></div>, document.body)}
-        {contextMenu && createPortal(<div className="patchbay-context-menu" role="menu"
-            aria-label={contextMenu.kind === 'pane' ? 'Graph actions' : contextMenu.kind === 'node' ? 'Process actions' : 'Connection actions'}
-            style={{ left: Math.max(8, contextMenu.x), top: Math.max(8, contextMenu.y) }}
+        {contextMenu && createPortal(<div className="patchbay-context-menu" role="menu" ref={contextMenuRef}
+            aria-label={contextMenu.appearance ? 'Block appearance' : contextMenu.kind === 'pane' ? 'Graph actions' :
+                contextMenu.kind === 'node' ? contextNode?.type === 'process' ? 'Process actions' : 'Block actions' : 'Connection actions'}
+            style={{ left: Math.max(8, contextMenu.x), top: contextMenuTop, maxHeight: `calc(100vh - ${contextMenuTop + 8}px)` }}
+            onKeyDown={navigateContextMenu}
             onPointerDown={event => event.stopPropagation()}>
+            {contextMenu.appearance && contextNode ? <BlockAppearanceMenu node={contextNode}
+                appearance={blockAppearance[appearanceFor(contextNode.key)]} onChoose={chooseAppearance} onBack={() => showAppearance(false)} /> : <>
             {contextMenu.kind === 'pane' && <button type="button" role="menuitem"
                 onClick={() => menuAction(onCreateConnection)}>Create a new connection</button>}
+            {contextMenu.kind === 'pane' && testSignal && onAddSignalGenerator && !sourceGroupByEndpoint.has(TEST_SIGNAL_SOURCE_ID) &&
+                <button type="button" role="menuitem" disabled={disabled} onClick={() => menuAction(() => {
+                    setSourceSearch('');
+                    onAddSignalGenerator();
+                })}>Add signal generator</button>}
             {contextMenu.kind === 'pane' && onCreateBridge && <button type="button" role="menuitem" disabled={disabled}
                 onClick={() => menuAction(onCreateBridge)}>Add Windows audio bridge…</button>}
             {contextMenu.kind === 'pane' && onConfigurePwar && <button type="button" role="menuitem"
@@ -867,14 +1158,17 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
             {contextMenu.kind === 'pane' && routes.length > 0 && <button type="button" role="menuitem"
                 onClick={() => menuAction(() => { setBulkSelectedKeys([]); setSelectedNodeKey(null);
                     setConnectionDialogOpen(false); setBulkOpen(true); })}>Edit appearance of several connections…</button>}
-            {contextNode && <>
+            {contextNode && <button type="button" className="routing-appearance-entry" role="menuitem" aria-haspopup="menu"
+                onClick={() => showAppearance(true)}>Appearance…</button>}
+            {contextNode?.readOnly && <><strong>{contextNode.label}</strong><p>Internal routing reported by SCMixer.</p></>}
+            {contextNode && !contextNode.readOnly && <>
                 <strong>{contextNode.label}</strong>
                 <button type="button" role="menuitem" onClick={() => menuAction(() => {
                     const layout = nodeLayout[contextNode.key] || {};
                     setEditingNodeKey(contextNode.key);
                     setRenameDraft(layout.label || contextNode.label);
                 })}>Rename block…</button>
-                {!['physical', 'wasapi', 'wasapiApp'].includes(contextNode.type) && <>
+                {!['physical', 'wasapi', 'wasapiApp', 'testSignal'].includes(contextNode.type) && <>
                 <button type="button" role="menuitem" onClick={() => menuAction(() => {
                     setSelectedNodeKey(contextNode.key); setConnectionDialogOpen(false);
                     setBulkOpen(false); setConfirmProcessRemoval(false); setProcessNotice('');
@@ -894,6 +1188,8 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
                 </>}
                 {contextNode.type === 'physical' && <button type="button" role="menuitem"
                     onClick={() => menuAction(onCreateConnection)}>Add a connection…</button>}
+                {contextNode.type === 'testSignal' && <button type="button" role="menuitem"
+                    onClick={() => menuAction(() => selectSource(TEST_SIGNAL_SOURCE_ID))}>Select as source</button>}
                 {['wasapi', 'wasapiApp'].includes(contextNode.type) && <>
                     <button type="button" role="menuitem" disabled={disabled} onClick={() => menuAction(() => onEditBridge(contextNode.bridgeId))}>Configure Windows audio bridge…</button>
                     <button type="button" role="menuitem" disabled={disabled} onClick={() => menuAction(() => onRemoveBridge(contextNode.bridgeId))}>Remove Windows audio bridge…</button>
@@ -919,6 +1215,7 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
                         setConnectionDialogOpen(false);
                         if (selectedRouteId === contextRoute.id) onSelectRoute(null);
                     })}>Remove this connection</button>
+            </>}
             </>}
         </div>, document.body)}
         </div>

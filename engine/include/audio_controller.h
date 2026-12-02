@@ -31,6 +31,7 @@
 #include <vector>
 
 class AudioRoutingRuntime;
+class AudioFileRecording;
 class VasioClientManager;
 struct VasioClientSnapshot;
 
@@ -50,6 +51,11 @@ struct AudioControllerResult {
     bool success = false;
     std::string error;
     bool conflict = false;
+};
+
+struct AudioRecordingStatus {
+    bool active = false;
+    std::uint64_t overrunCount = 0;
 };
 
 struct AudioControllerSnapshot {
@@ -142,6 +148,12 @@ public:
     AudioControllerResult StartAudio();
     AudioControllerResult ResetAudio();
     AudioControllerResult StopAudio();
+    AudioControllerResult StartTestSignal(std::uint32_t processId,
+        const std::vector<std::uint32_t>& inputChannels);
+    AudioControllerResult StopTestSignal();
+    AudioControllerResult StartRecording(const std::string& endpointId, const std::string& filePath);
+    AudioControllerResult StopRecording();
+    AudioRecordingStatus ReadRecordingStatus();
     AudioControllerResult StartCorrelation(const std::string& leftEndpointId,
                                            const std::string& rightEndpointId);
     void StopCorrelation();
@@ -199,6 +211,8 @@ private:
     std::unique_ptr<AudioClockHost> physicalHost_;
     AudioClockSource hostClockSource_ = AudioClockSource::Asio;
     std::unique_ptr<AudioRoutingRuntime> runtime_;
+    std::unique_ptr<AudioFileRecording> recording_;
+    std::atomic<std::uint64_t> lastRecordingDroppedBlocks_{0};
     mutable std::mutex stateMutex_;
     AudioControllerSnapshot state_;
     std::deque<AudioControllerSnapshot> events_;

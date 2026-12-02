@@ -22,8 +22,7 @@ Pas de publication, suppression des sources originales ou essai audio implicite.
   autorisation technique d'écriture hors sandbox. Cela préserve les sources
   locales ; cet espace ignoré par Git ne doit pas être nettoyé avant transfert.
 - Ruling : WASAPI reste module lors de la première extraction, sans décision
-  définitive contre un dépôt bibliothèque. Explication conservée dans
-  `REPRISE_2026-10-26.md` à la demande de l'utilisateur.
+  définitive contre un dépôt bibliothèque.
 - Ruling : conserver le protocole API et les responsabilités actuelles pendant
   l'extraction. Les décisions métier ouvertes du modèle ne sont pas résolues
   implicitement par le déplacement des sources.

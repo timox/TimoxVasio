@@ -1,4 +1,5 @@
 #include "audio_routing_runtime.h"
+#include "spsc_audio_ring.h"
 #include "native_audio_backend.h"
 
 #include <algorithm>
@@ -89,6 +90,12 @@ AudioRoutingRuntime::AudioRoutingRuntime(std::uint32_t frames, std::uint32_t sam
       lufsBucketFrames_((std::max)(1u, sampleRate / 10u)) {
     static_assert(std::atomic<float>::is_always_lock_free,
         "Realtime peak meters require lock-free float atomics");
+    testSignalSine_.resize(2048);
+    for (std::size_t index = 0; index < testSignalSine_.size(); ++index)
+        testSignalSine_[index] = static_cast<float>(std::sin(2.0 * 3.14159265358979323846 *
+            static_cast<double>(index) / static_cast<double>(testSignalSine_.size())));
+    testSignalPhaseStep_ = 1000.0 * static_cast<double>(testSignalSine_.size()) /
+        static_cast<double>(sampleRate_);
     lufsShelf_ = makeHighShelf(static_cast<double>(sampleRate_));
     lufsHighPass_ = makeLufsHighPass(static_cast<double>(sampleRate_));
     for (std::size_t index = 0; index < endpointCount_; ++index) {
@@ -166,9 +173,9 @@ std::unique_ptr<AudioRoutingRuntime> AudioRoutingRuntime::Create(AudioRoutingLay
         activeClients.push_back(std::move(client));
     }
 
-    std::unordered_set<std::string> bridgeIds;
     std::unordered_set<const WasapiBridgeIo*> bridgePointers;
     std::unordered_map<std::string, const WasapiRoutingBinding*> bridgeEndpoints;
+    std::unordered_map<std::string, std::size_t> bridgeBasesById;
     std::vector<std::size_t> bridgeBases;
     for (const auto& binding : layout.wasapiBindings) {
         const bool validId = !binding.bridgeId.empty() &&
@@ -177,19 +184,38 @@ std::unique_ptr<AudioRoutingRuntime> AudioRoutingRuntime::Create(AudioRoutingLay
                     (c >= '0' && c <= '9') || c == '_' || c == '-';
             });
         if (!validId || !binding.io || binding.resolvedEndpointId.empty() ||
-            !bridgeIds.insert(binding.bridgeId).second || !bridgePointers.insert(binding.io.get()).second) {
-            error = "WASAPI bindings require unique stable IDs, unique IO generations and resolved endpoints";
+            !bridgePointers.insert(binding.io.get()).second) {
+            error = "WASAPI bindings require stable IDs, unique IO generations and resolved endpoints";
             return {};
         }
         const auto& format = binding.io->Format();
         const bool capture = format.direction == WasapiBridgeDirection::Capture;
-        if (format.graphSampleRate != layout.sampleRate || format.maxQuantum < layout.bufferFrames ||
-            !format.channels || (binding.endpointLoopback && !capture)) {
+        const auto logicalChannels=binding.logicalChannels?binding.logicalChannels:format.channels;
+        if ((binding.groupedProcessLoopback && (!capture || binding.endpointLoopback)) ||
+            format.graphSampleRate != layout.sampleRate || format.maxQuantum < layout.bufferFrames ||
+            !format.channels || logicalChannels<format.channels || logicalChannels>256 ||
+            (binding.endpointLoopback && !capture)) {
             error = "WASAPI generation format or loopback direction does not match the graph";
             return {};
         }
+        const auto existing = bridgeBasesById.find(binding.bridgeId);
+        if (existing != bridgeBasesById.end()) {
+            const auto* first = bridgeEndpoints.at("wasapi:" + binding.bridgeId + ":input:1");
+            const auto& firstFormat = first->io->Format();
+            const auto firstChannels=first->logicalChannels?first->logicalChannels:firstFormat.channels;
+            if (!binding.groupedProcessLoopback || !first->groupedProcessLoopback || !capture ||
+                first->endpointLoopback || binding.endpointLoopback ||
+                logicalChannels!=firstChannels || format.graphSampleRate != firstFormat.graphSampleRate ||
+                format.maxQuantum != firstFormat.maxQuantum) {
+                error = "Duplicate WASAPI bridge IDs are allowed only for compatible grouped process loopback sources";
+                return {};
+            }
+            bridgeBases.push_back(existing->second);
+            continue;
+        }
         bridgeBases.push_back(endpoints.size());
-        for (std::size_t channel = 0; channel < format.channels; ++channel) {
+        bridgeBasesById.emplace(binding.bridgeId, bridgeBases.back());
+        for (std::size_t channel = 0; channel < logicalChannels; ++channel) {
             const auto id = "wasapi:" + binding.bridgeId + (capture ? ":input:" : ":output:") +
                 std::to_string(channel + 1);
             endpoints.push_back({id, capture ? RoutingEndpointType::WasapiCapture : RoutingEndpointType::WasapiRender,
@@ -242,6 +268,8 @@ std::unique_ptr<AudioRoutingRuntime> AudioRoutingRuntime::Create(AudioRoutingLay
             return {};
         }
     }
+    const auto testSignalEndpointIndex = endpoints.size();
+    endpoints.push_back({"test-signal:source", RoutingEndpointType::VirtualOutput, layout.sampleRate});
     // Native metadata cannot identify feedback through Windows/WASAPI. Preserve
     // the explicit WASAPI loopback guard above; do not claim cross-backend loop detection.
     const auto actualEndpointCount = endpoints.size();
@@ -252,6 +280,7 @@ std::unique_ptr<AudioRoutingRuntime> AudioRoutingRuntime::Create(AudioRoutingLay
     auto runtime = std::unique_ptr<AudioRoutingRuntime>(new AudioRoutingRuntime(layout.bufferFrames,
         layout.sampleRate,
         actualEndpointCount, layout.physicalInputChannels, layout.physicalOutputChannels));
+    runtime->testSignalEndpointIndex_ = testSignalEndpointIndex;
     std::string graphError;
     runtime->graph_ = RoutingGraph::Create(endpoints, layout.routes, layout.sampleRate, graphError);
     if (!runtime->graph_) {
@@ -259,15 +288,35 @@ std::unique_ptr<AudioRoutingRuntime> AudioRoutingRuntime::Create(AudioRoutingLay
         return {};
     }
     runtime->bridges_.reserve(layout.wasapiBindings.size() + layout.nativeBindings.size() * 2);
+    std::size_t groupedCaptureChannels = 0;
+    std::unordered_set<std::string> groupedCaptureIds;
+    for (const auto& binding : layout.wasapiBindings) {
+        if (binding.groupedProcessLoopback && !groupedCaptureIds.insert(binding.bridgeId).second)
+            groupedCaptureChannels = (std::max)(groupedCaptureChannels, binding.io->Format().channels);
+    }
+    runtime->captureMixScratch_.resize(groupedCaptureChannels * layout.bufferFrames);
+    groupedCaptureIds.clear();
     for (std::size_t index = 0; index < layout.wasapiBindings.size(); ++index) {
         BridgeBuffers buffers;
         buffers.owner = std::move(layout.wasapiBindings[index].io);
         buffers.io = buffers.owner.get();
         buffers.endpointBase = bridgeBases[index];
+        buffers.logicalChannels=layout.wasapiBindings[index].logicalChannels?
+            layout.wasapiBindings[index].logicalChannels:buffers.io->Format().channels;
         buffers.capture = buffers.io->Format().direction == WasapiBridgeDirection::Capture;
+        const bool firstGroupedMember=layout.wasapiBindings[index].groupedProcessLoopback &&
+            groupedCaptureIds.insert(layout.wasapiBindings[index].bridgeId).second;
+        buffers.mixIntoCaptureSource = buffers.capture && layout.wasapiBindings[index].groupedProcessLoopback &&
+            !firstGroupedMember;
+        buffers.clearCaptureGroup=buffers.capture && firstGroupedMember;
         for (std::size_t channel = 0; channel < buffers.io->Format().channels; ++channel) {
             const auto offset = (buffers.endpointBase + channel) * layout.bufferFrames;
-            if (buffers.capture) buffers.capturePlanes.push_back(runtime->sourceSamples_.data() + offset);
+            if (buffers.capture) {
+                const auto scratchOffset = channel * layout.bufferFrames;
+                buffers.capturePlanes.push_back(buffers.mixIntoCaptureSource
+                    ? runtime->captureMixScratch_.data() + scratchOffset
+                    : runtime->sourceSamples_.data() + offset);
+            }
             else buffers.renderPlanes.push_back(runtime->destinationSamples_.data() + offset);
         }
         runtime->bridges_.push_back(std::move(buffers));
@@ -362,6 +411,16 @@ std::unique_ptr<AudioRoutingRuntime> AudioRoutingRuntime::Create(AudioRoutingLay
     return runtime;
 }
 
+bool AudioRoutingRuntime::StartTestSignal() noexcept {
+    if (testSignalEndpointIndex_ >= endpointCount_) return false;
+    testSignalActive_.store(true, std::memory_order_release);
+    return true;
+}
+
+void AudioRoutingRuntime::StopTestSignal() noexcept {
+    testSignalActive_.store(false, std::memory_order_release);
+}
+
 std::vector<AudioMeterSnapshot> AudioRoutingRuntime::ReadMeters() {
     std::vector<AudioMeterSnapshot> result;
     result.reserve(meterBindings_.size());
@@ -401,6 +460,26 @@ bool AudioRoutingRuntime::SetCorrelationPair(const std::string& leftEndpointId,
     correlationLeftIndex_.store(left, std::memory_order_relaxed);
     correlationRightIndex_.store(right, std::memory_order_relaxed);
     correlationGeneration_.fetch_add(1, std::memory_order_release);
+    return true;
+}
+
+bool AudioRoutingRuntime::SetRecordingEndpoints(const std::string& leftEndpointId,
+    const std::string& rightEndpointId, SpscAudioRing* ring) noexcept {
+    if (!ring) {
+        recordingRing_.store(nullptr, std::memory_order_release);
+        recordingLeftIndex_.store(static_cast<std::size_t>(-1), std::memory_order_relaxed);
+        recordingRightIndex_.store(static_cast<std::size_t>(-1), std::memory_order_relaxed);
+        return true;
+    }
+    std::size_t left = static_cast<std::size_t>(-1), right = static_cast<std::size_t>(-1);
+    for (const auto& binding : meterBindings_) {
+        if (binding.endpointId == leftEndpointId) left = binding.endpointIndex;
+        if (binding.endpointId == rightEndpointId) right = binding.endpointIndex;
+    }
+    if (left == static_cast<std::size_t>(-1) || right == static_cast<std::size_t>(-1) || left == right) return false;
+    recordingLeftIndex_.store(left, std::memory_order_relaxed);
+    recordingRightIndex_.store(right, std::memory_order_relaxed);
+    recordingRing_.store(ring, std::memory_order_release);
     return true;
 }
 
@@ -482,14 +561,34 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
 
     for (auto& bridge : bridges_) {
         if (bridge.capture) {
+            if(bridge.clearCaptureGroup)for(std::size_t channel=0;channel<bridge.logicalChannels;++channel)
+                std::fill_n(sourceSamples_.data()+(bridge.endpointBase+channel)*bufferFrames_,frames,0.0f);
             bridge.io->ReadCaptureBlock(bridge.capturePlanes.data(), frames, bridge.capturePlanes.size());
-            for (std::size_t channel = 0; channel < bridge.capturePlanes.size(); ++channel)
-                sourceBlocks_[bridge.endpointBase + channel] = bridge.capturePlanes[channel];
+            for (std::size_t channel = 0; channel < bridge.capturePlanes.size(); ++channel) {
+                auto* source = sourceSamples_.data() + (bridge.endpointBase + channel) * bufferFrames_;
+                if (bridge.mixIntoCaptureSource) {
+                    for (std::uint32_t frame = 0; frame < frames; ++frame)
+                        source[frame] += bridge.capturePlanes[channel][frame];
+                }
+                sourceBlocks_[bridge.endpointBase + channel] = source;
+            }
         } else {
             for (std::size_t channel = 0; channel < bridge.renderPlanes.size(); ++channel)
                 destinationBlocks_[bridge.endpointBase + channel] =
                     destinationSamples_.data() + (bridge.endpointBase + channel) * bufferFrames_;
         }
+    }
+    if (testSignalActive_.load(std::memory_order_acquire) && testSignalEndpointIndex_ < endpointCount_) {
+        auto* samples = sourceSamples_.data() + testSignalEndpointIndex_ * bufferFrames_;
+        constexpr float amplitude = 0.0316227766f; // 1 kHz at -30 dBFS.
+        for (std::uint32_t frame = 0; frame < frames; ++frame) {
+            samples[frame] = testSignalSine_[testSignalPhaseIndex_] * amplitude;
+            testSignalPhaseFraction_ += testSignalPhaseStep_;
+            const auto advance = static_cast<std::size_t>(testSignalPhaseFraction_);
+            testSignalPhaseIndex_ = (testSignalPhaseIndex_ + advance) % testSignalSine_.size();
+            testSignalPhaseFraction_ -= static_cast<double>(advance);
+        }
+        sourceBlocks_[testSignalEndpointIndex_] = samples;
     }
     // Preserve the existing client-read and graph-only measurements. Bridge IO
     // does not get attributed to either stage; separate bridge timing is future work.
@@ -583,6 +682,15 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
         const auto index = binding.endpointIndex;
         const float* samples = sourceBlocks_[index]
             ? sourceBlocks_[index] : destinationBlocks_[index];
+        auto* recordingRing = recordingRing_.load(std::memory_order_acquire);
+        if (samples && recordingRing && index == recordingLeftIndex_.load(std::memory_order_relaxed)) {
+            const auto rightIndex = recordingRightIndex_.load(std::memory_order_relaxed);
+            if (rightIndex < endpointCount_) {
+                const float* rightSamples = sourceBlocks_[rightIndex]
+                    ? sourceBlocks_[rightIndex] : destinationBlocks_[rightIndex];
+                if (rightSamples) { const float* channels[] = {samples, rightSamples}; recordingRing->WritePlanar(channels, frames); }
+            }
+        }
         auto& filter = meterFilterStates_[index];
         if (!samples) {
             peakLinear_[index].store(0.0f, std::memory_order_release);

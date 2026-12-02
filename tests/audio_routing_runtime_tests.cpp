@@ -9,9 +9,100 @@
 
 namespace {
 bool closeTo(float left, float right) { return std::fabs(left - right) < 1.0e-5f; }
+
+bool TestGroupedProcessLoopbackMix() {
+    constexpr std::uint32_t frames = 48;
+    auto first = std::make_shared<WasapiBridgeIo>(WasapiBridgeFormat{
+        WasapiBridgeDirection::Capture, 2, 48000, frames, 1, 128});
+    auto second = std::make_shared<WasapiBridgeIo>(WasapiBridgeFormat{
+        WasapiBridgeDirection::Capture, 2, 48000, frames, 2, 128});
+    std::vector<float> firstSamples(frames * 2);
+    std::vector<float> secondSamples(frames * 2);
+    for (std::uint32_t frame = 0; frame < frames; ++frame) {
+        firstSamples[frame * 2] = 0.1f;
+        firstSamples[frame * 2 + 1] = 0.2f;
+        secondSamples[frame * 2] = 0.3f;
+        secondSamples[frame * 2 + 1] = 0.4f;
+    }
+    if (first->WriteCaptureInterleaved(firstSamples.data(), frames, firstSamples.size()) != frames ||
+        second->WriteCaptureInterleaved(secondSamples.data(), frames, secondSamples.size()) != frames)
+        return false;
+
+    AudioRoutingLayout layout;
+    layout.physicalDriverId = "{test-driver}";
+    layout.sampleRate = 48000;
+    layout.bufferFrames = frames;
+    layout.physicalOutputChannels = 2;
+    layout.wasapiBindings = {
+        {"same-name", first, L"process-name:audio.exe", false, true, 2},
+        {"same-name", second, L"process-name:audio.exe", false, true, 2}};
+    layout.routes = {
+        {"left", "wasapi:same-name:input:1", "physical:{test-driver}:output:1", 0.0, false},
+        {"right", "wasapi:same-name:input:2", "physical:{test-driver}:output:2", 0.0, false}};
+    std::string error;
+    auto runtime = AudioRoutingRuntime::Create(std::move(layout), error);
+    if (!runtime) return false;
+    float left[frames]{}, right[frames]{};
+    float* outputs[]{left, right};
+    runtime->Process(nullptr, outputs, frames);
+    return closeTo(left[0], 0.4f) && closeTo(right[0], 0.6f);
+}
+
+bool TestSignalUsesConfiguredRoute() {
+    constexpr std::uint32_t frames = 48;
+    AudioRoutingLayout layout;
+    layout.physicalDriverId = "{test-driver}";
+    layout.sampleRate = 48000;
+    layout.bufferFrames = frames;
+    layout.physicalOutputChannels = 1;
+    const auto pid = GetCurrentProcessId();
+    auto clientMapping = AudioClientMapping::CreateClient(1, pid, 48000, 256);
+    if (!clientMapping || !clientMapping->SetEngineAttached(true)) return false;
+    AudioClientMapping::ChannelMask activeInputs{};
+    activeInputs[0] = 1;
+    if (!clientMapping->SetActiveChannels(activeInputs, {})) return false;
+    auto pinnedClient = std::shared_ptr<AudioClientMapping>(std::move(clientMapping));
+    layout.clients.push_back({{1, pid, L"test-signal-client.exe"}, pinnedClient});
+    layout.routes.push_back({"test-route", "test-signal:source", "physical:{test-driver}:output:1", 0.0, false});
+    layout.routes.push_back({"test-input-route", "test-signal:source",
+        "virtual:TimoxVasio:" + std::to_string(pid) + ":input:1", 0.0, false});
+    std::string error;
+    auto runtime = AudioRoutingRuntime::Create(std::move(layout), error);
+    if (!runtime || !runtime->StartTestSignal()) return false;
+    float output[frames]{};
+    float* outputs[]{output};
+    runtime->Process(nullptr, outputs, frames);
+    if (!closeTo(output[12], 0.0316227766f)) return false;
+    float clientInput[frames]{};
+    if (pinnedClient->ReadClientInput(clientInput, frames) != frames ||
+        !closeTo(clientInput[12], 0.0316227766f)) return false;
+    runtime->StopTestSignal();
+    runtime->Process(nullptr, outputs, frames);
+    for (const auto sample : output) if (!closeTo(sample, 0.0f)) return false;
+
+    AudioRoutingLayout muted;
+    muted.physicalDriverId = "{test-driver}";
+    muted.sampleRate = 48000;
+    muted.bufferFrames = frames;
+    muted.physicalOutputChannels = 1;
+    muted.routes.push_back({"test-route-muted", "test-signal:source", "physical:{test-driver}:output:1", 0.0, true});
+    runtime = AudioRoutingRuntime::Create(std::move(muted), error);
+    if (!runtime || !runtime->StartTestSignal()) return false;
+    runtime->Process(nullptr, outputs, frames);
+    for (const auto sample : output) if (!closeTo(sample, 0.0f)) return false;
+    return true;
+}
 }
 
 int main() {
+    if (!TestGroupedProcessLoopbackMix()) {
+        std::fprintf(stderr, "Named process loopback members were not summed into one graph source.\n");
+        return 29;
+    }
+    if (!TestSignalUsesConfiguredRoute()) {
+        std::fprintf(stderr, "Test signal did not follow its configured gain/mute route.\n");
+        return 20;
+    }
     constexpr std::uint32_t frames = 2;
     const auto pid = GetCurrentProcessId();
     auto mapping = AudioClientMapping::CreateClient(1, pid, 48000, 256);

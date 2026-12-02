@@ -8,7 +8,7 @@ const { verify } = require('./verify-artifacts.cjs');
 test('packaging refuses unpinned, missing and changed binaries and checks packaged copies', async t => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vssc-artifacts-'));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-    const artifacts = ['artifacts/driver/TimoxVasio.dll', 'artifacts/backend/TimoxVirtualAsioEngine.exe', 'artifacts/backend/PwarAsioClient.exe'].map(path => ({path, revision: 'test-revision', sha256: crypto.createHash('sha256').update('fixture').digest('hex')}));
+    const artifacts = ['artifacts/driver/TimoxVasio.dll', 'artifacts/backend/TimoxVirtualAsioEngine.exe', 'artifacts/backend/PwarAsioClient.exe', 'artifacts/backend/TimoxSsl12Module.exe'].map(path => ({path, revision: 'test-revision', sha256: crypto.createHash('sha256').update('fixture').digest('hex')}));
     const schemas = ['api/openapi-v1.json', 'api/schemas/api-v1.json'].map(name => ({path:name, sha256: artifacts[0].sha256}));
     fs.mkdirSync(path.join(root, 'api/schemas'), {recursive:true});
     for(const item of schemas) fs.writeFileSync(path.join(root, item.path), 'fixture');
@@ -29,10 +29,14 @@ test('packaging refuses unpinned, missing and changed binaries and checks packag
     fs.writeFileSync(path.join(root, artifacts[0].path), 'fixture');
     assert.throws(() => verify(root, true), /ENOENT/);
     fs.mkdirSync(path.join(root, 'dist/win-unpacked/resources/backend'), {recursive:true});
-    for(const item of artifacts) fs.copyFileSync(path.join(root, item.path), path.join(root, 'dist/win-unpacked/resources/backend', path.basename(item.path)));
+    fs.copyFileSync(path.join(root, artifacts[1].path), path.join(root, 'dist/win-unpacked/resources/backend', path.basename(artifacts[1].path)));
     fs.mkdirSync(path.join(root, 'dist/win-unpacked/resources/backend/schemas'), {recursive:true});
     for(const item of schemas) fs.copyFileSync(path.join(root, item.path), path.join(root, 'dist/win-unpacked/resources/backend', item.path.slice(4)));
     verify(root, true);
+    const accidentalPwar = path.join(root, 'dist/win-unpacked/resources/backend/PwarAsioClient.exe');
+    fs.copyFileSync(path.join(root, artifacts[2].path), accidentalPwar);
+    assert.throws(() => verify(root, true), /Unconditional PWAR payload/);
+    fs.unlinkSync(accidentalPwar);
     fs.writeFileSync(path.join(root, 'dist/win-unpacked/resources/backend/openapi-v1.json'), 'changed');
     assert.throws(() => verify(root, true), /Packaged schema hash mismatch/);
     fs.writeFileSync(path.join(root, 'artifacts.lock.json'), JSON.stringify({artifacts}));

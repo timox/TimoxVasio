@@ -4,7 +4,8 @@ const crypto = require('node:crypto');
 const required = [
     'artifacts/driver/TimoxVasio.dll',
     'artifacts/backend/TimoxVirtualAsioEngine.exe',
-    'artifacts/backend/PwarAsioClient.exe'
+    'artifacts/backend/PwarAsioClient.exe',
+    'artifacts/backend/TimoxSsl12Module.exe'
 ];
 const optionalRuntime = [
     'artifacts/backend/Windows.Devices.Midi2.dll',
@@ -23,8 +24,14 @@ function verify(root, packaged = false) {
         if (!item?.revision || !/^[a-f0-9]{64}$/.test(item.sha256 || '')) throw new Error(`Unpinned artifact: ${name}`);
         const file = path.join(root, name);
         if (hash(file) !== item.sha256) throw new Error(`Artifact hash mismatch: ${name}`);
-        if (packaged && name.startsWith('artifacts/backend/') && hash(path.join(root, 'dist/win-unpacked/resources/backend', path.basename(name))) !== item.sha256)
-            throw new Error(`Packaged artifact hash mismatch: ${name}`);
+        if (packaged && name.startsWith('artifacts/backend/') && name.endsWith('.exe')) {
+            const packagedPath = path.join(root, 'dist/win-unpacked/resources/backend', path.basename(name));
+            if (path.basename(name) === 'PwarAsioClient.exe') {
+                if (fs.existsSync(packagedPath)) throw new Error('Unconditional PWAR payload must not appear in the unpacked application');
+            } else if (path.basename(name) !== 'TimoxSsl12Module.exe' && hash(packagedPath) !== item.sha256) {
+                throw new Error(`Packaged artifact hash mismatch: ${name}`);
+            }
+        }
     }
     for (const name of ['api/openapi-v1.json', 'api/schemas/api-v1.json']) {
         const item = lock.schemas?.find(entry => entry.path === name);

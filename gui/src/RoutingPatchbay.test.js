@@ -1,7 +1,8 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Simulate } from 'react-dom/test-utils';
-import RoutingPatchbay from './RoutingPatchbay';
+import RoutingPatchbay, { clientRoutingGraph } from './RoutingPatchbay';
+import { blockPalette, cableVariants } from './routing-appearance';
 
 const chooseContextAction = async (target, label) => {
     await act(async () => Simulate.contextMenu(target, { clientX: 100, clientY: 100 }));
@@ -41,9 +42,9 @@ test('Routing help explains ASIO and WASAPI while preserving the mounted graph a
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups}
             destinationGroups={[...destinationGroups, wasapi]} routes={routes}
             onToggleRoute={onToggleRoute} onEditRoute={onEditRoute} />));
-        expect(container.querySelector('.patchbay-interface.physical .routing-type-badge').textContent).toBe('ASIO');
-        expect(container.querySelector('.patchbay-interface.wasapi .routing-type-badge').textContent).toBe('WASAPI');
-        expect(container.querySelector('.patchbay-interface.process .routing-type-badge').textContent).toBe('App');
+        expect(container.querySelector('.patchbay-interface.physical .routing-type-badge').title).toBe('Physical ASIO audio interface');
+        expect(container.querySelector('.patchbay-interface.wasapi .routing-type-badge').title).toContain('existing Windows audio endpoint');
+        expect(container.querySelector('.patchbay-interface.process .routing-type-badge').title).toBe('Direct ASIO client: this application opened the TimoxVasio driver');
         const graph = container.querySelector('.patchbay-flow');
         const tabs = [...container.querySelectorAll('[role="tablist"][aria-label="Routing views"] [role="tab"]')];
         expect(tabs.map(tab => tab.textContent)).toEqual(['Graph', 'Help']);
@@ -53,9 +54,9 @@ test('Routing help explains ASIO and WASAPI while preserving the mounted graph a
         const helpPanel = document.getElementById(tabs[1].getAttribute('aria-controls'));
         expect(graphPanel.hidden).toBe(true);
         expect(helpPanel.hidden).toBe(false);
-        expect(helpPanel.textContent).toContain('not a physical ASIO interface');
-        expect(helpPanel.textContent).toContain('existing Windows recording or playback endpoint');
-        expect(helpPanel.textContent).toContain('Cable colors can be customized');
+        expect(helpPanel.textContent).toContain('physical ASIO interface remains selected independently');
+        expect(helpPanel.textContent).toContain('A bridge to a Windows endpoint');
+        expect(helpPanel.textContent).toContain('Cable colors remain customizable');
         await act(async () => Simulate.keyDown(tabs[1], { key: 'Home' }));
         expect(graphPanel.hidden).toBe(false);
         expect(helpPanel.hidden).toBe(true);
@@ -64,6 +65,298 @@ test('Routing help explains ASIO and WASAPI while preserving the mounted graph a
         expect(document.querySelector('.patchbay-inspector')).toBeNull();
         expect(onToggleRoute).not.toHaveBeenCalled();
         expect(onEditRoute).not.toHaveBeenCalled();
+    } finally { await act(async () => root.unmount()); container.remove(); }
+});
+
+test('graph toolbar groups filters and view options', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const route = { id: 'configured', sourceEndpointId: sourceGroups[0].endpoints[0].id,
+        destinationEndpointId: destinationGroups[0].endpoints[0].id };
+    const container = document.createElement('div'); document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+        await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups}
+            destinationGroups={destinationGroups} routes={[route]} />));
+        const toolbar = container.querySelector('[aria-label="Routing graph controls"]');
+        const sections = [...toolbar.querySelectorAll('details')];
+        expect(sections.map(section => section.querySelector('summary').textContent)).toEqual(['Search & filters', 'Graph view']);
+        const [filters, view] = sections;
+        expect(filters.open).toBe(false);
+        expect(filters.querySelector('select')).not.toBeNull();
+        expect(view.textContent).toContain('Collapse all');
+        await act(async () => filters.querySelector('summary').click());
+        expect(filters.open).toBe(true);
+        const [searchSource, searchDestination] = filters.querySelectorAll('input');
+        const suggestions = input => [...input.list.options].map(option => option.value);
+        expect(suggestions(searchSource)).toEqual(['AudioApp.exe', 'AudioApp.exe Out 1']);
+        expect(suggestions(searchDestination)).toEqual(['Interface output', 'Interface output Output 1']);
+        await act(async () => Simulate.change(searchSource, { target: { value: searchSource.list.options[1].value } }));
+        await act(async () => Simulate.change(searchDestination, { target: { value: searchDestination.list.options[1].value } }));
+        expect(container.querySelector(`[data-port-id="${route.sourceEndpointId}"]`)).not.toBeNull();
+        expect(container.querySelector(`[data-port-id="${route.destinationEndpointId}"]`)).not.toBeNull();
+        await act(async () => filters.querySelector('summary').click());
+        expect(filters.open).toBe(false);
+        expect(filters.querySelector('summary').textContent).toContain('Filters active');
+    } finally { await act(async () => root.unmount()); container.remove(); }
+});
+
+test('the fixed test source is a graph node and starts without client routing reports', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const testSource = { id: 'test-signal:source', label: 'Signal generator', kind: 'virtual-output', badgeType: 'testSignal', alwaysVisible: true,
+        endpoints: [{ id: 'test-signal:source', name: 'Fixed sine · 1 kHz / −30 dBFS', direction: 'output', channel: 1 }] };
+    const nativeInput = { id: 'native:windows:output', label: 'Windows audio input', kind: 'native-destination', alwaysVisible: true,
+        endpoints: [{ id: 'native:windows:output:1', name: 'Windows In 1', direction: 'input', channel: 1 }] };
+    const onStartTestSignal = jest.fn();
+    const onStopTestSignal = jest.fn();
+    const container = document.createElement('div'); document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+        const render = active => act(async () => root.render(<RoutingPatchbay sourceGroups={[...sourceGroups, testSource]}
+            destinationGroups={[...destinationGroups, nativeInput]} routes={[]} clientRoutings={[]}
+            testSignal={{ active }} onStartTestSignal={onStartTestSignal} onStopTestSignal={onStopTestSignal} />));
+        await render(false);
+        expect(container.textContent).toContain('Fixed sine · 1 kHz / −30 dBFS');
+        const generatorButton = container.querySelector('.patchbay-interface.testSignal .patchbay-test-controls button');
+        expect(generatorButton.textContent).toBe('Start test signal');
+        generatorButton.focus();
+        await act(async () => generatorButton.click());
+        expect(onStartTestSignal).toHaveBeenCalledTimes(1);
+        await render(true);
+        expect(document.activeElement).toBe(generatorButton);
+        expect(generatorButton.textContent).toBe('Stop test signal');
+        await act(async () => generatorButton.click());
+        expect(onStopTestSignal).toHaveBeenCalledTimes(1);
+    } finally { await act(async () => root.unmount()); container.remove(); }
+});
+
+test('the test signal is traced on an active WASAPI cable while the generator runs', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const source = { id: 'test-signal:source', label: 'Signal generator', kind: 'virtual-output', badgeType: 'testSignal',
+        endpoints: [{ id: 'test-signal:source', name: 'Sine' }] };
+    const speaker = { id: 'wasapi:speaker', label: 'Speaker', kind: 'wasapi-render',
+        endpoints: [{ id: 'wasapi:speaker:output:1', name: 'Speaker 1' }] };
+    const route = { id: 'test-route', sourceEndpointId: source.endpoints[0].id,
+        destinationEndpointId: speaker.endpoints[0].id, gainDb: 0, mute: false };
+    const originalObserver = global.ResizeObserver;
+    const measureNodes = [];
+    global.ResizeObserver = class extends originalObserver {
+        constructor(callback) { super(); this.callback = callback; }
+        observe(target) {
+            if (target.matches('.react-flow__node')) measureNodes.push(() => this.callback([{ target }]));
+        }
+    };
+    const container = document.createElement('div'); document.body.appendChild(container);
+    const root = createRoot(container);
+    const render = (active, draft = route, confirmed = route) => act(async () => root.render(<RoutingPatchbay
+        sourceGroups={[source]} destinationGroups={[speaker]} routes={[draft]}
+        confirmedRoutes={[confirmed]} activeRoutes={[confirmed]} testSignal={{ active }} />));
+    const marker = () => container.querySelector('.test-signal-marker animateMotion');
+    try {
+        await render(true);
+        const nodes = [...container.querySelectorAll('.react-flow__node')];
+        expect(nodes).toHaveLength(2);
+        for (const node of nodes) Object.defineProperties(node, { offsetWidth: { value: 160 }, offsetHeight: { value: 80 } });
+        await act(async () => measureNodes.forEach(measure => measure()));
+        const cable = container.querySelector('.wasapi-link .react-flow__edge-path');
+        expect(cable.style.strokeDasharray).toBe('none');
+        expect(marker()?.getAttribute('path')).toBe(cable.getAttribute('d'));
+        expect(marker().getAttribute('rotate')).toBe('auto');
+        expect(container.querySelector('.test-signal-label').textContent).toBe('WASAPI · Test signal');
+        const muted = { ...route, mute: true };
+        await render(true, muted, muted);
+        expect(marker()).toBeNull();
+        expect(container.textContent).toContain('No active test route visible');
+        await render(true, { ...route, gainDb: -6 });
+        expect(marker()).toBeNull();
+        await render(false);
+        expect(marker()).toBeNull();
+    } finally {
+        await act(async () => root.unmount());
+        container.remove();
+        global.ResizeObserver = originalObserver;
+    }
+});
+
+test('block appearance saves a palette and styles only outgoing links', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const storageKey = 'timoxvasio.patchbay.appearance.v1';
+    const [runtimeOutput] = sourceGroups[0].endpoints;
+    const appSource = { ...sourceGroups[0], id: 'TimoxVasio:42:output', endpoints: [
+        { ...runtimeOutput, id: 'virtual:TimoxVasio:app:audioapp.exe:output:1' }
+    ] };
+    const appInput = { ...destinationGroups[1], id: 'TimoxVasio:42:input' };
+    const wasapi = { id: 'wasapi:render', bridgeId: 'render', label: 'Windows output', kind: 'wasapi-render',
+        endpoints: [{ id: 'wasapi:render:output:1', name: 'Speaker 1' }] };
+    const inbound = { id: 'inbound', sourceEndpointId: sourceGroups[1].endpoints[0].id,
+        destinationEndpointId: appInput.endpoints[0].id, gainDb: 0, mute: false };
+    const outbound = { id: 'outbound', sourceEndpointId: appSource.endpoints[0].id,
+        destinationEndpointId: wasapi.endpoints[0].id, gainDb: 0, mute: false };
+    const routes = [inbound, outbound];
+    const routeKey = JSON.stringify([outbound.sourceEndpointId, outbound.destinationEndpointId]);
+    let routeVisuals = {};
+    const originalObserver = global.ResizeObserver;
+    const measureNodes = [];
+    global.ResizeObserver = class extends originalObserver {
+        constructor(callback) { super(); this.callback = callback; }
+        observe(target) {
+            if (target.matches('.react-flow__node')) measureNodes.push(() => this.callback([{ target }]));
+        }
+    };
+    const onEditRoute = jest.fn();
+    const container = document.createElement('div'); document.body.appendChild(container);
+    const root = createRoot(container);
+    const preset = label => [...document.querySelectorAll('[role="menuitemradio"]')].find(button => button.textContent.includes(label));
+    const edge = id => container.querySelector(`[data-testid="rf__edge-${id}"] .react-flow__edge-path`);
+    const levelDots = id => [...container.querySelectorAll(`[data-testid="rf__edge-${id}"] .routing-level-dot`)];
+    const renderGraph = (shortTermLufs, changes, peakDbfs = -12) => {
+        const currentRoutes = [inbound, { ...outbound, ...changes }];
+        return act(async () => root.render(<RoutingPatchbay sourceGroups={[appSource, sourceGroups[1]]}
+            destinationGroups={[appInput, wasapi]} routes={currentRoutes} confirmedRoutes={currentRoutes}
+            activeRoutes={[inbound, { ...currentRoutes[1], sourceEndpointId: runtimeOutput.id }]}
+            meters={{ [runtimeOutput.id]: { peakDbfs, shortTermLufs },
+                [inbound.sourceEndpointId]: { peakDbfs: -12, shortTermLufs: -18 } }} routeVisuals={routeVisuals} onEditRoute={onEditRoute} />));
+    };
+    try {
+        await renderGraph(-30);
+        const nodes = [...container.querySelectorAll('.react-flow__node')];
+        for (const node of nodes) Object.defineProperties(node, { offsetWidth: { value: 160 }, offsetHeight: { value: 80 } });
+        await act(async () => measureNodes.forEach(measure => measure()));
+        const block = container.querySelector('[data-node-key="process:TimoxVasio:42"]');
+        await chooseContextAction(block, 'Appearance…');
+        await act(async () => preset('Ocean').click());
+        expect(block.dataset.blockPalette).toBe('ocean');
+        expect(preset('Ocean').getAttribute('aria-checked')).toBe('true');
+        await act(async () => preset('Flow').click());
+        expect(edge('inbound').hasAttribute('marker-end')).toBe(false);
+        expect(edge('outbound').getAttribute('marker-end')).toMatch(/^url\(/);
+        expect(edge('outbound').style.strokeDasharray).toBe('none');
+        expect(edge('outbound').style.stroke).toBe(blockPalette('ocean').cable);
+        routeVisuals = { [routeKey]: { variant: 4, label: 'Headphone', outgoing: 'arc' } };
+        await renderGraph(-30);
+        expect(edge('outbound').style.stroke).toBe(cableVariants(blockPalette('ocean'))[4]);
+        expect(edge('outbound').getAttribute('d')).toMatch(/ Q/);
+        expect(container.querySelector('.routing-cable-label.wasapi').textContent).toBe('Headphone');
+        await act(async () => preset('Amber').click());
+        expect(edge('outbound').style.stroke).toBe(cableVariants(blockPalette('amber'))[4]);
+        expect(edge('inbound').style.stroke).toBe(blockPalette('default').cable);
+        await act(async () => preset('Ocean').click());
+        routeVisuals = {};
+        await renderGraph(-30);
+        expect(container.querySelector('.routing-cable-label.wasapi').textContent).toBe('WASAPI');
+        expect(container.querySelector('[data-testid="rf__edge-outbound"] .routing-flow-marker animateMotion').getAttribute('path'))
+            .toBe(edge('outbound').getAttribute('d'));
+        expect(JSON.parse(window.localStorage.getItem(storageKey))['application:audioapp.exe']).toEqual({ palette: 'ocean', outgoing: 'flow' });
+        await act(async () => preset('Level').click());
+        const cableWidth = edge('outbound').style.strokeWidth;
+        const dots = levelDots('outbound');
+        expect(dots).toHaveLength(2);
+        expect(levelDots('inbound')).toHaveLength(0);
+        expect(JSON.parse(window.localStorage.getItem(storageKey))['application:audioapp.exe'].outgoing).toBe('level');
+        expect(dots.map(dot => dot.querySelector('animateMotion').getAttribute('path')))
+            .toEqual([edge('outbound').getAttribute('d'), edge('outbound').getAttribute('d')]);
+        const radiusAtMinus30 = Number(dots[0].getAttribute('r'));
+        await renderGraph(-12);
+        const radiusAtMinus12 = Number(levelDots('outbound')[0].getAttribute('r'));
+        expect(radiusAtMinus12).toBeGreaterThan(radiusAtMinus30);
+        expect(edge('outbound').style.strokeWidth).toBe(cableWidth);
+        await renderGraph(-12, undefined, -30);
+        expect(Number(levelDots('outbound')[0].getAttribute('r'))).toBeCloseTo(radiusAtMinus12);
+        await renderGraph(-12, { gainDb: -18 });
+        expect(Number(levelDots('outbound')[0].getAttribute('r'))).toBeCloseTo(radiusAtMinus30);
+        await renderGraph(null);
+        expect(Number(levelDots('outbound')[0].getAttribute('r'))).toBeLessThan(radiusAtMinus30);
+        await renderGraph(-12, undefined, -120);
+        expect(levelDots('outbound')).toHaveLength(0);
+        await renderGraph(-12, { mute: true });
+        expect(levelDots('outbound')).toHaveLength(0);
+        expect(edge('outbound').style.strokeDasharray).toBe('none');
+        const segment = () => container.querySelector('[data-testid="rf__edge-outbound"] .routing-level-segments');
+        await act(async () => preset('Segments').click());
+        await renderGraph(-30);
+        const quietDash = parseFloat(segment().getAttribute('stroke-dasharray'));
+        expect(segment().getAttribute('d')).toBe(edge('outbound').getAttribute('d'));
+        expect(segment().querySelector('animate').getAttribute('attributeName')).toBe('stroke-dashoffset');
+        await renderGraph(-12);
+        expect(parseFloat(segment().getAttribute('stroke-dasharray'))).toBeGreaterThan(quietDash);
+        expect(edge('outbound').style.strokeDasharray).toBe('none');
+        expect(levelDots('outbound')).toHaveLength(0);
+        expect(JSON.parse(window.localStorage.getItem(storageKey))['application:audioapp.exe'].outgoing).toBe('level-segments');
+        await renderGraph(-12, { mute: true });
+        expect(segment()).toBeNull();
+        await act(async () => preset('VU meter').click());
+        const meter = () => container.querySelector('.routing-cable-meter');
+        const barHeight = () => Number(meter().querySelector('.routing-cable-meter-fill').getAttribute('height'));
+        await renderGraph(-30);
+        const meterPosition = meter().style.offsetDistance;
+        expect(meterPosition).toBe('50%');
+        expect(meter().getAttribute('viewBox')).toBe('0 0 44 44');
+        expect(container.querySelector('.routing-cable-label.wasapi')).toBeNull();
+        expect(meter().querySelector('.routing-cable-meter-code').textContent).toBe('WA');
+        const quietBar = barHeight();
+        await renderGraph(-12);
+        expect(barHeight()).toBeGreaterThan(quietBar);
+        expect(meter().style.offsetDistance).toBe(meterPosition);
+        await renderGraph(-12, { mute: true });
+        expect(barHeight()).toBe(0);
+        expect(container.querySelectorAll('.routing-cable-meter')).toHaveLength(1);
+        expect(JSON.parse(window.localStorage.getItem(storageKey))['application:audioapp.exe'].outgoing).toBe('level-meter');
+        await act(async () => Simulate.keyDown(preset('VU meter'), { key: 'ArrowLeft' }));
+        expect(document.activeElement.textContent).toBe('Appearance…');
+        await act(async () => root.render(<RoutingPatchbay sourceGroups={[{ ...appSource, id: 'TimoxVasio:99:output' }, sourceGroups[1]]}
+            destinationGroups={[{ ...appInput, id: 'TimoxVasio:99:input' }, wasapi]} routes={routes} />));
+        expect(container.querySelector('[data-node-key="process:TimoxVasio:99"]').dataset.blockPalette).toBe('ocean');
+        expect(onEditRoute).not.toHaveBeenCalled();
+    } finally {
+        await act(async () => root.unmount());
+        container.remove();
+        window.localStorage.removeItem(storageKey);
+        global.ResizeObserver = originalObserver;
+    }
+});
+
+test('SCMixer ConAPI annotates scsynth ports without adding endpoints', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const report = { clientId: 'scmixer', processId: 99, processName: 'scsynth.exe', revision: 1,
+        sources: [{ id: 'renoise', name: 'Renoise', inputChannels: [1, 2], gain: 0.8, mute: false }],
+        outputs: [{ id: 'master', name: 'Master', outputChannels: [1, 2], gain: 1 },
+            { id: 'cue', name: 'Cue', outputChannels: [3, 4], gain: 1 }],
+        routes: [{ sourceId: 'renoise', outputId: 'master', gain: 1 },
+            { sourceId: 'renoise', outputId: 'cue', gain: 0.5 }] };
+    const withChannels = groups => groups.map(group => ({ ...group,
+        endpoints: group.endpoints.map((endpoint, index) => ({ ...endpoint, channel: index + 1 })) }));
+    const scsynthOutput = { id: 'virtual:TimoxVasio:99:output', label: 'scsynth.exe · PID 99', kind: 'virtual-output', endpoints:
+        [1, 2, 3, 4].map(channel => ({ id: `virtual:TimoxVasio:99:output:${channel}`, name: `Out ${channel}`, channel })) };
+    const scsynthInput = { id: 'virtual:TimoxVasio:99:input', label: 'scsynth.exe · PID 99', kind: 'virtual-input', endpoints:
+        [1, 2].map(channel => ({ id: `virtual:TimoxVasio:99:input:${channel}`, name: `In ${channel}`, channel })) };
+    const graphSources = [...withChannels(sourceGroups), scsynthOutput];
+    const graphDestinations = [...withChannels(destinationGroups), scsynthInput];
+    const reportGraph = clientRoutingGraph([report], graphSources, graphDestinations);
+    expect(reportGraph.sources).toHaveLength(graphSources.length);
+    expect(reportGraph.destinations).toHaveLength(graphDestinations.length);
+    expect(reportGraph.destinations.find(group => group.id === scsynthInput.id).endpoints[0].name).toBe('Renoise · In 1');
+    expect(reportGraph.sources.find(group => group.id === scsynthOutput.id).endpoints.map(endpoint => endpoint.id))
+        .toEqual(scsynthOutput.endpoints.map(endpoint => endpoint.id));
+    expect(reportGraph.sources.find(group => group.id === scsynthOutput.id).alwaysVisible).toBe(true);
+    expect(reportGraph.destinations.find(group => group.id === scsynthInput.id).alwaysVisible).toBe(true);
+    const container = document.createElement('div'); document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+        await act(async () => root.render(<RoutingPatchbay sourceGroups={graphSources}
+            destinationGroups={graphDestinations} routes={[]} clientRoutings={[report]} />));
+        expect(container.textContent).toContain('Renoise');
+        expect(container.querySelector('[data-port-id="virtual:TimoxVasio:99:input:1"]')).not.toBeNull();
+        expect(container.querySelector('[data-port-id="virtual:TimoxVasio:99:output:3"]')).not.toBeNull();
+        expect(container.textContent).not.toContain('Master');
+        expect(container.textContent).not.toContain('Cue');
+        const refreshedReport = { ...report, revision: 2,
+            sources: [{ ...report.sources[0], name: 'Renoise refreshed', gain: 0.6 }] };
+        await act(async () => root.render(<RoutingPatchbay sourceGroups={graphSources}
+            destinationGroups={graphDestinations} routes={[]} clientRoutings={[refreshedReport]} />));
+        expect(container.textContent).toContain('Renoise refreshed');
+        await act(async () => root.render(<RoutingPatchbay sourceGroups={graphSources}
+            destinationGroups={graphDestinations} routes={[]} clientRoutings={[]} />));
+        expect(container.querySelector('[data-port-id="virtual:TimoxVasio:99:input:1"]')).toBeNull();
+        expect(container.textContent).not.toContain('Renoise');
     } finally { await act(async () => root.unmount()); container.remove(); }
 });
 

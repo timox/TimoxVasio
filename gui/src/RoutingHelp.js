@@ -6,6 +6,8 @@ const blockTypes = {
     wasapi: { label: 'WASAPI device', description: 'Timox opens an existing Windows audio endpoint through WASAPI', path: <><rect x="2" y="3" width="16" height="14" rx="1" /><path d="M2 7h16M8 7v10" /></> },
     wasapiApp: { label: 'Process copy', description: 'Timox copies shared Windows audio from this process tree into a separate graph source; original playback continues and the process does not become an ASIO client', path: <><rect x="4" y="2" width="12" height="12" rx="1" /><rect x="2" y="6" width="12" height="12" rx="1" /><path d="M10 10h6m-2-2 2 2-2 2" /></> },
     process: { label: 'Timox ASIO', description: 'Direct ASIO client: this application opened the TimoxVasio driver', path: <><rect x="2" y="3" width="16" height="14" rx="2" /><path d="m8 7 5 3-5 3Z" /></> },
+    testSignal: { label: 'Generator', description: 'Internal TimoxVasio test signal generator', path: <path d="M2 10c3-10 5-10 8 0s5 10 8 0" /> },
+    scmixer: { label: 'SCMixer bus', description: 'Internal routing reported by the connected audio client', path: <><path d="M3 5h14M3 10h14M3 15h14" /><circle cx="8" cy="5" r="1.7" fill="currentColor" /><circle cx="13" cy="10" r="1.7" fill="currentColor" /><circle cx="6" cy="15" r="1.7" fill="currentColor" /></> },
     profile: { label: 'Profile', description: 'Application channel profile', path: <><path d="M5 2h10v16H5Z" /><path d="M8 6h4M8 10h4M8 14h4" /></> },
     saved: { label: 'Saved', description: 'Application is not open', path: <><rect x="2" y="3" width="16" height="14" rx="2" strokeDasharray="3 2" /><path d="M7 10h6" /></> }
 };
@@ -23,6 +25,12 @@ export function RoutingTypeBadge({ type, direction }) {
             <span>{item.label}</span>
         </>}
     </span>;
+}
+
+export function RoutingLinkIcon({ type }) {
+    const item = type === 'wasapi' ? blockTypes.wasapi : blockTypes.physical;
+    return <svg className="routing-link-icon" viewBox="0 0 20 20" aria-hidden="true" fill="none"
+        stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{item.path}</svg>;
 }
 
 export default function RoutingHelp() {
@@ -49,18 +57,21 @@ export default function RoutingHelp() {
         <section><h4>Cables and states</h4>
             <dl className="routing-help-cables">
                 <dt><i className="routing-help-line active" aria-hidden="true" />Active</dt><dd>The saved connection is present in the running graph. This does not prove that a signal is audible.</dd>
-                <dt><i className="routing-help-line flowing" aria-hidden="true" />Signal detected</dt><dd>Small moving dashes show that signal above −90 dBFS is passing on this active, unmuted connection after its gain.</dd>
+                <dt><i className="routing-help-line flowing" aria-hidden="true" />Signal detected</dt><dd>Moving dashes on ASIO cables indicate an estimated signal above −90 dBFS after route gain.</dd>
+                <dt>Test signal</dt><dd>Right-click the graph background and choose Add signal generator. Select Fixed sine, then select an output. Apply the configuration and start the signal from the block. An arrow follows each active, unmuted test cable.</dd>
                 <dt><i className="routing-help-line saved" aria-hidden="true" />Saved</dt><dd>The connection is saved but is waiting for its channels to become available.</dd>
-                <dt><i className="routing-help-line pending" aria-hidden="true" />Pending</dt><dd>A dashed cable is a draft change. Apply configuration to send it to the engine.</dd>
-                <dt><i className="routing-help-line muted" aria-hidden="true" />Muted</dt><dd>A gray dotted cable is muted. The connection stays saved.</dd>
+                <dt><i className="routing-help-line pending" aria-hidden="true" />Pending</dt><dd>A pending route is a draft change. Apply configuration to send it to the engine. Pending ASIO cables are dashed.</dd>
+                <dt><i className="routing-help-line muted" aria-hidden="true" />Muted</dt><dd>Muted cables are gray. Muted ASIO cables are also dotted. The connection stays saved.</dd>
                 <dt><i className="routing-help-line selected" aria-hidden="true" />Selected</dt><dd>The cable is emphasized and its ports are outlined. Selection alone opens no properties panel.</dd>
                 <dt><span className="routing-help-gain" aria-hidden="true">▲</span>Positive gain</dt><dd>Gain above 0 dB is applied. Open the connection’s context menu to inspect the value.</dd>
             </dl>
-            <p>Cable colors can be customized. They do not identify ASIO versus WASAPI. Use the block badge, cable state and moving dashes together.</p>
+            <p>Each cable is labeled ASIO or WASAPI with its local device icon. L and R identify adjacent left/right channels routed as a stereo pair. Cable colors remain customizable within the source block palette. Right-click a cable and choose Edit this connection to give it a custom label, a color variant, or its own style.</p>
         </section>
         <section><h4>Actions and layout</h4>
             <p>Right-click the background to add a connection or device. Right-click a block for its actions, or a cable to edit that connection. Detailed settings open in a dialog.</p>
-            <p>Auto-arrange moves the blocks; Recenter graph changes the view. Neither changes audio connections. Search and Connection pair only filter what is displayed.</p>
+            <p>Right-click a block and open Appearance to choose a palette or a style for its outgoing links. Cable variants follow palette changes. Flow adds a moving arrow when the source carries signal. Level (animated) grows moving dots, Segments lengthens moving gaps, and VU meter fills a vertical bar inside a fixed circle with a short label. Edit this connection shows the full label. These three styles use the estimated short-term loudness after route gain, from −60 to 0 LUFS.</p>
+            <p>Open Search &amp; filters to find source or destination channels. Type a name or choose a suggested block or channel. Use Connection pair to focus on one pair. Open Graph view to reveal a connection, collapse blocks or reset their layout.</p>
+            <p>Auto-arrange repositions the blocks. Recenter graph fits them into the visible area.</p>
         </section>
     </article>;
 }

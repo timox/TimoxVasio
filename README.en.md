@@ -8,7 +8,7 @@ Virtual ASIO driver and audio routing engine for Windows x64.
 
 TimoxVasio moves audio between several ASIO applications, and to a physical audio interface, without cables or a mixing desk. Routes are set up from a graphical interface or through a local API.
 
-Published release **[1.3.0](https://github.com/timox/TimoxVasio/releases/tag/v1.3.0)**. See the [release notes](https://github.com/timox/TimoxVasio/blob/v1.3.0/docs/RELEASE_NOTES_v1.3.0.en.md).
+Release **[1.3.0](https://github.com/timox/TimoxVasio/releases/tag/v1.3.0)**. See the [release notes](docs/RELEASE_NOTES_v1.3.0.en.md).
 
 ![TimoxVasio at a glance: one driver, 256 inputs and outputs per application, no channel locks, one master clock, persistent routes, local API, meters and analysis, free software](docs/images/timoxvasio-features-en.svg)
 
@@ -78,18 +78,43 @@ On the other hand, TimoxVasio does not handle audio from regular Windows applica
 
 On Linux, [PipeWire](https://pipewire.org) and [JACK](https://jackaudio.org) have covered this need for a long time.
 
+## SSL 12: a simple control interface
+
+The **SSL 12** is the hardware audio interface. **SSL 360°** is Solid State
+Logic's control application; these names do not refer to the same product.
+SSL 360° is a proprietary, opaque application whose questionable design keeps
+the SSL 12 from being used effectively; its graphical interface is terrible
+for adjusting inputs, the main mix and headphone outputs.
+
+TimoxVasio is an independent project and is not affiliated with, endorsed by,
+or supported by Solid State Logic. “SSL” and “SSL 12” identify compatible
+hardware only.
+
+On Linux, the independent [douze](https://github.com/xenicle/douze) daemon
+handles SSL 12 USB control and exposes a local API. [Omarchy360](https://github.com/FenrirRhogar/omarchy360)
+is an Omarchy extension that provides a simple mixer interface on top of
+douze's API. **Omarchy360 is not SSL 360°**, is not made by Solid State Logic,
+and does not extend its application. These projects show that a clear
+interface for this device is practical; there is no reason to reserve one for
+Linux users alone.
+
+TimoxVasio aims to provide direct, efficient SSL 12 controls on Windows:
+graphical faders, separate sections for inputs, the main output and headphone
+outputs A and B, with audio routing visible in the graph. Omarchy360 and douze
+are independent references, not TimoxVasio dependencies.
+
 ## Installation
 
 Requirements: Windows 10 or 11 x64, 64-bit ASIO applications, administrator rights and, to output sound, a physical ASIO driver.
 
 1. Download `TimoxVasio-1.3.0-Setup.exe` from the [latest release](https://github.com/timox/TimoxVasio/releases/latest).
-2. Close ASIO applications and uninstall **Timox VASIO Control 1.2.7** if it is installed.
+2. Close ASIO applications. If **Timox VASIO Control 1.2.7** is installed, uninstall it from Windows Settings.
 3. Run Setup with administrator rights. Select the SSL 12 and PWAR modules as needed.
-4. Start TimoxVasio before reopening your ASIO applications.
+4. Start TimoxVasio and select the physical interface before reopening your ASIO applications.
 
-The driver archive also supports manual installation.
+The driver archive remains available for manual installation.
 
-[Installation guide for 1.3.0](https://github.com/timox/TimoxVasio/blob/v1.3.0/docs/INSTALL.en.md) and [optional modules](https://github.com/timox/TimoxVasio/blob/v1.3.0/docs/MODULES.md).
+Details and uninstallation: [INSTALL.en.md](docs/INSTALL.en.md).
 
 ## Quick start
 
@@ -120,6 +145,8 @@ currently in French.
 
 ## Documentation
 
+- [Preview interface guide](gui/GUI_GUIDE.en.md)
+- [Optional modules and upstream sources](docs/MODULES.md)
 - [ARCHITECTURE.en.md](docs/ARCHITECTURE.en.md): technical overview
 - [BUILD_DRIVERS.en.md](docs/BUILD_DRIVERS.en.md): build and test the components
 - [ASIO_CONFORMITE.en.md](docs/ASIO_CONFORMITE.en.md): ASIO SDK conformance

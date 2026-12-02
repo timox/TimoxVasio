@@ -13,6 +13,7 @@
 #include "pwar_client_supervisor.h"
 #include "engine_version.h"
 #include "midi_patchbay.h"
+#include "ssl12_control.h"
 
 #include <windows.h>
 #include <winternl.h>
@@ -452,6 +453,7 @@ struct ControlApiServer::Impl {
     AudioController& controller;
     PwarConfigurationStore pwarConfiguration;
     PwarClientSupervisor pwarClient;
+    Ssl12Control ssl12;
     EngineDiagnostics& diagnostics;
     std::function<void()> stopRequest;
     std::vector<PhysicalAsioDriverInfo> physicalInventory;
@@ -465,6 +467,14 @@ struct ControlApiServer::Impl {
     struct CorrelationSelection { std::string id, leftEndpointId, rightEndpointId; };
     std::mutex correlationMutex;
     std::optional<CorrelationSelection> correlationSelection;
+    mutable std::mutex clientRoutingMutex;
+    struct ClientRouting { std::uint64_t connectionId; Json payload; };
+    std::unordered_map<std::string, ClientRouting> clientRoutings;
+    mutable std::mutex testSignalMutex;
+    Json testSignalState = {{"active", false}};
+    mutable std::mutex recordingMutex;
+    Json recordingState = {{"active", false}};
+    std::atomic<std::uint64_t> nextWebSocketId{1};
     mutable ProcessCpuMonitor processCpu;
     MidiPatchbay* midi = nullptr;
 
@@ -641,6 +651,13 @@ struct ControlApiServer::Impl {
             {"state", hasSignal ? "measuring" : "no_signal"}}}};
     }
 
+    Json clientRoutingsJson() const {
+        Json result = Json::array();
+        std::lock_guard<std::mutex> lock(clientRoutingMutex);
+        for (const auto& [clientId, routing] : clientRoutings) result.push_back(routing.payload);
+        return result;
+    }
+
     Json stateJson() const {
         const auto state = controller.Snapshot();
         const auto bufferHealth = controller.ReadBufferHealth();
@@ -691,6 +708,7 @@ struct ControlApiServer::Impl {
         Json configuredRoutes = Json::array();
         for (const auto& route : state.configuredRoutes)
             configuredRoutes.push_back(routeJson(route));
+        Json publishedClientRoutings = clientRoutingsJson();
         Json result{{"apiVersion", "1.1"}, {"configurationRevision", state.configurationRevision},
             {"capabilities", {{"wasapiProcessLoopback", supportsWasapiProcessLoopback()}}},
             {"engine", {{"version", TIMOX_ENGINE_VERSION}, {"revision", TIMOX_ENGINE_REVISION},
@@ -708,6 +726,16 @@ struct ControlApiServer::Impl {
             {"performanceMeasurements", {{"enabled", measurements.enabled},
                 {"sampleEveryCallbacks", 16}, {"window", std::move(measurementWindow)}}},
             {"routes", std::move(routes)}, {"configuredRoutes", std::move(configuredRoutes)},
+            {"clientRoutings", std::move(publishedClientRoutings)},
+            {"testSignal", [&] { std::lock_guard<std::mutex> lock(testSignalMutex); return testSignalState; }()},
+            {"recording", [&] {
+                std::lock_guard<std::mutex> lock(recordingMutex);
+                const auto recording = controller.ReadRecordingStatus();
+                auto result = recordingState;
+                result["active"] = recording.active;
+                result["overrunCount"] = recording.overrunCount;
+                return result;
+            }()},
             {"stereoPairs", stereoPairsJson()}};
         Json meters = Json::array();
         for (const auto& meter : controller.ReadMeters()) meters.push_back(meterEvent(meter)["payload"]);
@@ -719,7 +747,7 @@ struct ControlApiServer::Impl {
         return result;
     }
 
-    Json applyCommand(const Json& request) {
+    Json applyCommand(const Json& request, std::uint64_t websocketId) {
         std::string id;
         if (request.is_object() && request.contains("id") && request["id"].is_string())
             id = request["id"].get<std::string>();
@@ -727,6 +755,171 @@ struct ControlApiServer::Impl {
             !request.contains("command") || !request["command"].is_string())
             return errorEnvelope(id, "INVALID_CONFIGURATION", "Invalid request envelope", "validate");
         diagnostics.Write(EngineDiagnostics::Level::Debug, "api", "Received command " + request["command"].get<std::string>());
+        if (request["command"] == "client.routing.publish") {
+            if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object())
+                return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Expected a complete routing payload", "validate");
+            const auto& payload = request["payload"];
+            const auto stringField = [](const Json& object, const char* key, std::size_t maxLength) {
+                return object.contains(key) && object[key].is_string() && !object[key].get_ref<const std::string&>().empty() &&
+                    object[key].get_ref<const std::string&>().size() <= maxLength;
+            };
+            const auto integerField = [](const Json& object, const char* key) {
+                return object.contains(key) && (object[key].is_number_integer() || object[key].is_number_unsigned());
+            };
+            const auto nonnegativeInteger = [&integerField](const Json& object, const char* key) {
+                return integerField(object, key) &&
+                    (object[key].is_number_unsigned() || object[key].get<std::int64_t>() >= 0);
+            };
+            if (payload.size() != 7 || !stringField(payload, "clientId", 128) ||
+                !nonnegativeInteger(payload, "processId") ||
+                payload["processId"].get<std::uint64_t>() == 0 || payload["processId"].get<std::uint64_t>() > UINT32_MAX ||
+                !stringField(payload, "processName", 260) || !nonnegativeInteger(payload, "revision") || !payload.contains("sources") || !payload["sources"].is_array() ||
+                payload["sources"].empty() || payload["sources"].size() > 64 ||
+                !payload.contains("outputs") || !payload["outputs"].is_array() || payload["outputs"].empty() ||
+                payload["outputs"].size() > 64 || !payload.contains("routes") || !payload["routes"].is_array() ||
+                payload["routes"].size() > 4096)
+                return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid client routing envelope", "validate");
+            const auto pid = payload["processId"].get<std::uint32_t>();
+            const auto attached = clients.GetClientSnapshots();
+            const auto process = std::find_if(attached.begin(), attached.end(), [pid](const auto& client) {
+                return client.info.processId == pid && client.info.driverId == kVasioId;
+            });
+            if (process == attached.end() || utf8(process->info.processName) != payload["processName"].get<std::string>())
+                return errorEnvelope(id, "CLIENT_NOT_ATTACHED", "The published process must be an attached TimoxVasio client", "validate");
+            std::set<std::string> sourceIds, outputIds;
+            const auto validChannels = [](const Json& channels) {
+                if (!channels.is_array() || channels.empty() || channels.size() > AudioClientMapping::kChannelCount) return false;
+                std::set<std::uint32_t> unique;
+                for (const auto& channel : channels) {
+                    if (!(channel.is_number_integer() || channel.is_number_unsigned()) || channel.get<std::uint32_t>() < 1 ||
+                        channel.get<std::uint32_t>() > AudioClientMapping::kChannelCount ||
+                        !unique.insert(channel.get<std::uint32_t>()).second) return false;
+                }
+                return true;
+            };
+            const auto validGain = [](const Json& gain) {
+                return gain.is_number() && std::isfinite(gain.get<double>()) && gain.get<double>() >= 0.0 && gain.get<double>() <= 16.0;
+            };
+            const auto validId = [&stringField](const Json& item, const char* field) {
+                return stringField(item, field, 128);
+            };
+            for (const auto& source : payload["sources"]) {
+                if (!source.is_object() || source.size() != 5 || !validId(source, "id") || !validId(source, "name") ||
+                    !source.contains("inputChannels") || !validChannels(source["inputChannels"]) ||
+                    !source.contains("gain") || !validGain(source["gain"]) ||
+                    !source.contains("mute") || !source["mute"].is_boolean() ||
+                    !sourceIds.insert(source["id"].get<std::string>()).second)
+                    return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid or duplicate source", "validate");
+            }
+            for (const auto& output : payload["outputs"]) {
+                if (!output.is_object() || output.size() != 4 || !validId(output, "id") || !validId(output, "name") ||
+                    !output.contains("outputChannels") || !validChannels(output["outputChannels"]) ||
+                    !output.contains("gain") || !validGain(output["gain"]) ||
+                    !outputIds.insert(output["id"].get<std::string>()).second)
+                    return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid or duplicate output", "validate");
+            }
+            std::set<std::pair<std::string, std::string>> routeIds;
+            for (const auto& route : payload["routes"]) {
+                if (!route.is_object() || route.size() != 3 || !validId(route, "sourceId") || !validId(route, "outputId") ||
+                    !route.contains("gain") || !validGain(route["gain"]) ||
+                    !sourceIds.count(route["sourceId"].get<std::string>()) ||
+                    !outputIds.count(route["outputId"].get<std::string>()) ||
+                    !routeIds.emplace(route["sourceId"].get<std::string>(), route["outputId"].get<std::string>()).second)
+                    return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid or duplicate route", "validate");
+            }
+            const auto clientId = payload["clientId"].get<std::string>();
+            {
+                std::lock_guard<std::mutex> lock(clientRoutingMutex);
+                const auto existing = clientRoutings.find(clientId);
+                if (existing != clientRoutings.end() && existing->second.connectionId == websocketId &&
+                    existing->second.payload.value("revision", std::uint64_t{0}) >= payload["revision"].get<std::uint64_t>())
+                    return errorEnvelope(id, "STALE_CLIENT_ROUTING", "Routing revision must increase", "validate");
+                clientRoutings[clientId] = {websocketId, payload};
+            }
+            bool testSignalUsesClient = false;
+            { std::lock_guard<std::mutex> lock(testSignalMutex);
+                testSignalUsesClient = testSignalState.value("active", false) &&
+                    testSignalState.value("clientId", std::string{}) == clientId; }
+            if (testSignalUsesClient) {
+                controller.StopTestSignal();
+                std::lock_guard<std::mutex> lock(testSignalMutex);
+                testSignalState = {{"active", false}};
+            }
+            return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
+        }
+        if (request["command"] == "audio.testSignal.start") {
+            if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object() ||
+                request["payload"].size() != 2 || !request["payload"].contains("clientId") ||
+                !request["payload"]["clientId"].is_string() || !request["payload"].contains("sourceId") ||
+                !request["payload"]["sourceId"].is_string())
+                return errorEnvelope(id, "INVALID_TEST_SIGNAL", "Expected payload.clientId and payload.sourceId", "validate");
+            const auto clientId = request["payload"]["clientId"].get<std::string>();
+            const auto sourceId = request["payload"]["sourceId"].get<std::string>();
+            Json report;
+            {
+                std::lock_guard<std::mutex> lock(clientRoutingMutex);
+                const auto found = clientRoutings.find(clientId);
+                if (found == clientRoutings.end())
+                    return errorEnvelope(id, "UNKNOWN_ROUTING_CLIENT", "Client has not published its routing", "validate");
+                report = found->second.payload;
+            }
+            const auto source = std::find_if(report["sources"].begin(), report["sources"].end(),
+                [&sourceId](const Json& item) { return item["id"] == sourceId; });
+            if (source == report["sources"].end())
+                return errorEnvelope(id, "UNKNOWN_ROUTING_SOURCE", "Source is not present in the published routing", "validate");
+            std::vector<std::uint32_t> channels;
+            for (const auto& channel : (*source)["inputChannels"]) channels.push_back(channel.get<std::uint32_t>());
+            const auto processId = report["processId"].get<std::uint32_t>();
+            const auto result = controller.StartTestSignal(processId, channels);
+            if (!result.success) return errorEnvelope(id, "TEST_SIGNAL_START_FAILED", result.error, "start");
+            {
+                std::lock_guard<std::mutex> lock(testSignalMutex);
+                testSignalState = {{"active", true}, {"clientId", clientId}, {"sourceId", sourceId},
+                    {"processId", processId}, {"inputChannels", channels}, {"frequencyHz", 1000}, {"levelDbfs", -30}};
+            }
+            return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
+        }
+        if (request["command"] == "audio.testSignal.stop") {
+            if (request.size() != 2)
+                return errorEnvelope(id, "INVALID_TEST_SIGNAL", "audio.testSignal.stop accepts only id and command", "validate");
+            const auto result = controller.StopTestSignal();
+            if (!result.success) return errorEnvelope(id, "TEST_SIGNAL_STOP_FAILED", result.error, "stop");
+            { std::lock_guard<std::mutex> lock(testSignalMutex); testSignalState = {{"active", false}}; }
+            return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
+        }
+        if (request["command"] == "audio.recording.start") {
+            if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object() ||
+                request["payload"].size() != 2 || !request["payload"].contains("endpointId") ||
+                !request["payload"]["endpointId"].is_string() || request["payload"]["endpointId"].get<std::string>().empty() ||
+                !request["payload"].contains("filePath") || !request["payload"]["filePath"].is_string() ||
+                request["payload"]["filePath"].get<std::string>().empty() ||
+                request["payload"]["filePath"].get<std::string>().size() > 2048)
+                return errorEnvelope(id, "INVALID_RECORDING", "Expected payload.endpointId and an absolute payload.filePath", "validate");
+            {
+                std::lock_guard<std::mutex> lock(recordingMutex);
+                if (recordingState.value("active", false))
+                    return errorEnvelope(id, "RECORDING_ALREADY_ACTIVE", "Stop the current recording first", "validate");
+            }
+            const auto endpointId = request["payload"]["endpointId"].get<std::string>();
+            const auto filePath = request["payload"]["filePath"].get<std::string>();
+            const auto result = controller.StartRecording(endpointId, filePath);
+            if (!result.success) return errorEnvelope(id, "RECORDING_START_FAILED", result.error, "start");
+            const auto state = controller.Snapshot();
+            { std::lock_guard<std::mutex> lock(recordingMutex); recordingState = {{"active", true},
+                {"endpointId", endpointId}, {"filePath", filePath}, {"sampleRate", state.sampleRate.value_or(0)},
+                {"format", "wav-f32le-mono"},
+                {"overrunCount", 0}}; }
+            return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
+        }
+        if (request["command"] == "audio.recording.stop") {
+            if (request.size() != 2)
+                return errorEnvelope(id, "INVALID_RECORDING", "audio.recording.stop accepts only id and command", "validate");
+            const auto result = controller.StopRecording();
+            if (!result.success) return errorEnvelope(id, "RECORDING_STOP_FAILED", result.error, "stop");
+            { std::lock_guard<std::mutex> lock(recordingMutex); recordingState = {{"active", false},
+                {"overrunCount", controller.ReadRecordingStatus().overrunCount}}; }
+            return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
+        }
         if (request["command"] == "pwar.client.start") {
             if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object() ||
                 request["payload"].size() != 2 || !request["payload"].contains("peerAddress") ||
@@ -785,6 +978,14 @@ struct ControlApiServer::Impl {
                     request["command"] == "engine.start" ? "AUDIO_ENGINE_START_FAILED" : "AUDIO_ENGINE_STOP_FAILED", result.error,
                     request["command"] == "engine.reset" ? "reset" :
                         request["command"] == "engine.start" ? "start" : "stop");
+            if (request["command"] == "engine.stop" || request["command"] == "engine.reset") {
+                std::lock_guard<std::mutex> lock(testSignalMutex);
+                testSignalState = {{"active", false}};
+            }
+            if (request["command"] == "engine.stop" || request["command"] == "engine.reset") {
+                std::lock_guard<std::mutex> lock(recordingMutex);
+                recordingState = {{"active", false}};
+            }
             diagnostics.Write(EngineDiagnostics::Level::Info, "engine",
                 request["command"] == "engine.reset" ? "Audio driver reset requested through the API" :
                     request["command"] == "engine.start" ? "Audio engine start requested through the API" :
@@ -975,6 +1176,8 @@ struct ControlApiServer::Impl {
             return errorEnvelope(id, applied.conflict ? "CONFIGURATION_CONFLICT" :
                 "AUDIO_CONFIGURATION_FAILED", applied.error, "apply");
         }
+        { std::lock_guard<std::mutex> lock(testSignalMutex); testSignalState = {{"active", false}}; }
+        { std::lock_guard<std::mutex> lock(recordingMutex); recordingState = {{"active", false}}; }
         diagnostics.Write(EngineDiagnostics::Level::Info, "audio", "Audio configuration applied with " + std::to_string(configuration.routes.size()) + " routes");
         const auto confirmed = controller.Snapshot();
         if (confirmed.physicalDriverId && confirmed.sampleRate && confirmed.bufferFrames)
@@ -1070,193 +1273,214 @@ struct ControlApiServer::Impl {
         });
     }
 
-    static Json midiSnapshotJson(const MidiPatchbaySnapshot& snapshot) {
-        Json ports = Json::array();
-        for (const auto& port : snapshot.ports)
-            ports.push_back({{"id", port.id}, {"name", port.name}, {"kind", port.kind},
-                {"endpointId", port.endpointId.empty() ? Json(nullptr) : Json(port.endpointId)},
-                {"endpointName", port.endpointName.empty() ? Json(nullptr) : Json(port.endpointName)},
-                {"framework", port.framework.empty() ? Json(nullptr) : Json(port.framework)},
-                {"transport", port.endpointTransport.empty() ? Json(nullptr) : Json(port.endpointTransport)},
-                {"manufacturer", port.manufacturer.empty() ? Json(nullptr) : Json(port.manufacturer)},
-                {"serialNumber", port.serialNumber.empty() ? Json(nullptr) : Json(port.serialNumber)},
-                {"vendorId", port.vendorId.empty() ? Json(nullptr) : Json(port.vendorId)},
-                {"productId", port.productId.empty() ? Json(nullptr) : Json(port.productId)},
-                {"nativeDataFormat", port.nativeDataFormat.empty() ? Json(nullptr) : Json(port.nativeDataFormat)},
-                {"supportsMultiClient", port.kind == "port" && port.online ? Json(port.supportsMultiClient) : Json(nullptr)},
-                {"activeClients", port.activeClients ? Json(*port.activeClients) : Json(nullptr)},
-                {"clients", [&] {
-                    Json clients = Json::array();
-                    for (const auto& client : port.clients)
-                        clients.push_back({{"processId", client.processId},
-                            {"processName", client.processName}, {"sessionName", client.sessionName}});
-                    return clients;
-                }()},
-                {"group", port.group}, {"source", port.source}, {"destination", port.destination},
-                {"online", port.online}, {"open", port.open},
-                {"received", port.received}, {"sent", port.sent},
-                {"lastReceivedUnixMs", port.lastReceivedUnixMs > 0 ? Json(port.lastReceivedUnixMs) : Json(nullptr)},
-                {"lastSentUnixMs", port.lastSentUnixMs > 0 ? Json(port.lastSentUnixMs) : Json(nullptr)},
-                {"activity", {{"messages", port.activity},
-                    {"lastUnixMs", port.lastActivityUnixMs > 0 ? Json(port.lastActivityUnixMs) : Json(nullptr)}}},
-                {"clock", {{"ticks", port.clockTicks}, {"running", port.clockRunning},
-                    {"bpm", port.clockBpm > 0 ? Json(port.clockBpm) : Json(nullptr)},
-                    {"lastTickUnixMs", port.lastClockUnixMs > 0 ? Json(port.lastClockUnixMs) : Json(nullptr)},
-                    {"echoSuspected", port.clockEchoSuspected},
-                    {"transport", port.transport.empty() ? Json(nullptr) : Json(port.transport)},
-                    {"transportUnixMs", port.transportUnixMs > 0 ? Json(port.transportUnixMs) : Json(nullptr)}}},
-                {"activeSensing", {{"messages", port.activeSensing},
-                    {"lastUnixMs", port.lastActiveSensingUnixMs > 0 ? Json(port.lastActiveSensingUnixMs) : Json(nullptr)}}},
-                {"recentMessages", [&] { Json messages = Json::array(); for (const auto& message : port.recentMessages)
-                    messages.push_back({{"sequence", message.sequence}, {"unixMs", message.unixMs}, {"words", message.words}}); return messages; }()},
-                {"inputEndpointId", port.inputEndpointId.empty() ? Json(nullptr) : Json(port.inputEndpointId)},
-                {"outputEndpointId", port.outputEndpointId.empty() ? Json(nullptr) : Json(port.outputEndpointId)},
-                {"error", port.error.empty() ? Json(nullptr) : Json(port.error)}});
-        Json routes = Json::array();
-        for (const auto& route : snapshot.routes)
-            routes.push_back({{"id", route.id}, {"active", route.active},
-                {"forwarded", route.forwarded}, {"filtered", route.filtered}, {"reclocked", route.reclocked},
-                {"dominantChannel", route.dominantChannel ? Json(*route.dominantChannel + 1) : Json(nullptr)},
-                {"dominantChannelMessages", route.dominantChannelMessages}, {"dominantChannelTie", route.dominantChannelTie}});
-        auto configuration = Json::parse(midi_patchbay_json::Encode(snapshot.configuration));
-        configuration.erase("version");
-        return Json{{"available", snapshot.available},
-            {"backend", snapshot.backend.empty() ? Json(nullptr) : Json(snapshot.backend)},
-            {"error", snapshot.error.empty() ? Json(nullptr) : Json(snapshot.error)},
-            {"configuration", std::move(configuration)}, {"ports", std::move(ports)},
-            {"routes", std::move(routes)},
-            {"referenceClock", {{"source", snapshot.referenceClock.source},
-                {"nominalSampleRate", snapshot.referenceClock.running ? Json(snapshot.referenceClock.nominalRate) : Json(nullptr)},
-                {"measuredSampleRate", snapshot.referenceClock.spanSeconds > 0 ? Json(snapshot.referenceClock.measuredRate) : Json(nullptr)},
-                {"driftPpm", snapshot.referenceClock.spanSeconds > 0 ? Json(snapshot.referenceClock.driftPpm) : Json(nullptr)},
-                {"measuredOverSeconds", snapshot.referenceClock.spanSeconds}}},
-            {"engineClock", {{"bpm", snapshot.engineClock.bpm}, {"running", snapshot.engineClock.running},
-                {"waitingForReferenceClock", snapshot.engineClock.waitingForReferenceClock},
-                {"ticks", snapshot.engineClock.ticks},
-                {"transport", snapshot.engineClock.transport.empty() ? Json(nullptr) : Json(snapshot.engineClock.transport)},
-                {"mode", snapshot.engineClock.mode},
-                {"source", snapshot.engineClock.source.empty() ? Json(nullptr) : Json(snapshot.engineClock.source)},
-                {"locked", snapshot.engineClock.locked},
-                {"learningSlot", snapshot.engineClock.learningSlot.empty() ? Json(nullptr) : Json(snapshot.engineClock.learningSlot)},
-                {"learnedSignals", [&] { Json result = Json::object(); for (const auto& item : snapshot.engineClock.learnedSignals)
-                    result[item.first] = {{"port", item.second.portId}, {"status", item.second.status},
-                        {"channel", item.second.channel ? Json(*item.second.channel) : Json(nullptr)},
-                        {"data1", item.second.data1}, {"data2", item.second.data2 ? Json(*item.second.data2) : Json(nullptr)}}; return result; }()}}}};
-    }
-
-    void configureMidiRoutes() {
-        server.Get("/api/v1/midi", [this](const httplib::Request& request, httplib::Response& response) {
-            setCors(request, response);
-            if (!midi) {
-                response.status = 503;
-                response.set_content(Json{{"code", "MIDI_UNAVAILABLE"},
-                    {"message", "The MIDI patchbay is not running in this engine"}}.dump(), "application/json; charset=utf-8");
-                return;
-            }
-            midi->Refresh();
-            response.set_content(midiSnapshotJson(midi->Snapshot()).dump(), "application/json; charset=utf-8");
-        });
-        server.Put("/api/v1/midi/clock", [this](const httplib::Request& request, httplib::Response& response) {
-            setCors(request, response);
-            if (!midi) {
-                response.status = 503;
-                response.set_content(Json{{"code", "MIDI_UNAVAILABLE"},
-                    {"message", "The MIDI patchbay is not running in this engine"}}.dump(), "application/json; charset=utf-8");
-                return;
-            }
-            std::optional<double> bpm;
-            std::string transport;
-            std::optional<std::string> source;
-            try {
-                const auto body = Json::parse(request.body);
-                bool valid = body.is_object() && !body.empty() && body.size() <= 3;
-                if (valid) for (const auto& entry : body.items()) {
-                    if (entry.key() == "bpm" && entry.value().is_number()) bpm = entry.value().get<double>();
-                    else if (entry.key() == "transport" && entry.value().is_string()) transport = entry.value().get<std::string>();
-                    else if (entry.key() == "source" && entry.value().is_string()) source = entry.value().get<std::string>();
-                    else valid = false;
-                }
-                if (!valid) throw std::invalid_argument("shape");
-            } catch (const std::exception&) {
-                response.status = 400;
-                response.set_content(Json{{"code", "INVALID_MIDI_CLOCK"},
-                    {"message", "Expected bpm (20 to 300), source, and/or transport (start, stop, continue)"}}.dump(),
-                    "application/json; charset=utf-8");
-                return;
-            }
-            const auto applied = midi->SetEngineClock(bpm, transport, source);
-            if (!applied.success) {
-                const auto state = midi->Snapshot();
-                const bool unavailable = !state.available;
-                const bool noReference = !unavailable && !state.referenceClock.running &&
-                    (transport == "start" || transport == "continue");
-                response.status = unavailable ? 503 : noReference ? 409 : 400;
-                response.set_content(Json{{"code", unavailable ? "MIDI_UNAVAILABLE" : noReference ? "NO_REFERENCE_CLOCK" : "INVALID_MIDI_CLOCK"},
-                    {"message", applied.error}}.dump(), "application/json; charset=utf-8");
-                return;
-            }
-            response.set_content(midiSnapshotJson(midi->Snapshot()).dump(), "application/json; charset=utf-8");
-        });
-        server.Put("/api/v1/midi/clock/learn", [this](const httplib::Request& request, httplib::Response& response) {
-            setCors(request, response);
-            if (!midi) { response.status = 503; response.set_content(Json{{"code", "MIDI_UNAVAILABLE"}}.dump(), "application/json; charset=utf-8"); return; }
-            try {
-                const auto body = Json::parse(request.body);
-                if (!body.is_object() || !body.contains("slot") || !body["slot"].is_string()) throw std::invalid_argument("slot");
-                const auto slot = body["slot"].get<std::string>();
-                const auto action = body.value("action", "begin");
-                const auto port = body.value("port", std::string{});
-                const auto result = action == "commit" ? midi->CommitMidiClockLearn(slot)
-                    : action == "cancel" ? midi->CancelMidiClockLearn() : midi->BeginMidiClockLearn(slot, port);
-                if (!result.success) { response.status = 400; response.set_content(Json{{"code", "INVALID_MIDI_LEARN"}, {"message", result.error}}.dump(), "application/json; charset=utf-8"); return; }
-                response.set_content(midiSnapshotJson(midi->Snapshot()).dump(), "application/json; charset=utf-8");
-            } catch (const std::exception&) {
-                response.status = 400; response.set_content(Json{{"code", "INVALID_MIDI_LEARN"}, {"message", "Expected slot and optional action begin, commit or cancel"}}.dump(), "application/json; charset=utf-8");
-            }
-        });
-        server.Put("/api/v1/midi/configuration", [this](const httplib::Request& request, httplib::Response& response) {
-            setCors(request, response);
-            if (!midi) {
-                response.status = 503;
-                response.set_content(Json{{"code", "MIDI_UNAVAILABLE"},
-                    {"message", "The MIDI patchbay is not running in this engine"}}.dump(), "application/json; charset=utf-8");
-                return;
-            }
-            MidiPatchbayConfiguration configuration;
-            std::string error;
-            if (!midi_patchbay_json::Decode(request.body, configuration, error) ||
-                !MidiPatchbay::Validate(configuration, error)) {
-                response.status = 400;
-                response.set_content(Json{{"code", "INVALID_MIDI_CONFIGURATION"}, {"message", error}}.dump(),
-                    "application/json; charset=utf-8");
-                return;
-            }
-            const auto before = midi->Snapshot();
-            if (!before.available) {
-                response.status = 503;
-                response.set_content(Json{{"code", "MIDI_UNAVAILABLE"}, {"message", before.error}}.dump(),
-                    "application/json; charset=utf-8");
-                return;
-            }
-            const auto applied = midi->Apply(configuration);
-            if (!applied.success) {
-                diagnostics.Write(EngineDiagnostics::Level::Error, "midi", applied.error);
-                response.status = 500;
-                response.set_content(Json{{"code", "MIDI_CONFIGURATION_FAILED"}, {"message", applied.error}}.dump(),
-                    "application/json; charset=utf-8");
-                return;
-            }
-            diagnostics.Write(EngineDiagnostics::Level::Info, "midi", "MIDI patchbay applied with " +
-                std::to_string(configuration.virtualPorts.size()) + " virtual ports and " +
-                std::to_string(configuration.routes.size()) + " routes");
-            response.set_content(midiSnapshotJson(midi->Snapshot()).dump(), "application/json; charset=utf-8");
-        });
-    }
+#include "midi_control_api.inl"
 
     void configureRoutes() {
         if (configured) return;
         configured = true;
         server.set_payload_max_length(1024 * 1024);
+        const auto ssl12Json = [this] {
+            const auto state = ssl12.Snapshot();
+            Json preamps = Json::array();
+            for (std::size_t i = 0; i < state.preamps.size(); ++i) {
+                const auto& input = state.preamps[i];
+                preamps.push_back({{"channel", i + 1},
+                    {"phantom", input.phantom ? Json(*input.phantom) : Json(nullptr)},
+                    {"highPass", input.highPass ? Json(*input.highPass) : Json(nullptr)},
+                    {"lineInstrument", input.lineInstrument ? Json(*input.lineInstrument) : Json(nullptr)},
+                    {"polarity", input.polarity ? Json(*input.polarity) : Json(nullptr)}});
+            }
+            const auto meterArray = [](const auto& values) {
+                Json result = Json::array();
+                for (const auto& value : values) result.push_back(value ? Json(*value) : Json(nullptr));
+                return result;
+            };
+            Json meters{{"analogInputsDbfs", meterArray(state.analogInputPeakDbfs)},
+                {"line34Dbfs", Json::array({state.outputPeakDbfs[0] ? Json(*state.outputPeakDbfs[0]) : Json(nullptr),
+                    state.outputPeakDbfs[1] ? Json(*state.outputPeakDbfs[1]) : Json(nullptr)})},
+                {"headphoneADbfs", Json::array({state.outputPeakDbfs[2] ? Json(*state.outputPeakDbfs[2]) : Json(nullptr),
+                    state.outputPeakDbfs[3] ? Json(*state.outputPeakDbfs[3]) : Json(nullptr)})},
+                {"headphoneBDbfs", Json::array({state.outputPeakDbfs[4] ? Json(*state.outputPeakDbfs[4]) : Json(nullptr),
+                    state.outputPeakDbfs[5] ? Json(*state.outputPeakDbfs[5]) : Json(nullptr)})},
+                {"monitorDbfs", Json::array({state.outputPeakDbfs[6] ? Json(*state.outputPeakDbfs[6]) : Json(nullptr),
+                    state.outputPeakDbfs[7] ? Json(*state.outputPeakDbfs[7]) : Json(nullptr)})}};
+            Json statusObservations = Json::array();
+            for (const auto& observation : state.recentStatusObservations) {
+                statusObservations.push_back({{"observedAtUnixMs", observation.observedAtUnixMs},
+                    {"sampleRateWord", observation.sampleRateWord},
+                    {"unknownWords", observation.unknownWords},
+                    {"unknownTrailingWord", observation.unknownTrailingWord}});
+            }
+            Json statusChangeCounts = Json{{"sampleRateWord", state.statusFieldChangeCounts[0]},
+                {"unknownWord1", state.statusFieldChangeCounts[1]}, {"unknownWord2", state.statusFieldChangeCounts[2]},
+                {"unknownWord3", state.statusFieldChangeCounts[3]}, {"unknownTrailingWord", state.statusFieldChangeCounts[4]}};
+            const auto optionalBool = [](const std::optional<bool>& value) { return value ? Json(*value) : Json(nullptr); };
+            constexpr const char* busNames[]{"monitor", "line34", "headphoneA", "headphoneB"};
+            Json busMasterLevels = Json::array();
+            for (std::size_t i = 0; i < state.busMasterLastSentDb.size(); ++i)
+                busMasterLevels.push_back({{"bus", busNames[i]}, {"lastSentDb", state.busMasterLastSentDb[i] ? Json(*state.busMasterLastSentDb[i]) : Json(nullptr)}});
+            Json analogInputSends = Json::array();
+            for (const auto& channel : state.analogInputSendsLastSentDb) analogInputSends.push_back(meterArray(channel));
+            Json userButtonAssignments = Json::array();
+            for (const auto& function : state.userButtonAssignmentsLastSent)
+                userButtonAssignments.push_back(function ? Json(*function) : Json(nullptr));
+            return Json{{"available", state.available}, {"serial", state.serial.empty() ? Json(nullptr) : Json(state.serial)},
+                {"actualSampleRateHz", state.actualSampleRateHz ? Json(*state.actualSampleRateHz) : Json(nullptr)},
+                {"statusNotification", {{"observationCount", state.statusObservationCount},
+                    {"fieldChangeCounts", std::move(statusChangeCounts)},
+                    {"recentObservations", std::move(statusObservations)}}},
+                {"ioMode", state.ioMode ? Json(*state.ioMode) : Json(nullptr)},
+                {"pendingIoMode", state.pendingIoMode ? Json(*state.pendingIoMode) : Json(nullptr)},
+                {"preamps", std::move(preamps)},
+                {"meters", std::move(meters)},
+                {"pendingPreamp", state.pendingPreampValue ? Json{{"control", state.pendingPreampControl},
+                    {"channel", state.pendingPreampChannel}, {"value", *state.pendingPreampValue}} : Json(nullptr)},
+                {"monitoring", {{"phaseInvertLeft", optionalBool(state.monitoring.phaseInvertLeft)},
+                    {"mono", optionalBool(state.monitoring.mono)}, {"dim", optionalBool(state.monitoring.dim)},
+                    {"cut", optionalBool(state.monitoring.cut)}, {"alt", optionalBool(state.monitoring.alt)},
+                    {"altSpeakerEnabled", optionalBool(state.monitoring.altSpeakerEnabled)}}},
+                {"pendingMonitor", state.pendingMonitorValue ? Json{{"control", state.pendingMonitorControl},
+                    {"value", *state.pendingMonitorValue}} : Json(nullptr)},
+                {"analogInputLevelLastSentDb", meterArray(state.analogInputLevelLastSentDb)},
+                {"pendingAnalogInputLevel", state.pendingAnalogInputLevelDb ? Json{{"channel", state.pendingAnalogInputLevelChannel},
+                    {"valueDb", *state.pendingAnalogInputLevelDb}} : Json(nullptr)},
+                {"analogInputSendsLastSentDb", std::move(analogInputSends)},
+                {"pendingAnalogInputSend", state.pendingAnalogInputSendDb ? Json{{"channel", state.pendingAnalogInputSendChannel},
+                    {"bus", state.pendingAnalogInputSendBus}, {"valueDb", *state.pendingAnalogInputSendDb}} : Json(nullptr)},
+                {"busMasterLevels", std::move(busMasterLevels)},
+                {"pendingBusMaster", state.pendingBusMasterDb ? Json{{"bus", state.pendingBusMaster}, {"valueDb", *state.pendingBusMasterDb}} : Json(nullptr)},
+                {"loopbackSourceLastSent", state.loopbackSourceLastSent ? Json(*state.loopbackSourceLastSent) : Json(nullptr)},
+                {"pendingLoopbackSource", state.pendingLoopbackSource ? Json(*state.pendingLoopbackSource) : Json(nullptr)},
+                {"userButtonAssignmentsLastSent", std::move(userButtonAssignments)},
+                {"pendingUserButtonAssignment", state.pendingUserButtonFunction ? Json{{"button", *state.pendingUserButton},
+                    {"function", *state.pendingUserButtonFunction}} : Json(nullptr)},
+                {"error", state.error.empty() ? Json(nullptr) : Json(state.error)}};
+        };
+        server.Get("/api/v1/devices/ssl12", [this, ssl12Json](const httplib::Request& request, httplib::Response& response) {
+            setCors(request, response);
+            response.set_content(ssl12Json().dump(), "application/json; charset=utf-8");
+        });
+        server.Put("/api/v1/devices/ssl12", [this, ssl12Json](const httplib::Request& request, httplib::Response& response) {
+            setCors(request, response);
+            try {
+                const auto body = Json::parse(request.body);
+                if (!body.is_object()) {
+                    response.status = 400;
+                    response.set_content(Json{{"code", "INVALID_SSL12_CONTROL"}, {"message", "Expected an SSL 12 control object"}}.dump(), "application/json; charset=utf-8");
+                    return;
+                }
+                const auto deviceState = ssl12.Snapshot();
+                if (!deviceState.available) {
+                    response.status = 503;
+                    response.set_content(Json{{"code", "SSL12_UNAVAILABLE"}, {"message", deviceState.error}}.dump(), "application/json; charset=utf-8");
+                    return;
+                }
+                std::string error;
+                bool accepted = false;
+                if (body.size() == 1 && body.contains("ioMode") && body["ioMode"].is_boolean()) {
+                    accepted = ssl12.SetIoMode(body["ioMode"].get<bool>(), error);
+                } else if (body.size() == 1 && body.contains("loopbackSource") && body["loopbackSource"].is_number_integer()) {
+                    const auto source = body["loopbackSource"].get<std::int64_t>();
+                    if (source < 0 || source > 2) {
+                        response.status = 400;
+                        response.set_content(Json{{"code", "INVALID_SSL12_CONTROL"}, {"message", "Only None, Playback 1–2 and Playback 3–4 are verified loopback sources"}}.dump(), "application/json; charset=utf-8");
+                        return;
+                    }
+                    accepted = ssl12.SetLoopbackSource(static_cast<std::uint16_t>(source), error);
+                } else if (body.size() == 2 && body.contains("button") && body["button"].is_number_integer() &&
+                    body.contains("function") && body["function"].is_number_integer()) {
+                    const auto button = body["button"].get<std::int64_t>();
+                    const auto function = body["function"].get<std::int64_t>();
+                    if (button < 1 || button > 3 || function < 0 || function > 5) {
+                        response.status = 400;
+                        response.set_content(Json{{"code", "INVALID_SSL12_CONTROL"}, {"message", "User button must be 1–3 and function must be one of the six verified assignments"}}.dump(), "application/json; charset=utf-8");
+                        return;
+                    }
+                    accepted = ssl12.SetUserButtonAssignment(static_cast<std::uint8_t>(button - 1),
+                        static_cast<std::uint16_t>(function), error);
+                } else if (body.size() == 3 && body.contains("control") && body["control"].is_string() &&
+                    body.contains("channel") && body["channel"].is_number_integer() &&
+                    body.contains("value") && body["value"].is_boolean()) {
+                    const auto channel = body["channel"].get<std::int64_t>();
+                    const auto control = body["control"].get<std::string>();
+                    if (channel < 1 || channel > 4 ||
+                        (control != "phantom" && control != "highPass" && control != "lineInstrument" && control != "polarity") ||
+                        (control == "lineInstrument" && channel < 3)) {
+                        response.status = 400;
+                        response.set_content(Json{{"code", "INVALID_SSL12_CONTROL"}, {"message", "Unsupported preamp control or channel"}}.dump(), "application/json; charset=utf-8");
+                        return;
+                    }
+                    accepted = ssl12.SetPreampControl(static_cast<std::uint8_t>(channel), control, body["value"].get<bool>(), error);
+                } else if (body.size() == 2 && body.contains("control") && body["control"].is_string() &&
+                    body.contains("value") && body["value"].is_boolean()) {
+                    const auto control = body["control"].get<std::string>();
+                    if (control != "phaseInvertLeft" && control != "mono" && control != "dim" &&
+                        control != "cut" && control != "alt" && control != "altSpeakerEnabled") {
+                        response.status = 400;
+                        response.set_content(Json{{"code", "INVALID_SSL12_CONTROL"}, {"message", "Unsupported monitor control"}}.dump(), "application/json; charset=utf-8");
+                        return;
+                    }
+                    if (control == "alt" && body["value"].get<bool>() && deviceState.monitoring.altSpeakerEnabled != true) {
+                        response.status = 409;
+                        response.set_content(Json{{"code", "SSL12_PRECONDITION"}, {"message", "Enable the ALT speaker output before selecting it"}}.dump(), "application/json; charset=utf-8");
+                        return;
+                    }
+                    accepted = ssl12.SetMonitorControl(control, body["value"].get<bool>(), error);
+                } else if (body.size() == 2 && body.contains("bus") && body["bus"].is_string() &&
+                    body.contains("valueDb") && body["valueDb"].is_number()) {
+                    const auto bus = body["bus"].get<std::string>();
+                    if (bus != "monitor" && bus != "line34" && bus != "headphoneA" && bus != "headphoneB") {
+                        response.status = 400;
+                        response.set_content(Json{{"code", "INVALID_SSL12_CONTROL"}, {"message", "Unsupported output bus"}}.dump(), "application/json; charset=utf-8");
+                        return;
+                    }
+                    const auto valueDb = body["valueDb"].get<double>();
+                    if (!std::isfinite(valueDb) || valueDb < -85.0 || valueDb > 12.0) {
+                        response.status = 400;
+                        response.set_content(Json{{"code", "INVALID_SSL12_CONTROL"}, {"message", "Bus level must be between -85 and +12 dB"}}.dump(), "application/json; charset=utf-8");
+                        return;
+                    }
+                    accepted = ssl12.SetBusMasterLevel(bus, valueDb, error);
+                } else if (body.size() == 2 && body.contains("channel") && body["channel"].is_number_integer() &&
+                    body.contains("valueDb") && body["valueDb"].is_number()) {
+                    const auto channel = body["channel"].get<std::int64_t>();
+                    const auto valueDb = body["valueDb"].get<double>();
+                    if (channel < 1 || channel > 4 || !std::isfinite(valueDb) || valueDb < -85.0 || valueDb > 12.0) {
+                        response.status = 400;
+                        response.set_content(Json{{"code", "INVALID_SSL12_CONTROL"}, {"message", "Analog input mix level requires channel 1–4 and a level between -85 and +12 dB"}}.dump(), "application/json; charset=utf-8");
+                        return;
+                    }
+                    accepted = ssl12.SetAnalogInputLevel(static_cast<std::uint8_t>(channel), valueDb, error);
+                } else if (body.size() == 3 && body.contains("channel") && body["channel"].is_number_integer() &&
+                    body.contains("bus") && body["bus"].is_string() && body.contains("valueDb") && body["valueDb"].is_number()) {
+                    const auto channel = body["channel"].get<std::int64_t>();
+                    const auto bus = body["bus"].get<std::string>();
+                    const auto valueDb = body["valueDb"].get<double>();
+                    if (channel < 1 || channel > 4 || (bus != "monitor" && bus != "line34" && bus != "headphoneA" && bus != "headphoneB") ||
+                        !std::isfinite(valueDb) || valueDb < -85.0 || valueDb > 12.0) {
+                        response.status = 400;
+                        response.set_content(Json{{"code", "INVALID_SSL12_CONTROL"}, {"message", "Input send requires channel 1–4, a known output bus and a level between -85 and +12 dB"}}.dump(), "application/json; charset=utf-8");
+                        return;
+                    }
+                    accepted = ssl12.SetAnalogInputSend(static_cast<std::uint8_t>(channel), bus, valueDb, error);
+                } else {
+                    response.status = 400;
+                    response.set_content(Json{{"code", "INVALID_SSL12_CONTROL"}, {"message", "Expected ioMode or a validated SSL 12 control and value"}}.dump(), "application/json; charset=utf-8");
+                    return;
+                }
+                if (!accepted) {
+                    const bool busy = error.find("already in progress") != std::string::npos;
+                    response.status = busy ? 409 : 503;
+                    response.set_content(Json{{"code", busy ? "SSL12_BUSY" : "SSL12_UNAVAILABLE"}, {"message", error}}.dump(), "application/json; charset=utf-8");
+                    return;
+                }
+                response.status = 202;
+                response.set_content(ssl12Json().dump(), "application/json; charset=utf-8");
+            } catch (const Json::exception&) {
+                response.status = 400;
+                response.set_content(Json{{"code", "INVALID_SSL12_CONTROL"}, {"message", "Request body is not valid JSON"}}.dump(), "application/json; charset=utf-8");
+            }
+        });
         server.Get("/api/v1/pwar", [this](const httplib::Request& request, httplib::Response& response) {
             setCors(request, response);
             PwarSettings settings; std::string error;
@@ -1391,6 +1615,7 @@ struct ControlApiServer::Impl {
         server.Options("/api/v1/schemas/api-v1.json", optionsHandler);
         server.Options("/api/v1/application-profiles", optionsHandler);
         server.Options("/api/v1/pwar", optionsHandler);
+        server.Options("/api/v1/devices/ssl12", optionsHandler);
         server.Options("/api/v1/diagnostics", optionsHandler);
         server.Options("/api/v1/midi", optionsHandler);
         server.Options("/api/v1/midi/configuration", optionsHandler);
@@ -1411,6 +1636,8 @@ struct ControlApiServer::Impl {
         });
         server.WebSocket("/api/v1/ws",
             [this](const httplib::Request&, httplib::ws::WebSocket& websocket) {
+                const auto websocketId = nextWebSocketId.fetch_add(1);
+                auto lastClientRoutings = clientRoutingsJson().dump();
                 websocket.set_read_timeout(std::chrono::milliseconds(100));
                 auto initialState = controller.Snapshot();
                 websocket.send(statusEvent(initialState).dump());
@@ -1418,8 +1645,17 @@ struct ControlApiServer::Impl {
                 auto lastPwarRevision = pwarClient.Revision();
                 websocket.send(Json{{"event", "pwar.client.status"},
                     {"payload", pwarClient.Snapshot()}}.dump());
-                auto lastMeterTime = std::chrono::steady_clock::now() - std::chrono::milliseconds(500);
+                Json initialTestSignal, initialRecording;
+                { std::lock_guard<std::mutex> lock(testSignalMutex); initialTestSignal = testSignalState; }
+                { std::lock_guard<std::mutex> lock(recordingMutex); initialRecording = recordingState; }
+                websocket.send(Json{{"event", "audio.testSignal.changed"}, {"payload", initialTestSignal}}.dump());
+                websocket.send(Json{{"event", "audio.recording.changed"}, {"payload", initialRecording}}.dump());
+                auto lastTestSignalState = initialTestSignal.dump();
+                auto lastRecordingState = initialRecording.dump();
+                auto lastMeterTime = std::chrono::steady_clock::now() - std::chrono::milliseconds(100);
+                auto lastObservationTime = std::chrono::steady_clock::now() - std::chrono::milliseconds(500);
                 auto lastCorrelationTime = std::chrono::steady_clock::now() - std::chrono::milliseconds(100);
+                auto lastRecordingStateTime = std::chrono::steady_clock::now();
                 const auto sendAudioMeters = [&](const Json& meterDevices) {
                     for (const auto& meter : controller.ReadMeters())
                         if (!websocket.send(Json{{"event", "audio.meter"}, {"payload", SupervisionMeter(meterEvent(meter)["payload"], meterDevices)}}.dump())) return false;
@@ -1441,18 +1677,25 @@ struct ControlApiServer::Impl {
                 auto devices = driversJson();
                 auto lastDevices = SupervisionDeviceTopology(devices).dump();
                 websocket.send(Json{{"event", "devices.changed"}, {"payload", devices}}.dump());
+                websocket.send(Json{{"event", "client.routing.changed"},
+                    {"payload", {{"clientRoutings", Json::parse(lastClientRoutings)}}}}.dump());
                 websocket.send(Json{{"event", "audio.stereoPairs.changed"},
                     {"payload", {{"stereoPairs", stereoPairsJson()}}}}.dump());
                 const auto sendPeriodicObservations = [&] {
                     const auto now = std::chrono::steady_clock::now();
-                    if (now - lastMeterTime < std::chrono::milliseconds(500)) return true;
-                    lastMeterTime = now;
-                    const auto observedDevices = driversJson();
-                    if (!websocket.send(Json{{"event", "supervision.observations"},
-                        {"payload", {{"owner", "engine"}, {"readAtUnixMs", supervisionReadTime()},
-                            {"clients", SupervisionClientObservations(observedDevices)},
-                            {"midi", midi ? SupervisionMidiObservations(midiSnapshotJson(midi->Snapshot())) : Json(nullptr)}}}}.dump())) return false;
-                    return sendAudioMeters(observedDevices);
+                    if (now - lastMeterTime >= std::chrono::milliseconds(100)) {
+                        lastMeterTime = now;
+                        if (!sendAudioMeters(devices)) return false;
+                    }
+                    if (now - lastObservationTime >= std::chrono::milliseconds(500)) {
+                        lastObservationTime = now;
+                        const auto observedDevices = driversJson();
+                        if (!websocket.send(Json{{"event", "supervision.observations"},
+                            {"payload", {{"owner", "engine"}, {"readAtUnixMs", supervisionReadTime()},
+                                {"clients", SupervisionClientObservations(observedDevices)},
+                                {"midi", midi ? SupervisionMidiObservations(midiSnapshotJson(midi->Snapshot())) : Json(nullptr)}}}}.dump())) return false;
+                    }
+                    return true;
                 };
                 while (websocket.is_open()) {
                     if (!sendPeriodicObservations()) break;
@@ -1469,6 +1712,32 @@ struct ControlApiServer::Impl {
                                 {"payload", devices}}.dump())) break;
                             if (!websocket.send(Json{{"event", "audio.stereoPairs.changed"},
                                 {"payload", {{"stereoPairs", devices["stereoPairs"]}}}}.dump())) break;
+                        }
+                        const auto currentClientRoutings = clientRoutingsJson().dump();
+                        if (currentClientRoutings != lastClientRoutings) {
+                            lastClientRoutings = currentClientRoutings;
+                            if (!websocket.send(Json{{"event", "client.routing.changed"},
+                                    {"payload", {{"clientRoutings", Json::parse(currentClientRoutings)}}}}.dump())) break;
+                        }
+                        Json currentTestSignal;
+                        { std::lock_guard<std::mutex> lock(testSignalMutex); currentTestSignal = testSignalState; }
+                        const auto currentTestSignalText = currentTestSignal.dump();
+                        if (currentTestSignalText != lastTestSignalState) {
+                            lastTestSignalState = currentTestSignalText;
+                            if (!websocket.send(Json{{"event", "audio.testSignal.changed"}, {"payload", currentTestSignal}}.dump())) break;
+                        }
+                        if (now - lastRecordingStateTime >= std::chrono::milliseconds(500)) {
+                            lastRecordingStateTime = now;
+                            Json currentRecording;
+                            { std::lock_guard<std::mutex> lock(recordingMutex); currentRecording = recordingState; }
+                            const auto recording = controller.ReadRecordingStatus();
+                            currentRecording["active"] = recording.active;
+                            currentRecording["overrunCount"] = recording.overrunCount;
+                            const auto currentRecordingText = currentRecording.dump();
+                            if (currentRecordingText != lastRecordingState) {
+                                lastRecordingState = currentRecordingText;
+                                if (!websocket.send(Json{{"event", "audio.recording.changed"}, {"payload", currentRecording}}.dump())) break;
+                            }
                         }
                         if (now - lastCorrelationTime >= std::chrono::milliseconds(100)) {
                             lastCorrelationTime = now;
@@ -1495,9 +1764,9 @@ struct ControlApiServer::Impl {
                     try {
                         request = Json::parse(message);
                         auto pending = std::async(std::launch::async,
-                            [this, request] { return applyCommand(request); });
+                            [this, request, websocketId] { return applyCommand(request, websocketId); });
                         while (pending.wait_for(std::chrono::milliseconds(10)) != std::future_status::ready) {
-                            if (!sendStatusChanges() || !sendPeriodicObservations()) return;
+                            if (!sendStatusChanges() || !sendPeriodicObservations()) break;
                         }
                         reply = pending.get();
                     }
@@ -1516,10 +1785,38 @@ struct ControlApiServer::Impl {
                             if (!websocket.send(Json{{"event", "audio.stereoPairs.changed"},
                                 {"payload", {{"stereoPairs", stereoPairsJson()}}}}.dump())) break;
                             if (!websocket.send(correlationEvent(std::nullopt).dump())) break;
+                            { std::lock_guard<std::mutex> lock(testSignalMutex);
+                                if (!websocket.send(Json{{"event", "audio.testSignal.changed"}, {"payload", testSignalState}}.dump())) break;
+                                lastTestSignalState = testSignalState.dump(); }
+                            { std::lock_guard<std::mutex> lock(recordingMutex);
+                                if (!websocket.send(Json{{"event", "audio.recording.changed"}, {"payload", recordingState}}.dump())) break;
+                                lastRecordingState = recordingState.dump(); }
                         } else if (command == "audio.correlation.start" || command == "audio.correlation.stop" || command == "engine.stop") {
                             std::optional<CorrelationSelection> selection;
                             { std::lock_guard<std::mutex> lock(correlationMutex); selection = correlationSelection; }
                             if (!websocket.send(correlationEvent(selection).dump())) break;
+                            if (command == "engine.stop") {
+                                std::lock_guard<std::mutex> lock(testSignalMutex);
+                                if (!websocket.send(Json{{"event", "audio.testSignal.changed"}, {"payload", testSignalState}}.dump())) break;
+                                lastTestSignalState = testSignalState.dump();
+                            }
+                            if (command == "engine.stop" || command == "engine.reset") {
+                                std::lock_guard<std::mutex> lock(recordingMutex);
+                                if (!websocket.send(Json{{"event", "audio.recording.changed"}, {"payload", recordingState}}.dump())) break;
+                                lastRecordingState = recordingState.dump();
+                            }
+                        } else if (command == "audio.testSignal.start" || command == "audio.testSignal.stop" || command == "engine.reset") {
+                            std::lock_guard<std::mutex> lock(testSignalMutex);
+                            if (!websocket.send(Json{{"event", "audio.testSignal.changed"}, {"payload", testSignalState}}.dump())) break;
+                            lastTestSignalState = testSignalState.dump();
+                        } else if (command == "audio.recording.start" || command == "audio.recording.stop") {
+                            std::lock_guard<std::mutex> lock(recordingMutex);
+                            if (!websocket.send(Json{{"event", "audio.recording.changed"}, {"payload", recordingState}}.dump())) break;
+                            lastRecordingState = recordingState.dump();
+                        } else if (command == "client.routing.publish") {
+                            lastClientRoutings = clientRoutingsJson().dump();
+                            if (!websocket.send(Json{{"event", "client.routing.changed"},
+                                    {"payload", {{"clientRoutings", Json::parse(lastClientRoutings)}}}}.dump())) break;
                         }
                     } else if (controller.Snapshot().state == "error") {
                         const auto state = controller.Snapshot();
@@ -1527,6 +1824,27 @@ struct ControlApiServer::Impl {
                             {"payload", {{"code", "AUDIO_CONFIGURATION_FAILED"},
                                 {"message", state.lastError}, {"operation", "apply"}}}}.dump())) break;
                     }
+                }
+                std::vector<std::string> disconnectedClients;
+                {
+                    std::lock_guard<std::mutex> lock(clientRoutingMutex);
+                    for (auto it = clientRoutings.begin(); it != clientRoutings.end();) {
+                        if (it->second.connectionId == websocketId) {
+                            disconnectedClients.push_back(it->first);
+                            it = clientRoutings.erase(it);
+                        }
+                        else ++it;
+                    }
+                }
+                bool stopTestSignal = false;
+                { std::lock_guard<std::mutex> lock(testSignalMutex);
+                    stopTestSignal = testSignalState.value("active", false) &&
+                        std::find(disconnectedClients.begin(), disconnectedClients.end(),
+                            testSignalState.value("clientId", std::string{})) != disconnectedClients.end(); }
+                if (stopTestSignal) {
+                    controller.StopTestSignal();
+                    std::lock_guard<std::mutex> lock(testSignalMutex);
+                    testSignalState = {{"active", false}};
                 }
             },
             [](const std::vector<std::string>& protocols) {
