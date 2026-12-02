@@ -47,12 +47,14 @@ test('release packaging rejects incompatible engine/PWAR versions, pins, receipt
     write();
     checkEngine(root, lock);
     checkPwar(root, lock);
-    lock.release.testOnly = true;
     lock.release.engine.windowsMidiServices = false;
     receipt.windowsMidiServices = false;
     write();
     assert.doesNotThrow(() => checkEngine(root, lock));
-    delete lock.release.testOnly;
+    const testOnly = lock.release.testOnly;
+    lock.release.testOnly = !testOnly;
+    assert.throws(() => checkEngine(root, lock), /candidate version\/channel/);
+    lock.release.testOnly = testOnly;
     lock.release.engine.windowsMidiServices = true;
     receipt.windowsMidiServices = true;
     write();

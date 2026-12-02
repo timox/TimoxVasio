@@ -6,8 +6,11 @@ const hash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).d
 function checkSource(root, lock) {
     const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'))).version;
     const release = lock.release;
-    if (!release || release.channel !== 'alpha' || release.productVersion !== '1.3.0' ||
-        release.status !== '1.3.0-preview-not-released' || release.guiVersion !== version)
+    const stable = version === release?.productVersion;
+    if (!release || release.productVersion !== '1.3.0' || release.guiVersion !== version ||
+        release.channel !== (stable ? 'stable' : 'alpha') || release.testOnly !== !stable ||
+        release.status !== (stable ? '1.3.0-release' : '1.3.0-preview-not-released') ||
+        (!stable && !/^1\.3\.0-alpha\.\d+$/.test(version)))
         throw new Error('Release metadata must match the GUI candidate version/channel');
     if (lock.requiredApiVersion !== '1.1' || release.engine.apiVersion !== lock.requiredApiVersion)
         throw new Error('Release API version mismatch');
@@ -24,9 +27,8 @@ function checkSource(root, lock) {
     if (!ssl12Module || !/^[a-f0-9]{40}$/.test(ssl12Module.revision || '') ||
         hash(path.join(root, ssl12Module.path)) !== ssl12Module.sha256)
         throw new Error('SSL 12 module is missing or does not match its pinned SHA-256');
-    if (release.engine.windowsMidiServices !== true &&
-        !(release.testOnly === true && release.engine.windowsMidiServices === false))
-        throw new Error('Only an explicitly test-only candidate may omit Windows MIDI Services');
+    if (typeof release.engine.windowsMidiServices !== 'boolean')
+        throw new Error('The engine MIDI capability must be declared explicitly');
     if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(release.pwar.version || '') || release.pwar.controlProtocolVersion !== 1)
         throw new Error('PWAR requires an independent product version and control protocol v1');
     if (release.pwar.optional !== true || release.pwar.defaultSelected !== false)

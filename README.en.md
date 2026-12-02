@@ -8,7 +8,7 @@ Virtual ASIO driver and audio routing engine for Windows x64.
 
 TimoxVasio moves audio between several ASIO applications, and to a physical audio interface, without cables or a mixing desk. Routes are set up from a graphical interface or through a local API.
 
-Published release: **[1.2.7](https://github.com/timox/TimoxVasio/releases/tag/v1.2.7)**. See the [release notes](docs/RELEASE_NOTES_v1.2.7.en.md).
+Release **[1.3.0](https://github.com/timox/TimoxVasio/releases/tag/v1.3.0)**. See the [release notes](docs/RELEASE_NOTES_v1.3.0.en.md).
 
 ![TimoxVasio at a glance: one driver, 256 inputs and outputs per application, no channel locks, one master clock, persistent routes, local API, meters and analysis, free software](docs/images/timoxvasio-features-en.svg)
 
@@ -107,11 +107,12 @@ are independent references, not TimoxVasio dependencies.
 
 Requirements: Windows 10 or 11 x64, 64-bit ASIO applications, administrator rights and, to output sound, a physical ASIO driver.
 
-1. Download `Timox.VASIO.Control.Setup.<version>.exe` from the [latest release](https://github.com/timox/TimoxVasio/releases/latest).
-2. Run Setup and accept the administrator prompt; it installs the interface, engine and ASIO driver.
-3. Restart audio applications, then start Timox VASIO Control and select the physical interface.
+1. Download `TimoxVasio-1.3.0-Setup.exe` from the [latest release](https://github.com/timox/TimoxVasio/releases/latest).
+2. Close ASIO applications. If **Timox VASIO Control 1.2.7** is installed, uninstall it from Windows Settings.
+3. Run Setup with administrator rights. Select the SSL 12 and PWAR modules as needed.
+4. Start TimoxVasio and select the physical interface before reopening your ASIO applications.
 
-The portable build does not install the driver. The driver archive remains available for manual installation.
+The driver archive remains available for manual installation.
 
 Details and uninstallation: [INSTALL.en.md](docs/INSTALL.en.md).
 

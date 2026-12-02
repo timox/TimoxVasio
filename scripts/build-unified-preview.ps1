@@ -125,7 +125,10 @@ $lock.release | Add-Member -NotePropertyName ssl12Module -NotePropertyValue ([ps
     optional = $true; defaultSelected = $false; executable = 'TimoxSsl12Module.exe'
 }) -Force
 $lock.release.guiVersion = (Get-Content -LiteralPath (Join-Path $gui 'package.json') -Raw | ConvertFrom-Json).version
-$lock.release | Add-Member -NotePropertyName testOnly -NotePropertyValue $true -Force
+$stable = $lock.release.guiVersion -eq $lock.release.productVersion
+$lock.release.channel = if ($stable) { 'stable' } else { 'alpha' }
+$lock.release.status = if ($stable) { '1.3.0-release' } else { '1.3.0-preview-not-released' }
+$lock.release | Add-Member -NotePropertyName testOnly -NotePropertyValue (-not $stable) -Force
 $lock.release.pwar.repository = 'timox/TimoxVasio'
 $lock.release.pwar.revision = $revision
 foreach ($schema in $lock.schemas) {
@@ -144,8 +147,7 @@ if ($Package) {
     } finally {
         Pop-Location
     }
-    $guiVersion = (Get-Content -LiteralPath (Join-Path $gui 'package.json') -Raw | ConvertFrom-Json).version
-    Write-Output "Verified test installer: $(Join-Path $gui "dist\TimoxVasio-$guiVersion-test-preview.exe")"
+    Write-Output "Verified installer: $(Join-Path $gui "dist\TimoxVasio-$($lock.release.guiVersion)-Setup.exe")"
 } else {
     Write-Output "Preview components built from $revision. Artifacts and API schemas are staged in gui; commit them before packaging."
 }

@@ -8,7 +8,7 @@ Pilote ASIO virtuel et moteur de routage audio pour Windows x64.
 
 TimoxVasio permet de faire circuler l'audio entre plusieurs applications ASIO, et vers une carte son physique, sans câble ni table de mixage. Les routes se configurent depuis une interface graphique ou par une API locale.
 
-Version publiée : **[1.2.7](https://github.com/timox/TimoxVasio/releases/tag/v1.2.7)**. Voir les [notes de version](docs/RELEASE_NOTES_v1.2.7.md).
+Version **[1.3.0](https://github.com/timox/TimoxVasio/releases/tag/v1.3.0)**. Voir les [notes de version](docs/RELEASE_NOTES_v1.3.0.md).
 
 ![TimoxVasio en un coup d'œil : un seul pilote, 256 entrées et sorties par application, pas de verrou, une seule horloge, routes persistantes, API locale, niveaux et analyse, logiciel libre](docs/images/timoxvasio-features-fr.svg)
 
@@ -110,11 +110,12 @@ TimoxVasio.
 
 Prérequis : Windows 10 ou 11 x64, des applications ASIO 64 bits, les droits administrateur et, pour sortir du son, un pilote ASIO physique.
 
-1. Télécharger `Timox.VASIO.Control.Setup.<version>.exe` depuis la [dernière release](https://github.com/timox/TimoxVasio/releases/latest).
-2. Lancer le Setup et accepter l'élévation administrateur : il installe l'interface, le moteur et le pilote ASIO.
-3. Relancer les applications audio, puis démarrer Timox VASIO Control et choisir la carte physique.
+1. Télécharger `TimoxVasio-1.3.0-Setup.exe` depuis la [dernière release](https://github.com/timox/TimoxVasio/releases/latest).
+2. Fermer les applications ASIO. Si **Timox VASIO Control 1.2.7** est installé, le désinstaller depuis les paramètres Windows.
+3. Lancer le Setup avec les droits administrateur. Choisir les modules SSL 12 et PWAR selon les besoins.
+4. Démarrer TimoxVasio et choisir la carte physique avant de rouvrir les applications ASIO.
 
-La version portable ne procède pas à l'installation du pilote. L'archive du pilote reste disponible pour une installation manuelle.
+L’archive du pilote reste disponible pour une installation manuelle.
 
 Détails et désinstallation : [INSTALL.md](docs/INSTALL.md).
 

@@ -28,7 +28,7 @@ Le moteur associe chaque ancre au QPC du début du callback ASIO ou à l’éch�
 
 Vérifier une installation neuve, la conservation et le retrait en mise à niveau, le redémarrage avec les préférences conservées et les scénarios d’absence ou d’échec de chaque module. Qualifier séparément le contrôle matériel SSL 12, la continuité audio PWAR et la synchronisation MIDI avec l’horloge audio. Une préversion peut livrer des modules expérimentaux si les limites observées sont indiquées.
 
-La qualification décrit séparément le cœur et chaque module livré. Avant la stable, adapter le contrôle de release qui lie encore l’absence de Windows MIDI Services dans le moteur au statut `testOnly`. La disponibilité du compagnon MIDI devra être vérifiée séparément de la version du moteur.
+La qualification décrit séparément le cœur et chaque module livré. En 1.3.0, l’absence du compagnon MIDI et de Windows MIDI Services dans le moteur est déclarée dans les métadonnées du paquet. Le canal de publication du cœur est indépendant de cette capacité et de la qualification de chaque module.
 
 Le suffixe `-alpha.N` identifie une version de build. Sur GitHub Releases, l’option **Pre-release** identifie sa publication comme préversion. Construire un installeur alpha ne crée ni tag ni release GitHub. [Documentation GitHub Releases](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository).
 

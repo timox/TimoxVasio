@@ -2,17 +2,20 @@
 
 [Français](INSTALL.md) | **English**
 
-Timox VASIO Control Setup installs the interface, engine and `TimoxVasio.dll` ASIO driver in one operation. The portable build does not register the driver. A separate driver archive remains available for manual installation. The DLL and engine must have the same version.
+TimoxVasio Setup installs the interface, engine and `TimoxVasio.dll` ASIO driver. Use the driver bundled with this release or its matching archive.
 
 Requirements: Windows 10 or 11 x64, 64-bit ASIO applications, administrator rights to register the driver and, to hear anything, a physical ASIO driver.
 
 ## Install from a release
 
-1. Download `Timox.VASIO.Control.Setup.<version>.exe` from the [latest release](https://github.com/timox/TimoxVasio/releases/latest).
-2. Run Setup and accept the Windows administrator prompt. It copies the driver to `C:\Program Files\Steinberg\VirtualASIO\<version>\` and registers it as `TimoxVasio`. The versioned folder preserves an older DLL still loaded by an application.
-3. Restart any audio application that had loaded an older DLL.
+1. Download `TimoxVasio-1.3.0-Setup.exe` from the [latest release](https://github.com/timox/TimoxVasio/releases/latest).
+2. Close ASIO applications. Setup stops while **Timox VASIO Control 1.2.7** is installed. Remove that version in **Settings → Apps → Installed apps**.
+3. Run Setup and accept the Windows administrator prompt. It registers `C:\Program Files\Steinberg\VirtualASIO\1.2.7\TimoxVasio.dll` as the ASIO driver.
+4. Start TimoxVasio before reopening your ASIO applications.
 
-The portable `Timox.VASIO.Control.<version>.exe` runs the interface and engine without installing the driver. If needed, extract `TimoxVasio.Driver.<version>.zip` and run `Installer TimoxVasio.bat` as administrator to install the driver separately.
+Setup offers optional [SSL 12 and PWAR modules](MODULES.md). They are unchecked on a fresh install and preselected on upgrade when present. Clearing a module removes its binaries and keeps its settings.
+
+For manual driver installation, extract the `TimoxVasio Driver 1.2.7.zip` asset from this release and run `Installer TimoxVasio.bat` as administrator.
 
 To register the DLL by hand from the extracted folder, in an administrator PowerShell:
 
