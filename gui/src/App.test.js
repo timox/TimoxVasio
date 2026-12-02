@@ -1051,9 +1051,27 @@ test('a connection label and color persist locally without applying audio config
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     window.localStorage.clear();
     const route = { id: 'saved-route', sourceEndpointId: 'virtual:TimoxVasio:42:output:1',
-        destinationEndpointId: 'physical:interface-1:output:1', gainDb: 0, mute: false };
-    const savedState = { ...state, routes: [route] };
+        destinationEndpointId: 'wasapi:speakers:output:1', gainDb: 0, mute: false };
+    const right = { ...route, id: 'right', sourceEndpointId: 'virtual:TimoxVasio:42:output:2',
+        destinationEndpointId: 'wasapi:speakers:output:2' };
+    const driver = state.virtualDrivers[0];
+    const bridge = { id: 'speakers', kind: 'render', endpointId: 'speaker', enabled: true, bufferDuration100ns: 0 };
+    const savedState = { ...state, apiVersion: '1.1', routes: [route, right], configuredWasapiBridges: [bridge],
+        wasapiBridges: [{ id: bridge.id, state: 'running', effectiveInfo: { endpointId: bridge.endpointId },
+            outputEndpoints: [1, 2].map(channel => ({ id: `wasapi:speakers:output:${channel}`, name: `Speaker ${channel}`, direction: 'output', channel })) }],
+        virtualDrivers: [{ ...driver, outputEndpoints: [...driver.outputEndpoints,
+            { ...driver.outputEndpoints[0], id: right.sourceEndpointId, name: 'Out 2', channel: 2 }] }] };
     const applyConfiguration = jest.fn().mockResolvedValue({ accepted: true });
+    const originalObserver = global.ResizeObserver;
+    const measureNodes = [];
+    global.ResizeObserver = class extends originalObserver {
+        constructor(callback) { super(); this.callback = callback; }
+        observe(target) {
+            if (!target.matches('.react-flow__node')) return;
+            Object.defineProperties(target, { offsetWidth: { value: 160 }, offsetHeight: { value: 80 } });
+            measureNodes.push(() => this.callback([{ target }]));
+        }
+    };
     window.vasio = {
         getState: jest.fn().mockResolvedValue(savedState),
         getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
@@ -1065,15 +1083,18 @@ test('a connection label and color persist locally without applying audio config
     const container = document.createElement('div');
     document.body.appendChild(container);
     let root = createRoot(container);
+    const labels = () => [...container.querySelectorAll('.routing-cable-label.wasapi')].map(label => label.textContent);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
         await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
+        await act(async () => measureNodes.splice(0).forEach(measure => measure()));
         expect(document.querySelector('.patchbay-inspector')).toBeNull();
-        await chooseContextAction(container.querySelector('[data-node-key="process:TimoxVasio:42"]'), 'Modify a connection…');
-        await act(async () => Simulate.click(document.querySelector('.process-dialog-routes button')));
-        expect(document.querySelector('.route-label-input').placeholder).toBe('ASIO');
+        await chooseContextAction(container.querySelector('[data-testid="rf__edge-saved-route"]'), 'Edit this connection…');
+        expect(document.querySelector('.route-label-input').value).toBe('WASAPI L');
+        expect(labels()).toEqual(['WASAPI L', 'WASAPI R']);
         expect(document.querySelectorAll('.route-color-swatches button')).toHaveLength(13);
         await act(async () => Simulate.change(document.querySelector('.route-label-input'), { target: { value: 'Headphone' } }));
+        expect(labels()).toEqual(['Headphone', 'WASAPI R']);
         await act(async () => Simulate.click(document.querySelector('.route-color-swatches button[aria-label="Variant 4"]')));
         await act(async () => Simulate.change(document.querySelector('.route-visual-editor select'), { target: { value: 'arc' } }));
         expect(document.querySelector('.route-color-swatches button[aria-pressed="true"]').getAttribute('aria-label')).toBe('Variant 4');
@@ -1083,18 +1104,26 @@ test('a connection label and color persist locally without applying audio config
         await act(async () => { await Simulate.click(container.querySelector('.apply-configuration')); });
         expect(applyConfiguration).not.toHaveBeenCalled();
         await act(async () => root.unmount());
-        window.vasio.getState.mockResolvedValue({ ...savedState, routes: [{ ...route, id: 'engine-reassigned-id' }] });
+        window.vasio.getState.mockResolvedValue({ ...savedState, routes: [{ ...route, id: 'engine-reassigned-id' }, right] });
         root = createRoot(container);
         await act(async () => { root.render(<App />); await Promise.resolve(); });
         await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
-        await chooseContextAction(container.querySelector('[data-node-key="process:TimoxVasio:42"]'), 'Modify a connection…');
-        await act(async () => Simulate.click(document.querySelector('.process-dialog-routes button')));
+        await act(async () => measureNodes.splice(0).forEach(measure => measure()));
+        await chooseContextAction(container.querySelector('[data-testid="rf__edge-engine-reassigned-id"]'), 'Edit this connection…');
         expect(document.querySelector('.route-label-input').value).toBe('Headphone');
+        expect(labels()).toEqual(['Headphone', 'WASAPI R']);
         expect(document.querySelector('.route-color-swatches button[aria-pressed="true"]').getAttribute('aria-label')).toBe('Variant 4');
         expect(document.querySelector('.route-visual-editor select').value).toBe('arc');
+        const labelInput = document.querySelector('.route-label-input');
+        await act(async () => Simulate.change(labelInput, { target: { value: '' } }));
+        expect(labelInput.value).toBe('');
+        expect(labels()).toEqual(['WASAPI L', 'WASAPI R']);
+        await act(async () => Simulate.blur(labelInput));
+        expect(labelInput.value).toBe('WASAPI L');
     } finally {
         await act(async () => root.unmount());
         container.remove();
+        global.ResizeObserver = originalObserver;
         window.localStorage.clear();
         delete window.vasio; delete window.electronAPI;
     }

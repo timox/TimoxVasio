@@ -91,6 +91,17 @@ const RoutingLinkEdge = ({ id, sourceX, sourceY, targetX, targetY, sourcePositio
 };
 const flowEdgeTypes = { 'routing-link': RoutingLinkEdge };
 
+const RouteLabelInput = ({ label, defaultLabel, onChange }) => {
+    const [draft, setDraft] = useState(null);
+    return <input className="route-label-input" maxLength="60" value={draft ?? (label?.trim() || defaultLabel)}
+        onChange={event => {
+            const value = event.target.value;
+            setDraft(value);
+            const trimmed = value.trim();
+            onChange(trimmed === defaultLabel ? '' : trimmed);
+        }} onBlur={() => setDraft(null)} />;
+};
+
 const LinkStyleSample = ({ preset }) => <svg className="routing-style-sample" viewBox="0 0 32 16" aria-hidden="true">
     <path d={preset.id === 'step' ? 'M2 12H12Q16 12 16 8Q16 4 20 4H29' :
         preset.id === 'straight' ? 'M2 12L29 4' : preset.id === 'arc' ? 'M2 12Q14 -4 29 4' : 'M2 12C13 12 18 4 29 4'} />
@@ -415,7 +426,7 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
     const routeTypeFor = route => [route.sourceEndpointId, route.destinationEndpointId].some(id => id.startsWith('wasapi:')) ? 'wasapi' : 'asio';
     const defaultRouteLabel = route => {
         const side = stereoRouteSides.get(route.id);
-        return `${routeTypeFor(route).toUpperCase()}${side ? ` · ${side}` : ''}`;
+        return `${routeTypeFor(route).toUpperCase()}${side ? ` ${side}` : ''}`;
     };
     const selectedNode = allNodes.find(node => node.key === selectedNodeKey);
     const selectedProcessName = selectedNode?.label.split(' · ')[0].trim();
@@ -1020,8 +1031,8 @@ export default function RoutingPatchbay({ sourceGroups = [], destinationGroups =
             </div>
             <div className="route-visual-editor">
                 <label>Connection label
-                    <input className="route-label-input" maxLength="60" value={selectedVisual?.label || ''}
-                        placeholder={defaultRouteLabel(selectedRoute)} onChange={event => onChangeRouteVisual(selectedRoute, 'label', event.target.value)} />
+                    <RouteLabelInput key={routeVisualKey(selectedRoute)} label={selectedVisual?.label} defaultLabel={defaultRouteLabel(selectedRoute)}
+                        onChange={value => onChangeRouteVisual(selectedRoute, 'label', value)} />
                 </label>
                 <label>Connection style
                     <select value={selectedVisual?.outgoing || ''} onChange={event => onChangeRouteVisual(selectedRoute, 'outgoing', event.target.value)}>
