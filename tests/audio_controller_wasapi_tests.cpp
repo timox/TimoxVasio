@@ -2,8 +2,10 @@
 #include "audio_controller.h"
 #include "vasio_client_manager.h"
 #include <audioclient.h>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -194,12 +196,29 @@ void RecordingFileClosesOnStop(const std::wstring& path) {
     Require(controller.StopRecording().success,"recording failed to stop");
     std::ifstream input(wav,std::ios::binary);
     Require(input.is_open(),"completed WAV cannot be opened while the engine is still running");
-    unsigned char header[44]{};
+    unsigned char header[58]{};
     Require(static_cast<bool>(input.read(reinterpret_cast<char*>(header),sizeof(header))),"completed WAV header is truncated");
-    const auto dataBytes=static_cast<std::uint32_t>(header[40]) | (static_cast<std::uint32_t>(header[41])<<8) |
-        (static_cast<std::uint32_t>(header[42])<<16) | (static_cast<std::uint32_t>(header[43])<<24);
+    const auto read32=[&](size_t offset){
+        return static_cast<std::uint32_t>(header[offset]) | (static_cast<std::uint32_t>(header[offset+1])<<8) |
+            (static_cast<std::uint32_t>(header[offset+2])<<16) | (static_cast<std::uint32_t>(header[offset+3])<<24);
+    };
+    Require(std::memcmp(header,"RIFF",4)==0 && std::memcmp(header+8,"WAVEfmt ",8)==0 &&
+        read32(16)==18 && header[20]==3 && header[21]==0 && header[36]==0 && header[37]==0,
+        "IEEE float WAV must contain the complete WAVEFORMATEX fields");
+    Require(std::memcmp(header+38,"fact",4)==0 && read32(42)==4 && std::memcmp(header+50,"data",4)==0,
+        "IEEE float WAV must contain a fact chunk before the data");
+    const auto dataBytes=read32(54);
     Require(dataBytes>0 && dataBytes%8==0 && std::filesystem::file_size(wav)==sizeof(header)+dataBytes,
         "completed WAV data size does not match the recorded stereo frames");
+    Require(read32(46)==dataBytes/8 && read32(4)==sizeof(header)+dataBytes-8,
+        "completed WAV fact and RIFF sizes must match the recorded stereo frames");
+    bool hasSignal=false;
+    float frame[2]{};
+    while(input.read(reinterpret_cast<char*>(frame),sizeof(frame))) {
+        Require(frame[0]==frame[1],"stereo recording did not preserve the two test-tone routes");
+        hasSignal=hasSignal || frame[0]!=0.0f;
+    }
+    Require(hasSignal,"completed WAV contains no test tone");
     Require(controller.Snapshot().state=="running","stopping recording stopped the audio graph");
     input.close();
     controller.Stop();
@@ -395,8 +414,12 @@ void PublicationBackoff(const std::wstring& path) {
         "unsafe recovered loopback was not rejected visibly");
     const auto opens=native->opens.load();std::this_thread::sleep_for(std::chrono::milliseconds(100));
     Require(native->opens==opens,"publication failure reopened streams every control tick");
-    Await([&]{const auto snapshot=controller.Snapshot();return native->opens>opens &&
-        !snapshot.wasapiBridges.empty() && snapshot.wasapiBridges[0].retryAttempt>=2;},
+    Await([&]{
+        const auto snapshot=controller.Snapshot();
+        // Either worker may recover first while the other waits to retry publication.
+        return native->opens>opens && std::any_of(snapshot.wasapiBridges.begin(),snapshot.wasapiBridges.end(),
+            [](const auto& bridge){return bridge.state=="retrying" && bridge.retryAttempt>=2;});
+    },
         "publication rejection did not use increasing retry backoff");
     Require(controller.Snapshot().state=="running" && controller.Snapshot().routes.empty() &&
         controller.Snapshot().configuredRoutes.size()==1,"publication rejection destroyed master or saved route");

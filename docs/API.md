@@ -279,11 +279,13 @@ s'appliquent. `audio.testSignal.stop` l'arrête. Aucun rapport SCMixer n'est
 nécessaire. L'état `active`, `frequencyHz` et `levelDbfs` est exposé dans
 `GET /api/v1/state` et dans l'événement `audio.testSignal.changed`.
 
-`audio.recording.start` copie un endpoint moteur actif vers un WAV mono IEEE
-float 32 bits (`wav-f32le-mono`). Le payload est `{ "endpointId": "...", "filePath": "C:/.../take.wav" }`;
+`audio.recording.start` copie deux endpoints moteur actifs vers un WAV stéréo IEEE
+float 32 bits (`wav-f32le-stereo`). Le payload contient `leftEndpointId`,
+`rightEndpointId` et `filePath`.
 le chemin doit être absolu, son dossier doit exister et un fichier déjà présent
 ne sera jamais remplacé. `audio.recording.stop` vide le tampon puis finalise
-l'en-tête WAV. Les fichiers RIFF WAV sont limités à 4 Gio. Le tap utilise une file bornée de cinq secondes et n'attend pas
+l'en-tête WAV avec le nombre de trames par canal dans le bloc `fact`. Les fichiers
+RIFF WAV sont limités à 4 Gio. Le tap utilise une file bornée de cinq secondes et n'attend pas
 le disque dans le callback; `recording.overrunCount` indique les blocs tronqués
 si le lecteur de fichier ne suit pas le flux. L'état figure dans
 le champ `recording` de `GET /api/v1/state` et dans `audio.recording.changed`.

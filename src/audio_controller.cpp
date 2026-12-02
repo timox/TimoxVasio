@@ -54,15 +54,29 @@ public:
     bool Failed() const noexcept { return failed_.load(std::memory_order_acquire); }
     std::uint64_t DroppedBlocks() const noexcept { return ring_.Overruns(); }
 private:
+    static constexpr std::uint32_t kBytesPerFrame = 2 * sizeof(float);
+    static constexpr std::uint32_t kHeaderBytes = 58;
+    static constexpr std::uint32_t kRiffOverhead = kHeaderBytes - 8;
     static void put16(unsigned char* out, std::uint16_t value) noexcept { out[0] = static_cast<unsigned char>(value); out[1] = static_cast<unsigned char>(value >> 8); }
     static void put32(unsigned char* out, std::uint32_t value) noexcept { for (unsigned i = 0; i < 4; ++i) out[i] = static_cast<unsigned char>(value >> (i * 8)); }
     void WriteHeader() {
-        unsigned char header[44]{};
-        std::memcpy(header, "RIFF", 4); put32(header + 4, static_cast<std::uint32_t>(dataBytes_ + 36));
-        std::memcpy(header + 8, "WAVEfmt ", 8); put32(header + 16, 16); put16(header + 20, 3);
-        put16(header + 22, 2); put32(header + 24, sampleRate_); put32(header + 28, sampleRate_ * 8);
-        put16(header + 32, 8); put16(header + 34, 32); std::memcpy(header + 36, "data", 4);
-        put32(header + 40, static_cast<std::uint32_t>(dataBytes_));
+        unsigned char header[kHeaderBytes]{};
+        std::memcpy(header, "RIFF", 4);
+        put32(header + 4, static_cast<std::uint32_t>(dataBytes_ + kRiffOverhead));
+        std::memcpy(header + 8, "WAVEfmt ", 8);
+        put32(header + 16, 18);
+        put16(header + 20, 3); // WAVE_FORMAT_IEEE_FLOAT
+        put16(header + 22, 2);
+        put32(header + 24, sampleRate_);
+        put32(header + 28, sampleRate_ * kBytesPerFrame);
+        put16(header + 32, kBytesPerFrame);
+        put16(header + 34, 32);
+        put16(header + 36, 0); // WAVEFORMATEX::cbSize
+        std::memcpy(header + 38, "fact", 4);
+        put32(header + 42, 4);
+        put32(header + 46, static_cast<std::uint32_t>(dataBytes_ / kBytesPerFrame));
+        std::memcpy(header + 50, "data", 4);
+        put32(header + 54, static_cast<std::uint32_t>(dataBytes_));
         LARGE_INTEGER position{};
         DWORD written = 0;
         if (!SetFilePointerEx(file_, position, nullptr, FILE_BEGIN) ||
@@ -74,8 +88,8 @@ private:
         while (running_.load(std::memory_order_acquire) || ring_.Available()) {
             const auto frames = ring_.Read(buffer.data(), buffer.size() / 2);
             if (!frames) { Sleep(2); continue; }
-            const auto bytes = frames * 2 * sizeof(float);
-            if (dataBytes_ > UINT32_MAX - 36u - bytes) { failed_.store(true, std::memory_order_release); break; }
+            const auto bytes = frames * kBytesPerFrame;
+            if (dataBytes_ > UINT32_MAX - kRiffOverhead - bytes) { failed_.store(true, std::memory_order_release); break; }
             DWORD written = 0; if (!WriteFile(file_, buffer.data(), static_cast<DWORD>(bytes), &written, nullptr) || written != bytes) { failed_.store(true, std::memory_order_release); break; }
             dataBytes_ += bytes;
         }
