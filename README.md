@@ -147,6 +147,8 @@ utilise le pilote pour traiter le son.
 
 ## Documentation
 
+- [Guide de l’interface de préversion](gui/GUI_GUIDE.md)
+- [Modules facultatifs et sources](docs/MODULES.md)
 - [ARCHITECTURE.md](docs/ARCHITECTURE.md) : vue d'ensemble technique
 - [BUILD_UNIFIED_PREVIEW.md](docs/BUILD_UNIFIED_PREVIEW.md) : construire l'installeur de préversion depuis le dépôt unifié
 - [BUILD_DRIVERS.md](docs/BUILD_DRIVERS.md) : compiler et tester les composants

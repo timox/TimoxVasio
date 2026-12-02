@@ -134,6 +134,8 @@ export default function PwarDialog({ clients = [], activeRoutes = [], connected 
                 <div><dt>Last activity</dt><dd>{clientStatus.status.lastActivity ?? '—'}</dd></div>
                 <div><dt>Latency / drift</dt><dd>Not measured</dd></div>
             </dl>}
+            {clientState === 'running' && clientRunning && clientStatus.status?.packetsSent > 0 && clientStatus.status.packetsReceived === 0 &&
+                <p role="status">No packets received from the peer. Check the Linux PWAR relay, its IPv4 address and UDP port 8321.</p>}
             <p className="hint">A running status means the client has opened its ASIO stream. Confirm signal with the graph meters; timing and end-to-end latency are not guaranteed by the current counters.</p>
         </section>}
         {tab === 'legacy' && <>

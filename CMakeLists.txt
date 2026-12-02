@@ -359,6 +359,9 @@ set(SOURCES
 )
 # Windows-specific
 if(WIN32)
+    string(TOLOWER "${TIMOX_PWAR_CLIENT_SHA256}" pwar_supervisor_sha256)
+    set_source_files_properties(${SRC_DIR}/pwar_client_supervisor.cpp PROPERTIES COMPILE_DEFINITIONS
+        "TIMOX_PWAR_CLIENT_SHA256=\"${pwar_supervisor_sha256}\";TIMOX_PWAR_CLIENT_REVISION=\"${TIMOX_PWAR_CLIENT_REVISION}\"")
     # Kernel IOCTL ownership belongs to the future broker service. This library
     # is not linked into TimoxVirtualAsioEngine or TimoxVasio.dll.
     add_library(NativeAudioWindowsDriverTransport STATIC ${SRC_DIR}/native_audio_transport_win32.cpp)

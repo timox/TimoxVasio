@@ -144,6 +144,8 @@ currently in French.
 
 ## Documentation
 
+- [Preview interface guide](gui/GUI_GUIDE.en.md)
+- [Optional modules and upstream sources](docs/MODULES.md)
 - [ARCHITECTURE.en.md](docs/ARCHITECTURE.en.md): technical overview
 - [BUILD_DRIVERS.en.md](docs/BUILD_DRIVERS.en.md): build and test the components
 - [ASIO_CONFORMITE.en.md](docs/ASIO_CONFORMITE.en.md): ASIO SDK conformance

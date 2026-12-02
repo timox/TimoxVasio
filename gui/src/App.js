@@ -1513,7 +1513,7 @@ function App() {
                         onShowProcessDetail={processName => setRoutingDialog({ kind: 'process', processName })}
                         onCreateBridge={apiState?.apiVersion === '1.1' ? () => setBridgeDialog({ kind: 'add' }) : undefined}
                         onShowNativeAudio={() => setNativeDialogOpen(true)}
-                        onConfigurePwar={() => setPwarDialogOpen(true)}
+                        onConfigurePwar={window.vasio.pwarModuleInstalled ? () => setPwarDialogOpen(true) : undefined}
                         onEditBridge={id => setBridgeDialog({ kind: 'edit', bridge: configuration.wasapiBridges.find(item => item.id === id) })}
                         onRemoveBridge={id => setBridgeDialog({ kind: 'remove', bridge: configuration.wasapiBridges.find(item => item.id === id) })}
                         isConnectionAllowed={bridgeConnectionAllowed}

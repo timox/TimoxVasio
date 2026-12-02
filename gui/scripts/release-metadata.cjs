@@ -29,6 +29,8 @@ function checkSource(root, lock) {
         throw new Error('Only an explicitly test-only candidate may omit Windows MIDI Services');
     if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(release.pwar.version || '') || release.pwar.controlProtocolVersion !== 1)
         throw new Error('PWAR requires an independent product version and control protocol v1');
+    if (release.pwar.optional !== true || release.pwar.defaultSelected !== false)
+        throw new Error('PWAR must be optional and deselected on fresh installs');
     for (const item of lock.schemas || [])
         if (hash(path.join(root, item.path)) !== item.sha256) throw new Error(`Schema hash mismatch: ${item.path}`);
     return release;

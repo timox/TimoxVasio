@@ -8,7 +8,7 @@
 
 **Tech Stack:** C++17 engine, WASAPI/Core Audio, Windows D2XX, API 1.1 JSON/WebSocket, Electron/React, existing CMake/Jest tests.
 
-**Spec:** User-provided goals in `docs/superpowers/reports/2026-11-09-reprise-objectifs-incomplets.md`; SSL protocol facts in `docs/superpowers/specs/2026-11-08-ssl12-control-plugin-design.md` and the linked CC0 Douze `PROTOCOL.md`.
+**Spec:** The four requested behaviors are listed in the architecture above. SSL protocol facts are recorded in `docs/superpowers/specs/2026-11-08-ssl12-control-plugin-design.md` and the linked CC0 Douze `PROTOCOL.md`.
 
 ## Global constraints
 
@@ -87,7 +87,7 @@
 
 ### Task 5: Coordinated runtime and SSL 12 qualification
 
-**Files:** `docs/superpowers/reports/2026-11-09-reprise-objectifs-incomplets.md`, focused qualification evidence under `docs/superpowers/reports/`, and build artifacts only after source verification.
+**Files:** Focused qualification evidence under `docs/superpowers/reports/` and build artifacts only after source verification.
 
 - [ ] Verify engine API reports all process instances grouped by the configured executable name and the graph route survives restart.
 - [ ] Verify the test source reaches its normal routed destinations and stops cleanly without starting unintended outputs.
@@ -96,4 +96,4 @@
 - [ ] Verify Timox starts and routes audio with the optional SSL 12 module disabled and with no SSL card attached; confirm D2XX traffic appears only while enabled and Debug logging is active.
 - [x] Run the React suite (24/24 suites, 170/170 tests) and GUI/API contract checks (7/7) after the current UI/source changes. Re-run release preflight after any packaging-input changes.
 - [ ] Compare built/packaged binaries by canonical path, timestamp and SHA-256; do not create or publish a release.
-- [ ] Update the reprise report from evidence and leave any unverified hardware or ConAPI cases explicitly open.
+- [ ] Record verified hardware and ConAPI results in the qualification evidence and identify open cases.

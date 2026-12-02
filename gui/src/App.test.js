@@ -408,6 +408,7 @@ test('editing a durable route preserves its app ID alongside an existing PID rou
 
 test('PWAR settings open from the graph menu without changing audio configuration', async () => {
     await withClockApp(state, async container => {
+        window.vasio.pwarModuleInstalled = true;
         window.vasio.httpRequest = jest.fn().mockResolvedValue({ status: 200,
             body: { address: '192.168.66.2', port: 8321, exists: false } });
         await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
@@ -416,6 +417,14 @@ test('PWAR settings open from the graph menu without changing audio configuratio
         expect(window.vasio.httpRequest).toHaveBeenCalledWith('GET', '/api/v1/pwar', undefined);
         expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
         expect(window.vasio.executeCommand).not.toHaveBeenCalled();
+    });
+});
+
+test('the routing graph has no PWAR action when the module is absent', async () => {
+    await withClockApp(state, async container => {
+        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
+        await act(async () => Simulate.contextMenu(container.querySelector('.patchbay-flow'), { clientX: 100, clientY: 100 }));
+        expect(document.querySelector('.patchbay-context-menu').textContent).not.toContain('Manage PWAR client');
     });
 });
 

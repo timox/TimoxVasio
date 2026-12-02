@@ -1,6 +1,8 @@
 # TimoxVasio preview packaging
 
-The current GUI candidate is **1.3.0-alpha.26**. It bundles the generic engine,
+See the [optional module policy and upstream sources](../docs/MODULES.md).
+
+The current GUI candidate is **1.3.0-alpha.27**. It bundles the generic engine,
 API **1.1**, PWAR **0.1.0-alpha.1**, and the canonical ASIO driver **1.2.7**.
 The installer offers the separate SSL 12 control module as an optional component.
 The checkbox starts unchecked on a fresh install and checked if the previous
@@ -9,6 +11,14 @@ The module owns its local API and talks directly
 to the device; the engine does not contain its protocol, USB transport or API.
 The MIDI patchbay is not part of this preview. The test installer is not a stable
 1.3.0 release.
+
+The installer offers PWAR as a separate option.
+It is off on a fresh install and selected on upgrade if the previous installer
+installed its client. Clearing it removes the client and retains its settings.
+The module selection page checks for the 64-bit D2XX library and lists the Linux
+relay and UDP requirements for PWAR. TimoxVasio checks the peer during use, when
+its address is known. The packaged alpha.26 predates the PWAR option.
+
 The setup registers the driver from
 `C:\Program Files\Steinberg\VirtualASIO\1.2.7`; the portable executable does
 not register or install the driver. This is an unsigned preview, not a stable

@@ -192,11 +192,23 @@ async function getApiClient() {
 }
 
 function createWindow() {
+    const pwarArtifact = artifactLock.artifacts.find(item => item.component === 'pwar');
+    const pwarModulePaths = isDev
+        ? [path.resolve(__dirname, '../../build_codex_110/Release/PwarAsioClient.exe'),
+            path.resolve(__dirname, '../..', pwarArtifact.sourcePath)]
+        : [path.join(process.resourcesPath, 'backend/PwarAsioClient.exe')];
+    const pwarModuleInstalled = pwarModulePaths.some(modulePath => {
+        try { return fs.statSync(modulePath).isFile(); }
+        catch { return false; }
+    });
     mainWindow = new BrowserWindow({
         width: 1400, height: 900,
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
-            additionalArguments: ssl12ModuleInstalled ? ['--ssl12-module-installed'] : [],
+            additionalArguments: [
+                ...(ssl12ModuleInstalled ? ['--ssl12-module-installed'] : []),
+                ...(pwarModuleInstalled ? ['--pwar-module-installed'] : [])
+            ],
             nodeIntegration: false,
             contextIsolation: true,
             enableRemoteModule: false

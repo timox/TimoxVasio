@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
 contextBridge.exposeInMainWorld('vasio', {
     ssl12ModuleInstalled,
+    pwarModuleInstalled: process.argv.includes('--pwar-module-installed'),
     ssl12Request: (method, body) => ipcRenderer.invoke('ssl12:http-request', method, body),
     getSsl360Processes: () => ipcRenderer.invoke('ssl12:ssl360-processes'),
     stopSsl360Processes: () => ipcRenderer.invoke('ssl12:ssl360-action', 'stop'),

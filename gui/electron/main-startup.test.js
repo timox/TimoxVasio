@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 
-async function launch(ownsLock, isPackaged = true, appData = '/app-data') {
+async function launch(ownsLock, isPackaged = true, appData = '/app-data', pwarInstalled = false) {
     const calls = { fetch: 0, spawn: 0, windows: 0, quit: 0, focus: 0, restore: 0, paths: {}, name: null };
     const handlers = new Map();
     const app = Object.assign(new EventEmitter(), {
@@ -19,7 +19,7 @@ async function launch(ownsLock, isPackaged = true, appData = '/app-data') {
         quit: () => { calls.quit++; }
     });
     class Window extends EventEmitter {
-        constructor() { super(); calls.windows++; this.webContents = { send() {}, openDevTools() {} }; }
+        constructor(options) { super(); calls.windows++; calls.webPreferences = options.webPreferences; this.webContents = { send() {}, openDevTools() {} }; }
         loadURL() {}
         isDestroyed() { return false; }
         isMinimized() { return true; }
@@ -35,6 +35,11 @@ async function launch(ownsLock, isPackaged = true, appData = '/app-data') {
                 if (String(file).includes('build_codex_110') && String(file).endsWith('engine-build.json'))
                     return JSON.stringify({ version: '1.3.0-alpha.2', revision: 'b'.repeat(40) });
                 return fs.readFileSync(file, ...args);
+            }, statSync(file, ...args) {
+                if (path.basename(file) !== 'PwarAsioClient.exe') return fs.statSync(file, ...args);
+                calls.pwarPath = file;
+                if (!pwarInstalled) throw new Error('PWAR module inaccessible');
+                return { isFile: () => true };
             } };
             if (name === './engine-process') return { launchEngine() { calls.spawn++; throw new Error('Unexpected spawn'); } };
             if (name === 'ws') return class WebSocket {};
@@ -45,7 +50,7 @@ async function launch(ownsLock, isPackaged = true, appData = '/app-data') {
                 assert.match(options.requiredEngineRevision, /^[a-f0-9]{40}$/); return 52525; } };
             return require(name);
         },
-        __dirname, process, fetch: () => {}, console: { log() {}, error() {} }
+        __dirname, process: { ...process, resourcesPath: '/resources' }, fetch: () => {}, console: { log() {}, error() {} }
     });
     await new Promise(resolve => setImmediate(resolve));
     return { calls, app, handlers };
@@ -64,10 +69,17 @@ test('first GUI reuses engine and second launch restores its existing window', a
     assert.equal(calls.name, 'TimoxVSSC');
     assert.equal(calls.paths.userData, require('path').join('/app-data', 'timox-vsounddealer'));
     assert.equal(calls.windows, 1);
+    assert.ok(!calls.webPreferences.additionalArguments.includes('--pwar-module-installed'));
     app.emit('second-instance');
     assert.equal(calls.restore, 1);
     assert.equal(calls.focus, 1);
     assert.equal(calls.windows, 1);
+    assert.equal(calls.spawn, 0);
+});
+test('only an installed PWAR binary advertises the module without launching it', async () => {
+    const { calls } = await launch(true, true, '/app-data', true);
+    assert.equal(calls.pwarPath, path.join('/resources', 'backend', 'PwarAsioClient.exe'));
+    assert.ok(calls.webPreferences.additionalArguments.includes('--pwar-module-installed'));
     assert.equal(calls.spawn, 0);
 });
 test('development GUI pins discovery to the canonical engine build receipt', async () => {

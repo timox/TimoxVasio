@@ -13,8 +13,9 @@
 
 namespace {
 using Json = nlohmann::json;
-constexpr char kExpectedClientSha256[] =
-    "9E47FDE737D54552E0882D8FFF2D49AB912BDB92CE3247A39341634720CA8441";
+constexpr char kExpectedClientSha256[] = TIMOX_PWAR_CLIENT_SHA256;
+static_assert(sizeof(kExpectedClientSha256) == 1 || sizeof(kExpectedClientSha256) == 65,
+              "A configured PWAR module requires a SHA-256 pin");
 constexpr wchar_t kDriverClsid[] = L"{A4D39126-78CB-4D89-9E0A-54494D4F5856}";
 constexpr std::size_t kMaximumLineBytes = 16384;
 constexpr DWORD kStopTimeoutMs = 5000;
@@ -140,13 +141,15 @@ bool resolveClientPath(std::filesystem::path& path, std::string& error) {
     std::error_code code;
     if (std::filesystem::is_regular_file(bundled, code)) { path = bundled; return true; }
 
-    // Development fallback is fixed to the one qualified repository build.
-    const auto repositoryRoot = engineDirectory.parent_path().parent_path();
-    const auto development = repositoryRoot / L"build_pwar_reconciled_tests" /
-        L"Release" / L"PwarAsioClient.exe";
-    code.clear();
-    if (std::filesystem::is_regular_file(development, code)) { path = development; return true; }
-    error = "The verified PWAR client is missing beside the engine and at its fixed development path";
+    const auto buildDirectory = engineDirectory.parent_path();
+    if (CompareStringOrdinal(engineDirectory.filename().c_str(), -1, L"Release", -1, TRUE) == CSTR_EQUAL &&
+        CompareStringOrdinal(buildDirectory.filename().c_str(), -1, L"build_codex_110", -1, TRUE) == CSTR_EQUAL) {
+        const auto development = buildDirectory.parent_path() / L"build" / L"unified-preview" /
+            TIMOX_PWAR_CLIENT_REVISION / L"pwar" / L"Release" / L"PwarAsioClient.exe";
+        code.clear();
+        if (std::filesystem::is_regular_file(development, code)) { path = development; return true; }
+    }
+    error = "The optional PWAR network audio module is not installed";
     return false;
 }
 
@@ -178,6 +181,11 @@ bool PwarClientSupervisor::startLocked(const std::string& peerAddress, std::uint
         if (process_ && !processExited_) { error = "The PWAR ASIO client is already running"; return false; }
     }
     closeChild();
+
+    if (!kExpectedClientSha256[0]) {
+        error = "The optional PWAR network audio module is not configured in this engine build";
+        return false;
+    }
 
     std::filesystem::path clientPath;
     if (!resolveClientPath(clientPath, error)) return false;
