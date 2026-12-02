@@ -60,13 +60,23 @@ d'environ cinq secondes et zéro dépassement de traitement. Le client s'arrête
 avec le code zéro ; le relais et l'enregistreur de qualification sont arrêtés.
 Ces observations ne remplacent pas une vérification de continuité de la carte.
 
+## Essai aller-retour Windows → Linux → Windows du 25 octobre 2026
+
+Un second essai a utilisé le pilote ASIO physique SSL à 48 kHz et un relais
+Linux PipeWire. Le client PWAR a démarré, transféré des blocs dans les deux
+sens et s’est arrêté proprement. Les deux routes temporaires ont été retirées
+après l’essai.
+
+Sur 480 000 trames reçues côté Windows, 70 871 étaient à zéro (14,8 %).
+Le détecteur a reconnu la tonalité dans 295 fenêtres sur 400. La file RX Linux
+a rejeté 116 992 trames. La continuité audio aller-retour reste à qualifier.
+
 ## Suites nécessaires
 
 1. Distinguer erreurs socket d'émission et débordements de la file Windows.
 2. Corriger la comptabilité des silences et qualifier les files Linux avec les
    rafales de 2048 frames produites par Timox et les quanta PipeWire effectifs.
 3. Mesurer le signal de bout en bout, les latences, la dérive et la reprise.
-4. Raccorder le contrôle supervisé PWAR à l'API Timox via son agent responsable.
 
 La capture de statuts locale se trouve dans
 `build_pwar_reconciled_tests/real-duplex-observation.json`. Les tests de protocole
