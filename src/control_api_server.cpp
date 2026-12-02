@@ -906,9 +906,9 @@ struct ControlApiServer::Impl {
         if (request["command"] == "audio.recording.stop") {
             if (request.size() != 2) return errorEnvelope(id, "INVALID_RECORDING", "audio.recording.stop accepts only id and command", "validate");
             const auto result = controller.StopRecording();
-            if (!result.success) return errorEnvelope(id, "RECORDING_STOP_FAILED", result.error, "stop");
             const auto status = controller.ReadRecordingStatus();
-            { std::lock_guard<std::mutex> lock(recordingMutex); recordingState["active"] = false; recordingState["overrunCount"] = status.overrunCount; }
+            { std::lock_guard<std::mutex> lock(recordingMutex); recordingState["active"] = status.active; recordingState["overrunCount"] = status.overrunCount; }
+            if (!result.success) return errorEnvelope(id, "RECORDING_STOP_FAILED", result.error, "stop");
             return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
         }
         if (request["command"] == "audio.testSignal.start") {

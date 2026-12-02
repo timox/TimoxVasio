@@ -4,6 +4,8 @@
 #include <audioclient.h>
 #include <atomic>
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <mutex>
 #include <stdexcept>
@@ -169,6 +171,38 @@ void NameBoundProcessBridge() {
         "a restarted process must rejoin the same persistent graph bridge");
     restarted.reset();reduced.reset();active.reset();dormant.reset();
     DeleteFileW(probePath.c_str());
+}
+void RecordingFileClosesOnStop(const std::wstring& path) {
+    const auto wav=std::filesystem::path(path+L".wav");
+    struct RemoveWav {const std::filesystem::path& path; ~RemoveWav(){std::error_code error;std::filesystem::remove(path,error);}} cleanup{wav};
+    auto native=std::make_shared<NativeState>();
+    VasioClientManager clients;
+    AudioController controller(clients,path,path+L".profiles",{},[native]{return std::make_unique<Backend>(native);});
+    Require(controller.Start(),"recording controller startup");
+    AudioControllerConfiguration config;
+    config.clockSource=AudioClockSource::Software;
+    config.sampleRate=48000;
+    config.bufferFrames=64;
+    config.wasapiBridges={Bridge("sink",WasapiStreamKind::Render,L"render")};
+    const std::string left="wasapi:sink:output:1",right="wasapi:sink:output:2";
+    config.routes={{"tone-left","test-signal:source",left,0,false},
+                   {"tone-right","test-signal:source",right,0,false}};
+    Require(controller.ApplyConfiguration(config).success,"recording graph configuration rejected");
+    Require(controller.StartTestSignal().success,"test tone failed to start");
+    Require(controller.StartRecording(left,right,wav.u8string()).success,"recording failed to start");
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    Require(controller.StopRecording().success,"recording failed to stop");
+    std::ifstream input(wav,std::ios::binary);
+    Require(input.is_open(),"completed WAV cannot be opened while the engine is still running");
+    unsigned char header[44]{};
+    Require(static_cast<bool>(input.read(reinterpret_cast<char*>(header),sizeof(header))),"completed WAV header is truncated");
+    const auto dataBytes=static_cast<std::uint32_t>(header[40]) | (static_cast<std::uint32_t>(header[41])<<8) |
+        (static_cast<std::uint32_t>(header[42])<<16) | (static_cast<std::uint32_t>(header[43])<<24);
+    Require(dataBytes>0 && dataBytes%8==0 && std::filesystem::file_size(wav)==sizeof(header)+dataBytes,
+        "completed WAV data size does not match the recorded stereo frames");
+    Require(controller.Snapshot().state=="running","stopping recording stopped the audio graph");
+    input.close();
+    controller.Stop();
 }
 void Transactions(const std::wstring& path){
     auto native=std::make_shared<NativeState>();VasioClientManager clients;
@@ -417,7 +451,14 @@ int main(int argc,char** argv){
             DeleteFileW(path.c_str());DeleteFileW((path+L".profiles").c_str());return 0;
         }catch(const std::exception& e){std::cerr<<e.what()<<'\n';DeleteFileW(path.c_str());return 1;}
     }
-    try{DormantNativePhysicalReservations(path);NativeCapacityPreparation();NameBoundProcessBridge();Transactions(path);OfflineRestoreAndStop(path);PublicationBackoff(path);ActiveDefaultFollowsRole(path);NativeDesireKeepsMaster(path);}catch(const std::exception& e){std::cerr<<e.what()<<'\n';DeleteFileW(path.c_str());return 1;}
+    try{
+        RecordingFileClosesOnStop(path);
+        if(argc<=1 || std::string(argv[1])!="--recording-probe") {
+            DeleteFileW(path.c_str());
+            DormantNativePhysicalReservations(path);NativeCapacityPreparation();NameBoundProcessBridge();Transactions(path);
+            OfflineRestoreAndStop(path);PublicationBackoff(path);ActiveDefaultFollowsRole(path);NativeDesireKeepsMaster(path);
+        }
+    }catch(const std::exception& e){std::cerr<<e.what()<<'\n';DeleteFileW(path.c_str());return 1;}
     DeleteFileW(path.c_str());DeleteFileW((path+L".profiles").c_str());
     std::cout<<"Audio controller WASAPI tests passed\n";
 }

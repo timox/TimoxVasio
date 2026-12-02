@@ -37,13 +37,21 @@ public:
         try { worker_ = std::thread([this] { WriteLoop(); }); }
         catch (...) { CloseHandle(file_); file_ = INVALID_HANDLE_VALUE; throw; }
     }
-    ~AudioFileRecording() { Stop(); if (file_ != INVALID_HANDLE_VALUE) CloseHandle(file_); }
+    ~AudioFileRecording() { Stop(); }
     AudioFileRecording(const AudioFileRecording&) = delete;
     AudioFileRecording& operator=(const AudioFileRecording&) = delete;
     SpscAudioRing* Ring() noexcept { return &ring_; }
     const std::string& LeftId() const noexcept { return leftId_; }
     const std::string& RightId() const noexcept { return rightId_; }
-    void Stop() noexcept { running_.store(false, std::memory_order_release); if (worker_.joinable()) worker_.join(); }
+    void Stop() noexcept {
+        running_.store(false, std::memory_order_release);
+        if (worker_.joinable()) worker_.join();
+        if (file_ != INVALID_HANDLE_VALUE) {
+            if (!CloseHandle(file_)) failed_.store(true, std::memory_order_release);
+            file_ = INVALID_HANDLE_VALUE;
+        }
+    }
+    bool Failed() const noexcept { return failed_.load(std::memory_order_acquire); }
     std::uint64_t DroppedBlocks() const noexcept { return ring_.Overruns(); }
 private:
     static void put16(unsigned char* out, std::uint16_t value) noexcept { out[0] = static_cast<unsigned char>(value); out[1] = static_cast<unsigned char>(value >> 8); }
@@ -55,8 +63,11 @@ private:
         put16(header + 22, 2); put32(header + 24, sampleRate_); put32(header + 28, sampleRate_ * 8);
         put16(header + 32, 8); put16(header + 34, 32); std::memcpy(header + 36, "data", 4);
         put32(header + 40, static_cast<std::uint32_t>(dataBytes_));
-        LARGE_INTEGER position{}; SetFilePointerEx(file_, position, nullptr, FILE_BEGIN);
-        DWORD written = 0; if (!WriteFile(file_, header, sizeof(header), &written, nullptr) || written != sizeof(header)) failed_.store(true, std::memory_order_release);
+        LARGE_INTEGER position{};
+        DWORD written = 0;
+        if (!SetFilePointerEx(file_, position, nullptr, FILE_BEGIN) ||
+            !WriteFile(file_, header, sizeof(header), &written, nullptr) || written != sizeof(header))
+            failed_.store(true, std::memory_order_release);
     }
     void WriteLoop() noexcept {
         std::vector<float> buffer(8192);
@@ -68,7 +79,8 @@ private:
             DWORD written = 0; if (!WriteFile(file_, buffer.data(), static_cast<DWORD>(bytes), &written, nullptr) || written != bytes) { failed_.store(true, std::memory_order_release); break; }
             dataBytes_ += bytes;
         }
-        WriteHeader(); FlushFileBuffers(file_);
+        WriteHeader();
+        if (!FlushFileBuffers(file_)) failed_.store(true, std::memory_order_release);
     }
     std::string leftId_, rightId_;
     SpscAudioRing ring_;
@@ -700,7 +712,9 @@ AudioControllerResult AudioController::StopRecording() {
             if (runtime_) runtime_->SetRecordingEndpoints({}, {}, nullptr);
             recording_->Stop();
             lastRecordingDroppedBlocks_.store(recording_->DroppedBlocks(), std::memory_order_relaxed);
+            const bool failed = recording_->Failed();
             retiredRecording_ = std::move(recording_);
+            if (failed) return AudioControllerResult{false, "The WAV could not be written or finalized completely"};
             return AudioControllerResult{true, {}};
         });
     } catch (const std::exception& exception) { return {false, exception.what()}; }

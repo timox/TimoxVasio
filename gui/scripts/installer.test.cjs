@@ -40,3 +40,10 @@ test('PWAR can be selected independently and removed on upgrade', () => {
     assert.match(installer, /FileExists\} "\$WINDIR\\Sysnative\\ftd2xx\.dll"[\s\S]*?D2XX \(64-bit\) detected[\s\S]*?D2XX \(64-bit\) not detected/);
     assert.match(installer, /Linux PipeWire relay and UDP port 8321/);
 });
+
+test('the 1.3 Setup refuses a registered stable 1.2.7 before module selection', () => {
+    const installer = fs.readFileSync(path.join(__dirname, '../assets/installer.nsh'), 'utf8');
+    const initialization = installer.split('!macro customInit')[1].split('!macroend')[0];
+    assert.match(initialization, /ReadRegStr \$0 HKLM [^\n]+abad1ceb-07c8-5fb9-8615-9e424666aab6[^\n]+DisplayVersion/);
+    assert.match(initialization, /\$\{If\} \$0 == "1\.2\.7"[\s\S]*?SetErrorLevel 1\s+Quit[\s\S]*?SSL12PreviouslyInstalled/);
+});

@@ -10,6 +10,16 @@
 !endif
 
 !macro customInit
+  ; Stable 1.2.7 has a different app ID but owns the same ASIO driver path.
+  ReadRegStr $0 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\abad1ceb-07c8-5fb9-8615-9e424666aab6" "DisplayVersion"
+  ${If} $0 == "1.2.7"
+    ${IfNot} ${Silent}
+      MessageBox MB_ICONSTOP|MB_OK "Timox VASIO Control 1.2.7 is still installed. Close your audio applications, uninstall Timox VASIO Control 1.2.7 from Windows Installed apps, then run this Setup again."
+    ${EndIf}
+    SetErrorLevel 1
+    Quit
+  ${EndIf}
+
   ; Detect the registered installation before Electron Builder removes it.
   StrCpy $SSL12PreviouslyInstalled 0
   StrCpy $SSL12Selected ${BST_UNCHECKED}

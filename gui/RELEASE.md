@@ -2,7 +2,7 @@
 
 See the [optional module policy and upstream sources](../docs/MODULES.md).
 
-The current GUI candidate is **1.3.0-alpha.27**. It bundles the generic engine,
+The current GUI candidate is **1.3.0-alpha.28**. It bundles the generic engine,
 API **1.1**, PWAR **0.1.0-alpha.1**, and the canonical ASIO driver **1.2.7**.
 The installer offers the separate SSL 12 control module as an optional component.
 The checkbox starts unchecked on a fresh install and checked if the previous
@@ -11,6 +11,11 @@ The module owns its local API and talks directly
 to the device; the engine does not contain its protocol, USB transport or API.
 The MIDI patchbay is not part of this preview. The test installer is not a stable
 1.3.0 release.
+
+Close ASIO applications and uninstall **Timox VASIO Control 1.2.7** before running
+the 1.3.0 preview Setup. The products have separate Windows installer identities
+and share the same ASIO driver registration. The Setup stops if the stable
+1.2.7 registration is still present.
 
 The installer offers PWAR as a separate option.
 It is off on a fresh install and selected on upgrade if the previous installer
