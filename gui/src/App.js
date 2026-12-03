@@ -1213,7 +1213,7 @@ function App() {
                                 ? 'No callbacks arrived from the selected physical ASIO clock during this window. ASIO clients cannot receive timed blocks until that clock sends callbacks.' :
                             bufferHealth.state === 'insufficient' ? 'Insufficient callback data for this window.' :
                                 'No repeated timing incidents in the observed window.'}</p>
-                        <div className="performance-metrics">
+                        <div className="performance-metrics" role="group" aria-label="Callback measurements">
                             <div className="performance-metric primary"><span>Slowest callback</span><strong>{worstDisplay}</strong></div>
                             <div className="performance-metric"><span>Time available</span><strong>{blockMs} ms</strong></div>
                             <div className="performance-metric"><span>{bufferHealth.worstMarginNs >= 0 ? 'Time left' : 'Over time'}</span><strong>{marginMs} ms</strong></div>
@@ -1345,7 +1345,7 @@ function App() {
             </main> : <main className="main-content api-console">
                 {engine?.lastError && <div className="error-panel">{engine.lastError.message}</div>}
                 {notice && !(activeView === 'channels' && notice.startsWith('Configuration applied')) &&
-                    <div className="notice" role="status">{notice}</div>}
+                    <div className="notice" role="status" aria-label="Application notice">{notice}</div>}
                 {!connectionError && apiState?.apiVersion === '1.0' && <div className="notice" role="status" aria-label="Engine compatibility">
                     Older engine connected (API 1.0). Windows audio bridges require the newer engine included with this application.
                     {' '}Closing this window does not stop the background engine. Save your audio work, stop audio, then exit the old engine before reopening the updated application.
@@ -1353,7 +1353,7 @@ function App() {
                 {['configuration', 'channels'].includes(activeView) && dormantPhysicalRoutes.length > 0 &&
                     <p className="hint" role="status">{dormantPhysicalRoutes.length} physical connections remain saved and inactive with the software clock. They resume when a compatible physical ASIO driver is selected.</p>}
                 {['configuration', 'channels'].includes(activeView) && incompatiblePhysicalRoutes.length > 0 &&
-                    <div className="driver-change-blocker" role="alert">
+                    <div className="driver-change-blocker" role="alert" aria-label="Physical driver change">
                         <strong>{physicalDriverChangePending ? 'Physical driver change not applied' : 'Connections target another physical driver'}</strong>
                         <p>Running: <b>{runningPhysical?.name || 'none'}</b> · Replacement: <b>{selectedPhysical?.name || 'choose a driver below'}</b>.</p>
                         <p>{incompatiblePhysicalRoutes.length} saved {incompatiblePhysicalRoutes.length === 1 ? 'connection still points' : 'connections still point'} to the old card. Control saves a backup and transfers these connections if the replacement has all the required channels. If a channel is missing, Control removes the old card’s connections.</p>
@@ -1374,7 +1374,7 @@ function App() {
                         </div>
                     </div>}
                 {['configuration', 'channels'].includes(activeView) && hardwareTransfer &&
-                    <div className="driver-change-recovery" role="alert">
+                    <div className="driver-change-recovery" role="alert" aria-label="Driver connection recovery">
                         <strong>{hardwareTransfer.routes.length} {hardwareTransfer.routes.length === 1 ? 'connection saved' : 'connections saved'} for transfer</strong>
                         <p>The target driver is {transferTarget?.name || hardwareTransfer.targetDriverId}.</p>
                         {hardwareTransfer.backupPath && <p>Backup: {hardwareTransfer.backupPath}</p>}
@@ -1483,7 +1483,7 @@ function App() {
                     </>}
                 </section>}
 
-                {activeView === 'channels' && <div className={`apply-bar${configurationDirty ? ' pending' : ''}`} role="status" aria-live="polite">
+                {activeView === 'channels' && <div className={`apply-bar${configurationDirty ? ' pending' : ''}`} role="status" aria-label="Routing configuration" aria-live="polite">
                     <span>{hardwareTransfer ? 'Connection transfer needs attention — use the recovery options above.' : incompatiblePhysicalRoutes.length > 0
                         ? 'Driver change blocked — resolve the old hardware connections above.' : configurationDirty
                         ? 'Pending changes — Apply configuration to activate the draft; audio routing will briefly pause.'

@@ -1,13 +1,16 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Simulate } from 'react-dom/test-utils';
+import { getByLabelText, getByRole, getByText, getByTitle, queryByRole, queryByText, within } from '@testing-library/dom';
 import RoutingPatchbay, { clientRoutingGraph } from './RoutingPatchbay';
 import { blockPalette, cableVariants } from './routing-appearance';
+import { installPatchbayTestLayout } from './patchbay-test-layout';
+
+installPatchbayTestLayout();
 
 const chooseContextAction = async (target, label) => {
     await act(async () => Simulate.contextMenu(target, { clientX: 100, clientY: 100 }));
-    const action = [...document.querySelectorAll('.patchbay-context-menu [role="menuitem"]')]
-        .find(button => button.textContent === label);
+    const action = within(getByRole(document.body, 'menu')).getByRole('menuitem', { name: label });
     expect(action).toBeDefined();
     await act(async () => Simulate.click(action));
 };
@@ -42,13 +45,13 @@ test('Routing help explains ASIO and WASAPI while preserving the mounted graph a
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups}
             destinationGroups={[...destinationGroups, wasapi]} routes={routes}
             onToggleRoute={onToggleRoute} onEditRoute={onEditRoute} />));
-        expect(container.querySelector('.patchbay-interface.physical .routing-type-badge').title).toBe('Physical ASIO audio interface');
-        expect(container.querySelector('.patchbay-interface.wasapi .routing-type-badge').title).toContain('existing Windows audio endpoint');
-        expect(container.querySelector('.patchbay-interface.process .routing-type-badge').title).toBe('Direct ASIO client: this application opened the TimoxVasio driver');
-        const graph = container.querySelector('.patchbay-flow');
+        const graph = getByRole(container, 'region', { name: 'Graphical connections' });
+        expect(within(graph).getAllByTitle('Physical ASIO audio interface')).not.toHaveLength(0);
+        expect(getByTitle(graph, /existing Windows audio endpoint/)).toBeTruthy();
+        expect(within(graph).getAllByTitle('Direct ASIO client: this application opened the TimoxVasio driver').length).toBeGreaterThan(0);
         const tabs = [...container.querySelectorAll('[role="tablist"][aria-label="Routing views"] [role="tab"]')];
         expect(tabs.map(tab => tab.textContent)).toEqual(['Graph', 'Help']);
-        await act(async () => Simulate.change(container.querySelector('.patchbay-search input'), { target: { value: 'Out 1' } }));
+        await act(async () => Simulate.change(getByLabelText(container, 'Search sources'), { target: { value: 'Out 1' } }));
         await act(async () => Simulate.click(tabs[1]));
         const graphPanel = document.getElementById(tabs[0].getAttribute('aria-controls'));
         const helpPanel = document.getElementById(tabs[1].getAttribute('aria-controls'));
@@ -60,9 +63,9 @@ test('Routing help explains ASIO and WASAPI while preserving the mounted graph a
         await act(async () => Simulate.keyDown(tabs[1], { key: 'Home' }));
         expect(graphPanel.hidden).toBe(false);
         expect(helpPanel.hidden).toBe(true);
-        expect(container.querySelector('.patchbay-flow')).toBe(graph);
-        expect(container.querySelector('.patchbay-search input').value).toBe('Out 1');
-        expect(document.querySelector('.patchbay-inspector')).toBeNull();
+        expect(getByRole(container, 'region', { name: 'Graphical connections' })).toBe(graph);
+        expect(getByLabelText(container, 'Search sources').value).toBe('Out 1');
+        expect(queryByRole(document.body, 'dialog', { name: /^(Process configuration|Group connection appearance|Connection properties)$/ })).toBeNull();
         expect(onToggleRoute).not.toHaveBeenCalled();
         expect(onEditRoute).not.toHaveBeenCalled();
     } finally { await act(async () => root.unmount()); container.remove(); }
@@ -116,7 +119,7 @@ test('the fixed test source is a graph node and starts without client routing re
             testSignal={{ active }} onStartTestSignal={onStartTestSignal} onStopTestSignal={onStopTestSignal} />));
         await render(false);
         expect(container.textContent).toContain('Fixed sine · 1 kHz / −30 dBFS');
-        const generatorButton = container.querySelector('.patchbay-interface.testSignal .patchbay-test-controls button');
+        const generatorButton = getByRole(container, 'button', { name: 'Start test signal' });
         expect(generatorButton.textContent).toBe('Start test signal');
         generatorButton.focus();
         await act(async () => generatorButton.click());
@@ -150,6 +153,7 @@ test('the test signal is traced on an active WASAPI cable while the generator ru
     const render = (active, draft = route, confirmed = route) => act(async () => root.render(<RoutingPatchbay
         sourceGroups={[source]} destinationGroups={[speaker]} routes={[draft]}
         confirmedRoutes={[confirmed]} activeRoutes={[confirmed]} testSignal={{ active }} />));
+    // The animation and its SVG path are presentational and have no accessible role.
     const marker = () => container.querySelector('.test-signal-marker animateMotion');
     try {
         await render(true);
@@ -205,7 +209,8 @@ test('block appearance saves a palette and styles only outgoing links', async ()
     const onEditRoute = jest.fn();
     const container = document.createElement('div'); document.body.appendChild(container);
     const root = createRoot(container);
-    const preset = label => [...document.querySelectorAll('[role="menuitemradio"]')].find(button => button.textContent.includes(label));
+    const preset = name => getByRole(document.body, 'menuitemradio', { name: accessibleName => accessibleName.startsWith(name) });
+    // Renderer assertions on aria-hidden cable geometry, animation and VU SVG internals.
     const edge = id => container.querySelector(`[data-testid="rf__edge-${id}"] .react-flow__edge-path`);
     const levelDots = id => [...container.querySelectorAll(`[data-testid="rf__edge-${id}"] .routing-level-dot`)];
     const renderGraph = (shortTermLufs, changes, peakDbfs = -12, darkMode = false) => {
@@ -400,8 +405,8 @@ test('a process context menu opens creation for that process', async () => {
             { clientX: 100, clientY: 100 }));
         await act(async () => Simulate.click([...document.querySelectorAll('[role="menuitem"]')]
             .find(button => button.textContent === 'Remove a connection…')));
-        expect(document.querySelectorAll('.process-dialog-routes > div')).toHaveLength(2);
-        await act(async () => Simulate.click(document.querySelectorAll('.process-dialog-routes button')[3]));
+        expect(within(getByRole(document.body, 'dialog', { name: 'Process connections' })).getAllByRole('button', { name: 'Edit…' })).toHaveLength(2);
+        await act(async () => Simulate.click(within(getByRole(document.body, 'dialog', { name: 'Process connections' })).getAllByRole('button', { name: 'Remove' })[1]));
         expect(onToggleRoute).toHaveBeenCalledWith(routes[1].sourceEndpointId, routes[1].destinationEndpointId);
         expect(onToggleRoute).toHaveBeenCalledTimes(1);
     } finally {
@@ -423,17 +428,17 @@ test('channel matrix opens in a dialog and closes with Escape', async () => {
             destinationGroups={destinationGroups} routes={[route]} selectedRouteId={route.id} onToggleRoute={onToggleRoute} />));
         expect(document.querySelector('[role="dialog"]')).toBeNull();
         await chooseContextAction(container.querySelector('[data-node-key="process:app"]'), 'Modify a connection…');
-        await act(async () => Simulate.click(document.querySelector('.process-dialog-routes button')));
-        await act(async () => Simulate.click(document.querySelector('.inspect-connection-matrix')));
-        const dialog = document.querySelector('.connection-matrix');
+        await act(async () => Simulate.click(within(getByRole(document.body, 'dialog', { name: 'Process connections' })).getByRole('button', { name: 'Edit…' })));
+        await act(async () => Simulate.click(getByRole(document.body, 'button', { name: 'Inspect channel matrix' })));
+        const dialog = queryByRole(document.body, 'dialog', { name: 'Channel matrix' });
         expect(dialog.getAttribute('aria-modal')).toBe('true');
         expect(dialog.textContent).toContain('AudioApp.exe');
         expect(dialog.textContent).toContain('Interface output');
-        await act(async () => Simulate.click(dialog.querySelector('.connection-matrix-cell')));
+        await act(async () => Simulate.click(within(dialog).getByRole('button', { name: /Add|Remove/ })));
         expect(onToggleRoute).toHaveBeenCalledWith(route.sourceEndpointId, route.destinationEndpointId);
         await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
-        expect(document.querySelector('.connection-matrix')).toBeNull();
-        expect(document.activeElement).toBe(document.querySelector('.inspect-connection-matrix'));
+        expect(queryByRole(document.body, 'dialog', { name: 'Channel matrix' })).toBeNull();
+        expect(document.activeElement).toBe(getByRole(document.body, 'button', { name: 'Inspect channel matrix' }));
     } finally {
         await act(async () => root.unmount());
         container.remove();
@@ -460,12 +465,12 @@ test('saved connections can be staged for transfer to an open process', async ()
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sources}
             destinationGroups={destinationGroups} routes={routes}
             onTransferProcessConnections={onTransferProcessConnections} />));
-        expect(container.querySelector('.patchbay-interface.saved')).not.toBeNull();
-        await chooseContextAction(container.querySelector('.patchbay-interface.saved'), 'Configure process…');
-        const picker = document.querySelector('.process-connection-transfer select');
+        expect(getByRole(container, 'region', { name: /traktor4.exe · Saved connections/ })).not.toBeNull();
+        await chooseContextAction(getByRole(container, 'region', { name: /traktor4.exe · Saved connections/ }), 'Configure process…');
+        const picker = getByRole(document.body, 'combobox', { name: 'Move saved connections to an open process' });
         expect(picker.textContent).toContain('Traktor Pro 4.exe');
         await act(async () => Simulate.change(picker, { target: { value: 'Traktor Pro 4.exe' } }));
-        await act(async () => Simulate.click(document.querySelector('.process-connection-transfer button')));
+        await act(async () => Simulate.click(getByRole(document.body, 'button', { name: 'Move 1 connections to draft' })));
         expect(onTransferProcessConnections).toHaveBeenCalledWith('traktor4.exe', 'Traktor Pro 4.exe');
     } finally {
         await act(async () => root.unmount());
@@ -482,11 +487,10 @@ test('a selected source connects to a compatible destination and existing links 
     try {
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups}
             destinationGroups={destinationGroups} routes={[{ id: 'one', sourceEndpointId: sourceGroups[0].endpoints[0].id, destinationEndpointId: destinationGroups[0].endpoints[0].id }, { id: 'two', sourceEndpointId: sourceGroups[1].endpoints[0].id, destinationEndpointId: destinationGroups[1].endpoints[0].id }]} onToggleRoute={onToggleRoute} />));
-        expect(container.querySelectorAll('.patchbay-port')).toHaveLength(4);
-        await act(async () => Simulate.click([...container.querySelectorAll('.patchbay-toolbar-actions button')]
-            .find(button => button.textContent === 'Expand all')));
+        expect(within(getByRole(container, 'region', { name: 'Graphical connections' })).queryAllByRole('button').filter(port => port.hasAttribute('data-port-id'))).toHaveLength(4);
+        await act(async () => Simulate.click(within(getByRole(container, 'group', { name: 'Routing graph controls' })).getByRole('button', { name: 'Expand all' })));
         expect(container.textContent).toContain('AudioApp.exe');
-        expect(container.querySelectorAll('.patchbay-port')).toHaveLength(4);
+        expect(within(getByRole(container, 'region', { name: 'Graphical connections' })).queryAllByRole('button').filter(port => port.hasAttribute('data-port-id'))).toHaveLength(4);
         await act(async () => Simulate.click(container.querySelector('[data-port-id="virtual:TimoxVasio:42:output:1"]')));
         await act(async () => Simulate.click(container.querySelector('[data-port-id="physical:device:output:1"]')));
         expect(onToggleRoute).toHaveBeenCalledWith('virtual:TimoxVasio:42:output:1', 'physical:device:output:1');
@@ -510,8 +514,7 @@ test('a physical input cannot connect to a physical output', async () => {
     try {
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups}
             destinationGroups={destinationGroups} routes={[{ id: 'one', sourceEndpointId: sourceGroups[0].endpoints[0].id, destinationEndpointId: destinationGroups[0].endpoints[0].id }, { id: 'two', sourceEndpointId: sourceGroups[1].endpoints[0].id, destinationEndpointId: destinationGroups[1].endpoints[0].id }]} onToggleRoute={onToggleRoute} />));
-        await act(async () => Simulate.click([...container.querySelectorAll('.patchbay-toolbar-actions button')]
-            .find(button => button.textContent === 'Expand all')));
+        await act(async () => Simulate.click(within(getByRole(container, 'group', { name: 'Routing graph controls' })).getByRole('button', { name: 'Expand all' })));
         await act(async () => Simulate.click(container.querySelector('[data-port-id="physical:device:input:1"]')));
         expect(container.querySelector('[data-port-id="physical:device:output:1"]').disabled).toBe(true);
         await act(async () => Simulate.click(container.querySelector('[data-port-id="virtual:TimoxVasio:42:input:1"]')));
@@ -531,10 +534,10 @@ test('ports expose native graph handles and click routing remains available', as
     try {
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups}
             destinationGroups={destinationGroups} routes={[{ id: 'one', sourceEndpointId: sourceGroups[0].endpoints[0].id, destinationEndpointId: destinationGroups[0].endpoints[0].id }, { id: 'two', sourceEndpointId: sourceGroups[1].endpoints[0].id, destinationEndpointId: destinationGroups[1].endpoints[0].id }]} onToggleRoute={onToggleRoute} />));
-        await act(async () => Simulate.click([...container.querySelectorAll('.patchbay-toolbar-actions button')]
-            .find(button => button.textContent === 'Expand all')));
+        await act(async () => Simulate.click(within(getByRole(container, 'group', { name: 'Routing graph controls' })).getByRole('button', { name: 'Expand all' })));
         const source = container.querySelector('[data-port-id="virtual:TimoxVasio:42:output:1"]');
         const destination = container.querySelector('[data-port-id="physical:device:output:1"]');
+        // React Flow presents these handles visually; the port buttons carry the accessible action.
         expect(source.querySelector('.react-flow__handle-right')).not.toBeNull();
         expect(destination.querySelector('.react-flow__handle-left')).not.toBeNull();
         await act(async () => Simulate.click(source));
@@ -562,24 +565,24 @@ test('selecting a connection exposes its properties without editing audio', asyn
             destinationGroups={destinationGroups} routes={routes}
             selectedRouteId={null} onSelectRoute={onSelectRoute} onToggleRoute={onToggleRoute}
             onEditRoute={onEditRoute} />));
-        expect(document.querySelector('.patchbay-inspector')).toBeNull();
+        expect(queryByRole(document.body, 'dialog', { name: /^(Process configuration|Group connection appearance|Connection properties)$/ })).toBeNull();
         await chooseContextAction(container.querySelector('[data-node-key="process:app"]'), 'Modify a connection…');
-        await act(async () => Simulate.click(document.querySelector('.process-dialog-routes button')));
+        await act(async () => Simulate.click(within(getByRole(document.body, 'dialog', { name: 'Process connections' })).getByRole('button', { name: 'Edit…' })));
         expect(onSelectRoute).toHaveBeenCalledWith('route-1');
         expect(onToggleRoute).not.toHaveBeenCalled();
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups}
             destinationGroups={destinationGroups} routes={routes}
             selectedRouteId="route-1" onSelectRoute={onSelectRoute} onToggleRoute={onToggleRoute}
             onEditRoute={onEditRoute} />));
-        expect(document.querySelector('.patchbay-inspector')).not.toBeNull();
+        expect(queryByRole(document.body, 'dialog', { name: /^(Process configuration|Group connection appearance|Connection properties)$/ })).not.toBeNull();
         expect(container.querySelector('[data-port-id="virtual:TimoxVasio:42:output:1"]').classList.contains('route-selected')).toBe(true);
         expect(container.querySelector('[data-port-id="physical:device:output:1"]').classList.contains('route-selected')).toBe(true);
         expect(document.body.textContent).toContain('Selected connection: Out 1 → Output 1');
-        await act(async () => Simulate.change(document.querySelector('.route-gain-input'), { target: { value: '-6' } }));
-        await act(async () => Simulate.change(document.querySelector('.route-mute-input'), { target: { checked: true } }));
+        await act(async () => Simulate.change(getByRole(document.body, 'spinbutton', { name: 'Gain (dB)' }), { target: { value: '-6' } }));
+        await act(async () => Simulate.change(getByRole(document.body, 'checkbox', { name: 'Mute' }), { target: { checked: true } }));
         expect(onEditRoute).toHaveBeenCalledWith('route-1', 'gainDb', -6);
         expect(onEditRoute).toHaveBeenCalledWith('route-1', 'mute', true);
-        await act(async () => Simulate.click(document.querySelector('.remove-selected-connection')));
+        await act(async () => Simulate.click(getByRole(document.body, 'button', { name: 'Remove selected connection' })));
         expect(onToggleRoute).toHaveBeenCalledWith('virtual:TimoxVasio:42:output:1', 'physical:device:output:1');
     } finally {
         await act(async () => root.unmount());
@@ -599,23 +602,22 @@ test('large port groups collapse and a selected connection can reveal them', asy
     try {
         await act(async () => root.render(<RoutingPatchbay sourceGroups={manySources}
             destinationGroups={destinationGroups} routes={routes} selectedRouteId="route-1" onToggleRoute={jest.fn()} />));
-        await act(async () => Simulate.click([...container.querySelectorAll('.patchbay-toolbar-actions button')]
-            .find(button => button.textContent === 'Expand all')));
+        await act(async () => Simulate.click(within(getByRole(container, 'group', { name: 'Routing graph controls' })).getByRole('button', { name: 'Expand all' })));
         const groupButton = container.querySelector('[data-group-key="process:app"]');
         expect(groupButton.getAttribute('aria-expanded')).toBe('true');
         await act(async () => Simulate.click(groupButton));
         expect(groupButton.getAttribute('aria-expanded')).toBe('false');
         expect(container.querySelector('[data-port-id="virtual:TimoxVasio:42:output:1"]')).toBeNull();
-        await act(async () => Simulate.click([...container.querySelectorAll('.patchbay-tools button')]
-            .find(button => button.textContent === 'Show a configured connection')));
+        await act(async () => getByText(container, 'Graph view').click());
+        await act(async () => Simulate.click(getByRole(container, 'button', { name: 'Show a configured connection' })));
         expect(container.querySelector('[data-group-key="process:app"]').getAttribute('aria-expanded')).toBe('true');
         expect(container.querySelector('[data-port-id="virtual:TimoxVasio:42:output:1"]')).not.toBeNull();
-        for (const input of container.querySelectorAll('.patchbay-search input')) {
+        for (const input of ['Search sources', 'Search destinations'].map(name => getByLabelText(container, name))) {
             await act(async () => Simulate.change(input, { target: { value: '' } }));
         }
         await act(async () => Simulate.click(container.querySelector('[data-group-key="process:app"]')));
         expect(container.querySelector('[data-port-id="virtual:TimoxVasio:42:output:1"]')).toBeNull();
-        await act(async () => Simulate.change(container.querySelector('.patchbay-search input'), { target: { value: 'Out 1' } }));
+        await act(async () => Simulate.change(getByLabelText(container, 'Search sources'), { target: { value: 'Out 1' } }));
         expect(container.querySelector('[data-port-id="virtual:TimoxVasio:42:output:1"]')).not.toBeNull();
     } finally {
         await act(async () => root.unmount());
@@ -641,20 +643,20 @@ test('patchbay shows all saved pairs first and can focus one pair', async () => 
     try {
         await act(async () => root.render(<RoutingPatchbay sourceGroups={[...sourceGroups, secondSource]}
             destinationGroups={[...destinationGroups, secondDestination]} routes={routes} />));
-        expect(container.querySelectorAll('.patchbay-port')).toHaveLength(4);
+        expect(within(getByRole(container, 'region', { name: 'Graphical connections' })).queryAllByRole('button').filter(port => port.hasAttribute('data-port-id'))).toHaveLength(4);
         expect(container.textContent).toContain('AudioApp.exe');
         expect(container.querySelector('[data-port-id="virtual:TimoxVasio:99:output:1"]')).not.toBeNull();
-        const focus = container.querySelector('.patchbay-focus select');
+        const focus = getByLabelText(container, 'Connection pair');
         await act(async () => Simulate.change(focus, { target: { value: focus.options[2].value } }));
         expect(container.querySelector('[data-port-id="virtual:TimoxVasio:99:output:1"]')).not.toBeNull();
         expect(container.querySelector('[data-port-id="virtual:TimoxVasio:42:output:1"]')).toBeNull();
         await act(async () => Simulate.change(focus, { target: { value: '' } }));
-        expect(container.querySelectorAll('.patchbay-port')).toHaveLength(4);
+        expect(within(getByRole(container, 'region', { name: 'Graphical connections' })).queryAllByRole('button').filter(port => port.hasAttribute('data-port-id'))).toHaveLength(4);
         await act(async () => Simulate.change(focus, { target: { value: focus.options[2].value } }));
         await act(async () => root.render(<RoutingPatchbay sourceGroups={[...sourceGroups, secondSource]}
             destinationGroups={[...destinationGroups, secondDestination]} routes={[routes[0]]} />));
         expect(container.querySelector('[data-port-id="virtual:TimoxVasio:42:output:1"]')).not.toBeNull();
-        expect(container.querySelector('.patchbay-flow-empty')).toBeNull();
+        expect(queryByText(container, 'No visible connections')).toBeNull();
     } finally {
         await act(async () => root.unmount());
         container.remove();
@@ -669,13 +671,13 @@ test('unconnected processes show capacity and offer creation without displaying 
     try {
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups}
             destinationGroups={destinationGroups} routes={[]} />));
-        expect(container.querySelectorAll('.patchbay-port')).toHaveLength(0);
-        await act(async () => Simulate.contextMenu(container.querySelector('.patchbay-flow'),
+        expect(within(getByRole(container, 'region', { name: 'Graphical connections' })).queryAllByRole('button').filter(port => port.hasAttribute('data-port-id'))).toHaveLength(0);
+        await act(async () => Simulate.contextMenu(getByRole(container, 'region', { name: 'Graphical connections' }),
             { clientX: 100, clientY: 100 }));
         expect(document.querySelector('[role="menu"]').textContent).toContain('Create a new connection');
-        await act(async () => Simulate.click([...container.querySelectorAll('button')].find(button => button.textContent === 'Expand all')));
-        expect(container.querySelectorAll('.patchbay-port')).toHaveLength(0);
-        expect(container.querySelector('.patchbay-flow-empty')).toBeNull();
+        await act(async () => Simulate.click(getByRole(container, 'button', { name: 'Expand all' })));
+        expect(within(getByRole(container, 'region', { name: 'Graphical connections' })).queryAllByRole('button').filter(port => port.hasAttribute('data-port-id'))).toHaveLength(0);
+        expect(queryByText(container, 'No visible connections')).toBeNull();
     } finally {
         await act(async () => root.unmount());
         container.remove();
@@ -693,12 +695,12 @@ test('a block can be given a local display name with its layout persisted', asyn
     try {
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups}
             destinationGroups={destinationGroups} routes={routes} />));
-        expect(container.querySelector('.react-flow__node-patchbay')).not.toBeNull();
+        expect(getByRole(container.querySelector('[data-node-key="process:app"]'), 'button', { name: 'Collapse AudioApp.exe' })).not.toBeNull();
         await chooseContextAction(container.querySelector('[data-node-key="process:app"]'), 'Rename block…');
-        await act(async () => Simulate.change(document.querySelector('.patchbay-node-editor input'),
+        await act(async () => Simulate.change(getByRole(document.body, 'textbox', { name: /Display name for/ }),
             { target: { value: 'Studio source' } }));
-        await act(async () => Simulate.submit(document.querySelector('.patchbay-node-editor')));
-        expect(container.querySelector('.patchbay-interface-title').textContent).toContain('Studio source');
+        await act(async () => getByRole(document.body, 'button', { name: 'Save' }).click());
+        expect(getByText(container, 'Studio source').textContent).toContain('Studio source');
         expect(window.localStorage.getItem('timoxvasio.patchbay.layout.v1')).toContain('Studio source');
     } finally {
         await act(async () => root.unmount());
@@ -721,7 +723,7 @@ test('auto-arrange persists positions, preserves names and does not edit audio c
     try {
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups}
             destinationGroups={destinationGroups} routes={[]} onToggleRoute={onToggleRoute} />));
-        const button = [...container.querySelectorAll('button')].find(item => item.textContent === 'Auto-arrange');
+        const button = getByRole(container, 'button', { name: 'Auto-arrange' });
         expect(button.disabled).toBe(false);
         await act(async () => Simulate.click(button));
         const layout = JSON.parse(window.localStorage.getItem(key));
@@ -744,8 +746,8 @@ test('auto-arrange keeps the direction of routes hidden by collapsed blocks', as
     try {
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups.slice(0, 1)} destinationGroups={destinationGroups.slice(0, 1)}
             routes={[{ id: 'route', sourceEndpointId: sourceGroups[0].endpoints[0].id, destinationEndpointId: destinationGroups[0].endpoints[0].id }]} />));
-        await act(async () => Simulate.click(container.querySelector('[data-node-key="process:app"] .patchbay-disclosure-button')));
-        await act(async () => Simulate.click([...container.querySelectorAll('button')].find(button => button.textContent === 'Auto-arrange')));
+        await act(async () => Simulate.click(getByRole(container.querySelector('[data-node-key="process:app"]'), 'button', { name: /^(Expand|Collapse) AudioApp.exe$/ })));
+        await act(async () => Simulate.click(getByRole(container, 'button', { name: 'Auto-arrange' })));
         const layout = JSON.parse(window.localStorage.getItem(key));
         expect(layout['physical:hardware-out'].x).toBeGreaterThan(layout['process:app'].x);
     } finally { await act(async () => root.unmount()); container.remove(); window.localStorage.clear(); }
@@ -767,16 +769,16 @@ test('a running process owns its output and saved-profile input in one zoomable 
     try {
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sources}
             destinationGroups={destinations} routes={routes} />));
-        const node = container.querySelector('.patchbay-interface.process');
-        expect(container.querySelectorAll('.patchbay-interface')).toHaveLength(1);
-        expect(node.querySelector('.patchbay-node-inputs [data-port-id="virtual:TimoxVasio:app:scsynth.exe:input:1"]')).not.toBeNull();
-        expect(node.querySelector('.patchbay-node-outputs [data-port-id="virtual:TimoxVasio:42:output:1"]')).not.toBeNull();
+        const node = getByRole(container, 'region', { name: /scsynth.exe/ });
+        expect(within(getByRole(container, 'region', { name: 'Graphical connections' })).getAllByRole('region')).toHaveLength(1);
+        expect(within(node).getByRole('button', { name: /scsynth In 1/ })).not.toBeNull();
+        expect(within(node).getByRole('button', { name: /scsynth Out 1, select as source/ })).not.toBeNull();
         expect(node.textContent).toContain('In 1/1 · Out 1/1 used');
         const toolbar = container.querySelector('[aria-label="Routing graph controls"]');
         for (const label of ['Zoom out', 'Zoom in', 'Recenter graph', 'Auto-arrange']) {
             expect(toolbar.querySelector(`[aria-label="${label}"]`)).not.toBeNull();
         }
-        expect(container.querySelector('.patchbay-flow .patchbay-flow-controls')).toBeNull();
+        expect(within(getByRole(container, 'region', { name: 'Graphical connections' })).queryByRole('group', { name: 'Graph zoom' })).toBeNull();
     } finally {
         await act(async () => root.unmount());
         container.remove();
@@ -794,23 +796,23 @@ test('a selected saved connection exposes its state, gain, mute and scoped matri
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups}
             destinationGroups={destinationGroups} routes={[route]} confirmedRoutes={[route]}
             selectedRouteId={route.id} />));
-        expect(container.querySelector('.patchbay-interface.process')).not.toBeNull();
-        expect(container.querySelector('.patchbay-interface.physical')).not.toBeNull();
-        expect(document.querySelector('.patchbay-inspector')).toBeNull();
+        expect(within(getByRole(container, 'region', { name: 'Graphical connections' })).getAllByRole('region', { name: 'AudioApp.exe' }).length).toBeGreaterThan(0);
+        expect(getByRole(container, 'region', { name: 'Interface output' })).not.toBeNull();
+        expect(queryByRole(document.body, 'dialog', { name: /^(Process configuration|Group connection appearance|Connection properties)$/ })).toBeNull();
         await chooseContextAction(container.querySelector('[data-node-key="process:app"]'), 'Modify a connection…');
-        await act(async () => Simulate.click(document.querySelector('.process-dialog-routes button')));
-        expect(document.querySelector('.connection-state').textContent).toContain('Saved');
-        expect(document.querySelector('.connection-state').textContent).toContain('Muted');
-        expect(document.querySelector('.connection-state').textContent).toContain('+3 dB');
-        expect(container.querySelector('.connection-matrix')).toBeNull();
-        await act(async () => Simulate.click(document.querySelector('.inspect-connection-matrix')));
-        expect(document.querySelector('.connection-matrix').textContent).toContain('Out 1');
-        expect(document.querySelector('.connection-matrix').textContent).toContain('Output 1');
-        expect(document.querySelectorAll('.connection-matrix tbody tr')).toHaveLength(1);
+        await act(async () => Simulate.click(within(getByRole(document.body, 'dialog', { name: 'Process connections' })).getByRole('button', { name: 'Edit…' })));
+        expect(getByLabelText(document.body, 'Selected connection state').textContent).toContain('Saved');
+        expect(getByLabelText(document.body, 'Selected connection state').textContent).toContain('Muted');
+        expect(getByLabelText(document.body, 'Selected connection state').textContent).toContain('+3 dB');
+        expect(queryByRole(document.body, 'dialog', { name: 'Channel matrix' })).toBeNull();
+        await act(async () => Simulate.click(getByRole(document.body, 'button', { name: 'Inspect channel matrix' })));
+        expect(queryByRole(document.body, 'dialog', { name: 'Channel matrix' }).textContent).toContain('Out 1');
+        expect(queryByRole(document.body, 'dialog', { name: 'Channel matrix' }).textContent).toContain('Output 1');
+        expect(within(getByRole(document.body, 'dialog', { name: 'Channel matrix' })).getAllByRole('row').slice(1)).toHaveLength(1);
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups}
             destinationGroups={destinationGroups} routes={[route]} confirmedRoutes={[]}
             selectedRouteId={route.id} />));
-        expect(document.querySelector('.connection-state').textContent).toContain('Pending application');
+        expect(getByLabelText(document.body, 'Selected connection state').textContent).toContain('Pending application');
     } finally {
         await act(async () => root.unmount());
         container.remove();
@@ -824,8 +826,8 @@ test('global expansion hides unused ports again and counts capacity independentl
         sourceEndpointId: sources[0].endpoints[0].id, destinationEndpointId: group.endpoints[0].id }));
     const container = document.createElement('div'); document.body.appendChild(container);
     const root = createRoot(container);
-    const click = async label => act(async () => Simulate.click([...container.querySelectorAll('button')].find(button => button.textContent === label)));
-    const capacity = () => container.querySelector('[data-node-key="process:app"] .patchbay-capacity').textContent;
+    const click = async label => act(async () => Simulate.click(getByRole(container, 'button', { name: label })));
+    const capacity = () => getByText(container.querySelector('[data-node-key="process:app"]'), /^In /).textContent;
     const unused = () => container.querySelector('[data-port-id="virtual:TimoxVasio:42:output:2"]');
     try {
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sources} destinationGroups={destinationGroups}
@@ -835,12 +837,12 @@ test('global expansion hides unused ports again and counts capacity independentl
         await click('Expand all');
         expect(unused()).toBeNull();
         expect(container.querySelector('[data-group-key="process:app"]').getAttribute('aria-expanded')).toBe('true');
-        await act(async () => Simulate.change(container.querySelector('.patchbay-search input'), { target: { value: 'Out 1' } }));
+        await act(async () => Simulate.change(getByLabelText(container, 'Search sources'), { target: { value: 'Out 1' } }));
         expect(capacity()).toBe('In 0/12 · Out 1/8 used');
         await click('Expand all');
         expect(unused()).toBeNull();
         expect(capacity()).toBe('In 0/12 · Out 1/8 used');
-        expect(container.querySelector('.patchbay-search input').value).toBe('');
+        expect(getByLabelText(container, 'Search sources').value).toBe('');
     } finally { await act(async () => root.unmount()); container.remove(); }
 });
 
@@ -857,8 +859,8 @@ test('a large block can reveal its unused ports without hiding connected ports',
     const container = document.createElement('div'); document.body.appendChild(container);
     const root = createRoot(container);
     const port = endpoint => container.querySelector(`[data-port-id="${endpoint.id}"]`);
-    const toggle = () => container.querySelector('[data-node-key="process:app"] .patchbay-unused-ports');
-    const header = () => container.querySelector('[data-node-key="process:app"] .patchbay-disclosure-button');
+    const toggle = () => getByRole(container.querySelector('[data-node-key="process:app"]'), 'button', { name: /unused ports on AudioApp.exe/ });
+    const header = () => getByRole(container.querySelector('[data-node-key="process:app"]'), 'button', { name: /^(Expand|Collapse) AudioApp.exe$/ });
     try {
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sources} destinationGroups={[destinationGroups[0]]} routes={[route]} />));
         expect(port(linked)).not.toBeNull();
@@ -880,7 +882,7 @@ test('a large block can reveal its unused ports without hiding connected ports',
         expect(port(extras[0])).toBeNull();
         expect(toggle().getAttribute('aria-expanded')).toBe('false');
         await act(async () => Simulate.click(toggle()));
-        const expandAll = [...container.querySelectorAll('button')].find(button => button.textContent === 'Expand all');
+        const expandAll = getByRole(container, 'button', { name: 'Expand all' });
         await act(async () => Simulate.click(expandAll));
         expect(port(linked)).not.toBeNull();
         expect(port(extras[0])).toBeNull();

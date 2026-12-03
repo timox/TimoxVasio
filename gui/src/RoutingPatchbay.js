@@ -729,7 +729,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         const receivingCallbacks = observed && activity.state === 'running' && activity.callbackCount > 0 &&
             Number.isFinite(activity.lastCallbackAgeMs) && activity.lastCallbackAgeMs <= 500;
         const activityLabel = receivingCallbacks ? 'ASIO callbacks active' : observed ? 'No recent ASIO callback' : 'ASIO activity unavailable';
-        return <section className={`patchbay-interface ${node.type}`} data-node-key={nodeKey}
+        return <section className={`patchbay-interface ${node.type}`} data-node-key={nodeKey} aria-label={layout.label || node.label}
             data-block-palette={palette?.accent ? palette.id : undefined}
             style={palette?.accent ? { '--block-accent': palette.accent, '--block-header': palette.header } : undefined}>
         <div className="patchbay-interface-title"><div className="patchbay-group-toggle">
@@ -1072,7 +1072,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                 <p className="bulk-route-count">{bulkSelectedRoutes.length} {bulkSelectedRoutes.length === 1 ? 'connection' : 'connections'} selected</p>
                 <label className="bulk-property-toggle"><input type="checkbox" checked={bulkUseLabel}
                     onChange={event => setBulkUseLabel(event.target.checked)} /> Apply label</label>
-                <input className="bulk-label-input" maxLength="60" value={bulkLabel} placeholder="e.g. Headphone"
+                <input className="bulk-label-input" aria-label="New connection label" maxLength="60" value={bulkLabel} placeholder="e.g. Headphone"
                     onChange={event => { setBulkLabel(event.target.value); setBulkUseLabel(true); setBulkNotice(''); }} />
                 <label className="bulk-property-toggle"><input type="checkbox" checked={bulkUseColor}
                     onChange={event => setBulkUseColor(event.target.checked)} /> Restore block cable colors</label>

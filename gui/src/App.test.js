@@ -1,20 +1,46 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Simulate } from 'react-dom/test-utils';
+import { getByLabelText, getByRole, getByText, queryByRole, within } from '@testing-library/dom';
 import App from './App';
+import { installPatchbayTestLayout } from './patchbay-test-layout';
 
+installPatchbayTestLayout();
+
+const applicationSections = container => within(getByRole(container, 'navigation', { name: 'Application sections' }));
+const sectionButton = (container, name) => applicationSections(container).getByRole('button', { name });
+const applyButton = container => {
+    const name = 'Apply configuration';
+    return applicationSections(container).queryByRole('button', { name }) || getByRole(container, 'button', { name });
+};
+
+const button = (container, name) => getByRole(container, 'button', { name });
+const activateTab = (container, name) => act(async () => Simulate.click(getByRole(container, 'tab', { name })));
+const tabPanel = (container, name) => {
+    const tab = queryByRole(container, 'tab', { name });
+    return tab ? document.getElementById(tab.getAttribute('aria-controls')) : null;
+};
+const routingConfiguration = container => within(getByRole(container, 'status', { name: 'Routing configuration' }));
+const graph = container => getByRole(container, 'region', { name: 'Graphical connections' });
+const addConnectionDialog = () => within(getByRole(document.body, 'dialog', { name: 'Add a connection' }));
+const processDialog = () => within(getByRole(document.body, 'dialog', { name: 'Process configuration' }));
+const helpDialog = () => queryByRole(document.body, 'button', { name: 'Close help' })?.closest('[role="dialog"]') || null;
+const graphPorts = scope => within(scope).queryAllByRole('button').filter(port => port.hasAttribute('data-port-id'));
+const processConnections = () => within(getByRole(document.body, 'dialog', { name: 'Process connections' }));
+const colorVariants = () => within(getByRole(document.body, 'group', { name: /^Connection color ·/ }));
+const processDetail = () => within(getByRole(document.body, 'dialog', { name: 'Process and channel detail' }));
+const stageFirstStep = container => within(tabPanel(container, 'Stage measurements')).getAllByRole('listitem')[0];
 const chooseContextAction = async (target, label) => {
     await act(async () => Simulate.contextMenu(target, { clientX: 100, clientY: 100 }));
-    const action = [...document.querySelectorAll('.patchbay-context-menu [role="menuitem"]')]
-        .find(button => button.textContent === label);
+    const action = within(getByRole(document.body, 'menu')).getByRole('menuitem', { name: label });
     expect(action).toBeDefined();
     await act(async () => Simulate.click(action));
 };
 
 const addFromMenu = async (container, sourceId, destinationId) => {
-    await chooseContextAction(container.querySelector('.patchbay-flow'), 'Create a new connection');
+    await chooseContextAction(getByRole(container, 'region', { name: 'Graphical connections' }), 'Create a new connection');
     const q = selector => document.querySelector(selector);
-    await act(async () => Simulate.click([...document.querySelectorAll('.quick-routing button')].find(button => button.textContent === 'Mono')));
+    await act(async () => Simulate.click(addConnectionDialog().getByRole('button', { name: 'Mono' })));
     for (const [side, id] of [['source', sourceId], ['destination', destinationId]]) {
         const groupSelect = q('[aria-label="Quick route ' + side + '"]');
         for (const option of [...groupSelect.options]) {
@@ -23,9 +49,9 @@ const addFromMenu = async (container, sourceId, destinationId) => {
         }
         await act(async () => Simulate.change(q('[aria-label="Quick route ' + side + ' channels"]'), { target: { value: id } }));
     }
-    await act(async () => Simulate.click(q('.quick-routing-add')));
-    const dialog = q('.quick-routing').closest('[role="dialog"]');
-    await act(async () => Simulate.click([...dialog.querySelectorAll('button')].find(button => button.textContent === 'Close')));
+    await act(async () => Simulate.click(addConnectionDialog().getByRole('button', { name: /Add routes? to draft/ })));
+    const dialog = getByRole(document.body, 'dialog', { name: 'Add a connection' });
+    await act(async () => Simulate.click(button(dialog, 'Close')));
 };
 
 const state = {
@@ -71,23 +97,23 @@ test('the signal generator is added from the graph menu and started from its blo
     const sourceEndpointId = 'test-signal:source';
     const destinationEndpointId = 'physical:interface-1:output:1';
     await withClockApp({ ...state, apiVersion: '1.1', testSignal: { active: false, frequencyHz: 1000, levelDbfs: -30 } }, async container => {
-        await act(async () => container.querySelectorAll('.view-tabs > button')[1].click());
+        await act(async () => sectionButton(container, 'Routing').click());
         expect(container.querySelector(`[data-port-id="${sourceEndpointId}"]`)).toBeNull();
-        await chooseContextAction(container.querySelector('.patchbay-flow'), 'Add signal generator');
+        await chooseContextAction(getByRole(container, 'region', { name: 'Graphical connections' }), 'Add signal generator');
         const port = container.querySelector(`[data-port-id="${sourceEndpointId}"]`);
         expect(port?.textContent).toContain('Fixed sine');
-        const generator = port.closest('.patchbay-interface');
-        expect(generator.querySelector('.patchbay-interface-title strong').textContent).toBe('Signal generator');
-        expect(container.querySelector('.patchbay-toolbar .patchbay-test-controls')).toBeNull();
+        const generator = getByRole(graph(container), 'region', { name: 'Signal generator' });
+        expect(generator.getAttribute('aria-label')).toBe('Signal generator');
+        expect(within(getByRole(container, 'group', { name: 'Routing graph controls' })).queryByRole('group', { name: 'Signal generator controls' })).toBeNull();
         await act(async () => port.click());
         const output = container.querySelector(`[data-port-id="${destinationEndpointId}"]`);
         expect(output).not.toBeNull();
         await act(async () => output.click());
-        await act(async () => container.querySelector('.apply-configuration').click());
+        await act(async () => applyButton(container).click());
         expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({
             routes: [expect.objectContaining({ sourceEndpointId, destinationEndpointId })]
         }));
-        await act(async () => generator.querySelector('.patchbay-test-controls button').click());
+        await act(async () => button(generator, 'Start test signal').click());
         expect(window.vasio.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ command: 'audio.testSignal.start' }));
     });
 });
@@ -96,30 +122,30 @@ test('a saved test route reveals the generator when opening the graph', async ()
     const route = { id: 'test-route', sourceEndpointId: 'test-signal:source',
         destinationEndpointId: 'physical:interface-1:output:1', gainDb: 0, mute: false };
     await withClockApp({ ...state, apiVersion: '1.1', routes: [], configuredRoutes: [route], testSignal: { active: false } }, async container => {
-        await act(async () => container.querySelectorAll('.view-tabs > button')[1].click());
+        await act(async () => sectionButton(container, 'Routing').click());
         expect(container.querySelector('[data-port-id="test-signal:source"]')).not.toBeNull();
     });
 });
 
 test('subject tabs isolate API and analysis while keeping the console draft', async () => {
     await withClockApp(state, async container => {
-        const section = async name => act(async () => Simulate.click([...container.querySelectorAll('.view-tabs > button')].find(button => button.textContent === name)));
+        const section = async name => act(async () => Simulate.click(sectionButton(container, name)));
         await section('API and Swagger');
         expect(container.querySelector('#api-panel-swagger').hidden).toBe(false);
         expect(container.querySelector('#api-panel-console').hidden).toBe(true);
         await act(async () => Simulate.click(container.querySelector('#api-tab-console')));
-        await act(async () => Simulate.change(container.querySelector('.api-console-panel textarea'), { target: { value: '{"id":"kept"}' } }));
+        await act(async () => Simulate.change(getByRole(container, 'textbox', { name: 'Message JSON' }), { target: { value: '{"id":"kept"}' } }));
         await act(async () => Simulate.click(container.querySelector('#api-tab-websocket')));
         expect(container.querySelector('#api-panel-console').hidden).toBe(true);
         await act(async () => Simulate.click(container.querySelector('#api-tab-console')));
-        expect(container.querySelector('.api-console-panel textarea').value).toBe('{"id":"kept"}');
+        expect(getByRole(container, 'textbox', { name: 'Message JSON' }).value).toBe('{"id":"kept"}');
         expect(window.vasio.executeCommand).not.toHaveBeenCalled();
         await section('Analysis');
         expect(container.querySelector('#analysis-panel-timeline').hidden).toBe(false);
         expect(container.querySelector('#analysis-panel-correlation').hidden).toBe(true);
         await act(async () => Simulate.click(container.querySelector('#analysis-tab-correlation')));
         expect(container.querySelector('#analysis-panel-correlation').hidden).toBe(false);
-        expect(container.querySelector('.analysis-dashboard').hidden).toBe(true);
+        expect(tabPanel(container, 'Timeline').hidden).toBe(true);
     });
 });
 
@@ -131,16 +157,16 @@ test('WASAPI field help preserves the bridge draft and live counters stay outsid
         expect(container.querySelector('#wasapi-panel-devices').textContent).not.toContain('Frames currently queued');
         await act(async () => Simulate.click(container.querySelector('#wasapi-tab-status')));
         expect(container.querySelector('#wasapi-panel-status').hidden).toBe(false);
-        expect(container.querySelector('.bridge-metrics').textContent).toContain('Frames currently queued12');
+        expect(tabPanel(container, 'Live status').textContent).toContain('Frames currently queued12');
         await act(async () => Simulate.click(container.querySelector('#wasapi-tab-devices')));
-        await act(async () => Simulate.click([...container.querySelectorAll('button')].find(button => button.textContent === 'Configure mic')));
+        await act(async () => Simulate.click(button(container, 'Configure mic')));
         const dialog = document.querySelector('[aria-label="Configure Windows audio bridge"]');
         const help = dialog.querySelector('[aria-label="How do the bridge scopes differ?"]');
         help.focus();
         await act(async () => Simulate.click(help));
-        expect(document.querySelector('.audio-help-dialog')).not.toBeNull();
+        expect(helpDialog()).not.toBeNull();
         await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
-        expect(document.querySelector('.audio-help-dialog')).toBeNull();
+        expect(helpDialog()).toBeNull();
         expect(document.querySelector('[aria-label="Configure Windows audio bridge"]')).toBe(dialog);
         expect(dialog.querySelector('[aria-label="Bridge ID"]').value).toBe('mic');
         expect(document.activeElement).toBe(help);
@@ -166,8 +192,8 @@ test('native audio status opens only from graph menu and never sends configurati
         systemError: 5, retryInMs: 0, health: {} };
     await withClockApp({ ...state, apiVersion: '1.1', nativeAudio }, async container => {
         expect(document.querySelector('[aria-label="Native Windows audio"]')).toBeNull();
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
-        await chooseContextAction(container.querySelector('.patchbay-flow'), 'Native Windows audio status…');
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
+        await chooseContextAction(getByRole(container, 'region', { name: 'Graphical connections' }), 'Native Windows audio status…');
         const dialog = document.querySelector('[role="dialog"][aria-label="Native Windows audio"]');
         expect(dialog).not.toBeNull();
         expect(dialog.textContent).toContain('Access denied');
@@ -185,8 +211,8 @@ test('native status waits for a fresh snapshot after reconnection', async () => 
     const initial = { ...state, nativeAudio: { state: 'running', enabled: true,
         nativeFormat: { sampleRate: 48000, channels: 2 }, graphFormat: { sampleRate: 44100, channels: 2, maxQuantum: 128 } } };
     await withClockApp(initial, async container => {
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
-        await chooseContextAction(container.querySelector('.patchbay-flow'), 'Native Windows audio status…');
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
+        await chooseContextAction(getByRole(container, 'region', { name: 'Graphical connections' }), 'Native Windows audio status…');
         const dialog = () => document.querySelector('[aria-label="Native Windows audio"]');
         expect(dialog().textContent).toContain('44100 Hz');
         await act(async () => window.vasio.onDisconnect.mock.calls[0][0]());
@@ -214,8 +240,8 @@ test('API 1.1 bridges create, edit, disable and remove through context actions a
     await withClockApp(initial, async container => {
         const button = text => [...document.querySelectorAll('button')].find(item => item.textContent === text);
         expect(container.textContent).toContain('Windows audio');
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
-        await chooseContextAction(container.querySelector('.patchbay-flow'), 'Add Windows audio bridge…');
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
+        await chooseContextAction(getByRole(container, 'region', { name: 'Graphical connections' }), 'Add Windows audio bridge…');
         const field = name => document.querySelector(`[aria-label="${name}"]`);
         await act(async () => Simulate.change(field('Bridge ID'), { target: { value: 'desk' } }));
         await act(async () => Simulate.change(document.querySelector('input[name="wasapi-endpoint"][value="mic-device"]'), { target: { checked: true } }));
@@ -227,18 +253,18 @@ test('API 1.1 bridges create, edit, disable and remove through context actions a
         await act(async () => Simulate.change(field('Default endpoint role'), { target: { value: 'communications' } }));
         await act(async () => Simulate.change(field('Bridge enabled'), { target: { checked: false } }));
         await act(async () => Simulate.click(button('Save bridge to draft')));
-        await act(async () => Simulate.click(container.querySelector('.apply-configuration')));
+        await act(async () => Simulate.click(applyButton(container)));
         expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({ expectedConfigurationRevision: 7,
             wasapiBridges: [{ id: 'desk', kind: 'capture', enabled: false, defaultRole: 'communications', bufferDuration100ns: 0 }] }));
     });
     const bridge = { id: 'desk', kind: 'capture', endpointId: 'mic-device', enabled: false, bufferDuration100ns: 0 };
     const route = { id: 'saved', sourceEndpointId: 'wasapi:desk:input:1', destinationEndpointId: 'virtual:TimoxVasio:app:audioapp.exe:input:1', gainDb: 0, mute: false };
     await withClockApp({ ...initial, configuredWasapiBridges: [bridge], configuredRoutes: [route] }, async container => {
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         await chooseContextAction(container.querySelector('[data-node-key="wasapi:desk"]'), 'Remove Windows audio bridge…');
         expect(document.querySelector('[role="dialog"]').textContent).toContain('1 saved connection');
-        await act(async () => Simulate.click([...document.querySelectorAll('button')].find(item => item.textContent === 'Remove bridge and its connections')));
-        await act(async () => Simulate.click(container.querySelector('.apply-configuration')));
+        await act(async () => Simulate.click(button(document.body, 'Remove bridge and its connections')));
+        await act(async () => Simulate.click(applyButton(container)));
         expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({ wasapiBridges: [], routes: [] }));
     });
 });
@@ -254,10 +280,10 @@ test('Audio Setup separates ASIO, Clock and WASAPI and keeps pending clock edits
         expect(container.querySelector('#setup-clock').hidden).toBe(false);
         expect(container.querySelector('#setup-clock').textContent).not.toContain('Which clock should I choose');
         await act(async () => Simulate.click(container.querySelector('[aria-label="Help with Clock"]')));
-        expect(document.querySelector('.audio-help-dialog').textContent).toContain('not MIDI tempo');
-        expect(document.querySelector('.audio-help-dialog').textContent).toContain('WASAPI is not a selectable master');
+        expect(helpDialog().textContent).toContain('not MIDI tempo');
+        expect(helpDialog().textContent).toContain('WASAPI is not a selectable master');
         await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
-        expect(document.querySelector('.audio-help-dialog')).toBeNull();
+        expect(helpDialog()).toBeNull();
         await act(async () => Simulate.change(container.querySelector('[aria-label="Clock source"]'), { target: { value: 'software' } }));
         await act(async () => Simulate.change(container.querySelector('[aria-label="Software sample rate"]'), { target: { value: '96000' } }));
         await act(async () => Simulate.click(tabs()[2]));
@@ -272,7 +298,8 @@ test('Audio Setup separates ASIO, Clock and WASAPI and keeps pending clock edits
 test('Audio Setup saves an unavailable endpoint offline without trying to enable audio', async () => {
     await withClockApp({ ...state, apiVersion: '1.1', configuredWasapiBridges: [], wasapiBridges: [],
         wasapiDevices: [{ id: 'offline-output', name: 'Output 3/4 (Interface)', flow: 'render', state: 4, mixFormat: null }] }, async container => {
-        await act(async () => Simulate.change(container.querySelector('.wasapi-inactive-toggle input'), { target: { checked: true } }));
+        await activateTab(container, 'WASAPI');
+        await act(async () => Simulate.change(getByRole(container, 'checkbox', { name: /^Show unavailable endpoints/ }), { target: { checked: true } }));
         await act(async () => Simulate.click(container.querySelector('[data-endpoint-id="offline-output"] button')));
         const dialog = document.querySelector('[aria-label="Configure Windows audio bridge"]');
         const enabled = dialog.querySelector('[aria-label="Bridge enabled"]');
@@ -285,7 +312,7 @@ test('Audio Setup saves an unavailable endpoint offline without trying to enable
         expect(dialog.textContent).toContain('Turn off Enabled');
         await act(async () => Simulate.change(enabled, { target: { checked: false } }));
         await act(async () => Simulate.click(save));
-        await act(async () => Simulate.click(container.querySelector('.apply-configuration')));
+        await act(async () => Simulate.click(applyButton(container)));
         expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({
             wasapiBridges: [{ id: 'render_1', kind: 'render', endpointId: 'offline-output', enabled: false, bufferDuration100ns: 0 }]
         }));
@@ -295,8 +322,8 @@ test('Audio Setup saves an unavailable endpoint offline without trying to enable
 test.each(['render', 'endpointLoopback'])('Windows bridge %s selects render endpoints and supports default roles', async kind => {
     await withClockApp({ ...state, apiVersion: '1.1', configuredWasapiBridges: [], wasapiBridges: [],
         wasapiDevices: [{ id: 'speaker', name: 'Speakers', flow: 'render', state: 1 }, { id: 'mic', name: 'Microphone', flow: 'capture', state: 1 }] }, async container => {
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
-        await chooseContextAction(container.querySelector('.patchbay-flow'), 'Add Windows audio bridge…');
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
+        await chooseContextAction(getByRole(container, 'region', { name: 'Graphical connections' }), 'Add Windows audio bridge…');
         const field = name => document.querySelector(`[aria-label="${name}"]`);
         await act(async () => Simulate.change(field('Bridge ID'), { target: { value: kind } }));
         await act(async () => Simulate.change(document.querySelector('input[name="wasapi-bridge-scope"]'), { target: { checked: true } }));
@@ -304,8 +331,8 @@ test.each(['render', 'endpointLoopback'])('Windows bridge %s selects render endp
         expect([...document.querySelectorAll('input[name="wasapi-endpoint"]')].map(option => option.value)).toEqual(['speaker']);
         await act(async () => Simulate.change(field('Bridge selection'), { target: { value: 'default' } }));
         await act(async () => Simulate.change(field('Default endpoint role'), { target: { value: 'multimedia' } }));
-        await act(async () => Simulate.click([...document.querySelectorAll('button')].find(button => button.textContent === 'Save bridge to draft')));
-        await act(async () => Simulate.click(container.querySelector('.apply-configuration')));
+        await act(async () => Simulate.click(button(document.body, 'Save bridge to draft')));
+        await act(async () => Simulate.click(applyButton(container)));
         expect(window.vasio.applyConfiguration.mock.calls[0][0].wasapiBridges).toEqual([
             { id: kind, kind, enabled: true, defaultRole: 'multimedia', bufferDuration100ns: 0 }]);
     });
@@ -314,21 +341,21 @@ test.each(['render', 'endpointLoopback'])('Windows bridge %s selects render endp
 test.each([0, 1, 123456, 10000000])('Windows bridge duration shows milliseconds and preserves API precision (%i)', async duration => {
     const bridge = { id: 'speakers', kind: 'render', enabled: true, defaultRole: 'multimedia', bufferDuration100ns: duration };
     await withClockApp({ ...state, apiVersion: '1.1', configuredWasapiBridges: [bridge], wasapiBridges: [], wasapiDevices: [] }, async container => {
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         const open = () => chooseContextAction(container.querySelector('[data-node-key="wasapi:speakers"]'), 'Configure Windows audio bridge…');
-        const save = () => Simulate.click([...document.querySelectorAll('button')].find(button => button.textContent === 'Save bridge to draft'));
+        const save = () => Simulate.click(button(document.body, 'Save bridge to draft'));
         await open();
         expect(document.querySelector('[aria-label="Bridge buffer duration (ms)"]').value).toBe(String(duration / 10000));
         await act(async () => save());
-        await act(async () => Simulate.click(container.querySelector('.apply-configuration')));
+        await act(async () => Simulate.click(applyButton(container)));
         expect(window.vasio.applyConfiguration.mock.calls[0][0].wasapiBridges[0].bufferDuration100ns).toBe(duration);
         await open();
         const field = document.querySelector('[aria-label="Bridge buffer duration (ms)"]');
         await act(async () => Simulate.change(field, { target: { value: '1000.1' } }));
-        expect([...document.querySelectorAll('button')].find(button => button.textContent === 'Save bridge to draft').disabled).toBe(true);
+        expect(button(document.body, 'Save bridge to draft').disabled).toBe(true);
         await act(async () => Simulate.change(field, { target: { value: '10' } }));
         await act(async () => save());
-        await act(async () => Simulate.click(container.querySelector('.apply-configuration')));
+        await act(async () => Simulate.click(applyButton(container)));
         expect(window.vasio.applyConfiguration.mock.calls[1][0].wasapiBridges[0].bufferDuration100ns).toBe(100000);
     });
 });
@@ -345,17 +372,17 @@ test('WASAPI capture and render routes apply stable ports while loopback self-re
             [capture ? 'inputEndpoints' : 'outputEndpoints']: [{ id: `wasapi:${bridge.id}:${direction}:1`, name: bridge.id, direction, channel: 1 }] };
     });
     await withClockApp({ ...state, apiVersion: '1.1', configuredWasapiBridges: desired, wasapiBridges: runtime, wasapiDevices: [] }, async container => {
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         await addFromMenu(container, 'wasapi:mic:input:1', 'virtual:TimoxVasio:42:input:1');
         await addFromMenu(container, 'virtual:TimoxVasio:42:output:1', 'wasapi:speakers:output:1');
-        await chooseContextAction(container.querySelector('.patchbay-flow'), 'Create a new connection');
+        await chooseContextAction(getByRole(container, 'region', { name: 'Graphical connections' }), 'Create a new connection');
         const field = name => document.querySelector(`[aria-label="${name}"]`);
         await act(async () => Simulate.change(field('Quick route source'), { target: { value: 'wasapi:loop' } }));
         expect([...field('Quick route destination').options].map(option => option.value)).not.toContain('wasapi:speakers');
         await act(async () => Simulate.change(field('Quick route source'), { target: { value: 'wasapi:off' } }));
-        expect(document.querySelector('.quick-routing-add').disabled).toBe(true);
+        expect(addConnectionDialog().getByRole('button', { name: /Add routes? to draft/ }).disabled).toBe(true);
         await act(async () => Simulate.click([...document.querySelector('[role="dialog"]').querySelectorAll('button')].find(button => button.textContent === 'Close')));
-        await act(async () => Simulate.click(container.querySelector('.apply-configuration')));
+        await act(async () => Simulate.click(applyButton(container)));
         expect(window.vasio.applyConfiguration.mock.calls[0][0]).toEqual(expect.objectContaining({ wasapiBridges: desired,
             routes: [expect.objectContaining({ sourceEndpointId: 'wasapi:mic:input:1', destinationEndpointId: 'virtual:TimoxVasio:app:audioapp.exe:input:1' }),
                 expect.objectContaining({ sourceEndpointId: 'virtual:TimoxVasio:app:audioapp.exe:output:1', destinationEndpointId: 'wasapi:speakers:output:1' })] }));
@@ -371,8 +398,8 @@ test.each(['open', 'ambiguous', 'missing-channel'])('saved ASIO ports identify a
         sourceEndpointId: 'virtual:TimoxVasio:42:output:1' }], virtualDrivers: [{ ...driver,
         clients: ambiguous ? [...driver.clients, { ...driver.clients[0], pid: 43 }] : driver.clients,
         outputEndpoints: scenario === 'missing-channel' ? [] : ambiguous ? [...driver.outputEndpoints, { ...driver.outputEndpoints[0], id: 'virtual:TimoxVasio:43:output:1' }] : driver.outputEndpoints }] }, async container => {
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
-        const savedPort = [...container.querySelectorAll('.patchbay-port')].find(port =>
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
+        const savedPort = [...graphPorts(graph(container))].find(port =>
             port.getAttribute('aria-label')?.includes('select as source'));
         expect(savedPort).toBeDefined();
         expect(savedPort.getAttribute('aria-label').includes('Process not open')).toBe(scenario !== 'open');
@@ -389,16 +416,16 @@ test('editing a durable route preserves its app ID alongside an existing PID rou
         routes: routes.map(route => ({ ...route, sourceEndpointId: 'virtual:TimoxVasio:42:output:1' })),
         physicalDrivers: [{ ...state.physicalDrivers[0], outputEndpoints: [...state.physicalDrivers[0].outputEndpoints,
             { id: 'physical:interface-1:output:2', name: 'Output 2', direction: 'output', channel: 2 }] }] }, async container => {
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         const process = container.querySelector('[data-node-key="process:TimoxVasio:42"]');
-        expect(process.querySelectorAll('.patchbay-port')).toHaveLength(2);
+        expect(graphPorts(process)).toHaveLength(2);
         expect(process.textContent).not.toContain('Process not open');
         await chooseContextAction(process, 'Modify a connection…');
-        const choices = [...document.querySelectorAll('.process-dialog-routes button')].filter(button => button.textContent === 'Edit…');
+        const choices = processConnections().getAllByRole('button', { name: 'Edit…' });
         expect(choices).toHaveLength(2);
         await act(async () => Simulate.click(choices[0]));
-        await act(async () => Simulate.change(document.querySelector('.route-gain-input'), { target: { value: '-3' } }));
-        await act(async () => Simulate.click(container.querySelector('.apply-configuration')));
+        await act(async () => Simulate.change(getByRole(document.body, 'spinbutton', { name: 'Gain (dB)' }), { target: { value: '-3' } }));
+        await act(async () => Simulate.click(applyButton(container)));
         expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({
             routes: expect.arrayContaining([{ ...routes[0], gainDb: -3 }, routes[1]])
         }));
@@ -411,8 +438,8 @@ test('PWAR settings open from the graph menu without changing audio configuratio
         window.vasio.pwarModuleInstalled = true;
         window.vasio.httpRequest = jest.fn().mockResolvedValue({ status: 200,
             body: { address: '192.168.66.2', port: 8321, exists: false } });
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
-        await chooseContextAction(container.querySelector('.patchbay-flow'), 'Manage PWAR client…');
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
+        await chooseContextAction(getByRole(container, 'region', { name: 'Graphical connections' }), 'Manage PWAR client…');
         expect(document.querySelector('[aria-label="PWAR / PipeWire"]')).not.toBeNull();
         expect(window.vasio.httpRequest).toHaveBeenCalledWith('GET', '/api/v1/pwar', undefined);
         expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
@@ -422,9 +449,9 @@ test('PWAR settings open from the graph menu without changing audio configuratio
 
 test('the routing graph has no PWAR action when the module is absent', async () => {
     await withClockApp(state, async container => {
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
-        await act(async () => Simulate.contextMenu(container.querySelector('.patchbay-flow'), { clientX: 100, clientY: 100 }));
-        expect(document.querySelector('.patchbay-context-menu').textContent).not.toContain('Manage PWAR client');
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
+        await act(async () => Simulate.contextMenu(getByRole(container, 'region', { name: 'Graphical connections' }), { clientX: 100, clientY: 100 }));
+        expect(getByRole(document.body, 'menu').textContent).not.toContain('Manage PWAR client');
     });
 });
 
@@ -440,10 +467,10 @@ test('software clock stages explicit format and applies without a physical drive
         window.vasio.getState.mockResolvedValueOnce(state).mockResolvedValue({ ...state,
             engine: { ...state.engine, state: 'running', clockSource: { kind: 'software' },
                 physicalDriverId: null, sampleRate: 96000, bufferFrames: 128 } });
-        await act(async () => Simulate.click(container.querySelector('.apply-configuration')));
+        await act(async () => Simulate.click(applyButton(container)));
         expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({
             clockSource: { kind: 'software' }, physicalDriverId: null, sampleRate: 96000, bufferFrames: 128, routes: [] }));
-        expect(container.querySelector('.notice').textContent).not.toContain('remains stopped');
+        expect(getByRole(container, 'status', { name: 'Application notice' }).textContent).not.toContain('remains stopped');
     });
 });
 
@@ -451,15 +478,16 @@ test('software clock applies with hardware routes preserved dormant and can keep
     const route = { id: 'keep', sourceEndpointId: 'virtual:TimoxVasio:42:output:1',
         destinationEndpointId: 'physical:interface-1:output:1', gainDb: 0, mute: false };
     await withClockApp({ ...state, routes: [route] }, async container => {
+        await activateTab(container, 'Clock');
         const source = container.querySelector('[aria-label="Clock source"]');
         expect(source).not.toBeNull();
         await act(async () => Simulate.change(source, { target: { value: 'software' } }));
-        expect(container.querySelector('.apply-configuration').disabled).toBe(false);
+        expect(applyButton(container).disabled).toBe(false);
         expect(container.textContent).toContain('physical connections remain saved');
-        await act(async () => Simulate.click([...container.querySelectorAll('button')].find(button => button.textContent === 'Keep running clock')));
+        await act(async () => Simulate.click(button(container, 'Keep running clock')));
         expect(source.value).toBe('asio');
         await act(async () => Simulate.change(source, { target: { value: 'software' } }));
-        await act(async () => Simulate.click(container.querySelector('.apply-configuration')));
+        await act(async () => Simulate.click(applyButton(container)));
         expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({
             physicalDriverId: null, clockSource: { kind: 'software' }, routes: [route] }));
     });
@@ -468,17 +496,18 @@ test('software clock applies with hardware routes preserved dormant and can keep
 test('running software clock exposes reset and stop and excludes hardware from routing', async () => {
     await withClockApp({ ...state, engine: { ...state.engine, state: 'running', physicalDriverId: null,
         clockSource: { kind: 'software' } }, virtualDrivers: [{ ...state.virtualDrivers[0], clients: [] }] }, async container => {
-        expect(container.querySelector('.engine-reset')).not.toBeNull();
-        await act(async () => { Simulate.click(container.querySelector('.engine-reset')); await new Promise(resolve => setTimeout(resolve, 170)); });
+        await activateTab(container, 'Clock');
+        expect(button(container, /Reset (software clock|physical driver)|Restarting clock/)).not.toBeNull();
+        await act(async () => { Simulate.click(button(container, /Reset (software clock|physical driver)|Restarting clock/)); await new Promise(resolve => setTimeout(resolve, 170)); });
         expect(window.vasio.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ command: 'engine.reset' }));
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         expect(container.querySelector('[data-port-id="physical:interface-1:output:1"]')).toBeNull();
-        await act(async () => Simulate.click([...container.querySelectorAll('.view-tabs button')].find(button => button.textContent === 'Performance')));
-        expect(container.querySelector('.workspace-heading').textContent).toContain('Software clock');
-        expect(container.querySelector('.buffer-health h2').textContent).toBe('Software clock callback');
-        await act(async () => Simulate.click([...container.querySelectorAll('.view-tabs button')].find(button => button.textContent === 'Logs')));
-        expect(container.querySelector('.engine-stop')).not.toBeNull();
-        await act(async () => { Simulate.click(container.querySelector('.engine-stop')); await new Promise(resolve => setTimeout(resolve, 170)); });
+        await act(async () => Simulate.click(sectionButton(container, 'Performance')));
+        expect(getByText(container, /^Live observations/).parentElement.textContent).toContain('Software clock');
+        expect(within(tabPanel(container, 'Audio callback')).getByRole('heading', { level: 2 }).textContent).toBe('Software clock callback');
+        await act(async () => Simulate.click(sectionButton(container, 'Logs')));
+        expect(getByRole(container, 'button', { name: 'Stop audio engine' })).not.toBeNull();
+        await act(async () => { Simulate.click(getByRole(container, 'button', { name: 'Stop audio engine' })); await new Promise(resolve => setTimeout(resolve, 170)); });
         expect(window.vasio.stopAudio).toHaveBeenCalledTimes(1);
     });
 });
@@ -489,10 +518,10 @@ test('software clock rejects invalid formats and switching back to hardware rese
         await act(async () => Simulate.change(source, { target: { value: 'software' } }));
         for (const value of ['0', '7999', '384001', '48000.5']) {
             await act(async () => Simulate.change(container.querySelector('[aria-label="Software sample rate"]'), { target: { value } }));
-            expect(container.querySelector('.apply-configuration').disabled).toBe(true);
+            expect(applyButton(container).disabled).toBe(true);
         }
         await act(async () => Simulate.change(source, { target: { value: 'asio' } }));
-        await act(async () => Simulate.click(container.querySelector('.apply-configuration')));
+        await act(async () => Simulate.click(applyButton(container)));
         expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({
             physicalDriverId: 'interface-1' }));
         expect(window.vasio.applyConfiguration.mock.calls[0][0].clockSource?.kind || 'asio').toBe('asio');
@@ -514,15 +543,14 @@ test('route updates from the engine keep unapplied edits available to Apply', as
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
-        await act(async () => Simulate.click([...container.querySelectorAll('.patchbay-toolbar-actions button')]
-            .find(button => button.textContent === 'Expand all')));
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
+        await act(async () => Simulate.click(within(getByRole(container, 'group', { name: 'Routing graph controls' })).getByRole('button', { name: 'Expand all' })));
         await addFromMenu(container, 'virtual:TimoxVasio:42:output:1', 'physical:interface-1:output:1');
-        expect(container.querySelector('.apply-bar button').disabled).toBe(false);
+        expect(routingConfiguration(container).getByRole('button', { name: 'Apply configuration' }).disabled).toBe(false);
         await act(async () => { onEvent({ event: 'routes.changed', payload: { routes: [] } }); await Promise.resolve(); });
-        expect(container.querySelector('.apply-bar button').disabled).toBe(false);
-        expect(container.querySelector('.patchbay')).not.toBeNull();
-        await act(async () => Simulate.click(container.querySelector('.apply-bar button')));
+        expect(routingConfiguration(container).getByRole('button', { name: 'Apply configuration' }).disabled).toBe(false);
+        expect(graph(container)).not.toBeNull();
+        await act(async () => Simulate.click(routingConfiguration(container).getByRole('button', { name: 'Apply configuration' })));
         expect(applyConfiguration.mock.calls[0][0].routes).toHaveLength(1);
     } finally {
         await act(async () => root.unmount());
@@ -543,14 +571,13 @@ test('pending edits can be discarded without applying or deleting saved connecti
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
-        await act(async () => Simulate.click([...container.querySelectorAll('.patchbay-toolbar-actions button')]
-            .find(button => button.textContent === 'Expand all')));
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
+        await act(async () => Simulate.click(within(getByRole(container, 'group', { name: 'Routing graph controls' })).getByRole('button', { name: 'Expand all' })));
         await addFromMenu(container, 'virtual:TimoxVasio:42:output:1', 'physical:interface-1:output:1');
-        expect(container.querySelector('.discard-draft')).not.toBeNull();
-        await act(async () => Simulate.click(container.querySelector('.discard-draft')));
+        expect(applicationSections(container).queryByRole('button', { name: /Discard/ })).not.toBeNull();
+        await act(async () => Simulate.click(applicationSections(container).queryByRole('button', { name: /Discard/ })));
         expect(applyConfiguration).not.toHaveBeenCalled();
-        expect(container.querySelector('.discard-draft')).toBeNull();
+        expect(applicationSections(container).queryByRole('button', { name: /Discard/ })).toBeNull();
         expect(container.textContent).toContain('Saved connections remain unchanged');
     } finally {
         await act(async () => root.unmount()); container.remove();
@@ -574,7 +601,7 @@ test('routing graph retains saved application ports outside the live channel inv
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         expect(container.querySelector(`[data-port-id="${sourceId}"]`)).not.toBeNull();
         expect(container.textContent).toContain('traktor4.exe · Process not open');
         expect(container.textContent).not.toContain('Out 9 (saved)');
@@ -607,17 +634,17 @@ test('quick routing suggests the next free stereo pair and stages both channels 
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
-        await act(async () => Simulate.contextMenu(container.querySelector('.react-flow__pane'), { clientX: 100, clientY: 100 }));
-        await act(async () => Simulate.click(document.querySelector('.patchbay-context-menu [role="menuitem"]')));
-        expect(document.querySelector('.routing-dialog .quick-routing')).not.toBeNull();
-        expect(document.querySelector('.quick-routing-preview').textContent).toContain('1–2 → Interface réelle · Outputs 1–2');
-        await act(async () => Simulate.click(document.querySelector('.quick-routing-add')));
-        expect(document.querySelector('.quick-routing-preview').textContent).toContain('3–4 → Interface réelle · Outputs 3–4');
-        await act(async () => Simulate.click(document.querySelector('.quick-routing-add')));
-        expect(container.querySelector('.apply-bar').textContent).toContain('Pending changes');
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
+        await act(async () => Simulate.contextMenu(graph(container), { clientX: 100, clientY: 100 }));
+        await act(async () => Simulate.click(within(getByRole(document.body, 'menu', { name: 'Graph actions' })).getByRole('menuitem', { name: 'Create a new connection' })));
+        expect(queryByRole(document.body, 'dialog', { name: 'Add a connection' })).not.toBeNull();
+        expect(addConnectionDialog().getByRole('status').textContent).toContain('1–2 → Interface réelle · Outputs 1–2');
+        await act(async () => Simulate.click(addConnectionDialog().getByRole('button', { name: /Add routes? to draft/ })));
+        expect(addConnectionDialog().getByRole('status').textContent).toContain('3–4 → Interface réelle · Outputs 3–4');
+        await act(async () => Simulate.click(addConnectionDialog().getByRole('button', { name: /Add routes? to draft/ })));
+        expect(getByRole(container, 'status', { name: 'Routing configuration' }).textContent).toContain('Pending changes');
         expect(applyConfiguration).not.toHaveBeenCalled();
-        await act(async () => Simulate.click(container.querySelector('.apply-configuration')));
+        await act(async () => Simulate.click(applyButton(container)));
         expect(applyConfiguration.mock.calls[0][0].routes.map(route => [
             route.sourceEndpointId, route.destinationEndpointId
         ])).toEqual([
@@ -661,19 +688,18 @@ test('profiled virtual ports can be routed before their applications open channe
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
-        await act(async () => Simulate.click(container.querySelector('.patchbay-profile-button')));
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
+        await act(async () => Simulate.click(button(container, /^Profiles/)));
         for (const name of ['mixxx.exe', 'scsynth.exe']) {
-            const profile = [...document.querySelectorAll('.profile-catalog-list li')].find(item => item.textContent.includes(name));
+            const profile = within(getByRole(document.body, 'dialog', { name: 'Saved profiles' })).getAllByRole('listitem').find(item => item.textContent.includes(name));
             await act(async () => Simulate.click([...profile.querySelectorAll('button')].find(button => button.textContent === 'Add to routing')));
         }
         await act(async () => Simulate.click([...document.querySelectorAll('[role="dialog"] button')].find(button => button.textContent === 'Close')));
-        await act(async () => Simulate.click([...container.querySelectorAll('.patchbay-toolbar-actions button')]
-            .find(button => button.textContent === 'Expand all')));
+        await act(async () => Simulate.click(within(getByRole(container, 'group', { name: 'Routing graph controls' })).getByRole('button', { name: 'Expand all' })));
         const sourceId = 'virtual:TimoxVasio:app:mixxx.exe:output:1';
         const destinationId = 'virtual:TimoxVasio:app:scsynth.exe:input:1';
         await addFromMenu(container, sourceId, destinationId);
-        await act(async () => { await Simulate.click(container.querySelector('.apply-configuration')); });
+        await act(async () => { await Simulate.click(applyButton(container)); });
         expect(applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({
             sampleRate: 44100,
             routes: [expect.objectContaining({ sourceEndpointId: sourceId, destinationEndpointId: destinationId })]
@@ -702,14 +728,13 @@ test('a configured but stopped driver can be released from the logs view', async
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        const logsTab = [...container.querySelectorAll('.view-tabs button')]
-            .find(button => button.textContent === 'Logs');
+        const logsTab = sectionButton(container, 'Logs');
         await act(async () => Simulate.click(logsTab));
-        const startButton = container.querySelector('.engine-start');
+        const startButton = getByRole(container, 'button', { name: 'Start audio engine' });
         expect(startButton).not.toBeNull();
         await act(async () => { Simulate.click(startButton); await new Promise(resolve => setTimeout(resolve, 200)); });
         expect(startAudio).toHaveBeenCalledTimes(1);
-        const stopButton = container.querySelector('.engine-stop');
+        const stopButton = getByRole(container, 'button', { name: 'Stop audio engine' });
         expect(stopButton).not.toBeNull();
         await act(async () => { await Simulate.click(stopButton); });
         expect(stopAudio).toHaveBeenCalledTimes(1);
@@ -733,7 +758,8 @@ test('resetting the physical driver keeps the saved configuration and does not a
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        const reset = container.querySelector('.engine-reset');
+        await activateTab(container, 'Clock');
+        const reset = button(container, /Reset (software clock|physical driver)|Restarting clock/);
         expect(reset).not.toBeNull();
         await act(async () => { Simulate.click(reset); await new Promise(resolve => setTimeout(resolve, 200)); });
         expect(executeCommand).toHaveBeenCalledWith(expect.objectContaining({ command: 'engine.reset' }));
@@ -761,21 +787,20 @@ test('performance view distinguishes measured ASIO buffer pressure from missing 
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click([...container.querySelectorAll('.view-tabs button')]
-            .find(button => button.textContent === 'Performance')));
-        expect(container.querySelector('.performance-guide').open).toBe(false);
-        expect(container.querySelector('main > section')).toBe(container.querySelector('.buffer-health'));
-        expect(container.querySelector('.buffer-concepts')?.textContent).toContain('512 frames ÷ 44,100 frames/s = 11.61 ms');
-        expect(container.querySelector('.buffer-concepts')?.textContent).toContain('A and B take turns at each callback');
-        expect(container.querySelector('.performance-metrics')?.textContent).toContain('Slowest callback');
-        expect(container.querySelector('.performance-metrics')?.textContent).toContain('Time available');
-        expect(container.querySelector('.performance-metrics')?.textContent).toContain('Delayed starts');
-        expect(container.querySelector('.performance-metrics')?.textContent).toContain('Processing overruns');
-        expect(container.querySelector('.buffer-health')?.textContent).toContain('Callback timing incidents were observed.');
-        expect(container.querySelector('.buffer-health')?.textContent).toContain('44100 Hz');
-        expect(container.querySelector('.performance-metrics')?.textContent).toContain('Processing overruns6');
-        expect(container.querySelector('.performance-metrics')?.textContent).toContain('Delayed starts7');
-        expect(container.querySelector('.performance-metrics')?.textContent).toContain('Over time0.89 ms');
+        await act(async () => Simulate.click(sectionButton(container, 'Performance')));
+        expect(getByText(container, 'Buffer timing illustration').closest('details').open).toBe(false);
+        expect(getByRole(container, 'tab', { name: 'Audio callback', selected: true })).toBeTruthy();
+        expect(within(tabPanel(container, 'Help')).getByRole('region', { hidden: true })?.textContent).toContain('512 frames ÷ 44,100 frames/s = 11.61 ms');
+        expect(within(tabPanel(container, 'Help')).getByRole('region', { hidden: true })?.textContent).toContain('A and B take turns at each callback');
+        expect(getByRole(container, 'group', { name: 'Callback measurements' })?.textContent).toContain('Slowest callback');
+        expect(getByRole(container, 'group', { name: 'Callback measurements' })?.textContent).toContain('Time available');
+        expect(getByRole(container, 'group', { name: 'Callback measurements' })?.textContent).toContain('Delayed starts');
+        expect(getByRole(container, 'group', { name: 'Callback measurements' })?.textContent).toContain('Processing overruns');
+        expect(tabPanel(container, 'Audio callback')?.textContent).toContain('Callback timing incidents were observed.');
+        expect(tabPanel(container, 'Audio callback')?.textContent).toContain('44100 Hz');
+        expect(getByRole(container, 'group', { name: 'Callback measurements' })?.textContent).toContain('Processing overruns6');
+        expect(getByRole(container, 'group', { name: 'Callback measurements' })?.textContent).toContain('Delayed starts7');
+        expect(getByRole(container, 'group', { name: 'Callback measurements' })?.textContent).toContain('Over time0.89 ms');
     } finally {
         await act(async () => root.unmount());
         container.remove(); delete window.vasio; delete window.electronAPI;
@@ -812,53 +837,50 @@ test('performance view explains physical buffer measurements without suggesting 
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click([...container.querySelectorAll('.view-tabs button')]
-            .find(button => button.textContent === 'Logs')));
-        expect(container.querySelector('.buffer-health')).toBeNull();
-        await act(async () => Simulate.click([...container.querySelectorAll('.view-tabs button')]
-            .find(button => button.textContent === 'Performance')));
-        expect(container.querySelector('.workspace-heading').textContent).toContain('Interface réelle');
-        expect(container.querySelector('.performance-guide').open).toBe(false);
-        expect(container.querySelector('.performance-flow')?.textContent).toContain('ASIO application');
-        expect(container.querySelector('.performance-flow')?.textContent).toContain('Physical ASIO driver');
-        expect(container.querySelector('.performance-flow')?.textContent).toContain('shared ring');
-        expect(container.querySelector('.performance-flow')?.textContent).toContain('next physical callback');
-        expect(container.querySelector('.performance-flow')?.textContent).toContain('not measured');
-        expect(container.querySelector('.transport-health')?.textContent).toContain('AudioApp.exe output');
-        expect(container.querySelector('.routed-app-cpu')?.textContent).toContain('AudioApp.exe');
-        expect(container.querySelector('.routed-app-cpu')?.textContent).toContain('6.3%');
-        expect(container.querySelector('.routed-app-cpu')?.textContent).toContain('112.5%');
-        expect(container.querySelector('.callback-over-budget')?.textContent).toContain('Audio deadline exceeded');
-        await act(async () => Simulate.click([...container.querySelectorAll('.view-tabs button')]
-            .find(button => button.textContent === 'Routing')));
-        const lamps = [...container.querySelectorAll('.patchbay-activity')];
+        await act(async () => Simulate.click(sectionButton(container, 'Logs')));
+        expect(tabPanel(container, 'Audio callback')).toBeNull();
+        await act(async () => Simulate.click(sectionButton(container, 'Performance')));
+        expect(getByText(container, /^Live observations/).parentElement.textContent).toContain('Interface réelle');
+        expect(getByText(container, 'Buffer timing illustration').closest('details').open).toBe(false);
+        expect(tabPanel(container, 'Stage measurements')?.textContent).toContain('ASIO application');
+        expect(tabPanel(container, 'Stage measurements')?.textContent).toContain('Physical ASIO driver');
+        expect(tabPanel(container, 'Stage measurements')?.textContent).toContain('shared ring');
+        expect(tabPanel(container, 'Stage measurements')?.textContent).toContain('next physical callback');
+        expect(tabPanel(container, 'Stage measurements')?.textContent).toContain('not measured');
+        expect(tabPanel(container, 'Transport')?.textContent).toContain('AudioApp.exe output');
+        expect(tabPanel(container, 'Applications')?.textContent).toContain('AudioApp.exe');
+        expect(tabPanel(container, 'Applications')?.textContent).toContain('6.3%');
+        expect(tabPanel(container, 'Applications')?.textContent).toContain('112.5%');
+        expect(getByText(tabPanel(container, 'Applications'), 'Audio deadline exceeded in a sampled callback').textContent).toContain('Audio deadline exceeded');
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
+        const lamps = [...within(graph(container)).getAllByRole('button', { name: /Open Performance for/ })];
         const lamp = lamps.find(button => button.getAttribute('aria-label').includes('PID 43'));
         expect(lamps.find(button => button.getAttribute('aria-label').includes('PID 42')).classList.contains('active')).toBe(true);
         expect(lamp.classList.contains('active')).toBe(false);
-        expect(container.querySelector('.patchbay-capacity').textContent).not.toContain('frames exchanged');
+        expect(within(graph(container)).getAllByText(/^(In \d+\/|ASIO client connected)/).map(element => element.textContent).join(' ')).not.toContain('frames exchanged');
         await act(async () => Simulate.click(lamp));
         expect(container.querySelector('#performance-tab-applications').getAttribute('aria-selected')).toBe('true');
-        const cards = container.querySelectorAll('.routed-app-card');
+        const cards = within(tabPanel(container, 'Applications')).getAllByRole('article');
         expect(cards).toHaveLength(1);
-        expect(container.querySelector('.application-performance-heading h2').textContent).toContain('AudioApp.exe · PID 43');
+        expect(getByRole(container, 'heading', { name: 'AudioApp.exe · PID 43' }).textContent).toContain('AudioApp.exe · PID 43');
         expect(cards[0].textContent).toContain('ASIO callbacks456');
         expect(cards[0].textContent).toContain('Frames exchanged466944');
-        expect(cards[0].querySelectorAll('.analysis-chart')).toHaveLength(2);
-        await act(async () => Simulate.click(container.querySelector('.routed-app-heading button')));
-        expect(container.querySelector('.routed-app-card').textContent).toContain('PID 42');
+        expect(within(cards[0]).getAllByRole('heading', { name: /ASIO callback rate|Exchanged frame rate/ })).toHaveLength(2);
+        await act(async () => Simulate.click(button(container, 'Show all routed applications')));
+        expect(within(tabPanel(container, 'Applications')).getByRole('article').textContent).toContain('PID 42');
         await act(async () => Simulate.click(container.querySelector('#performance-tab-callback')));
-        expect(container.querySelector('.transport-health')?.textContent).toContain('—');
+        expect(tabPanel(container, 'Transport')?.textContent).toContain('—');
         await act(async () => onEvent({ event: 'audio.meter', payload: { endpointId: 'virtual:TimoxVasio:42:output:1', peakDbfs: -12, underruns: 2, overruns: 1 } }));
-        expect(container.querySelector('.transport-table')?.textContent).toContain('AudioApp.exe output21');
-        expect(container.querySelector('.buffer-timeline')?.getAttribute('aria-label')).toContain('2.50 ms of processing within a 21.33 ms block');
-        expect(container.querySelector('.buffer-health').textContent).toContain('5.0 s window');
-        await act(async () => Simulate.click(container.querySelector('.workspace-help')));
-        expect(document.querySelector('.audio-help-dialog').textContent).toContain('Callback timing');
-        expect(document.querySelector('.audio-help-dialog').textContent).toContain('application-to-speaker latency');
+        expect(within(tabPanel(container, 'Transport')).getByRole('table', { hidden: true })?.textContent).toContain('AudioApp.exe output21');
+        expect(getByRole(container, 'img', { name: /of processing within/ })?.getAttribute('aria-label')).toContain('2.50 ms of processing within a 21.33 ms block');
+        expect(tabPanel(container, 'Audio callback').textContent).toContain('5.0 s window');
+        await act(async () => Simulate.click(button(container, /Reading these measurements/)));
+        expect(helpDialog().textContent).toContain('Callback timing');
+        expect(helpDialog().textContent).toContain('application-to-speaker latency');
         await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
         await act(async () => Simulate.click(container.querySelector('#performance-tab-applications')));
-        await act(async () => Simulate.click(container.querySelector('.workspace-help')));
-        expect(document.querySelector('.audio-help-dialog').textContent).toContain('all logical processors');
+        await act(async () => Simulate.click(button(container, /Reading these measurements/)));
+        expect(helpDialog().textContent).toContain('all logical processors');
     } finally {
         await act(async () => root.unmount());
         container.remove(); delete window.vasio; delete window.electronAPI;
@@ -883,12 +905,11 @@ test('performance view refreshes callback timing while it stays open', async () 
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click([...container.querySelectorAll('.view-tabs button')]
-            .find(button => button.textContent === 'Performance')));
-        expect(container.querySelector('.buffer-health')?.textContent).toContain('No callback observation yet');
+        await act(async () => Simulate.click(sectionButton(container, 'Performance')));
+        expect(tabPanel(container, 'Audio callback')?.textContent).toContain('No callback observation yet');
         await act(async () => { jest.advanceTimersByTime(5000); await Promise.resolve(); });
-        expect(container.querySelector('.performance-metrics')?.textContent).toContain('43.8 µs');
-        expect(container.querySelector('.performance-metrics')?.textContent).toContain('Callbacks observed235');
+        expect(getByRole(container, 'group', { name: 'Callback measurements' })?.textContent).toContain('43.8 µs');
+        expect(getByRole(container, 'group', { name: 'Callback measurements' })?.textContent).toContain('Callbacks observed235');
     } finally {
         await act(async () => root.unmount());
         jest.useRealTimers();
@@ -931,15 +952,15 @@ test('switching physical drivers migrates existing hardware connections by chann
         await act(async () => { root.render(<App />); await Promise.resolve(); });
         const driverSelect = [...container.querySelectorAll('select')].find(select => select.value === 'interface-1');
         await act(async () => Simulate.change(driverSelect, { target: { value: '' } }));
-        expect(container.querySelector('.driver-change-blocker').textContent).toContain('choose a driver below');
-        expect(container.querySelector('.migrate-hardware-routes').disabled).toBe(true);
-        expect(container.querySelector('.migrate-hardware-routes').textContent).toBe('Choose a replacement driver first');
+        expect(getByRole(container, 'alert', { name: 'Physical driver change' }).textContent).toContain('choose a driver below');
+        expect(button(container, /Back up and apply driver configuration|Choose a replacement driver first/).disabled).toBe(true);
+        expect(button(container, /Back up and apply driver configuration|Choose a replacement driver first/).textContent).toBe('Choose a replacement driver first');
         await act(async () => Simulate.change(container.querySelector('[aria-label="Replacement physical ASIO driver"]'),
             { target: { value: 'asio4all-1' } }));
-        expect(container.querySelector('.driver-change-blocker').textContent).toContain('Physical driver change not applied');
-        expect(container.querySelector('.migrate-hardware-routes').disabled).toBe(false);
-        expect(container.querySelector('.apply-configuration').disabled).toBe(true);
-        await act(async () => { Simulate.click(container.querySelector('.migrate-hardware-routes'));
+        expect(getByRole(container, 'alert', { name: 'Physical driver change' }).textContent).toContain('Physical driver change not applied');
+        expect(button(container, /Back up and apply driver configuration|Choose a replacement driver first/).disabled).toBe(false);
+        expect(applyButton(container).disabled).toBe(true);
+        await act(async () => { Simulate.click(button(container, /Back up and apply driver configuration|Choose a replacement driver first/));
             await new Promise(resolve => setTimeout(resolve, 0)); });
         expect(applyConfiguration).toHaveBeenCalledTimes(2);
         expect(applyConfiguration.mock.calls[0][0].routes).toEqual([physicalRoute, virtualRoute]);
@@ -1000,13 +1021,12 @@ test.each(['switch', 'backup failure', 'existing recovery'])(
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
         if (scenario === 'existing recovery') {
-            const archive = [...container.querySelectorAll('.driver-change-recovery button')]
-                .find(button => button.textContent.includes('archive the old connections'));
+            const archive = within(getByRole(container, 'alert', { name: 'Driver connection recovery' })).getAllByRole('button').find(button => button.textContent.includes('archive the old connections'));
             await act(async () => Simulate.click(archive));
         } else {
             await act(async () => Simulate.change([...container.querySelectorAll('select')]
                 .find(select => select.value === 'interface-1'), { target: { value: 'new-card' } }));
-            await act(async () => Simulate.click(container.querySelector('.migrate-hardware-routes')));
+            await act(async () => Simulate.click(button(container, /Back up and apply driver configuration|Choose a replacement driver first/)));
         }
         expect(saveDriverBackup).toHaveBeenCalledWith(expect.objectContaining({
             previousConfiguration: expect.objectContaining({ physicalDriverId: 'interface-1', routes: [route, virtualRoute] })
@@ -1021,7 +1041,7 @@ test.each(['switch', 'backup failure', 'existing recovery'])(
             }));
             expect(container.textContent).toContain('driver-backup.json');
         }
-        expect(container.querySelector('.driver-change-recovery')).toBeNull();
+        expect(queryByRole(container, 'alert', { name: 'Driver connection recovery' })).toBeNull();
         expect(window.localStorage.getItem('timoxvasio.hardware-transfer.v1')).toBeNull();
     } finally {
         await act(async () => root.unmount()); container.remove(); window.localStorage.clear();
@@ -1062,16 +1082,15 @@ test.each(['1.0', '1.1'])('failed hardware transfer restores software clock, dor
         });
         await act(async () => Simulate.change(container.querySelector('[aria-label="Clock source"]'), { target: { value: 'asio' } }));
         await act(async () => Simulate.change(container.querySelector('[aria-label="Replacement physical ASIO driver"]'), { target: { value: 'new-card' } }));
-        await act(async () => Simulate.click(container.querySelector('.migrate-hardware-routes')));
+        await act(async () => Simulate.click(button(container, /Back up and apply driver configuration|Choose a replacement driver first/)));
         expect(container.textContent).toContain('Could not clear incompatible hardware routes');
-        const restore = [...container.querySelectorAll('.driver-change-recovery button')]
-            .find(button => button.textContent.includes('Restore previous'));
+        const restore = within(getByRole(container, 'alert', { name: 'Driver connection recovery' })).getAllByRole('button').find(button => button.textContent.includes('Restore previous'));
         expect(restore).toBeDefined();
         await act(async () => Simulate.click(restore));
         expect(window.vasio.applyConfiguration).toHaveBeenLastCalledWith(expect.objectContaining({
             clockSource: { kind: 'software' }, physicalDriverId: null, sampleRate: 96000,
             bufferFrames: 128, routes: [route] }));
-        expect(container.querySelector('.driver-change-recovery')).toBeNull();
+        expect(queryByRole(container, 'alert', { name: 'Driver connection recovery' })).toBeNull();
         expect(container.querySelector('[aria-label="Clock source"]').value).toBe('software');
         expect(container.querySelector('[aria-label="Clock source"]').disabled).toBe(false);
         expect(window.localStorage.getItem('timoxvasio.hardware-transfer.v1')).toBeNull();
@@ -1117,42 +1136,43 @@ test('a connection label and color persist locally without applying audio config
     const container = document.createElement('div');
     document.body.appendChild(container);
     let root = createRoot(container);
+    // Cable labels and VU codes are aria-hidden illustrations. Inspect their shape and wording directly.
     const labels = () => [...container.querySelectorAll('.routing-cable-label.wasapi')].map(label => label.textContent);
     const meterCodes = () => [...container.querySelectorAll('.routing-cable-meter-code')].map(code => code.textContent);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         await act(async () => measureNodes.splice(0).forEach(measure => measure()));
-        expect(document.querySelector('.patchbay-inspector')).toBeNull();
+        expect(queryByRole(document.body, 'dialog', { name: /^(Process configuration|Group connection appearance|Connection properties)$/ })).toBeNull();
         await chooseContextAction(container.querySelector('[data-testid="rf__edge-saved-route"]'), 'Edit this connection…');
-        expect(document.querySelector('.route-label-input').value).toBe('WASAPI L');
+        expect(getByRole(document.body, 'textbox', { name: 'Connection label' }).value).toBe('WASAPI L');
         expect(labels()).toEqual([]);
         expect(meterCodes()).toEqual(['L', 'R']);
         const meters = [...container.querySelectorAll('.routing-cable-meter')];
         expect(meters.map(meter => meter.style.offsetDistance).sort()).toEqual(['34%', '66%']);
-        expect(document.querySelectorAll('.route-color-swatches button')).toHaveLength(13);
-        await act(async () => Simulate.change(document.querySelector('.route-label-input'), { target: { value: 'Headphone' } }));
+        expect(colorVariants().getAllByRole('button')).toHaveLength(13);
+        await act(async () => Simulate.change(getByRole(document.body, 'textbox', { name: 'Connection label' }), { target: { value: 'Headphone' } }));
         expect(meterCodes()).toEqual(['He', 'R']);
-        await act(async () => Simulate.click(document.querySelector('.route-color-swatches button[aria-label="Variant 4"]')));
-        await act(async () => Simulate.change(document.querySelector('.route-visual-editor select'), { target: { value: 'arc' } }));
-        expect(document.querySelector('.route-color-swatches button[aria-pressed="true"]').getAttribute('aria-label')).toBe('Variant 4');
+        await act(async () => Simulate.click(colorVariants().getByRole('button', { name: 'Variant 4' })));
+        await act(async () => Simulate.change(getByRole(document.body, 'combobox', { name: 'Connection style' }), { target: { value: 'arc' } }));
+        expect(colorVariants().getByRole('button', { pressed: true }).getAttribute('aria-label')).toBe('Variant 4');
         expect(document.body.textContent).toContain('Headphone');
         expect(container.textContent).toContain('Configuration applied');
-        expect(container.querySelector('.apply-configuration').disabled).toBe(true);
-        await act(async () => { await Simulate.click(container.querySelector('.apply-configuration')); });
+        expect(applyButton(container).disabled).toBe(true);
+        await act(async () => { await Simulate.click(applyButton(container)); });
         expect(applyConfiguration).not.toHaveBeenCalled();
         await act(async () => root.unmount());
         window.vasio.getState.mockResolvedValue({ ...savedState, routes: [{ ...route, id: 'engine-reassigned-id' }, right] });
         root = createRoot(container);
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         await act(async () => measureNodes.splice(0).forEach(measure => measure()));
         await chooseContextAction(container.querySelector('[data-testid="rf__edge-engine-reassigned-id"]'), 'Edit this connection…');
-        expect(document.querySelector('.route-label-input').value).toBe('Headphone');
+        expect(getByRole(document.body, 'textbox', { name: 'Connection label' }).value).toBe('Headphone');
         expect(labels()).toEqual(['Headphone']);
-        expect(document.querySelector('.route-color-swatches button[aria-pressed="true"]').getAttribute('aria-label')).toBe('Variant 4');
-        expect(document.querySelector('.route-visual-editor select').value).toBe('arc');
-        const labelInput = document.querySelector('.route-label-input');
+        expect(colorVariants().getByRole('button', { pressed: true }).getAttribute('aria-label')).toBe('Variant 4');
+        expect(getByRole(document.body, 'combobox', { name: 'Connection style' }).value).toBe('arc');
+        const labelInput = getByRole(document.body, 'textbox', { name: 'Connection label' });
         await act(async () => Simulate.change(labelInput, { target: { value: '' } }));
         expect(labelInput.value).toBe('');
         expect(labels()).toEqual(['WASAPI L']);
@@ -1193,24 +1213,24 @@ test('bulk appearance edits update several connections without applying audio co
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
-        await chooseContextAction(container.querySelector('.react-flow__pane'), 'Edit appearance of several connections…');
-        const checkboxes = document.querySelectorAll('.bulk-route-checkbox');
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
+        await chooseContextAction(graph(container), 'Edit appearance of several connections…');
+        const checkboxes = within(getByRole(document.body, 'group', { name: 'Connections to customize' })).getAllByRole('checkbox');
         expect(checkboxes).toHaveLength(2);
         for (const checkbox of checkboxes) await act(async () => Simulate.change(checkbox, { target: { checked: true } }));
-        await act(async () => Simulate.change(document.querySelector('.bulk-label-input'), { target: { value: 'Headphone' } }));
-        await act(async () => Simulate.click(document.querySelector('.bulk-apply')));
+        await act(async () => Simulate.change(getByRole(document.body, 'textbox', { name: 'New connection label' }), { target: { value: 'Headphone' } }));
+        await act(async () => Simulate.click(button(document.body, 'Apply appearance to selected')));
         expect(window.localStorage.getItem('timoxvasio.route-visuals.v1')).toContain('Headphone');
-        const [applyLabel, restoreColors] = document.querySelectorAll('.bulk-property-toggle input');
+        const [applyLabel, restoreColors] = ['Apply label', 'Restore block cable colors'].map(name => getByRole(document.body, 'checkbox', { name }));
         await act(async () => Simulate.change(applyLabel, { target: { checked: false } }));
         await act(async () => Simulate.change(restoreColors, { target: { checked: true } }));
-        await act(async () => Simulate.click(document.querySelector('.bulk-apply')));
-        expect(document.querySelector('.bulk-route-list').textContent).toContain('Headphone');
+        await act(async () => Simulate.click(button(document.body, 'Apply appearance to selected')));
+        expect(getByRole(document.body, 'group', { name: 'Connections to customize' }).textContent).toContain('Headphone');
         const visuals = JSON.parse(window.localStorage.getItem('timoxvasio.route-visuals.v1'));
         expect(routes.map(route => visuals[visualKey(route)])).toEqual(routes.map(() => ({ label: 'Headphone', variant: null })));
         expect(container.textContent).toContain('Configuration applied');
-        expect(container.querySelector('.apply-configuration').disabled).toBe(true);
-        await act(async () => { await Simulate.click(container.querySelector('.apply-configuration')); });
+        expect(applyButton(container).disabled).toBe(true);
+        await act(async () => { await Simulate.click(applyButton(container)); });
         expect(applyConfiguration).not.toHaveBeenCalled();
     } finally {
         await act(async () => root.unmount());
@@ -1240,8 +1260,8 @@ test('the GUI waits for API inventory and renders only the returned drivers and 
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); });
-        expect(container.querySelectorAll('.driver-setting')).toHaveLength(0);
-        expect(container.querySelector('.apply-configuration').disabled).toBe(true);
+        expect(within(getByRole(container, 'combobox', { name: 'Physical ASIO driver' })).getAllByRole('option').map(option => option.value)).toEqual(['']);
+        expect(applyButton(container).disabled).toBe(true);
 
         await act(async () => {
             resolveState(state);
@@ -1250,19 +1270,18 @@ test('the GUI waits for API inventory and renders only the returned drivers and 
         });
         expect(container.textContent).toContain('Interface réelle');
         expect(container.textContent).toContain('Application channel profiles');
-        expect(container.querySelector('.setup-physical').compareDocumentPosition(container.querySelector('.setup-profiles'))
+        expect(tabPanel(container, 'Clock').compareDocumentPosition(tabPanel(container, 'ASIO'))
             & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-        expect(container.querySelector('.setup-profiles').textContent).toContain('mixxx.exe');
-        expect(container.querySelector('.setup-profiles').textContent).toContain('255');
-        await act(async () => Simulate.click(container.querySelectorAll('.view-tabs button')[1]));
+        expect(tabPanel(container, 'ASIO').textContent).toContain('mixxx.exe');
+        expect(tabPanel(container, 'ASIO').textContent).toContain('255');
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         expect(container.textContent).not.toContain('Process and channel detail');
-        expect(container.querySelector('.patchbay')).not.toBeNull();
-        expect(container.querySelectorAll('.patchbay-port')).toHaveLength(0);
-        await act(async () => Simulate.click([...container.querySelectorAll('.patchbay-toolbar-actions button')]
-            .find(button => button.textContent === 'Expand all')));
+        expect(graph(container)).not.toBeNull();
+        expect(graphPorts(graph(container))).toHaveLength(0);
+        await act(async () => Simulate.click(within(getByRole(container, 'group', { name: 'Routing graph controls' })).getByRole('button', { name: 'Expand all' })));
         const appNode = container.querySelector('[data-node-key="process:TimoxVasio:42"]');
-        expect(appNode.querySelectorAll('.patchbay-port')).toHaveLength(0);
-        expect(appNode.querySelector('.patchbay-capacity').textContent).toContain('channels allocated, no linked ports shown');
+        expect(graphPorts(appNode)).toHaveLength(0);
+        expect(getByText(appNode, /channels allocated, no linked ports shown/).textContent).toContain('channels allocated, no linked ports shown');
     } finally {
         await act(async () => { root.unmount(); });
         container.remove();
@@ -1297,10 +1316,8 @@ test('Routing assigns a profile to an existing process and preserves other profi
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click([...container.querySelectorAll('.view-tabs button')]
-            .find(button => button.textContent === 'Routing')));
-        await act(async () => Simulate.click([...container.querySelectorAll('.patchbay-toolbar-actions button')]
-            .find(button => button.textContent === 'Expand all')));
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
+        await act(async () => Simulate.click(within(getByRole(container, 'group', { name: 'Routing graph controls' })).getByRole('button', { name: 'Expand all' })));
         await chooseContextAction(container.querySelector('[data-node-key="process:TimoxVasio:42"]'), 'Configure process…');
         const outputChannels = document.querySelector('[aria-label="Process profile output channels"]');
         expect(document.querySelector('[aria-label="Process profile input channels"]').value).toBe('2');
@@ -1308,8 +1325,7 @@ test('Routing assigns a profile to an existing process and preserves other profi
             Simulate.change(outputChannels, { target: { value: '192' } });
         });
         await act(async () => {
-            Simulate.click([...document.querySelectorAll('.patchbay-process-editor button')]
-                .find(button => button.textContent === 'Assign profile to this process'));
+            Simulate.click(processDialog().getByRole('button', { name: 'Assign profile to this process' }));
             await Promise.resolve();
         });
         expect(window.vasio.replaceApplicationProfiles).toHaveBeenCalledWith(profiles);
@@ -1341,14 +1357,12 @@ test('a process profile cannot hide a channel used by a saved connection', async
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click([...container.querySelectorAll('.view-tabs button')]
-            .find(button => button.textContent === 'Routing')));
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         await chooseContextAction(container.querySelector('[data-node-key="process:TimoxVasio:42"]'), 'Configure process…');
-        await act(async () => { Simulate.click([...document.querySelectorAll('.patchbay-process-editor button')]
-            .find(button => button.textContent === 'Assign profile to this process'));
+        await act(async () => { Simulate.click(processDialog().getByRole('button', { name: 'Assign profile to this process' }));
             await Promise.resolve(); });
         expect(replaceApplicationProfiles).not.toHaveBeenCalled();
-        expect(document.querySelector('.patchbay-process-editor').textContent).toContain('Saved connection uses output channel 3');
+        expect(getByRole(document.body, 'dialog', { name: 'Process configuration' }).textContent).toContain('Saved connection uses output channel 3');
     } finally {
         await act(async () => root.unmount()); container.remove();
         delete window.vasio; delete window.electronAPI;
@@ -1385,13 +1399,12 @@ test('removing a process configuration removes its routes and profile while pres
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click([...container.querySelectorAll('.view-tabs button')]
-            .find(button => button.textContent === 'Routing')));
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         await chooseContextAction(container.querySelector('[data-node-key="process:TimoxVasio:42"]'), 'Configure process…');
-        expect(document.querySelector('.patchbay-process-editor').textContent).toContain('2 saved connections');
-        await act(async () => Simulate.click(document.querySelector('.remove-process-configuration')));
-        expect(document.querySelector('.process-remove-confirm').textContent).toContain('Windows process stays open');
-        await act(async () => { Simulate.click(document.querySelector('.process-remove-confirm button'));
+        expect(getByRole(document.body, 'dialog', { name: 'Process configuration' }).textContent).toContain('2 saved connections');
+        await act(async () => Simulate.click(button(document.body, 'Remove this configuration…')));
+        expect(processDialog().getByRole('alert').textContent).toContain('Windows process stays open');
+        await act(async () => { Simulate.click(within(processDialog().getByRole('alert')).getAllByRole('button')[0]);
             await new Promise(resolve => setTimeout(resolve, 0)); });
         expect(applyConfiguration.mock.calls[0][0].routes).toEqual([otherRoute]);
         expect(replaceApplicationProfiles).toHaveBeenCalledWith([]);
@@ -1425,7 +1438,7 @@ test('the API and diagnostics views use local Swagger assets and the diagnostics
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        const tabs = container.querySelectorAll('.view-tabs button');
+        const tabs = applicationSections(container).getAllByRole('button');
         await act(async () => Simulate.click([...tabs].find(button => button.textContent === 'API and Swagger')));
         expect(container.querySelector('iframe[title="TimoxVasio Swagger documentation"]')?.getAttribute('src')).toBe('swagger.html');
         expect(container.textContent).toContain('engine.stop');
@@ -1485,28 +1498,29 @@ test('active channels show meters and the Analyse and API views call documented 
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        const tabs = container.querySelectorAll('.view-tabs button');
+        const tabs = applicationSections(container).getAllByRole('button');
         await act(async () => Simulate.click(tabs[1]));
-        await act(async () => Simulate.contextMenu(container.querySelector('.react-flow__pane'), { clientX: 100, clientY: 100 }));
-        await act(async () => Simulate.click([...document.querySelectorAll('.patchbay-context-menu [role="menuitem"]')]
-            .find(button => button.textContent === 'Process and channel detail')));
+        await act(async () => Simulate.contextMenu(graph(container), { clientX: 100, clientY: 100 }));
+        await act(async () => Simulate.click(within(getByRole(document.body, 'menu')).getByRole('menuitem', { name: 'Process and channel detail' })));
         await act(async () => publishEvent({ event: 'audio.meter', payload: { endpointId: pair.leftEndpointId, peakDbfs: -9, underruns: 0, overruns: 0 } }));
-        expect(document.querySelectorAll('.routing-dialog .channel-meter')).toHaveLength(2);
-        expect(document.querySelector('.routing-dialog').textContent).toContain('-9.0 dBFS');
-        await act(async () => Simulate.click(document.querySelector('.routing-dialog-heading button')));
+        expect(processDetail().getAllByRole('meter')).toHaveLength(2);
+        expect(getByRole(document.body, 'dialog', { name: 'Process and channel detail' }).textContent).toContain('-9.0 dBFS');
+        await act(async () => Simulate.click(processDetail().getByRole('button', { name: 'Close' })));
 
         await act(async () => Simulate.click([...tabs].find(button => button.textContent === 'Analysis')));
-        expect(container.querySelector('.correlation-graph')).not.toBeNull();
-        await act(async () => Simulate.change(container.querySelector('.analysis-view select'), { target: { value: pair.id } }));
-        await act(async () => container.querySelector('.analysis-actions button').click());
+        await activateTab(container, 'Stereo correlation');
+        expect(getByRole(container, 'img', { name: 'Correlation history from minus one to plus one' })).not.toBeNull();
+        await act(async () => Simulate.change(getByRole(container, 'combobox', { name: 'L/R output pair' }), { target: { value: pair.id } }));
+        await act(async () => button(container, 'Start analysis').click());
         expect(window.vasio.startCorrelation).toHaveBeenCalledWith(pair.id);
         await act(async () => publishEvent({ event: 'audio.correlation', payload: { stereoPairId: pair.id,
             leftEndpointId: pair.leftEndpointId, rightEndpointId: pair.rightEndpointId, correlation: -0.5, state: 'measuring' } }));
-        expect(container.querySelector('.correlation-readout strong').textContent).toBe('-0.50');
+        expect(getByText(container, '-0.50').textContent).toBe('-0.50');
 
         await act(async () => Simulate.click([...tabs].find(button => button.textContent === 'API and Swagger')));
         expect(container.textContent).toContain('Console API');
-        await act(async () => container.querySelector('.api-console-panel .analysis-actions button').click());
+        await activateTab(container, 'API console');
+        await act(async () => button(container, 'Run').click());
         expect(window.vasio.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ command: 'engine.start' }));
     } finally {
         await act(async () => { root.unmount(); });
@@ -1547,10 +1561,10 @@ test.each([
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click([...container.querySelectorAll('.view-tabs button')]
-            .find(button => button.textContent === 'Performance')));
-        expect(container.querySelector('.performance-flow').textContent).toContain(message);
-        expect(container.querySelector('.stage-measurements')?.textContent).toContain('—');
+        await act(async () => Simulate.click(sectionButton(container, 'Performance')));
+        await activateTab(container, 'Stage measurements');
+        expect(tabPanel(container, 'Stage measurements').textContent).toContain(message);
+        expect(stageFirstStep(container).textContent).toContain('—');
     } finally {
         await act(async () => root.unmount());
         container.remove(); delete window.vasio; delete window.electronAPI;
@@ -1571,9 +1585,9 @@ test('performance measurements show stages and send documented toggle command', 
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click([...container.querySelectorAll('.view-tabs button')]
-            .find(button => button.textContent === 'Performance')));
-        const flow = container.querySelector('.performance-flow').textContent;
+        await act(async () => Simulate.click(sectionButton(container, 'Performance')));
+        await activateTab(container, 'Stage measurements');
+        const flow = tabPanel(container, 'Stage measurements').textContent;
         expect(flow).toContain('43.8 µs');
         expect(flow).toContain('1.12 ms');
         expect(flow).toContain('4 samples');
@@ -1582,7 +1596,7 @@ test('performance measurements show stages and send documented toggle command', 
         expect(flow).toContain('Discarded blocks: 1');
         expect(flow).toContain('full work the application performs');
         expect(flow).toContain('same complete block; not acoustic latency');
-        await act(async () => { Simulate.change(container.querySelector('.stage-toggle input'), { target: { checked: false } }); await Promise.resolve(); });
+        await act(async () => { Simulate.change(getByLabelText(container, 'Measure stages'), { target: { checked: false } }); await Promise.resolve(); });
         expect(executeCommand).toHaveBeenCalledWith({ id: expect.any(String),
             command: 'performance.measurements.set', payload: { enabled: false } });
     } finally {
@@ -1605,11 +1619,11 @@ test('performance measurements keep separate client observations', async () => {
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click([...container.querySelectorAll('.view-tabs button')]
-            .find(button => button.textContent === 'Performance')));
-        expect(container.querySelectorAll('.transport-steps li:first-child .stage-client')).toHaveLength(2);
-        expect(container.querySelector('.transport-steps li:first-child').textContent).toContain('PID 99');
-        expect(container.querySelector('.transport-steps li:first-child').textContent).toContain('80.0 µs');
+        await act(async () => Simulate.click(sectionButton(container, 'Performance')));
+        await activateTab(container, 'Stage measurements');
+        expect(within(stageFirstStep(container)).getAllByRole('heading', { name: /PID/ })).toHaveLength(2);
+        expect(stageFirstStep(container).textContent).toContain('PID 99');
+        expect(stageFirstStep(container).textContent).toContain('80.0 µs');
     } finally {
         await act(async () => root.unmount());
         container.remove(); delete window.vasio; delete window.electronAPI;
@@ -1629,15 +1643,15 @@ test('performance measurements report rejected command and retain API state', as
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click([...container.querySelectorAll('.view-tabs button')]
-            .find(button => button.textContent === 'Performance')));
-        await act(async () => { Simulate.change(container.querySelector('.stage-toggle input'),
+        await act(async () => Simulate.click(sectionButton(container, 'Performance')));
+        await activateTab(container, 'Stage measurements');
+        await act(async () => { Simulate.change(getByLabelText(container, 'Measure stages'),
             { target: { checked: true } }); await Promise.resolve(); });
         expect(window.vasio.executeCommand).toHaveBeenCalledWith({ id: expect.any(String),
             command: 'performance.measurements.set', payload: { enabled: true } });
-        expect(container.querySelector('.performance-flow [role="alert"]').textContent)
+        expect(within(tabPanel(container, 'Stage measurements')).getByRole('alert').textContent)
             .toContain('Measurement command rejected');
-        expect(container.querySelector('.stage-toggle input').checked).toBe(false);
+        expect(getByLabelText(container, 'Measure stages').checked).toBe(false);
     } finally {
         await act(async () => root.unmount());
         container.remove(); delete window.vasio; delete window.electronAPI;

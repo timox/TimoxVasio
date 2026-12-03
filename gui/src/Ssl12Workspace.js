@@ -329,7 +329,7 @@ export default function Ssl12Workspace({ apiState }) {
         <div className="section-heading"><div><h3>Mixer auxiliary sends</h3>
         <p>Auxiliary sends for all eight mixer strips. Monitor is the main mix. Values show the last level sent by Timox.</p></div></div>
         <div className="ssl12-preamp-grid">
-        {mixerStripNames.map((stripLabel, index) => <article className="ssl12-preamp-channel" key={stripLabel}>
+        {mixerStripNames.map((stripLabel, index) => <article className="ssl12-preamp-channel" key={stripLabel} aria-label={stripLabel}>
                 <h4>{stripLabel}</h4>
                 {indexes.map(busIndex => {
                     const [bus, label] = sendBuses[busIndex];
@@ -435,7 +435,7 @@ export default function Ssl12Workspace({ apiState }) {
             <div className="section-heading"><div><h3 id="ssl12-preamps-title">Analog inputs</h3>
                 <p>Switch phantom power, the 75 Hz high-pass filter and input polarity for each preamp. Inputs 3 and 4 also select the rear Line input. The analog preamp gain stays on the hardware knob; Input mix below is a separate digital level.</p></div></div>
             <div className="ssl12-preamp-grid">
-                {(snapshot?.preamps || []).map(input => <article className="ssl12-preamp-channel" key={input.channel}>
+                {(snapshot?.preamps || []).map(input => <article className="ssl12-preamp-channel" key={input.channel} aria-label={`Input ${input.channel}`}>
                     <h4>Input {input.channel}</h4>
                     {preampControl(input.channel, 'phantom', '48 V', input.phantom)}
                     {preampControl(input.channel, 'highPass', 'High-pass', input.highPass)}
@@ -473,7 +473,7 @@ export default function Ssl12Workspace({ apiState }) {
                 {mixerStripNames.map((label, index) => {
                     const strip = snapshot?.mixerStrips?.[index] || { faderDb: 0, pan: 0, mute: false, solo: false };
                     const pending = snapshot?.pendingMixerStrip === index + 1;
-                    return <article className="ssl12-preamp-channel" key={label}>
+                    return <article className="ssl12-preamp-channel" key={label} aria-label={label}>
                         <h4>{label}</h4>
                         <LevelFader orientation="horizontal" label="Main level" valueDb={strip.faderDb ?? -85}
                             disabled={!snapshot?.available || busy || controlsPending} pending={pending}
@@ -560,7 +560,7 @@ export default function Ssl12Workspace({ apiState }) {
                 <p>Independent master levels. These are the last values sent by Timox.</p></div></div>
             <div className="ssl12-channel-grid ssl12-output-grid">
                 {[["headphoneA", "Headphones A"], ["headphoneB", "Headphones B"]].map(([bus, label]) => {
-                    return <article className="ssl12-preamp-channel" key={bus}>
+                    return <article className="ssl12-preamp-channel" key={bus} aria-label={label}>
                         <h4>{label}</h4>
                         <div className="ssl12-preamp-grid" aria-label={`${label} modes`}>
                             {[['mono', 'Mono', 'monoLastSent'], ['cut', 'Cut', 'cutLastSent'], ['follow', 'Follow Mix 1–2', 'followMixLastSent']].map(([mode, modeLabel, stateKey]) => {

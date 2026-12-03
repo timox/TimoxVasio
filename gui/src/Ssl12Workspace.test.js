@@ -1,6 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Simulate } from 'react-dom/test-utils';
+import { getByRole, queryByRole, within } from '@testing-library/dom';
 import Ssl12Workspace from './Ssl12Workspace';
 
 const initialState = {
@@ -33,8 +34,10 @@ const initialState = {
     error: null
 };
 
-const buttonNamed = (container, label) => [...container.querySelectorAll('button')].find(button => button.textContent === label);
+const buttonNamed = (container, name) => queryByRole(container, 'button', { name });
 const checkSsl360 = container => act(async () => buttonNamed(container, 'Check for SSL 360° processes').click());
+const tabNamed = (container, name) => getByRole(container, 'tab', { name });
+const panelFor = (container, name) => document.getElementById(tabNamed(container, name).getAttribute('aria-controls'));
 
 test('checks for SSL 360 processes before offering a process stop or either control mode', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -54,9 +57,9 @@ test('checks for SSL 360 processes before offering a process stop or either cont
     const root = createRoot(container);
     try {
         await act(async () => root.render(<Ssl12Workspace />));
-        const band = container.querySelector('[aria-label="SSL 12 Direct Control"]');
+        const band = getByRole(container, 'region', { name: 'SSL 12 Direct Control' });
         expect(buttonNamed(band, 'Enable SSL 12 Direct Control').disabled).toBe(true);
-        expect(buttonNamed(band, 'Start SSL 360°')).toBeUndefined();
+        expect(buttonNamed(band, 'Start SSL 360°')).toBeNull();
         expect(window.vasio.getSsl360Processes).not.toHaveBeenCalled();
         expect(window.vasio.ssl12Request).not.toHaveBeenCalled();
         await checkSsl360(band);
@@ -97,76 +100,74 @@ test('SSL 12 workspace groups fader controls by section and sends output fader c
 
         expect(httpRequest).toHaveBeenCalledWith('GET');
         expect(container.textContent).not.toContain('I/O Mode');
-        expect(container.querySelectorAll('#ssl12-routing-panel-inputs input[type="range"]')).toHaveLength(4);
-        expect(container.querySelector('#ssl12-routing-panel-outputs').hidden).toBe(false);
-        expect(container.querySelector('#ssl12-routing-panel-inputs').hidden).toBe(true);
+        expect(within(panelFor(container, 'Inputs')).getAllByRole('slider', { hidden: true })).toHaveLength(4);
+        expect(panelFor(container, 'Outputs').hidden).toBe(false);
+        expect(panelFor(container, 'Inputs').hidden).toBe(true);
 
-        const inputsTab = container.querySelector('#ssl12-routing-tab-inputs');
+        const inputsTab = tabNamed(container, 'Inputs');
         await act(async () => Simulate.click(inputsTab));
-        expect(container.querySelector('#ssl12-routing-panel-inputs').hidden).toBe(false);
-        expect(container.querySelector('#ssl12-routing-panel-outputs').hidden).toBe(true);
-        const outputsTab = container.querySelector('#ssl12-routing-tab-outputs');
+        expect(panelFor(container, 'Inputs').hidden).toBe(false);
+        expect(panelFor(container, 'Outputs').hidden).toBe(true);
+        const outputsTab = tabNamed(container, 'Outputs');
         await act(async () => Simulate.click(outputsTab));
-        expect(container.querySelector('#ssl12-routing-panel-inputs').hidden).toBe(true);
-        expect(container.querySelector('#ssl12-routing-panel-outputs').hidden).toBe(false);
-        expect(container.querySelector('#ssl12-routing-panel-headphones').hidden).toBe(true);
-        const inputSends = container.querySelector('#ssl12-routing-panel-outputs [aria-label="Mixer auxiliary sends"]');
-        expect(inputSends.querySelectorAll('.ssl12-send-fader')).toHaveLength(24);
-        expect(Array.from(inputSends.querySelectorAll('.ssl12-send-fader'))
-            .every(fader => !fader.textContent.includes('Monitor'))).toBe(true);
+        expect(panelFor(container, 'Inputs').hidden).toBe(true);
+        expect(panelFor(container, 'Outputs').hidden).toBe(false);
+        expect(panelFor(container, 'Headphones A/B').hidden).toBe(true);
+        const inputSends = getByRole(container, 'region', { name: 'Mixer auxiliary sends' });
+        const sendFaders = within(inputSends).getAllByRole('slider');
+        expect(sendFaders).toHaveLength(24);
+        expect(within(inputSends).queryAllByRole('slider', { name: /Monitor/ })).toHaveLength(0);
         expect(inputSends.textContent).toContain('Line 3–4');
         expect(inputSends.textContent).toContain('Headphones A');
         expect(inputSends.textContent).toContain('Headphones B');
 
-        const mixerSection = container.querySelector('#ssl12-main-mixer-title').closest('section');
-        const directMonitor = [...mixerSection.querySelectorAll('button')]
-            .find(button => button.textContent === 'Direct to Monitor');
+        const mixer = within(getByRole(container, 'region', { name: 'Main mixer' }));
+        const directMonitor = mixer.getByRole('button', { name: 'Direct to Monitor' });
         expect(directMonitor.getAttribute('aria-pressed')).toBe('true');
         await act(async () => Simulate.click(directMonitor));
         expect(httpRequest).toHaveBeenCalledWith('PUT',
             { directRoute: { strip: 5, enabled: false } });
 
-        const firstSend = inputSends.querySelector('.ssl12-send-fader input[type="range"]');
+        const firstSend = within(within(inputSends).getByRole('article', { name: 'Input 1' }))
+            .getByRole('slider', { name: 'Line 3–4 level' });
         await act(async () => Simulate.change(firstSend, { target: { value: '-6' } }));
         await act(async () => Simulate.pointerUp(firstSend));
         expect(httpRequest).toHaveBeenCalledWith('PUT',
             { strip: 1, bus: 'line34', valueDb: -6 });
 
-        const outputFader = container.querySelector('#ssl12-bus-master-title').closest('section').querySelector('input[type="range"]');
+        const outputFader = getByRole(container, 'slider', { name: 'Monitor master level' });
         await act(async () => Simulate.change(outputFader, { target: { value: '3' } }));
         await act(async () => Simulate.pointerUp(outputFader));
         expect(httpRequest).toHaveBeenCalledWith('PUT',
             { bus: 'monitor', valueDb: 3 });
 
-        const loopback = container.querySelector('#ssl12-loopback-title').closest('section');
-        const loopbackSelect = loopback.querySelector('select');
+        const loopback = within(getByRole(container, 'region', { name: 'Loopback source' }));
+        const loopbackSelect = loopback.getByRole('combobox', { name: 'Source to send' });
         expect([...loopbackSelect.options].map(option => option.value)).toEqual(['0', '1', '2', '3', '4', '5', '6', '7', '8']);
         await act(async () => Simulate.change(loopbackSelect, { target: { value: '8' } }));
-        await act(async () => Simulate.click([...loopback.querySelectorAll('button')].find(button => button.textContent === 'Set source')));
+        await act(async () => Simulate.click(loopback.getByRole('button', { name: 'Set source' })));
         expect(httpRequest).toHaveBeenCalledWith('PUT', { loopbackSource: 8 });
 
-        const firstStrip = mixerSection
-            .querySelector('.ssl12-preamp-channel');
-        await act(async () => Simulate.click(firstStrip.querySelector('button')));
+        const firstStrip = within(mixer.getByRole('article', { name: 'Input 1' }));
+        await act(async () => Simulate.click(firstStrip.getByRole('button', { name: 'Mute' })));
         expect(httpRequest).toHaveBeenCalledWith('PUT',
             { strip: 1, faderDb: 0, pan: 0, mute: true, solo: false });
 
-        const headphonesTab = container.querySelector('#ssl12-routing-tab-headphones');
+        const headphonesTab = tabNamed(container, 'Headphones A/B');
         await act(async () => Simulate.click(headphonesTab));
-        expect(container.querySelector('#ssl12-routing-panel-headphones').hidden).toBe(false);
-        expect(container.querySelector('#ssl12-routing-panel-headphones').textContent).toContain('Headphones A');
-        expect(container.querySelector('#ssl12-routing-panel-headphones').textContent).toContain('Headphones B');
-        const headphoneModes = container.querySelector('#ssl12-routing-panel-headphones');
-        const monoButton = [...headphoneModes.querySelectorAll('button')]
-            .find(button => button.querySelector('span')?.textContent === 'Mono');
+        const headphoneModes = within(getByRole(container, 'tabpanel', { name: 'Headphones A/B' }));
+        expect(headphoneModes.getByRole('heading', { name: 'Headphones A' })).toBeTruthy();
+        expect(headphoneModes.getByRole('heading', { name: 'Headphones B' })).toBeTruthy();
+        const headphonesA = within(headphoneModes.getByRole('article', { name: 'Headphones A' }));
+        const monoButton = headphonesA.getByRole('button', { name: /^Mono/ });
         await act(async () => Simulate.click(monoButton));
         expect(httpRequest).toHaveBeenCalledWith('PUT',
             { bus: 'headphoneA', mode: 'mono', value: true });
 
         await act(async () => Simulate.click(outputsTab));
-        expect(container.querySelector('[aria-label="CUT button assignment"]')).not.toBeNull();
-        expect(container.querySelector('[aria-label="ALT button assignment"]')).not.toBeNull();
-        expect(container.querySelector('[aria-label="TALK button assignment"]')).not.toBeNull();
+        for (const name of ['CUT', 'ALT', 'TALK']) {
+            expect(getByRole(container, 'combobox', { name: `${name} button assignment` })).toBeTruthy();
+        }
     } finally {
         await act(async () => root.unmount());
         container.remove();
@@ -187,11 +188,13 @@ test('shows device status and mixer controls without exposing the reported I/O m
     try {
         await act(async () => root.render(<Ssl12Workspace />));
         await checkSsl360(container);
-        expect(container.querySelector('#ssl12-device-status-title').textContent).toBe('Device status');
+        expect(getByRole(container, 'heading', { name: 'Device status' })).toBeTruthy();
         expect(container.textContent).toContain('S12-TEST');
         expect(container.textContent).not.toContain('I/O Mode');
-        expect(container.querySelectorAll('.ssl12-fader input[type="range"]:disabled')).toHaveLength(0);
-        const inputMix = container.querySelector('#ssl12-routing-panel-inputs .ssl12-fader input[type="range"]');
+        expect(within(container).getAllByRole('slider', { hidden: true }).filter(slider => slider.disabled)).toHaveLength(0);
+        await act(async () => Simulate.click(tabNamed(container, 'Inputs')));
+        const input = within(getByRole(container, 'article', { name: 'Input 1' }));
+        const inputMix = input.getByRole('slider', { name: 'Input mix level' });
         await act(async () => Simulate.change(inputMix, { target: { value: '-6' } }));
         await act(async () => Simulate.pointerUp(inputMix));
         expect(httpRequest).toHaveBeenCalledWith('PUT', expect.objectContaining({ strip: 1, faderDb: -6 }));
@@ -227,11 +230,11 @@ test('keeps the SSL 12 module disabled until explicitly enabled', async () => {
         expect(buttonNamed(container, 'Start SSL 360°').disabled).toBe(false);
         await act(async () => enable.click());
         expect(httpRequest).toHaveBeenCalledWith('PUT', { enabled: true });
-        expect(buttonNamed(container, 'Start SSL 360°')).toBeUndefined();
+        expect(buttonNamed(container, 'Start SSL 360°')).toBeNull();
         await act(async () => buttonNamed(container, 'Disable SSL 12 Direct Control').click());
         expect(httpRequest).toHaveBeenCalledWith('PUT', { enabled: false });
         expect(buttonNamed(container, 'Start SSL 360°').disabled).toBe(false);
-        expect(container.querySelector('#ssl12-device-status-title')).toBeNull();
+        expect(queryByRole(container, 'heading', { name: 'Device status' })).toBeNull();
     } finally {
         await act(async () => root.unmount());
         container.remove();
