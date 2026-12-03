@@ -1538,7 +1538,7 @@ function App() {
                     <div className="subtopic-panel topic-help" id="wasapi-panel-help" role="tabpanel" aria-labelledby="wasapi-tab-help" hidden={wasapiTab !== 'help'}><AudioHelpContent topic="wasapi" /></div>
                 </section>}
                 {activeView === 'channels' && <section className="section routing-workspace-section">
-                    <RoutingPatchbay darkMode={darkMode} sourceGroups={patchbayGroups.sources}
+                    <RoutingPatchbay sourceGroups={patchbayGroups.sources}
                         destinationGroups={patchbayGroups.destinations} routes={configuration?.routes || []}
                         clientRoutings={apiState?.clientRoutings || []}
                         testSignal={apiState?.testSignal}

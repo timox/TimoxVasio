@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 
 const timeLabel = time => new Date(time).toLocaleTimeString();
 
-export function LineChart({ points, title, color = '#198594', unit = '%', limit = 100, emptyMessage, gapColor }) {
+export function LineChart({ points, title, color = 'var(--chart-physical)', unit = '%', limit = 100, emptyMessage, gapColor }) {
     const values = points.filter(point => Number.isFinite(point.value));
     const maximum = Math.max(limit ?? 1, ...values.map(point => point.value));
     const first = points[0]?.time || 0;
@@ -36,13 +36,13 @@ export function LineChart({ points, title, color = '#198594', unit = '%', limit 
             <line x1="42" x2="576" y1="126" y2="126" className="analysis-grid" />
             {limit !== null && <line x1="42" x2="576" y1={y(limit)} y2={y(limit)} className="analysis-limit" />}
             <text x="2" y="27">{maximum.toFixed(0)}{limit === null ? '' : unit}</text><text x="8" y="130">0</text>
-            {gaps.map((line, index) => <polyline key={index} points={line} fill="none" stroke={gapColor} strokeWidth="1" />)}
+            {gaps.map((line, index) => <polyline key={index} points={line} fill="none" stroke={gapColor} strokeWidth="var(--chart-gap-width)" />)}
             {runs.map((line, index) => {
                 if (line.length === 1) {
                     const [cx, cy] = line[0].split(',');
                     return <circle key={index} cx={cx} cy={cy} r="4" fill={color} />;
                 }
-                return <polyline key={index} points={line.join(' ')} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" />;
+                return <polyline key={index} points={line.join(' ')} fill="none" stroke={color} strokeWidth="var(--chart-series-width)" strokeLinejoin="round" />;
             })}
             <text x="42" y="152">{first ? timeLabel(first) : '—'}</text>
             <text x="516" y="152">{last > first ? timeLabel(last) : '—'}</text>
@@ -129,8 +129,8 @@ export default function AnalysisTimeline({ performanceHistory, transportHistory,
                     <label>Routed application <select value={pid || ''} onChange={event => setSelectedPid(event.target.value)}>
                         {pids.map(([clientPid, name]) => <option key={clientPid} value={clientPid}>{name} · PID {clientPid}</option>)}
                     </select></label>
-                    <LineChart points={cpuPoints} title="Application CPU (all logical processors)" color="#6f5bb4" />
-                    <LineChart points={callbackPoints} title="Slowest host callback / block" color="#ad6836" />
+                    <LineChart points={cpuPoints} title="Application CPU (all logical processors)" color="var(--chart-cpu)" />
+                    <LineChart points={callbackPoints} title="Slowest host callback / block" color="var(--chart-callback)" />
                 </div>
             </div>
         </section>

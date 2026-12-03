@@ -4,10 +4,10 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 6px 12px;
-    margin-bottom: 8px;
-    padding: 5px 8px;
-    border: 1px solid var(--border-subtle);
+    gap: var(--spacing-6px) var(--space-3);
+    margin-bottom: var(--space-2);
+    padding: var(--spacing-5px) var(--space-2);
+    border: var(--length-1) solid var(--border-subtle);
     border-radius: var(--radius-card);
     background: var(--surface-header);
 }
@@ -18,30 +18,30 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px;
+    gap: var(--space-1);
     min-width: 0;
 }
 
 .patchbay-viewport-actions {
-    padding-inline-start: 8px;
-    border-inline-start: 1px solid var(--border-subtle);
+    padding-inline-start: var(--space-2);
+    border-inline-start: var(--length-1) solid var(--border-subtle);
 }
 
 .patchbay-graph-toolbar .patchbay-toolbar-control {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    min-width: 34px;
-    min-height: 36px;
-    padding: 6px 8px;
-    border: 1px solid transparent;
+    gap: var(--spacing-6px);
+    min-width: var(--length-34);
+    min-height: var(--length-36);
+    padding: var(--spacing-6px) var(--space-2);
+    border: var(--length-1) solid transparent;
     border-radius: var(--radius-control);
     background: transparent;
     color: var(--text-primary);
-    font-size: 13px;
-    font-weight: 600;
-    line-height: 1.25;
+    font-size: var(--text-control);
+    font-weight: var(--weight-title);
+    line-height: var(--leading-1point-25);
 }
 
 .patchbay-graph-toolbar .patchbay-toolbar-control:hover:not(:disabled),
@@ -55,19 +55,19 @@
 }
 
 .patchbay-graph-toolbar .patchbay-toolbar-control:focus-visible {
-    outline: 2px solid var(--focus);
-    outline-offset: 1px;
+    outline: var(--length-2) solid var(--focus);
+    outline-offset: var(--length-1);
 }
 
 .patchbay-toolbar-icon {
-    flex: 0 0 18px;
-    width: 18px;
-    height: 18px;
+    flex: 0 0 var(--length-18);
+    width: var(--length-18);
+    height: var(--length-18);
     fill: none;
     stroke: var(--accent);
     stroke-linecap: round;
     stroke-linejoin: round;
-    stroke-width: 1.6;
+    stroke-width: var(--stroke-width-1point-6);
 }
 
 .patchbay-toolbar-control:disabled .patchbay-toolbar-icon {
@@ -76,13 +76,13 @@
 
 .patchbay-viewport-zoom {
     display: inline-flex;
-    border: 1px solid var(--border-subtle);
+    border: var(--length-1) solid var(--border-subtle);
     border-radius: var(--radius-control);
     background: var(--surface-inset);
 }
 
 .patchbay-viewport-zoom > .patchbay-toolbar-control {
-    min-height: 34px;
+    min-height: var(--length-34);
     border-radius: 0;
 }
 
@@ -92,11 +92,11 @@
 
 .patchbay-profile-count,
 .patchbay-search-active {
-    padding: 2px 6px;
-    border-radius: 10px;
+    padding: var(--spacing-2px) var(--spacing-6px);
+    border-radius: var(--radius-10);
     background: var(--accent-surface);
     color: var(--text-primary);
-    font-size: 11px;
+    font-size: var(--text-badge);
     font-variant-numeric: tabular-nums;
 }
 
@@ -111,32 +111,32 @@
 
 .patchbay-toolbar-foldout > summary::after {
     content: '';
-    width: 5px;
-    height: 5px;
-    margin: -2px 1px 0 2px;
+    width: var(--length-5);
+    height: var(--length-5);
+    margin: var(--space-minus-2) var(--spacing-1px) 0 var(--spacing-2px);
     border: solid var(--accent);
-    border-width: 0 1.5px 1.5px 0;
-    transform: rotate(45deg);
+    border-width: 0 var(--length-1point-5-2) var(--length-1point-5-2) 0;
+    transform: rotate(var(--angle-45-deg));
 }
 
 .patchbay-toolbar-foldout[open] > summary::after {
-    transform: translateY(3px) rotate(225deg);
+    transform: translateY(var(--length-3)) rotate(var(--angle-225-deg));
 }
 
 .patchbay-toolbar-foldout > div {
     position: absolute;
-    top: calc(100% + 4px);
+    top: calc(100% + var(--length-4));
     inset-inline-start: 0;
-    z-index: 20;
+    z-index: var(--layer-20);
     display: grid;
     box-sizing: border-box;
-    width: min(270px, 100%);
-    gap: 6px;
-    padding: 8px;
-    border: 1px solid var(--border-subtle);
+    width: min(var(--length-270), 100%);
+    gap: var(--spacing-6px);
+    padding: var(--space-2);
+    border: var(--length-1) solid var(--border-subtle);
     border-radius: var(--radius-control);
     background: var(--surface-section);
-    box-shadow: 0 8px 20px #0003;
+    box-shadow: 0 var(--length-8) var(--length-20) var(--patchbay-toolbar-foldout-shadow);
 }
 
 .patchbay-search label {
@@ -146,25 +146,25 @@
 
 .patchbay-focus select {
     width: 100%;
-    min-height: 34px;
+    min-height: var(--length-34);
 }
 
 .patchbay-graph-toolbar .patchbay-action-group {
     display: grid;
-    gap: 4px;
+    gap: var(--space-1);
     min-width: 0;
 }
 
 .patchbay-graph-toolbar .patchbay-action-group + .patchbay-action-group {
-    padding-top: 6px;
-    border-top: 1px solid var(--border-subtle);
+    padding-top: var(--spacing-6px);
+    border-top: var(--length-1) solid var(--border-subtle);
 }
 
 .patchbay-graph-toolbar .patchbay-action-group > span {
-    padding: 2px 6px;
+    padding: var(--spacing-2px) var(--spacing-6px);
     color: var(--text-secondary);
-    font-weight: 600;
-    font-size: 12px;
+    font-weight: var(--weight-title);
+    font-size: var(--text-caption);
 }
 
 .patchbay-graph-toolbar .patchbay-action-group > button,
@@ -184,7 +184,7 @@
     }
 
     .patchbay-graph-toolbar .patchbay-toolbar-foldout > div {
-        width: 270px;
+        width: var(--length-270);
     }
 }
 

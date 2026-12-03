@@ -1,3 +1,5 @@
+import { readThemeNumber } from './theme/read-theme-token';
+
 const clearance = 16;
 const bendCost = 25;
 
@@ -92,6 +94,7 @@ export const circuitPoints = ({ source, target, sourceX, sourceY, targetX, targe
 export const getCircuitPath = (geometry, nodes, lane) => {
     const points = circuitPoints(geometry, nodes, lane);
     if (!points || points.length < 2) return null;
+    const cornerRadius = readThemeNumber('--circuit-corner-radius');
     let path = `M${points[0].x},${points[0].y}`;
     let labelDistance = -1;
     let label = points[0];
@@ -105,7 +108,7 @@ export const getCircuitPath = (geometry, nodes, lane) => {
             label = { x: (before.x + corner.x) / 2, y: (before.y + corner.y) / 2 };
         }
         if (after) {
-            const radius = Math.min(7, length / 2, distance(corner, after) / 2);
+            const radius = Math.min(cornerRadius, length / 2, distance(corner, after) / 2);
             const inset = (a, b) => `${a.x + Math.sign(b.x - a.x) * radius},${a.y + Math.sign(b.y - a.y) * radius}`;
             path += ` L${inset(corner, before)} Q${corner.x},${corner.y} ${inset(corner, after)}`;
         } else path += ` L${corner.x},${corner.y}`;

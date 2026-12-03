@@ -1,5 +1,5 @@
 const STORAGE_KEY = 'timoxvasio.route-visuals.v1';
-export const DEFAULT_ROUTE_COLOR = '#2c6572';
+export const DEFAULT_ROUTE_COLOR = 'var(--legacy-cable-default)';
 const isColor = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 
 export const routeVisualKey = route => JSON.stringify([route.sourceEndpointId, route.destinationEndpointId]);

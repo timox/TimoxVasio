@@ -1,57 +1,44 @@
 /* Routing appearance. WASAPI cables stay solid. */
-.patchbay {
-    --routing-canvas: #edf1f4;
-    --routing-outline: #aebcc7;
-    --routing-text: #263644;
-    --routing-muted-text: #536573;
-    --routing-asio: #326984;
-    --routing-process: #285a91;
-    --routing-wasapi: #28736b;
-    --routing-copy: #8c4e0e;
-    --routing-profile: #87652f;
-    --routing-saved: #687884;
-    --routing-selection: #155d76;
-}
 .patchbay .patchbay-flow,
 .patchbay .patchbay-scroll { background: var(--routing-canvas); border-color: var(--routing-outline); }
-.patchbay .react-flow__background-pattern { fill: #c7d1d9; }
-.patchbay .patchbay-interface { background: #fff; border-color: var(--routing-outline); }
-.patchbay .patchbay-flow .patchbay-interface { box-shadow: 0 2px 7px #2636441a; }
-.patchbay .patchbay-interface-title { color: var(--routing-text); border-bottom-color: #c7d1da; }
+.patchbay .react-flow__background-pattern { fill: var(--routing-grid); }
+.patchbay .patchbay-interface { background: var(--paint-paper); border-color: var(--routing-outline); }
+.patchbay .patchbay-flow .patchbay-interface { box-shadow: 0 var(--length-2) var(--length-7) var(--patchbay-flow-patchbay-interface-shadow-2); }
+.patchbay .patchbay-interface-title { color: var(--routing-text); border-bottom-color: var(--patchbay-interface-title-border-bottom-color); }
 .patchbay .patchbay-interface.physical { border-left-color: var(--routing-asio); }
 .patchbay .patchbay-interface.process { border-left-color: var(--routing-process); }
-.patchbay .patchbay-interface.testSignal { border-left: 4px solid #a63e0b; }
-.patchbay .patchbay-interface.scmixer { border-left: 4px solid #438a80; }
-.patchbay .patchbay-interface.scmixer .patchbay-interface-title { background: #e7f3f1; }
-.patchbay .connection.scmixer-internal { opacity: .86; }
-.patchbay .test-signal-marker { fill: #a63e0b; stroke: #fff; stroke-width: 1.5; pointer-events: none; }
+.patchbay .patchbay-interface.testSignal { border-left: var(--length-4) solid var(--routing-test-signal); }
+.patchbay .patchbay-interface.scmixer { border-left: var(--length-4) solid var(--routing-scmixer); }
+.patchbay .patchbay-interface.scmixer .patchbay-interface-title { background: var(--scmixer-patchbay-interface-title-fill); }
+.patchbay .connection.scmixer-internal { opacity: var(--opacity-point-86); }
+.patchbay .test-signal-marker { fill: var(--routing-test-signal); stroke: var(--paint-paper); stroke-width: var(--stroke-width-1point-5); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .patchbay .test-signal-marker { display: none; } }
-.patchbay .routing-cable-label { position: absolute; transform: translate(calc(-50% + var(--cable-label-x, 0px)), calc(-50% + var(--cable-label-y, 0px))); display: flex; align-items: center; width: max-content; gap: 4px; padding: 2px 5px; border: 1px solid; border-radius: 4px; background: #fff; box-shadow: 0 1px 3px #26364430; font-size: 10px; font-weight: 700; line-height: 14px; white-space: nowrap; pointer-events: none; }
-.routing-cable-label:is([data-cable-tether="above"], [data-cable-tether="below"])::before { content: ''; position: absolute; left: 50%; width: 1px; height: var(--cable-tether-length); background: currentColor; }
+.patchbay .routing-cable-label { position: absolute; transform: translate(calc(var(--length-minus-50-percent) + var(--cable-label-x, 0px)), calc(var(--length-minus-50-percent) + var(--cable-label-y, 0px))); display: flex; align-items: center; width: max-content; gap: var(--space-1); padding: var(--spacing-2px) var(--spacing-5px); border: var(--length-1) solid; border-radius: var(--radius-control); background: var(--paint-paper); box-shadow: 0 var(--length-1) var(--length-3) var(--routing-cable-label-shadow); font-size: var(--font-size-10); font-weight: var(--weight-badge-strong); line-height: var(--leading-14); white-space: nowrap; pointer-events: none; }
+.routing-cable-label:is([data-cable-tether="above"], [data-cable-tether="below"])::before { content: ''; position: absolute; left: var(--length-50-percent); width: var(--length-1); height: var(--cable-tether-length); background: currentColor; }
 .routing-cable-label[data-cable-tether="above"]::before { bottom: 100%; }
 .routing-cable-label[data-cable-tether="below"]::before { top: 100%; }
-.patchbay .routing-cable-label.asio { color: #24536d; border-color: #326984; background: #e5eef4; }
-.patchbay .routing-cable-label.wasapi { color: #225e57; border-color: #28736b; background: #e4f0ed; }
-.patchbay .routing-cable-label.test-signal-label { color: #81320e; border-color: #a63e0b; background: #fff1dd; }
-.patchbay .routing-cable-label .routing-link-icon { width: 14px; height: 14px; flex: 0 0 14px; }
-.patchbay .routing-cable-caption { display: flex; align-items: center; gap: 4px; }
-.patchbay .routing-cable-meter { position: absolute; top: 0; left: 0; width: 44px; height: 44px; offset-anchor: center; offset-rotate: 0deg; pointer-events: none; }
-.patchbay .routing-cable-meter-code { fill: #263644; font-size: 11px; font-weight: 750; text-anchor: middle; }
+.patchbay .routing-cable-label.asio { color: var(--routing-cable-label-asio-text); border-color: var(--routing-cable-label-asio-outline); background: var(--routing-cable-label-asio-fill); }
+.patchbay .routing-cable-label.wasapi { color: var(--routing-cable-label-wasapi-text); border-color: var(--routing-wasapi); background: var(--routing-cable-label-wasapi-fill); }
+.patchbay .routing-cable-label.test-signal-label { color: var(--routing-cable-label-test-signal-label-text); border-color: var(--routing-test-signal); background: var(--routing-cable-label-test-signal-label-fill); }
+.patchbay .routing-cable-label .routing-link-icon { width: var(--length-14); height: var(--length-14); flex: 0 0 var(--length-14); }
+.patchbay .routing-cable-caption { display: flex; align-items: center; gap: var(--space-1); }
+.patchbay .routing-cable-meter { position: absolute; top: 0; left: 0; width: var(--length-44); height: var(--length-44); offset-anchor: center; offset-rotate: 0deg; pointer-events: none; }
+.patchbay .routing-cable-meter-code { fill: var(--routing-text); font-size: var(--text-badge); font-weight: var(--weight-750); text-anchor: middle; }
 .patchbay .routing-level-segments { stroke: var(--routing-canvas); pointer-events: none; }
-.patchbay .patchbay-interface.wasapi { border-color: #83aaa5; border-left: 4px solid var(--routing-wasapi); }
-.patchbay .patchbay-interface.wasapiApp { border-color: #d6bd98; border-left: 4px solid var(--routing-copy); }
-.patchbay .patchbay-interface.profile { border-color: #b79d73; }
-.patchbay .patchbay-interface.saved { border-color: #a0acb5; }
-.patchbay .patchbay-interface.physical .patchbay-interface-title { background: #e5eef4; }
-.patchbay .patchbay-interface.process .patchbay-interface-title { background: #e8eff8; }
-.patchbay .patchbay-interface.wasapi .patchbay-interface-title { background: #e4f0ed; }
-.patchbay .patchbay-interface.wasapiApp .patchbay-interface-title { background: #fbf1e2; }
-.patchbay .patchbay-interface.profile .patchbay-interface-title { background: #f5f0e5; }
-.patchbay .patchbay-interface.saved .patchbay-interface-title { background: #eef1f3; }
+.patchbay .patchbay-interface.wasapi { border-color: var(--patchbay-interface-wasapi-outline); border-left: var(--length-4) solid var(--routing-wasapi); }
+.patchbay .patchbay-interface.wasapiApp { border-color: var(--patchbay-interface-wasapiapp-outline); border-left: var(--length-4) solid var(--routing-copy); }
+.patchbay .patchbay-interface.profile { border-color: var(--patchbay-interface-profile-outline-2); }
+.patchbay .patchbay-interface.saved { border-color: var(--patchbay-interface-saved-outline-2); }
+.patchbay .patchbay-interface.physical .patchbay-interface-title { background: var(--physical-patchbay-interface-title-fill-2); }
+.patchbay .patchbay-interface.process .patchbay-interface-title { background: var(--process-patchbay-interface-title-fill-2); }
+.patchbay .patchbay-interface.wasapi .patchbay-interface-title { background: var(--wasapi-patchbay-interface-title-fill); }
+.patchbay .patchbay-interface.wasapiApp .patchbay-interface-title { background: var(--wasapiapp-patchbay-interface-title-fill); }
+.patchbay .patchbay-interface.profile .patchbay-interface-title { background: var(--profile-patchbay-interface-title-fill-2); }
+.patchbay .patchbay-interface.saved .patchbay-interface-title { background: var(--saved-patchbay-interface-title-fill-2); }
 .patchbay .patchbay-interface[data-block-palette] { border-left-color: var(--block-accent); }
 .patchbay .patchbay-interface[data-block-palette] .patchbay-interface-title { background: var(--block-header); }
 .patchbay .routing-flow-marker,
-.patchbay .routing-level-dot { stroke: #fff; stroke-width: 1.5; pointer-events: none; }
+.patchbay .routing-level-dot { stroke: var(--paint-paper); stroke-width: var(--stroke-width-1point-5); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {
     .patchbay .routing-flow-marker { display: none; }
     .patchbay .react-flow__edge.animated .react-flow__edge-path { animation: none; stroke-dasharray: none; }
@@ -62,25 +49,25 @@
 .patchbay .patchbay-object-icon.wasapiApp { color: var(--routing-copy); }
 .patchbay .patchbay-object-icon.profile, .patchbay .patchbay-legend b.profile { color: var(--routing-profile); }
 .patchbay .patchbay-object-icon.saved, .patchbay .patchbay-legend b.saved { color: var(--routing-saved); }
-.patchbay .patchbay-capacity { color: var(--routing-muted-text); background: #f8fafb; border-bottom-color: #e0e6eb; }
+.patchbay .patchbay-capacity { color: var(--routing-muted-text); background: var(--patchbay-capacity-fill); border-bottom-color: var(--patchbay-capacity-border-bottom-color); }
 .patchbay .patchbay-port-heading, .patchbay .patchbay-level { color: var(--routing-muted-text); }
-.patchbay .patchbay-node-inputs { border-right-color: #dce3e9; }
-.patchbay .patchbay-port { color: var(--routing-text); background: #fff; }
-.patchbay .patchbay-port.linked { background: #eff5f8; color: var(--routing-text); }
-.patchbay .patchbay-port:hover:not(:disabled) { background: #e3edf3; }
+.patchbay .patchbay-node-inputs { border-right-color: var(--patchbay-node-inputs-border-right-color); }
+.patchbay .patchbay-port { color: var(--routing-text); background: var(--paint-paper); }
+.patchbay .patchbay-port.linked { background: var(--patchbay-port-linked-fill); color: var(--routing-text); }
+.patchbay .patchbay-port:hover:not(:disabled) { background: var(--patchbay-port-fill); }
 .patchbay .patchbay-port.selected {
-    background: #dcebf3;
-    color: #163e53;
-    box-shadow: inset 0 0 0 2px var(--routing-selection);
+    background: var(--patchbay-port-selected-fill);
+    color: var(--patchbay-port-selected-text);
+    box-shadow: inset 0 0 0 var(--length-2) var(--routing-selection);
 }
 /* Keep the selected connection's user color on its endpoints. */
 .patchbay .patchbay-port.route-selected {
-    background: #edf3f6;
+    background: var(--patchbay-port-route-selected-fill-2);
     color: var(--routing-text);
-    box-shadow: inset 0 0 0 2px var(--selected-route-color);
+    box-shadow: inset 0 0 0 var(--length-2) var(--selected-route-color);
 }
-.patchbay .patchbay-port:disabled { color: #6a7781; background: #f0f2f4; }
-.patchbay .patchbay-flow-handle.react-flow__handle { background: #fff; border-color: var(--routing-process); }
+.patchbay .patchbay-port:disabled { color: var(--patchbay-port-text); background: var(--patchbay-port-fill-2); }
+.patchbay .patchbay-flow-handle.react-flow__handle { background: var(--paint-paper); border-color: var(--routing-process); }
 .patchbay .patchbay-flow-handle.physical-input,
 .patchbay .patchbay-flow-handle.physical-output { border-color: var(--routing-asio); }
 .patchbay .patchbay-flow-handle.wasapi-capture,
@@ -88,55 +75,55 @@
 .patchbay .patchbay-flow-handle.wasapiApp { border-color: var(--routing-copy); }
 .patchbay .patchbay-port.selected .patchbay-flow-handle { border-color: var(--routing-selection); background: var(--routing-selection); }
 .patchbay .patchbay-port.route-selected .patchbay-flow-handle { border-color: var(--selected-route-color); background: var(--selected-route-color); }
-.patchbay .patchbay-flow-handle:hover { background: #dcebf3; }
+.patchbay .patchbay-flow-handle:hover { background: var(--patchbay-flow-handle-fill); }
 /* A neutral halo separates overlapping cables without replacing their colors. */
-.patchbay .patchbay-flow .react-flow__edge.selected .react-flow__edge-path { filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 2px #526b7d); }
-.patchbay .patchbay-flow .react-flow__edge.subdued { opacity: .38; }
-.patchbay .patchbay-flow .react-flow__edge-text { fill: #855a17; }
-.patchbay .patchbay-flow-controls { border-color: var(--routing-outline); background: #fff; box-shadow: 0 2px 7px #2636441a; }
-.patchbay .patchbay-legend { color: var(--routing-muted-text); background: #f8fafb; border-color: #cbd5dd; }
-.patchbay .patchbay-legend .line { border-top-color: #2c6572; }
-.patchbay .patchbay-legend .line.pending { border-top-color: #2c6572; }
-.patchbay .patchbay-legend .line.muted { border-top-color: #89919a; }
+.patchbay .patchbay-flow .react-flow__edge.selected .react-flow__edge-path { filter: drop-shadow(0 0 var(--length-1) var(--paint-paper)) drop-shadow(0 0 var(--length-2) var(--selected-react-flow-edge-path-filter)); }
+.patchbay .patchbay-flow .react-flow__edge.subdued { opacity: var(--opacity-point-38); }
+.patchbay .patchbay-flow .react-flow__edge-text { fill: var(--patchbay-flow-react-flow-edge-text-fill-2); }
+.patchbay .patchbay-flow-controls { border-color: var(--routing-outline); background: var(--paint-paper); box-shadow: 0 var(--length-2) var(--length-7) var(--patchbay-flow-controls-shadow-2); }
+.patchbay .patchbay-legend { color: var(--routing-muted-text); background: var(--patchbay-legend-fill-2); border-color: var(--patchbay-legend-outline); }
+.patchbay .patchbay-legend .line { border-top-color: var(--patchbay-legend-line-border-top-color); }
+.patchbay .patchbay-legend .line.pending { border-top-color: var(--line-pending-border-top-color); }
+.patchbay .patchbay-legend .line.muted { border-top-color: var(--line-muted-border-top-color); }
 
 /* Larger icons are scoped to graph block headers. */
-.patchbay .routing-type-badge { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 5px; min-height: 28px; padding: 2px 6px; border: 1px solid currentColor; border-radius: 4px; color: var(--routing-process); background: #fff; font-size: 11px; line-height: 16px; font-weight: 700; white-space: nowrap; }
-.patchbay .routing-type-badge > svg:first-child { display: block; flex: 0 0 18px; width: 18px; height: 18px; }
-.patchbay .patchbay-interface-title .routing-type-badge > svg:first-child { flex-basis: 24px; width: 24px; height: 24px; }
+.patchbay .routing-type-badge { display: inline-flex; flex: 0 0 auto; align-items: center; gap: var(--spacing-5px); min-height: var(--length-28); padding: var(--spacing-2px) var(--spacing-6px); border: var(--length-1) solid currentColor; border-radius: var(--radius-control); color: var(--routing-process); background: var(--paint-paper); font-size: var(--text-badge); line-height: var(--leading-16); font-weight: var(--weight-badge-strong); white-space: nowrap; }
+.patchbay .routing-type-badge > svg:first-child { display: block; flex: 0 0 var(--length-18); width: var(--length-18); height: var(--length-18); }
+.patchbay .patchbay-interface-title .routing-type-badge > svg:first-child { flex-basis: var(--length-24); width: var(--length-24); height: var(--length-24); }
 .patchbay .routing-type-badge > span { margin: 0; color: inherit; font-size: inherit; }
-.patchbay .routing-flow-direction { display: inline-flex; align-items: center; gap: 4px; font-size: 11px !important; letter-spacing: .01em; }
-.patchbay .routing-flow-direction .audio-flow-icon { display: block; flex: 0 0 20px; width: 20px; height: 20px; padding: 1px; border-radius: 3px; background: #fff; }
-.patchbay .patchbay-interface-title .routing-flow-direction .audio-flow-icon { flex-basis: 24px; width: 24px; height: 24px; }
-.patchbay .routing-flow-direction.copy { color: #7b460d; }
-.patchbay .routing-flow-direction.input { color: #135b70; }
-.patchbay .routing-flow-direction.output { color: #236445; }
-.patchbay .routing-flow-direction.duplex { color: #334f79; }
+.patchbay .routing-flow-direction { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-badge) !important; letter-spacing: var(--tracking-point-01-em); }
+.patchbay .routing-flow-direction .audio-flow-icon { display: block; flex: 0 0 var(--length-20); width: var(--length-20); height: var(--length-20); padding: var(--spacing-1px); border-radius: var(--radius-3); background: var(--paint-paper); }
+.patchbay .patchbay-interface-title .routing-flow-direction .audio-flow-icon { flex-basis: var(--length-24); width: var(--length-24); height: var(--length-24); }
+.patchbay .routing-flow-direction.copy { color: var(--routing-flow-direction-copy-text); }
+.patchbay .routing-flow-direction.input { color: var(--routing-flow-direction-input-text); }
+.patchbay .routing-flow-direction.output { color: var(--routing-flow-direction-output-text); }
+.patchbay .routing-flow-direction.duplex { color: var(--routing-flow-direction-duplex-text); }
 .patchbay .routing-type-badge.physical { color: var(--routing-asio); }
 .patchbay .routing-type-badge.wasapi { color: var(--routing-wasapi); }
 .patchbay .routing-type-badge.wasapiApp { color: var(--routing-copy); }
 .patchbay .routing-type-badge.profile { color: var(--routing-profile); }
 .patchbay .routing-type-badge.saved { color: var(--routing-saved); }
-.routing-view-tabs { display: flex; gap: 0; margin-bottom: 12px; border-bottom: 1px solid var(--border-subtle); }
-.routing-view-tabs > button { min-width: 84px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; }
-.routing-view-tabs > button[aria-selected="true"] { background: #e5eef4; border-bottom-color: var(--accent); color: var(--text-primary); font-weight: 600; }
+.routing-view-tabs { display: flex; gap: 0; margin-bottom: var(--space-3); border-bottom: var(--length-1) solid var(--border-subtle); }
+.routing-view-tabs > button { min-width: var(--length-84); border: 0; border-bottom: var(--length-2) solid transparent; border-radius: 0; background: transparent; }
+.routing-view-tabs > button[aria-selected="true"] { background: var(--routing-view-tabs-fill); border-bottom-color: var(--accent); color: var(--text-primary); font-weight: var(--weight-title); }
 .routing-view-panel[hidden] { display: none !important; }
-.routing-help { max-width: 900px; padding: 8px 4px 20px; color: var(--routing-text); }
-.routing-help h3 { margin: 0 0 12px; font-size: 18px; }
-.routing-help h4 { margin: 24px 0 12px; font-size: 15px; }
-.routing-help p { max-width: 76ch; line-height: 1.6; margin: 10px 0; }
-.routing-help-types, .routing-help-cables { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 12px 20px; align-items: start; }
-.routing-help dt { display: flex; align-items: center; gap: 10px; min-height: 25px; font-weight: 600; }
-.routing-help dd { margin: 0; max-width: 68ch; line-height: 1.6; color: var(--routing-muted-text); }
-.routing-help .routing-type-badge { font-size: 12px; }
-.routing-help-line { display: inline-block; flex: 0 0 28px; border-top: 3px solid #2c6572; }
-.routing-help-line.flowing { height: 3px; border: 0; background: linear-gradient(90deg, #2c6572 0 24%, transparent 24% 48%, #2c6572 48% 72%, transparent 72%); background-size: 20px 3px; animation: routing-help-flow 0.7s linear infinite; }
-@keyframes routing-help-flow { to { background-position-x: 20px; } }
-.routing-help-line.saved { border-top-width: 2px; }
+.routing-help { max-width: var(--length-900); padding: var(--space-2) var(--space-1) var(--space-5); color: var(--routing-text); }
+.routing-help h3 { margin: 0 0 var(--space-3); font-size: var(--font-size-18); }
+.routing-help h4 { margin: var(--space-6) 0 var(--space-3); font-size: var(--font-size-15); }
+.routing-help p { max-width: var(--length-76-ch); line-height: var(--leading-1point-6); margin: var(--space-10) 0; }
+.routing-help-types, .routing-help-cables { display: grid; grid-template-columns: var(--length-130) minmax(0, 1fr); gap: var(--space-3) var(--space-5); align-items: start; }
+.routing-help dt { display: flex; align-items: center; gap: var(--space-10); min-height: var(--length-25); font-weight: var(--weight-title); }
+.routing-help dd { margin: 0; max-width: var(--length-68-ch); line-height: var(--leading-1point-6); color: var(--routing-muted-text); }
+.routing-help .routing-type-badge { font-size: var(--text-caption); }
+.routing-help-line { display: inline-block; flex: 0 0 var(--length-28); border-top: var(--length-3) solid var(--routing-help-line-border-top); }
+.routing-help-line.flowing { height: var(--length-3); border: 0; background: linear-gradient(var(--angle-90-deg), var(--routing-help-line-flowing-fill) 0 var(--length-24-percent), transparent var(--length-24-percent) var(--length-48-percent), var(--routing-help-line-flowing-fill) var(--length-48-percent) var(--length-72-percent), transparent var(--length-72-percent)); background-size: var(--length-20) var(--length-3); animation: routing-help-flow var(--duration-0point-7-s) linear infinite; }
+@keyframes routing-help-flow { to { background-position-x: var(--length-20); } }
+.routing-help-line.saved { border-top-width: var(--length-2); }
 .routing-help-line.pending { border-top-style: dashed; }
-.routing-help-line.muted { border-top-style: dotted; border-top-color: #89919a; }
-.routing-help-line.selected { border-top-width: 4px; filter: drop-shadow(0 0 2px #526b7d); }
-.routing-help-gain { width: 28px; color: #855a17; text-align: center; }
+.routing-help-line.muted { border-top-style: dotted; border-top-color: var(--routing-help-line-muted-border-top-color); }
+.routing-help-line.selected { border-top-width: var(--length-4); filter: drop-shadow(0 0 var(--length-2) var(--routing-help-line-selected-filter)); }
+.routing-help-gain { width: var(--length-28); color: var(--routing-help-gain-text); text-align: center; }
 @media (max-width: 600px) {
-    .routing-help-types, .routing-help-cables { grid-template-columns: minmax(0, 1fr); gap: 5px; }
-    .routing-help dd { margin-bottom: 14px; }
+    .routing-help-types, .routing-help-cables { grid-template-columns: minmax(0, 1fr); gap: var(--spacing-5px); }
+    .routing-help dd { margin-bottom: var(--space-14); }
 }

@@ -1,3 +1,4 @@
+import { readThemeNumber } from './theme/read-theme-token';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ReactFlow, Background, Handle, Position, useNodesState, useReactFlow } from '@xyflow/react';
@@ -56,7 +57,7 @@ function MidiCanvas({ modelNodes, edges, isValidConnection, onConnect, onSavePos
         onPaneContextMenu={event => { event.preventDefault(); onPaneContextMenu(event); }}
         onNodeContextMenu={(event, node) => { event.preventDefault(); onNodeContextMenu(event, node.id); }}
         onEdgeContextMenu={(event, edge) => { event.preventDefault(); onEdgeContextMenu(event, edge.id); }}>
-        <Background color="#dbe5ea" gap={20} />
+        <Background color="var(--midi-grid)" gap={readThemeNumber('--graph-grid-gap')} />
         <MidiFitView nodeCount={modelNodes.length} />
     </ReactFlow>;
 }
@@ -524,7 +525,7 @@ export default function MidiWorkspace({ api = typeof window !== 'undefined' ? wi
             </div>}
         </div>
         {menu && createPortal(<div className="patchbay-context-menu" role="menu" aria-label="MIDI actions"
-            style={{ left: Math.max(8, menu.x), top: Math.max(8, menu.y) }}
+            style={{ left: Math.max(readThemeNumber('--space-2'), menu.x), top: Math.max(readThemeNumber('--space-2'), menu.y) }}
             onPointerDown={event => event.stopPropagation()}
             onKeyDown={event => { if (event.key === 'Escape') setMenu(null); }}>
             {menu.kind === 'pane' && <>

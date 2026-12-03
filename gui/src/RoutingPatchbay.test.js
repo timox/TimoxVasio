@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Simulate } from 'react-dom/test-utils';
 import { getByLabelText, getByRole, getByText, getByTitle, queryByRole, queryByText, within } from '@testing-library/dom';
 import RoutingPatchbay, { clientRoutingGraph } from './RoutingPatchbay';
-import { blockPalette, cableVariants } from './routing-appearance';
+import { blockPalette, cableVariant, cableVariants } from './routing-appearance';
 import { installPatchbayTestLayout } from './patchbay-test-layout';
 
 installPatchbayTestLayout();
@@ -213,9 +213,9 @@ test('block appearance saves a palette and styles only outgoing links', async ()
     // Renderer assertions on aria-hidden cable geometry, animation and VU SVG internals.
     const edge = id => container.querySelector(`[data-testid="rf__edge-${id}"] .react-flow__edge-path`);
     const levelDots = id => [...container.querySelectorAll(`[data-testid="rf__edge-${id}"] .routing-level-dot`)];
-    const renderGraph = (shortTermLufs, changes, peakDbfs = -12, darkMode = false) => {
+    const renderGraph = (shortTermLufs, changes, peakDbfs = -12) => {
         const currentRoutes = [inbound, { ...outbound, ...changes }];
-        return act(async () => root.render(<RoutingPatchbay darkMode={darkMode} sourceGroups={[appSource, sourceGroups[1]]}
+        return act(async () => root.render(<RoutingPatchbay sourceGroups={[appSource, sourceGroups[1]]}
             destinationGroups={[appInput, wasapi]} routes={currentRoutes} confirmedRoutes={currentRoutes}
             activeRoutes={[inbound, { ...currentRoutes[1], sourceEndpointId: runtimeOutput.id }]}
             meters={{ [runtimeOutput.id]: { peakDbfs, shortTermLufs },
@@ -240,12 +240,12 @@ test('block appearance saves a palette and styles only outgoing links', async ()
         await renderGraph(-30);
         expect(edge('outbound').style.stroke).toBe(cableVariants(blockPalette('ocean'))[4]);
         const savedAppearance = window.localStorage.getItem(storageKey);
-        await renderGraph(-30, undefined, -12, true);
-        const darkOcean = blockPalette('ocean', true);
+        expect(cableVariant({ color: '#2c6572' })).toBe(null);
+        expect(cableVariant({ color: '#23515b' })).toBe(4);
         expect(block.dataset.blockPalette).toBe('ocean');
-        expect(block.style.getPropertyValue('--block-header')).toBe(darkOcean.header);
-        expect(edge('outbound').style.stroke).toBe(cableVariants(darkOcean)[4]);
-        expect(edge('inbound').style.stroke).toBe(blockPalette('default', true).cable);
+        expect(block.style.getPropertyValue('--block-header')).toBe('var(--palette-ocean-header)');
+        expect(edge('outbound').style.stroke).toBe('var(--palette-ocean-cable-4)');
+        expect(edge('inbound').style.stroke).toBe(blockPalette('default').cable);
         expect(window.localStorage.getItem(storageKey)).toBe(savedAppearance);
         await renderGraph(-30);
         expect(edge('outbound').style.stroke).toBe(cableVariants(blockPalette('ocean'))[4]);

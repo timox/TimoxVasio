@@ -1,68 +1,68 @@
 .audio-help-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 1500;
+    z-index: var(--layer-1500);
     display: grid;
     place-items: center;
-    padding: 24px;
-    background: rgb(24 33 43 / 42%);
+    padding: var(--space-6);
+    background: var(--audio-help-backdrop-fill);
 }
 .audio-help-dialog {
     display: flex;
     flex-direction: column;
-    width: min(680px, 100%);
-    max-height: min(780px, calc(100vh - 48px));
+    width: min(var(--length-680), 100%);
+    max-height: min(var(--length-780), calc(var(--length-100-vh) - var(--length-48)));
     min-height: 0;
     overflow: hidden;
     background: var(--surface-panel);
     color: var(--text-primary);
-    border: 1px solid var(--border-strong);
+    border: var(--length-1) solid var(--border-strong);
     border-radius: var(--radius-card);
-    box-shadow: 0 16px 48px rgb(24 33 43 / 24%);
-    font: 14px/1.6 'Segoe UI Variable Text', 'Segoe UI', Arial, sans-serif;
+    box-shadow: 0 var(--length-16) var(--length-48) var(--audio-help-dialog-shadow);
+    font: var(--text-card-title)/var(--length-1point-6) var(--font-sans);
 }
-.audio-help-dialog[data-topic="wasapi"] { width: min(900px, 100%); }
+.audio-help-dialog[data-topic="wasapi"] { width: min(var(--length-900), 100%); }
 .audio-help-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex: 0 0 auto;
-    gap: 16px;
-    padding: 16px 24px;
-    border-bottom: 1px solid var(--border-subtle);
+    gap: var(--space-4);
+    padding: var(--space-4) var(--space-6);
+    border-bottom: var(--length-1) solid var(--border-subtle);
 }
-.audio-help-header h2 { margin: 0; font-size: 18px; font-weight: 600; color: var(--text-primary); }
+.audio-help-header h2 { margin: 0; font-size: var(--font-size-18); font-weight: var(--weight-title); color: var(--text-primary); }
 .audio-help-header button { flex-shrink: 0; }
-.audio-help-body { overflow-y: auto; overscroll-behavior: contain; padding: 20px 24px 28px; }
-.audio-help-content { max-width: 72ch; font: 14px/1.6 'Segoe UI Variable Text', 'Segoe UI', Arial, sans-serif; }
-.audio-help-content--wasapi { max-width: 900px; }
-.audio-help-content--wasapi > p, .audio-help-content--wasapi > section { max-width: 72ch; }
-.audio-help-content p { margin: 8px 0 12px; color: var(--text-secondary); }
+.audio-help-body { overflow-y: auto; overscroll-behavior: contain; padding: var(--space-5) var(--space-6) var(--space-28); }
+.audio-help-content { max-width: var(--length-72-ch); font: var(--text-card-title)/var(--length-1point-6) var(--font-sans); }
+.audio-help-content--wasapi { max-width: var(--length-900); }
+.audio-help-content--wasapi > p, .audio-help-content--wasapi > section { max-width: var(--length-72-ch); }
+.audio-help-content p { margin: var(--space-2) 0 var(--space-3); color: var(--text-secondary); }
 .audio-help-content .audio-help-intro { margin-top: 0; color: var(--text-primary); }
-.audio-help-content section + section { margin-top: 24px; }
-.audio-help-content h3 { margin: 0 0 8px; font-size: 14px; font-weight: 650; color: var(--text-primary); }
-.audio-adhesion-diagram { margin: 16px 0 22px; padding: 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-card); background: var(--surface-inset); }
-.audio-adhesion-diagram svg { display: block; width: 100%; height: auto; font-family: 'Segoe UI Variable Text', 'Segoe UI', Arial, sans-serif; }
-.audio-adhesion-diagram figcaption { max-width: 80ch; margin-top: 8px; color: var(--text-secondary); font-size: 12px; }
-.audio-adhesion-diagram .adhesion-section-title { fill: var(--text-primary); font-size: 13px; font-weight: 700; }
-.audio-adhesion-diagram .adhesion-node { fill: var(--surface-card); stroke: var(--border-strong); stroke-width: 1.5; }
+.audio-help-content section + section { margin-top: var(--space-6); }
+.audio-help-content h3 { margin: 0 0 var(--space-2); font-size: var(--text-card-title); font-weight: var(--weight-badge); color: var(--text-primary); }
+.audio-adhesion-diagram { margin: var(--space-4) 0 var(--space-22); padding: var(--space-3); border: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-card); background: var(--surface-inset); }
+.audio-adhesion-diagram svg { display: block; width: 100%; height: auto; font-family: var(--font-sans); }
+.audio-adhesion-diagram figcaption { max-width: var(--length-80-ch); margin-top: var(--space-2); color: var(--text-secondary); font-size: var(--text-caption); }
+.audio-adhesion-diagram .adhesion-section-title { fill: var(--text-primary); font-size: var(--text-control); font-weight: var(--weight-badge-strong); }
+.audio-adhesion-diagram .adhesion-node { fill: var(--surface-card); stroke: var(--border-strong); stroke-width: var(--stroke-width-1point-5); }
 .audio-adhesion-diagram .adhesion-driver { fill: var(--accent-surface); stroke: var(--accent); }
-.audio-adhesion-diagram .adhesion-graph { fill: #e7f0eb; stroke: var(--success); }
-.audio-adhesion-diagram .adhesion-windows { fill: #f2f4f5; }
-.audio-adhesion-diagram .adhesion-device { fill: #fff8e8; stroke: var(--warning); }
-.audio-adhesion-diagram .adhesion-copy, .audio-adhesion-diagram .adhesion-source { fill: #eef0f8; stroke: #685397; }
-.audio-adhesion-diagram .adhesion-node-title { fill: var(--text-primary); font-size: 12px; font-weight: 650; }
-.audio-adhesion-diagram .adhesion-node-subtitle { fill: var(--text-secondary); font-size: 10px; }
-.audio-adhesion-diagram .adhesion-link { stroke: var(--accent); stroke-width: 2; }
-.audio-adhesion-diagram .adhesion-original-link { stroke: var(--success); stroke-width: 2; }
-.audio-adhesion-diagram .adhesion-copy-link { fill: none; stroke: #685397; stroke-width: 2; }
+.audio-adhesion-diagram .adhesion-graph { fill: var(--audio-adhesion-diagram-adhesion-graph-fill); stroke: var(--success); }
+.audio-adhesion-diagram .adhesion-windows { fill: var(--audio-adhesion-diagram-adhesion-windows-fill); }
+.audio-adhesion-diagram .adhesion-device { fill: var(--audio-adhesion-diagram-adhesion-device-fill); stroke: var(--warning); }
+.audio-adhesion-diagram .adhesion-copy, .audio-adhesion-diagram .adhesion-source { fill: var(--audio-adhesion-diagram-adhesion-copy-fill); stroke: var(--audio-adhesion-diagram-adhesion-copy-stroke); }
+.audio-adhesion-diagram .adhesion-node-title { fill: var(--text-primary); font-size: var(--text-caption); font-weight: var(--weight-badge); }
+.audio-adhesion-diagram .adhesion-node-subtitle { fill: var(--text-secondary); font-size: var(--font-size-10); }
+.audio-adhesion-diagram .adhesion-link { stroke: var(--accent); stroke-width: var(--stroke-width-2); }
+.audio-adhesion-diagram .adhesion-original-link { stroke: var(--success); stroke-width: var(--stroke-width-2); }
+.audio-adhesion-diagram .adhesion-copy-link { fill: none; stroke: var(--audio-adhesion-diagram-adhesion-copy-link-stroke); stroke-width: var(--stroke-width-2); }
 .audio-adhesion-diagram marker path { fill: currentColor; }
 .audio-adhesion-diagram #adhesion-arrow path { fill: var(--accent); }
-.audio-adhesion-diagram #adhesion-copy-arrow path { fill: #685397; }
-.audio-help-dialog :focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
+.audio-adhesion-diagram #adhesion-copy-arrow path { fill: var(--audio-adhesion-diagram-fill); }
+.audio-help-dialog :focus-visible { outline: var(--length-2) solid var(--focus); outline-offset: var(--length-minus-3); }
 @media (max-width: 600px) {
-    .audio-help-backdrop { padding: 10px; }
-    .audio-help-dialog { max-height: calc(100vh - 20px); }
-    .audio-help-header { padding: 12px 16px; }
-    .audio-help-body { padding: 16px; }
+    .audio-help-backdrop { padding: var(--space-10); }
+    .audio-help-dialog { max-height: calc(var(--length-100-vh) - var(--length-20)); }
+    .audio-help-header { padding: var(--space-3) var(--space-4); }
+    .audio-help-body { padding: var(--space-4); }
 }

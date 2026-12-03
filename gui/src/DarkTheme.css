@@ -3,14 +3,14 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
-    gap: 8px 16px;
+    gap: var(--space-2) var(--space-4);
     min-width: 0;
 }
 
 .App-header .app-theme-toggle {
     display: inline-grid;
-    width: 30px;
-    height: 30px;
+    width: var(--length-30);
+    height: var(--length-30);
     min-height: 0;
     place-items: center;
     padding: 0;
@@ -19,42 +19,15 @@
     color: var(--text-secondary);
 }
 
+.app-theme-toggle svg {
+    width: var(--theme-icon-size);
+    height: var(--theme-icon-size);
+}
+
 .App-header .app-theme-toggle:hover {
     border-color: transparent;
     background: var(--accent-surface);
     color: var(--text-primary);
-}
-
-:root[data-timox-dark],
-:root[data-timox-dark] .App {
-    color-scheme: dark;
-    --surface-page: #181b20;
-    --surface-app: var(--surface-page);
-    --surface-header: #1d2228;
-    --surface-section: var(--surface-header);
-    --surface-card: #252b33;
-    --surface-panel: #22272e;
-    --surface-inset: #1b2026;
-    --surface-raised: #2c343d;
-    --surface-control: var(--surface-inset);
-    --line-subtle: #3b4550;
-    --line-strong: #798792;
-    --border-subtle: var(--line-subtle);
-    --border-strong: var(--line-strong);
-    --border-control: var(--line-strong);
-    --text-primary: #e7edf3;
-    --text-secondary: #bac5cf;
-    --text-muted: #a6b2be;
-    --accent: #90ccd4;
-    --accent-strong: #b6e0e5;
-    --accent-surface: #2b3d45;
-    --focus: #f1c784;
-    --success: #8bd0a8;
-    --warning: #efc281;
-    --danger: #f3a9a9;
-    --success-surface: #23352e;
-    --warning-surface: #362d22;
-    --danger-surface: #3a292e;
 }
 
 :root[data-timox-dark] {
@@ -94,7 +67,7 @@
 
 [data-timox-dark] .confirmation-panel::backdrop,
 [data-timox-dark] :is(.routing-dialog-backdrop, .audio-help-backdrop) {
-    background: rgb(5 10 14 / 72%);
+    background: var(--confirmation-panel-fill-dark);
 }
 
 [data-timox-dark] :is(button:not(.app-theme-toggle), input:not([type]), input[type="text"], input[type="number"], select, textarea) {
@@ -138,7 +111,7 @@
     .quick-routing-add, .bulk-apply):not(:disabled),
 [data-timox-dark] .transport-steps li::before {
     background: var(--accent);
-    color: #112128;
+    color: var(--view-tabs-actions-apply-configuration-text-dark);
 }
 
 [data-timox-dark] :is(.view-tabs-actions .apply-configuration, .apply-configuration, .save-profiles,
@@ -191,31 +164,16 @@
 [data-timox-dark] .audio-adhesion-diagram .adhesion-graph { fill: var(--success-surface); }
 [data-timox-dark] .audio-adhesion-diagram .adhesion-windows { fill: var(--surface-raised); }
 [data-timox-dark] .audio-adhesion-diagram .adhesion-device { fill: var(--warning-surface); }
-[data-timox-dark] .audio-adhesion-diagram :is(.adhesion-copy, .adhesion-source) { fill: #33304b; stroke: #b7a8e3; }
-[data-timox-dark] .audio-adhesion-diagram .adhesion-copy-link { stroke: #b7a8e3; }
-[data-timox-dark] .audio-adhesion-diagram #adhesion-copy-arrow path { fill: #b7a8e3; }
+[data-timox-dark] .audio-adhesion-diagram :is(.adhesion-copy, .adhesion-source) { fill: var(--audio-adhesion-diagram-adhesion-copy-fill-dark); stroke: var(--audio-adhesion-diagram-adhesion-copy-stroke-dark); }
+[data-timox-dark] .audio-adhesion-diagram .adhesion-copy-link { stroke: var(--audio-adhesion-diagram-adhesion-copy-link-stroke-dark); }
+[data-timox-dark] .audio-adhesion-diagram #adhesion-copy-arrow path { fill: var(--audio-adhesion-diagram-fill-dark); }
 
 [data-timox-dark] .route-color-swatches :is(button, button:hover:not(:disabled)) {
     background: var(--swatch);
     border-color: var(--surface-card);
 }
 
-[data-timox-dark] .patchbay {
-    --routing-canvas: #15191e;
-    --patchbay-grid: #333c46;
-    --routing-outline: #525f6d;
-    --routing-text: var(--text-primary);
-    --routing-muted-text: var(--text-muted);
-    --routing-asio: #89bedf;
-    --routing-process: #b4a9e3;
-    --routing-wasapi: #81c6b6;
-    --routing-copy: #e9af76;
-    --routing-profile: #d9c58f;
-    --routing-saved: #a7b6c4;
-    --routing-selection: var(--accent);
-}
-
-[data-timox-dark] .patchbay .react-flow__background-pattern { fill: var(--patchbay-grid); }
+[data-timox-dark] .patchbay .react-flow__background-pattern { fill: var(--routing-grid); }
 
 [data-timox-dark] .patchbay .react-flow__attribution { background: var(--routing-canvas); }
 [data-timox-dark] .patchbay .react-flow__attribution a { color: var(--routing-muted-text); }
@@ -231,7 +189,7 @@
 [data-timox-dark] .patchbay .patchbay-interface.wasapiApp { --block-tint: var(--routing-copy); }
 [data-timox-dark] .patchbay .patchbay-interface.profile { --block-tint: var(--routing-profile); }
 [data-timox-dark] .patchbay .patchbay-interface.saved { --block-tint: var(--routing-saved); }
-[data-timox-dark] .patchbay .patchbay-interface.scmixer { --block-tint: #83b9ab; }
+[data-timox-dark] .patchbay .patchbay-interface.scmixer { --block-tint: var(--routing-scmixer); }
 [data-timox-dark] .patchbay .patchbay-interface.testSignal { --block-tint: var(--warning); }
 
 [data-timox-dark] .patchbay .patchbay-interface {
@@ -263,7 +221,7 @@
 }
 
 [data-timox-dark] .patchbay .patchbay-port.linked {
-    background: color-mix(in srgb, var(--block-tint, var(--routing-outline)) 10%, var(--surface-card));
+    background: color-mix(in srgb, var(--block-tint, var(--routing-outline)) var(--length-10-percent), var(--surface-card));
     color: var(--routing-text);
 }
 
@@ -273,7 +231,7 @@
 }
 
 [data-timox-dark] .patchbay .patchbay-port.route-selected {
-    box-shadow: inset 0 0 0 2px var(--selected-route-color);
+    box-shadow: inset 0 0 0 var(--length-2) var(--selected-route-color);
 }
 
 [data-timox-dark] .patchbay .patchbay-signal-meter-track { background: var(--routing-outline); }
@@ -306,7 +264,7 @@
 
 [data-timox-dark] .patchbay .routing-cable-label {
     background: var(--surface-card);
-    border-color: color-mix(in srgb, currentColor 50%, var(--surface-card));
+    border-color: color-mix(in srgb, currentColor var(--length-50-percent), var(--surface-card));
     color: var(--routing-text);
 }
 
@@ -324,5 +282,5 @@
 }
 
 [data-timox-dark] .patchbay .patchbay-flow .react-flow__edge.selected .react-flow__edge-path {
-    filter: drop-shadow(0 0 1px var(--routing-selection));
+    filter: drop-shadow(0 0 var(--length-1) var(--routing-selection));
 }

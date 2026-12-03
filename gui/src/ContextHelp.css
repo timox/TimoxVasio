@@ -3,19 +3,19 @@ button.context-help {
     flex: 0 0 auto;
     align-items: center;
     justify-content: center;
-    min-width: 26px;
-    min-height: 26px;
-    width: 26px;
-    height: 26px;
+    min-width: var(--length-26);
+    min-height: var(--length-26);
+    width: var(--length-26);
+    height: var(--length-26);
     padding: 0;
-    border: 1px solid var(--border-subtle);
-    border-radius: 50%;
+    border: var(--length-1) solid var(--border-subtle);
+    border-radius: var(--radius-50-percent);
     background: transparent;
     color: var(--text-secondary);
-    font-size: 13px;
-    font-weight: 600;
-    line-height: 1;
+    font-size: var(--text-control);
+    font-weight: var(--weight-title);
+    line-height: var(--leading-1);
     vertical-align: middle;
 }
 button.context-help:hover { background: var(--accent-surface); color: var(--accent); border-color: var(--accent); }
-button.context-help:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+button.context-help:focus-visible { outline: var(--length-2) solid var(--focus); outline-offset: var(--length-2); }

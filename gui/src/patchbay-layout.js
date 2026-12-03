@@ -1,7 +1,9 @@
+import { readThemeNumber } from './theme/read-theme-token';
+
 const columnGap = 160;
 const rowGap = 72;
 const groupGap = 112;
-export const patchbayNodeWidth = 380;
+export const patchbayNodeWidth = () => readThemeNumber('--patchbay-node-width');
 const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 const positive = (value, fallback) => Number.isFinite(value) && value > 0 ? value : fallback;
 
@@ -19,9 +21,10 @@ export const arrangePatchbayNodes = (nodes, edges = []) => {
             incoming.get(target).add(source);
         }
     });
+    const defaultWidth = patchbayNodeWidth();
     const size = id => {
         const node = byId.get(id);
-        return { width: positive(node.measured?.width, patchbayNodeWidth),
+        return { width: positive(node.measured?.width, defaultWidth),
             height: positive(node.measured?.height, positive(node.data?.layoutHeight, 150)) };
     };
     // Collapse strongly connected components before assigning directed ranks.
