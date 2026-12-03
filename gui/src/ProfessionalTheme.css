@@ -205,7 +205,7 @@ button:disabled { opacity: var(--opacity-1); color: var(--text-muted); backgroun
 .patchbay-flow .patchbay-interface { width: 100%; margin: 0; box-shadow: 0 var(--length-2) var(--length-8) var(--patchbay-flow-patchbay-interface-shadow); }
 .patchbay-flow .patchbay-interface-title { cursor: grab; }
 .patchbay-flow .react-flow__node.dragging .patchbay-interface-title { cursor: grabbing; }
-.patchbay-flow .patchbay-node-ports:not(.single-sided) .patchbay-port { font-size: var(--text-badge); }
+.patchbay-flow .patchbay-node-ports:not(.single-column) .patchbay-port { font-size: var(--text-badge); }
 .patchbay-flow .patchbay-port { overflow: visible; }
 .patchbay-flow .react-flow__edge-path { cursor: pointer; }
 .patchbay-flow .react-flow__edge.selected .react-flow__edge-path { filter: drop-shadow(0 0 var(--length-3) var(--paint-paper)); }
@@ -234,9 +234,9 @@ button:disabled { opacity: var(--opacity-1); color: var(--text-muted); backgroun
 .patchbay-interface.profile .patchbay-interface-title { background: var(--profile-patchbay-interface-title-fill); }
 .patchbay-interface.saved .patchbay-interface-title { background: var(--saved-patchbay-interface-title-fill); }
 .patchbay-node-ports { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.patchbay-node-ports.single-sided { display: block; }
+.patchbay-node-ports.single-column { display: block; }
 .patchbay-node-inputs { border-right: var(--length-1) solid var(--border-subtle); }
-.patchbay-node-ports.single-sided .patchbay-node-inputs { border-right: 0; }
+.patchbay-node-ports.single-column .patchbay-node-inputs { border-right: 0; }
 .patchbay-port-heading { display: block; padding: var(--spacing-6px) var(--space-9) var(--spacing-3px); color: var(--text-secondary); font-size: var(--text-badge); font-weight: var(--weight-badge-strong); text-transform: uppercase; letter-spacing: var(--tracking-point-03-em); }
 .patchbay-unused-ports { display: block; width: 100%; min-height: var(--length-28); padding: var(--space-1) var(--space-10); border: 0; border-top: var(--length-1) solid var(--border-subtle); border-radius: 0; background: transparent; color: var(--accent); text-align: left; font-size: var(--text-caption); }
 .patchbay-unused-ports:hover { background: var(--accent-surface); }
@@ -269,7 +269,7 @@ button:disabled { opacity: var(--opacity-1); color: var(--text-muted); backgroun
 .patchbay-interface ul { list-style: none; padding: var(--spacing-3px) 0; }
 .patchbay-interface li { margin: 0; }
 .patchbay-port { position: relative; z-index: var(--layer-2); display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--length-34); padding: var(--space-1) var(--space-10); border: 0; border-radius: 0; background: var(--paint-paper); color: var(--text-primary); text-align: left; font-size: var(--text-card-title); font-weight: var(--weight-body); }
-.patchbay-node-ports:not(.single-sided) .patchbay-port { padding-inline: var(--spacing-6px); font-size: var(--text-control); }
+.patchbay-node-ports:not(.single-column) .patchbay-port { padding-inline: var(--spacing-6px); font-size: var(--text-control); }
 .patchbay-port + .patchbay-port { border-top: var(--length-1) solid var(--border-subtle); }
 .patchbay-port.source { justify-content: flex-end; }
 .patchbay-port.destination { justify-content: flex-start; }
@@ -307,7 +307,7 @@ button:disabled { opacity: var(--opacity-1); color: var(--text-muted); backgroun
 .patchbay-flow .patchbay-group-toggle strong { font-weight: var(--weight-badge); }
 .patchbay-flow .patchbay-group-toggle span:last-child { font-size: var(--text-control); }
 .patchbay-flow .patchbay-port-heading { font-size: var(--text-caption); }
-.patchbay-flow .patchbay-node-ports:not(.single-sided) .patchbay-port { font-size: var(--text-control); }
+.patchbay-flow .patchbay-node-ports:not(.single-column) .patchbay-port { font-size: var(--text-control); }
 .patchbay-flow .patchbay-port { font-weight: var(--weight-450); }
 .patchbay-flow .patchbay-level, .patchbay-flow .patchbay-lufs { font-size: var(--text-badge); }
 .patchbay-inspector { min-width: 0; padding: var(--space-3); border: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-surface); background: var(--paint-paper); }

@@ -32,6 +32,12 @@ export default function PatchbayNode({ node, fullNode, layout, palette, routes, 
     };
     const inputs = capacity('inputs', 'inputChannels', 'destinationEndpointId');
     const outputs = capacity('outputs', 'outputChannels', 'sourceEndpointId');
+    const isPhysicalDriver = !!node.physicalDriverId;
+    const singleColumn = isPhysicalDriver || !node.inputs.length || !node.outputs.length;
+    const destinationHeading = isPhysicalDriver ? 'Hardware outputs' : 'Inputs';
+    const sourceHeading = isPhysicalDriver ? 'Hardware inputs' : 'Outputs';
+    const inputCapacity = isPhysicalDriver ? outputs : inputs;
+    const outputCapacity = isPhysicalDriver ? inputs : outputs;
     const client = [...fullNode.inputs, ...fullNode.outputs].find(group => group.clientPid != null);
     const activity = client?.activity;
     const observed = activity?.available && activity.stable;
@@ -67,7 +73,7 @@ export default function PatchbayNode({ node, fullNode, layout, palette, routes, 
         <div className="patchbay-capacity" title="Connected channels / available channel capacity">
             {node.type === 'process' && !hasAllocatedAsioChannels ? 'ASIO client connected · no channels allocated' :
                 node.type === 'process' && !hasVisiblePorts ? 'ASIO client connected · channels allocated, no linked ports shown' :
-                    `In ${inputs.used}/${inputs.available} · Out ${outputs.used}/${outputs.available} used`}
+                    `In ${inputCapacity.used}/${inputCapacity.available} · Out ${outputCapacity.used}/${outputCapacity.available} used`}
         </div>
         {renaming && createPortal(<div className="routing-dialog-backdrop"><div className="routing-dialog" role="dialog" aria-modal="true" aria-label="Rename block">
         <h2>Rename block</h2><form className="patchbay-node-editor" onSubmit={event => {
@@ -78,9 +84,15 @@ export default function PatchbayNode({ node, fullNode, layout, palette, routes, 
                 onChange={event => onRenameChange(event.target.value)} />
             <button type="submit">Save</button><button type="button" onClick={onCancelRename}>Cancel</button>
         </form></div></div>, document.body)}
-        {!collapsed && hasVisiblePorts && <div className={`patchbay-node-ports${node.inputs.length && node.outputs.length ? '' : ' single-sided'}`}>
-            {node.inputs.length > 0 && <div className="patchbay-node-inputs"><span className="patchbay-port-heading">Inputs</span><PatchbayPorts groups={node.inputs} side="destination" {...portActions} /></div>}
-            {node.outputs.length > 0 && <div className="patchbay-node-outputs"><span className="patchbay-port-heading">Outputs</span><PatchbayPorts groups={node.outputs} side="source" {...portActions} /></div>}
+        {!collapsed && hasVisiblePorts && <div className={`patchbay-node-ports${singleColumn ? ' single-column' : ''}${isPhysicalDriver ? ' hardware-sections' : ''}`}>
+            {node.inputs.length > 0 && <div className="patchbay-node-inputs" role="group" aria-label={destinationHeading}>
+                <span className="patchbay-port-heading">{destinationHeading}</span>
+                <PatchbayPorts groups={node.inputs} side="destination" {...portActions} />
+            </div>}
+            {node.outputs.length > 0 && <div className="patchbay-node-outputs" role="group" aria-label={sourceHeading}>
+                <span className="patchbay-port-heading">{sourceHeading}</span>
+                <PatchbayPorts groups={node.outputs} side="source" {...portActions} />
+            </div>}
         </div>}
         {!collapsed && showPortDisclosure && unusedCount > 0 && node.type !== 'testSignal' &&
             <button type="button" className="patchbay-unused-ports nodrag nopan" aria-expanded={showUnused}

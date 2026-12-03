@@ -138,6 +138,7 @@ const graphNodes = (sources, destinations, sourceGroups, destinationGroups) => {
         if (group.clientRoutingNodeKey) return group.clientRoutingNodeKey;
         if (group.clientRoutingProcessKey) return `process:${group.clientRoutingProcessKey}`;
         if (group.bridgeId) return `wasapi:${group.bridgeId}`;
+        if (group.physicalDriverId) return `physical:${group.physicalDriverId}`;
         if (group.id.startsWith('profile:') || group.id.startsWith('saved:')) {
             const name = processName(group);
             const runtimes = runtimesByName.get(name);
@@ -149,10 +150,11 @@ const graphNodes = (sources, destinations, sourceGroups, destinationGroups) => {
     const nodes = new Map();
     const add = (group, side) => {
         const key = nodeKey(group);
-        if (!nodes.has(key)) nodes.set(key, { key, label: group.label, type: group.clientRoutingNodeKey ? 'scmixer' : group.id.startsWith('profile:') ? 'profile' :
+        if (!nodes.has(key)) nodes.set(key, { key, label: group.physicalDriverName || group.label, type: group.clientRoutingNodeKey ? 'scmixer' : group.id.startsWith('profile:') ? 'profile' :
             group.id.startsWith('saved:') ? 'saved' :
             group.badgeType || (group.bridgeId ? 'wasapi' : group.kind.startsWith('physical') ? 'physical' : 'process'),
-            bridgeId: group.bridgeId, bridgeKind: group.bridgeKind, readOnly: !!group.readOnly, inputs: [], outputs: [] });
+            bridgeId: group.bridgeId, bridgeKind: group.bridgeKind, physicalDriverId: group.physicalDriverId,
+            readOnly: !!group.readOnly, inputs: [], outputs: [] });
         const node = nodes.get(key);
         node.readOnly ||= !!group.readOnly && !group.clientRoutingProcessKey;
         if ((node.type === 'profile' || node.type === 'saved') && !group.id.startsWith('profile:') && !group.id.startsWith('saved:')) {
@@ -319,6 +321,20 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     const allLinkedDestinations = new Set(routes.map(route => route.destinationEndpointId));
     const allNodes = graphNodes(graphSourceGroups, graphDestinationGroups, graphSourceGroups, graphDestinationGroups);
     const allNodesByKey = new Map(allNodes.map(node => [node.key, node]));
+    const layoutFor = (key, saved = nodeLayout) => {
+        const node = allNodesByKey.get(key);
+        if (!node) return saved[key] || {};
+        const source = node.outputs[0];
+        const destination = node.inputs[0];
+        if (!node.physicalDriverId) return saved[key] || saved[layoutKey(source || destination, source ? 'source' : 'destination')] || {};
+        return {
+            ...saved[`source:${node.physicalDriverId}:input`],
+            ...saved[`physical:${node.physicalDriverId}:input`],
+            ...saved[`destination:${node.physicalDriverId}:output`],
+            ...saved[`physical:${node.physicalDriverId}:output`],
+            ...saved[key]
+        };
+    };
     const nodeKeyByGroup = new Map(allNodes.flatMap(node => [
         ...node.outputs.map(group => [`source:${group.id}`, node.key]),
         ...node.inputs.map(group => [`destination:${group.id}`, node.key])
@@ -336,13 +352,18 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         const applicationKey = applicationAppearanceKeys.get(nodeKey);
         return appearanceKeyCounts.get(applicationKey) === 1 ? applicationKey : nodeKey;
     };
+    const blockAppearanceFor = (key, saved = blockAppearance) => {
+        const driverId = allNodesByKey.get(key)?.physicalDriverId;
+        if (!driverId) return saved[appearanceFor(key)];
+        return { ...saved[`physical:${driverId}:output`], ...saved[`physical:${driverId}:input`], ...saved[key] };
+    };
     const portPresentation = new Map(allNodes.map(node => {
         const inputs = node.inputs.flatMap(group => group.endpoints);
         const outputs = node.outputs.flatMap(group => group.endpoints);
         const unusedCount = inputs.filter(port => !allLinkedDestinations.has(port.id)).length +
             outputs.filter(port => !allLinkedSources.has(port.id)).length;
         return [node.key, { unusedCount, compactByDefault: inputs.length + outputs.length > 8,
-            preference: blockAppearance[appearanceFor(node.key)]?.showUnusedPorts }];
+            preference: blockAppearanceFor(node.key)?.showUnusedPorts }];
     }));
     const focusGroups = (groups, linked, side) => groups.map(group => {
         const ports = portPresentation.get(groupKey(side, group));
@@ -360,7 +381,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         selectedSourceId !== TEST_SIGNAL_SOURCE_ID;
     const sourceAppearance = route => {
         const group = sourceGroupByEndpoint.get(route.sourceEndpointId);
-        return group && blockAppearance[appearanceFor(groupKey('source', group))];
+        return group && blockAppearanceFor(groupKey('source', group));
     };
     const routeTypeFor = route => [route.sourceEndpointId, route.destinationEndpointId].some(id => isWasapiEndpoint(describeEndpoint(id, endpointIndex))) ? 'wasapi' : 'asio';
     const defaultRouteLabel = route => {
@@ -437,7 +458,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     const selectedRouteVisible = !!(selectedRoute && routeVisible(selectedRoute));
     const hiddenRouteCount = routes.filter(route => !routeVisible(route)).length;
     const saveNodePosition = (nodeId, position) => setNodeLayout(current => ({ ...current,
-        [nodeId]: { ...current[nodeId], x: position.x, y: position.y } }));
+        [nodeId]: { ...layoutFor(nodeId, current), x: position.x, y: position.y } }));
     const openContextMenu = (event, kind, id = null) => {
         contextMenuTrigger.current = event.target?.closest('[tabindex]') || document.activeElement;
         setContextMenu({ kind, id, x: event.clientX ?? 0, y: event.clientY ?? 0 });
@@ -483,7 +504,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
             const next = { ...current };
             for (const nodeKey of nodeKeys) {
                 const key = appearanceFor(nodeKey);
-                next[key] = { palette: 'default', outgoing: 'default', ...next[key], [field]: value };
+                next[key] = { palette: 'default', outgoing: 'default', ...blockAppearanceFor(nodeKey, next), [field]: value };
             }
             return next;
         });
@@ -499,18 +520,16 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     };
 
     const setAllGroupsCollapsed = collapsed => {
-        setCollapsedGroups(Object.fromEntries([
-            ...sourceGroups.map(group => [groupKey('source', group), collapsed]),
-            ...destinationGroups.map(group => [groupKey('destination', group), collapsed])
-        ]));
+        setCollapsedGroups(Object.fromEntries(allNodes.map(node => [node.key, collapsed])));
         if (collapsed) selectSource(null);
     };
 
-    const showConnectionView = () => {
+    const expandAll = () => {
         setFocusPairId('');
         setSourceSearch(''); setDestinationSearch('');
         setAllGroupsCollapsed(false);
-        showConnectedPorts(allNodes);
+        const keys = allNodes.filter(node => portPresentation.get(node.key).unusedCount > 0).map(node => node.key);
+        setAppearanceField(keys, 'showUnusedPorts', true);
         selectSource(null);
     };
 
@@ -540,7 +559,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         const nodeKey = node.key;
         const fullNode = allNodesByKey.get(nodeKey) || node;
         return <PatchbayNode node={node} fullNode={fullNode} layout={layout} collapsed={collapsed}
-            palette={blockPalette(blockAppearance[appearanceFor(nodeKey)]?.palette)}
+            palette={blockPalette(blockAppearanceFor(nodeKey)?.palette)}
             routes={routes} focusedRoutes={focusedRoutes} profiles={profiles}
             filtering={!!(sourceSearch.trim() || destinationSearch.trim())}
             unusedCount={portPresentation.get(nodeKey).unusedCount} showPortDisclosure={showPortDisclosure}
@@ -558,7 +577,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
             renaming={editingNodeKey === nodeKey} renameDraft={renameDraft} onRenameChange={setRenameDraft}
             onCancelRename={() => setEditingNodeKey(null)}
             onRename={label => {
-                setNodeLayout(current => ({ ...current, [nodeKey]: { ...current[nodeKey], label } }));
+                setNodeLayout(current => ({ ...current, [nodeKey]: { ...layoutFor(nodeKey, current), label } }));
                 setEditingNodeKey(null);
             }}
             portActions={{ allLinkedDestinations, selectedSourceId, selectedKind, isConnectionAllowed, selectedRoute, disabled, selectSource, connect, meters, routingCapabilities }} />;
@@ -586,7 +605,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         if (!readOnly) {
             items.push({ label: 'Rename block…', action: () => {
                 setEditingNodeKey(key);
-                setRenameDraft(nodeLayout[key]?.label || label);
+                setRenameDraft(layoutFor(key).label || label);
             } });
             if (!['physical', 'wasapi', 'wasapiApp', 'testSignal'].includes(type)) {
                 const name = label.split(' · ')[0].trim();
@@ -645,7 +664,10 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     const columnY = [30, 30, 30];
     const defaultNodeWidth = patchbayNodeWidth();
     const flowNodes = nodes.map(node => {
-        const column = ['physical', 'wasapi', 'wasapiApp', 'testSignal'].includes(node.type) ? node.outputs.length ? 0 : 2 : 1;
+        const fullNode = allNodesByKey.get(node.key);
+        const duplexDriver = fullNode.physicalDriverId && fullNode.inputs.length && fullNode.outputs.length;
+        const column = !duplexDriver && ['physical', 'wasapi', 'wasapiApp', 'testSignal'].includes(node.type)
+            ? fullNode.outputs.length ? 0 : 2 : 1;
         const groups = [...node.inputs, ...node.outputs];
         const portCount = groups.reduce((total, group) => total + group.endpoints.length, 0);
         const collapsed = groups.length && isCollapsed(groups[0], node.inputs.length ? 'destination' : 'source');
@@ -653,8 +675,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         const blockHeight = (collapsed ? 66 : 82 + portCount * 35 + disclosureHeight) + (node.type === 'testSignal' ? 74 : 0);
         const base = { x: 30 + column * (defaultNodeWidth + 75), y: columnY[column] };
         columnY[column] += blockHeight + 36;
-        const legacyGroup = node.outputs[0] || node.inputs[0];
-        const layout = nodeLayout[node.key] || nodeLayout[layoutKey(legacyGroup, node.outputs.length ? 'source' : 'destination')] || {};
+        const layout = layoutFor(node.key);
         const handleLayoutKey = collapsed ? 'collapsed' : [...node.inputs, ...node.outputs].map(group =>
             `${group.id}[${group.endpoints.map(endpoint => endpoint.id).join(',')}]`).join('|');
         return { id: node.key, type: 'patchbay', style: { width: defaultNodeWidth }, position: { x: layout.x ?? base.x + (layout.dx || 0),
@@ -686,7 +707,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         const testSignalFlowing = testSignal?.active && route.sourceEndpointId === TEST_SIGNAL_SOURCE_ID && state === 'active' && !route.mute;
         const visual = routeVisuals[routeVisualKey(route)];
         const customLabel = visual?.label?.trim();
-        const blockStyle = blockAppearance[appearanceFor(source)];
+        const blockStyle = blockAppearanceFor(source);
         const outgoing = OUTGOING_LINK_STYLES.find(preset => preset.id === visual?.outgoing)
             || OUTGOING_LINK_STYLES.find(preset => preset.id === blockStyle?.outgoing) || OUTGOING_LINK_STYLES[0];
         const color = route.mute ? 'var(--cable-muted)' : testSignalFlowing ? 'var(--routing-test-signal)' : cableColor(blockPalette(blockStyle?.palette), visual);
@@ -754,9 +775,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
             for (const { id, position } of arranged) {
                 const model = models.get(id);
                 if (!model) continue;
-                const group = model.outputs[0] || model.inputs[0];
-                const previous = current[id] || current[layoutKey(group, model.outputs.length ? 'source' : 'destination')] || {};
-                next[id] = { ...previous, ...position };
+                next[id] = { ...layoutFor(id, current), ...position };
             }
             return next;
         });
@@ -779,7 +798,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
             graphVisible={routingTab === 'graph'} configurationActions={configurationActions} configurationNotice={configurationNotice}
             filtersActive={Boolean(sourceSearch.trim() || destinationSearch.trim() || effectiveFocusPairId)}
             onClearFilters={() => { setSourceSearch(''); setDestinationSearch(''); setFocusPairId(''); }}
-            onExpandAll={showConnectionView} onCollapseAll={() => setAllGroupsCollapsed(true)}
+            onExpandAll={expandAll} onCollapseAll={() => setAllGroupsCollapsed(true)}
             onRevealConnection={routes.length ? () => revealRoute(selectedRoute || routes[0], true) : undefined}
             hasSelection={Boolean(selectedSourceId)} onCancelSelection={() => selectSource(null)}
             onResetLayout={Object.keys(nodeLayout).length ? () => { setNodeLayout({}); setLayoutResetVersion(current => current + 1); } : undefined}
@@ -1105,7 +1124,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
             </div>)}</div>
         </div></div>, document.body)}
         {contextMenu && <PatchbayContextMenu contextMenu={contextMenu} contextNode={contextNode} contextMenuRef={contextMenuRef}
-            appearance={contextNode && blockAppearance[appearanceFor(contextNode.key)]}
+            appearance={contextNode && blockAppearanceFor(contextNode.key)}
             showAppearance={showAppearance} chooseAppearance={chooseAppearance} onAction={menuAction}
             sections={contextMenuSections} />}
         </div>

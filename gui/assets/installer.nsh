@@ -37,27 +37,30 @@
   ${EndIf}
 !macroend
 
-!macro customHeader
-  !include "getProcessInfo.nsh"
-  Var pid
-!macroend
-
-!macro customCheckAppRunning
-  !insertmacro _CHECK_APP_RUNNING
-  ${If} $perMachineInstallationFolder != ""
-  ${AndIf} ${FileExists} "$perMachineInstallationFolder\resources\backend\PwarAsioClient.exe"
-    ; Electron Builder moves the old installation before customInstall runs.
+!macro stopInstalledTimox INSTALL_ROOT
+  ${If} "${INSTALL_ROOT}" != ""
+  ${AndIf} ${FileExists} "${INSTALL_ROOT}\TimoxVasio.exe"
     InitPluginsDir
     File /oname=$PLUGINSDIR\stop-preview-processes.ps1 "${PROJECT_DIR}\assets\stop-preview-processes.ps1"
-    nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\stop-preview-processes.ps1" -InstallRoot "$perMachineInstallationFolder" -StopPwarOnly'
+    nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\stop-preview-processes.ps1" -InstallRoot "${INSTALL_ROOT}"'
     Pop $0
     ${If} $0 != 0
       ${IfNot} ${Silent}
-        MessageBox MB_ICONSTOP "Close the installed PWAR client before continuing."
+        MessageBox MB_ICONSTOP "Close TimoxVasio and its modules before continuing."
       ${EndIf}
+      SetErrorLevel 1
       Abort
     ${EndIf}
   ${EndIf}
+!macroend
+
+!macro customCheckAppRunning
+  !ifdef BUILD_UNINSTALLER
+    !insertmacro stopInstalledTimox "$INSTDIR"
+  !else
+    ; Electron Builder moves the previous installation before customInstall.
+    !insertmacro stopInstalledTimox "$perMachineInstallationFolder"
+  !endif
 !macroend
 
 !macro customPageAfterChangeDir
@@ -109,8 +112,6 @@
 
 !macro customInstall
   ; NSIS itself is 32-bit. Write the native ASIO and COM keys explicitly.
-  File /oname=$PLUGINSDIR\stop-preview-processes.ps1 "${PROJECT_DIR}\assets\stop-preview-processes.ps1"
-  nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\stop-preview-processes.ps1" -InstallRoot "$INSTDIR" -DriverPath "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.7\TimoxVasio.dll" -StopAllTimox'
   SetRegView 64
   CreateDirectory "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.7"
   SetOutPath "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.7"
@@ -172,8 +173,6 @@
 !macro customUnInstall
   ; Upgrades must retain the driver until customInstall writes the new version.
   ${IfNot} ${isUpdated}
-    ; The GUI intentionally detaches the engine, so stop only processes owned by this install.
-    nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\installer\stop-preview-processes.ps1" -InstallRoot "$INSTDIR" -DriverPath "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.7\TimoxVasio.dll" -StopAllTimox'
     SetRegView 64
     ReadRegStr $R0 HKLM "SOFTWARE\Classes\CLSID\{A4D39126-78CB-4D89-9E0A-54494D4F5856}\InprocServer32" ""
     ${If} $R0 == "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.7\TimoxVasio.dll"

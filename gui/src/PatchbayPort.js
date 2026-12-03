@@ -4,7 +4,11 @@ import { Handle, Position } from '@xyflow/react';
 import { meterPeakDbfs } from './patchbay-rules';
 import { meterFraction, routeAllowed, signalPresent } from './audio-capabilities';
 
-const shortPortName = endpoint => endpoint.name.replace(/^TimoxVasio .+? (In|Out) (\d+)/, '$1 $2');
+const shortPortName = (endpoint, group) => {
+    const prefix = `${group.physicalDriverName} · `;
+    if (group.physicalDriverName && endpoint.name.startsWith(prefix)) return endpoint.name.slice(prefix.length);
+    return endpoint.name.replace(/^TimoxVasio .+? (In|Out) (\d+)/, '$1 $2');
+};
 
 function PatchbayPort({ group, endpoint, side, allLinkedDestinations, selectedSourceId, selectedKind, isConnectionAllowed, selectedRoute, disabled, selectSource, connect, meters, routingCapabilities }) {
     const handleType = group.badgeType === 'wasapiApp' ? 'wasapiApp' : group.kind;
@@ -22,7 +26,7 @@ function PatchbayPort({ group, endpoint, side, allLinkedDestinations, selectedSo
                 else connect(endpoint.id, group.kind); }}>
             {side === 'destination' && <Handle type="target" id={endpoint.id} position={Position.Left}
                 isConnectable={!disabled && !group.readOnly} className={`patchbay-flow-handle ${handleType}`} />}
-            <span>{shortPortName(endpoint)}</span>
+            <span>{shortPortName(endpoint, group)}</span>
             {meters[endpoint.meterEndpointId || endpoint.id]?.peakDbfs != null && (() => {
                 const meter = meters[endpoint.meterEndpointId || endpoint.id];
                 const peak = meterPeakDbfs(meter);

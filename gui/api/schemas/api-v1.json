@@ -62,9 +62,169 @@
     }
   ],
   "definitions": {
-    "routingEndpointKind": {"enum":["physical-input","physical-output","virtual-input","virtual-output","wasapi-capture","wasapi-render","native-source","native-destination"]},
-    "routingEndpointMetadata": {"type":"object","required":["id","kind","driverId","direction","channel","stereoPairId"],"properties":{"id":{"type":"string","minLength":1},"direction":{"enum":["input","output"]},"channel":{"type":"integer","minimum":1},"kind":{"$ref":"#/definitions/routingEndpointKind"},"driverId":{"type":["string","null"]},"stereoPairId":{"type":["string","null"],"description":"Identifier of the adjacent channel pair when applicable."},"processId":{"type":"integer","minimum":1},"processName":{"type":"string"},"bridgeId":{"type":"string"}},"additionalProperties":false},
-    "routingCapabilities": {"type":"object","required":["softwareClock","routeCompatibility","meter"],"properties":{"softwareClock":{"type":"object","required":["sampleRate","bufferFrames"],"properties":{"sampleRate":{"type":"object","required":["minimum","maximum"],"properties":{"minimum":{"type":"integer","minimum":1},"maximum":{"type":"integer","minimum":1}},"additionalProperties":false},"bufferFrames":{"type":"object","required":["minimum","maximum"],"properties":{"minimum":{"type":"integer","minimum":1},"maximum":{"type":"integer","minimum":1}},"additionalProperties":false}},"additionalProperties":false},"routeCompatibility":{"type":"object","propertyNames":{"$ref":"#/definitions/routingEndpointKind"},"additionalProperties":{"type":"array","items":{"$ref":"#/definitions/routingEndpointKind"}}},"meter":{"type":"object","required":["presenceDbfs","floorDbfs","ceilingDbfs","floorLufs","ceilingLufs"],"properties":{"presenceDbfs":{"type":"number"},"floorDbfs":{"type":"number"},"ceilingDbfs":{"type":"number"},"floorLufs":{"type":"number"},"ceilingLufs":{"type":"number"}},"additionalProperties":false}},"additionalProperties":false},
+    "routingEndpointKind": {
+      "enum": [
+        "physical-input",
+        "physical-output",
+        "virtual-input",
+        "virtual-output",
+        "wasapi-capture",
+        "wasapi-render",
+        "native-source",
+        "native-destination"
+      ]
+    },
+    "routingEndpointMetadata": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "driverId",
+        "direction",
+        "channel",
+        "stereoPairId"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "direction": {
+          "enum": [
+            "input",
+            "output"
+          ]
+        },
+        "channel": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "kind": {
+          "$ref": "#/definitions/routingEndpointKind"
+        },
+        "driverId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stereoPairId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Identifier of the adjacent channel pair when applicable."
+        },
+        "processId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "processName": {
+          "type": "string"
+        },
+        "bridgeId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "routingCapabilities": {
+      "type": "object",
+      "required": [
+        "softwareClock",
+        "routeCompatibility",
+        "meter"
+      ],
+      "properties": {
+        "softwareClock": {
+          "type": "object",
+          "required": [
+            "sampleRate",
+            "bufferFrames"
+          ],
+          "properties": {
+            "sampleRate": {
+              "type": "object",
+              "required": [
+                "minimum",
+                "maximum"
+              ],
+              "properties": {
+                "minimum": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "maximum": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "additionalProperties": false
+            },
+            "bufferFrames": {
+              "type": "object",
+              "required": [
+                "minimum",
+                "maximum"
+              ],
+              "properties": {
+                "minimum": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "maximum": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "routeCompatibility": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/definitions/routingEndpointKind"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/routingEndpointKind"
+            }
+          }
+        },
+        "meter": {
+          "type": "object",
+          "required": [
+            "presenceDbfs",
+            "floorDbfs",
+            "ceilingDbfs",
+            "floorLufs",
+            "ceilingLufs"
+          ],
+          "properties": {
+            "presenceDbfs": {
+              "type": "number"
+            },
+            "floorDbfs": {
+              "type": "number"
+            },
+            "ceilingDbfs": {
+              "type": "number"
+            },
+            "floorLufs": {
+              "type": "number"
+            },
+            "ceilingLufs": {
+              "type": "number"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "connectionRecoveryPlan": {
       "type": [
         "object",

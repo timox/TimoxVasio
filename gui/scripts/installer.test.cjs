@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-test('preview installer bundles and conditionally removes only its ASIO registration', () => {
+test('installer bundles and conditionally removes only its ASIO registration', () => {
     const root = path.join(__dirname, '..');
     const lock = JSON.parse(fs.readFileSync(path.join(root, 'artifacts.lock.json'), 'utf8'));
     const driver = lock.artifacts.find(item => item.path === 'artifacts/driver/TimoxVasio.dll');
@@ -17,10 +17,10 @@ test('preview installer bundles and conditionally removes only its ASIO registra
     assert.match(installer, /VirtualASIO\\1\.2\.7\\TimoxVasio\.dll/);
     assert.match(installer, /\$R0 == "\$PROGRAMFILES64\\Steinberg\\VirtualASIO\\1\.2\.7\\TimoxVasio\.dll"/);
     assert.match(installer, /stop-preview-processes\.ps1/);
-    assert.match(stopScript, /StartsWith\(\$root/);
-    assert.match(stopScript, /Modules\.FileName -contains \$DriverPath/);
-    assert.match(stopScript, /\$StopAllTimox/);
-    assert.match(installer, /-StopAllTimox/);
+    assert.match(stopScript, /\[string\]::Equals\(\$process\.Path, \$expectedPath/);
+    assert.doesNotMatch(stopScript, /\.Modules\b|\$StopAllTimox/);
+    assert.match(installer, /!insertmacro stopInstalledTimox "\$perMachineInstallationFolder"/);
+    assert.match(installer, /!insertmacro stopInstalledTimox "\$INSTDIR"/);
     assert.match(stopScript, /TimoxVirtualAsioEngine\.exe/);
     assert.match(stopScript, /PwarAsioClient\.exe/);
     assert.match(installer, /SetShellVarContext all/);
@@ -35,7 +35,6 @@ test('PWAR can be selected independently and removed on upgrade', () => {
     assert.match(installer, /\$\{NSD_GetState\} \$PwarOption \$PwarSelected/);
     assert.match(installer, /\$\{If\} \$PwarSelected == \$\{BST_CHECKED\}\s+SetOutPath "\$INSTDIR\\resources\\backend"\s+File [^\n]+PwarAsioClient\.exe/);
     assert.match(installer, /Delete "\$INSTDIR\\resources\\backend\\PwarAsioClient\.exe"/);
-    assert.match(installer, /!macro customCheckAppRunning\s+!insertmacro _CHECK_APP_RUNNING[\s\S]*?-StopPwarOnly/);
     assert.ok(!config.build.extraResources.find(resource => resource.to === 'backend').filter.includes('PwarAsioClient.exe'));
     assert.match(installer, /FileExists\} "\$WINDIR\\Sysnative\\ftd2xx\.dll"[\s\S]*?D2XX \(64-bit\) detected[\s\S]*?D2XX \(64-bit\) not detected/);
     assert.match(installer, /Linux PipeWire relay and UDP port 8321/);

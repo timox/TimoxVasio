@@ -75,7 +75,7 @@ export default function PatchbayGraphToolbar({
                 </div>
             </details>
             <div className="patchbay-view-actions" role="group" aria-label="Graph view actions">
-                <button type="button" className="patchbay-toolbar-control" title="Expand configured connections only" onClick={onExpandAll}>
+                <button type="button" className="patchbay-toolbar-control" title="Open all blocks and show all ports" onClick={onExpandAll}>
                     <ToolbarIcon icon="expand" />Expand all
                 </button>
                 <details className="patchbay-toolbar-foldout patchbay-tools" name={disclosureGroup}>

@@ -12,4 +12,4 @@ The script builds PWAR, the audio engine, the separate SSL 12 control module and
 
 The installer is built and verified but not installed or launched. Run the script without `-Package` to build and stage the native components only; commit the refreshed artifact lock before packaging in a separate command.
 
-For `1.3.0` the installer is `gui/dist/TimoxVasio-1.3.0-Setup.exe`. The separate driver archive contains the same DLL as Setup. Verify both before publication and upload their SHA-256 checksums with the release.
+The installer is written to `gui/dist/TimoxVasio-<version>-Setup.exe`. The separate driver archive contains the same DLL as Setup. Verify both before publication and upload their SHA-256 checksums with the release.

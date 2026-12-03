@@ -8,7 +8,7 @@ Requirements: Windows 10 or 11 x64, 64-bit ASIO applications, administrator righ
 
 ## Install from a release
 
-1. Download `TimoxVasio-1.3.0-Setup.exe` from the [latest release](https://github.com/timox/TimoxVasio/releases/latest).
+1. Download `TimoxVasio-<version>-Setup.exe` from the [latest release](https://github.com/timox/TimoxVasio/releases/latest).
 2. Close ASIO applications. Setup stops while **Timox VASIO Control 1.2.7** is installed. Remove that version in **Settings → Apps → Installed apps**.
 3. Run Setup and accept the Windows administrator prompt. It registers `C:\Program Files\Steinberg\VirtualASIO\1.2.7\TimoxVasio.dll` as the ASIO driver.
 4. Start TimoxVasio before reopening your ASIO applications.

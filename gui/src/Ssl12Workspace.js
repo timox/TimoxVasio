@@ -60,7 +60,7 @@ function PanControl({ label, value, disabled, onCommit }) {
 
 const hexWord = (value, digits = 8) => `0x${Number(value).toString(16).toUpperCase().padStart(digits, '0')}`;
 
-export default function Ssl12Workspace({ apiState }) {
+export default function Ssl12Workspace({ apiState, active = true }) {
     const [snapshot, setSnapshot] = useState(null);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
@@ -105,10 +105,10 @@ export default function Ssl12Workspace({ apiState }) {
     }, []);
 
     useEffect(() => {
-        if (!directEnabled || busy) return undefined;
+        if (!active || !directEnabled || busy) return undefined;
         const timer = window.setInterval(refresh, 1000);
         return () => window.clearInterval(timer);
-    }, [busy, directEnabled, refresh]);
+    }, [active, busy, directEnabled, refresh]);
 
     const checkSsl360 = async () => {
         setBusy(true);

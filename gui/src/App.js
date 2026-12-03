@@ -352,6 +352,7 @@ function App() {
                 ...applicationGroups('output'),
                 ...physical.filter(driver => driver.inputEndpoints.length).map(driver => ({
                     id: `${driver.id}:input`, label: `${driver.name} · Inputs`, kind: 'physical-input',
+                    physicalDriverId: driver.id, physicalDriverName: driver.name,
                     endpoints: driver.inputEndpoints
                 })),
                 ...(apiState.testSignal && (signalGeneratorAdded || apiState.testSignal.active ||
@@ -364,6 +365,7 @@ function App() {
                 ...bridgeGroups.filter(group => group.kind === 'wasapi-render'),
                 ...physical.filter(driver => driver.outputEndpoints.length).map(driver => ({
                     id: `${driver.id}:output`, label: `${driver.name} · Outputs`, kind: 'physical-output',
+                    physicalDriverId: driver.id, physicalDriverName: driver.name,
                     endpoints: driver.outputEndpoints
                 })),
                 ...applicationGroups('input')
@@ -820,6 +822,9 @@ function App() {
                         <span className="section-rail-tooltip" aria-hidden="true">{label}</span>
                     </button>)}
             </nav>
+            {engineClient.ssl12ModuleInstalled && <main className="main-content" hidden={activeView !== 'ssl12'}>
+                <Ssl12Workspace apiState={apiState} active={activeView === 'ssl12'} />
+            </main>}
             {activeView === 'about' ? <main className="main-content api-console about-content">
                 <div className="workspace-heading"><div><h2>À propos de {releaseInfo.product.name}</h2><p>Versions des composants de cette préversion.</p></div></div>
                 <section className="section about-panel" aria-labelledby="about-components-title">
@@ -833,7 +838,7 @@ function App() {
                     </div>
                     <dl className="about-contracts"><div><dt>Version GUI</dt><dd>{releaseInfo.product.version}</dd></div><div><dt>API requise</dt><dd>{releaseInfo.apiVersion}</dd></div></dl>
                 </section>
-            </main> : activeView === 'ssl12' ? <main className="main-content"><Ssl12Workspace apiState={apiState} /></main>
+            </main> : activeView === 'ssl12' ? null
                 : activeView === 'recording' ? <main className="main-content api-console">
                 <div className="workspace-heading"><h2>Recording</h2></div>
                 <AudioRecordingPanel apiState={apiState} engine={engine} onRefresh={refreshState} />

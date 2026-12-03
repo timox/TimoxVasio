@@ -8,6 +8,8 @@ import { installPatchbayTestLayout } from './patchbay-test-layout';
 
 installPatchbayTestLayout();
 
+afterEach(() => window.localStorage.removeItem('timoxvasio.patchbay.appearance.v1'));
+
 const chooseContextAction = async (target, label) => {
     await act(async () => Simulate.contextMenu(target, { clientX: 100, clientY: 100 }));
     const action = within(getByRole(document.body, 'menu')).getByRole('menuitem', { name: label });
@@ -31,6 +33,44 @@ const destinationGroups = [
         { id: 'virtual:TimoxVasio:42:input:1', name: 'In 1' }
     ] }
 ];
+
+test('one physical ASIO block stacks hardware outputs above inputs and keeps its saved appearance', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const hardware = { physicalDriverId: 'device', physicalDriverName: 'SSL 12' };
+    const input = { ...sourceGroups[1], ...hardware, id: 'device:input' };
+    const output = { ...destinationGroups[0], ...hardware, id: 'device:output',
+        endpoints: [{ ...destinationGroups[0].endpoints[0], name: 'SSL 12 · Output 1' }] };
+    const routes = [
+        { id: 'record', sourceEndpointId: input.endpoints[0].id, destinationEndpointId: destinationGroups[1].endpoints[0].id },
+        { id: 'monitor', sourceEndpointId: sourceGroups[0].endpoints[0].id, destinationEndpointId: output.endpoints[0].id }
+    ];
+    const storageKey = 'timoxvasio.patchbay.appearance.v1';
+    const previousAppearance = window.localStorage.getItem(storageKey);
+    window.localStorage.setItem(storageKey, JSON.stringify({
+        'physical:device:input': { palette: 'ocean', outgoing: 'circuit' }
+    }));
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+        await act(async () => root.render(<RoutingPatchbay sourceGroups={[sourceGroups[0], input]}
+            destinationGroups={[output, destinationGroups[1]]} routes={routes} />));
+        const block = within(getByRole(container, 'region', { name: 'SSL 12' }));
+        const [hardwareOutputs, hardwareInputs] = block.getAllByRole('group');
+        expect(hardwareOutputs.getAttribute('aria-label')).toBe('Hardware outputs');
+        expect(hardwareInputs.getAttribute('aria-label')).toBe('Hardware inputs');
+        expect(within(hardwareInputs).getByRole('button', { name: /Input 1, select as source/ })).toBeTruthy();
+        const outputPort = within(hardwareOutputs).getByRole('button', { name: /SSL 12 · Output 1/ });
+        expect(within(outputPort).getByText('Output 1')).toBeTruthy();
+        expect(block.getByText('2 links')).toBeTruthy();
+        expect(getByRole(container, 'region', { name: 'SSL 12' }).dataset.blockPalette).toBe('ocean');
+    } finally {
+        await act(async () => root.unmount());
+        container.remove();
+        if (previousAppearance === null) window.localStorage.removeItem(storageKey);
+        else window.localStorage.setItem(storageKey, previousAppearance);
+    }
+});
 
 test('Routing help explains ASIO and WASAPI while preserving the mounted graph and draft', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -706,7 +746,7 @@ test('patchbay shows all saved pairs first and can focus one pair', async () => 
     }
 });
 
-test('unconnected processes show capacity and offer creation without displaying unused ports', async () => {
+test('unconnected processes offer creation and reveal unused ports when expanded globally', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -719,7 +759,8 @@ test('unconnected processes show capacity and offer creation without displaying 
             { clientX: 100, clientY: 100 }));
         expect(document.querySelector('[role="menu"]').textContent).toContain('Create a new connection');
         await act(async () => Simulate.click(getByRole(container, 'button', { name: 'Expand all' })));
-        expect(within(getByRole(container, 'region', { name: 'Graphical connections' })).queryAllByRole('button').filter(port => port.hasAttribute('data-port-id'))).toHaveLength(0);
+        const graph = getByRole(container, 'region', { name: 'Graphical connections' });
+        expect(within(graph).getByRole('button', { name: /AudioApp\.exe, Out 1, select as source/ })).toBeTruthy();
         expect(queryByText(container, 'No visible connections')).toBeNull();
     } finally {
         await act(async () => root.unmount());
@@ -862,7 +903,7 @@ test('a selected saved connection exposes its state, gain, mute and scoped matri
     }
 });
 
-test('global expansion hides unused ports again and counts capacity independently of fan-out and filters', async () => {
+test('global expansion shows unused ports and counts capacity independently of fan-out and filters', async () => {
     const sources = [{ ...sourceGroups[0], endpoints: [...sourceGroups[0].endpoints,
         { id: 'virtual:TimoxVasio:42:output:2', name: 'Unused output' }] }];
     const routes = destinationGroups.map((group, index) => ({ id: `route-${index}`,
@@ -878,12 +919,13 @@ test('global expansion hides unused ports again and counts capacity independentl
         expect(capacity()).toBe('In 0/12 · Out 1/8 used');
         expect(unused()).toBeNull();
         await click('Expand all');
-        expect(unused()).toBeNull();
+        expect(unused()).not.toBeNull();
         expect(container.querySelector('[data-group-key="process:app"]').getAttribute('aria-expanded')).toBe('true');
         await act(async () => Simulate.change(getByLabelText(container, 'Search sources'), { target: { value: 'Out 1' } }));
+        expect(unused()).toBeNull();
         expect(capacity()).toBe('In 0/12 · Out 1/8 used');
         await click('Expand all');
-        expect(unused()).toBeNull();
+        expect(unused()).not.toBeNull();
         expect(capacity()).toBe('In 0/12 · Out 1/8 used');
         expect(getByLabelText(container, 'Search sources').value).toBe('');
     } finally { await act(async () => root.unmount()); container.remove(); }
@@ -924,11 +966,10 @@ test('a large block can reveal its unused ports without hiding connected ports',
         expect(port(linked)).not.toBeNull();
         expect(port(extras[0])).toBeNull();
         expect(toggle().getAttribute('aria-expanded')).toBe('false');
-        await act(async () => Simulate.click(toggle()));
         const expandAll = getByRole(container, 'button', { name: 'Expand all' });
         await act(async () => Simulate.click(expandAll));
         expect(port(linked)).not.toBeNull();
-        expect(port(extras[0])).toBeNull();
+        expect(port(extras[0])).not.toBeNull();
     } finally {
         await act(async () => root.unmount()); container.remove();
         if (storedAppearance === null) window.localStorage.removeItem(storageKey);

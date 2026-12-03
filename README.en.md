@@ -20,7 +20,7 @@ Windows 10 or 11 x64 and administrator rights.
 2. Close ASIO applications. If **Timox VASIO Control 1.2.7** is installed, uninstall it from Windows Settings.
 3. Run Setup to install the interface, engine and ASIO driver. The SSL 12 and PWAR modules are optional.
 
-[Installation guide](docs/INSTALL.en.md) · [1.3.0 release notes](docs/RELEASE_NOTES_v1.3.0.en.md)
+[Installation guide](docs/INSTALL.en.md) · [1.3.1 release notes](docs/RELEASE_NOTES_v1.3.1.en.md) · [Changelog](CHANGELOG.md)
 
 ## Routing
 
@@ -28,7 +28,11 @@ Windows 10 or 11 x64 and administrator rights.
 2. Open the audio applications and select **TimoxVasio** as their ASIO driver.
 3. In **Routing → Graph**, connect the ports and click **Apply configuration**.
 
-![Routing graph with Renoise, SuperCollider, a Firefox WASAPI bridge and an SSL 12 interface](docs/images/routing-1.3.0.png)
+An ASIO interface’s inputs and outputs share one block. **Expand all** shows unused ports.
+
+![TimoxVasio 1.3.1 routing graph in the dark theme](docs/images/routing-1.3.1-dark.png)
+
+The screenshots show an example configuration. [Graph in the light theme](docs/images/routing-1.3.1-light.png) · [Windows audio setup](docs/images/audio-setup-1.3.1-wasapi.png)
 
 ## Internal architecture
 

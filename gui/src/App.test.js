@@ -69,7 +69,7 @@ const state = {
     routes: []
 };
 
-const withClockApp = async (initialState, check) => {
+const withClockApp = async (initialState, check, bridge = {}) => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     window.localStorage.clear();
     window.vasio = { getState: jest.fn().mockResolvedValue(initialState),
@@ -78,7 +78,7 @@ const withClockApp = async (initialState, check) => {
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}),
         applyConfiguration: jest.fn().mockResolvedValue({ accepted: true }),
         startTestSignal: jest.fn().mockResolvedValue({}), resetAudio: jest.fn().mockResolvedValue({}),
-        stopAudio: jest.fn().mockResolvedValue({}) };
+        stopAudio: jest.fn().mockResolvedValue({}), ...bridge };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}), onEngineDiagnostic: jest.fn(() => () => {}) };
     const container = document.createElement('div'); document.body.appendChild(container);
     const root = createRoot(container);
@@ -90,6 +90,25 @@ const withClockApp = async (initialState, check) => {
         delete window.vasio; delete window.electronAPI;
     }
 };
+
+test('SSL 12 keeps its process check and direct control when switching sections', async () => {
+    const getSsl360Processes = jest.fn().mockResolvedValue([]);
+    const getSsl12State = jest.fn().mockResolvedValue({ status: 200, body: { enabled: false } });
+    const setSsl12Enabled = jest.fn().mockResolvedValue({ status: 202, body: { enabled: true } });
+    await withClockApp(state, async container => {
+        await act(async () => sectionButton(container, 'SSL 12').click());
+        expect(getSsl12State).not.toHaveBeenCalled();
+        await act(async () => button(container, 'Check for SSL 360° processes').click());
+        await act(async () => button(container, 'Enable SSL 12 Direct Control').click());
+        await act(async () => sectionButton(container, 'Routing').click());
+        expect(queryByRole(container, 'button', { name: 'Disable SSL 12 Direct Control' })).toBeNull();
+        await act(async () => sectionButton(container, 'SSL 12').click());
+        expect(button(container, 'Disable SSL 12 Direct Control').disabled).toBe(false);
+        expect(queryByRole(container, 'button', { name: 'Start SSL 360°' })).toBeNull();
+        expect(getSsl360Processes).toHaveBeenCalledTimes(1);
+        expect(setSsl12Enabled).toHaveBeenCalledTimes(1);
+    }, { ssl12ModuleInstalled: true, getSsl360Processes, getSsl12State, setSsl12Enabled });
+});
 
 test('removing a cable keyed by a legacy client PID removes it from the draft', async () => {
     const route = { id: 'legacy-pid-route', sourceEndpointId: state.virtualDrivers[0].outputEndpoints[0].id,
@@ -1287,10 +1306,11 @@ test('the GUI waits for API inventory and renders only the returned drivers and 
         expect(container.textContent).not.toContain('Process and channel detail');
         expect(graph(container)).not.toBeNull();
         expect(graphPorts(graph(container))).toHaveLength(0);
-        await act(async () => Simulate.click(within(getByRole(container, 'group', { name: 'Routing graph controls' })).getByRole('button', { name: 'Expand all' })));
         const appNode = container.querySelector('[data-node-key="process:TimoxVasio:42"]');
         expect(graphPorts(appNode)).toHaveLength(0);
         expect(getByText(appNode, /channels allocated, no linked ports shown/).textContent).toContain('channels allocated, no linked ports shown');
+        await act(async () => Simulate.click(within(getByRole(container, 'group', { name: 'Routing graph controls' })).getByRole('button', { name: 'Expand all' })));
+        expect(graphPorts(appNode)).toHaveLength(2);
     } finally {
         await act(async () => { root.unmount(); });
         container.remove();

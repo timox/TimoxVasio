@@ -14,12 +14,13 @@ async function launch(ownsLock, isPackaged = true, appData = '/app-data', pwarIn
         getPath: key => calls.paths[key] || appData,
         setPath: (key, value) => { calls.paths[key] = value; },
         setName: value => { calls.name = value; },
+        getName: () => calls.name,
         requestSingleInstanceLock: () => ownsLock,
         whenReady: () => Promise.resolve(),
         quit: () => { calls.quit++; }
     });
     class Window extends EventEmitter {
-        constructor(options) { super(); calls.windows++; calls.webPreferences = options.webPreferences; this.webContents = { send() {}, openDevTools() {} }; }
+        constructor(options) { super(); calls.windows++; calls.windowOptions = options; this.webContents = { send() {}, openDevTools() {} }; }
         loadURL() {}
         isDestroyed() { return false; }
         isMinimized() { return true; }
@@ -66,10 +67,12 @@ test('second GUI quits before discovery, engine launch or window creation', asyn
 test('first GUI reuses engine and second launch restores its existing window', async () => {
     const { calls, app } = await launch(true);
     assert.equal(calls.fetch, 1);
-    assert.equal(calls.name, 'TimoxVSSC');
+    assert.equal(calls.name, 'TimoxVasio');
+    assert.equal(calls.windowOptions.title, 'TimoxVasio');
+    assert.equal(calls.windowOptions.icon, path.join(__dirname, 'icons', 'icon.ico'));
     assert.equal(calls.paths.userData, require('path').join('/app-data', 'timox-vsounddealer'));
     assert.equal(calls.windows, 1);
-    assert.ok(!calls.webPreferences.additionalArguments.includes('--pwar-module-installed'));
+    assert.ok(!calls.windowOptions.webPreferences.additionalArguments.includes('--pwar-module-installed'));
     app.emit('second-instance');
     assert.equal(calls.restore, 1);
     assert.equal(calls.focus, 1);
@@ -79,7 +82,7 @@ test('first GUI reuses engine and second launch restores its existing window', a
 test('only an installed PWAR binary advertises the module without launching it', async () => {
     const { calls } = await launch(true, true, '/app-data', true);
     assert.equal(calls.pwarPath, path.join('/resources', 'backend', 'PwarAsioClient.exe'));
-    assert.ok(calls.webPreferences.additionalArguments.includes('--pwar-module-installed'));
+    assert.ok(calls.windowOptions.webPreferences.additionalArguments.includes('--pwar-module-installed'));
     assert.equal(calls.spawn, 0);
 });
 test('development GUI pins discovery to the canonical engine build receipt', async () => {
