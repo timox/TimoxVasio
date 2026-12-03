@@ -1,5 +1,9 @@
 # Journal du système de design
 
+## 2026-12-03 · 1.3.1-alpha.1 · Vérification de livraison
+
+- Audio setup masque l’action d’application lorsque la configuration ne comporte aucune modification. Le seuil des graphiques temporels utilise la même couleur que le token `--chart-limit` contrôlé par le relevé de contrastes.
+
 ## 2026-12-03 · 1.3.1-alpha.1 · Dessin du graphe
 
 - L’en-tête du nœud mesure 40 px, les bandes de capacité et de pied 26 px, le liseré 4 px et le retrait des libellés de port 14 px. La teinte d’en-tête mélange la catégorie à 12 % en clair et 26 % en sombre. La piste d’un vu-mètre de port mesure 44 × 5 px dans les deux thèmes.

@@ -1270,7 +1270,7 @@ test('the GUI waits for API inventory and renders only the returned drivers and 
     try {
         await act(async () => { root.render(<App />); });
         expect(within(getByRole(container, 'combobox', { name: 'Physical ASIO driver' })).getAllByRole('option').map(option => option.value)).toEqual(['']);
-        expect(applyButton(container).disabled).toBe(true);
+        expect(queryByRole(container, 'button', { name: 'Apply configuration' })).toBeNull();
 
         await act(async () => {
             resolveState(state);

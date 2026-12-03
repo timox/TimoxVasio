@@ -647,7 +647,7 @@ button:disabled { opacity: var(--opacity-1); color: var(--text-muted); backgroun
 .analysis-chart svg { display: block; width: 100%; margin-top: var(--space-2); }
 .analysis-chart text { fill: var(--text-secondary); font-size: var(--text-caption); }
 .analysis-grid { stroke: var(--border-control); }
-.analysis-limit { stroke: var(--analysis-limit-stroke); stroke-width: var(--stroke-width-1); stroke-dasharray: var(--dash-4) var(--dash-3); }
+.analysis-limit { stroke: var(--chart-limit); stroke-width: var(--stroke-width-1); stroke-dasharray: var(--dash-4) var(--dash-3); }
 .incident-timeline { display: flex; align-items: end; gap: var(--spacing-1px); height: var(--length-116); overflow-x: auto; padding: var(--space-2) 0; margin-top: var(--space-3); border-bottom: var(--length-1) solid var(--border-control); }
 .incident-bin { display: flex; align-items: end; gap: var(--spacing-1px); flex: var(--length-1-2) 0 var(--length-4); min-width: var(--length-4); max-width: var(--length-18); height: 100%; }
 .incident-bin span { flex: var(--length-1-2); min-width: var(--length-1); }

@@ -1352,10 +1352,12 @@ function App() {
                             routes: current.routes.filter(route => ![route.sourceEndpointId, route.destinationEndpointId].some(endpoint => describeEndpoint(endpoint, endpointIndex).bridgeId === id)) }));
                         setBridgeDialog(null);
                     }} />}
-                {activeView === 'configuration' && <div className="analysis-actions setup-footer"><button className="apply-configuration" onClick={applyConfigurationDraft} disabled={!apiState || !configuration || configurationLocked || !!hardwareTransfer || invalidSoftwareFormat || incompatiblePhysicalRoutes.length > 0}>
-                    Apply configuration
-                </button>{configurationDirty && <button type="button" className="discard-draft" onClick={discardDraft}
-                    disabled={configurationLocked || !!hardwareTransfer}>Discard pending edits</button>}
+                {activeView === 'configuration' && <div className="analysis-actions setup-footer">{configurationDirty && <>
+                    <button className="apply-configuration" onClick={applyConfigurationDraft}
+                        disabled={!apiState || !configuration || configurationLocked || !!hardwareTransfer || invalidSoftwareFormat || incompatiblePhysicalRoutes.length > 0}>Apply configuration</button>
+                    <button type="button" className="discard-draft" onClick={discardDraft}
+                        disabled={configurationLocked || !!hardwareTransfer}>Discard pending edits</button>
+                </>}
                     <span role="status">{configurationDirty ? 'Changes pending' : 'Configuration applied'}</span></div>}
                 </div>
             </main>}
