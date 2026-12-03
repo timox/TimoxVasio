@@ -132,11 +132,11 @@
 .about-content { max-width: var(--length-1050); }
 .about-panel { max-width: var(--length-920); }
 .about-component-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--length-240), 1fr)); gap: var(--space-3); }
-.about-component { display: flex; min-height: var(--length-130); flex-direction: column; justify-content: space-between; gap: var(--space-10); padding: var(--space-4); border: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-7); background: var(--surface-inset); }
-.about-component h4 { margin: 0; color: var(--text-primary); font-size: var(--text-section-title); }
-.about-component p { margin: var(--spacing-5px) 0 0; color: var(--text-secondary); font-size: var(--text-control); line-height: var(--leading-1point-4); }
-.about-component strong { color: var(--accent); font-size: var(--font-size-18); }
-.about-component code { color: var(--text-secondary); font-size: var(--text-caption); }
+.about-component { display: flex; min-height: var(--length-130); flex-direction: column; justify-content: space-between; gap: var(--space-10); padding: var(--space-4); border: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-surface); background: var(--surface-inset); }
+.about-component h4 { margin: 0; color: var(--text-primary); font-size: var(--text-section-title); line-height: var(--text-section-title-line); font-weight: var(--weight-title); }
+.about-component p { margin: var(--spacing-5px) 0 0; color: var(--text-secondary); font-size: var(--text-control); line-height: var(--text-control-line); }
+.about-component strong { color: var(--accent); font-size: var(--font-size-18); font-weight: var(--weight-title); }
+.about-component code { color: var(--text-secondary); font-size: var(--text-code-size); line-height: var(--text-code-line); }
 .about-contracts { display: flex; flex-wrap: wrap; gap: var(--space-10) var(--space-28); margin: var(--space-18) 0 0; padding-top: var(--space-4); border-top: var(--length-1) solid var(--border-subtle); }
 .about-contracts div { display: flex; gap: var(--space-2); }
 .about-contracts dt { color: var(--text-secondary); }

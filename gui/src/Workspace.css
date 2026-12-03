@@ -22,16 +22,16 @@
 .brand h1 { font-size: var(--text-section-title); }
 .main-content { gap: var(--space-4); padding: var(--space-22) var(--space-6); }
 .workspace-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex: 0 0 auto; }
-.workspace-heading h2 { margin: 0; font-size: var(--text-view-title); font-weight: var(--weight-title); letter-spacing: var(--tracking-minus-point-3); }
-.workspace-heading p { margin: var(--spacing-3px) 0 0; color: var(--text-secondary); font-size: var(--text-control); }
+.workspace-heading h2 { margin: 0; font-size: var(--text-view-title); font-weight: var(--weight-title); letter-spacing: var(--text-view-title-tracking); line-height: var(--text-workspace-title-line); }
+.workspace-heading p { margin: var(--spacing-3px) 0 0; color: var(--text-secondary); font-size: var(--text-control); line-height: var(--text-control-line); }
 .workspace-help { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; background: transparent; }
 .setup-workspace { background: var(--surface-panel); border: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-surface); min-width: 0; }
-.setup-tabs { display: flex; gap: 0; flex-wrap: nowrap; margin: 0; padding: 0 var(--space-4); background: var(--setup-tabs-fill); border-bottom: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-surface) var(--radius-surface) 0 0; }
-.setup-tabs button { position: relative; min-width: var(--length-106); min-height: var(--length-45); padding: var(--space-3) var(--space-5); border: 0; border-right: var(--length-1) solid transparent; border-left: var(--length-1) solid transparent; border-radius: 0; background: transparent; color: var(--text-secondary); }
-.setup-tabs button[aria-selected="true"] { background: var(--paint-paper); color: var(--text-primary); border-color: var(--border-subtle); box-shadow: inset 0 var(--length-2) var(--accent); }
+.setup-tabs { display: flex; gap: 0; flex-wrap: nowrap; margin: 0; padding: 0 var(--space-4); background: var(--tabs-bar); border-bottom: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-surface) var(--radius-surface) 0 0; }
+.setup-tabs button { position: relative; min-width: var(--length-106); min-height: var(--tab-height); padding: var(--space-3) var(--space-5); border: 0; border-right: var(--length-1) solid transparent; border-left: var(--length-1) solid transparent; border-radius: 0; background: transparent; color: var(--text-secondary); }
+.setup-tabs button[aria-selected="true"] { background: var(--surface-panel); color: var(--text-primary); border-color: var(--border-subtle); box-shadow: inset 0 var(--length-2) var(--accent); font-weight: var(--weight-title); }
 .setup-tabs button[aria-selected="true"]::after { content: ''; position: absolute; left: 0; right: 0; bottom: var(--length-minus-1-2); height: var(--length-1); background: var(--paint-paper); }
 .setup-workspace .setup-panel { padding: var(--space-6); margin: 0; border: 0; border-radius: 0; background: transparent; }
-.setup-panel h2 { margin: 0 0 var(--spacing-6px); font-size: var(--text-panel-title); }
+.setup-panel h2 { margin: 0 0 var(--spacing-6px); font-size: var(--text-panel-title); line-height: var(--text-panel-title-line); font-weight: var(--weight-title); }
 .setup-panel .setup-heading { align-items: center; margin-bottom: var(--space-2); }
 .setup-panel .setup-heading h3 { margin: 0; }
 .setup-description { margin: 0 0 var(--space-5); color: var(--text-secondary); font-size: var(--text-control); }

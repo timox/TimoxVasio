@@ -1,5 +1,11 @@
 # Journal du système de design
 
+## 2026-12-03 · 1.3.1-alpha.1 · Composants existants
+
+- Application de l’échelle typographique aux en-têtes, aux contrôles, aux mesures, aux légendes du graphe et à la page À propos. Les libellés de câble passent à 11 px, selon le guide de gestion du système de design.
+- Les boutons principaux, les onglets, les notices et les indicateurs d’état utilisent les tokens correspondant à leur rôle.
+- Les commandes de mixage SSL 12 affichent leur état en toutes lettres. Les commandes Mute et Cut actives reprennent les tokens d’avertissement.
+
 ## 2026-12-03 · 1.3.1-alpha.1 · Fondations Atelier
 
 - Les styles de base partagés centralisent la police, les chiffres tabulaires et l’anneau de focus de 2 px décalé de 2 px. Cela concerne toutes les vues et le graphe.

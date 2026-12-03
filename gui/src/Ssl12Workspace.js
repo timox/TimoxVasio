@@ -319,7 +319,7 @@ export default function Ssl12Workspace({ apiState }) {
     const monitorControl = (name, label, value) => {
         const pending = snapshot?.pendingMonitor?.control === name;
         const altUnavailable = name === 'alt' && value !== true && snapshot?.monitoring?.altSpeakerEnabled !== true;
-        return <button type="button" key={name} className="ssl12-preamp-toggle"
+        return <button type="button" key={name} className={`ssl12-preamp-toggle${name === 'cut' ? ' ssl12-cut-toggle' : ''}`}
             aria-pressed={value === true} disabled={!snapshot?.available || typeof value !== 'boolean' || busy || controlsPending || pending || altUnavailable}
             onClick={() => setMonitor(name, !value)}>
             <span>{label}</span><strong>{pending ? 'Waiting…' : value == null ? 'Reading…' : value ? 'On' : 'Off'}</strong>
@@ -483,19 +483,25 @@ export default function Ssl12Workspace({ apiState }) {
                             disabled={!snapshot?.available || busy || controlsPending}
                             onCommit={pan => setMixerStrip(index + 1, { pan })} />
                         <div className="ssl12-preamp-grid">
-                            <button type="button" className="ssl12-preamp-toggle" aria-pressed={strip.mute}
+                            <button type="button" className="ssl12-preamp-toggle ssl12-cut-toggle" aria-pressed={strip.mute} aria-label="Mute"
                                 disabled={!snapshot?.available || busy || controlsPending}
-                                onClick={() => setMixerStrip(index + 1, { mute: !strip.mute })}>Mute</button>
-                            <button type="button" className="ssl12-preamp-toggle" aria-pressed={strip.solo}
+                                onClick={() => setMixerStrip(index + 1, { mute: !strip.mute })}>
+                                <span>Mute</span><strong>{pending ? 'Waiting…' : strip.mute ? 'On' : 'Off'}</strong>
+                            </button>
+                            <button type="button" className="ssl12-preamp-toggle" aria-pressed={strip.solo} aria-label="Solo"
                                 disabled={!snapshot?.available || busy || controlsPending}
-                                onClick={() => setMixerStrip(index + 1, { solo: !strip.solo })}>Solo</button>
+                                onClick={() => setMixerStrip(index + 1, { solo: !strip.solo })}>
+                                <span>Solo</span><strong>{pending ? 'Waiting…' : strip.solo ? 'On' : 'Off'}</strong>
+                            </button>
                             {index >= 4 && (() => {
                                 const sendIndex = index - 5;
                                 const routed = index === 4 ? strip.faderDb != null : snapshot?.mixerStripSends?.[index]?.[sendIndex] != null;
                                 const target = ['Monitor', 'Line 3–4', 'Headphones A', 'Headphones B'][index - 4];
-                                return <button type="button" className="ssl12-preamp-toggle" aria-pressed={routed}
+                                return <button type="button" className="ssl12-preamp-toggle" aria-pressed={routed} aria-label={`Direct to ${target}`}
                                     disabled={!snapshot?.available || busy || controlsPending}
-                                    onClick={() => setDirectRoute(index + 1, !routed)}>Direct to {target}</button>;
+                                    onClick={() => setDirectRoute(index + 1, !routed)}>
+                                    <span>Direct to {target}</span><strong>{pending ? 'Waiting…' : routed ? 'On' : 'Off'}</strong>
+                                </button>;
                             })()}
                         </div>
                         {pending && <small role="status">Sending matrix…</small>}
