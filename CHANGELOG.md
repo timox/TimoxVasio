@@ -2,17 +2,38 @@
 
 ## 1.3.1
 
+### Interface, routage et mesures
+
 - Interface Atelier avec navigation par icônes, barre d’outils du graphe regroupée, minicarte, thèmes clair et sombre, et nouvelle icône d’application.
 - Un bloc par interface ASIO, avec les sorties physiques au-dessus des entrées. Chaque section occupe toute la largeur du bloc.
-- **Expand all** ouvre tous les blocs et révèle les ports inutilisés. La flèche de chaque bloc ouvre sa vue compacte.
+- **Expand all** ouvre tous les blocs et révèle les ports inutilisés. La flèche du bloc le rouvre sur les ports connectés et le pied du bloc permet d’afficher les autres ports. Les blocs ASIO réunis reprennent les réglages de disposition et de palette enregistrés.
+- Tracé **Circuit** à angles arrondis, avec contournement des blocs selon l’espace disponible. Le placement des libellés de câble tient compte des autres libellés et des vu-mètres pour réduire les chevauchements.
+- Voyant de callbacks ASIO sur les blocs d’application. Un clic ouvre **Performance → Applications** sur le client concerné, avec les compteurs cumulés et les débits de callbacks et de trames. Les graphiques signalent les interruptions de mesure.
 - Boutons de démarrage et d’arrêt du moteur dans l’en-tête. L’arrêt est désactivé tant que des clients ASIO sont connectés.
-- Conservation de la session SSL 12 Direct Control lors des changements d’onglet.
-- Setup et désinstalleur limitent l’arrêt des processus aux exécutables TimoxVasio qui appartiennent à l’installation ciblée.
-- Séparation de l’interface et de la couche cliente, tokens de thème partagés et réorganisation des composants du graphe.
+- Conservation de la session SSL 12 Direct Control lors des changements d’onglet. Contraste corrigé des cartes **À propos** et des états SSL 12.
+
+### Moteur et API 1.1
+
+- Le moteur conserve le plan de récupération des connexions après un changement de pilote et le journal des migrations. L’interface importe une fois les données locales existantes et les retire après confirmation du moteur. L’API `GET` et `PUT /api/v1/connection-recovery` permet de partager ces données entre interfaces et signale les mises à jour concurrentes.
+- `GET /api/v1/state` expose les limites d’horloge logicielle, les tailles de tampon proposées, la compatibilité des routes et les échelles de niveau. Les ports publient leur type, leur pilote, leur sens, leur canal et leur paire stéréo, avec leurs identifiants historiques. `routeEndpoints` décrit aussi les ports des routes sauvegardées lorsque leur source ou leur destination est absente.
+- Les mesures de performance publient la part du bloc occupée par les callbacks, en complément des durées en nanosecondes. La validation de l’horloge logicielle utilise les mêmes bornes dans le moteur, le stockage et la configuration. L’interface conserve des valeurs de repli pour les anciens moteurs API 1.1.
+
+### Application et maintenance
+
+- La couche cliente partage l’état du moteur, le brouillon de configuration et l’application des changements entre les vues. Les commandes de l’interface passent par des méthodes Electron dédiées. Les requêtes génériques restent disponibles dans la console API. L’arbitrage entre SSL 12 Direct Control et SSL 360° est isolé dans un module Electron.
+- Registre de navigation et composants distincts pour le menu du graphe, les blocs, les ports, les câbles et la persistance de la disposition. Les couleurs, les palettes et les dimensions passent par des tokens de thème communs.
+- Migration des tests de l’interface vers les rôles et les libellés accessibles. Ajout de vérifications pour les capacités audio, la récupération des routes, l’arbitrage SSL 12 et la projection du contrat OpenAPI sans MIDI. Le sous-arbre moteur autonome est documenté séparément du moteur construit depuis la racine.
+
+### Installation et empaquetage
+
+- Setup et désinstalleur limitent l’arrêt des processus aux chemins des exécutables appartenant à l’installation TimoxVasio ciblée. Le contrôle a lieu avant le remplacement des fichiers lors d’une mise à niveau.
+- Les métadonnées de release sont dérivées de la version cible. La vérification du paquet contrôle les révisions et empreintes des composants ainsi que les copies du contrat API. Le pilote ASIO reste en 1.2.7 et le module MIDI est désactivé dans le paquet Windows.
 
 [Notes 1.3.1 en français](docs/RELEASE_NOTES_v1.3.1.md) · [English release notes](docs/RELEASE_NOTES_v1.3.1.en.md)
 
 [Captures de la 1.3.1](README.md#routage)
+
+[Comparaison du code entre v1.3.0 et v1.3.1](https://github.com/timox/TimoxVasio/compare/v1.3.0...v1.3.1)
 
 ## 1.3.0
 

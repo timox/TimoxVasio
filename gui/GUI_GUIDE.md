@@ -26,7 +26,7 @@ Dans **Routing**, les blocs et les ports du graphe représentent les canaux publ
 
 Un clic droit sur un câble ouvre **Edit this connection…** pour modifier son gain, son mute, son libellé et son apparence. Un clic droit sur un bloc ouvre **Appearance…** pour choisir sa palette et le style de ses câbles sortants. Un câble peut adopter une des douze nuances de cette palette. Sa nuance suit les changements de palette. Les pastilles **VU meter** indiquent le niveau LUFS estimé après gain et montrent un libellé court. Le libellé complet reste accessible dans l’éditeur de connexion.
 
-Le style **Circuit** utilise des angles arrondis pour contourner les blocs quand l’espace le permet. La flèche du titre replie le bloc ou le rouvre sur les ports connectés. **+N unused ports** affiche aussi les ports inutilisés du bloc. **Expand all** rouvre tous les blocs sur leurs ports connectés.
+Le style **Circuit** utilise des angles arrondis pour contourner les blocs quand l’espace le permet. La flèche du titre replie le bloc ou le rouvre sur les ports connectés. **+N unused ports** affiche aussi les ports inutilisés du bloc. **Expand all** ouvre tous les blocs et affiche tous leurs ports.
 
 La barre d’outils au-dessus du graphe réunit la recherche, les profils, les commandes de zoom, de recentrage et de disposition automatique. Le menu **Graph view** regroupe les actions sur les blocs et les connexions. L’icône soleil ou lune dans l’en-tête change le thème de l’application. Chaque palette de bloc et ses variantes de câble s’adaptent au thème choisi.
 
@@ -56,9 +56,9 @@ La vue « Performance » lit `bufferHealth` dans `GET /api/v1/state` : callback 
 
 La navigation « API et Swagger » affiche la spécification OpenAPI et les commandes/événements WebSocket. Swagger UI, son style et les schémas OpenAPI sont empaquetés dans l’application; l’affichage ne dépend d’aucun CDN. Le descriptif WebSocket provient du champ `x-websocket` de `openapi-v1.json`.
 
-La vue « Journaux » permet de choisir le niveau standard (`info`) ou détaillé (`debug`), d’actualiser les entrées et de démarrer ou arrêter le moteur. Le mode détaillé enregistre davantage d’événements de contrôle; aucun échantillon audio n’est écrit. Les entrées sont consultées par `GET /api/v1/diagnostics`; le niveau est enregistré par `PUT /api/v1/diagnostics`. Le journal se trouve dans `%LOCALAPPDATA%\TimoxVasio\logs\engine.log`, avec quatre archives au plus. Le niveau choisi est conservé dans `%LOCALAPPDATA%\TimoxVasio\diagnostics.json`.
+La vue « Journaux » permet de choisir le niveau standard (`info`) ou détaillé (`debug`) et d’actualiser les entrées. Le mode détaillé enregistre davantage d’événements de contrôle. Les entrées sont consultées par `GET /api/v1/diagnostics` et le niveau est enregistré par `PUT /api/v1/diagnostics`. Le journal se trouve dans `%LOCALAPPDATA%\TimoxVasio\logs\engine.log`, avec quatre archives au plus. Le niveau choisi est conservé dans `%LOCALAPPDATA%\TimoxVasio\diagnostics.json`.
 
-L’arrêt passe par la commande WebSocket `engine.stop`. Il est refusé tant qu’un client ASIO est connecté. Quand Electron se ferme, le moteur reste actif et peut continuer de servir des applications audio; utilisez « Arrêter le moteur » lorsqu’aucun client n’est connecté.
+Les boutons **Start audio engine** et **Stop audio engine** sont dans l’en-tête. L’arrêt passe par la commande WebSocket `engine.stop` et est refusé tant qu’un client ASIO est connecté. Quand Electron se ferme, le moteur reste actif et peut continuer de servir les applications audio.
 
 ## Lancement et développement
 

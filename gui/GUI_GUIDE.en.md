@@ -26,7 +26,7 @@ In **Routing**, the graph shows blocks and ports for the channels published by t
 
 Right-click a cable and choose **Edit this connection…** to change its gain, mute, label, and appearance. Right-click a block and choose **Appearance…** to set its palette and the style of its outgoing cables. An individual cable can use one of twelve shades of that palette. Its shade follows palette changes. **VU meter** badges show estimated loudness after gain and display a short label. Edit the connection to see its full label.
 
-The **Circuit** style uses rounded corners to route around blocks when space allows. The arrow in the header collapses the block or reopens it with its connected ports visible. **+N unused ports** also shows the unused ports. **Expand all** reopens all blocks with their connected ports visible.
+The **Circuit** style uses rounded corners to route around blocks when space allows. The arrow in the header collapses the block or reopens it with its connected ports visible. **+N unused ports** also shows the unused ports. **Expand all** opens every block and shows all of its ports.
 
 The toolbar above the graph includes search, profiles, zoom, recentering, and automatic layout. **Graph view** groups block and connection actions. The sun or moon icon in the header changes the application theme. Each block palette and its cable variants adapt to the selected theme.
 
@@ -56,7 +56,7 @@ The “Performance” view reads `bufferHealth` from `GET /api/v1/state`: slowes
 
 The “API and Swagger” view shows the OpenAPI specification and WebSocket commands/events. Swagger UI, its styles, and the OpenAPI schemas are bundled with the application; display does not depend on a CDN. The WebSocket description comes from the `x-websocket` field in `openapi-v1.json`.
 
-The “Logs” view lets users select the standard (`info`) or detailed (`debug`) level, refresh entries, and start or stop the engine. Detailed mode records more control events; no audio samples are written. Entries are read through `GET /api/v1/diagnostics`; the level is saved through `PUT /api/v1/diagnostics`. The log is at `%LOCALAPPDATA%\TimoxVasio\logs\engine.log`, with up to four archives. The selected level is stored in `%LOCALAPPDATA%\TimoxVasio\diagnostics.json`.
+The “Logs” view lets users select the standard (`info`) or detailed (`debug`) level and refresh entries. Detailed mode records more control events. Entries are read through `GET /api/v1/diagnostics` and the level is saved through `PUT /api/v1/diagnostics`. The log is at `%LOCALAPPDATA%\TimoxVasio\logs\engine.log`, with up to four archives. The selected level is stored in `%LOCALAPPDATA%\TimoxVasio\diagnostics.json`. The **Start audio engine** and **Stop audio engine** buttons are in the application header.
 
 Shutdown uses the `engine.stop` WebSocket command. It is refused while an ASIO client is connected. When Electron closes, the engine remains active and can continue serving audio applications; use “Stop engine” when no client is connected.
 
