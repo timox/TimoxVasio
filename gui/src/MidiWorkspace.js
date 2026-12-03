@@ -12,6 +12,7 @@ import { readMidiGraphPreferences, saveMidiGraphPreferences } from './midi-graph
 import { midiPalette } from './midi-graph-appearance';
 import MidiAppearanceForm from './MidiAppearanceForm';
 import { makeMidiGraphEdges } from './midi-graph-edges';
+import { midiMonitorRows } from './midi-monitor-messages';
 import './MidiWorkspace.css';
 import {
     ENGINE_CLOCK_PORT, MESSAGE_CATEGORIES, MIDI_CHANNELS, VIRTUAL_PREFIX, activeMidiNodeIds, applicationNodeId, buildMidiNodes,
@@ -238,32 +239,50 @@ function WidgetDialog({ widget, choices, suggested, onSave, onClose }) {
 function MidiMonitorDialog({ api, port, baselineSequence, onClose }) {
     const [current, setCurrent] = useState(port);
     const [error, setError] = useState('');
+    const [showRaw, setShowRaw] = useState(false);
+    const [groupRepeats, setGroupRepeats] = useState(false);
     useEffect(() => {
         let cancelled = false;
+        let timer;
         const refresh = async () => {
             try {
-                const snapshot = await api.getMidi();
+                const snapshot = await (api.observeMidi?.() ?? api.getMidi());
                 if (!cancelled) {
                     setCurrent(snapshot.ports?.find(item => item.id === port.id) || { ...port, recentMessages: [] });
                     setError('');
                 }
             } catch (failure) { if (!cancelled) setError(failure.message || 'MIDI monitor unavailable'); }
+            if (!cancelled) timer = window.setTimeout(refresh, 250);
         };
         refresh();
-        const timer = window.setInterval(refresh, 250);
-        return () => { cancelled = true; window.clearInterval(timer); };
+        return () => { cancelled = true; window.clearTimeout(timer); };
     }, [api, port]);
-    const messages = (current.recentMessages || []).filter(message => message.sequence > baselineSequence).slice().reverse();
+    const rows = midiMonitorRows(current.recentMessages || [], baselineSequence, groupRepeats);
     return <Modal label={`MIDI monitor · ${port.name}`} onClose={onClose}>
-        <p className="hint">Messages received on this loopback after opening the monitor. The engine keeps a bounded buffer of the latest 64 UMP packets.</p>
-        {error && <p className="midi-dialog-error" role="alert">{error}</p>}
-        <div className="midi-monitor" aria-live="polite">
-            {!messages.length && <p className="hint">Waiting for MIDI…</p>}
-            {messages.map(message => <div className="midi-monitor-message" key={message.sequence}>
-                <time>{new Date(message.unixMs).toLocaleTimeString()}</time>
-                <code>{formatMidiWords(message.words)}</code>
-            </div>)}
+        <p className="hint">Received messages · up to 64 packets · newest first</p>
+        <div className="patchbay-toolbar-actions" role="group" aria-label="MIDI monitor display">
+            <label className="checkbox"><input type="checkbox" checked={groupRepeats}
+                onChange={event => setGroupRepeats(event.target.checked)} />Group repeated messages</label>
+            <label className="checkbox"><input type="checkbox" checked={showRaw}
+                onChange={event => setShowRaw(event.target.checked)} />Show raw UMP</label>
         </div>
+        {error && <p className="midi-dialog-error" role="alert">{error}</p>}
+        {!rows.length ? <p className="hint" role="status">Waiting for MIDI…</p> :
+            <div className="midi-monitor">
+                <table className="midi-monitor-table" aria-label="Received MIDI messages">
+                    <thead><tr><th scope="col">Time</th><th scope="col">Message</th><th scope="col">Channel</th>
+                        <th scope="col">Data</th>{showRaw && <th scope="col">Raw UMP</th>}</tr></thead>
+                    <tbody>{rows.map(row => <tr key={row.sequence}>
+                        <td><time>{new Date(row.latest).toLocaleTimeString(undefined, {
+                            hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3
+                        })}</time></td>
+                        <th scope="row">{row.type}{row.count > 1 && ` ×${row.count}`}</th>
+                        <td>{row.channel ?? '—'}</td>
+                        <td>{row.detail || '—'}</td>
+                        {showRaw && <td><code>{formatMidiWords(row.words)}</code></td>}
+                    </tr>)}</tbody>
+                </table>
+            </div>}
     </Modal>;
 }
 

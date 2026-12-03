@@ -9,12 +9,7 @@
     {
       "url": "http://127.0.0.1:{port}",
       "description": "Loopback only. The engine reports its selected port at startup.",
-      "variables": {
-        "port": {
-          "default": "52525",
-          "description": "Local engine port"
-        }
-      }
+      "variables": { "port": { "default": "52525", "description": "Local engine port" } }
     }
   ],
   "paths": {
@@ -82,46 +77,107 @@
         }
       }
     },
-    "/api/v1/pwar": {
+    "/api/v1/midi": {
       "get": {
-        "operationId": "getPwarSettings",
-        "summary": "Read PWAR network settings from the engine user's pwarASIO.cfg",
+        "operationId": "getMidiPatchbay",
+        "parameters": [
+          {
+            "name": "observe",
+            "in": "query",
+            "description": "Use 1 for periodic observations. Existing connections are left in place unless the endpoint topology changes.",
+            "schema": { "type": "string", "enum": ["1"] }
+          }
+        ],
+        "summary": "Read the MIDI 1.0 patchbay: ports, configuration and route counters",
+        "description": "Re-enumerates the MIDI 1.0 ports (one per group) of native MIDI 1.0 Windows MIDI Services endpoints using the modern Windows.Devices.Midi2 framework; the legacy Windows.Devices.Midi, WinMM and DirectMusic APIs are not used. MIDI 2.0 endpoints are not listed, routed endpoints that came back are reopened and those that disappeared are closed, then the current state is returned. Every MIDI 1.0 port appears whether or not it is routed; routed ports that are absent are listed with online false. Endpoint capability fields such as transport, nativeDataFormat, supportsMultiClient and activeClients are optional because the Windows MIDI Services SDK may not expose every value on every endpoint.",
         "responses": {
           "200": {
-            "description": "Saved network settings or defaults when the file is absent. This does not report whether a PWAR ASIO client is attached or audio is flowing.",
+            "description": "Patchbay state",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "required": [
-                    "address",
-                    "port",
-                    "exists"
-                  ],
-                  "properties": {
-                    "address": {
-                      "type": "string"
-                    },
-                    "port": {
-                      "type": "integer"
-                    },
-                    "exists": {
-                      "type": "boolean"
-                    }
-                  }
+                  "$ref": "#/components/schemas/MidiPatchbay"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "MIDI_UNAVAILABLE: the engine runs without a MIDI patchbay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/midi/configuration": {
+      "put": {
+        "operationId": "replaceMidiConfiguration",
+        "summary": "Replace all application MIDI 1.0 ports and MIDI routes",
+        "description": "Validates, applies and saves the complete MIDI patchbay to %LOCALAPPDATA%\\TimoxVasio\\midi-patchbay.json. Unchanged virtual ports stay open for applications; renamed ports are recreated. Virtual ports require the Basic MIDI 1.0 Loopback transport (Windows MIDI Services preview 12 Transports package). If a virtual port cannot be created the previous configuration stays in effect. An endpoint that cannot be opened only leaves its routes inactive and is reported in ports[].error. Each application port's In and Out loopbacks are created or removed independently; turning one on or off leaves the other open.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MidiConfiguration"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Applied and saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MidiPatchbay"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_MIDI_CONFIGURATION",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
           },
           "500": {
-            "$ref": "#/components/responses/ServerError"
+            "description": "MIDI_CONFIGURATION_FAILED: not applied, or applied but not saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "MIDI_UNAVAILABLE: Windows MIDI Services is missing or the engine was built without it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
-      },
+      }
+    },
+    "/api/v1/midi/clock": {
       "put": {
-        "operationId": "savePwarSettings",
-        "summary": "Save PWAR network settings without starting audio",
-        "description": "Saves the Windows PWAR address and port configuration and returns reopenRequired. Restart the PWAR Windows client to load changes. This does not start the client or report network/audio status. UDP destination port requires the patched PWAR driver; older upstream drivers use 8321. The Windows receive port remains 8321. Unknown configuration lines are preserved.",
+        "operationId": "setMidiEngineClock",
+        "summary": "Set the engine MIDI clock tempo and transport",
+        "description": "The engine clock (port midi:clock:engine) counts the samples of the reference clock, the clock that paces the audio graph (ASIO driver or software clock): each tick is scheduled at its sample time converted to a send timestamp with the measured reference frequency, so it never drifts from the audio. bpm is saved; transport sends start (FA), continue (FB) or stop (FC) to every port routed from the engine clock and starts or stops the ticks. start and continue require a running reference clock (409 NO_REFERENCE_CLOCK otherwise); if it stops later, the engine clock waits (waitingForReferenceClock) instead of using Windows timers.",
         "requestBody": {
           "required": true,
           "content": {
@@ -129,19 +185,19 @@
               "schema": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": [
-                  "address",
-                  "port"
-                ],
+                "minProperties": 1,
                 "properties": {
-                  "address": {
-                    "type": "string",
-                    "format": "ipv4"
+                  "bpm": {
+                    "type": "number",
+                    "minimum": 20,
+                    "maximum": 300
                   },
-                  "port": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 65535
+                  "transport": {
+                    "enum": [
+                      "start",
+                      "stop",
+                      "continue"
+                    ]
                   }
                 }
               }
@@ -150,80 +206,144 @@
         },
         "responses": {
           "200": {
-            "description": "Saved; restart the PWAR Windows client to load the new settings",
+            "description": "Applied",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "required": [
-                    "address",
-                    "port",
-                    "exists",
-                    "reopenRequired"
-                  ],
-                  "properties": {
-                    "address": {
-                      "type": "string"
-                    },
-                    "port": {
-                      "type": "integer"
-                    },
-                    "exists": {
-                      "const": true
-                    },
-                    "reopenRequired": {
-                      "const": true
-                    }
-                  }
+                  "$ref": "#/components/schemas/MidiPatchbay"
                 }
               }
             }
           },
           "400": {
-            "description": "Invalid IPv4 address, port or request shape"
+            "description": "INVALID_MIDI_CLOCK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
-          "500": {
-            "$ref": "#/components/responses/ServerError"
+          "503": {
+            "description": "MIDI_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NO_REFERENCE_CLOCK: start audio on an ASIO driver or on the software clock first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
+        }
+      }
+    },
+    "/api/v1/midi/clock/learn": {
+      "put": {
+        "operationId": "learnMidiClock",
+        "summary": "Begin, commit or cancel learning a MIDI clock signal",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "slot"
+                ],
+                "properties": {
+                  "slot": {
+                    "type": "string"
+                  },
+                  "action": {
+                    "enum": [
+                      "begin",
+                      "commit",
+                      "cancel"
+                    ]
+                  },
+                  "port": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current MIDI patchbay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MidiPatchbay"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_MIDI_LEARN"
+          },
+          "503": {
+            "description": "MIDI_UNAVAILABLE"
+          }
+        }
+      }
+    },
+    "/api/v1/pwar": {
+      "get": {
+        "operationId": "getPwarSettings",
+        "summary": "Read PWAR network settings from the engine user's pwarASIO.cfg",
+        "responses": {
+          "200": {"description": "Saved network settings or defaults when the file is absent. This does not report whether a PWAR ASIO client is attached or audio is flowing.", "content": {"application/json": {"schema": {
+            "type": "object", "required": ["address", "port", "exists"],
+            "properties": {"address": {"type": "string"}, "port": {"type": "integer"}, "exists": {"type": "boolean"}}
+          }}}},
+          "500": {"$ref": "#/components/responses/ServerError"}
+        }
+      },
+      "put": {
+        "operationId": "savePwarSettings",
+        "summary": "Save PWAR network settings without starting audio",
+        "description": "Saves the Windows PWAR address and port configuration and returns reopenRequired. Restart the PWAR Windows client to load changes. This does not start the client or report network/audio status. UDP destination port requires the patched PWAR driver; older upstream drivers use 8321. The Windows receive port remains 8321. Unknown configuration lines are preserved.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "additionalProperties": false, "required": ["address", "port"],
+          "properties": {"address": {"type": "string", "format": "ipv4"}, "port": {"type": "integer", "minimum": 1, "maximum": 65535}}
+        }}}},
+        "responses": {
+          "200": {"description": "Saved; restart the PWAR Windows client to load the new settings", "content": {"application/json": {"schema": {
+            "type": "object", "required": ["address", "port", "exists", "reopenRequired"],
+            "properties": {"address": {"type": "string"}, "port": {"type": "integer"}, "exists": {"const": true}, "reopenRequired": {"const": true}}
+          }}}},
+          "400": {"description": "Invalid IPv4 address, port or request shape"},
+          "500": {"$ref": "#/components/responses/ServerError"}
         }
       }
     },
     "/api/v1/wasapi-devices": {
       "get": {
-        "operationId": "refreshWasapiDevices",
-        "summary": "Refresh WASAPI capture/render endpoint inventory on the controller worker",
-        "description": "Returns endpoint IDs, names, Windows hardware container IDs, state flags and native mix formats. Endpoints that share a container ID belong to the same Windows device. wasapiInventoryError distinguishes a failed enumeration from an empty successful inventory. GET state reads this cache without COM enumeration.",
-        "responses": {
-          "200": {
-            "description": "Updated inventory or explicit enumeration error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "./schemas/api-v1.json#/definitions/wasapiInventory"
-                }
-              }
-            }
-          }
-        }
+        "operationId":"refreshWasapiDevices",
+        "summary":"Refresh WASAPI capture/render endpoint inventory on the controller worker",
+        "description":"Returns endpoint IDs, names, Windows hardware container IDs, state flags and native mix formats. Endpoints that share a container ID belong to the same Windows device. wasapiInventoryError distinguishes a failed enumeration from an empty successful inventory. GET state reads this cache without COM enumeration.",
+        "responses":{"200":{"description":"Updated inventory or explicit enumeration error","content":{"application/json":{"schema":{"$ref":"./schemas/api-v1.json#/definitions/wasapiInventory"}}}}}
       }
     },
     "/api/v1/windows-audio-applications": {
       "get": {
-        "operationId": "refreshWindowsAudioApplications",
-        "summary": "Refresh active Windows audio applications",
-        "description": "Returns processes with active render sessions in the Windows shared audio mixer. This inventory is separate from the TimoxVasio ASIO client list and does not identify whether a process opened TimoxVasio ASIO or which Windows audio API it selected. The response includes windowsAudioApplicationInventoryError; a non-null value means enumeration failed, even if the applications array is empty.",
-        "responses": {
-          "200": {
-            "description": "Updated application inventory or explicit enumeration error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "./schemas/api-v1.json#/definitions/windowsAudioApplicationInventory"
-                }
-              }
-            }
-          }
-        }
+        "operationId":"refreshWindowsAudioApplications",
+        "summary":"Refresh active Windows audio applications",
+        "description":"Returns processes with active render sessions in the Windows shared audio mixer. This inventory is separate from the TimoxVasio ASIO client list and does not identify whether a process opened TimoxVasio ASIO or which Windows audio API it selected. The response includes windowsAudioApplicationInventoryError; a non-null value means enumeration failed, even if the applications array is empty.",
+        "responses":{"200":{"description":"Updated application inventory or explicit enumeration error","content":{"application/json":{"schema":{"$ref":"./schemas/api-v1.json#/definitions/windowsAudioApplicationInventory"}}}}}
       }
     },
     "/api/v1/state": {
@@ -233,17 +353,9 @@
         "responses": {
           "200": {
             "description": "Current engine state, inventory, routes, read-only nativeAudio status and the latest physical ASIO buffer observation window (null until observed). nativeAudio distinguishes fixed native PCM32 stereo 48000 Hz from graphFormat (null unless running); epoch and wireGeneration are decimal strings. Native activation is not accepted by configuration.apply pending authenticated API integration.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/State"
-                }
-              }
-            }
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/State" } } }
           },
-          "500": {
-            "$ref": "#/components/responses/ServerError"
-          }
+          "500": { "$ref": "#/components/responses/ServerError" }
         }
       }
     },
@@ -254,17 +366,9 @@
         "responses": {
           "200": {
             "description": "Discovered driver inventory",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Drivers"
-                }
-              }
-            }
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Drivers" } } }
           },
-          "500": {
-            "$ref": "#/components/responses/ServerError"
-          }
+          "500": { "$ref": "#/components/responses/ServerError" }
         }
       }
     },
@@ -276,17 +380,9 @@
         "responses": {
           "200": {
             "description": "Current application profiles",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApplicationProfiles"
-                }
-              }
-            }
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApplicationProfiles" } } }
           },
-          "500": {
-            "$ref": "#/components/responses/ServerError"
-          }
+          "500": { "$ref": "#/components/responses/ServerError" }
         }
       },
       "put": {
@@ -295,38 +391,18 @@
         "description": "Replaces the complete profile list. An empty list restores the 256-channel default for every application. Existing clients whose effective channel counts changed are returned in restartRequiredClients; their current ASIO instances retain their original getChannels result until restarted.",
         "requestBody": {
           "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReplaceApplicationProfiles"
-              }
-            }
-          }
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReplaceApplicationProfiles" } } }
         },
         "responses": {
           "200": {
             "description": "Profiles saved and clients requiring restart identified",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApplicationProfilesUpdate"
-                }
-              }
-            }
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApplicationProfilesUpdate" } } }
           },
           "400": {
             "description": "Invalid profile list",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
           },
-          "500": {
-            "$ref": "#/components/responses/ServerError"
-          }
+          "500": { "$ref": "#/components/responses/ServerError" }
         }
       }
     },
@@ -334,267 +410,89 @@
       "get": {
         "operationId": "getDiagnostics",
         "summary": "Read recent engine log entries and the active log level",
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 500,
-              "default": 200
-            }
-          }
-        ],
+        "parameters": [{"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 500, "default": 200}}],
         "responses": {
-          "200": {
-            "description": "Recent persistent engine log entries",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Diagnostics"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid entry limit",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "$ref": "#/components/responses/ServerError"
-          }
+          "200": {"description": "Recent persistent engine log entries", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Diagnostics"}}}},
+          "400": {"description": "Invalid entry limit", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "500": {"$ref": "#/components/responses/ServerError"}
         }
       },
       "put": {
         "operationId": "setDiagnosticLevel",
         "summary": "Persist the engine log level",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DiagnosticLevel"
-              }
-            }
-          }
-        },
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DiagnosticLevel"}}}},
         "responses": {
-          "200": {
-            "description": "Confirmed active level",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DiagnosticLevel"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid level",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "$ref": "#/components/responses/ServerError"
-          }
+          "200": {"description": "Confirmed active level", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DiagnosticLevel"}}}},
+          "400": {"description": "Invalid level", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "500": {"$ref": "#/components/responses/ServerError"}
         }
       }
     },
     "/api/v1/openapi.json": {
-      "get": {
-        "operationId": "getOpenApiDocument",
-        "summary": "Read the OpenAPI document served by the engine",
-        "responses": {
-          "200": {
-            "description": "OpenAPI 3.1 document",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          }
-        }
-      }
+      "get": { "operationId": "getOpenApiDocument", "summary": "Read the OpenAPI document served by the engine", "responses": { "200": { "description": "OpenAPI 3.1 document", "content": { "application/json": { "schema": { "type": "object" } } } } } }
     },
     "/api/v1/schemas/api-v1.json": {
-      "get": {
-        "operationId": "getApiJsonSchema",
-        "summary": "Read the normative JSON schema",
-        "responses": {
-          "200": {
-            "description": "JSON Schema document",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          }
-        }
-      }
+      "get": { "operationId": "getApiJsonSchema", "summary": "Read the normative JSON schema", "responses": { "200": { "description": "JSON Schema document", "content": { "application/json": { "schema": { "type": "object" } } } } } }
     },
     "/api/v1/ws": {
       "get": {
         "operationId": "controlEngineWebSocket",
         "summary": "Upgrade to the TimoxVasio control WebSocket",
         "description": "Connect with the vasio.api.v1 subprotocol. engine.start and engine.stop control audio while leaving the local API available; stopping is refused while a TimoxVasio ASIO client is attached. audio.testSignal.start and audio.testSignal.stop control a fixed 1 kHz, -30 dBFS graph source which follows configured routes. audio.meter events are sent only for routed endpoints at approximately 10 updates per second per endpoint and include peakDbfs plus BS.1770 K-weighted shortTermLufs over a rolling 3-second window (null during initial fill, then refreshed as signal data arrives). This API publication cadence is independent of display refresh and the LUFS window. audio.correlation reports a rolling wide-band L/R correlation for one active routed stereo pair. Audio sample transport remains on the ASIO/shared-memory path. See x-websocket for message schemas.",
-        "responses": {
-          "101": {
-            "description": "WebSocket protocol upgrade"
-          }
-        },
+        "responses": { "101": { "description": "WebSocket protocol upgrade" } },
         "x-websocket": {
           "subprotocol": "vasio.api.v1",
-          "clientMessages": {
-            "$ref": "#/components/schemas/ClientCommand"
-          },
+          "clientMessages": { "$ref": "#/components/schemas/ClientCommand" },
           "serverMessages": {
             "oneOf": [
-              {
-                "$ref": "#/components/schemas/Response"
-              },
-              {
-                "$ref": "#/components/schemas/Event"
-              }
+              { "$ref": "#/components/schemas/Response" },
+              { "$ref": "#/components/schemas/Event" }
             ]
           },
-          "commands": [
-            "engine.start",
-            "engine.stop",
-            "configuration.apply",
-            "audio.correlation.start",
-            "audio.correlation.stop",
-            "audio.testSignal.start",
-            "audio.testSignal.stop",
-            "audio.recording.start",
-            "audio.recording.stop",
-            "client.routing.publish",
-            "performance.measurements.set"
-          ],
-          "events": [
-            "engine.status",
-            "devices.changed",
-            "routes.changed",
-            "audio.meter",
-            "audio.stereoPairs.changed",
-            "audio.correlation",
-            "audio.testSignal.changed",
-            "audio.recording.changed",
-            "client.routing.changed",
-            "engine.error"
-          ]
+          "commands": ["engine.start", "engine.stop", "configuration.apply", "audio.correlation.start", "audio.correlation.stop", "audio.testSignal.start", "audio.testSignal.stop", "audio.recording.start", "audio.recording.stop", "client.routing.publish", "performance.measurements.set"],
+          "events": ["engine.status", "devices.changed", "routes.changed", "audio.meter", "audio.stereoPairs.changed", "audio.correlation", "audio.testSignal.changed", "audio.recording.changed", "client.routing.changed", "engine.error"]
         }
       }
     }
   },
   "components": {
     "schemas": {
-      "State": {
-        "$ref": "./schemas/api-v1.json#/definitions/state"
-      },
-      "PerformanceMeasurements": {
-        "$ref": "./schemas/api-v1.json#/definitions/performanceMeasurements"
-      },
-      "Drivers": {
-        "$ref": "./schemas/api-v1.json#/definitions/drivers"
-      },
-      "StereoPair": {
-        "$ref": "./schemas/api-v1.json#/definitions/stereoPair"
-      },
-      "ApplicationProfiles": {
-        "$ref": "./schemas/api-v1.json#/definitions/applicationProfiles"
-      },
-      "ReplaceApplicationProfiles": {
-        "$ref": "./schemas/api-v1.json#/definitions/replaceApplicationProfiles"
-      },
-      "ApplicationProfilesUpdate": {
-        "$ref": "./schemas/api-v1.json#/definitions/applicationProfilesUpdate"
-      },
-      "Diagnostics": {
-        "$ref": "./schemas/api-v1.json#/definitions/diagnostics"
-      },
-      "DiagnosticLevel": {
-        "$ref": "./schemas/api-v1.json#/definitions/diagnosticLevel"
-      },
-      "ApplyCommand": {
-        "$ref": "./schemas/api-v1.json#/definitions/applyCommand"
-      },
-      "ClientCommand": {
-        "$ref": "./schemas/api-v1.json#/definitions/clientCommand"
-      },
-      "EngineStartCommand": {
-        "$ref": "./schemas/api-v1.json#/definitions/engineStartCommand"
-      },
-      "EngineStopCommand": {
-        "$ref": "./schemas/api-v1.json#/definitions/engineStopCommand"
-      },
-      "EngineResetCommand": {
-        "$ref": "./schemas/api-v1.json#/definitions/engineResetCommand"
-      },
-      "CorrelationStartCommand": {
-        "$ref": "./schemas/api-v1.json#/definitions/correlationStartCommand"
-      },
-      "CorrelationStopCommand": {
-        "$ref": "./schemas/api-v1.json#/definitions/correlationStopCommand"
-      },
-      "TestSignalStartCommand": {
-        "$ref": "./schemas/api-v1.json#/definitions/testSignalStartCommand"
-      },
-      "TestSignalStopCommand": {
-        "$ref": "./schemas/api-v1.json#/definitions/testSignalStopCommand"
-      },
-      "RecordingStartCommand": {
-        "$ref": "./schemas/api-v1.json#/definitions/recordingStartCommand"
-      },
-      "RecordingStopCommand": {
-        "$ref": "./schemas/api-v1.json#/definitions/recordingStopCommand"
-      },
-      "RecordingState": {
-        "$ref": "./schemas/api-v1.json#/definitions/recordingState"
-      },
-      "ClientRoutingReport": {
-        "$ref": "./schemas/api-v1.json#/definitions/clientRoutingReport"
-      },
-      "ClientRoutingPublishCommand": {
-        "$ref": "./schemas/api-v1.json#/definitions/clientRoutingPublishCommand"
-      },
-      "PerformanceMeasurementsSetCommand": {
-        "$ref": "./schemas/api-v1.json#/definitions/performanceMeasurementsSetCommand"
-      },
-      "Response": {
-        "$ref": "./schemas/api-v1.json#/definitions/response"
-      },
-      "Event": {
-        "$ref": "./schemas/api-v1.json#/definitions/event"
-      },
-      "Error": {
-        "$ref": "./schemas/api-v1.json#/definitions/error"
-      }
+      "MidiPatchbay": { "$ref": "./schemas/api-v1.json#/definitions/midiPatchbay" },
+      "MidiConfiguration": { "$ref": "./schemas/api-v1.json#/definitions/midiConfiguration" },
+      "State": { "$ref": "./schemas/api-v1.json#/definitions/state" },
+      "PerformanceMeasurements": { "$ref": "./schemas/api-v1.json#/definitions/performanceMeasurements" },
+      "Drivers": { "$ref": "./schemas/api-v1.json#/definitions/drivers" },
+      "StereoPair": { "$ref": "./schemas/api-v1.json#/definitions/stereoPair" },
+      "ApplicationProfiles": { "$ref": "./schemas/api-v1.json#/definitions/applicationProfiles" },
+      "ReplaceApplicationProfiles": { "$ref": "./schemas/api-v1.json#/definitions/replaceApplicationProfiles" },
+      "ApplicationProfilesUpdate": { "$ref": "./schemas/api-v1.json#/definitions/applicationProfilesUpdate" },
+      "Diagnostics": { "$ref": "./schemas/api-v1.json#/definitions/diagnostics" },
+      "DiagnosticLevel": { "$ref": "./schemas/api-v1.json#/definitions/diagnosticLevel" },
+      "ApplyCommand": { "$ref": "./schemas/api-v1.json#/definitions/applyCommand" },
+      "ClientCommand": { "$ref": "./schemas/api-v1.json#/definitions/clientCommand" },
+      "EngineStartCommand": { "$ref": "./schemas/api-v1.json#/definitions/engineStartCommand" },
+      "EngineStopCommand": { "$ref": "./schemas/api-v1.json#/definitions/engineStopCommand" },
+      "EngineResetCommand": { "$ref": "./schemas/api-v1.json#/definitions/engineResetCommand" },
+      "CorrelationStartCommand": { "$ref": "./schemas/api-v1.json#/definitions/correlationStartCommand" },
+      "CorrelationStopCommand": { "$ref": "./schemas/api-v1.json#/definitions/correlationStopCommand" },
+      "TestSignalStartCommand": { "$ref": "./schemas/api-v1.json#/definitions/testSignalStartCommand" },
+      "TestSignalStopCommand": { "$ref": "./schemas/api-v1.json#/definitions/testSignalStopCommand" },
+      "RecordingStartCommand": { "$ref": "./schemas/api-v1.json#/definitions/recordingStartCommand" },
+      "RecordingStopCommand": { "$ref": "./schemas/api-v1.json#/definitions/recordingStopCommand" },
+      "RecordingState": { "$ref": "./schemas/api-v1.json#/definitions/recordingState" },
+      "ClientRoutingReport": { "$ref": "./schemas/api-v1.json#/definitions/clientRoutingReport" },
+      "ClientRoutingPublishCommand": { "$ref": "./schemas/api-v1.json#/definitions/clientRoutingPublishCommand" },
+      "PerformanceMeasurementsSetCommand": { "$ref": "./schemas/api-v1.json#/definitions/performanceMeasurementsSetCommand" },
+      "Response": { "$ref": "./schemas/api-v1.json#/definitions/response" },
+      "Event": { "$ref": "./schemas/api-v1.json#/definitions/event" },
+      "Error": { "$ref": "./schemas/api-v1.json#/definitions/error" }
     },
     "responses": {
       "ServerError": {
         "description": "The local engine could not serve the request",
         "content": {
           "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
+            "schema": { "$ref": "#/components/schemas/Error" }
           }
         }
       }

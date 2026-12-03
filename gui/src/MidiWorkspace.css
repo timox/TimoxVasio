@@ -53,8 +53,10 @@
 }
 .midi-dialog .dialog-actions .danger { margin-right: auto; color: var(--danger); }
 .midi-monitor { max-height: var(--length-360); overflow: auto; border: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-surface); background: var(--surface-inset); }
-.midi-monitor-message { display: flex; gap: var(--space-3); padding: var(--spacing-6px) var(--space-2); border-bottom: var(--length-1) solid var(--border-subtle); font-size: var(--text-caption); }
-.midi-monitor-message time { flex: 0 0 var(--length-90); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.midi-monitor-message code { color: var(--text-primary); font-weight: var(--weight-title); }
+.midi-monitor-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--text-caption); }
+.midi-monitor-table :is(th, td) { padding: var(--space-2); border-bottom: var(--length-1) solid var(--border-subtle); text-align: start; white-space: nowrap; }
+.midi-monitor-table thead th { position: sticky; top: 0; background: var(--surface-raised); }
+.midi-monitor-table time { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.midi-monitor-table code { color: var(--text-secondary); }
 
 .midi-reference-clock { margin-top: var(--spacing-2px); font-size: var(--text-caption); }

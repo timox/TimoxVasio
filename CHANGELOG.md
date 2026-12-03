@@ -3,6 +3,7 @@
 ## 1.3.2-alpha.2 — version de test Windows
 
 - Installeur alpha avec le pilote ASIO 1.2.7 vérifié, le moteur compilé avec MIDI et son runtime SDK local.
+- Le moniteur MIDI affiche les messages décodés, l’heure à la milliseconde et les canaux. L’hexadécimal et le regroupement des répétitions sont des options d’affichage.
 
 ## 1.3.2-alpha.1 — développement local
 
