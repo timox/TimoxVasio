@@ -73,6 +73,12 @@ Le **loopback** copie le son partagé joué sur une sortie Windows vers une nouv
 
 **Relier deux logiciels ASIO sans carte ASIO physique :** application A → TimoxVasio → moteur cadencé par l'horloge logicielle → TimoxVasio → application B. Aucun pont WASAPI n'est nécessaire sur ce trajet.
 
+## Ajouter un pont dans TimoxVasio
+
+Dans **Routing → Graph**, faire un clic droit sur le fond du graphe et sélectionner **Add Windows audio bridge…**. Choisir **Windows device** pour ajouter une entrée Windows, copier le son d’une sortie Windows ou envoyer le signal du graphe vers une sortie Windows. Choisir **Process copy → Timox** pour créer une source depuis l’audio partagé d’une application et de ses processus enfants. L’identifiant du pont reste fixe et sert de référence aux connexions enregistrées.
+
+![Fenêtre de création d’un pont WASAPI avec le choix du périmètre, du sens du signal et du périphérique Windows](images/wasapi-bridge-1.3.0.png)
+
 ## Ce qu'un pont doit réellement résoudre
 
 Un pont ne se limite pas à copier des échantillons. Les deux côtés peuvent avancer à des vitesses légèrement différentes, demander des blocs différents et utiliser des formats différents.

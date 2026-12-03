@@ -1,0 +1,133 @@
+{
+  "manifestVersion": 3,
+  "name": "TimoxVasio",
+  "namespace": "TimoxVasio",
+  "files": [
+    "components/Badge/README.md",
+    "components/Banner/README.md",
+    "components/Button/README.md",
+    "components/ChartPanel/README.md",
+    "components/DataTable/README.md",
+    "components/FilterToggle/README.md",
+    "components/GraphNode/README.md",
+    "components/MetricCard/README.md",
+    "components/MixerStrip/README.md",
+    "components/OutputMeter/README.md",
+    "components/ProposalA/README.md",
+    "components/ProposalB/README.md",
+    "components/ProposalC/README.md",
+    "components/Select/README.md",
+    "components/SideNav/README.md",
+    "components/Ssl12Console/README.md",
+    "components/StatusIndicator/README.md",
+    "components/Tabs/README.md",
+    "components/Toolbar/README.md",
+    "components/VersionCard/README.md",
+    "components/bundle.css",
+    "tokens.css"
+  ],
+  "libraries": [],
+  "components": [
+    {
+      "name": "Badge",
+      "group": "Statut",
+      "summary": "Pastilles d'état : tv-state (« Configured », « Changes pending »), tv-pill contour (« Connected »), tv-level (niveau de log), tv-count (compteur « 3 »)."
+    },
+    {
+      "name": "Banner",
+      "group": "Retour",
+      "summary": "Retour sur la configuration : tv-notice (information, en tête de vue), tv-applybar (état collant au-dessus du graphe), --error / --pending pour les cas à trait…"
+    },
+    {
+      "name": "Button",
+      "group": "Actions",
+      "summary": "Bouton ; une seule action principale par vue (« Apply configuration »)."
+    },
+    {
+      "name": "ChartPanel",
+      "group": "Données",
+      "summary": "Carte de graphique temporel (Analysis › Timeline) : fond surface-inset, titre 14px, valeur courante à droite en chiffres tabulaires, ou « No sample yet »."
+    },
+    {
+      "name": "DataTable",
+      "group": "Données",
+      "summary": "Tableau de données (logs, profils de canaux) : en-tête sur surface-inset, cellules 8px × 10px, séparateurs border-subtle, pas de bordure verticale."
+    },
+    {
+      "name": "FilterToggle",
+      "group": "Formulaires",
+      "summary": "Filtres à bascule (All / Windows inputs / Windows outputs) : boutons standard en aria-pressed."
+    },
+    {
+      "name": "GraphNode",
+      "group": "Routage",
+      "summary": "Nœud et câbles du graphe de routage (React Flow), tels que l'application les dessine (.patchbay-interface, .patchbay-port, .patchbay-flow-handle)."
+    },
+    {
+      "name": "MetricCard",
+      "group": "Données",
+      "summary": "Cartes de mesure (Performance › Applications) : un groupe par application sur surface-inset (nom + PID), cartes de 2 colonnes sur surface-card."
+    },
+    {
+      "name": "MixerStrip",
+      "group": "SSL 12",
+      "summary": "Tranche de mixage SSL 12, contrôles moniteur et départs auxiliaires (.ssl12-preamp-channel, .ssl12-preamp-toggle)."
+    },
+    {
+      "name": "OutputMeter",
+      "group": "SSL 12",
+      "summary": "Carte de sortie SSL 12 : deux vu-mètres verticaux L/R de 120px (meter-ssl sur surface-panel), valeur dBFS sous chaque barre, curseur master sur surface-panel a…"
+    },
+    {
+      "name": "ProposalA",
+      "group": "Propositions",
+      "summary": "Proposition A — « Atelier » : plus de place pour le graphe."
+    },
+    {
+      "name": "ProposalB",
+      "group": "Propositions",
+      "summary": "Proposition B — « Colonnes » : un graphe qui se lit et se construit plus vite."
+    },
+    {
+      "name": "ProposalC",
+      "group": "Propositions",
+      "summary": "Proposition C — « Studio » : surveiller le son sans quitter le graphe."
+    },
+    {
+      "name": "Select",
+      "group": "Formulaires",
+      "summary": "Champ de formulaire : libellé 13px text-secondary au-dessus, select ou input 34px (38px dans Clock), aide en dessous."
+    },
+    {
+      "name": "SideNav",
+      "group": "Navigation",
+      "summary": "Barre latérale « Sections », 176px, sur surface-nav, bordure droite border-subtle."
+    },
+    {
+      "name": "Ssl12Console",
+      "group": "Pages",
+      "summary": "Proposition de réorganisation de la vue SSL 12, en console : maquette de page, pas un composant isolé."
+    },
+    {
+      "name": "StatusIndicator",
+      "group": "Statut",
+      "summary": "État du moteur dans la barre supérieure, à droite, après la bascule de thème."
+    },
+    {
+      "name": "Tabs",
+      "group": "Navigation",
+      "summary": "Deux styles d'onglets. tv-tabs : onglets de panneau (ASIO / Clock / WASAPI, Timeline / Transport incidents…), 45px, l'onglet actif prend surface-panel, des bor…"
+    },
+    {
+      "name": "Toolbar",
+      "group": "Actions",
+      "summary": "Barre d'outils du graphe : fond surface-header, outils de 36px sans contour, icônes 18px au trait accent (1.6px), texte semi-gras 13px."
+    },
+    {
+      "name": "VersionCard",
+      "group": "Données",
+      "summary": "Carte de version d'un composant installé (page « À propos ») : nom, rôle, numéro de version."
+    }
+  ],
+  "assetGroups": []
+}

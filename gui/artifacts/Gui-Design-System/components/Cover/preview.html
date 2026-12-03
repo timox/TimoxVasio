@@ -1,0 +1,75 @@
+<!-- @dsCard height=288 -->
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>TimoxVasio</title>
+<style>
+  html, body { margin:0; height:100%; }
+  body { background:var(--surface-panel); color:var(--text-primary); font-family:var(--font-sans); overflow:hidden; }
+  .cover { position:relative; height:288px; overflow:hidden; }
+  .art { position:absolute; top:0; left:480px; width:480px; height:288px; overflow:hidden; }
+  .art svg { display:block; width:480px; height:288px; }
+  .accent { fill:var(--accent); }
+  .host { fill:var(--routing-process); }
+  .inp { fill:var(--routing-asio); }
+  .out { fill:var(--routing-copy); }
+  .deep { fill:var(--text-primary); }
+  .blk { rx:var(--radius-surface); }
+  .port { fill:var(--surface-panel); }
+  .port.on { fill:var(--accent); }
+  .wire { fill:none; stroke:var(--accent); stroke-width:3; }
+  .words { position:absolute; left:var(--space-6); bottom:var(--space-6); max-width:440px; }
+  .name { margin:0; font-size:72px; line-height:.95; font-weight:600; letter-spacing:-.02em; color:var(--text-primary); }
+  .tag { margin:var(--space-2) 0 0 2px; font-size:14px; line-height:20px; color:var(--text-secondary); }
+</style>
+</head>
+<body>
+<div class="cover">
+<div class="art" aria-hidden="true">
+<svg viewBox="0 0 480 288" width="480" height="288">
+<!--
+  blocks      accent 144x264 bled off the top · routing-asio 112x72 · routing-process 112x136 · text-primary 136x224 bleeding off the right · routing-copy 48x16 once
+  arrangement one tall accent slab, two stacked node-category blocks, a dark patch bay on the right; space-4 gutters, bottoms on one line
+  pattern     a patch bay of ports, from GraphNode "ports, linked = filled edge": 24 port discs cut into the ink block at a space-5/space-6 pitch, linked ones in accent, one wire arc from the slab
+  scales      gutters space-4; pitch space-6 x 32; corners radius-surface; ports r=5 like the 13px port handle
+-->
+<rect class="accent blk" x="24" y="-16" width="144" height="264" rx="5"/>
+<rect class="out" x="24" y="256" width="48" height="16" rx="4"/>
+<rect class="inp blk" x="184" y="24" width="112" height="72" rx="5"/>
+<rect class="host blk" x="184" y="112" width="112" height="136" rx="5"/>
+<rect class="deep blk" x="360" y="24" width="136" height="224" rx="5"/>
+<circle class="port" cx="384" cy="52" r="5"/>
+<circle class="port on" cx="408" cy="52" r="5"/>
+<circle class="port on" cx="432" cy="52" r="5"/>
+<circle class="port" cx="456" cy="52" r="5"/>
+<circle class="port" cx="384" cy="84" r="5"/>
+<circle class="port" cx="408" cy="84" r="5"/>
+<circle class="port on" cx="432" cy="84" r="5"/>
+<circle class="port" cx="456" cy="84" r="5"/>
+<circle class="port" cx="384" cy="116" r="5"/>
+<circle class="port on" cx="408" cy="116" r="5"/>
+<circle class="port" cx="432" cy="116" r="5"/>
+<circle class="port" cx="456" cy="116" r="5"/>
+<circle class="port" cx="384" cy="148" r="5"/>
+<circle class="port on" cx="408" cy="148" r="5"/>
+<circle class="port on" cx="432" cy="148" r="5"/>
+<circle class="port" cx="456" cy="148" r="5"/>
+<circle class="port" cx="384" cy="180" r="5"/>
+<circle class="port" cx="408" cy="180" r="5"/>
+<circle class="port" cx="432" cy="180" r="5"/>
+<circle class="port on" cx="456" cy="180" r="5"/>
+<circle class="port" cx="384" cy="212" r="5"/>
+<circle class="port on" cx="408" cy="212" r="5"/>
+<circle class="port on" cx="432" cy="212" r="5"/>
+<circle class="port" cx="456" cy="212" r="5"/>
+<path class="wire" d="M168 196 C 250 196, 320 212, 403 212"/>
+</svg>
+</div>
+<div class="words">
+<h1 class="name">TimoxVasio</h1>
+<p class="tag">Pilote ASIO virtuel et moteur de routage audio pour Windows.</p>
+</div>
+</div>
+</body>
+</html>

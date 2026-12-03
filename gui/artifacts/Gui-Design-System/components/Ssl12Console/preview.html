@@ -1,0 +1,52 @@
+<!-- @dsCard group="Pages" height=760 width=1280 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:var(--surface-page)}</style></head>
+<body class="tv">
+<div class="tv-app">
+<header class="tv-app__header"><b>TimoxVasio</b><span class="tv-status">Engine: running</span></header>
+<nav class="tv-nav" aria-label="Sections" style="width:auto"><div class="tv-nav__heading">Sections</div><a class="tv-nav__item" href="#">Audio setup</a><a class="tv-nav__item" href="#">Routing</a><a class="tv-nav__item" href="#" aria-current="page">SSL 12</a><a class="tv-nav__item" href="#">Recording</a><a class="tv-nav__item" href="#">Analysis</a><a class="tv-nav__item" href="#">Performance</a><a class="tv-nav__item" href="#">API and Swagger</a><a class="tv-nav__item" href="#">Logs</a><a class="tv-nav__item" href="#">À propos</a></nav>
+<main class="tv-app__main">
+<div class="tv-heading"><div><h2>SSL 12</h2><p>Direct control of the SSL 12 mixer, monitor and headphones</p></div><button class="tv-btn tv-btn--help">? Help</button></div>
+<div class="tv-devbar"><span class="tv-pill tv-pill--connected">Connected</span><dl><div><dt>Device</dt><dd>S12-029094</dd></div><div><dt>Sample rate</dt><dd>48 000 Hz</dd></div><div><dt>SSL 360°</dt><dd>Not running</dd></div></dl><span class="tv-devbar__spacer"></span><button class="tv-btn">Check for SSL 360° processes</button><button class="tv-btn">Disable Direct Control</button></div>
+<div><div class="tv-tabs" role="tablist"><button class="tv-tab" role="tab" aria-selected="true">Mixer</button><button class="tv-tab" role="tab">Outputs</button><button class="tv-tab" role="tab">Headphones</button><button class="tv-tab" role="tab">Device settings</button><button class="tv-tab" role="tab">Help</button></div>
+<div class="tv-console">
+<div class="tv-console__strips">
+<div class="tv-busbar">Faders control<span class="tv-seg" role="group" aria-label="Bus"><button aria-pressed="true">Main mix</button><button aria-pressed="false">Line 3–4 send</button><button aria-pressed="false">Phones A send</button><button aria-pressed="false">Phones B send</button></span><span>Same strips, one bus at a time</span></div>
+<div class="tv-channels"><div class="tv-ch"><div class="tv-ch__name">Input 1</div><div class="tv-ch__route">Mic 1</div>
+<div class="tv-ch__fadermeter"><div class="tv-vmeter2"><span><i style="height:0%"></i></span><span><i style="height:0%"></i></span></div><div class="tv-vtrack"><i style="bottom:calc(0% - 7px)"></i></div></div>
+<div class="tv-ch__value">−∞ dB</div><label class="tv-ch__pan">Pan C<input type="range" value="50" aria-label="Input 1 pan"></label>
+<div class="tv-ch__keys"><button class="tv-key tv-key--mute" aria-pressed="false" aria-label="Mute Input 1">M</button><button class="tv-key" aria-pressed="false" aria-label="Solo Input 1">S</button></div></div><div class="tv-ch"><div class="tv-ch__name">Input 2</div><div class="tv-ch__route">Mic 2</div>
+<div class="tv-ch__fadermeter"><div class="tv-vmeter2"><span><i style="height:0%"></i></span><span><i style="height:0%"></i></span></div><div class="tv-vtrack"><i style="bottom:calc(0% - 7px)"></i></div></div>
+<div class="tv-ch__value">−∞ dB</div><label class="tv-ch__pan">Pan C<input type="range" value="50" aria-label="Input 2 pan"></label>
+<div class="tv-ch__keys"><button class="tv-key tv-key--mute" aria-pressed="false" aria-label="Mute Input 2">M</button><button class="tv-key" aria-pressed="false" aria-label="Solo Input 2">S</button></div></div><div class="tv-ch"><div class="tv-ch__name">Input 3</div><div class="tv-ch__route">Line 3</div>
+<div class="tv-ch__fadermeter"><div class="tv-vmeter2"><span><i style="height:0%"></i></span><span><i style="height:0%"></i></span></div><div class="tv-vtrack"><i style="bottom:calc(0% - 7px)"></i></div></div>
+<div class="tv-ch__value">−∞ dB</div><label class="tv-ch__pan">Pan L 1<input type="range" value="45" aria-label="Input 3 pan"></label>
+<div class="tv-ch__keys"><button class="tv-key tv-key--mute" aria-pressed="true" aria-label="Mute Input 3">M</button><button class="tv-key" aria-pressed="false" aria-label="Solo Input 3">S</button></div></div><div class="tv-ch"><div class="tv-ch__name">Input 4</div><div class="tv-ch__route">Line 4</div>
+<div class="tv-ch__fadermeter"><div class="tv-vmeter2"><span><i style="height:0%"></i></span><span><i style="height:0%"></i></span></div><div class="tv-vtrack"><i style="bottom:calc(0% - 7px)"></i></div></div>
+<div class="tv-ch__value">−∞ dB</div><label class="tv-ch__pan">Pan C<input type="range" value="50" aria-label="Input 4 pan"></label>
+<div class="tv-ch__keys"><button class="tv-key tv-key--mute" aria-pressed="false" aria-label="Mute Input 4">M</button><button class="tv-key" aria-pressed="false" aria-label="Solo Input 4">S</button></div></div><div class="tv-ch tv-ch--group"><div class="tv-ch__name">Playback 1–2</div><div class="tv-ch__route">Renoise ch 1–2</div>
+<div class="tv-ch__fadermeter"><div class="tv-vmeter2"><span><i style="height:78%"></i></span><span><i style="height:76%"></i></span></div><div class="tv-vtrack"><i style="bottom:calc(62% - 7px)"></i></div></div>
+<div class="tv-ch__value">-23.5 dB</div><label class="tv-ch__pan">Pan C<input type="range" value="50" aria-label="Playback 1–2 pan"></label>
+<div class="tv-ch__keys"><button class="tv-key tv-key--mute" aria-pressed="false" aria-label="Mute Playback 1–2">M</button><button class="tv-key" aria-pressed="true" aria-label="Solo Playback 1–2">S</button></div></div><div class="tv-ch tv-ch--group"><div class="tv-ch__name">Playback 3–4</div><div class="tv-ch__route">→ Line 3–4</div>
+<div class="tv-ch__fadermeter"><div class="tv-vmeter2"><span><i style="height:0%"></i></span><span><i style="height:0%"></i></span></div><div class="tv-vtrack"><i style="bottom:calc(0% - 7px)"></i></div></div>
+<div class="tv-ch__value">−∞ dB</div><label class="tv-ch__pan">Pan R 3<input type="range" value="56" aria-label="Playback 3–4 pan"></label>
+<div class="tv-ch__keys"><button class="tv-key tv-key--mute" aria-pressed="false" aria-label="Mute Playback 3–4">M</button><button class="tv-key" aria-pressed="false" aria-label="Solo Playback 3–4">S</button></div></div><div class="tv-ch tv-ch--group"><div class="tv-ch__name">Playback 5–6</div><div class="tv-ch__route">→ Phones A</div>
+<div class="tv-ch__fadermeter"><div class="tv-vmeter2"><span><i style="height:0%"></i></span><span><i style="height:0%"></i></span></div><div class="tv-vtrack"><i style="bottom:calc(0% - 7px)"></i></div></div>
+<div class="tv-ch__value">−∞ dB</div><label class="tv-ch__pan">Pan C<input type="range" value="50" aria-label="Playback 5–6 pan"></label>
+<div class="tv-ch__keys"><button class="tv-key tv-key--mute" aria-pressed="false" aria-label="Mute Playback 5–6">M</button><button class="tv-key" aria-pressed="false" aria-label="Solo Playback 5–6">S</button></div></div><div class="tv-ch tv-ch--group"><div class="tv-ch__name">Playback 7–8</div><div class="tv-ch__route">→ Phones B</div>
+<div class="tv-ch__fadermeter"><div class="tv-vmeter2"><span><i style="height:0%"></i></span><span><i style="height:0%"></i></span></div><div class="tv-vtrack"><i style="bottom:calc(0% - 7px)"></i></div></div>
+<div class="tv-ch__value">−∞ dB</div><label class="tv-ch__pan">Pan C<input type="range" value="50" aria-label="Playback 7–8 pan"></label>
+<div class="tv-ch__keys"><button class="tv-key tv-key--mute" aria-pressed="false" aria-label="Mute Playback 7–8">M</button><button class="tv-key" aria-pressed="false" aria-label="Solo Playback 7–8">S</button></div></div></div>
+</div>
+<aside class="tv-master" aria-label="Monitor">
+<h4>Monitor<small>Outputs 1–2</small></h4>
+<div class="tv-master__fm"><div class="tv-vmeter2"><span style="width:10px"><i style="height:82%"></i></span><span style="width:10px"><i style="height:83%"></i></span></div><div class="tv-vtrack"><i style="bottom:calc(92% - 7px)"></i></div></div>
+<div class="tv-ch__value" style="text-align:center">11.5 dB</div>
+<div class="tv-monkeys"><button class="tv-key" aria-pressed="false">Dim</button><button class="tv-key tv-key--mute" aria-pressed="false">Cut</button><button class="tv-key" aria-pressed="true">Mono</button><button class="tv-key" aria-pressed="false">Ø L</button><button class="tv-key" aria-pressed="false">ALT on</button><button class="tv-key" aria-pressed="false" disabled>ALT</button></div>
+<div class="tv-outputs"><div class="tv-outrow"><b>Line 3–4</b><span>−∞ dB</span><div class="tv-hmeter"><i style="width:0%"></i></div></div><div class="tv-outrow"><b>Phones A</b><span>0.0 dB</span><div class="tv-hmeter"><i style="width:8%"></i></div></div><div class="tv-outrow"><b>Phones B</b><span>-1.0 dB</span><div class="tv-hmeter"><i style="width:62%"></i></div></div></div>
+<div class="tv-master__note">Values are the last sent by Timox; the SSL 12 does not acknowledge them.</div>
+</aside></div></div>
+</main></div>
+</body>
+</html>

@@ -1,0 +1,241 @@
+/* TimoxVasio — generated from tokens.json */
+:root, [data-theme="light"] {
+  --surface-page: #edf0f3; /* Fond de l'application derrière les panneaux (`--surface-page`). */
+  --surface-header: #ffffff; /* Barre supérieure (`.App-header`) ; en sombre aussi la navigation et le pied de configuration. */
+  --surface-nav: #f8fafb; /* Barre latérale « Sections » (`.view-tabs`) et pied collant `.setup-footer`. */
+  --surface-panel: #ffffff; /* Panneaux d'espace de travail (`.setup-workspace`, `.section`), onglet actif. */
+  --surface-card: #ffffff; /* Cartes et blocs posés dans un panneau, nœuds du graphe, ports, tableaux. */
+  --surface-inset: #f2f5f7; /* Zones en creux : barre d'onglets, cartes de graphique, en-têtes de tableau, boutons désactivés. */
+  --surface-raised: #e5eff4; /* Surface levée : en-tête de bloc neutre, ligne d'en-tête ouverte. */
+  --surface-control: #ffffff; /* Fond des boutons non primaires, champs, selects, textarea. */
+  --tabs-bar: #f5f7f9; /* Fond de la rangée d'onglets `.setup-tabs` / `.section-tabs`. */
+  --border-subtle: #ccd4db; /* Bordures de panneaux, de cartes, séparateurs de ports et de lignes (décoratif). */
+  --border-control: #6b8292; /* Contour des boutons, champs et selects ; ligne de base des graphiques. 3:1 sur surface-control et surface-panel. */
+  --text-primary: #18212b; /* Texte principal sur toutes les surfaces (page, header, nav, panel, card, inset, raised, control). */
+  --text-secondary: #53616d; /* Texte secondaire : descriptions, aides, libellés de champ, onglets inactifs, axes ; sur toutes les surfaces. */
+  --text-muted: #344d5b; /* Texte atténué : boutons désactivés, mentions techniques ; sur surface-inset et surface-card. */
+  --accent: #155d76; /* Pétrole (clair) / turquoise (sombre) : bouton principal, onglet actif, liens, sélection de port. */
+  --accent-strong: #285966; /* Survol du bouton principal (`.apply-configuration:hover`). */
+  --on-accent: #ffffff; /* Texte posé sur un fond accent ou accent-strong. */
+  --accent-surface: #d5eaf2; /* Fond de sélection : survol de bouton (sombre), ligne active, port sélectionné, bannière d'information. */
+  --nav-selected: #e0eaf0; /* Fond de l'entrée de navigation active. */
+  --nav-selected-text: #163e53; /* Texte de l'entrée de navigation active, sur nav-selected. */
+  --focus: #9e431c; /* Anneau de focus clavier, 2px plein décalé de 2px : volontairement hors de la teinte accent pour rester visible sur une sélection. */
+  --success: #3f725a; /* Succès / moteur en marche / configuration appliquée — toujours avec un mot ; sur surface-panel et success-surface. */
+  --success-surface: #e5f1e9; /* Fond des pastilles et bandeaux de succès (`.setup-state`). */
+  --warning: #8a641e; /* Changements en attente, budget dépassé, signal de test actif — toujours avec un mot ; sur warning-surface. */
+  --warning-surface: #fff1d2; /* Fond des bandeaux et pastilles d'attente (`.apply-bar.pending`, `.setup-state.pending`). */
+  --danger: #a44446; /* Erreur, moteur arrêté, pilote bloqué — toujours avec un mot ; sur danger-surface. */
+  --danger-surface: #f8e9e9; /* Fond des panneaux d'erreur (`.error-panel`, `.driver-change-blocker`). */
+  --routing-canvas: #edf1f4; /* Fond du graphe de routage (React Flow). */
+  --routing-grid: #c7d1d9; /* Motif de points du fond du graphe. */
+  --routing-outline: #aebcc7; /* Contour des nœuds du graphe ; piste des vu-mètres en sombre. */
+  --routing-text: #263644; /* Texte dans les nœuds et étiquettes de câble, sur surface-card. */
+  --routing-muted-text: #536573; /* Texte secondaire des nœuds (capacité, en-têtes INPUTS/OUTPUTS, niveaux), sur surface-card. */
+  --routing-asio: #326984; /* Catégorie pilote ASIO physique : liseré gauche 4px, badge, câble et étiquette « ASIO ». */
+  --routing-process: #285a91; /* Catégorie processus applicatif (Renoise, scsynth…) : liseré, badge, poignées de port. */
+  --routing-wasapi: #28736b; /* Catégorie WASAPI : liseré, badge, câble et étiquette « WASAPI ». */
+  --routing-copy: #8c4e0e; /* Catégorie copie d'application WASAPI : liseré, badge. */
+  --routing-profile: #87652f; /* Profil enregistré (bordure pointillée) : liseré, badge. */
+  --routing-saved: #687884; /* Route sauvegardée non active : liseré, badge. */
+  --routing-scmixer: #438a80; /* Bloc SCMixer interne (scsynth) : liseré. */
+  --routing-test-signal: #a63e0b; /* Générateur de signal de test : liseré, marqueur animé, étiquette. */
+  --routing-selection: #155d76; /* Poignée et contour du port sélectionné. */
+  --meter-track: #e1e6e9; /* Piste vide d'un vu-mètre de port. */
+  --meter-idle: #89949b; /* Remplissage d'un vu-mètre sans signal présent. */
+  --meter-present: #21815e; /* Remplissage d'un vu-mètre de port quand un signal est présent. */
+  --meter-ssl: #45c779; /* Remplissage des vu-mètres verticaux SSL 12 (sorties). Barre de niveau, jamais du texte. */
+  --callback-over-surface: #fff1e9; /* Fond d'une carte de mesure hors budget (`.callback-over-budget`). */
+  --callback-over-text: #a73d23; /* Valeur d'une mesure hors budget, sur callback-over-surface. */
+  --chart-physical: #198594; /* Courbe « Physical callback / block » (couleur par défaut de LineChart), sur surface-inset. */
+  --chart-cpu: #6f5bb4; /* Courbe « Application CPU » et série Overruns. Sombre : amélioration, le code garde #6f5bb4 (2.99:1 sur surface-inset sombre, sous 3:1). */
+  --chart-callback: #ad6836; /* Courbe « Slowest host callback / block », sur surface-inset. */
+  --chart-limit: #c56b4e; /* Seuil 100 % en pointillé 4/3 et série Underruns. */
+  --cable-default: #2c6572; /* Câble de route par défaut (`DEFAULT_ROUTE_COLOR`, palette Default sombre). */
+  --cable-muted: #89919a; /* Câble d'une route coupée (pointillé 2/5). */
+  --cable-halo: #526b7d; /* Halo de la route sélectionnée (drop-shadow). */
+  --shadow-node: 0 2px 7px #2636441a; /* Nœuds du graphe et contrôles flottants du graphe. */
+  --shadow-overlay: 0 4px 18px #1b374326; /* Encart vide du graphe, menus et dialogues. */
+}
+[data-theme="dark"] {
+  --surface-page: #181b20;
+  --surface-header: #1d2228;
+  --surface-nav: #1d2228;
+  --surface-panel: #22272e;
+  --surface-card: #252b33;
+  --surface-inset: #1b2026;
+  --surface-raised: #2c343d;
+  --surface-control: #1b2026;
+  --tabs-bar: #1b2026;
+  --border-subtle: #3b4550;
+  --border-control: #798792;
+  --text-primary: #e7edf3;
+  --text-secondary: #bac5cf;
+  --text-muted: #a6b2be;
+  --accent: #90ccd4;
+  --accent-strong: #b6e0e5;
+  --on-accent: #112128;
+  --accent-surface: #2b3d45;
+  --nav-selected: #2b3d45;
+  --nav-selected-text: #e7edf3;
+  --focus: #f1c784;
+  --success: #8bd0a8;
+  --success-surface: #23352e;
+  --warning: #efc281;
+  --warning-surface: #362d22;
+  --danger: #f3a9a9;
+  --danger-surface: #3a292e;
+  --routing-canvas: #15191e;
+  --routing-grid: #333c46;
+  --routing-outline: #525f6d;
+  --routing-text: #e7edf3;
+  --routing-muted-text: #a6b2be;
+  --routing-asio: #89bedf;
+  --routing-process: #b4a9e3;
+  --routing-wasapi: #81c6b6;
+  --routing-copy: #e9af76;
+  --routing-profile: #d9c58f;
+  --routing-saved: #a7b6c4;
+  --routing-scmixer: #83b9ab;
+  --routing-test-signal: #efc281;
+  --routing-selection: #90ccd4;
+  --meter-track: #525f6d;
+  --meter-idle: #a6b2be;
+  --meter-present: #8bd0a8;
+  --meter-ssl: #45c779;
+  --callback-over-surface: #362d22;
+  --callback-over-text: #efc281;
+  --chart-physical: #198594;
+  --chart-cpu: #a796e6;
+  --chart-callback: #ad6836;
+  --chart-limit: #c56b4e;
+  --cable-default: #83b9c9;
+  --cable-muted: #89919a;
+  --cable-halo: #90ccd4;
+  --shadow-node: 0 2px 7px #0000004d;
+  --shadow-overlay: 0 4px 18px #00000066;
+}
+:root {
+  --space-1: 4px; /* Écart icône-texte, padding de pastille, écart entre entrées de nav (3px dans le code). */
+  --space-2: 8px; /* Écart entre boutons, padding horizontal d'entrée de nav, padding de nav latérale. */
+  --space-3: 12px; /* Padding de carte et de graphique, écart entre graphiques, padding de bandeau. */
+  --space-4: 16px; /* Padding de section, écart entre blocs de la zone de contenu. */
+  --space-5: 20px; /* Padding horizontal d'onglet, padding haut de la nav, écart de grille de formulaire. */
+  --space-6: 24px; /* Padding de panneau d'onglet et de la zone de contenu (22px 24px). */
+  --radius-control: 4px; /* Boutons, champs, entrées de nav, badges de type, étiquettes de câble. */
+  --radius-surface: 5px; /* Espace de travail, bandeau d'application, cartes, nœuds du graphe, toile. */
+  --radius-card: 6px; /* Sections, cartes de graphique, encart vide du graphe. */
+  --radius-pill: 12px; /* Pastille d'état `.setup-state`. */
+  --nav-width: 176px; /* Largeur de la barre latérale (grille ≥ 960px). */
+  --header-height: 44px; /* Hauteur minimale de la barre supérieure. */
+  --control-height: 34px; /* Hauteur minimale des boutons et champs (38px dans Clock). */
+  --tab-height: 45px; /* Hauteur des onglets de panneau `.setup-tabs`. */
+  --port-height: 34px; /* Hauteur minimale d'une ligne de port de nœud. */
+  --handle-size: 13px; /* Diamètre d'une poignée de port React Flow (contour 2px). */
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", Arial, sans-serif;
+  --font-mono: source-code-pro, Menlo, Monaco, Consolas, "Courier New", monospace;
+  --text-workspace-title: 600 21px/28px var(--font-sans); /* Titre de vue (`.workspace-heading h2`), un par vue. */
+  --text-panel-title: 600 17px/23px var(--font-sans); /* Titre d'un panneau d'onglet (`.setup-panel h2`). */
+  --text-section-title: 600 16px/22px var(--font-sans); /* Titre de section (`.section h2`) et marque dans le header (`.brand h1`). */
+  --text-card-title: 600 14px/20px var(--font-sans); /* Titre de carte ou de graphique (`h3`). */
+  --text-body: 400 14px/20px var(--font-sans); /* Texte courant de l'application (html 14px, interligne 1.43). */
+  --text-control: 500 13px/20px var(--font-sans); /* Boutons, onglets, entrées de nav, libellés de champ, aides (`.hint`), ports. */
+  --text-caption: 400 12px/16px var(--font-sans); /* Statut du header, rubrique « Sections », axes de graphique, notes de pied. */
+  --text-kicker: 700 11px/16px var(--font-sans); /* Sur-titre en capitales (`.setup-kind`, `.patchbay-port-heading` à .03em). */
+  --text-badge: 650 11px/16px var(--font-sans); /* Pastille d'état `.setup-state` ; badge de type de nœud en 700. */
+  --text-level: 400 11px/14px var(--font-sans); /* Niveaux dBFS/LUFS des ports, chiffres tabulaires. Amélioration : le code est à 10px, sous le plancher de lisibilité. */
+  --text-metric: 600 22px/28px var(--font-sans); /* Grande valeur de métrique (`.bridge-metrics dd`), chiffres tabulaires. */
+  --text-readout: 600 32px/38px var(--font-sans); /* Lecture principale de corrélation stéréo (`.correlation-readout strong`). */
+  --text-code: 400 12px/18px var(--font-mono); /* Exemples JSON, console API, Swagger. */
+}
+.workspace-title {
+  font-family: var(--font-sans);
+  font-size: 21px;
+  line-height: 28px;
+  font-weight: 600;
+  letter-spacing: -0.3px;
+}
+.panel-title {
+  font-family: var(--font-sans);
+  font-size: 17px;
+  line-height: 23px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.section-title {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.card-title {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.body {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.control {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.caption {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.kicker {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+.badge {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+.level {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.metric {
+  font-family: var(--font-sans);
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.readout {
+  font-family: var(--font-sans);
+  font-size: 32px;
+  line-height: 38px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 400;
+  letter-spacing: 0;
+}

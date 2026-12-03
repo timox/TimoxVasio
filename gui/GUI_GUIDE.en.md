@@ -40,7 +40,13 @@ Configure bridges under **Audio setup → WASAPI**. Capture, output-mix copy, an
 
 If the optional SSL 12 module is installed, open **SSL 12** and choose **Check for SSL 360° processes**. Stop the listed processes before enabling **SSL 12 Direct Control**. Disable direct control before starting SSL 360° again.
 
-This preview excludes the MIDI patchbay.
+![SSL 12 direct control showing meters and master levels for the four output pairs](../docs/images/ssl12-direct-control-1.3.0.png)
+
+Version 1.3.0 excludes the MIDI patchbay.
+
+## WAV recording
+
+Under **Recording**, choose two channels from the active routes and a WAV file path. Click **Start recording**, then **Stop recording** to finalize the stereo float32 file at the engine's sample rate.
 
 ## Performance
 

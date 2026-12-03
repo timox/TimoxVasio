@@ -40,7 +40,13 @@ Configurer les ponts dans **Audio setup → WASAPI**. Les options de capture et 
 
 Si le module facultatif SSL 12 a été installé, ouvrir **SSL 12**, puis **Check for SSL 360° processes**. Arrêter les processus affichés avant d’activer **SSL 12 Direct Control**. Pour relancer SSL 360°, désactiver d’abord le contrôle direct.
 
-Le patchbay MIDI est exclu de cette préversion.
+![Contrôle direct SSL 12 avec les vu-mètres et volumes des quatre paires de sorties](../docs/images/ssl12-direct-control-1.3.0.png)
+
+Le patchbay MIDI est exclu de la version 1.3.0.
+
+## Enregistrement WAV
+
+Dans **Recording**, choisir deux canaux présents dans les routes actives et un chemin de fichier WAV. Cliquer sur **Start recording**, puis sur **Stop recording** pour finaliser le fichier stéréo float32 à la fréquence du moteur.
 
 ## Performance
 

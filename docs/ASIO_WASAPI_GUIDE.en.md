@@ -74,6 +74,12 @@ They depend on the point of view:
 
 The planned Windows virtual driver is needed to create software playback and recording endpoints for workflows that require them.
 
+## Add a bridge in TimoxVasio
+
+In **Routing → Graph**, right-click the background and select **Add Windows audio bridge…**. Choose **Windows device** to bring in a Windows input, copy Windows output audio or send graph audio to a Windows output. Choose **Process copy → Timox** to create a source from the shared audio of an application and its child processes. The bridge ID stays fixed and serves as a reference for saved connections.
+
+![New WASAPI bridge dialog showing scope, signal direction and Windows device selection](images/wasapi-bridge-1.3.0.png)
+
 ## What a bridge actually needs to solve
 
 A bridge does more than copy samples. The two sides can run at slightly different speeds, request different block sizes and use different formats.
