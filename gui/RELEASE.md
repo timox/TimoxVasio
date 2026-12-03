@@ -6,4 +6,4 @@ SSL 12 direct control and PWAR 0.1.0-alpha.1 are separately selectable modules. 
 
 Run the [unified build](../docs/BUILD_UNIFIED_PREVIEW.md) from committed source. `artifacts.lock.json` and the installed release manifest record component revisions, binary receipts and SHA-256 pins. Verify the Setup payload and driver archive against the canonical build before uploading them. The 1.3.1 Windows binaries are unsigned.
 
-Release assets are `TimoxVasio-1.3.1-Setup.exe`, `TimoxVasio Driver 1.2.7.zip` and `SHA256SUMS.txt`.
+GitHub release assets are `TimoxVasio-1.3.1-Setup.exe`, `TimoxVasio-Driver-1.2.7.zip` and `SHA256SUMS.txt`. The local archive script writes the same driver archive as `TimoxVasio Driver 1.2.7.zip`.

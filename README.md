@@ -32,7 +32,7 @@ Les entrées et sorties d’une interface ASIO sont regroupées dans un seul blo
 
 ![Graphe de routage TimoxVasio 1.3.1 en thème sombre](docs/images/routing-1.3.1-dark.png)
 
-Les captures utilisent une configuration d’exemple. [Graphe en thème clair](docs/images/routing-1.3.1-light.png) · [Configuration audio Windows](docs/images/audio-setup-1.3.1-wasapi.png)
+Les captures utilisent une configuration d’exemple. [Graphe en thème clair](docs/images/routing-1.3.1-light.png) · [Configuration audio Windows](docs/images/audio-setup-1.3.1-wasapi.png) · [SSL 12 Direct Control](docs/images/ssl12-direct-control-1.3.1.png)
 
 ## Architecture interne
 

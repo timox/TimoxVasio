@@ -15,3 +15,9 @@ Windows x64 Setup includes the interface, engine 1.3.0-alpha.2 with API 1.1 and 
 SSL 12 Direct Control and PWAR 0.1.0-alpha.1 are optional. Setup preselects installed modules during an upgrade. SSL 12 uses 64-bit D2XX. PWAR requires a Linux PipeWire relay. The MIDI module is disabled in this package. [Module requirements and sources](MODULES.md)
 
 Setup is unsigned. The separate driver archive contains the same DLL. Use `SHA256SUMS.txt` to verify the files.
+
+## Verification
+
+An upgrade from 1.3.1-alpha.5 preserved the driver, the SSL 12 and PWAR modules, and all 19 configured routes on the test machine. All nine previously active routes returned after restarting `scsynth`. The 200 React, 40 Electron and 8 API contract tests passed.
+
+[Routing and setup screenshots](../README.en.md#routing)

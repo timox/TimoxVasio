@@ -15,7 +15,7 @@ Requirements: Windows 10 or 11 x64, 64-bit ASIO applications, administrator righ
 
 Setup offers optional [SSL 12 and PWAR modules](MODULES.md). They are unchecked on a fresh install and preselected on upgrade when present. Clearing a module removes its binaries and keeps its settings.
 
-For manual driver installation, extract the `TimoxVasio Driver 1.2.7.zip` asset from this release and run `Installer TimoxVasio.bat` as administrator.
+For manual driver installation, extract the `TimoxVasio-Driver-1.2.7.zip` asset from this release and run `Installer TimoxVasio.bat` as administrator.
 
 To register the DLL by hand from the extracted folder, in an administrator PowerShell:
 

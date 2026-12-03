@@ -12,6 +12,8 @@
 
 [Notes 1.3.1 en français](docs/RELEASE_NOTES_v1.3.1.md) · [English release notes](docs/RELEASE_NOTES_v1.3.1.en.md)
 
+[Captures de la 1.3.1](README.md#routage)
+
 ## 1.3.0
 
 - API moteur 1.1, ponts WASAPI et modules optionnels SSL 12 Direct Control et PWAR.

@@ -15,7 +15,7 @@ Prérequis : Windows 10 ou 11 x64, des applications ASIO 64 bits, les droits adm
 
 Le Setup propose les modules [SSL 12 et PWAR](MODULES.md). Ils sont décochés lors d’une installation neuve. En mise à niveau, les modules présents sont présélectionnés. Décocher un module retire ses binaires et conserve ses réglages.
 
-Pour une installation manuelle du pilote, extraire `TimoxVasio Driver 1.2.7.zip` livré avec cette release et exécuter `Installer TimoxVasio.bat` en administrateur.
+Pour une installation manuelle du pilote, extraire `TimoxVasio-Driver-1.2.7.zip` livré avec cette release et exécuter `Installer TimoxVasio.bat` en administrateur.
 
 Pour enregistrer la DLL à la main depuis le dossier extrait, dans un PowerShell administrateur :
 

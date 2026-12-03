@@ -15,3 +15,9 @@ Le Setup Windows x64 inclut l’interface, le moteur 1.3.0-alpha.2 avec API 1.1 
 SSL 12 Direct Control et PWAR 0.1.0-alpha.1 restent facultatifs. Lors d’une mise à niveau, Setup présélectionne les modules déjà installés. SSL 12 utilise D2XX 64 bits. PWAR nécessite un relais Linux PipeWire. Le module MIDI est désactivé dans ce paquet. [Prérequis et sources des modules](MODULES.md)
 
 Le Setup est non signé. L’archive séparée du pilote contient la même DLL. Les fichiers peuvent être vérifiés avec `SHA256SUMS.txt`.
+
+## Vérification
+
+La mise à niveau depuis 1.3.1-alpha.5 a conservé le pilote, les modules SSL 12 et PWAR, ainsi que les 19 routes configurées sur le poste de test. Les 9 routes actives sont revenues après le redémarrage de `scsynth`. Les 200 tests React, 40 tests Electron et 8 tests du contrat API passent.
+
+[Captures du graphe et de la configuration](../README.md#routage)

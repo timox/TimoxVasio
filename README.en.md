@@ -32,7 +32,7 @@ An ASIO interface’s inputs and outputs share one block. **Expand all** shows u
 
 ![TimoxVasio 1.3.1 routing graph in the dark theme](docs/images/routing-1.3.1-dark.png)
 
-The screenshots show an example configuration. [Graph in the light theme](docs/images/routing-1.3.1-light.png) · [Windows audio setup](docs/images/audio-setup-1.3.1-wasapi.png)
+The screenshots show an example configuration. [Graph in the light theme](docs/images/routing-1.3.1-light.png) · [Windows audio setup](docs/images/audio-setup-1.3.1-wasapi.png) · [SSL 12 Direct Control](docs/images/ssl12-direct-control-1.3.1.png)
 
 ## Internal architecture
 
