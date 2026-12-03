@@ -2,6 +2,23 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { configurationFromState, applyCommand, endpointLabel } = require('./api-contract.js');
 
+test('the checked-in GUI contract matches the release projection of the root contract', () => {
+    const rootOpenApi = structuredClone(require('../../api/openapi-v1.json'));
+    const rootSchema = structuredClone(require('../../api/schemas/api-v1.json'));
+    const { windowsMidiServices } = require('../artifacts.lock.json').release.engine;
+    // Keep this projection aligned with scripts/build-unified-preview.ps1 until contract generation is shared.
+    if (!windowsMidiServices) {
+        for (const route of ['/api/v1/midi', '/api/v1/midi/configuration', '/api/v1/midi/clock', '/api/v1/midi/clock/learn'])
+            delete rootOpenApi.paths[route];
+        for (const name of ['MidiPatchbay', 'MidiConfiguration']) delete rootOpenApi.components.schemas[name];
+        rootSchema.oneOf = rootSchema.oneOf.filter(entry => !entry.$ref?.startsWith('#/definitions/midi'));
+        for (const name of Object.keys(rootSchema.definitions).filter(name => name.startsWith('midi')))
+            delete rootSchema.definitions[name];
+    }
+    assert.deepEqual(require('../api/openapi-v1.json'), rootOpenApi, 'GUI OpenAPI differs from the release projection');
+    assert.deepEqual(require('../api/schemas/api-v1.json'), rootSchema, 'GUI JSON Schema differs from the release projection');
+});
+
 test('software clock configuration survives state decoding without runtime capabilities', () => {
     const decoded = configurationFromState({ ...state,
         engine: { ...state.engine, physicalDriverId: null, sampleRate: 48000, bufferFrames: 256,
