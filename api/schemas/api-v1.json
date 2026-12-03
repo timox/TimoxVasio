@@ -24,6 +24,9 @@
     { "$ref": "#/definitions/event" }
   ],
   "definitions": {
+    "routingEndpointKind": {"enum":["physical-input","physical-output","virtual-input","virtual-output","wasapi-capture","wasapi-render","native-source","native-destination"]},
+    "routingEndpointMetadata": {"type":"object","required":["id","kind","driverId","direction","channel","stereoPairId"],"properties":{"id":{"type":"string","minLength":1},"direction":{"enum":["input","output"]},"channel":{"type":"integer","minimum":1},"kind":{"$ref":"#/definitions/routingEndpointKind"},"driverId":{"type":["string","null"]},"stereoPairId":{"type":["string","null"],"description":"Identifier of the adjacent channel pair when applicable."},"processId":{"type":"integer","minimum":1},"processName":{"type":"string"},"bridgeId":{"type":"string"}},"additionalProperties":false},
+    "routingCapabilities": {"type":"object","required":["softwareClock","routeCompatibility","meter"],"properties":{"softwareClock":{"type":"object","required":["sampleRate","bufferFrames"],"properties":{"sampleRate":{"type":"object","required":["minimum","maximum"],"properties":{"minimum":{"type":"integer","minimum":1},"maximum":{"type":"integer","minimum":1}},"additionalProperties":false},"bufferFrames":{"type":"object","required":["minimum","maximum"],"properties":{"minimum":{"type":"integer","minimum":1},"maximum":{"type":"integer","minimum":1}},"additionalProperties":false}},"additionalProperties":false},"routeCompatibility":{"type":"object","propertyNames":{"$ref":"#/definitions/routingEndpointKind"},"additionalProperties":{"type":"array","items":{"$ref":"#/definitions/routingEndpointKind"}}},"meter":{"type":"object","required":["presenceDbfs","floorDbfs","ceilingDbfs","floorLufs","ceilingLufs"],"properties":{"presenceDbfs":{"type":"number"},"floorDbfs":{"type":"number"},"ceilingDbfs":{"type":"number"},"floorLufs":{"type":"number"},"ceilingLufs":{"type":"number"}},"additionalProperties":false}},"additionalProperties":false},
     "connectionRecoveryPlan": {
       "type": [
         "object",
@@ -966,7 +969,13 @@
         "id": { "type": "string", "minLength": 1 },
         "name": { "type": "string", "minLength": 1 },
         "direction": { "enum": ["input", "output"] },
-        "channel": { "type": "integer", "minimum": 1 }
+        "channel": { "type": "integer", "minimum": 1 },
+        "kind": {"$ref":"#/definitions/routingEndpointKind"},
+        "driverId": {"type":["string","null"]},
+        "stereoPairId": {"type":["string","null"],"description":"Identifier of the adjacent channel pair when applicable."},
+        "processId": {"type":"integer","minimum":1},
+        "processName": {"type":"string"},
+        "bridgeId": {"type":"string"}
       },
       "additionalProperties": false
     },
@@ -977,7 +986,8 @@
         "minimumFrames": { "type": "integer", "minimum": 1 },
         "maximumFrames": { "type": "integer", "minimum": 1 },
         "preferredFrames": { "type": "integer", "minimum": 1 },
-        "granularity": { "type": "integer" }
+        "granularity": { "type": "integer" },
+        "suggestedFrames": {"type":"array","items":{"type":"integer","minimum":1}}
       },
       "additionalProperties": false
     },
@@ -1132,7 +1142,8 @@
       "properties": {
         "apiVersion": { "enum": ["1.0", "1.1"] },
         "configurationRevision": { "type": "integer", "minimum": 0 },
-        "capabilities": { "type": "object", "properties": { "wasapiProcessLoopback": { "type": "boolean", "description": "Whether the engine can create a separate graph source from one Windows process tree's shared audio." } }, "additionalProperties": false },
+        "capabilities": { "type": "object", "properties": { "wasapiProcessLoopback": { "type": "boolean", "description": "Whether the engine can create a separate graph source from one Windows process tree's shared audio." }, "routing": { "$ref": "#/definitions/routingCapabilities" } }, "additionalProperties": false },
+        "routeEndpoints": {"type":"object","description":"Metadata for active or saved route ports, including absent devices and clients.","additionalProperties":{"$ref":"#/definitions/routingEndpointMetadata"}},
         "engine": { "$ref": "#/definitions/engine" },
         "physicalDrivers": { "type": "array", "items": { "$ref": "#/definitions/physicalDriver" } },
         "virtualDrivers": { "type": "array", "items": { "$ref": "#/definitions/virtualDriver" } },
@@ -1159,7 +1170,9 @@
       "properties": {
         "samples": { "type": "integer", "minimum": 1 },
         "meanNs": { "type": "integer", "minimum": 0 },
-        "worstNs": { "type": "integer", "minimum": 0 }
+        "worstNs": { "type": "integer", "minimum": 0 },
+        "worstBlockFraction": {"type":"number","minimum":0,"description":"Worst host callback divided by the nominal duration of one configured block."},
+        "worstObservedBlockFraction": {"type":"number","minimum":0,"description":"Worst host callback divided by the observed physical block duration, or by the nominal duration when unavailable."}
       },
       "additionalProperties": false
     },
@@ -1220,7 +1233,8 @@
         "processingOverrunCount": { "type": "integer", "minimum": 0 },
         "blockPeriodNs": { "type": "integer", "minimum": 1 },
         "worstProcessingNs": { "type": "integer", "minimum": 0 },
-        "worstMarginNs": { "type": "integer" }
+        "worstMarginNs": { "type": "integer" },
+        "worstBlockFraction": {"type":"number","minimum":0,"description":"Worst physical callback as a fraction of the block budget. 1 uses the full budget."}
       },
       "additionalProperties": false
     },

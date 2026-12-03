@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { engineClient } from './engine-client';
+import { describeEndpoint, indexAudioEndpoints } from './audio-capabilities';
 const { configurationFromState, deviceTopologyKey, mergeClientObservations } = require('./api-contract');
 const { mergeConfigurationDraft } = require('./configuration-merge');
 
@@ -18,15 +19,21 @@ export function EngineClientProvider({ applicationProductName, children }) {
     const [notice, setNotice] = useState('');
     const [applying, setApplying] = useState(false);
     const [rawMeters, setMeters] = useState({});
+    const endpointIndex = useMemo(() => indexAudioEndpoints(apiState), [apiState]);
+    const observedEndpoints = useRef(endpointIndex);
+    useEffect(() => { observedEndpoints.current = endpointIndex; }, [endpointIndex]);
     const meters = useMemo(() => {
         const unavailable = (apiState?.virtualDrivers || []).flatMap(driver => (driver.clients || [])
             .filter(client => client.activity?.available === false || client.activity?.successfulExchangeCount === 0 ||
                 ['initialized', 'buffers-ready', 'stopped', 'detached'].includes(client.activity?.state))
-            .map(client => `virtual:${driver.id}:${client.pid}:output:`));
-        return Object.fromEntries(Object.entries(rawMeters).map(([id, meter]) => [id,
-            unavailable.some(prefix => id.startsWith(prefix))
-                ? { ...meter, peakDbfs: null, shortTermLufs: null, displayPeakDbfs: null } : meter]));
-    }, [rawMeters, apiState?.virtualDrivers]);
+            .map(client => ({ driverId: driver.id, processId: client.pid })));
+        return Object.fromEntries(Object.entries(rawMeters).map(([id, meter]) => {
+            const port = describeEndpoint(id, endpointIndex);
+            return [id, port.direction === 'output' && unavailable.some(client =>
+                client.driverId === port.driverId && client.processId === port.processId)
+                ? { ...meter, peakDbfs: null, shortTermLufs: null, displayPeakDbfs: null } : meter];
+        }));
+    }, [rawMeters, apiState?.virtualDrivers, endpointIndex]);
     const [transportHistory, setTransportHistory] = useState([]);
     const [performanceHistory, setPerformanceHistory] = useState([]);
     const [selectedStereoPairId, setSelectedStereoPairId] = useState('');
@@ -48,9 +55,10 @@ export function EngineClientProvider({ applicationProductName, children }) {
 
     const recordPerformanceState = useCallback(state => {
         const window = state.performanceMeasurements?.enabled ? state.performanceMeasurements.window : null;
+        const index = indexAudioEndpoints(state);
         const routedPids = new Set((state.routes || []).flatMap(route =>
             [route.sourceEndpointId, route.destinationEndpointId].map(id =>
-                /^virtual:TimoxVasio:(\d+):/.exec(id)?.[1]).filter(Boolean).map(Number)));
+                describeEndpoint(id, index).processId).filter(Boolean)));
         const clients = (state.virtualDrivers?.flatMap(driver => driver.clients || []) || [])
             .filter(client => routedPids.has(client.pid));
         const clientCounters = (state.virtualDrivers || []).flatMap(driver => (driver.clients || []).flatMap(client =>
@@ -66,7 +74,7 @@ export function EngineClientProvider({ applicationProductName, children }) {
             clientCounters,
             clients: clients.map(client => ({ pid: client.pid, processName: client.processName,
                 cpuPercent: client.processCpuPercent ?? null,
-                callbackWorstNs: window?.clients?.find(item => item.processId === client.pid)?.hostCallback?.worstNs ?? null }))
+                hostCallback: window?.clients?.find(item => item.processId === client.pid)?.hostCallback ?? null }))
         }].slice(-1800));
     }, []);
 
@@ -247,9 +255,10 @@ export function EngineClientProvider({ applicationProductName, children }) {
             const time = Date.now();
             const directions = new Map();
             Object.values(metersRef.current).forEach(meter => {
-                const match = /^virtual:TimoxVasio:(\d+):(input|output):/.exec(meter.endpointId);
-                if (match && !directions.has(`${match[1]}:${match[2]}`)) directions.set(`${match[1]}:${match[2]}`, {
-                    time, key: `${match[1]}:${match[2]}`, pid: Number(match[1]), direction: match[2],
+                const port = describeEndpoint(meter.endpointId, observedEndpoints.current);
+                const key = `${port.processId}:${port.direction}`;
+                if (port.driverId === 'TimoxVasio' && port.processId != null && !directions.has(key)) directions.set(key, {
+                    time, key, pid: port.processId, direction: port.direction,
                     underruns: meter.underruns, overruns: meter.overruns
                 });
             });

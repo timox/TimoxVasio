@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "audio_configuration_store.h"
+#include "software_clock_limits.h"
 
 #include "audio_controller.h"
 
@@ -25,9 +26,9 @@ bool validStoredClock(const AudioControllerConfiguration& configuration) {
         (configuration.bufferFrames && !*configuration.bufferFrames)) return false;
     if (configuration.clockSource == AudioClockSource::Software)
         return !configuration.physicalDriverId && configuration.sampleRate &&
-            *configuration.sampleRate >= 8000 && *configuration.sampleRate <= 384000 &&
-            configuration.bufferFrames && *configuration.bufferFrames >= 16 &&
-            *configuration.bufferFrames <= 8192;
+            *configuration.sampleRate >= SoftwareClockLimits::MinimumSampleRate && *configuration.sampleRate <= SoftwareClockLimits::MaximumSampleRate &&
+            configuration.bufferFrames && *configuration.bufferFrames >= SoftwareClockLimits::MinimumBufferFrames &&
+            *configuration.bufferFrames <= SoftwareClockLimits::MaximumBufferFrames;
     return true; // ASIO format may be unspecified until driver negotiation.
 }
 

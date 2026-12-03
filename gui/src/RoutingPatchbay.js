@@ -11,7 +11,8 @@ import { arrangePatchbayNodes, patchbayNodeWidth } from './patchbay-layout';
 import RoutingEdge from './RoutingEdge';
 import PatchbayNode from './PatchbayNode';
 import PatchbayContextMenu from './PatchbayContextMenu';
-import { meterPeakDbfs, permitted, processName } from './patchbay-rules';
+import { meterPeakDbfs, processName } from './patchbay-rules';
+import { belongsToApplication, describeEndpoint, isWasapiEndpoint, meterFraction, routeAllowed, signalPresent, stereoPair } from './audio-capabilities';
 import { usePatchbayLayout } from './patchbay-layout-preferences';
 import { useCableLabelLayout } from './patchbay-label-layout';
 import PatchbayGraphToolbar from './PatchbayGraphToolbar';
@@ -161,10 +162,12 @@ const graphNodes = (sources, destinations, sourceGroups, destinationGroups) => {
 
 export const clientRoutingGraph = (reports, sourceGroups, destinationGroups) => {
     const inputNames = new Map(), processIds = new Set();
+    const groupPid = group => group.clientPid ?? group.endpoints
+        .map(port => describeEndpoint(port).processId).find(pid => pid != null);
     for (const report of reports || []) {
-        processIds.add(String(report.processId));
+        processIds.add(report.processId);
         const findEndpoint = (groups, direction, channel) => groups.find(group => group.kind === `virtual-${direction}` &&
-            group.id.includes(`:${report.processId}:${direction}`))?.endpoints
+            groupPid(group) === report.processId)?.endpoints
             .find(endpoint => endpoint.channel === channel);
         for (const source of report.sources) {
             for (const channel of source.inputChannels) {
@@ -173,14 +176,14 @@ export const clientRoutingGraph = (reports, sourceGroups, destinationGroups) => 
             }
         }
     }
-    const annotate = (groups, names, side) => groups.map(group => {
-        const reportClient = [...processIds].some(pid => group.id.includes(`:${pid}:${side}`));
+    const annotate = (groups, names) => groups.map(group => {
+        const reportClient = processIds.has(groupPid(group));
         const endpoints = group.endpoints.map(endpoint => names.has(endpoint.id)
             ? { ...endpoint, name: names.get(endpoint.id) } : endpoint);
         return { ...group, ...(reportClient ? { alwaysVisible: true } : {}), endpoints };
     });
-    return { sources: annotate(sourceGroups, new Map(), 'output'),
-        destinations: annotate(destinationGroups, inputNames, 'input') };
+    return { sources: annotate(sourceGroups, new Map()),
+        destinations: annotate(destinationGroups, inputNames) };
 };
 
 export default function RoutingPatchbay(props) {
@@ -188,7 +191,7 @@ export default function RoutingPatchbay(props) {
 }
 
 function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], onToggleRoute,
-    clientRoutings = [],
+    clientRoutings = [], routingCapabilities, endpointIndex,
     testSignal, onAddSignalGenerator, onStartTestSignal = () => {}, onStopTestSignal = () => {},
     onReconnectRoute = () => {},
     selectedRouteId = null, onSelectRoute = () => {}, routeVisuals = {}, onChangeRouteVisual = () => {},
@@ -264,10 +267,12 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     for (const route of routes) {
         const sourceGroup = sourceGroupByEndpoint.get(route.sourceEndpointId);
         const destinationGroup = destinationGroupByEndpoint.get(route.destinationEndpointId);
-        const sourceChannel = sourceGroup?.endpoints.find(endpoint => endpoint.id === route.sourceEndpointId)?.channel;
-        const destinationChannel = destinationGroup?.endpoints.find(endpoint => endpoint.id === route.destinationEndpointId)?.channel;
+        const sourcePort = sourceGroup?.endpoints.find(endpoint => endpoint.id === route.sourceEndpointId);
+        const destinationPort = destinationGroup?.endpoints.find(endpoint => endpoint.id === route.destinationEndpointId);
+        const sourceChannel = sourcePort?.channel;
+        const destinationChannel = destinationPort?.channel;
         if (!Number.isInteger(sourceChannel) || !Number.isInteger(destinationChannel)) continue;
-        const key = `${sourceGroup.id}|${destinationGroup.id}|${Math.floor((sourceChannel - 1) / 2)}|${Math.floor((destinationChannel - 1) / 2)}`;
+        const key = `${sourceGroup.id}|${destinationGroup.id}|${stereoPair(sourcePort)}|${stereoPair(destinationPort)}`;
         if (!stereoRoutes.has(key)) stereoRoutes.set(key, []);
         stereoRoutes.get(key).push({ id: route.id, sourceChannel, destinationChannel });
     }
@@ -351,7 +356,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         const group = sourceGroupByEndpoint.get(route.sourceEndpointId);
         return group && blockAppearance[appearanceFor(groupKey('source', group))];
     };
-    const routeTypeFor = route => [route.sourceEndpointId, route.destinationEndpointId].some(id => id.startsWith('wasapi:')) ? 'wasapi' : 'asio';
+    const routeTypeFor = route => [route.sourceEndpointId, route.destinationEndpointId].some(id => isWasapiEndpoint(describeEndpoint(id, endpointIndex))) ? 'wasapi' : 'asio';
     const defaultRouteLabel = route => {
         const side = stereoRouteSides.get(route.id);
         return `${routeTypeFor(route).toUpperCase()}${side ? ` ${side}` : ''}`;
@@ -360,15 +365,17 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     const selectedProcessName = selectedNode?.label.split(' · ')[0].trim();
     const assignedProfile = profiles.find(profile => profile.processName.toLocaleLowerCase() === selectedProcessName?.toLocaleLowerCase());
     const includesProfile = !!assignedProfile;
-    const runtimePrefix = selectedNode?.key.startsWith('process:') ? `virtual:${selectedNode.key.slice(8)}:` : null;
-    const profilePrefix = selectedProcessName ? `virtual:timoxvasio:app:${selectedProcessName.toLocaleLowerCase()}:` : null;
+    const selectedGroups = selectedNode?.type === 'process' ? [...selectedNode.inputs, ...selectedNode.outputs] : [];
+    const liveClientGroup = selectedGroups.find(group => group.clientPid != null);
+    const selectedClient = liveClientGroup ? { processId: liveClientGroup.clientPid, driverId: liveClientGroup.clientDriverId } :
+        selectedGroups.flatMap(group => group.endpoints).map(port => describeEndpoint(port, endpointIndex))
+            .find(port => port.processId != null);
     const processRoutes = selectedNode ? routes.filter(route => [route.sourceEndpointId, route.destinationEndpointId]
-        .some(id => (runtimePrefix && id.startsWith(runtimePrefix)) ||
-            (profilePrefix && id.toLocaleLowerCase().startsWith(profilePrefix)))) : [];
+        .some(id => belongsToApplication(describeEndpoint(id, endpointIndex), selectedProcessName, selectedClient))) : [];
     const transferTargets = selectedNode?.type === 'saved' ? allNodes.filter(node => node.type === 'process' &&
         processName({ label: node.label }) !== selectedProcessName?.toLocaleLowerCase()) : [];
     const transferPreview = transferTargetName && selectedProcessName
-        ? transferProcessConnections(routes, selectedProcessName, transferTargetName) : null;
+        ? transferProcessConnections(routes, selectedProcessName, transferTargetName, endpointIndex) : null;
     React.useEffect(() => {
         if (!selectedNodeKey) return;
         setTransferTargetName('');
@@ -445,9 +452,9 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     const contextRoute = contextMenu?.kind === 'edge' ? routes.find(route => route.id === contextMenu.id) : null;
     const routesForNode = node => routes.filter(route => {
         const ids = [...node.inputs, ...node.outputs].flatMap(group => group.endpoints.map(endpoint => endpoint.id));
-        const appPrefix = `virtual:timoxvasio:app:${node.label.split(' · ')[0].trim().toLocaleLowerCase()}:`;
+        const name = processName(node);
         return [route.sourceEndpointId, route.destinationEndpointId].some(id =>
-            ids.includes(id) || (node.type !== 'physical' && id.toLocaleLowerCase().startsWith(appPrefix)));
+            ids.includes(id) || (node.type !== 'physical' && belongsToApplication(describeEndpoint(id, endpointIndex), name)));
     });
     const contextNodeRoutes = contextNode ? routesForNode(contextNode) : [];
     const processDialogNode = allNodes.find(node => node.key === processDialogKey);
@@ -508,7 +515,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
 
     const connect = (destinationId, destinationKind) => {
         const sourceId = selectedSourceRef.current;
-        if (disabled || !sourceId || !permitted(sourceMap.get(sourceId), destinationKind) || !isConnectionAllowed(sourceId, destinationId)) return;
+        if (disabled || !sourceId || !routeAllowed(sourceMap.get(sourceId), destinationKind, routingCapabilities) || !isConnectionAllowed(sourceId, destinationId)) return;
         onToggleRoute(sourceId, destinationId);
         selectSource(null);
     };
@@ -538,7 +545,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                 setNodeLayout(current => ({ ...current, [nodeKey]: { ...current[nodeKey], label } }));
                 setEditingNodeKey(null);
             }}
-            portActions={{ allLinkedDestinations, selectedSourceId, selectedKind, isConnectionAllowed, selectedRoute, disabled, selectSource, connect, meters }} />;
+            portActions={{ allLinkedDestinations, selectedSourceId, selectedKind, isConnectionAllowed, selectedRoute, disabled, selectSource, connect, meters, routingCapabilities }} />;
     };
 
     const contextMenuSections = [];
@@ -654,7 +661,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         const gainDb = route.gainDb ?? 0;
         const sourceLevel = meterPeakDbfs(meter);
         const routeLevel = sourceLevel + gainDb;
-        const signalFlowing = Number.isFinite(sourceLevel) && state === 'active' && !route.mute && routeLevel > -90;
+        const signalFlowing = Number.isFinite(sourceLevel) && state === 'active' && !route.mute && signalPresent(routeLevel, routingCapabilities);
         const testSignalFlowing = testSignal?.active && route.sourceEndpointId === TEST_SIGNAL_SOURCE_ID && state === 'active' && !route.mute;
         const visual = routeVisuals[routeVisualKey(route)];
         const customLabel = visual?.label?.trim();
@@ -665,8 +672,8 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         const baseWidth = testSignalFlowing ? '--cable-width-test-signal' : selected ? '--cable-width-selected' :
             routeType === 'wasapi' ? (state === 'active' ? '--cable-width-wasapi' : '--cable-width-wasapi-saved') :
                 state === 'active' ? '--cable-width-active' : '--cable-width-saved';
-        const routeLufs = Number.isFinite(meter?.shortTermLufs) ? meter.shortTermLufs + gainDb : -60;
-        const levelFraction = signalFlowing ? Math.min(1, Math.max(0, (routeLufs + 60) / 60)) : null;
+        const routeLufs = Number.isFinite(meter?.shortTermLufs) ? meter.shortTermLufs + gainDb : null;
+        const levelFraction = signalFlowing ? meterFraction(routeLufs, 'Lufs', routingCapabilities) : null;
         return { id: route.id, source, target, sourceHandle: route.sourceEndpointId,
             targetHandle: route.destinationEndpointId, type: 'routing-link', interactionWidth: cableHitWidth,
             reconnectable: !disabled, selected, animated: outgoing.id === 'default' && routeType === 'asio' && signalFlowing && !testSignalFlowing,
@@ -715,7 +722,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     const validFlowConnection = connection => {
         const sourceGroup = sourceGroupByEndpoint.get(connection.sourceHandle);
         const destinationGroup = destinationGroupByEndpoint.get(connection.targetHandle);
-        return !!sourceGroup && !!destinationGroup && permitted(sourceGroup.kind, destinationGroup.kind) &&
+        return !!sourceGroup && !!destinationGroup && routeAllowed(sourceGroup.kind, destinationGroup.kind, routingCapabilities) &&
             isConnectionAllowed(connection.sourceHandle, connection.targetHandle);
     };
     const autoArrange = () => {
@@ -873,7 +880,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                         <button type="button" disabled={processBusy} onClick={async () => {
                             setProcessBusy(true); setProcessNotice('');
                             try { await onRemoveProcessConfiguration({ processName: selectedProcessName,
-                                runtimePrefix, includeProfile: includesProfile });
+                                client: selectedClient, includeProfile: includesProfile });
                                 setConfirmProcessRemoval(false); setSelectedNodeKey(null); }
                             catch (error) { setProcessNotice(error.message); }
                             finally { setProcessBusy(false); }

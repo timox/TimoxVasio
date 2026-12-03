@@ -1,0 +1,84 @@
+// Compatibility defaults for engines predating routing capabilities and ports
+// created locally in a draft before they appear in the engine inventory.
+const legacyClock = {
+    sampleRate: { minimum: 8000, maximum: 384000 },
+    bufferFrames: { minimum: 16, maximum: 8192 }
+};
+const legacyMeter = { presenceDbfs: -90, floorDbfs: -90, ceilingDbfs: 0, floorLufs: -60, ceilingLufs: 0 };
+const legacyRoutes = {
+    'physical-input': ['virtual-input', 'wasapi-render', 'native-destination'],
+    'virtual-output': ['virtual-input', 'physical-output', 'wasapi-render', 'native-destination'],
+    'wasapi-capture': ['virtual-input', 'physical-output', 'wasapi-render', 'native-destination'],
+    'native-source': ['virtual-input', 'physical-output', 'wasapi-render', 'native-destination']
+};
+
+export const softwareClockLimits = capabilities => capabilities?.softwareClock ?? legacyClock;
+export const routeAllowed = (source, destination, capabilities) =>
+    (capabilities?.routeCompatibility ?? legacyRoutes)[source]?.includes(destination) ?? false;
+export const signalPresent = (value, capabilities) => value > (capabilities?.meter ?? legacyMeter).presenceDbfs;
+export const meterFraction = (value, scale, capabilities) => {
+    const meter = capabilities?.meter ?? legacyMeter;
+    const floor = meter[`floor${scale}`], ceiling = meter[`ceiling${scale}`];
+    return Math.max(0, Math.min(1, ((value ?? floor) - floor) / (ceiling - floor)));
+};
+export const suggestedBufferSizes = limits => {
+    if (!limits) return [];
+    if (limits.suggestedFrames) return limits.suggestedFrames;
+    if (limits.granularity === -1) return [64, 128, 256, 512, 1024, 2048, 4096, 8192]
+        .filter(size => size >= limits.minimumFrames && size <= limits.maximumFrames);
+    if (limits.granularity > 0) {
+        const sizes = [];
+        for (let size = limits.minimumFrames; size <= limits.maximumFrames && sizes.length < 256; size += limits.granularity)
+            sizes.push(size);
+        return sizes;
+    }
+    return limits.preferredFrames > 0 ? [limits.preferredFrames] : [];
+};
+
+export function legacyEndpoint(id) {
+    const match = /^(physical|virtual|wasapi|native):(.+):(input|output):(\d+)$/i.exec(id);
+    if (!match) return { id };
+    const [, family, owner, rawDirection, number] = match;
+    const direction = rawDirection.toLowerCase(), channel = Number(number);
+    const base = { id, direction, channel };
+    switch (family.toLowerCase()) {
+    case 'physical': return { ...base, kind: `physical-${direction}`, driverId: owner };
+    case 'wasapi': return { ...base, bridgeId: owner, kind: direction === 'input' ? 'wasapi-capture' : 'wasapi-render' };
+    case 'native': return { ...base, kind: direction === 'input' ? 'native-source' : 'native-destination' };
+    default: {
+        const client = /^([^:]+):(?:(\d+)|app:(.+))$/i.exec(owner);
+        return { ...base, kind: `virtual-${direction}`, driverId: client?.[1],
+            processId: client?.[2] ? Number(client[2]) : undefined, processName: client?.[3] };
+    }
+    }
+}
+
+export const describeEndpoint = (value, index) => {
+    const port = typeof value === 'string' ? { id: value } : value;
+    return port.kind ? port : { ...(index?.get(port.id) ?? legacyEndpoint(port.id)), ...port };
+};
+export const indexAudioEndpoints = state => new Map([
+    ...Object.entries(state?.routeEndpoints || {}),
+    ...[...(state?.physicalDrivers || []), ...(state?.virtualDrivers || []), ...(state?.wasapiBridges || [])]
+        .flatMap(owner => [...(owner.inputEndpoints || []), ...(owner.outputEndpoints || [])]
+            .filter(port => port.kind).map(port => [port.id, port]))
+]);
+
+export const isPhysicalEndpoint = port => port.kind === 'physical-input' || port.kind === 'physical-output';
+export const isWasapiEndpoint = port => port.kind === 'wasapi-capture' || port.kind === 'wasapi-render';
+export const stableApplicationEndpoint = (name, direction, channel, driverId = 'TimoxVasio') =>
+    `virtual:${driverId}:app:${name.toLowerCase()}:${direction}:${channel}`;
+export const belongsToApplication = (port, name, client) =>
+    (!!name && port.processName?.toLowerCase() === name.toLowerCase()) ||
+    (client?.processId != null && port.processId === client.processId && port.driverId === client.driverId);
+export const stereoPair = port => port.stereoPairId ?? Math.floor((port.channel - 1) / 2);
+
+export const blockPeriod = (engine, health) => health?.blockPeriodNs ||
+    (engine?.sampleRate && engine?.bufferFrames ? engine.bufferFrames * 1e9 / engine.sampleRate : null);
+export const physicalBlockPercent = health => health?.worstBlockFraction != null ? health.worstBlockFraction * 100 :
+    health?.blockPeriodNs ? health.worstProcessingNs * 100 / health.blockPeriodNs : null;
+export const callbackBlockPercent = (callback, period, observed = false) => {
+    const fraction = observed ? callback?.worstObservedBlockFraction : callback?.worstBlockFraction;
+    return fraction != null ? fraction * 100 :
+        callback?.worstNs != null && period ? callback.worstNs * 100 / period : null;
+};

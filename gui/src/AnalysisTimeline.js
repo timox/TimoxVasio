@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { blockPeriod, callbackBlockPercent, describeEndpoint, physicalBlockPercent } from './audio-capabilities';
 
 const timeLabel = time => new Date(time).toLocaleTimeString();
 
@@ -61,7 +62,7 @@ function transportDeltas(history, key) {
     });
 }
 
-export default function AnalysisTimeline({ performanceHistory, transportHistory, virtualClients, routes, configuredRoutes, engine, onClear, view = 'all', onHelp }) {
+export default function AnalysisTimeline({ performanceHistory, transportHistory, virtualClients, routes, configuredRoutes, engine, endpointIndex, onClear, view = 'all', onHelp }) {
     const [selectedPid, setSelectedPid] = useState('');
     const [selectedTransport, setSelectedTransport] = useState('');
     const [span, setSpan] = useState(600000);
@@ -74,25 +75,23 @@ export default function AnalysisTimeline({ performanceHistory, transportHistory,
     const key = transportKeys.includes(selectedTransport) ? selectedTransport : transportKeys[0];
     const deltas = useMemo(() => transportDeltas(transportHistory, key), [transportHistory, key]);
     const visibleDeltas = deltas.filter(item => span === 0 || item.time >= now - span);
-    const physicalPoints = performance.map(item => ({ time: item.time, value: item.bufferHealth?.blockPeriodNs
-        ? item.bufferHealth.worstProcessingNs * 100 / item.bufferHealth.blockPeriodNs : null }));
+    const physicalPoints = performance.map(item => ({ time: item.time, value: physicalBlockPercent(item.bufferHealth) }));
     const cpuPoints = performance.map(item => ({ time: item.time,
         value: item.clients.find(client => client.pid === pid)?.cpuPercent ?? null }));
-    const callbackPoints = performance.map(item => { const callback = item.clients.find(client => client.pid === pid)?.callbackWorstNs;
-        return { time: item.time, value: item.sampleRate && item.bufferFrames && callback != null
-            ? callback * item.sampleRate / (item.bufferFrames * 10000000) : null };
-    });
+    const callbackFor = client => client?.hostCallback ?? { worstNs: client?.callbackWorstNs };
+    const callbackPoints = performance.map(item => ({ time: item.time,
+        value: callbackBlockPercent(callbackFor(item.clients.find(client => client.pid === pid)), blockPeriod(item)) }));
     const downloadCsv = () => {
         const rows = ['time,type,pid,direction,sample_rate,buffer_frames,physical_callback_percent,delayed_starts,processing_overruns,process_cpu_percent,host_callback_percent,transport_underruns,transport_overruns'];
         performanceHistory.forEach(item => {
-            const blockNs = item.sampleRate && item.bufferFrames ? item.bufferFrames * 1e9 / item.sampleRate : null;
+            const blockNs = blockPeriod(item);
             const physical = item.bufferHealth;
             const clients = item.clients.length ? item.clients : [{ pid: '', cpuPercent: null, callbackWorstNs: null }];
             clients.forEach(client => rows.push([
                 new Date(item.time).toISOString(), 'performance', client.pid, '', item.sampleRate || '', item.bufferFrames || '',
-                physical?.blockPeriodNs ? (physical.worstProcessingNs * 100 / physical.blockPeriodNs).toFixed(2) : '',
+                physicalBlockPercent(physical)?.toFixed(2) ?? '',
                 physical?.delayedStartCount ?? '', physical?.processingOverrunCount ?? '', client.cpuPercent ?? '',
-                client.callbackWorstNs != null && blockNs ? (client.callbackWorstNs * 100 / blockNs).toFixed(2) : '', '', ''
+                callbackBlockPercent(callbackFor(client), blockNs)?.toFixed(2) ?? '', '', ''
             ].join(',')));
         });
         transportHistory.forEach(item => rows.push([
@@ -108,7 +107,10 @@ export default function AnalysisTimeline({ performanceHistory, transportHistory,
         link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
-    const routed = new Set(routes.flatMap(route => [route.sourceEndpointId, route.destinationEndpointId]));
+    const portsFor = values => [...new Set(values.flatMap(route => [route.sourceEndpointId, route.destinationEndpointId]))]
+        .map(id => describeEndpoint(id, endpointIndex));
+    const routed = portsFor(routes);
+    const configured = portsFor(configuredRoutes);
     return <>
         <section className="section analysis-dashboard" hidden={!['all', 'timeline'].includes(view)}
             id={view !== 'all' ? 'analysis-panel-timeline' : undefined} role={view !== 'all' ? 'tabpanel' : undefined}
@@ -161,18 +163,18 @@ export default function AnalysisTimeline({ performanceHistory, transportHistory,
             <div className="section-subject-heading"><h2>Channels: configured and in use</h2>
                 {onHelp && <button type="button" onClick={() => onHelp('analysis-channels')}>Understanding channel states</button>}</div>
             {!virtualClients.length ? <p className="hint">No ASIO application connected.</p> : virtualClients.map(client => {
-                const prefix = `virtual:TimoxVasio:${client.pid}:`;
+                const belongs = direction => port =>
+                    port.driverId === 'TimoxVasio' && port.processId === client.pid && port.direction === direction;
                 const directions = [
                     { name: 'Inputs', type: 'input', channels: client.inputChannels || [] },
                     { name: 'Outputs', type: 'output', channels: client.outputChannels || [] }
                 ];
                 return <div className="analysis-channel-card" key={client.pid}><h3>{client.processName} · PID {client.pid}</h3>
-                    {directions.map(direction => { const ids = direction.channels.map(channel => `${prefix}${direction.type}:${channel}`);
-                        const configured = new Set(configuredRoutes.flatMap(route => [route.sourceEndpointId, route.destinationEndpointId])
-                            .filter(id => id.startsWith(`${prefix}${direction.type}:`)));
-                        const active = ids.filter(id => routed.has(id));
-                        return <p key={direction.type}><strong>{direction.name}</strong> · {configured.size} configured · {ids.length} open · {active.length} routed now
-                            <small>Channels: {active.length ? active.map(id => id.split(':').at(-1)).join(', ') : 'none'}</small></p>;
+                    {directions.map(direction => {
+                        const activeChannels = new Set(routed.filter(belongs(direction.type)).map(port => port.channel));
+                        const active = direction.channels.filter(channel => activeChannels.has(channel));
+                        return <p key={direction.type}><strong>{direction.name}</strong> · {configured.filter(belongs(direction.type)).length} configured · {direction.channels.length} open · {active.length} routed now
+                            <small>Channels: {active.length ? active.join(', ') : 'none'}</small></p>;
                     })}</div>;
             })}
             <p className="hint">Engine: {engine?.state || 'unknown'} · Channel activity does not measure signal level.</p>

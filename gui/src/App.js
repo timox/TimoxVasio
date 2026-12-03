@@ -30,6 +30,8 @@ import releaseInfo from './release-info';
 import { apiConsoleClient, engineClient } from './engine-client';
 import { EngineClientProvider, useEngineSession } from './EngineClientProvider';
 import { navigation } from './navigation';
+import { belongsToApplication, blockPeriod, callbackBlockPercent, describeEndpoint, indexAudioEndpoints,
+    isPhysicalEndpoint, physicalBlockPercent, softwareClockLimits, stableApplicationEndpoint, suggestedBufferSizes } from './audio-capabilities';
 const { configurationFromState } = require('./api-contract');
 const openApiDocument = require('./openapi-spec.generated');
 const applicationProductName = process.env.REACT_APP_PRODUCT_NAME || 'TimoxVasio';
@@ -46,9 +48,12 @@ function App() {
     useEffect(() => { document.title = applicationProductName; }, []);
     const softwareClock = configuration?.clockSource?.kind === 'software';
     const runningSoftwareClock = engine?.clockSource?.kind === 'software';
-    const invalidSoftwareFormat = softwareClock && (!Number.isInteger(configuration.sampleRate) ||
-        configuration.sampleRate < 8000 || configuration.sampleRate > 384000 ||
-        !Number.isInteger(configuration.bufferFrames) || configuration.bufferFrames < 16 || configuration.bufferFrames > 8192);
+    const routingCapabilities = apiState?.capabilities?.routing;
+    const endpointIndex = useMemo(() => indexAudioEndpoints(apiState), [apiState]);
+    const { sampleRate: rateLimits, bufferFrames: quantumLimits } = softwareClockLimits(routingCapabilities);
+    const outsideRange = (value, range) => !Number.isInteger(value) || value < range.minimum || value > range.maximum;
+    const invalidSoftwareFormat = softwareClock && (outsideRange(configuration.sampleRate, rateLimits) ||
+        outsideRange(configuration.bufferFrames, quantumLimits));
 
     const [shownProfileNames, setShownProfileNames] = useState(() => new Set());
 
@@ -171,7 +176,8 @@ function App() {
         const profiled = confirmedProfiles.flatMap(profile => {
             const name = profile.processName.trim().toLowerCase();
             const ports = (direction, count) => Array.from({ length: Math.max(0, Math.min(256, count)) }, (_, index) => ({
-                id: `virtual:TimoxVasio:app:${name}:${direction}:${index + 1}`,
+                id: stableApplicationEndpoint(name, direction, index + 1),
+                kind: `virtual-${direction}`, driverId: 'TimoxVasio', processName: name,
                 name: `TimoxVasio ${profile.processName} ${direction === 'input' ? 'In' : 'Out'} ${index + 1} (profile)`,
                 direction, channel: index + 1
             }));
@@ -215,12 +221,12 @@ function App() {
         const runtime = apiState?.wasapiBridges?.find(item => item.id === bridge.id);
         const capture = bridge.kind !== 'render';
         const direction = capture ? 'input' : 'output';
-        const prefix = `wasapi:${bridge.id}:${direction}:`;
         const ports = new Map((runtime?.[capture ? 'inputEndpoints' : 'outputEndpoints'] || []).map(port => [port.id, port]));
         for (const route of configuration.routes) {
             const id = capture ? route.sourceEndpointId : route.destinationEndpointId;
-            if (id.startsWith(prefix) && !ports.has(id)) ports.set(id, { id, name: `${bridge.id} ${direction} ${id.slice(prefix.length)} (saved)`,
-                direction, channel: Number(id.slice(prefix.length)) });
+            const port = describeEndpoint(id, endpointIndex);
+            if (port.bridgeId === bridge.id && port.direction === direction && !ports.has(id))
+                ports.set(id, { ...port, name: `${bridge.id} ${direction} ${port.channel} (saved)` });
         }
         // Process loopback is deliberately exposed as a stereo draft source so
         // it can be routed before Apply opens the Windows capture stream.
@@ -240,7 +246,7 @@ function App() {
             bridgeKind: bridge.kind, enabled: bridge.enabled !== false,
             resolvedEndpointId: endpointId || null,
             endpoints: [...ports.values()] };
-    }), [configuration, apiState]);
+    }), [configuration, apiState, endpointIndex]);
     const bridgeConnectionAllowed = (sourceId, destinationId) => {
         const source = bridgeGroups.find(group => group.endpoints.some(port => port.id === sourceId));
         const destination = bridgeGroups.find(group => group.endpoints.some(port => port.id === destinationId));
@@ -276,7 +282,6 @@ function App() {
         const physical = softwareClock ? [] : apiState.physicalDrivers || [];
         const virtual = apiState.virtualDrivers || [];
         const virtualGroups = direction => virtual.flatMap(driver => (driver.clients || []).map(client => {
-            const prefix = `virtual:${driver.id}:${client.pid}:${direction}:`;
             return {
                 id: `${driver.id}:${client.pid}:${direction}`,
                 label: `${client.processName} · PID ${client.pid}`,
@@ -285,7 +290,7 @@ function App() {
                 activity: client.activity,
                 kind: direction === 'output' ? 'virtual-output' : 'virtual-input',
                 endpoints: (direction === 'output' ? driver.outputEndpoints : driver.inputEndpoints)
-                    .filter(endpoint => endpoint.id.startsWith(prefix))
+                    .filter(endpoint => describeEndpoint(endpoint, endpointIndex).processId === client.pid)
             };
         }));
         const profileGroups = direction => endpoints.profiled.filter(group =>
@@ -303,11 +308,10 @@ function App() {
                 .flatMap(group => group.endpoints.map(endpoint => endpoint.id)));
             for (const route of configuration?.routes || []) {
                 const id = direction === 'output' ? route.sourceEndpointId : route.destinationEndpointId;
-                const match = /^virtual:TimoxVasio:app:(.+):(input|output):(\d+)$/.exec(id);
-                if (!match || match[2] !== direction || known.has(id)) continue;
-                if (!byName.has(match[1])) byName.set(match[1], new Map());
-                byName.get(match[1]).set(id, { id, name: `${match[1]} ${direction === 'input' ? 'In' : 'Out'} ${match[3]}`,
-                    direction, channel: Number(match[3]) });
+                const port = describeEndpoint(id, endpointIndex);
+                if (!port.processName || port.direction !== direction || known.has(id)) continue;
+                if (!byName.has(port.processName)) byName.set(port.processName, new Map());
+                byName.get(port.processName).set(id, { ...port, name: `${port.processName} ${direction === 'input' ? 'In' : 'Out'} ${port.channel}` });
             }
             return [...byName].map(([name, ports]) => ({
                 id: `saved:${name}:${direction}`,
@@ -326,16 +330,16 @@ function App() {
                 [route.sourceEndpointId, route.destinationEndpointId]));
             for (const group of fallback) {
                 group.endpoints = group.endpoints.filter(endpoint => {
-                    const match = /^virtual:TimoxVasio:app:(.+):(input|output):(\d+)$/.exec(endpoint.id);
-                    if (!match) return true;
-                    const matches = clients.filter(client => client.processName.trim().toLowerCase() === match[1].toLowerCase());
+                    const port = describeEndpoint(endpoint, endpointIndex);
+                    if (!port.processName) return true;
+                    const matches = clients.filter(client => client.processName.trim().toLowerCase() === port.processName.toLowerCase());
                     if (matches.length !== 1) return true;
-                    const runtimeId = `virtual:TimoxVasio:${matches[0].pid}:${direction}:${match[3]}`;
-                    const owner = live.find(item => item.endpoints.some(port => port.id === runtimeId));
-                    if (!owner) return true;
-                    const runtime = owner.endpoints.find(port => port.id === runtimeId);
+                    const owner = live.find(item => item.clientPid === matches[0].pid && item.clientDriverId === port.driverId);
+                    const runtime = owner?.endpoints.find(source => source.channel === port.channel);
+                    if (!runtime) return true;
+                    const runtimeId = runtime.id;
                     if (!referenced.has(runtimeId)) owner.endpoints = owner.endpoints.filter(port => port.id !== runtimeId);
-                    owner.endpoints.push({ ...runtime, id: endpoint.id });
+                    owner.endpoints.push({ ...runtime, ...port, name: runtime.name });
                     return false;
                 });
             }
@@ -365,16 +369,15 @@ function App() {
             ]
         };
     }, [apiState, endpoints.profiled, configuration?.routes, softwareClock, bridgeGroups,
-        activeProfileNames, shownProfileNames, signalGeneratorAdded]);
+        activeProfileNames, shownProfileNames, signalGeneratorAdded, endpointIndex]);
     const confirmedRoutes = apiState ? configurationFromState(apiState).routes : [];
 
     const stableEndpointId = id => {
-        const match = /^virtual:TimoxVasio:(\d+):(input|output):(\d+)$/.exec(id);
-        if (!match) return id;
-        const client = (apiState?.virtualDrivers || []).flatMap(driver => driver.clients || [])
-            .find(item => String(item.pid) === match[1]);
-        return client?.processName
-            ? `virtual:TimoxVasio:app:${client.processName.toLowerCase()}:${match[2]}:${match[3]}` : id;
+        const port = describeEndpoint(id, endpointIndex);
+        if (port.processId == null || port.driverId !== 'TimoxVasio') return id;
+        const client = apiState?.virtualDrivers.find(driver => driver.id === port.driverId)?.clients
+            ?.find(item => item.pid === port.processId);
+        return client?.processName ? stableApplicationEndpoint(client.processName, port.direction, port.channel, port.driverId) : id;
     };
     const updateDraft = (update) => setConfiguration(current =>
         configurationLocked || !current ? current : update(current));
@@ -416,7 +419,7 @@ function App() {
     }));
     const moveProcessConnections = (sourceName, destinationName) => {
         if (!configuration || configurationLocked) return;
-        const result = transferProcessConnections(configuration.routes, sourceName, destinationName);
+        const result = transferProcessConnections(configuration.routes, sourceName, destinationName, endpointIndex);
         if (!result.moved) return;
         const before = new Map(configuration.routes.map(route => [route.id, route]));
         pendingMigrations.current.push(...result.routes.filter(route => {
@@ -425,7 +428,7 @@ function App() {
                 original.destinationEndpointId !== route.destinationEndpointId);
         }).map(route => ({ from: before.get(route.id), to: route })));
         updateDraft(current => ({ ...current, routes: transferProcessConnections(
-            current.routes, sourceName, destinationName).routes }));
+            current.routes, sourceName, destinationName, endpointIndex).routes }));
         setSelectedRouteId(null);
         setNotice(`${result.moved} connections moved from ${sourceName} to ${destinationName} in the draft` +
             `${result.duplicates ? `; ${result.duplicates} duplicates kept their existing target settings` : ''}. Review the graph, then Apply configuration.`);
@@ -440,10 +443,10 @@ function App() {
             .filter(client => client.processName.toLocaleLowerCase() === normalizedName).map(client => String(client.pid)));
         for (const route of configuration?.routes || []) {
             for (const id of [route.sourceEndpointId, route.destinationEndpointId]) {
-                const match = /^virtual:TimoxVasio:(\d+|app:[^:]+):(input|output):(\d+)$/i.exec(id);
-                if (!match || (match[1].toLocaleLowerCase() !== `app:${normalizedName}` && !runningPids.has(match[1]))) continue;
-                const limit = match[2].toLocaleLowerCase() === 'input' ? channels.inputChannels : channels.outputChannels;
-                if (Number(match[3]) > limit) throw new Error(`Saved connection uses ${match[2]} channel ${match[3]}. Keep at least ${match[3]} ${match[2]} channels or remove that connection first.`);
+                const port = describeEndpoint(id, endpointIndex);
+                if (port.driverId !== 'TimoxVasio' || (!belongsToApplication(port, normalizedName) && !runningPids.has(String(port.processId)))) continue;
+                const limit = port.direction === 'input' ? channels.inputChannels : channels.outputChannels;
+                if (port.channel > limit) throw new Error(`Saved connection uses ${port.direction} channel ${port.channel}. Keep at least ${port.channel} ${port.direction} channels or remove that connection first.`);
             }
         }
         setProfilesSaving(true);
@@ -468,13 +471,11 @@ function App() {
             setProfilesSaving(false);
         }
     };
-    const removeProcessConfiguration = async ({ processName, runtimePrefix, includeProfile }) => {
+    const removeProcessConfiguration = async ({ processName, client, includeProfile }) => {
         if (!apiState || !configuration || configurationDirty || configurationLocked || profilesSaving || hardwareTransfer)
             throw new Error('Apply pending changes before removing a process configuration.');
         const original = configurationFromState(apiState);
-        const profilePrefix = `virtual:timoxvasio:app:${processName.toLocaleLowerCase()}:`;
-        const belongs = id => (runtimePrefix && id.startsWith(runtimePrefix)) ||
-            id.toLocaleLowerCase().startsWith(profilePrefix);
+        const belongs = id => belongsToApplication(describeEndpoint(id, endpointIndex), processName, client);
         const remainingRoutes = original.routes.filter(route =>
             !belongs(route.sourceEndpointId) && !belongs(route.destinationEndpointId));
         const removedRoutes = original.routes.filter(route =>
@@ -532,10 +533,11 @@ function App() {
             setNotice('The new physical driver did not publish its ports. The original connections remain saved for recovery.');
             return;
         }
-        const result = transferRoutesToDriver(plan.routes, driver);
+        const transferEndpoints = indexAudioEndpoints(state);
+        const result = transferRoutesToDriver(plan.routes, driver, transferEndpoints);
         const confirmed = configurationFromState(state);
         const archiveOnly = skipTransfer || result.missing.length > 0;
-        const obsolete = routesForOtherDrivers(confirmed.routes, plan.targetDriverId);
+        const obsolete = routesForOtherDrivers(confirmed.routes, plan.targetDriverId, transferEndpoints);
         const backupCoversRoutes = plan.backupPath && obsolete.every(route =>
             plan.routes.some(item => JSON.stringify(item) === JSON.stringify(route)));
         const backupPath = archiveOnly && !backupCoversRoutes
@@ -550,7 +552,7 @@ function App() {
         const final = await refreshState({ resetDraft: true });
         const saved = configurationFromState(final).routes;
         if (final.engine.physicalDriverId !== plan.targetDriverId || final.engine.state === 'error' ||
-            (archiveOnly && routesForOtherDrivers(saved, plan.targetDriverId).length) ||
+            (archiveOnly && routesForOtherDrivers(saved, plan.targetDriverId, indexAudioEndpoints(final)).length) ||
             (!archiveOnly && !result.routes.every(route => saved.some(item => item.sourceEndpointId === route.sourceEndpointId &&
             item.destinationEndpointId === route.destinationEndpointId && item.gainDb === route.gainDb && item.mute === route.mute)))
         ) throw new Error('The new driver or its connections could not be confirmed. Their backup remains available.');
@@ -568,7 +570,7 @@ function App() {
             const previousConfiguration = configurationFromState(latest);
             const merged = mergeDraftWith(previousConfiguration);
             const plan = { targetDriverId: merged.physicalDriverId, previousConfiguration,
-                routes: routesForOtherDrivers(merged.routes, merged.physicalDriverId) };
+                routes: routesForOtherDrivers(merged.routes, merged.physicalDriverId, indexAudioEndpoints(latest)) };
             plan.backupPath = await engineClient.saveDriverBackup(plan);
             await saveTransfer(plan, null);
             // Keep old-card endpoints persisted while discovering the target.
@@ -603,7 +605,7 @@ function App() {
                     physicalDriverId: previous.physicalDriverId,
                     sampleRate: previous.sampleRate, bufferFrames: previous.bufferFrames,
                     routes: current.routes.filter(route => ![route.sourceEndpointId, route.destinationEndpointId]
-                        .some(id => id.startsWith('physical:'))) });
+                        .some(id => isPhysicalEndpoint(describeEndpoint(id, endpointIndex)))) });
                 await refreshState({ resetDraft: true });
             }
             await engineClient.applyConfiguration(previous);
@@ -645,9 +647,9 @@ function App() {
         sampleRate: kind === 'software' ? 48000 : null,
         bufferFrames: kind === 'software' ? 256 : null }));
     const dormantPhysicalRoutes = softwareClock ? (configuration?.routes || []).filter(route =>
-        [route.sourceEndpointId, route.destinationEndpointId].some(endpointId => endpointId.startsWith('physical:'))) : [];
+        [route.sourceEndpointId, route.destinationEndpointId].some(id => isPhysicalEndpoint(describeEndpoint(id, endpointIndex)))) : [];
     const incompatiblePhysicalRoutes = softwareClock ? []
-        : routesForOtherDrivers(configuration?.routes || [], configuration?.physicalDriverId);
+        : routesForOtherDrivers(configuration?.routes || [], configuration?.physicalDriverId, endpointIndex);
     const keepRunningPhysicalDriver = async () => {
         if (!apiState) return;
         const confirmed = configurationFromState(apiState);
@@ -669,25 +671,11 @@ function App() {
     const runningPhysical = physicalDrivers.find(driver => driver.id === engine?.physicalDriverId);
     const transferTarget = physicalDrivers.find(driver => driver.id === hardwareTransfer?.targetDriverId);
     const transferMissingPorts = hardwareTransfer && transferTarget?.capabilitiesKnown
-        ? transferRoutesToDriver(hardwareTransfer.routes, transferTarget).missing : [];
+        ? transferRoutesToDriver(hardwareTransfer.routes, transferTarget, endpointIndex).missing : [];
     const clockSourceChangePending = softwareClock !== runningSoftwareClock;
     const physicalDriverChangePending = configuration?.physicalDriverId !== engine?.physicalDriverId || clockSourceChangePending;
     const availableRates = selectedPhysical?.sampleRates || [];
-    const bufferSizes = (() => {
-        const limits = selectedPhysical?.bufferSizes;
-        if (!limits) return [];
-        if (limits.granularity === -1) {
-            return [64, 128, 256, 512, 1024, 2048, 4096, 8192].filter(size =>
-                size >= limits.minimumFrames && size <= limits.maximumFrames);
-        }
-        if (limits.granularity > 0) {
-            const sizes = [];
-            for (let size = limits.minimumFrames; size <= limits.maximumFrames && sizes.length < 256; size += limits.granularity)
-                sizes.push(size);
-            return sizes;
-        }
-        return limits.preferredFrames > 0 ? [limits.preferredFrames] : [];
-    })();
+    const bufferSizes = suggestedBufferSizes(selectedPhysical?.bufferSizes);
     const virtualDriver = apiState?.virtualDrivers.find(driver => driver.id === 'TimoxVasio');
     const bufferHealth = apiState?.bufferHealth;
     const measurements = apiState?.performanceMeasurements;
@@ -695,7 +683,7 @@ function App() {
     const hasApplicationPath = (measurementWindow?.clients.length || 0) > 0;
     const routedPids = new Set((apiState?.routes || []).flatMap(route =>
         [route.sourceEndpointId, route.destinationEndpointId].map(id =>
-            /^virtual:TimoxVasio:(\d+):/.exec(id)?.[1]).filter(Boolean).map(Number)));
+            describeEndpoint(id, endpointIndex).processId).filter(Boolean)));
     const routedClients = (virtualDriver?.clients || []).filter(client => routedPids.has(client.pid));
     const performanceClients = performanceClient === null ? routedClients :
         (apiState?.virtualDrivers.find(driver => driver.id === performanceClient.driverId)?.clients || [])
@@ -735,13 +723,16 @@ function App() {
     const stereoPairs = apiState?.stereoPairs || [];
     const selectedStereoPair = stereoPairs.find(pair => pair.id === selectedStereoPairId);
     const applicationChannelSummaries = (virtualDriver?.clients || []).map(client => {
-        const prefix = `virtual:TimoxVasio:${client.pid}:`;
+        const clientEndpoint = (id, direction) => {
+            const port = describeEndpoint(id, endpointIndex);
+            return port.driverId === 'TimoxVasio' && port.processId === client.pid && port.direction === direction;
+        };
         const routes = configuration?.routes || [];
         const routedInputs = new Set(routes
-            .filter(route => route.destinationEndpointId.startsWith(`${prefix}input:`))
+            .filter(route => clientEndpoint(route.destinationEndpointId, 'input'))
             .map(route => route.destinationEndpointId));
         const routedOutputs = new Set(routes
-            .filter(route => route.sourceEndpointId.startsWith(`${prefix}output:`))
+            .filter(route => clientEndpoint(route.sourceEndpointId, 'output'))
             .map(route => route.sourceEndpointId));
         return {
             ...client,
@@ -849,7 +840,7 @@ function App() {
                 <AnalysisTimeline view={analysisTab} onHelp={setHelpTopic} performanceHistory={performanceHistory} transportHistory={transportHistory}
                     virtualClients={virtualDriver?.clients || []} routes={apiState?.routes || []}
                     configuredRoutes={confirmedRoutes}
-                    engine={engine} onClear={() => { setPerformanceHistory([]); setTransportHistory([]); }} />
+                    engine={engine} endpointIndex={endpointIndex} onClear={() => { setPerformanceHistory([]); setTransportHistory([]); }} />
                 </div><section className="section analysis-view" id="analysis-panel-correlation" role="tabpanel" aria-labelledby="analysis-tab-correlation" hidden={analysisTab !== 'correlation'}><h2>L/R stereo correlation</h2>
                     <ContextHelp topic="analysis-correlation" onOpen={setHelpTopic} label="How to read stereo correlation" />
                     <label className="field">L/R output pair
@@ -938,7 +929,7 @@ function App() {
                             <div className="performance-metric"><span>Callbacks observed</span><strong>{bufferHealth.callbackCount}</strong></div>
                         </div>
                         <div className="buffer-timeline" role="img" aria-label={`${worstMs} ms of processing within a ${blockMs} ms block; ${bufferHealth.worstMarginNs >= 0 ? `${marginMs} ms remaining` : `${marginMs} ms over the block time`}`}>
-                            <span className="buffer-timeline-work" style={{ width: `${Math.min(100, Math.max(0, bufferHealth.worstProcessingNs / bufferHealth.blockPeriodNs * 100))}%` }} />
+                            <span className="buffer-timeline-work" style={{ width: `${Math.min(100, Math.max(0, physicalBlockPercent(bufferHealth) ?? 0))}%` }} />
                             <span className="buffer-timeline-remaining" />
                         </div>
                         <p className="hint">{bufferHealth.sampleRate} Hz · {bufferHealth.bufferFrames} frames · {(bufferHealth.windowDurationMs / 1000).toFixed(1)} s window. Timing incidents do not by themselves prove an audible dropout.</p>
@@ -955,11 +946,8 @@ function App() {
                             const hostCallback = measurementWindow?.clients.find(item => item.processId === client.pid &&
                                 item.driverId === (performanceClient?.driverId || virtualDriver?.id))?.hostCallback;
                             const activity = client.activity?.available && client.activity.stable ? client.activity : null;
-                            const blockPeriodNs = bufferHealth?.blockPeriodNs ||
-                                (engine?.sampleRate && engine?.bufferFrames
-                                    ? engine.bufferFrames * 1000000000 / engine.sampleRate : null);
-                            const callbackShare = hostCallback && blockPeriodNs
-                                ? hostCallback.worstNs * 100 / blockPeriodNs : null;
+                            const blockPeriodNs = blockPeriod(engine, bufferHealth);
+                            const callbackShare = callbackBlockPercent(hostCallback, blockPeriodNs, true);
                             return <article className="routed-app-card" key={client.pid}>
                                 {!performanceClient && <div className="routed-app-heading"><h3>{client.processName}</h3><span>PID {client.pid}</span></div>}
                                 <div className="routed-app-readings">
@@ -1140,12 +1128,12 @@ function App() {
                         onClick={() => manageEngine('reset')}>{engineAction === 'reset' ? 'Restarting clock…' : runningSoftwareClock ? 'Reset software clock' : 'Reset physical driver'}</button>
                         <span className="hint">Briefly interrupts audio and reopens the last saved configuration; saved connections are kept.</span></div>}
                     {softwareClock ? <>
-                        <label className="field">Software sample rate (Hz)<input aria-label="Software sample rate" type="number" min="8000" max="384000" step="1"
+                        <label className="field">Software sample rate (Hz)<input aria-label="Software sample rate" type="number" min={rateLimits.minimum} max={rateLimits.maximum} step="1"
                             disabled={configurationLocked} value={configuration.sampleRate ?? ''} onChange={event => updateConfiguration('sampleRate', Number(event.target.value))} /></label>
-                        <label className="field">Software quantum (frames)<input aria-label="Software quantum" type="number" min="16" max="8192" step="1"
+                        <label className="field">Software quantum (frames)<input aria-label="Software quantum" type="number" min={quantumLimits.minimum} max={quantumLimits.maximum} step="1"
                             disabled={configurationLocked} value={configuration.bufferFrames ?? ''} onChange={event => updateConfiguration('bufferFrames', Number(event.target.value))} /></label>
                         <p className="hint">Routes between ASIO applications run without a physical audio card. Default: 48000 Hz / 256 frames.</p>
-                        {invalidSoftwareFormat && <p role="alert">Use an integer rate from 8000 to 384000 Hz and quantum from 16 to 8192 frames.</p>}
+                        {invalidSoftwareFormat && <p role="alert">Use an integer rate from {rateLimits.minimum} to {rateLimits.maximum} Hz and quantum from {quantumLimits.minimum} to {quantumLimits.maximum} frames.</p>}
                     </> : <p className="hint">ASIO master: {selectedPhysical?.name || 'No driver selected'}. <button type="button" onClick={() => setSetupTab('asio')}>Choose ASIO driver</button></p>}
                     {configuration?.physicalDriverId && <>
                         <label className="field">Physical sample rate
@@ -1254,7 +1242,7 @@ function App() {
                     <div className="subtopic-panel topic-help" id="wasapi-panel-help" role="tabpanel" aria-labelledby="wasapi-tab-help" hidden={wasapiTab !== 'help'}><AudioHelpContent topic="wasapi" /></div>
                 </section>}
                 {activeView === 'channels' && <section className="section routing-workspace-section">
-                    <RoutingPatchbay sourceGroups={patchbayGroups.sources}
+                    <RoutingPatchbay routingCapabilities={routingCapabilities} endpointIndex={endpointIndex} sourceGroups={patchbayGroups.sources}
                         destinationGroups={patchbayGroups.destinations} routes={configuration?.routes || []}
                         clientRoutings={apiState?.clientRoutings || []}
                         testSignal={apiState?.testSignal}
@@ -1290,7 +1278,7 @@ function App() {
                 }}><div className="routing-dialog" role="dialog" aria-modal="true" aria-label={routingDialog.kind === 'add' ? 'Add a connection' : 'Process and channel detail'}>
                     <div className="routing-dialog-heading"><h2>{routingDialog.kind === 'add' ? 'Add a connection' : 'Process and channel detail'}</h2>
                         <button type="button" onClick={() => setRoutingDialog(null)}>Close</button></div>
-                    {routingDialog.kind === 'add' ? <QuickRouting sourceGroups={patchbayGroups.sources}
+                    {routingDialog.kind === 'add' ? <QuickRouting routingCapabilities={routingCapabilities} sourceGroups={patchbayGroups.sources}
                         destinationGroups={patchbayGroups.destinations} routes={configuration?.routes || []}
                         onAddRoutes={addRoutes} resolveEndpointId={stableEndpointId}
                         isConnectionAllowed={bridgeConnectionAllowed}
@@ -1352,7 +1340,7 @@ function App() {
                     connected={!connectionError} onClose={() => setNativeDialogOpen(false)} />}
                 {bridgeDialog && <BridgeDialog key={`${bridgeDialog.kind}:${bridgeDialog.bridge?.id || ''}`} dialog={bridgeDialog}
                     bridges={configuration?.wasapiBridges || []} routes={configuration?.routes || []}
-                    devices={apiState?.wasapiDevices || []} runtime={apiState?.wasapiBridges?.find(item => item.id === bridgeDialog.bridge?.id)}
+                    devices={apiState?.wasapiDevices || []} endpointIndex={endpointIndex} runtime={apiState?.wasapiBridges?.find(item => item.id === bridgeDialog.bridge?.id)}
                     processes={apiState?.windowsAudioApplications || []} processInventoryBusy={processInventoryBusy}
                     processLoopbackSupported={apiState?.capabilities?.wasapiProcessLoopback === true}
                     processInventoryError={processInventoryError} onRefreshProcesses={refreshWasapiProcesses}
@@ -1362,7 +1350,7 @@ function App() {
                         setBridgeDialog(null);
                     }} onRemove={id => {
                         updateDraft(current => ({ ...current, wasapiBridges: current.wasapiBridges.filter(item => item.id !== id),
-                            routes: current.routes.filter(route => ![route.sourceEndpointId, route.destinationEndpointId].some(endpoint => endpoint.startsWith(`wasapi:${id}:`))) }));
+                            routes: current.routes.filter(route => ![route.sourceEndpointId, route.destinationEndpointId].some(endpoint => describeEndpoint(endpoint, endpointIndex).bridgeId === id)) }));
                         setBridgeDialog(null);
                     }} />}
                 {activeView === 'configuration' && <div className="analysis-actions setup-footer"><button className="apply-configuration" onClick={applyConfigurationDraft} disabled={!apiState || !configuration || configurationLocked || !!hardwareTransfer || invalidSoftwareFormat || incompatiblePhysicalRoutes.length > 0}>
@@ -1411,7 +1399,7 @@ function BridgeStatus({ bridge, runtime, devices, compact = false, onHelp }) {
     </div>;
 }
 
-function BridgeDialog({ dialog, bridges, routes, devices, runtime, processes, processInventoryBusy, processLoopbackSupported, processInventoryError, onRefreshProcesses, inventoryError, disabled, onClose, onSave, onRemove, onHelp }) {
+function BridgeDialog({ dialog, bridges, routes, devices, endpointIndex, runtime, processes, processInventoryBusy, processLoopbackSupported, processInventoryError, onRefreshProcesses, inventoryError, disabled, onClose, onSave, onRemove, onHelp }) {
     const [draft, setDraft] = useState(() => {
         const bridge = dialog.bridge || {};
         return { id: '', kind: 'capture', enabled: true, bufferDuration100ns: 0, endpointId: '', ...bridge,
@@ -1438,7 +1426,7 @@ function BridgeDialog({ dialog, bridges, routes, devices, runtime, processes, pr
     const set = (key, value) => setDraft(current => ({ ...current, [key]: value }));
     const choices = devices.filter(item => item.flow === (draft.kind === 'capture' ? 'capture' : 'render'));
     const selected = choices.find(item => item.id === draft.endpointId);
-    const usedRoutes = routes.filter(route => [route.sourceEndpointId, route.destinationEndpointId].some(id => id.startsWith(`wasapi:${draft.id}:`)));
+    const usedRoutes = routes.filter(route => [route.sourceEndpointId, route.destinationEndpointId].some(id => describeEndpoint(id, endpointIndex).bridgeId === draft.id));
     const processLoopback = draft.kind === 'processLoopback';
     const processNames = [...new Set(processes.map(process => process.displayName).filter(Boolean))];
     const modeLocked = dialog.kind !== 'add' && usedRoutes.length > 0;

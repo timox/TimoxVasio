@@ -2,6 +2,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { RoutingTypeBadge } from './RoutingHelp';
 import { PatchbayPorts } from './PatchbayPort';
+import { describeEndpoint } from './audio-capabilities';
 import { processName } from './patchbay-rules';
 
 export default function PatchbayNode({ node, fullNode, layout, palette, routes, focusedRoutes, profiles,
@@ -20,11 +21,11 @@ export default function PatchbayNode({ node, fullNode, layout, palette, routes, 
     const profile = profiles.find(item => item.processName.toLocaleLowerCase() === processName(fullNode));
     const capacity = (side, field, routeField) => {
         const endpoints = fullNode[side].flatMap(group => group.endpoints);
-        const channelKey = endpoint => endpoint.id.match(/:(\d+)$/)?.[1] || endpoint.id;
+        const channelKey = endpoint => describeEndpoint(endpoint).channel || endpoint.id;
         const linked = new Set(routes.map(route => route[routeField]));
         const used = new Set(endpoints.filter(endpoint => linked.has(endpoint.id)).map(channelKey)).size;
         const available = Math.max(profile?.[field] || 0,
-            ...endpoints.map(endpoint => Number(endpoint.id.match(/:(\d+)$/)?.[1]) || 0),
+            ...endpoints.map(endpoint => describeEndpoint(endpoint).channel || 0),
             new Set(endpoints.map(channelKey)).size);
         return { used, available };
     };

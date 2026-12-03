@@ -1,4 +1,5 @@
 #include "audio_controller.h"
+#include "software_clock_limits.h"
 
 #include "audio_routing_runtime.h"
 #include "physical_asio_host.h"
@@ -1175,9 +1176,9 @@ AudioControllerResult AudioController::ApplyConfigurationCore(
     if (configuration.clockSource != AudioClockSource::Asio && !software)
         return {false, "Unsupported audio clock source"};
     if (software && (configuration.physicalDriverId || !configuration.sampleRate ||
-            *configuration.sampleRate < 8000 || *configuration.sampleRate > 384000 ||
-            !configuration.bufferFrames || *configuration.bufferFrames < 16 ||
-            *configuration.bufferFrames > 8192))
+            *configuration.sampleRate < SoftwareClockLimits::MinimumSampleRate || *configuration.sampleRate > SoftwareClockLimits::MaximumSampleRate ||
+            !configuration.bufferFrames || *configuration.bufferFrames < SoftwareClockLimits::MinimumBufferFrames ||
+            *configuration.bufferFrames > SoftwareClockLimits::MaximumBufferFrames))
         return {false, "Software clock requires no physical driver, a sample rate from 8000 to 384000 and a buffer size from 16 to 8192"};
     if (!software && !configuration.physicalDriverId &&
             (!configuration.routes.empty() || configuration.sampleRate || configuration.bufferFrames))

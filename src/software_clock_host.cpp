@@ -1,5 +1,6 @@
 
 #include "software_clock_host.h"
+#include "software_clock_limits.h"
 #ifdef TIMOX_ENGINE_MIDI_CLOCK
 #include "audio_timebase.h"
 #endif
@@ -144,7 +145,7 @@ bool SoftwareClockHost::open(const std::wstring& id, void*, AudioClockCapabiliti
 bool SoftwareClockHost::setSampleRate(double rate, std::string& error) {
     if (!session_) { error = "Software clock is closed"; return false; }
     if (session_->worker.joinable()) { error = "Stop software clock before changing sample rate"; return false; }
-    if (!std::isfinite(rate) || rate < 8000 || rate > 384000) {
+    if (!std::isfinite(rate) || rate < SoftwareClockLimits::MinimumSampleRate || rate > SoftwareClockLimits::MaximumSampleRate) {
         error = "Software sample rate must be finite and between 8000 and 384000 Hz"; return false;
     }
     session_->rate = rate; error.clear(); return true;
@@ -152,10 +153,11 @@ bool SoftwareClockHost::setSampleRate(double rate, std::string& error) {
 bool SoftwareClockHost::refreshCapabilities(AudioClockCapabilities& caps, std::string& error) {
     if (!session_) { error = "Software clock is closed"; return false; }
     caps = {};
-    caps.minBufferFrames = 16; caps.maxBufferFrames = 8192;
+    caps.minBufferFrames = SoftwareClockLimits::MinimumBufferFrames;
+    caps.maxBufferFrames = SoftwareClockLimits::MaximumBufferFrames;
     caps.preferredBufferFrames = 256; caps.bufferGranularity = 1;
     caps.currentSampleRate = session_->rate;
-    caps.supportedSampleRates = {8000, 11025, 16000, 22050, 32000, 44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000};
+    caps.supportedSampleRates = {SoftwareClockLimits::MinimumSampleRate, 11025, 16000, 22050, 32000, 44100, 48000, 88200, 96000, 176400, 192000, 352800, SoftwareClockLimits::MaximumSampleRate};
     if (std::find(caps.supportedSampleRates.begin(), caps.supportedSampleRates.end(), session_->rate) == caps.supportedSampleRates.end())
         caps.supportedSampleRates.push_back(session_->rate);
     error.clear(); return true;
@@ -177,7 +179,7 @@ bool SoftwareClockHost::start(std::uint32_t frames, const std::vector<std::uint3
     auto& s = *session_;
     if (s.worker.joinable()) { error = "Software clock is already running"; return false; }
     if (!inputs.empty() || !outputs.empty()) { error = "Software clock has no physical channels"; return false; }
-    if (!callback || frames < 16 || frames > 8192) { error = "Invalid software callback or quantum"; return false; }
+    if (!callback || frames < SoftwareClockLimits::MinimumBufferFrames || frames > SoftwareClockLimits::MaximumBufferFrames) { error = "Invalid software callback or quantum"; return false; }
     LARGE_INTEGER frequency{};
     if (!QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0) {
         error = "QPC unavailable for software clock"; return false;

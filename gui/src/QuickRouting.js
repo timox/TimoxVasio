@@ -1,8 +1,6 @@
 import React, { useState } from 'react';
 
-const compatible = (source, destination) => source === 'physical-input'
-    ? ['virtual-input', 'wasapi-render'].includes(destination)
-    : ['virtual-output', 'wasapi-capture'].includes(source) && ['virtual-input', 'physical-output', 'wasapi-render'].includes(destination);
+import { routeAllowed } from './audio-capabilities';
 
 const startsFor = (group, stereo) => {
     const endpoints = group?.endpoints || [];
@@ -22,7 +20,7 @@ const pickStart = (starts, selected, used, group, stereo, preferredChannel, reso
     || starts[0];
 
 export default function QuickRouting({ sourceGroups = [], destinationGroups = [], routes = [], onAddRoutes,
-    resolveEndpointId = id => id, disabled = false, preferredProcessName = '', isConnectionAllowed = () => true }) {
+    resolveEndpointId = id => id, disabled = false, preferredProcessName = '', isConnectionAllowed = () => true, routingCapabilities }) {
     const usableSources = sourceGroups.filter(group => group.endpoints.length > 0);
     const usableDestinations = destinationGroups.filter(group => group.endpoints.length > 0);
     const preferredSource = usableSources.find(group => group.label.split(' · ')[0].toLocaleLowerCase() === preferredProcessName.toLocaleLowerCase());
@@ -33,7 +31,8 @@ export default function QuickRouting({ sourceGroups = [], destinationGroups = []
     const [destinationStartId, setDestinationStartId] = useState('');
     const [stereo, setStereo] = useState(true);
     const sourceGroup = usableSources.find(group => group.id === sourceGroupId) || preferredSource || usableSources[0];
-    const destinations = usableDestinations.filter(group => sourceGroup && compatible(sourceGroup.kind, group.kind) &&
+    const destinations = usableDestinations.filter(group => sourceGroup && sourceGroup.kind !== 'native-source' &&
+        group.kind !== 'native-destination' && routeAllowed(sourceGroup.kind, group.kind, routingCapabilities) &&
         sourceGroup.endpoints.some(source => group.endpoints.some(destination => isConnectionAllowed(source.id, destination.id))));
     const destinationGroup = destinations.find(group => group.id === destinationGroupId) || destinations[0];
     const usedSources = new Set(routes.map(route => route.sourceEndpointId));

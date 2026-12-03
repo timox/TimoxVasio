@@ -64,9 +64,22 @@ std::wstring tempPath(const wchar_t* suffix) {
     return std::wstring(directory) + L"TimoxVasio-profile-api-test-" +
         std::to_wstring(GetCurrentProcessId()) + suffix;
 }
+
+bool checkDormantMetadata(httplib::Client& client) {
+    const auto response = client.Get("/api/v1/state");
+    if (!response || response->status != 200) return require(false, "dormant routing state is available");
+    const auto payload = nlohmann::json::parse(response->body);
+    const auto& ports = payload.at("routeEndpoints");
+    const auto& physical = ports.at("physical:unplugged:input:2");
+    const auto& app = ports.at("virtual:TimoxVasio:app:absent.exe:input:1");
+    return require(physical.at("driverId") == "unplugged" && physical.at("channel") == 2 &&
+        physical.at("stereoPairId") == "stereo:physical:unplugged:input:1-2" &&
+        app.at("processName") == "absent.exe" && app.at("kind") == "virtual-input",
+        "dormant routes expose structured endpoints");
+}
 }
 
-int wmain() {
+int wmain(int argc, wchar_t** argv) {
     const auto configPath = tempPath(L"-configuration.json");
     const auto profilesPath = tempPath(L"-profiles.json");
     if (configPath.empty() || profilesPath.empty()) return 2;
@@ -97,6 +110,33 @@ int wmain() {
     passed = require(initialState && initialState->status == 200 &&
         nlohmann::json::parse(initialState->body).contains("configuredRoutes"),
         "GET state exposes saved routes separately from active routes") && passed;
+    if (initialState && initialState->status == 200) {
+        const auto state = nlohmann::json::parse(initialState->body);
+        const auto& routing = state.at("capabilities").at("routing");
+        const auto& destinations = routing.at("routeCompatibility").at("physical-input");
+        passed = require(state.at("apiVersion") == "1.1" &&
+            routing.at("softwareClock").at("sampleRate").at("minimum") == 8000 &&
+            std::find(destinations.begin(), destinations.end(), "virtual-input") != destinations.end() &&
+            std::find(destinations.begin(), destinations.end(), "physical-output") == destinations.end(),
+            "GET state advertises software limits and supported route directions under API 1.1") && passed;
+    }
+    // This mode exercises the HTTP contract without attaching the shared ASIO client manager.
+    if (argc == 2 && std::wstring(argv[1]) == L"--routing-metadata-only") {
+        AudioControllerConfiguration dormant;
+        dormant.clockSource = AudioClockSource::Software;
+        dormant.sampleRate = 96000;
+        dormant.bufferFrames = 128;
+        dormant.routes.push_back({"saved-hardware", "physical:unplugged:input:2",
+            "virtual:TimoxVasio:app:absent.exe:input:1", 0.0, false});
+        passed = require(controller.ApplyConfiguration(dormant).success, "fixture retains absent hardware route") && passed;
+        passed = checkDormantMetadata(client) && passed;
+        api.Stop();
+        controller.Stop();
+        DeleteFileW(configPath.c_str());
+        DeleteFileW(profilesPath.c_str());
+        if (passed) std::puts("PASS: routing capabilities and dormant endpoint metadata are available over HTTP.");
+        return passed ? 0 : 1;
+    }
     passed = require(initialState && initialState->status == 200 &&
         nlohmann::json::parse(initialState->body).at("bufferHealth").is_null(),
         "GET state reports no physical buffer observation before callbacks") && passed;
@@ -456,6 +496,7 @@ int wmain() {
             {"gainDb", 0.0}, {"mute", false}}});
         passed = require(clockCommand({{"id", "preserve-hardware"}, {"command", "configuration.apply"},
             {"payload", softwarePayload}}).value("success", false), "API preserves saved dormant hardware routes") && passed;
+        passed = checkDormantMetadata(client) && passed;
         // Mirror Control's transfer preparation: retain A's dormant routes while
         // discovering B. B lacks channel 2, so recovery must restore software
         // through the API even though A is absent from the physical inventory.

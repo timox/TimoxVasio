@@ -1,15 +1,18 @@
-const endpointPrefix = name => `virtual:timoxvasio:app:${name.trim().toLocaleLowerCase()}:`;
+import { belongsToApplication, describeEndpoint, stableApplicationEndpoint } from './audio-capabilities';
 
-export function transferProcessConnections(routes, sourceName, destinationName) {
-    const sourcePrefix = endpointPrefix(sourceName);
-    const destinationPrefix = endpointPrefix(destinationName);
-    if (!sourceName.trim() || !destinationName.trim() || sourcePrefix === destinationPrefix)
+export function transferProcessConnections(routes, sourceName, destinationName, endpointIndex) {
+    const source = sourceName.trim();
+    const destination = destinationName.trim();
+    if (!source || !destination || source.toLowerCase() === destination.toLowerCase())
         return { routes, moved: 0, duplicates: 0 };
 
-    const remap = id => id.toLocaleLowerCase().startsWith(sourcePrefix)
-        ? `virtual:TimoxVasio:app:${destinationName.trim().toLocaleLowerCase()}:` + id.slice(sourcePrefix.length) : id;
+    const sourcePort = port => port.driverId?.toLowerCase() === 'timoxvasio' && belongsToApplication(port, source);
+    const remap = id => {
+        const port = describeEndpoint(id, endpointIndex);
+        return sourcePort(port) ? stableApplicationEndpoint(destination, port.direction, port.channel) : id;
+    };
     const belongs = route => [route.sourceEndpointId, route.destinationEndpointId]
-        .some(id => id.toLocaleLowerCase().startsWith(sourcePrefix));
+        .some(id => sourcePort(describeEndpoint(id, endpointIndex)));
     const existing = routes.filter(route => !belongs(route));
     const routeKey = route => `${route.sourceEndpointId}|${route.destinationEndpointId}`.toLocaleLowerCase();
     const keys = new Set(existing.map(routeKey));

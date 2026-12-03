@@ -9,6 +9,7 @@
 #include "audio_controller.h"
 #include "connection_recovery_store.h"
 #include "routing_graph.h"
+#include "software_clock_limits.h"
 #include "persistent_routes.h"
 #include "vasio_client_manager.h"
 #include "engine_diagnostics.h"
@@ -22,11 +23,13 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <charconv>
 #include <cmath>
 #include <future>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -38,6 +41,97 @@
 
 namespace {
 using Json = nlohmann::json;
+using EndpointType = RoutingEndpointType;
+
+constexpr std::array endpointKinds{
+    std::pair{EndpointType::PhysicalInput, "physical-input"}, std::pair{EndpointType::PhysicalOutput, "physical-output"},
+    std::pair{EndpointType::VirtualInput, "virtual-input"}, std::pair{EndpointType::VirtualOutput, "virtual-output"},
+    std::pair{EndpointType::WasapiCapture, "wasapi-capture"}, std::pair{EndpointType::WasapiRender, "wasapi-render"},
+    std::pair{EndpointType::NativeSource, "native-source"}, std::pair{EndpointType::NativeDestination, "native-destination"}
+};
+
+Json routingCapabilities() {
+    using namespace SoftwareClockLimits;
+    Json compatibility = Json::object();
+    for (const auto& [source, sourceName] : endpointKinds) {
+        Json allowed = Json::array();
+        for (const auto& [destination, destinationName] : endpointKinds)
+            if (RoutingGraph::SupportsLink(source, destination)) allowed.push_back(destinationName);
+        compatibility[sourceName] = std::move(allowed);
+    }
+    return {{"softwareClock", {
+        {"sampleRate", {{"minimum", MinimumSampleRate}, {"maximum", MaximumSampleRate}}},
+        {"bufferFrames", {{"minimum", MinimumBufferFrames}, {"maximum", MaximumBufferFrames}}}}},
+        {"routeCompatibility", std::move(compatibility)},
+        {"meter", {{"presenceDbfs", -90}, {"floorDbfs", -90}, {"ceilingDbfs", 0},
+            {"floorLufs", -60}, {"ceilingLufs", 0}}}};
+}
+
+Json suggestedBuffers(long minimum, long maximum, long preferred, long granularity) {
+    Json sizes = Json::array();
+    if (granularity == -1) {
+        for (long size = 64; size <= 8192; size *= 2)
+            if (size >= minimum && size <= maximum) sizes.push_back(size);
+    } else if (granularity > 0) {
+        for (long long size = minimum; size <= maximum && sizes.size() < 256; size += granularity)
+            sizes.push_back(size);
+    } else if (preferred > 0) {
+        sizes.push_back(preferred);
+    }
+    return sizes;
+}
+
+Json endpointMetadata(const std::string& id) {
+    if (id == "test-signal:source")
+        return {{"id", id}, {"kind", "virtual-output"}, {"direction", "output"}, {"channel", 1},
+            {"driverId", nullptr}, {"stereoPairId", nullptr}};
+    const auto channelSeparator = id.rfind(':');
+    if (channelSeparator == std::string::npos || channelSeparator == 0) return nullptr;
+    const auto directionSeparator = id.rfind(':', channelSeparator - 1);
+    if (directionSeparator == std::string::npos) return nullptr;
+    const auto direction = id.substr(directionSeparator + 1, channelSeparator - directionSeparator - 1);
+    long channel = 0;
+    const auto end = id.data() + id.size();
+    const auto parsed = std::from_chars(id.data() + channelSeparator + 1, end, channel);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || channel < 1 ||
+        (direction != "input" && direction != "output")) return nullptr;
+    const auto owner = id.substr(0, directionSeparator);
+    const bool input = direction == "input";
+    Json result{{"id", id}, {"direction", direction}, {"channel", channel}, {"stereoPairId", nullptr}};
+    if (owner.rfind("physical:", 0) == 0) {
+        result["kind"] = input ? "physical-input" : "physical-output";
+        result["driverId"] = owner.substr(9);
+    } else if (owner.rfind("wasapi:", 0) == 0) {
+        result["kind"] = input ? "wasapi-capture" : "wasapi-render";
+        result["driverId"] = nullptr;
+        result["bridgeId"] = owner.substr(7);
+    } else if (owner.rfind("virtual:", 0) == 0) {
+        const auto clientSeparator = owner.find(':', 8);
+        if (clientSeparator == std::string::npos) return nullptr;
+        result["kind"] = input ? "virtual-input" : "virtual-output";
+        result["driverId"] = owner.substr(8, clientSeparator - 8);
+        const auto client = owner.substr(clientSeparator + 1);
+        if (client.rfind("app:", 0) == 0) result["processName"] = client.substr(4);
+        else {
+            std::uint32_t pid = 0;
+            const auto pidEnd = client.data() + client.size();
+            const auto pidParser = std::from_chars(client.data(), pidEnd, pid);
+            if (pidParser.ec == std::errc{} && pidParser.ptr == pidEnd) result["processId"] = pid;
+        }
+    } else if (owner == "native:windows") {
+        result["kind"] = input ? "native-source" : "native-destination";
+        result["direction"] = input ? "output" : "input";
+        result["driverId"] = nullptr;
+    } else return nullptr;
+    const auto left = channel % 2 ? channel : channel - 1;
+    if (left < (std::numeric_limits<long>::max)()) {
+        const auto scope = owner.rfind("virtual:", 0) == 0 ? owner.substr(8) : owner;
+        result["stereoPairId"] = "stereo:" + scope + ":" + direction + ":" +
+            std::to_string(left) + "-" + std::to_string(left + 1);
+    }
+    return result;
+}
+
 constexpr std::uint32_t kVasioId = 1;
 constexpr char kSubprotocol[] = "vasio.api.v1";
 
@@ -301,6 +395,7 @@ Json wasapiBridgesJson(const AudioControllerSnapshot& state) {
                     const auto direction = render ? "output" : "input";
                     Json port{{"id", "wasapi:" + bridge.id + ":" + direction + ":" + std::to_string(channel)},
                         {"name", bridge.id + " " + std::to_string(channel)}, {"direction", direction}, {"channel", channel}};
+                    port.update(endpointMetadata(port["id"].get<std::string>()));
                     (render ? outputs : inputs).push_back(std::move(port));
                 }
             }
@@ -338,7 +433,11 @@ Json applicationProfilesJson(const std::vector<ApplicationProfile>& profiles) {
 
 Json endpoint(const std::string& id, const std::string& name,
               const char* direction, long channel) {
-    return Json{{"id", id}, {"name", name}, {"direction", direction}, {"channel", channel}};
+    auto result = endpointMetadata(id);
+    result["name"] = name;
+    result["direction"] = direction;
+    result["channel"] = channel;
+    return result;
 }
 
 Json meterEvent(const AudioMeterSnapshot& meter) {
@@ -486,7 +585,10 @@ struct ControlApiServer::Impl {
                 bufferSizes = {{"minimumFrames", state.physicalCapabilities.minBufferFrames},
                     {"maximumFrames", state.physicalCapabilities.maxBufferFrames},
                     {"preferredFrames", state.physicalCapabilities.preferredBufferFrames},
-                    {"granularity", state.physicalCapabilities.bufferGranularity}};
+                    {"granularity", state.physicalCapabilities.bufferGranularity},
+                    {"suggestedFrames", suggestedBuffers(state.physicalCapabilities.minBufferFrames,
+                        state.physicalCapabilities.maxBufferFrames, state.physicalCapabilities.preferredBufferFrames,
+                        state.physicalCapabilities.bufferGranularity)}};
             }
             result.push_back({{"id", id}, {"name", driver.name},
                 {"inputEndpoints", std::move(inputs)}, {"outputEndpoints", std::move(outputs)},
@@ -637,6 +739,10 @@ struct ControlApiServer::Impl {
         const auto state = controller.Snapshot();
         const auto bufferHealth = controller.ReadBufferHealth();
         const auto measurements = controller.ReadPerformanceMeasurements();
+        const double clockBlockNs = state.sampleRate && *state.sampleRate && state.bufferFrames
+            ? *state.bufferFrames * 1e9 / *state.sampleRate : 0;
+        const double callbackBlockNs = bufferHealth.available && bufferHealth.assessment.blockPeriodNs
+            ? static_cast<double>(bufferHealth.assessment.blockPeriodNs) : clockBlockNs;
         const auto durationJson = [](const std::optional<PerformanceDuration>& value) -> Json {
             if (!value) return nullptr;
             return Json{{"samples", value->samples}, {"meanNs", value->meanNs},
@@ -652,6 +758,15 @@ struct ControlApiServer::Impl {
                     {"ringWait", durationJson(client.ringWait)},
                     {"ringWaitDiscardedBlocks", client.ringWaitDiscardedBlocks}});
             const auto& physical = measurements.window->physical;
+            if (clockBlockNs > 0) {
+                for (auto& client : clientsJson) {
+                    if (!client["hostCallback"].is_null()) {
+                        const auto worst = client["hostCallback"]["worstNs"].get<double>();
+                        client["hostCallback"]["worstBlockFraction"] = worst / clockBlockNs;
+                        client["hostCallback"]["worstObservedBlockFraction"] = worst / callbackBlockNs;
+                    }
+                }
+            }
             measurementWindow = {{"durationMs", 5000}, {"clients", std::move(clientsJson)},
                 {"physical", {{"clientRead", durationJson(physical.clientRead)},
                     {"routing", durationJson(physical.routing)},
@@ -672,6 +787,9 @@ struct ControlApiServer::Impl {
                 {"blockPeriodNs", bufferHealth.assessment.blockPeriodNs},
                 {"worstProcessingNs", bufferHealth.window.worstProcessingNs},
                 {"worstMarginNs", bufferHealth.assessment.worstMarginNs}};
+            if (bufferHealth.assessment.blockPeriodNs > 0)
+                bufferHealthJson["worstBlockFraction"] = static_cast<double>(bufferHealth.window.worstProcessingNs) /
+                    bufferHealth.assessment.blockPeriodNs;
         }
         Json physicalId = state.physicalDriverId ? Json(*state.physicalDriverId) : Json(nullptr);
         Json sampleRate = state.sampleRate ? Json(*state.sampleRate) : Json(nullptr);
@@ -683,8 +801,21 @@ struct ControlApiServer::Impl {
         Json configuredRoutes = Json::array();
         for (const auto& route : state.configuredRoutes)
             configuredRoutes.push_back(routeJson(route));
+        Json routeEndpoints = Json::object();
+        const auto describeRoutePorts = [&routeEndpoints](const auto& routesToDescribe) {
+            for (const auto& route : routesToDescribe) {
+                for (const auto& id : {route.sourceEndpointId, route.destinationEndpointId}) {
+                    if (routeEndpoints.contains(id)) continue;
+                    auto metadata = endpointMetadata(id);
+                    if (!metadata.is_null()) routeEndpoints[id] = std::move(metadata);
+                }
+            }
+        };
+        describeRoutePorts(state.configuredRoutes);
+        describeRoutePorts(state.routes);
         return Json{{"apiVersion", "1.1"}, {"configurationRevision", state.configurationRevision},
-            {"capabilities", {{"wasapiProcessLoopback", supportsWasapiProcessLoopback()}}},
+            {"capabilities", {{"wasapiProcessLoopback", supportsWasapiProcessLoopback()}, {"routing", routingCapabilities()}}},
+            {"routeEndpoints", std::move(routeEndpoints)},
             {"engine", {{"state", state.state}, {"version", TIMOX_ENGINE_VERSION},
                          {"revision", TIMOX_ENGINE_REVISION}, {"clockSource", clockSourceJson(state)},
                          {"clockCapabilities", clockCapabilitiesJson(state)}, {"physicalDriverId", std::move(physicalId)},

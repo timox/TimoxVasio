@@ -1,14 +1,15 @@
 import React from 'react';
 import { Handle, Position } from '@xyflow/react';
-import { meterPeakDbfs, permitted } from './patchbay-rules';
+import { meterPeakDbfs } from './patchbay-rules';
+import { meterFraction, routeAllowed, signalPresent } from './audio-capabilities';
 
 const shortPortName = endpoint => endpoint.name.replace(/^TimoxVasio .+? (In|Out) (\d+)/, '$1 $2');
 
-function PatchbayPort({ group, endpoint, side, allLinkedDestinations, selectedSourceId, selectedKind, isConnectionAllowed, selectedRoute, disabled, selectSource, connect, meters }) {
+function PatchbayPort({ group, endpoint, side, allLinkedDestinations, selectedSourceId, selectedKind, isConnectionAllowed, selectedRoute, disabled, selectSource, connect, meters, routingCapabilities }) {
     const handleType = group.badgeType === 'wasapiApp' ? 'wasapiApp' : group.kind;
     const connected = side === 'destination' && allLinkedDestinations.has(endpoint.id);
     const invalid = side === 'destination' && selectedSourceId &&
-        (!permitted(selectedKind, group.kind) || !isConnectionAllowed(selectedSourceId, endpoint.id));
+        (!routeAllowed(selectedKind, group.kind, routingCapabilities) || !isConnectionAllowed(selectedSourceId, endpoint.id));
     return <li key={endpoint.id}>
         <button type="button" className={`patchbay-port nodrag ${side}${selectedSourceId === endpoint.id ? ' selected' : ''}${connected ? ' linked' : ''}${selectedRoute && (side === 'source' ? selectedRoute.sourceEndpointId : selectedRoute.destinationEndpointId) === endpoint.id ? ' route-selected' : ''}`}
             data-port-id={endpoint.id} data-side={side} disabled={disabled || !!invalid || group.readOnly}
@@ -24,10 +25,10 @@ function PatchbayPort({ group, endpoint, side, allLinkedDestinations, selectedSo
             {meters[endpoint.meterEndpointId || endpoint.id]?.peakDbfs != null && (() => {
                 const meter = meters[endpoint.meterEndpointId || endpoint.id];
                 const peak = meterPeakDbfs(meter);
-                const levelPercent = Math.max(0, Math.min(100, (peak + 90) / 90 * 100));
-                const signalPresent = peak > -90;
+                const levelPercent = meterFraction(peak, 'Dbfs', routingCapabilities) * 100;
+                const present = signalPresent(peak, routingCapabilities);
                 const lufs = meter.shortTermLufs;
-                return <span className={`patchbay-signal-meter${signalPresent ? ' present' : ''}`}
+                return <span className={`patchbay-signal-meter${present ? ' present' : ''}`}
                     title={`Niveau de crête affiché : ${peak.toFixed(1)} dBFS. LUFS court terme : ${typeof lufs === 'number' ? `${lufs.toFixed(1)} LUFS` : 'mesure en cours (fenêtre de 3 s)'}.`}>
                     <span className="patchbay-signal-meter-track" aria-hidden="true">
                         <span style={{ width: `${levelPercent}%` }} />
