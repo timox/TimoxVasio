@@ -4,7 +4,8 @@ const fs = require('fs');
 const os = require('os');
 const { randomUUID } = require('node:crypto');
 const { launchEngine, releaseEngine } = require('./engine-process');
-const { ssl360Processes, writeSsl360Log, readSsl360Log } = require('./ssl360-processes');
+const { writeSsl360Log, readSsl360Log } = require('./ssl360-processes');
+const { createSsl12Ownership } = require('./ssl12-ownership');
 const { discoverEngine } = require('./engine-discovery');
 const WebSocket = require('ws');
 const { ApiClient } = require('./api-client');
@@ -18,8 +19,6 @@ let engineStopping = false;
 let ssl12Process;
 let ssl12Port;
 let ssl12ModuleInstalled = false;
-let ssl360Checked = false;
-let ssl12ActionInProgress = false;
 // Acquire before discovery: two launchers must not both observe a refused API
 // connection and start competing audio engines.
 // Keep the TVSD preview profile and its process lock across the product rename.
@@ -283,69 +282,43 @@ function requireSsl12Workspace(event) {
     if (!ssl12Port || !mainWindow || mainWindow.isDestroyed() || event.senderFrame !== mainWindow.webContents.mainFrame)
         throw new Error('SSL 12 workspace is unavailable');
 }
-async function changeSsl12Owner(operation) {
-    if (ssl12ActionInProgress) throw new Error('An SSL 12 action is already in progress');
-    ssl12ActionInProgress = true;
-    try { return await operation(); }
-    finally { ssl12ActionInProgress = false; }
-}
-ipcMain.handle('ssl12:http-request', (event, method, body) => {
-    if (method !== 'PUT' || typeof body?.enabled !== 'boolean') return requestSsl12(method, body);
-    requireSsl12Workspace(event);
-    return changeSsl12Owner(async () => {
-        if (body.enabled) {
-            if (!ssl360Checked) throw new Error('Check for SSL 360° processes first');
-            const { processes } = await ssl360Processes();
-            if (processes.length) throw new Error(`Stop SSL 360° first: ${processes.join(', ')}`);
-        }
-        return requestSsl12(method, body);
-    });
-});
-ipcMain.handle('ssl12:ssl360-processes', async event => {
-    requireSsl12Workspace(event);
-    const { processes } = await ssl360Processes();
-    ssl360Checked = true;
-    return processes;
-});
-ipcMain.handle('ssl12:ssl360-action', (event, action) => changeSsl12Owner(async () => {
-    requireSsl12Workspace(event);
-    if (!ssl360Checked || !['start', 'stop'].includes(action)) throw new Error('Check for SSL 360° processes first');
-    const starting = action === 'start';
-    const title = starting ? 'Start SSL 360°' : 'Stop SSL 360°';
-    await logSsl360('info', `${title} requested.`);
-    try {
-        if (starting) {
-            const module = await requestSsl12('GET');
-            if (module.status !== 200 || module.body.enabled !== false) throw new Error('Disable SSL 12 Direct Control before starting SSL 360°');
-        }
-        const { processes } = await ssl360Processes();
-        if ((starting && processes.length) || (!starting && !processes.length)) {
-            await logSsl360('info', `SSL 360° was already ${starting ? 'running' : 'closed'}.`);
-            return { canceled: false, started: false, processes };
-        }
-        if (!starting) {
-            const { response } = await dialog.showMessageBox(mainWindow, {
-                type: 'warning', title, message: `${title}?`,
-                detail: `${processes.join(', ')}\n\nSave your SSL 360° work first. SSL 360° controllers and integrations will stop. Windows may force the listed processes to exit.`,
-                buttons: ['Cancel', title], defaultId: 0, cancelId: 0
-            });
-            if (response !== 1) {
-                await logSsl360('info', `${title} cancelled.`);
-                return { canceled: true, processes };
-            }
-        }
-        const result = await ssl360Processes(action);
-        for (const { level, message } of result.events) await logSsl360(level, message);
-        if (result.error) throw new Error(result.error);
-        const complete = starting ? result.started && result.processes.length === 2 : !result.processes.length;
-        await logSsl360(complete ? 'info' : 'warning',
-            `${title} ${complete ? 'completed' : 'incomplete'}. Processes detected: ${result.processes.join(', ') || 'none'}.`);
-        return { canceled: false, started: result.started, processes: result.processes };
-    } catch (error) {
-        await logSsl360('error', `${title} failed. ${error.message}`);
-        throw error;
+const ssl12Ownership = createSsl12Ownership({
+    getSsl12State: () => requestSsl12('GET'),
+    enableSsl12: enabled => requestSsl12('PUT', { enabled }),
+    log: logSsl360,
+    confirmStop: async processes => {
+        const title = 'Stop SSL 360°';
+        const { response } = await dialog.showMessageBox(mainWindow, {
+            type: 'warning', title, message: `${title}?`,
+            detail: `${processes.join(', ')}\n\nSave your SSL 360° work first. SSL 360° controllers and integrations will stop. Windows may force the listed processes to exit.`,
+            buttons: ['Cancel', title], defaultId: 0, cancelId: 0
+        });
+        return response === 1;
     }
-}));
+});
+ipcMain.handle('ssl12:get-state', event => {
+    requireSsl12Workspace(event);
+    return requestSsl12('GET');
+});
+ipcMain.handle('ssl12:set-enabled', (event, enabled) => {
+    requireSsl12Workspace(event);
+    if (typeof enabled !== 'boolean') throw new TypeError('Expected an SSL 12 ownership state');
+    return ssl12Ownership.setEnabled(enabled);
+});
+ipcMain.handle('ssl12:update-controls', (event, changes) => {
+    requireSsl12Workspace(event);
+    if (!changes || typeof changes !== 'object' || Array.isArray(changes) || 'enabled' in changes)
+        throw new TypeError('Expected SSL 12 control settings');
+    return requestSsl12('PUT', changes);
+});
+ipcMain.handle('ssl12:ssl360-processes', event => {
+    requireSsl12Workspace(event);
+    return ssl12Ownership.check();
+});
+ipcMain.handle('ssl12:ssl360-action', (event, action) => {
+    requireSsl12Workspace(event);
+    return ssl12Ownership.setSsl360Running(action);
+});
 ipcMain.handle('api:configuration-apply', async (_event, configuration) =>
     (await getApiClient()).applyConfiguration(configuration));
 ipcMain.handle('api:driver-backup', async (_event, { targetDriverId, previousConfiguration, routes }) => {

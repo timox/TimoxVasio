@@ -27,7 +27,7 @@ import { useConnectionRecovery } from './connection-recovery';
 import { readRouteVisuals, routeVisualKey, saveRouteVisuals } from './route-visuals';
 import { transferProcessConnections } from './process-connection-transfer';
 import releaseInfo from './release-info';
-import { engineClient } from './engine-client';
+import { apiConsoleClient, engineClient } from './engine-client';
 import { EngineClientProvider, useEngineSession } from './EngineClientProvider';
 import { navigation } from './navigation';
 const { configurationFromState } = require('./api-contract');
@@ -153,9 +153,7 @@ function App() {
         setDiagnosticsError('');
         try {
             if (action === 'start') await engineClient.startAudio();
-            else if (action === 'reset') await engineClient.executeCommand({
-                id: `engine-reset-${Date.now()}`, command: 'engine.reset'
-            });
+            else if (action === 'reset') await engineClient.resetAudio();
             else await engineClient.stopAudio();
             await new Promise(resolve => setTimeout(resolve, 150));
             await refreshState();
@@ -716,15 +714,15 @@ function App() {
         setMeasurementsBusy(true);
         setMeasurementsError('');
         try {
-            await engineClient.executeCommand({ id: `performance-measurements-${Date.now()}`,
-                command: 'performance.measurements.set', payload: { enabled } });
+            await engineClient.setPerformanceMeasurements(enabled);
             await refreshState();
         } catch (error) { setMeasurementsError(error.message); }
         finally { setMeasurementsBusy(false); }
     };
-    const setTestSignal = async (command, payload) => {
+    const setTestSignal = async active => {
         try {
-            await engineClient.executeCommand({ id: `test-signal-${Date.now()}`, command, ...(payload ? { payload } : {}) });
+            if (active) await engineClient.startTestSignal();
+            else await engineClient.stopTestSignal();
             await refreshState();
         } catch (error) { setNotice(error.message); }
     };
@@ -785,8 +783,8 @@ function App() {
         try {
             const request = JSON.parse(consoleRequest);
             const result = consoleMode === 'http'
-                ? await engineClient.httpRequest(request.method, request.path, request.body)
-                : await engineClient.executeCommand(request);
+                ? await apiConsoleClient.httpRequest(request.method, request.path, request.body)
+                : await apiConsoleClient.executeCommand(request);
             setConsoleResult(JSON.stringify(result, null, 2));
         } catch (error) {
             setConsoleResult(JSON.stringify({ code: error.code || 'CLIENT_ERROR', message: error.message }, null, 2));
@@ -1261,8 +1259,8 @@ function App() {
                         clientRoutings={apiState?.clientRoutings || []}
                         testSignal={apiState?.testSignal}
                         onAddSignalGenerator={() => setSignalGeneratorAdded(true)}
-                        onStartTestSignal={() => setTestSignal('audio.testSignal.start')}
-                        onStopTestSignal={() => setTestSignal('audio.testSignal.stop')}
+                        onStartTestSignal={() => setTestSignal(true)}
+                        onStopTestSignal={() => setTestSignal(false)}
                         confirmedRoutes={confirmedRoutes} activeRoutes={apiState?.routes || []}
                         meters={meters} onToggleRoute={toggleRoute} onReconnectRoute={reconnectRoute} selectedRouteId={selectedRouteId}
                         routeVisuals={routeVisuals} onChangeRouteVisual={updateRouteVisual}

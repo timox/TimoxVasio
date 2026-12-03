@@ -20,15 +20,31 @@ export const engineClient = {
     getNetworkAddresses: () => window.vasio.getNetworkAddresses?.(),
     startAudio: () => window.vasio.startAudio(),
     stopAudio: () => window.vasio.stopAudio(),
+    resetAudio: () => window.vasio.resetAudio(),
+    setPerformanceMeasurements: enabled => window.vasio.setPerformanceMeasurements(enabled),
+    startTestSignal: () => window.vasio.startTestSignal(),
+    stopTestSignal: () => window.vasio.stopTestSignal(),
     startCorrelation: id => window.vasio.startCorrelation(id),
     stopCorrelation: () => window.vasio.stopCorrelation(),
     chooseRecordingPath: () => window.vasio.chooseRecordingPath(),
+    startRecording: selection => window.vasio.startRecording(selection),
+    stopRecording: () => window.vasio.stopRecording(),
+    getPwarSettings: () => window.vasio.getPwarSettings(),
+    setPwarSettings: settings => window.vasio.setPwarSettings(settings),
+    getPwarClient: () => window.vasio.getPwarClient(),
+    startPwarClient: settings => window.vasio.startPwarClient(settings),
+    stopPwarClient: () => window.vasio.stopPwarClient(),
     getSsl360Processes: () => window.vasio.getSsl360Processes(),
     startSsl360Processes: () => window.vasio.startSsl360Processes(),
     stopSsl360Processes: () => window.vasio.stopSsl360Processes(),
-    ssl12Request: (...args) => window.vasio.ssl12Request(...args),
-    httpRequest: (...args) => window.vasio.httpRequest(...args),
-    executeCommand: request => window.vasio.executeCommand(request)
+    getSsl12State: () => window.vasio.getSsl12State(),
+    setSsl12Enabled: enabled => window.vasio.setSsl12Enabled(enabled),
+    updateSsl12Controls: changes => window.vasio.updateSsl12Controls(changes)
+};
+
+export const apiConsoleClient = {
+    httpRequest: (...args) => window.vasio.console.httpRequest(...args),
+    executeCommand: request => window.vasio.console.executeCommand(request)
 };
 
 export const getMidiClient = () => typeof window === 'undefined' ? undefined : window.vasio;

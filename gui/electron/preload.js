@@ -1,5 +1,10 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const ssl12ModuleInstalled = process.argv.includes('--ssl12-module-installed');
+const executeCommand = request => ipcRenderer.invoke('api:execute-command', request);
+const httpRequest = (method, path, body) => ipcRenderer.invoke('api:http-request', method, path, body);
+const command = (name, payload) => executeCommand({
+    id: `${name}-${Date.now()}`, command: name, ...(payload === undefined ? {} : { payload })
+});
 
 contextBridge.exposeInMainWorld('electronAPI', {
     onEngineConnection: callback => {
@@ -17,7 +22,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
 contextBridge.exposeInMainWorld('vasio', {
     ssl12ModuleInstalled,
     pwarModuleInstalled: process.argv.includes('--pwar-module-installed'),
-    ssl12Request: (method, body) => ipcRenderer.invoke('ssl12:http-request', method, body),
+    getSsl12State: () => ipcRenderer.invoke('ssl12:get-state'),
+    setSsl12Enabled: enabled => ipcRenderer.invoke('ssl12:set-enabled', enabled),
+    updateSsl12Controls: changes => ipcRenderer.invoke('ssl12:update-controls', changes),
     getSsl360Processes: () => ipcRenderer.invoke('ssl12:ssl360-processes'),
     stopSsl360Processes: () => ipcRenderer.invoke('ssl12:ssl360-action', 'stop'),
     startSsl360Processes: () => ipcRenderer.invoke('ssl12:ssl360-action', 'start'),
@@ -32,8 +39,18 @@ contextBridge.exposeInMainWorld('vasio', {
     replaceApplicationProfiles: profiles => ipcRenderer.invoke('api:replace-application-profiles', profiles),
     getDiagnostics: limit => ipcRenderer.invoke('api:get-diagnostics', limit),
     setDiagnosticLevel: level => ipcRenderer.invoke('api:set-diagnostic-level', level),
-    httpRequest: (method, path, body) => ipcRenderer.invoke('api:http-request', method, path, body),
-    executeCommand: command => ipcRenderer.invoke('api:execute-command', command),
+    console: { httpRequest, executeCommand },
+    getPwarSettings: () => httpRequest('GET', '/api/v1/pwar'),
+    setPwarSettings: settings => httpRequest('PUT', '/api/v1/pwar', settings),
+    getPwarClient: () => httpRequest('GET', '/api/v1/pwar/client'),
+    startPwarClient: settings => command('pwar.client.start', settings),
+    stopPwarClient: () => command('pwar.client.stop'),
+    resetAudio: () => command('engine.reset'),
+    setPerformanceMeasurements: enabled => command('performance.measurements.set', { enabled }),
+    startTestSignal: () => command('audio.testSignal.start'),
+    stopTestSignal: () => command('audio.testSignal.stop'),
+    startRecording: selection => command('audio.recording.start', selection),
+    stopRecording: () => command('audio.recording.stop'),
     chooseRecordingPath: () => ipcRenderer.invoke('audio:recording-choose-path'),
     startCorrelation: stereoPairId => ipcRenderer.invoke('api:execute-command', {
         id: `correlation-start-${Date.now()}`, command: 'audio.correlation.start', payload: { stereoPairId }

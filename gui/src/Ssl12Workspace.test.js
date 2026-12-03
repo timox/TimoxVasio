@@ -4,6 +4,12 @@ import { Simulate } from 'react-dom/test-utils';
 import { getByRole, queryByRole, within } from '@testing-library/dom';
 import Ssl12Workspace from './Ssl12Workspace';
 
+const bridgeFromRequests = request => ({
+    getSsl12State: () => request('GET'),
+    setSsl12Enabled: enabled => request('PUT', { enabled }),
+    updateSsl12Controls: changes => request('PUT', changes)
+});
+
 const initialState = {
     enabled: true,
     available: true,
@@ -48,7 +54,7 @@ test('checks for SSL 360 processes before offering a process stop or either cont
         .mockResolvedValueOnce({ canceled: false, processes: [] });
     const startSsl360Processes = jest.fn().mockResolvedValue({ canceled: false, started: true, processes });
     window.vasio = {
-        ssl12Request: jest.fn().mockResolvedValue({ status: 200, body: { ...initialState, enabled: false } }),
+        getSsl12State: jest.fn().mockResolvedValue({ status: 200, body: { ...initialState, enabled: false } }),
         getSsl360Processes: jest.fn().mockResolvedValue(processes),
         stopSsl360Processes, startSsl360Processes
     };
@@ -61,7 +67,7 @@ test('checks for SSL 360 processes before offering a process stop or either cont
         expect(buttonNamed(band, 'Enable SSL 12 Direct Control').disabled).toBe(true);
         expect(buttonNamed(band, 'Start SSL 360°')).toBeNull();
         expect(window.vasio.getSsl360Processes).not.toHaveBeenCalled();
-        expect(window.vasio.ssl12Request).not.toHaveBeenCalled();
+        expect(window.vasio.getSsl12State).not.toHaveBeenCalled();
         await checkSsl360(band);
         expect(band.textContent).toContain('SSL360Gui.exe, SSL360Core.exe');
         expect(buttonNamed(band, 'Enable SSL 12 Direct Control').disabled).toBe(true);
@@ -90,7 +96,7 @@ test('SSL 12 workspace groups fader controls by section and sends output fader c
         status: method === 'GET' ? 200 : 202,
         body: { ...initialState, ioMode: false }
     }));
-    window.vasio = { ssl12Request: httpRequest, getSsl360Processes: jest.fn().mockResolvedValue([]) };
+    window.vasio = { ...bridgeFromRequests(httpRequest), getSsl360Processes: jest.fn().mockResolvedValue([]) };
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -181,7 +187,7 @@ test('shows device status and mixer controls without exposing the reported I/O m
     const previousVasio = window.vasio;
     const httpRequest = jest.fn(async method => ({ status: method === 'GET' ? 200 : 202,
         body: { ...initialState, pendingIoMode: false } }));
-    window.vasio = { ssl12Request: httpRequest, getSsl360Processes: jest.fn().mockResolvedValue([]) };
+    window.vasio = { ...bridgeFromRequests(httpRequest), getSsl360Processes: jest.fn().mockResolvedValue([]) };
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -217,7 +223,7 @@ test('keeps the SSL 12 module disabled until explicitly enabled', async () => {
         enabled = body.enabled;
         return { status: 202, body: { ...disabledState, enabled } };
     });
-    window.vasio = { ssl12Request: httpRequest, getSsl360Processes: jest.fn().mockResolvedValue([]) };
+    window.vasio = { ...bridgeFromRequests(httpRequest), getSsl360Processes: jest.fn().mockResolvedValue([]) };
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);

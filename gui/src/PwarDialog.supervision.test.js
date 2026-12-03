@@ -13,8 +13,10 @@ afterEach(async () => {
     await act(async () => root.unmount()); host.remove(); delete window.vasio;
 });
 async function render(status, props = {}) {
-    window.vasio = { httpRequest: jest.fn(async (method, path) => ({ status: 200,
-        body: path.endsWith('/client') ? { client: status } : { address: '', port: 8321 } })) };
+    window.vasio = {
+        getPwarSettings: jest.fn().mockResolvedValue({ status: 200, body: { address: '', port: 8321 } }),
+        getPwarClient: jest.fn().mockResolvedValue({ status: 200, body: { client: status } })
+    };
     await act(async () => root.render(<PwarDialog onClose={() => {}} {...props} />));
 }
 async function legacy() {
@@ -51,7 +53,7 @@ test('disconnection hides previous observations', async () => {
 });
 test('a failed status refresh clears the previous runtime claim', async () => {
     await render({ available: true, state: 'running', pid: 12, status: { packetsSent: 4 } });
-    window.vasio.httpRequest.mockResolvedValueOnce({ status: 503, body: { message: 'Unavailable' } });
+    window.vasio.getPwarClient.mockResolvedValueOnce({ status: 503, body: { message: 'Unavailable' } });
     await act(async () => Simulate.click([...document.querySelectorAll('button')]
         .find(button => button.textContent === 'Refresh status')));
     expect(document.body.textContent).toContain('Status unavailable');
@@ -61,14 +63,14 @@ test('a failed status refresh clears the previous runtime claim', async () => {
 test('reconnection waits for fresh supervisor observations', async () => {
     await render({ available: true, state: 'running', pid: 12, status: { packetsSent: 4 } });
     let finishRefresh;
-    window.vasio.httpRequest.mockImplementationOnce(() => new Promise(resolve => { finishRefresh = resolve; }));
+    window.vasio.getPwarClient.mockImplementationOnce(() => new Promise(resolve => { finishRefresh = resolve; }));
     await act(async () => Simulate.click([...document.querySelectorAll('button')]
         .find(button => button.textContent === 'Refresh status')));
     await act(async () => root.render(<PwarDialog onClose={() => {}} connected={false} />));
     await act(async () => finishRefresh({ status: 200, body: { client: {
         available: true, state: 'running', pid: 12, status: { packetsSent: 4 }
     } } }));
-    window.vasio.httpRequest.mockImplementation(() => new Promise(() => {}));
+    window.vasio.getPwarClient.mockImplementation(() => new Promise(() => {}));
     await act(async () => root.render(<PwarDialog onClose={() => {}} connected />));
     expect(document.body.textContent).toContain('Status unavailable');
     expect(document.querySelector('.pwar-client-metrics')).toBeNull();

@@ -28,13 +28,12 @@ export default function AudioRecordingPanel({ apiState, engine, onRefresh }) {
         } catch (requestError) { setError(requestError.message || 'Unable to choose a WAV file path'); }
     };
 
-    const runCommand = async command => {
+    const setRecording = async active => {
         setBusy(true);
         setError('');
         try {
-            const request = { id: `audio-recording-${Date.now()}`, command };
-            if (command === 'audio.recording.start') request.payload = { leftEndpointId, rightEndpointId, filePath };
-            await engineClient.executeCommand(request);
+            if (active) await engineClient.startRecording({ leftEndpointId, rightEndpointId, filePath });
+            else await engineClient.stopRecording();
             await onRefresh();
         } catch (requestError) { setError(requestError.message || 'Recording command failed'); }
         finally { setBusy(false); }
@@ -47,7 +46,7 @@ export default function AudioRecordingPanel({ apiState, engine, onRefresh }) {
             <p role="status"><strong>Recording</strong> · L: {endpoints.find(item => item.id === recording.leftEndpointId)?.name || recording.leftEndpointId} · R: {endpoints.find(item => item.id === recording.rightEndpointId)?.name || recording.rightEndpointId}</p>
             <p className="hint">{recording.filePath} · {recording.sampleRate?.toLocaleString()} Hz · {recording.format || 'WAV stereo float32'}</p>
             {recording.overrunCount > 0 && <p role="alert">Audio blocks dropped: {recording.overrunCount}</p>}
-            <button type="button" onClick={() => runCommand('audio.recording.stop')} disabled={busy}>{busy ? 'Stopping…' : 'Stop recording'}</button>
+            <button type="button" onClick={() => setRecording(false)} disabled={busy}>{busy ? 'Stopping…' : 'Stop recording'}</button>
         </> : <>
             <div className="recording-controls">
                 <label className="field">Left channel
@@ -67,7 +66,7 @@ export default function AudioRecordingPanel({ apiState, engine, onRefresh }) {
                         <span title={filePath}>{filePath || 'No file selected'}</span></div>
                 </div>
             </div>
-            <button type="button" onClick={() => runCommand('audio.recording.start')}
+            <button type="button" onClick={() => setRecording(true)}
                 disabled={busy || engine?.state !== 'running' || !leftEndpointId || !rightEndpointId || leftEndpointId === rightEndpointId || !filePath}>
                 {busy ? 'Starting…' : 'Start recording'}
             </button>

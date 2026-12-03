@@ -94,7 +94,7 @@ export default function Ssl12Workspace({ apiState }) {
     const refresh = useCallback(async () => {
         const generation = snapshotGeneration.current;
         try {
-            const response = await engineClient.ssl12Request('GET');
+            const response = await engineClient.getSsl12State();
             if (generation !== snapshotGeneration.current) return;
             if (response.status !== 200) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
@@ -147,7 +147,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await engineClient.ssl12Request('PUT', { enabled });
+            const response = await engineClient.setSsl12Enabled(enabled);
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -164,7 +164,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await engineClient.ssl12Request('PUT', { control, channel, value });
+            const response = await engineClient.updateSsl12Controls({ control, channel, value });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -180,7 +180,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await engineClient.ssl12Request('PUT', { control, value });
+            const response = await engineClient.updateSsl12Controls({ control, value });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -196,7 +196,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await engineClient.ssl12Request('PUT', { bus, valueDb });
+            const response = await engineClient.updateSsl12Controls({ bus, valueDb });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -212,7 +212,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await engineClient.ssl12Request('PUT', { bus, mode, value });
+            const response = await engineClient.updateSsl12Controls({ bus, mode, value });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -228,7 +228,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await engineClient.ssl12Request('PUT', { strip, bus, valueDb });
+            const response = await engineClient.updateSsl12Controls({ strip, bus, valueDb });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -246,7 +246,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await engineClient.ssl12Request('PUT', {
+            const response = await engineClient.updateSsl12Controls({
                 strip, pan: current.pan, mute: current.mute, solo: current.solo, ...patch, faderDb
             });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
@@ -264,7 +264,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await engineClient.ssl12Request('PUT', { directRoute: { strip, enabled } });
+            const response = await engineClient.updateSsl12Controls({ directRoute: { strip, enabled } });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -280,7 +280,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await engineClient.ssl12Request('PUT', { loopbackSource });
+            const response = await engineClient.updateSsl12Controls({ loopbackSource });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -296,7 +296,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await engineClient.ssl12Request('PUT', { button, function: functionId });
+            const response = await engineClient.updateSsl12Controls({ button, function: functionId });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {

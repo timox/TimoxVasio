@@ -14,8 +14,8 @@ export default function PwarDialog({ clients = [], activeRoutes = [], connected 
     const [tab, setTab] = useState('client');
     const [clientConfiguration, setClientConfiguration] = useState({ peerAddress: '', maxQueueMs: 100 });
     const [clientStatus, setClientStatus] = useState(null);
-    const request = async (method, body) => {
-        const response = await engineClient.httpRequest(method, '/api/v1/pwar', body);
+    const requestSettings = async settings => {
+        const response = await (settings ? engineClient.setPwarSettings(settings) : engineClient.getPwarSettings());
         if (response.status < 200 || response.status >= 300)
             throw new Error(response.body?.message || `PWAR settings unavailable (HTTP ${response.status})`);
         return response.body;
@@ -23,12 +23,12 @@ export default function PwarDialog({ clients = [], activeRoutes = [], connected 
     useEffect(() => {
         let disposed = false;
         setClientStatus(null);
-        if (connected) request('GET').then(value => { if (!disposed) setSettings(value); })
+        if (connected) requestSettings().then(value => { if (!disposed) setSettings(value); })
             .catch(reason => { if (!disposed) setError(reason.message); });
         const refreshClient = async () => {
             if (!connected) return;
             try {
-                const response = await engineClient.httpRequest('GET', '/api/v1/pwar/client');
+                const response = await engineClient.getPwarClient();
                 if (response.status < 200 || response.status >= 300)
                     throw new Error(response.body?.message || `PWAR client unavailable (HTTP ${response.status})`);
                 if (!disposed) {
@@ -77,11 +77,8 @@ export default function PwarDialog({ clients = [], activeRoutes = [], connected 
     const clientRunning = connected && clientStatus?.available === true && ['starting', 'running', 'stopping'].includes(clientState);
     const pwarClients = connected && clientRunning && Number.isInteger(clientStatus?.pid) && clientStatus.pid > 0
         ? clients.filter(client => client.pid === clientStatus.pid) : [];
-    const runClientCommand = async (command, payload) => perform(async () => {
-        const result = await engineClient.executeCommand({
-            id: `pwar-client-${command}-${Date.now()}`, command,
-            ...(payload ? { payload } : {})
-        });
+    const setClientRunning = async (active, settings) => perform(async () => {
+        const result = await (active ? engineClient.startPwarClient(settings) : engineClient.stopPwarClient());
         if (result?.client) {
             setClientStatus(result.client);
             clientConfigurationEdited.current = false;
@@ -89,7 +86,7 @@ export default function PwarDialog({ clients = [], activeRoutes = [], connected 
                 maxQueueMs: result.client.maxQueueMs || current.maxQueueMs }));
         }
         else if (result?.state) setClientStatus(result);
-        setMessage(command === 'pwar.client.start' ? 'PWAR ASIO client started.' : 'PWAR ASIO client stopped.');
+        setMessage(active ? 'PWAR ASIO client started.' : 'PWAR ASIO client stopped.');
     });
     return createPortal(<div className="routing-dialog-backdrop"><div ref={dialog}
         className="routing-dialog" role="dialog" aria-modal="true" aria-label="PWAR / PipeWire">
@@ -121,9 +118,9 @@ export default function PwarDialog({ clients = [], activeRoutes = [], connected 
             <div className="pwar-client-actions">
                 <button disabled={disabled || clientRunning || !clientConfiguration.peerAddress ||
                     !Number.isInteger(Number(clientConfiguration.maxQueueMs)) || Number(clientConfiguration.maxQueueMs) < 1 || Number(clientConfiguration.maxQueueMs) > 2000}
-                    onClick={() => runClientCommand('pwar.client.start', { peerAddress: clientConfiguration.peerAddress.trim(), maxQueueMs: Number(clientConfiguration.maxQueueMs) })}>Start client</button>
-                <button disabled={disabled || !clientRunning} onClick={() => runClientCommand('pwar.client.stop')}>Stop client</button>
-                <button disabled={busy || !connected} onClick={() => engineClient.httpRequest('GET', '/api/v1/pwar/client').then(response => {
+                    onClick={() => setClientRunning(true, { peerAddress: clientConfiguration.peerAddress.trim(), maxQueueMs: Number(clientConfiguration.maxQueueMs) })}>Start client</button>
+                <button disabled={disabled || !clientRunning} onClick={() => setClientRunning(false)}>Stop client</button>
+                <button disabled={busy || !connected} onClick={() => engineClient.getPwarClient().then(response => {
                     if (response.status < 200 || response.status >= 300) throw new Error(response.body?.message || 'Unable to refresh PWAR client status');
                     setClientStatus(response.body.client || response.body);
                 }).catch(reason => { setClientStatus(null); setError(reason.message); })}>Refresh status</button>
@@ -163,7 +160,7 @@ export default function PwarDialog({ clients = [], activeRoutes = [], connected 
             <label className="field">Linux destination UDP port<input type="number" min="1" max="65535" value={settings.port} disabled={disabled}
                 onChange={event => change({ ...settings, port: event.target.value })} /></label>
             <button disabled={disabled} onClick={() => perform(async () => {
-                const result = await request('PUT', { address: settings.address, port: Number(settings.port) });
+                const result = await requestSettings({ address: settings.address, port: Number(settings.port) });
                 setMessage(result.reopenRequired
                     ? 'Saved. Restart the PWAR Windows client to load the network settings.'
                     : 'Saved.');

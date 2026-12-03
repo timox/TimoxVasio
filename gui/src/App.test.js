@@ -80,7 +80,8 @@ const withClockApp = async (initialState, check) => {
         getDiagnostics: jest.fn().mockResolvedValue({ level: 'info', entries: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}),
         applyConfiguration: jest.fn().mockResolvedValue({ accepted: true }),
-        executeCommand: jest.fn().mockResolvedValue({}), stopAudio: jest.fn().mockResolvedValue({}) };
+        startTestSignal: jest.fn().mockResolvedValue({}), resetAudio: jest.fn().mockResolvedValue({}),
+        stopAudio: jest.fn().mockResolvedValue({}) };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}), onEngineDiagnostic: jest.fn(() => () => {}) };
     const container = document.createElement('div'); document.body.appendChild(container);
     const root = createRoot(container);
@@ -114,7 +115,7 @@ test('the signal generator is added from the graph menu and started from its blo
             routes: [expect.objectContaining({ sourceEndpointId, destinationEndpointId })]
         }));
         await act(async () => button(generator, 'Start test signal').click());
-        expect(window.vasio.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ command: 'audio.testSignal.start' }));
+        expect(window.vasio.startTestSignal).toHaveBeenCalledWith();
     });
 });
 
@@ -139,7 +140,7 @@ test('subject tabs isolate API and analysis while keeping the console draft', as
         expect(container.querySelector('#api-panel-console').hidden).toBe(true);
         await act(async () => Simulate.click(container.querySelector('#api-tab-console')));
         expect(getByRole(container, 'textbox', { name: 'Message JSON' }).value).toBe('{"id":"kept"}');
-        expect(window.vasio.executeCommand).not.toHaveBeenCalled();
+        expect(window.vasio.startTestSignal).not.toHaveBeenCalled();
         await section('Analysis');
         expect(container.querySelector('#analysis-panel-timeline').hidden).toBe(false);
         expect(container.querySelector('#analysis-panel-correlation').hidden).toBe(true);
@@ -178,7 +179,7 @@ test('legacy engine explains unavailable WASAPI features without restarting audi
     await withClockApp(state, async container => {
         expect(container.querySelector('[aria-label="Engine compatibility"]').textContent).toContain('API 1.0');
         expect(container.textContent).toContain('Closing this window does not stop the background engine');
-        expect(window.vasio.executeCommand).not.toHaveBeenCalled();
+        expect(window.vasio.startTestSignal).not.toHaveBeenCalled();
         expect(window.vasio.stopAudio).not.toHaveBeenCalled();
     });
     await withClockApp({ ...state, apiVersion: '1.1' }, async container => {
@@ -201,7 +202,7 @@ test('native audio status opens only from graph menu and never sends configurati
         expect(dialog.textContent).toContain('Windows error: 5');
         expect(dialog.querySelectorAll('input,select')).toHaveLength(0);
         expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
-        expect(window.vasio.executeCommand).not.toHaveBeenCalled();
+        expect(window.vasio.startTestSignal).not.toHaveBeenCalled();
         await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
         expect(document.querySelector('[aria-label="Native Windows audio"]')).toBeNull();
     });
@@ -436,14 +437,15 @@ test('editing a durable route preserves its app ID alongside an existing PID rou
 test('PWAR settings open from the graph menu without changing audio configuration', async () => {
     await withClockApp(state, async container => {
         window.vasio.pwarModuleInstalled = true;
-        window.vasio.httpRequest = jest.fn().mockResolvedValue({ status: 200,
+        window.vasio.getPwarClient = jest.fn().mockResolvedValue({ status: 200, body: { client: {} } });
+        window.vasio.getPwarSettings = jest.fn().mockResolvedValue({ status: 200,
             body: { address: '192.168.66.2', port: 8321, exists: false } });
         await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         await chooseContextAction(getByRole(container, 'region', { name: 'Graphical connections' }), 'Manage PWAR client…');
         expect(document.querySelector('[aria-label="PWAR / PipeWire"]')).not.toBeNull();
-        expect(window.vasio.httpRequest).toHaveBeenCalledWith('GET', '/api/v1/pwar', undefined);
+        expect(window.vasio.getPwarSettings).toHaveBeenCalledWith();
         expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
-        expect(window.vasio.executeCommand).not.toHaveBeenCalled();
+        expect(window.vasio.startTestSignal).not.toHaveBeenCalled();
     });
 });
 
@@ -499,7 +501,7 @@ test('running software clock exposes reset and stop and excludes hardware from r
         await activateTab(container, 'Clock');
         expect(button(container, /Reset (software clock|physical driver)|Restarting clock/)).not.toBeNull();
         await act(async () => { Simulate.click(button(container, /Reset (software clock|physical driver)|Restarting clock/)); await new Promise(resolve => setTimeout(resolve, 170)); });
-        expect(window.vasio.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ command: 'engine.reset' }));
+        expect(window.vasio.resetAudio).toHaveBeenCalledWith();
         await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         expect(container.querySelector('[data-port-id="physical:interface-1:output:1"]')).toBeNull();
         await act(async () => Simulate.click(sectionButton(container, 'Performance')));
@@ -746,10 +748,10 @@ test('a configured but stopped driver can be released from the logs view', async
 
 test('resetting the physical driver keeps the saved configuration and does not apply the draft', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    const executeCommand = jest.fn().mockResolvedValue({ accepted: true });
+    const resetAudio = jest.fn().mockResolvedValue({ accepted: true });
     const getState = jest.fn().mockResolvedValue({ ...state,
         engine: { ...state.engine, state: 'running', physicalDriverId: 'interface-1' } });
-    window.vasio = { getState, executeCommand,
+    window.vasio = { getState, resetAudio,
         getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}) };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}),
@@ -762,7 +764,7 @@ test('resetting the physical driver keeps the saved configuration and does not a
         const reset = button(container, /Reset (software clock|physical driver)|Restarting clock/);
         expect(reset).not.toBeNull();
         await act(async () => { Simulate.click(reset); await new Promise(resolve => setTimeout(resolve, 200)); });
-        expect(executeCommand).toHaveBeenCalledWith(expect.objectContaining({ command: 'engine.reset' }));
+        expect(resetAudio).toHaveBeenCalledWith();
         expect(container.textContent).toContain('Pending edits were not applied');
     } finally {
         await act(async () => root.unmount()); container.remove();
@@ -1486,8 +1488,8 @@ test('active channels show meters and the Analyse and API views call documented 
         applyConfiguration: jest.fn(),
         startCorrelation: jest.fn().mockResolvedValue({ accepted: true }),
         stopCorrelation: jest.fn(),
-        executeCommand: jest.fn().mockResolvedValue({ accepted: true }),
-        httpRequest: jest.fn().mockResolvedValue({ status: 200, body: {} })
+        console: { executeCommand: jest.fn().mockResolvedValue({ accepted: true }),
+            httpRequest: jest.fn().mockResolvedValue({ status: 200, body: {} }) }
     };
     window.electronAPI = {
         onEngineConnection: jest.fn(() => () => {}), onEngineDiagnostic: jest.fn(() => () => {}),
@@ -1521,7 +1523,7 @@ test('active channels show meters and the Analyse and API views call documented 
         expect(container.textContent).toContain('Console API');
         await activateTab(container, 'API console');
         await act(async () => button(container, 'Run').click());
-        expect(window.vasio.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ command: 'engine.start' }));
+        expect(window.vasio.console.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ command: 'engine.start' }));
     } finally {
         await act(async () => { root.unmount(); });
         container.remove(); delete window.vasio; delete window.electronAPI;
@@ -1573,12 +1575,12 @@ test.each([
 
 test('performance measurements show stages and send documented toggle command', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    const executeCommand = jest.fn().mockResolvedValue({ accepted: true });
+    const setPerformanceMeasurements = jest.fn().mockResolvedValue({ accepted: true });
     window.vasio = { getState: jest.fn().mockResolvedValue({ ...state, performanceMeasurements:
             { enabled: true, sampleEveryCallbacks: 16, window: measurementWindow } }),
         getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}),
-        executeCommand };
+        setPerformanceMeasurements };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}), onEngineDiagnostic: jest.fn(() => () => {}) };
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -1597,8 +1599,7 @@ test('performance measurements show stages and send documented toggle command', 
         expect(flow).toContain('full work the application performs');
         expect(flow).toContain('same complete block; not acoustic latency');
         await act(async () => { Simulate.change(getByLabelText(container, 'Measure stages'), { target: { checked: false } }); await Promise.resolve(); });
-        expect(executeCommand).toHaveBeenCalledWith({ id: expect.any(String),
-            command: 'performance.measurements.set', payload: { enabled: false } });
+        expect(setPerformanceMeasurements).toHaveBeenCalledWith(false);
     } finally {
         await act(async () => root.unmount());
         container.remove(); delete window.vasio; delete window.electronAPI;
@@ -1636,7 +1637,7 @@ test('performance measurements report rejected command and retain API state', as
             { enabled: false, sampleEveryCallbacks: 16, window: null } }),
         getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}),
-        executeCommand: jest.fn().mockRejectedValue(new Error('Measurement command rejected')) };
+        setPerformanceMeasurements: jest.fn().mockRejectedValue(new Error('Measurement command rejected')) };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}), onEngineDiagnostic: jest.fn(() => () => {}) };
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -1647,8 +1648,7 @@ test('performance measurements report rejected command and retain API state', as
         await activateTab(container, 'Stage measurements');
         await act(async () => { Simulate.change(getByLabelText(container, 'Measure stages'),
             { target: { checked: true } }); await Promise.resolve(); });
-        expect(window.vasio.executeCommand).toHaveBeenCalledWith({ id: expect.any(String),
-            command: 'performance.measurements.set', payload: { enabled: true } });
+        expect(window.vasio.setPerformanceMeasurements).toHaveBeenCalledWith(true);
         expect(within(tabPanel(container, 'Stage measurements')).getByRole('alert').textContent)
             .toContain('Measurement command rejected');
         expect(getByLabelText(container, 'Measure stages').checked).toBe(false);
