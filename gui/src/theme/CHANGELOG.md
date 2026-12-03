@@ -1,0 +1,7 @@
+# Journal du système de design
+
+## 2026-12-03 · 1.3.1-alpha.1 · Fondations Atelier
+
+- Les styles de base partagés centralisent la police, les chiffres tabulaires et l’anneau de focus de 2 px décalé de 2 px. Cela concerne toutes les vues et le graphe.
+- L’échelle typographique partage les interlignes entre les deux thèmes. Les titres de vue, de panneau, de section et de carte utilisent respectivement 28, 23, 22 et 20 px. Le corps et les contrôles utilisent 20 px, les légendes, sur-titres et badges 16 px, les niveaux 14 px, les mesures 28 px, la corrélation 38 px et le code 18 px. Les nouveaux tokens de taille définissent les sur-titres à 11 px et le code à 12 px.
+- `--cable-muted` passe de `#89919a` à `#808892` en clair pour rendre les câbles coupés lisibles sur le fond du graphe. Le thème sombre conserve `#89919a`.

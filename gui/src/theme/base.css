@@ -1,0 +1,22 @@
+body {
+    background: var(--surface-page);
+    color: var(--text-primary);
+    font: var(--weight-body) var(--text-body)/var(--text-body-line) var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+button, input, select, textarea {
+    font: inherit;
+    font-variant-numeric: inherit;
+}
+
+code, pre, .swagger-panel {
+    font-family: var(--font-mono);
+}
+
+:focus-visible {
+    outline: var(--focus-width) solid var(--focus);
+    outline-offset: var(--focus-offset);
+}

@@ -30,11 +30,6 @@
     color: var(--text-primary);
 }
 
-:root[data-timox-dark] {
-    background: var(--surface-page);
-    color: var(--text-primary);
-}
-
 [data-timox-dark] :is(.App-header, .view-tabs, .setup-workspace .setup-footer) {
     background: var(--surface-header);
 }

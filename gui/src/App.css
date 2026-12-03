@@ -220,7 +220,6 @@ button:disabled { opacity: var(--opacity-point-5); cursor: not-allowed; }
 .matrix-pager { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--matrix-pager-text); font-size: var(--text-control); }
 .matrix-pager button { min-height: var(--length-38); padding: var(--space-7) var(--space-3); }
 .matrix-pager span { min-width: var(--length-180); }
-.route-matrix button:focus-visible, .matrix-pager button:focus-visible, .matrix-controls select:focus-visible, .matrix-search-row input:focus-visible { outline: var(--length-3) solid var(--route-matrix-outline); outline-offset: var(--length-2); }
 
 /* Lisibilité générale : échelle typographique et surfaces cohérentes. */
 
@@ -265,10 +264,6 @@ button:hover:not(:disabled) { background: var(--button-fill-4); }
 .route-cell.active { background: var(--route-cell-active-fill-3); color: var(--route-cell-active-text-2); box-shadow: inset 0 0 0 var(--length-1) var(--route-cell-active-shadow-2); }
 .route-cell.active:hover { background: var(--route-cell-active-fill-4); }
 .matrix-scroll { border-color: var(--line-strong); border-radius: var(--radius-control); }
-button:focus-visible, input:focus-visible, select:focus-visible, .matrix-scroll:focus-visible {
-    outline: var(--length-3) solid var(--focus);
-    outline-offset: var(--length-2);
-}
 ::-webkit-scrollbar-thumb { background: var(--app-fill-3); box-shadow: none; }
 ::-webkit-scrollbar-thumb:hover { background: var(--app-fill-4); }
 
@@ -420,7 +415,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, .matrix-scroll:
 .view-navigation, .api-subnavigation { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-1); border-bottom: var(--length-1) solid var(--view-navigation-border-bottom); }
 .view-navigation button, .api-subnavigation button { min-height: var(--length-42); color: var(--view-navigation-text); background: var(--view-navigation-fill); border-color: var(--view-navigation-outline); }
 .view-navigation button.selected, .api-subnavigation button.selected { color: var(--view-navigation-selected-text); background: var(--view-navigation-selected-fill); border-color: var(--view-navigation-selected-outline); font-weight: var(--weight-badge-strong); }
-.view-navigation button:focus-visible, .api-subnavigation button:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: var(--length-3) solid var(--view-navigation-outline-2); outline-offset: var(--length-2); }
 .engine-control-bar { display: flex; align-items: center; gap: var(--space-10); flex-wrap: wrap; padding: var(--space-14) var(--space-18); border: var(--length-1) solid var(--engine-control-bar-outline); border-radius: var(--radius-7); background: var(--engine-control-bar-fill); }
 .engine-control-bar span { color: var(--engine-control-bar-text); flex: var(--length-1-2); }
 .routing-details { margin-top: var(--space-14); }
@@ -527,7 +521,6 @@ button:disabled { opacity: var(--opacity-1); border-color: var(--button-outline-
 .swagger-panel .swagger-ui .opblock { border-color: var(--border-subtle); background: var(--surface-inset); }
 .swagger-panel .swagger-ui .opblock .opblock-summary { border-color: var(--border-subtle); }
 .swagger-panel .swagger-ui input, .swagger-panel .swagger-ui textarea, .swagger-panel .swagger-ui select { border-color: var(--border-strong); }
-*:focus-visible { outline: var(--length-3) solid var(--focus); outline-offset: var(--length-2); }
 .confirmation-panel { width: min(var(--length-560), calc(var(--length-100-vw) - var(--length-32))); max-width: calc(var(--length-100-vw) - var(--length-32)); padding: var(--space-22); border: var(--length-1) solid var(--border-strong); border-radius: var(--radius-8); background: var(--surface-card); color: var(--text-primary); }
 .confirmation-panel:not([open]) { display: none; }
 .confirmation-panel[open] { display: flex; flex-direction: column; gap: var(--space-3); margin: auto; max-height: calc(var(--length-100-vh) - var(--length-32)); overflow: auto; }

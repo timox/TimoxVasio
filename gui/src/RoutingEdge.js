@@ -29,24 +29,26 @@ const RoutingLinkDrawing = ({ id, sourceX, sourceY, targetX, targetY, sourcePosi
     return <>
         <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} interactionWidth={interactionWidth} />
         {!showDots && !showSegments && (data.testSignalFlowing || data.showFlow) && <path className={data.testSignalFlowing ? 'test-signal-marker' : 'routing-flow-marker'}
+            data-testid={data.testSignalFlowing ? 'test-signal-motion' : 'cable-flow-motion'}
             fill={style?.stroke} d="M -10 -7 L 6 0 L -10 7 Z" aria-hidden="true">
             <animateMotion path={path} rotate="auto" dur="1.25s" repeatCount="indefinite" />
         </path>}
         {showDots && ['0s', '-0.8s'].map(begin => <circle key={begin} className="routing-level-dot"
-            fill={style?.stroke} r={3 + 8 * motionLevel} aria-hidden="true">
+            data-testid="cable-level-dot" fill={style?.stroke} r={3 + 8 * motionLevel} aria-hidden="true">
             <animateMotion path={path} begin={begin} dur="1.6s" repeatCount="indefinite" />
         </circle>)}
-        {showSegments && <path className="routing-level-segments" d={path} pathLength="100" fill="none"
+        {showSegments && <path className="routing-level-segments" data-testid="cable-level-segments" d={path} pathLength="100" fill="none"
             strokeWidth="var(--cable-segment-width)" strokeDasharray={`${segmentLength} ${50 - segmentLength}`} aria-hidden="true">
             <animate attributeName="stroke-dashoffset" from="0" to="-50" dur="0.8s" repeatCount="indefinite" />
         </path>}
         <EdgeLabelRenderer>
             {showMeter ? <svg className="routing-cable-meter" viewBox="0 0 44 44" aria-hidden="true"
                 data-cable-label={id} data-meter-position={data.meterPosition}
+                data-testid="cable-meter"
                 style={{ offsetPath: `path("${path}")`, offsetDistance: `${data.meterPosition}%` }}>
                 <circle cx="22" cy="22" r="20.5" fill={data.testSignalFlowing ? 'var(--cable-meter-test-surface)' : 'var(--cable-meter-surface)'} stroke={style?.stroke} strokeWidth="var(--cable-meter-outline-width)" />
                 <rect x="16" y="7" width="10" height="19" rx="2" fill="var(--cable-meter-track)" />
-                <rect className="routing-cable-meter-fill" x="16" y={26 - meterHeight} width="10" height={meterHeight} rx="2" fill={style?.stroke} />
+                <rect className="routing-cable-meter-fill" data-testid="cable-meter-fill" x="16" y={26 - meterHeight} width="10" height={meterHeight} rx="2" fill={style?.stroke} />
                 <path d="M29 8h4m-4 8.5h4m-4 8.5h4" stroke="var(--cable-meter-graduation)" />
                 <text x="22" y="37" className="routing-cable-meter-code">{data.meterCode}</text>
             </svg> : <div className={`routing-cable-label ${data.routeType}${data.testSignalFlowing ? ' test-signal-label' : ''} nodrag nopan`}

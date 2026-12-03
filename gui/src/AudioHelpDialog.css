@@ -59,7 +59,6 @@
 .audio-adhesion-diagram marker path { fill: currentColor; }
 .audio-adhesion-diagram #adhesion-arrow path { fill: var(--accent); }
 .audio-adhesion-diagram #adhesion-copy-arrow path { fill: var(--audio-adhesion-diagram-fill); }
-.audio-help-dialog :focus-visible { outline: var(--length-2) solid var(--focus); outline-offset: var(--length-minus-3); }
 @media (max-width: 600px) {
     .audio-help-backdrop { padding: var(--space-10); }
     .audio-help-dialog { max-height: calc(var(--length-100-vh) - var(--length-20)); }

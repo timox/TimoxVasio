@@ -1122,7 +1122,7 @@ test('a connection label and color persist locally without applying audio config
     global.ResizeObserver = class extends originalObserver {
         constructor(callback) { super(); this.callback = callback; }
         observe(target) {
-            if (!target.matches('.react-flow__node')) return;
+            if (!target.matches('[data-testid^="rf__node-"]')) return;
             Object.defineProperties(target, { offsetWidth: { value: 160 }, offsetHeight: { value: 80 } });
             measureNodes.push(() => this.callback([{ target }]));
         }
@@ -1139,8 +1139,8 @@ test('a connection label and color persist locally without applying audio config
     document.body.appendChild(container);
     let root = createRoot(container);
     // Cable labels and VU codes are aria-hidden illustrations. Inspect their shape and wording directly.
-    const labels = () => [...container.querySelectorAll('.routing-cable-label.wasapi')].map(label => label.textContent);
-    const meterCodes = () => [...container.querySelectorAll('.routing-cable-meter-code')].map(code => code.textContent);
+    const labels = () => [...container.querySelectorAll('[data-label-text]')].map(label => label.textContent);
+    const meterCodes = () => [...container.querySelectorAll('[data-testid="cable-meter"] text')].map(code => code.textContent);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
         await act(async () => Simulate.click(sectionButton(container, 'Routing')));
@@ -1150,7 +1150,7 @@ test('a connection label and color persist locally without applying audio config
         expect(getByRole(document.body, 'textbox', { name: 'Connection label' }).value).toBe('WASAPI L');
         expect(labels()).toEqual([]);
         expect(meterCodes()).toEqual(['L', 'R']);
-        const meters = [...container.querySelectorAll('.routing-cable-meter')];
+        const meters = [...container.querySelectorAll('[data-testid="cable-meter"]')];
         expect(meters.map(meter => meter.style.offsetDistance).sort()).toEqual(['34%', '66%']);
         expect(colorVariants().getAllByRole('button')).toHaveLength(13);
         await act(async () => Simulate.change(getByRole(document.body, 'textbox', { name: 'Connection label' }), { target: { value: 'Headphone' } }));

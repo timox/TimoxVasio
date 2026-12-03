@@ -18,4 +18,3 @@ button.context-help {
     vertical-align: middle;
 }
 button.context-help:hover { background: var(--accent-surface); color: var(--accent); border-color: var(--accent); }
-button.context-help:focus-visible { outline: var(--length-2) solid var(--focus); outline-offset: var(--length-2); }

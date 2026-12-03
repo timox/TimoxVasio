@@ -62,7 +62,6 @@
 .view-performance .section { border-radius: var(--radius-surface); }
 .view-performance .performance-kicker { display: none; }
 .view-tabs > button { transition: background-color var(--duration-100-ms) ease; }
-button:focus-visible, summary:focus-visible { outline: var(--length-2) solid var(--focus); outline-offset: var(--length-3); }
 @media (min-width: 960px) {
     .App { display: grid; grid-template-columns: var(--nav-width) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
     .App-header { grid-column: var(--length-1-2) / var(--length-minus-1); }

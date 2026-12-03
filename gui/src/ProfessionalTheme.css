@@ -1,7 +1,6 @@
 /* The application theme is intentionally kept after the legacy stylesheet. */
 
 html { font-size: var(--text-card-title); }
-body { background: var(--surface-page); color: var(--text-primary); font-family: var(--font-sans); }
 .App { background: var(--surface-page); color: var(--text-primary); font-size: var(--text-card-title); line-height: var(--leading-1point-43); }
 .App-header { padding: var(--space-3) var(--space-5); background: var(--app-header-fill-3); border-bottom: var(--length-1) solid var(--border-subtle); }
 .brand { align-items: center; }
@@ -186,12 +185,6 @@ button:disabled { opacity: var(--opacity-1); color: var(--text-muted); backgroun
 .swagger-panel .swagger-ui .model-box, .swagger-panel .swagger-ui section.models { background: var(--surface-inset); }
 .swagger-panel .swagger-ui .opblock { background: var(--paint-paper); border-color: var(--border-subtle); }
 .swagger-panel .swagger-ui .opblock .opblock-summary { border-color: var(--border-subtle); }
-*:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible,
-.matrix-scroll:focus-visible, .patchbay-scroll:focus-visible { outline: var(--length-2) solid var(--focus); outline-offset: var(--length-2); }
-.route-matrix button:focus-visible, .matrix-pager button:focus-visible, .matrix-controls select:focus-visible,
-.matrix-search-row input:focus-visible, .view-navigation button:focus-visible, .api-subnavigation button:focus-visible {
-    outline: var(--length-2) solid var(--focus); outline-offset: var(--length-2);
-}
 
 .patchbay { margin-top: var(--space-10); }
 .patchbay-legend { padding: var(--spacing-6px) var(--space-10); border: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-surface); background: var(--patchbay-legend-fill); color: var(--text-secondary); font-size: var(--text-caption); }
@@ -218,8 +211,7 @@ button:disabled { opacity: var(--opacity-1); color: var(--text-muted); backgroun
 .patchbay-flow-empty { position: absolute; z-index: var(--layer-4); top: var(--length-50-percent); left: var(--length-50-percent); display: grid; justify-items: center; gap: var(--space-10); width: min(var(--length-330), var(--length-85-percent)); padding: var(--space-22); border: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-card); background: var(--paint-paper); box-shadow: 0 var(--length-4) var(--length-18) var(--patchbay-flow-empty-shadow); color: var(--text-secondary); text-align: center; transform: translate(var(--length-minus-50-percent), var(--length-minus-50-percent)); }
 .patchbay-flow-empty strong { color: var(--text-primary); }
 .patchbay-flow .react-flow__node-patchbay { border: 0; background: transparent; }
-.patchbay-flow .react-flow__node-patchbay:focus { outline: none; }
-.patchbay-flow .react-flow__node-patchbay:focus-visible .patchbay-interface { outline: var(--length-2) solid var(--focus); }
+.patchbay-flow .react-flow__node-patchbay:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: var(--focus-offset); }
 .patchbay-flow .patchbay-interface { width: 100%; margin: 0; box-shadow: 0 var(--length-2) var(--length-8) var(--patchbay-flow-patchbay-interface-shadow); }
 .patchbay-flow .patchbay-interface-title { cursor: grab; }
 .patchbay-flow .react-flow__node.dragging .patchbay-interface-title { cursor: grabbing; }
@@ -383,7 +375,7 @@ button:disabled { opacity: var(--opacity-1); color: var(--text-muted); backgroun
 .connection-matrix thead th:first-child { left: 0; z-index: var(--layer-2); }
 .connection-matrix td { color: var(--accent); font-weight: var(--weight-badge-strong); }
 .connection-matrix-cell { width: 100%; min-height: var(--length-32); border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
-.connection-matrix-cell:hover, .connection-matrix-cell:focus-visible { border-radius: var(--radius-control); background: var(--accent-surface); outline: var(--length-2) solid var(--accent); outline-offset: var(--length-minus-2); }
+.connection-matrix-cell:hover, .connection-matrix-cell:focus-visible { border-radius: var(--radius-control); background: var(--accent-surface); }
 .connection-matrix-cell.linked { color: var(--accent); }
 .connection-matrix-cell:disabled { cursor: not-allowed; opacity: var(--opacity-point-55); }
 .routing-add, .routing-process-detail { padding: var(--space-3); border: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-surface); background: var(--paint-paper); }

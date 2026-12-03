@@ -57,7 +57,8 @@
     --chart-callback: #ad6836;
     --chart-limit: #c56b4e;
     --cable-default: #2c6572;
-    --cable-muted: #89919a;
+    /* A muted cable must remain legible on the light routing canvas. */
+    --cable-muted: #808892;
     --cable-halo: #526b7d;
     --cable-meter-test-surface: #fff1dd;
     --cable-meter-surface: #fff;
@@ -126,6 +127,22 @@
     --text-meter: 11px;
     --text-metric: 22px;
     --text-correlation: 32px;
+    /* Line boxes for the typography scale in both themes. */
+    --text-workspace-title-line: 28px;
+    --text-panel-title-line: 23px;
+    --text-section-title-line: 22px;
+    --text-card-title-line: 20px;
+    --text-body-line: 20px;
+    --text-control-line: 20px;
+    --text-caption-line: 16px;
+    --text-kicker-size: 11px;
+    --text-kicker-line: 16px;
+    --text-badge-line: 16px;
+    --text-level-line: 14px;
+    --text-metric-line: 28px;
+    --text-readout-line: 38px;
+    --text-code-size: 12px;
+    --text-code-line: 18px;
     --weight-body: 400;
     --weight-control: 500;
     --weight-title: 600;
@@ -1001,6 +1018,7 @@
 }
 
 :root[data-timox-dark] {
+    --cable-muted: #89919a;
     color-scheme: dark;
     --surface-page: #181b20;
     --surface-app: var(--surface-page);

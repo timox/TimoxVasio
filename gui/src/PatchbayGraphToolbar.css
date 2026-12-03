@@ -54,11 +54,6 @@
     color: var(--text-muted);
 }
 
-.patchbay-graph-toolbar .patchbay-toolbar-control:focus-visible {
-    outline: var(--length-2) solid var(--focus);
-    outline-offset: var(--length-1);
-}
-
 .patchbay-toolbar-icon {
     flex: 0 0 var(--length-18);
     width: var(--length-18);

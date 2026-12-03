@@ -145,7 +145,7 @@ test('the test signal is traced on an active WASAPI cable while the generator ru
     global.ResizeObserver = class extends originalObserver {
         constructor(callback) { super(); this.callback = callback; }
         observe(target) {
-            if (target.matches('.react-flow__node')) measureNodes.push(() => this.callback([{ target }]));
+            if (target.matches('[data-testid^="rf__node-"]')) measureNodes.push(() => this.callback([{ target }]));
         }
     };
     const container = document.createElement('div'); document.body.appendChild(container);
@@ -154,18 +154,18 @@ test('the test signal is traced on an active WASAPI cable while the generator ru
         sourceGroups={[source]} destinationGroups={[speaker]} routes={[draft]}
         confirmedRoutes={[confirmed]} activeRoutes={[confirmed]} testSignal={{ active }} />));
     // The animation and its SVG path are presentational and have no accessible role.
-    const marker = () => container.querySelector('.test-signal-marker animateMotion');
+    const marker = () => container.querySelector('[data-testid="test-signal-motion"] animateMotion');
     try {
         await render(true);
-        const nodes = [...container.querySelectorAll('.react-flow__node')];
+        const nodes = [...container.querySelectorAll('[data-testid^="rf__node-"]')];
         expect(nodes).toHaveLength(2);
         for (const node of nodes) Object.defineProperties(node, { offsetWidth: { value: 160 }, offsetHeight: { value: 80 } });
         await act(async () => measureNodes.forEach(measure => measure()));
-        const cable = container.querySelector('.wasapi-link .react-flow__edge-path');
+        const cable = container.querySelector('path[id="test-route"]');
         expect(cable.style.strokeDasharray).toBe('none');
         expect(marker()?.getAttribute('path')).toBe(cable.getAttribute('d'));
         expect(marker().getAttribute('rotate')).toBe('auto');
-        expect(container.querySelector('.test-signal-label').textContent).toBe('WASAPI · Test signal');
+        expect(container.querySelector('[data-label-text="WASAPI · Test signal"]').textContent).toBe('WASAPI · Test signal');
         const muted = { ...route, mute: true };
         await render(true, muted, muted);
         expect(marker()).toBeNull();
@@ -203,7 +203,7 @@ test('block appearance saves a palette and styles only outgoing links', async ()
     global.ResizeObserver = class extends originalObserver {
         constructor(callback) { super(); this.callback = callback; }
         observe(target) {
-            if (target.matches('.react-flow__node')) measureNodes.push(() => this.callback([{ target }]));
+            if (target.matches('[data-testid^="rf__node-"]')) measureNodes.push(() => this.callback([{ target }]));
         }
     };
     const onEditRoute = jest.fn();
@@ -211,8 +211,8 @@ test('block appearance saves a palette and styles only outgoing links', async ()
     const root = createRoot(container);
     const preset = name => getByRole(document.body, 'menuitemradio', { name: accessibleName => accessibleName.startsWith(name) });
     // Renderer assertions on aria-hidden cable geometry, animation and VU SVG internals.
-    const edge = id => container.querySelector(`[data-testid="rf__edge-${id}"] .react-flow__edge-path`);
-    const levelDots = id => [...container.querySelectorAll(`[data-testid="rf__edge-${id}"] .routing-level-dot`)];
+    const edge = id => container.querySelector(`[data-testid="rf__edge-${id}"] path[id]`);
+    const levelDots = id => [...container.querySelectorAll(`[data-testid="rf__edge-${id}"] [data-testid="cable-level-dot"]`)];
     const renderGraph = (shortTermLufs, changes, peakDbfs = -12) => {
         const currentRoutes = [inbound, { ...outbound, ...changes }];
         return act(async () => root.render(<RoutingPatchbay sourceGroups={[appSource, sourceGroups[1]]}
@@ -223,7 +223,7 @@ test('block appearance saves a palette and styles only outgoing links', async ()
     };
     try {
         await renderGraph(-30);
-        const nodes = [...container.querySelectorAll('.react-flow__node')];
+        const nodes = [...container.querySelectorAll('[data-testid^="rf__node-"]')];
         for (const node of nodes) Object.defineProperties(node, { offsetWidth: { value: 160 }, offsetHeight: { value: 80 } });
         await act(async () => measureNodes.forEach(measure => measure()));
         expect(getByRole(container, 'group', { name: /^ASIO.*→/ })).not.toBeNull();
@@ -252,15 +252,15 @@ test('block appearance saves a palette and styles only outgoing links', async ()
         await renderGraph(-30);
         expect(edge('outbound').style.stroke).toBe(cableVariants(blockPalette('ocean'))[4]);
         expect(edge('outbound').getAttribute('d')).toMatch(/ Q/);
-        expect(container.querySelector('.routing-cable-label.wasapi').textContent).toBe('Headphone');
+        expect(getByText(container, 'Headphone', { exact: true })).not.toBeNull();
         await act(async () => preset('Amber').click());
         expect(edge('outbound').style.stroke).toBe(cableVariants(blockPalette('amber'))[4]);
         expect(edge('inbound').style.stroke).toBe(blockPalette('default').cable);
         await act(async () => preset('Ocean').click());
         routeVisuals = {};
         await renderGraph(-30);
-        expect(container.querySelector('.routing-cable-label.wasapi').textContent).toBe('WASAPI');
-        expect(container.querySelector('[data-testid="rf__edge-outbound"] .routing-flow-marker animateMotion').getAttribute('path'))
+        expect(container.querySelector('[data-cable-label="outbound"]').dataset.labelText).toBe('WASAPI');
+        expect(container.querySelector('[data-testid="rf__edge-outbound"] [data-testid="cable-flow-motion"] animateMotion').getAttribute('path'))
             .toBe(edge('outbound').getAttribute('d'));
         expect(JSON.parse(window.localStorage.getItem(storageKey))['application:audioapp.exe']).toEqual({ palette: 'ocean', outgoing: 'flow' });
         await act(async () => preset('Circuit').click());
@@ -292,7 +292,7 @@ test('block appearance saves a palette and styles only outgoing links', async ()
         await renderGraph(-12, { mute: true });
         expect(levelDots('outbound')).toHaveLength(0);
         expect(edge('outbound').style.strokeDasharray).toBe('none');
-        const segment = () => container.querySelector('[data-testid="rf__edge-outbound"] .routing-level-segments');
+        const segment = () => container.querySelector('[data-testid="rf__edge-outbound"] [data-testid="cable-level-segments"]');
         await act(async () => preset('Segments').click());
         await renderGraph(-30);
         const quietDash = parseFloat(segment().getAttribute('stroke-dasharray'));
@@ -306,21 +306,21 @@ test('block appearance saves a palette and styles only outgoing links', async ()
         await renderGraph(-12, { mute: true });
         expect(segment()).toBeNull();
         await act(async () => preset('VU meter').click());
-        const meter = () => container.querySelector('.routing-cable-meter');
-        const barHeight = () => Number(meter().querySelector('.routing-cable-meter-fill').getAttribute('height'));
+        const meter = () => container.querySelector('[data-testid="cable-meter"]');
+        const barHeight = () => Number(meter().querySelector('[data-testid="cable-meter-fill"]').getAttribute('height'));
         await renderGraph(-30);
         const meterPosition = meter().style.offsetDistance;
         expect(meterPosition).toBe('50%');
         expect(meter().getAttribute('viewBox')).toBe('0 0 44 44');
-        expect(container.querySelector('.routing-cable-label.wasapi')).toBeNull();
-        expect(meter().querySelector('.routing-cable-meter-code').textContent).toBe('WA');
+        expect(container.querySelector('[data-cable-label="outbound"][data-label-text]')).toBeNull();
+        expect(meter().querySelector('[data-testid="cable-meter"] text').textContent).toBe('WA');
         const quietBar = barHeight();
         await renderGraph(-12);
         expect(barHeight()).toBeGreaterThan(quietBar);
         expect(meter().style.offsetDistance).toBe(meterPosition);
         await renderGraph(-12, { mute: true });
         expect(barHeight()).toBe(0);
-        expect(container.querySelectorAll('.routing-cable-meter')).toHaveLength(1);
+        expect(container.querySelectorAll('[data-testid="cable-meter"]')).toHaveLength(1);
         expect(JSON.parse(window.localStorage.getItem(storageKey))['application:audioapp.exe'].outgoing).toBe('level-meter');
         await act(async () => Simulate.keyDown(preset('VU meter'), { key: 'ArrowLeft' }));
         expect(document.activeElement.textContent).toBe('Appearance…');
@@ -540,8 +540,8 @@ test('ports expose native graph handles and click routing remains available', as
         const source = container.querySelector('[data-port-id="virtual:TimoxVasio:42:output:1"]');
         const destination = container.querySelector('[data-port-id="physical:device:output:1"]');
         // React Flow presents these handles visually; the port buttons carry the accessible action.
-        expect(source.querySelector('.react-flow__handle-right')).not.toBeNull();
-        expect(destination.querySelector('.react-flow__handle-left')).not.toBeNull();
+        expect(source.querySelector('[data-handlepos="right"]')).not.toBeNull();
+        expect(destination.querySelector('[data-handlepos="left"]')).not.toBeNull();
         await act(async () => Simulate.click(source));
         await act(async () => Simulate.click(destination));
         expect(onToggleRoute).toHaveBeenCalledTimes(1);
