@@ -10,13 +10,7 @@ Audit du 3 décembre 2026 sur `main`, au commit `52d110d` (`1.3.1-alpha.1`). La 
 | `npm run contract-test` | 7 tests réussis. |
 | `npm run react-build` | Compilation réussie. Build React utilisé pour les captures. |
 
-Captures Chromium à 1 360 × 860, avec un graphe et un module SSL 12 simulés. Les PNG restent dans le dossier local `build/`.
-
-| Vue | Clair | Sombre |
-|---|---|---|
-| Routage | [Capture](../build/adherences-clair-routage.png) | [Capture](../build/adherences-sombre-routage.png) |
-| À propos | [Capture](../build/adherences-clair-a-propos.png) | [Capture](../build/adherences-sombre-a-propos.png) |
-| SSL 12 | [Capture](../build/adherences-clair-ssl12.png) | [Capture](../build/adherences-sombre-ssl12.png) |
+L’audit initial a utilisé des captures locales Chromium à 1 360 × 860, avec un graphe et un module SSL 12 simulés. Les [captures versionnées après la refonte](design-system-captures) couvrent notamment Routage, À propos et SSL 12 en clair et en sombre.
 
 ## Verdicts par tâche
 

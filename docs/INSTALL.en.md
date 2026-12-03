@@ -39,7 +39,7 @@ Get-ChildItem "C:\Program Files\Steinberg\VirtualASIO\1.2.7\TimoxVasio.dll"
 
 The expected driver is `TimoxVasio`. It advertises 256 inputs and 256 outputs; each application only exposes the channels it actually allocates with `createBuffers`.
 
-Start order: launch Timox VASIO Control **before** opening TimoxVasio in an audio application. In **Configuration**, choose the physical ASIO driver, then a sample rate and buffer size it accepts. The engine listens on `127.0.0.1`, port `52525` when free, otherwise a port chosen at startup and announced by the `api.ready` event; Control displays it. The engine must keep running even if the Control window is closed. A route saved for an absent application stays in `configuredRoutes` and moves to `routes` when its channels open.
+Launch the TimoxVasio interface before selecting its driver in an audio application. Under **Audio setup → ASIO**, select a physical driver and a supported sample rate and buffer size. The engine API listens on `127.0.0.1` and announces its port in the `api.ready` event. Closing the interface leaves the engine running. A route saved for an absent application stays in `configuredRoutes` and becomes active in `routes` when its channels open.
 
 In a clone of the repository, `pwsh -NoProfile -File .\tests\verify-installed-stack.ps1` checks the driver registration and the installed engine.
 
@@ -65,4 +65,4 @@ Uninstalling Setup also removes the driver registration if it still points to it
 pwsh -NoProfile -File .\register_drivers.ps1 uninstall
 ```
 
-The command removes the ASIO and COM registration. The files under `C:\Program Files\Steinberg\VirtualASIO\` must be deleted by hand once the audio applications are closed. Timox VASIO Control is uninstalled from Windows settings.
+The command removes the ASIO and COM registration. For a manual installation, delete the installed DLL in `C:\Program Files\Steinberg\VirtualASIO\1.2.7\` after closing audio applications. For a Setup installation, uninstall **TimoxVasio** from Windows Settings.

@@ -6,6 +6,8 @@ Le build unifié configure CMake depuis la racine du dépôt et construit `Timox
 
 `engine/CMakeLists.txt` construit un exécutable autonome avec son propre `src/`. Ce sous-arbre correspond à l’extraction du 26 octobre 2026, qui inclut des modifications locales décrites dans le manifeste. La commande de vérification du manifeste prend cette extraction comme référence. [Extraction autonome](../engine/MIGRATION.md) · [CMake autonome](../engine/CMakeLists.txt)
 
+Les contrôles des manifestes d’extraction signalent actuellement des écarts. La comparaison des fichiers versionnés donne 20 empreintes différentes pour `engine/` et 2 pour `pwar/`. Le premier écart signalé par chaque script concerne respectivement le contrat OpenAPI de l’extraction et le compte rendu de qualification PWAR. Les fichiers d’extraction conservent leurs références d’origine. Les vérifications du contrat GUI et de l’empaquetage 1.3.1 passent avec le verrou de release.
+
 ## Écarts sur les fichiers communs
 
 Le décompte utilise `git ls-files src/ engine/src/`, limité aux fichiers directement sous chaque dossier, puis compare les SHA-256 pour chaque nom commun. L’étape 0 comptait 61 fichiers dans `src/` et 47 dans `engine/src/`. La tâche 7 a ajouté `connection_recovery_store.h` dans `src/`. Il y a toujours 41 noms communs, dont 17 différents au niveau des octets. Les différences de contenu ont été relues avec `git diff --no-index --ignore-cr-at-eol -- engine/src/<fichier> src/<fichier>`.

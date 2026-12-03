@@ -39,7 +39,7 @@ Get-ChildItem "C:\Program Files\Steinberg\VirtualASIO\1.2.7\TimoxVasio.dll"
 
 Le pilote attendu est `TimoxVasio`. Il annonce 256 entrées et 256 sorties ; chaque application n'expose que les canaux qu'elle alloue réellement avec `createBuffers`.
 
-Ordre de lancement : démarrer Timox VASIO Control **avant** d'ouvrir TimoxVasio dans une application audio. Dans **Configuration**, choisir le pilote ASIO physique, puis la fréquence et la taille de buffer qu'il accepte. Le moteur écoute sur `127.0.0.1`, port `52525` s'il est libre, sinon un port choisi au démarrage et annoncé par l'événement `api.ready` ; Control l'affiche. Le moteur doit rester lancé même si la fenêtre de Control est fermée. Une route enregistrée pour une application absente reste dans `configuredRoutes` et passe dans `routes` quand ses canaux s'ouvrent.
+Démarrer l’interface TimoxVasio avant de sélectionner son pilote dans une application audio. Dans **Audio setup → ASIO**, choisir le pilote physique, puis une fréquence et une taille de bloc acceptées. L’API du moteur écoute sur `127.0.0.1`. Le moteur annonce son port dans l’événement `api.ready`. Fermer l’interface laisse le moteur en marche. Une route enregistrée pour une application absente figure dans `configuredRoutes` et devient active dans `routes` lorsque ses canaux s’ouvrent.
 
 Dans un clone du dépôt, `pwsh -NoProfile -File .\tests\verify-installed-stack.ps1` contrôle l'enregistrement du pilote et le moteur installé.
 
@@ -65,4 +65,4 @@ La désinstallation du Setup retire aussi l'enregistrement du pilote, uniquement
 pwsh -NoProfile -File .\register_drivers.ps1 uninstall
 ```
 
-La commande retire l'enregistrement ASIO et COM. Les fichiers sous `C:\Program Files\Steinberg\VirtualASIO\` restent à supprimer à la main, une fois les applications audio fermées. Timox VASIO Control se désinstalle depuis les paramètres Windows.
+La commande retire l’enregistrement ASIO et COM. Pour une installation manuelle, supprimer la DLL installée dans `C:\Program Files\Steinberg\VirtualASIO\1.2.7\` une fois les applications audio fermées. Pour une installation faite par Setup, désinstaller **TimoxVasio** depuis les paramètres Windows.
