@@ -4,8 +4,10 @@ import RoutingPatchbay from './RoutingPatchbay';
 
 jest.mock('@xyflow/react', () => ({
     ReactFlow: ({ edges }) => <pre data-testid="edges">{JSON.stringify(edges)}</pre>,
+    ReactFlowProvider: ({ children }) => children,
     Background: () => null,
     useNodesState: nodes => [nodes, () => {}, () => {}],
+    useReactFlow: () => ({ getNodes: () => [], zoomIn: () => {}, zoomOut: () => {}, fitView: () => {} }),
     Position: { Left: 'left', Right: 'right' }
 }));
 

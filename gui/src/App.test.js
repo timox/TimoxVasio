@@ -787,7 +787,11 @@ test('performance view explains physical buffer measurements without suggesting 
     let onEvent;
     const measured = { ...state, engine: { ...state.engine, state: 'running', sampleRate: 48000, bufferFrames: 1024 },
         virtualDrivers: [{ ...state.virtualDrivers[0], clients: [{ ...state.virtualDrivers[0].clients[0],
-            processCpuPercent: 6.25, processCpuWindowMs: 2000 }] }],
+            processCpuPercent: 6.25, processCpuWindowMs: 2000,
+            activity: { available: true, stable: true, state: 'running', callbackCount: 123, exchangedFrames: 125952, lastCallbackAgeMs: 20 }
+        }, { ...state.virtualDrivers[0].clients[0], pid: 43,
+            activity: { available: true, stable: true, state: 'running', callbackCount: 456, exchangedFrames: 466944, lastCallbackAgeMs: 900 }
+        }] }],
         routes: [{ id: 'test-route', sourceEndpointId: 'virtual:TimoxVasio:42:output:1',
         destinationEndpointId: 'physical:interface-1:output:1', gainDb: 0, mute: false }], bufferHealth: { state: 'healthy', sampleRate: 48000,
         bufferFrames: 1024, windowDurationMs: 5000, callbackCount: 235,
@@ -825,6 +829,24 @@ test('performance view explains physical buffer measurements without suggesting 
         expect(container.querySelector('.routed-app-cpu')?.textContent).toContain('6.3%');
         expect(container.querySelector('.routed-app-cpu')?.textContent).toContain('112.5%');
         expect(container.querySelector('.callback-over-budget')?.textContent).toContain('Audio deadline exceeded');
+        await act(async () => Simulate.click([...container.querySelectorAll('.view-tabs button')]
+            .find(button => button.textContent === 'Routing')));
+        const lamps = [...container.querySelectorAll('.patchbay-activity')];
+        const lamp = lamps.find(button => button.getAttribute('aria-label').includes('PID 43'));
+        expect(lamps.find(button => button.getAttribute('aria-label').includes('PID 42')).classList.contains('active')).toBe(true);
+        expect(lamp.classList.contains('active')).toBe(false);
+        expect(container.querySelector('.patchbay-capacity').textContent).not.toContain('frames exchanged');
+        await act(async () => Simulate.click(lamp));
+        expect(container.querySelector('#performance-tab-applications').getAttribute('aria-selected')).toBe('true');
+        const cards = container.querySelectorAll('.routed-app-card');
+        expect(cards).toHaveLength(1);
+        expect(container.querySelector('.application-performance-heading h2').textContent).toContain('AudioApp.exe · PID 43');
+        expect(cards[0].textContent).toContain('ASIO callbacks456');
+        expect(cards[0].textContent).toContain('Frames exchanged466944');
+        expect(cards[0].querySelectorAll('.analysis-chart')).toHaveLength(2);
+        await act(async () => Simulate.click(container.querySelector('.routed-app-heading button')));
+        expect(container.querySelector('.routed-app-card').textContent).toContain('PID 42');
+        await act(async () => Simulate.click(container.querySelector('#performance-tab-callback')));
         expect(container.querySelector('.transport-health')?.textContent).toContain('—');
         await act(async () => onEvent({ event: 'audio.meter', payload: { endpointId: 'virtual:TimoxVasio:42:output:1', peakDbfs: -12, underruns: 2, overruns: 1 } }));
         expect(container.querySelector('.transport-table')?.textContent).toContain('AudioApp.exe output21');

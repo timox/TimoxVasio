@@ -26,6 +26,12 @@ Dans **Routing**, les blocs et les ports du graphe représentent les canaux publ
 
 Un clic droit sur un câble ouvre **Edit this connection…** pour modifier son gain, son mute, son libellé et son apparence. Un clic droit sur un bloc ouvre **Appearance…** pour choisir sa palette et le style de ses câbles sortants. Un câble peut adopter une des douze nuances de cette palette. Sa nuance suit les changements de palette. Les pastilles **VU meter** indiquent le niveau LUFS estimé après gain et montrent un libellé court. Le libellé complet reste accessible dans l’éditeur de connexion.
 
+Le style **Circuit** utilise des angles arrondis pour contourner les blocs quand l’espace le permet. La flèche du titre replie le bloc ou le rouvre sur les ports connectés. **+N unused ports** affiche aussi les ports inutilisés du bloc. **Expand all** rouvre tous les blocs sur leurs ports connectés.
+
+La barre d’outils au-dessus du graphe réunit la recherche, les profils, les commandes de zoom, de recentrage et de disposition automatique. Le menu **Graph view** regroupe les actions sur les blocs et les connexions. L’icône soleil ou lune dans l’en-tête change le thème de l’application. Chaque palette de bloc et ses variantes de câble s’adaptent au thème choisi.
+
+Le voyant d’un bloc ASIO s’allume lorsque des callbacks récents sont observés. Clique sur le voyant pour ouvrir **Performance → Applications** sur ce processus. Les compteurs cumulés et les débits de callbacks et de trames sur la dernière minute sont affichés ensemble. Un trait ambre plus fin relie les mesures connues de part et d’autre d’une absence de données.
+
 Pour vérifier une route, ajouter **Add signal generator** depuis le fond du graphe, relier la sortie du générateur et appliquer la configuration. Démarrer le signal depuis son bloc. Il suit les routes actives et leurs réglages de gain et de mute.
 
 ## Audio Windows et SSL 12

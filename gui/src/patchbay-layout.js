@@ -1,6 +1,7 @@
 const columnGap = 160;
 const rowGap = 72;
 const groupGap = 112;
+export const patchbayNodeWidth = 380;
 const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 const positive = (value, fallback) => Number.isFinite(value) && value > 0 ? value : fallback;
 
@@ -20,7 +21,7 @@ export const arrangePatchbayNodes = (nodes, edges = []) => {
     });
     const size = id => {
         const node = byId.get(id);
-        return { width: Math.max(320, positive(node.measured?.width, 320)),
+        return { width: positive(node.measured?.width, patchbayNodeWidth),
             height: positive(node.measured?.height, positive(node.data?.layoutHeight, 150)) };
     };
     // Collapse strongly connected components before assigning directed ranks.

@@ -208,9 +208,9 @@ test('block appearance saves a palette and styles only outgoing links', async ()
     const preset = label => [...document.querySelectorAll('[role="menuitemradio"]')].find(button => button.textContent.includes(label));
     const edge = id => container.querySelector(`[data-testid="rf__edge-${id}"] .react-flow__edge-path`);
     const levelDots = id => [...container.querySelectorAll(`[data-testid="rf__edge-${id}"] .routing-level-dot`)];
-    const renderGraph = (shortTermLufs, changes, peakDbfs = -12) => {
+    const renderGraph = (shortTermLufs, changes, peakDbfs = -12, darkMode = false) => {
         const currentRoutes = [inbound, { ...outbound, ...changes }];
-        return act(async () => root.render(<RoutingPatchbay sourceGroups={[appSource, sourceGroups[1]]}
+        return act(async () => root.render(<RoutingPatchbay darkMode={darkMode} sourceGroups={[appSource, sourceGroups[1]]}
             destinationGroups={[appInput, wasapi]} routes={currentRoutes} confirmedRoutes={currentRoutes}
             activeRoutes={[inbound, { ...currentRoutes[1], sourceEndpointId: runtimeOutput.id }]}
             meters={{ [runtimeOutput.id]: { peakDbfs, shortTermLufs },
@@ -234,6 +234,16 @@ test('block appearance saves a palette and styles only outgoing links', async ()
         routeVisuals = { [routeKey]: { variant: 4, label: 'Headphone', outgoing: 'arc' } };
         await renderGraph(-30);
         expect(edge('outbound').style.stroke).toBe(cableVariants(blockPalette('ocean'))[4]);
+        const savedAppearance = window.localStorage.getItem(storageKey);
+        await renderGraph(-30, undefined, -12, true);
+        const darkOcean = blockPalette('ocean', true);
+        expect(block.dataset.blockPalette).toBe('ocean');
+        expect(block.style.getPropertyValue('--block-header')).toBe(darkOcean.header);
+        expect(edge('outbound').style.stroke).toBe(cableVariants(darkOcean)[4]);
+        expect(edge('inbound').style.stroke).toBe(blockPalette('default', true).cable);
+        expect(window.localStorage.getItem(storageKey)).toBe(savedAppearance);
+        await renderGraph(-30);
+        expect(edge('outbound').style.stroke).toBe(cableVariants(blockPalette('ocean'))[4]);
         expect(edge('outbound').getAttribute('d')).toMatch(/ Q/);
         expect(container.querySelector('.routing-cable-label.wasapi').textContent).toBe('Headphone');
         await act(async () => preset('Amber').click());
@@ -246,6 +256,11 @@ test('block appearance saves a palette and styles only outgoing links', async ()
         expect(container.querySelector('[data-testid="rf__edge-outbound"] .routing-flow-marker animateMotion').getAttribute('path'))
             .toBe(edge('outbound').getAttribute('d'));
         expect(JSON.parse(window.localStorage.getItem(storageKey))['application:audioapp.exe']).toEqual({ palette: 'ocean', outgoing: 'flow' });
+        await act(async () => preset('Circuit').click());
+        expect(edge('outbound').getAttribute('d')).toMatch(/[LQ]/);
+        expect(edge('inbound').getAttribute('d')).toMatch(/C/);
+        expect(edge('outbound').style.strokeDasharray).toBe('none');
+        expect(JSON.parse(window.localStorage.getItem(storageKey))['application:audioapp.exe'].outgoing).toBe('circuit');
         await act(async () => preset('Level').click());
         const cableWidth = edge('outbound').style.strokeWidth;
         const dots = levelDots('outbound');
@@ -757,10 +772,11 @@ test('a running process owns its output and saved-profile input in one zoomable 
         expect(node.querySelector('.patchbay-node-inputs [data-port-id="virtual:TimoxVasio:app:scsynth.exe:input:1"]')).not.toBeNull();
         expect(node.querySelector('.patchbay-node-outputs [data-port-id="virtual:TimoxVasio:42:output:1"]')).not.toBeNull();
         expect(node.textContent).toContain('In 1/1 · Out 1/1 used');
-        await act(async () => Simulate.click(container.querySelector('[aria-label="Zoom out"]')));
-        expect(container.querySelector('.patchbay-flow-controls')).not.toBeNull();
-        await act(async () => Simulate.click(container.querySelector('[aria-label="Zoom in"]')));
-        expect(container.querySelector('.patchbay-flow')).not.toBeNull();
+        const toolbar = container.querySelector('[aria-label="Routing graph controls"]');
+        for (const label of ['Zoom out', 'Zoom in', 'Recenter graph', 'Auto-arrange']) {
+            expect(toolbar.querySelector(`[aria-label="${label}"]`)).not.toBeNull();
+        }
+        expect(container.querySelector('.patchbay-flow .patchbay-flow-controls')).toBeNull();
     } finally {
         await act(async () => root.unmount());
         container.remove();
@@ -826,4 +842,51 @@ test('global expansion hides unused ports again and counts capacity independentl
         expect(capacity()).toBe('In 0/12 · Out 1/8 used');
         expect(container.querySelector('.patchbay-search input').value).toBe('');
     } finally { await act(async () => root.unmount()); container.remove(); }
+});
+
+test('a large block can reveal its unused ports without hiding connected ports', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const storageKey = 'timoxvasio.patchbay.appearance.v1';
+    const storedAppearance = window.localStorage.getItem(storageKey);
+    const linked = sourceGroups[0].endpoints[0];
+    const extras = Array.from({ length: 10 }, (_, index) => ({
+        id: `virtual:TimoxVasio:42:output:${index + 2}`, name: `Out ${index + 2}`
+    }));
+    const sources = [{ ...sourceGroups[0], alwaysVisible: true, endpoints: [linked, ...extras] }];
+    const route = { id: 'route', sourceEndpointId: linked.id, destinationEndpointId: destinationGroups[0].endpoints[0].id };
+    const container = document.createElement('div'); document.body.appendChild(container);
+    const root = createRoot(container);
+    const port = endpoint => container.querySelector(`[data-port-id="${endpoint.id}"]`);
+    const toggle = () => container.querySelector('[data-node-key="process:app"] .patchbay-unused-ports');
+    const header = () => container.querySelector('[data-node-key="process:app"] .patchbay-disclosure-button');
+    try {
+        await act(async () => root.render(<RoutingPatchbay sourceGroups={sources} destinationGroups={[destinationGroups[0]]} routes={[route]} />));
+        expect(port(linked)).not.toBeNull();
+        expect(port(extras[0])).toBeNull();
+        expect(toggle().textContent).toBe('+10 unused ports');
+        await act(async () => Simulate.click(toggle()));
+        expect(toggle().getAttribute('aria-expanded')).toBe('true');
+        expect(JSON.parse(window.localStorage.getItem(storageKey))['application:audioapp.exe'].showUnusedPorts).toBe(true);
+        expect(port(extras[0])).not.toBeNull();
+        await act(async () => Simulate.click(toggle()));
+        expect(port(extras[0])).toBeNull();
+        expect(port(linked)).not.toBeNull();
+        await act(async () => Simulate.click(toggle()));
+        await act(async () => Simulate.click(header()));
+        expect(header().getAttribute('aria-expanded')).toBe('false');
+        expect(port(linked)).toBeNull();
+        await act(async () => Simulate.click(header()));
+        expect(port(linked)).not.toBeNull();
+        expect(port(extras[0])).toBeNull();
+        expect(toggle().getAttribute('aria-expanded')).toBe('false');
+        await act(async () => Simulate.click(toggle()));
+        const expandAll = [...container.querySelectorAll('button')].find(button => button.textContent === 'Expand all');
+        await act(async () => Simulate.click(expandAll));
+        expect(port(linked)).not.toBeNull();
+        expect(port(extras[0])).toBeNull();
+    } finally {
+        await act(async () => root.unmount()); container.remove();
+        if (storedAppearance === null) window.localStorage.removeItem(storageKey);
+        else window.localStorage.setItem(storageKey, storedAppearance);
+    }
 });

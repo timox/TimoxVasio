@@ -26,6 +26,12 @@ In **Routing**, the graph shows blocks and ports for the channels published by t
 
 Right-click a cable and choose **Edit this connection…** to change its gain, mute, label, and appearance. Right-click a block and choose **Appearance…** to set its palette and the style of its outgoing cables. An individual cable can use one of twelve shades of that palette. Its shade follows palette changes. **VU meter** badges show estimated loudness after gain and display a short label. Edit the connection to see its full label.
 
+The **Circuit** style uses rounded corners to route around blocks when space allows. The arrow in the header collapses the block or reopens it with its connected ports visible. **+N unused ports** also shows the unused ports. **Expand all** reopens all blocks with their connected ports visible.
+
+The toolbar above the graph includes search, profiles, zoom, recentering, and automatic layout. **Graph view** groups block and connection actions. The sun or moon icon in the header changes the application theme. Each block palette and its cable variants adapt to the selected theme.
+
+The light on an ASIO client block turns on when recent callbacks are observed. Click it to open **Performance → Applications** for that process. The cumulative counters appear alongside callback and frame rates for the last minute. A thinner amber line connects the last known readings on either side of missing data.
+
 To check a route, choose **Add signal generator** from the graph background, connect the generator output, and apply the configuration. Start the signal on the generator block. It follows active routes and their gain and mute settings.
 
 ## Windows audio and SSL 12

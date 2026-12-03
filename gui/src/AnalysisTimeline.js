@@ -2,32 +2,51 @@ import React, { useMemo, useState } from 'react';
 
 const timeLabel = time => new Date(time).toLocaleTimeString();
 
-function LineChart({ points, title, color = '#198594', unit = '%' }) {
+export function LineChart({ points, title, color = '#198594', unit = '%', limit = 100, emptyMessage, gapColor }) {
     const values = points.filter(point => Number.isFinite(point.value));
-    const maximum = Math.max(100, ...values.map(point => point.value));
+    const maximum = Math.max(limit ?? 1, ...values.map(point => point.value));
     const first = points[0]?.time || 0;
     const last = points[points.length - 1]?.time || first + 1;
     const x = time => 42 + (time - first) * 534 / Math.max(1, last - first);
     const y = value => 126 - Math.min(maximum, Math.max(0, value)) * 104 / maximum;
     const runs = [];
+    const gaps = [];
     let run = [];
+    let gapStart;
     points.forEach(point => {
-        if (Number.isFinite(point.value)) run.push(`${x(point.time)},${y(point.value)}`);
-        else if (run.length) { runs.push(run); run = []; }
+        if (Number.isFinite(point.value)) {
+            const position = `${x(point.time)},${y(point.value)}`;
+            if (gapStart) gaps.push(`${gapStart} ${position}`);
+            gapStart = undefined;
+            run.push(position);
+        } else {
+            if (run.length) {
+                if (gapColor) gapStart = run.at(-1);
+                runs.push(run);
+                run = [];
+            }
+            if (point.breakLine) gapStart = undefined;
+        }
     });
     if (run.length) runs.push(run);
     const latest = values[values.length - 1];
     return <div className="analysis-chart">
         <div className="analysis-chart-heading"><h3>{title}</h3><strong>{latest ? `${latest.value.toFixed(1)}${unit}` : 'No sample yet'}</strong></div>
-        <svg viewBox="0 0 600 160" role="img" aria-label={`${title} over time`}>
+        {emptyMessage && !values.length ? <p className="hint">{emptyMessage}</p> : <svg viewBox="0 0 600 160" role="img" aria-label={`${title} over time`}>
             <line x1="42" x2="576" y1="126" y2="126" className="analysis-grid" />
-            <line x1="42" x2="576" y1={y(100)} y2={y(100)} className="analysis-limit" />
-            <text x="2" y="27">{maximum.toFixed(0)}{unit}</text><text x="8" y="130">0</text>
-            {runs.map((line, index) => <polyline key={index} points={line.join(' ')} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" />)}
-            {values.length === 1 && <circle cx={x(latest.time)} cy={y(latest.value)} r="4" fill={color} />}
+            {limit !== null && <line x1="42" x2="576" y1={y(limit)} y2={y(limit)} className="analysis-limit" />}
+            <text x="2" y="27">{maximum.toFixed(0)}{limit === null ? '' : unit}</text><text x="8" y="130">0</text>
+            {gaps.map((line, index) => <polyline key={index} points={line} fill="none" stroke={gapColor} strokeWidth="1" />)}
+            {runs.map((line, index) => {
+                if (line.length === 1) {
+                    const [cx, cy] = line[0].split(',');
+                    return <circle key={index} cx={cx} cy={cy} r="4" fill={color} />;
+                }
+                return <polyline key={index} points={line.join(' ')} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" />;
+            })}
             <text x="42" y="152">{first ? timeLabel(first) : '—'}</text>
             <text x="516" y="152">{last > first ? timeLabel(last) : '—'}</text>
-        </svg>
+        </svg>}
     </div>;
 }
 

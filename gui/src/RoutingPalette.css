@@ -26,7 +26,10 @@
 .patchbay .connection.scmixer-internal { opacity: .86; }
 .patchbay .test-signal-marker { fill: #a63e0b; stroke: #fff; stroke-width: 1.5; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .patchbay .test-signal-marker { display: none; } }
-.patchbay .routing-cable-label { position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center; width: max-content; gap: 4px; padding: 2px 5px; border: 1px solid; border-radius: 4px; background: #fff; box-shadow: 0 1px 3px #26364430; font-size: 10px; font-weight: 700; line-height: 14px; white-space: nowrap; pointer-events: none; }
+.patchbay .routing-cable-label { position: absolute; transform: translate(calc(-50% + var(--cable-label-x, 0px)), calc(-50% + var(--cable-label-y, 0px))); display: flex; align-items: center; width: max-content; gap: 4px; padding: 2px 5px; border: 1px solid; border-radius: 4px; background: #fff; box-shadow: 0 1px 3px #26364430; font-size: 10px; font-weight: 700; line-height: 14px; white-space: nowrap; pointer-events: none; }
+.routing-cable-label:is([data-cable-tether="above"], [data-cable-tether="below"])::before { content: ''; position: absolute; left: 50%; width: 1px; height: var(--cable-tether-length); background: currentColor; }
+.routing-cable-label[data-cable-tether="above"]::before { bottom: 100%; }
+.routing-cable-label[data-cable-tether="below"]::before { top: 100%; }
 .patchbay .routing-cable-label.asio { color: #24536d; border-color: #326984; background: #e5eef4; }
 .patchbay .routing-cable-label.wasapi { color: #225e57; border-color: #28736b; background: #e4f0ed; }
 .patchbay .routing-cable-label.test-signal-label { color: #81320e; border-color: #a63e0b; background: #fff1dd; }

@@ -4,6 +4,8 @@ import './App.css';
 import './ProfessionalTheme.css';
 import './Workspace.css';
 import './RoutingPalette.css';
+import './DarkTheme.css';
+import AppThemeToggle, { useAppTheme } from './AppThemeToggle';
 import AudioHelpDialog, { AudioHelpContent } from './AudioHelpDialog';
 import ContextHelp from './ContextHelp';
 import SectionTabs from './SectionTabs';
@@ -17,7 +19,8 @@ import WasapiEndpointPicker from './WasapiEndpointPicker';
 import AudioFlowIcon from './AudioFlowIcon';
 import QuickRouting from './QuickRouting';
 import BufferTimingDiagram from './BufferTimingDiagram';
-import AnalysisTimeline from './AnalysisTimeline';
+import AnalysisTimeline, { LineChart } from './AnalysisTimeline';
+import { clientCounterRates } from './client-counter-rates';
 import AudioRecordingPanel from './AudioRecordingPanel';
 import { readHardwareTransfer, routesForOtherDrivers, saveHardwareTransfer, transferRoutesToDriver } from './hardware-transfer';
 import { readRouteVisuals, routeVisualKey, saveRouteVisuals } from './route-visuals';
@@ -34,6 +37,7 @@ const readMigrationLog = () => {
 };
 
 function App() {
+    const { darkMode, toggleTheme } = useAppTheme();
     useEffect(() => { document.title = applicationProductName; }, []);
     const [connectionError, setConnectionError] = useState('Connecting to engine…');
     const [apiState, setApiState] = useState(null);
@@ -73,6 +77,14 @@ function App() {
     const [helpTopic, setHelpTopic] = useState(null);
     const [analysisTab, setAnalysisTab] = useState('timeline');
     const [performanceTab, setPerformanceTab] = useState('callback');
+    const [performanceClient, setPerformanceClient] = useState(null);
+    const performanceClientPid = performanceClient?.pid ?? null;
+    const applicationPerformanceHeading = useRef(null);
+    useEffect(() => {
+        if (activeView === 'performance' && performanceTab === 'applications' && performanceClientPid !== null) {
+            applicationPerformanceHeading.current?.focus();
+        }
+    }, [activeView, performanceTab, performanceClientPid]);
     const [apiTab, setApiTab] = useState('swagger');
     const [wasapiTab, setWasapiTab] = useState('devices');
     const [diagnostics, setDiagnostics] = useState({ level: 'info', entries: [] });
@@ -195,12 +207,17 @@ function App() {
                 /^virtual:TimoxVasio:(\d+):/.exec(id)?.[1]).filter(Boolean).map(Number)));
         const clients = (state.virtualDrivers?.flatMap(driver => driver.clients || []) || [])
             .filter(client => routedPids.has(client.pid));
-        if (!state.bufferHealth && !window && !clients.some(client => typeof client.processCpuPercent === 'number')) return;
+        const clientCounters = (state.virtualDrivers || []).flatMap(driver => (driver.clients || []).flatMap(client =>
+            client.activity?.available && client.activity.stable ? [{ driverId: driver.id, pid: client.pid,
+                processName: client.processName, callbackCount: client.activity.callbackCount,
+                exchangedFrames: client.activity.exchangedFrames }] : []));
+        if (!state.bufferHealth && !window && !clientCounters.length && !clients.some(client => typeof client.processCpuPercent === 'number')) return;
         setPerformanceHistory(current => [...current, {
             time: Date.now(),
             sampleRate: state.engine?.sampleRate,
             bufferFrames: state.engine?.bufferFrames,
             bufferHealth: state.bufferHealth,
+            clientCounters,
             clients: clients.map(client => ({ pid: client.pid, processName: client.processName,
                 cpuPercent: client.processCpuPercent ?? null,
                 callbackWorstNs: window?.clients?.find(item => item.processId === client.pid)?.hostCallback?.worstNs ?? null }))
@@ -513,6 +530,8 @@ function App() {
             return {
                 id: `${driver.id}:${client.pid}:${direction}`,
                 label: `${client.processName} · PID ${client.pid}`,
+                clientPid: client.pid,
+                clientDriverId: driver.id,
                 activity: client.activity,
                 kind: direction === 'output' ? 'virtual-output' : 'virtual-input',
                 endpoints: (direction === 'output' ? driver.outputEndpoints : driver.inputEndpoints)
@@ -959,6 +978,9 @@ function App() {
         [route.sourceEndpointId, route.destinationEndpointId].map(id =>
             /^virtual:TimoxVasio:(\d+):/.exec(id)?.[1]).filter(Boolean).map(Number)));
     const routedClients = (virtualDriver?.clients || []).filter(client => routedPids.has(client.pid));
+    const performanceClients = performanceClient === null ? routedClients :
+        (apiState?.virtualDrivers.find(driver => driver.id === performanceClient.driverId)?.clients || [])
+            .filter(client => client.pid === performanceClientPid);
     const hasStageSamples = hasApplicationPath && [
         ...measurementWindow.clients.flatMap(client => [client.hostCallback, client.ringWrite, client.ringWait]),
         measurementWindow.physical.clientRead, measurementWindow.physical.routing, measurementWindow.physical.outputCopy
@@ -1067,8 +1089,11 @@ function App() {
         <div className={`App view-${activeView}`}>
             <header className="App-header">
                 <div className="brand"><h1><a href="https://github.com/timox/TimoxVasio" target="_blank" rel="noopener noreferrer" title="Open the TimoxVasio GitHub repository">{applicationProductName}</a></h1></div>
-                <div className="status"><span className={`status-light ${engine?.state || 'disconnected'}`} />
-                    {connectionError || `Engine: ${engine?.state || 'pending'}`}</div>
+                <div className="app-header-actions">
+                    <AppThemeToggle darkMode={darkMode} toggleTheme={toggleTheme} />
+                    <div className="status"><span className={`status-light ${engine?.state || 'disconnected'}`} />
+                        {connectionError || `Engine: ${engine?.state || 'pending'}`}</div>
+                </div>
             </header>
             <nav className="view-tabs" aria-label="Application sections">
                 <div className="view-tabs-heading">Sections</div>
@@ -1204,18 +1229,38 @@ function App() {
                     </>}
                 </section>
                 <section className="section routed-app-cpu" id="performance-panel-applications" role="tabpanel" aria-labelledby="performance-tab-applications" hidden={performanceTab !== 'applications'} aria-label="Routed application CPU">
-                    <h2>Routed application load</h2>
-
-                    {routedClients.length === 0 ? <p>No routed ASIO application is active.</p> :
-                        <div className="routed-app-list">{routedClients.map(client => {
-                            const hostCallback = measurementWindow?.clients.find(item => item.processId === client.pid)?.hostCallback;
+                    <div className="routed-app-heading application-performance-heading"><h2 ref={applicationPerformanceHeading} tabIndex={-1}>
+                        {performanceClientPid === null ? 'Routed application load' :
+                            `${performanceClients[0]?.processName || 'ASIO application'} · PID ${performanceClientPid}`}</h2>
+                        {performanceClient && <button type="button" onClick={() => setPerformanceClient(null)}>Show all routed applications</button>}
+                    </div>
+                    {performanceClients.length === 0 ? <p>{performanceClientPid === null ? 'No routed ASIO application is active.' : 'This ASIO client is no longer connected.'}</p> :
+                        <div className="routed-app-list">{performanceClients.map(client => {
+                            const hostCallback = measurementWindow?.clients.find(item => item.processId === client.pid &&
+                                item.driverId === (performanceClient?.driverId || virtualDriver?.id))?.hostCallback;
+                            const activity = client.activity?.available && client.activity.stable ? client.activity : null;
                             const blockPeriodNs = bufferHealth?.blockPeriodNs ||
                                 (engine?.sampleRate && engine?.bufferFrames
                                     ? engine.bufferFrames * 1000000000 / engine.sampleRate : null);
                             const callbackShare = hostCallback && blockPeriodNs
                                 ? hostCallback.worstNs * 100 / blockPeriodNs : null;
                             return <article className="routed-app-card" key={client.pid}>
-                                <div className="routed-app-heading"><h3>{client.processName}</h3><span>PID {client.pid}</span></div>
+                                {!performanceClient && <div className="routed-app-heading"><h3>{client.processName}</h3><span>PID {client.pid}</span></div>}
+                                <div className="routed-app-readings">
+                                    <div><span>ASIO callbacks</span><strong>{activity?.callbackCount ?? '—'}</strong></div>
+                                    <div><span>Frames exchanged</span><strong>{activity?.exchangedFrames ?? '—'}</strong></div>
+                                </div>
+                                {performanceClient && performanceTab === 'applications' && <div className="routed-app-trends">
+                                    <p className="hint">Last minute · sampled about every five seconds · thin amber line for missing readings</p>
+                                    <div className="analysis-chart-grid">
+                                        <LineChart title="ASIO callback rate" unit=" callbacks/s" limit={null} color="var(--accent)" gapColor="var(--warning)"
+                                            emptyMessage="Waiting for two consecutive counter readings."
+                                            points={clientCounterRates(performanceHistory, performanceClient.driverId, client, 'callbackCount')} />
+                                        <LineChart title="Exchanged frame rate" unit=" frames/s" limit={null} color="var(--success)" gapColor="var(--warning)"
+                                            emptyMessage="Waiting for two consecutive counter readings."
+                                            points={clientCounterRates(performanceHistory, performanceClient.driverId, client, 'exchangedFrames')} />
+                                    </div>
+                                </div>}
                                 <div className="routed-app-readings">
                                     <div><span>Windows process CPU</span><strong>{typeof client.processCpuPercent === 'number'
                                         ? `${client.processCpuPercent.toFixed(1)}%` : '—'}</strong>
@@ -1493,7 +1538,7 @@ function App() {
                     <div className="subtopic-panel topic-help" id="wasapi-panel-help" role="tabpanel" aria-labelledby="wasapi-tab-help" hidden={wasapiTab !== 'help'}><AudioHelpContent topic="wasapi" /></div>
                 </section>}
                 {activeView === 'channels' && <section className="section routing-workspace-section">
-                    <RoutingPatchbay sourceGroups={patchbayGroups.sources}
+                    <RoutingPatchbay darkMode={darkMode} sourceGroups={patchbayGroups.sources}
                         destinationGroups={patchbayGroups.destinations} routes={configuration?.routes || []}
                         clientRoutings={apiState?.clientRoutings || []}
                         testSignal={apiState?.testSignal}
@@ -1511,6 +1556,11 @@ function App() {
                         onTransferProcessConnections={moveProcessConnections}
                         onCreateConnection={processName => setRoutingDialog({ kind: 'add', processName })}
                         onShowProcessDetail={processName => setRoutingDialog({ kind: 'process', processName })}
+                        onShowClientPerformance={(driverId, pid) => {
+                            setPerformanceClient({ driverId, pid });
+                            setPerformanceTab('applications');
+                            setActiveView('performance');
+                        }}
                         onCreateBridge={apiState?.apiVersion === '1.1' ? () => setBridgeDialog({ kind: 'add' }) : undefined}
                         onShowNativeAudio={() => setNativeDialogOpen(true)}
                         onConfigurePwar={window.vasio.pwarModuleInstalled ? () => setPwarDialogOpen(true) : undefined}
