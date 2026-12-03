@@ -1,6 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Simulate } from 'react-dom/test-utils';
+import { getByRole } from '@testing-library/dom';
 import App from './App';
 
 jest.mock('./RoutingPatchbay', () => props =>
@@ -32,8 +33,7 @@ async function withApp(check) {
     const root = createRoot(container);
     try {
         await act(async () => root.render(<App />));
-        await act(async () => Simulate.click([...container.querySelectorAll('.view-tabs > button')]
-            .find(button => button.textContent === 'Routing')));
+        await act(async () => Simulate.click(getByRole(container, 'button', { name: 'Routing' })));
         const publish = async message => act(async () => window.vasio.subscribeEvents.mock.calls[0][0](message));
         const read = () => JSON.parse(container.querySelector('[data-testid="graph-observations"]').textContent);
         await check(publish, read);

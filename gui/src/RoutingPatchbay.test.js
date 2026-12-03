@@ -447,6 +447,34 @@ test('channel matrix opens in a dialog and closes with Escape', async () => {
     }
 });
 
+test('a focused cable opens its menu and can be muted by keyboard', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const route = { id: 'keyboard-route', sourceEndpointId: sourceGroups[0].endpoints[0].id,
+        destinationEndpointId: destinationGroups[0].endpoints[0].id, mute: false };
+    const edit = jest.fn();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+        await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups}
+            destinationGroups={destinationGroups} routes={[route]} onEditRoute={edit} />));
+        const cable = getByRole(container, 'group', { name: /^ASIO.*→/ });
+        await act(async () => Simulate.click(cable));
+        expect(queryByRole(document.body, 'dialog')).toBeNull();
+        cable.focus();
+        await act(async () => Simulate.keyDown(cable, { key: 'F10', shiftKey: true }));
+        const menu = within(getByRole(document.body, 'menu', { name: 'Connection actions' }));
+        expect(document.activeElement).toBe(menu.getByRole('menuitem', { name: 'Modify connection…' }));
+        expect(menu.getByRole('menuitem', { name: 'Channel matrix…' })).not.toBeNull();
+        await act(async () => Simulate.keyDown(document.activeElement, { key: 'm' }));
+        expect(edit).toHaveBeenCalledWith(route.id, 'mute', true);
+        expect(queryByRole(document.body, 'menu')).toBeNull();
+    } finally {
+        await act(async () => root.unmount());
+        container.remove();
+    }
+});
+
 test('saved connections can be staged for transfer to an open process', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const oldPort = { id: 'virtual:TimoxVasio:app:traktor4.exe:output:2', name: 'traktor4.exe Out 2 (saved)' };

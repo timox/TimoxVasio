@@ -267,8 +267,25 @@ export function EngineClientProvider({ applicationProductName, children }) {
         return () => window.clearInterval(timer);
     }, []);
 
-    const configurationDirty = !!(apiState && configuration &&
-        JSON.stringify(configuration) !== JSON.stringify(configurationFromState(apiState)));
+    const confirmedDraft = apiState ? configurationFromState(apiState) : null;
+    const configurationDirty = !!(confirmedDraft && configuration &&
+        JSON.stringify(configuration) !== JSON.stringify(confirmedDraft));
+    let pendingChangeCount = 0;
+    if (configurationDirty) {
+        const fields = new Set([...Object.keys(configuration), ...Object.keys(confirmedDraft)]);
+        fields.delete('routes');
+        for (const field of fields) {
+            if (JSON.stringify(configuration[field]) !== JSON.stringify(confirmedDraft[field])) pendingChangeCount++;
+        }
+        const routeKey = route => JSON.stringify([route.sourceEndpointId, route.destinationEndpointId]);
+        const savedRoutes = new Map(confirmedDraft.routes.map(route => [routeKey(route), route]));
+        for (const route of configuration.routes) {
+            const key = routeKey(route);
+            if (JSON.stringify(route) !== JSON.stringify(savedRoutes.get(key))) pendingChangeCount++;
+            savedRoutes.delete(key);
+        }
+        pendingChangeCount += savedRoutes.size;
+    }
     const configurationLocked = applying || engine?.state === 'reconfiguring';
 
     const mergeDraftWith = latest => mergeConfigurationDraft(draftBaseConfiguration.current || latest, configuration, latest);
@@ -310,7 +327,7 @@ export function EngineClientProvider({ applicationProductName, children }) {
 
     return <EngineSessionContext.Provider value={{
         connectionError, apiState, setApiState, engine, configuration, setConfiguration, resetDraft, mergeDraftWith,
-        configurationDirty, configurationLocked, applyConfiguration, applying, setApplying, notice, setNotice,
+        configurationDirty, pendingChangeCount, configurationLocked, applyConfiguration, applying, setApplying, notice, setNotice,
         applicationProfiles, setApplicationProfiles, confirmedProfiles, setConfirmedProfiles,
         profilesLoading, profilesError, setProfilesError, refreshState,
         meters, transportHistory, setTransportHistory, performanceHistory, setPerformanceHistory,

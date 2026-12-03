@@ -2,6 +2,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { BLOCK_PALETTES, OUTGOING_LINK_STYLES, blockPalette } from './routing-appearance';
 import { readThemeNumber } from './theme/read-theme-token';
+import './PatchbayContextMenu.css';
 
 const LinkStyleSample = ({ preset }) => <svg className="routing-style-sample" viewBox="0 0 32 16" aria-hidden="true">
     <path d={preset.id === 'circuit' ? 'M2 12H8Q10 12 10 10V6Q10 4 12 4H29' :
@@ -37,9 +38,15 @@ export default function PatchbayContextMenu({ contextMenu, contextNode, appearan
     const contextMenuInset = readThemeNumber('--space-2');
     const contextMenuTop = contextMenu ? Math.max(contextMenuInset, Math.min(contextMenu.y,
         window.innerHeight - readThemeNumber(contextMenu.appearance ? '--appearance-menu-height' : '--routing-menu-height'))) : contextMenuInset;
+    const contextMenuLeft = `clamp(var(--space-2), ${contextMenu.x}px, calc(100vw - var(--length-360) - var(--space-2)))`;
     const navigateContextMenu = event => {
         const { key } = event;
-        if (key === 'ArrowRight' && event.target.getAttribute('aria-haspopup') === 'menu') {
+        const shortcut = key === 'Enter' || event.altKey || event.ctrlKey || event.metaKey ? null
+            : sections.flatMap(section => section.items).find(item => item && !item.disabled && item.key === key.toLowerCase());
+        if (shortcut) {
+            event.preventDefault();
+            onAction(shortcut.action);
+        } else if (key === 'ArrowRight' && event.target.getAttribute('aria-haspopup') === 'menu') {
             event.preventDefault();
             showAppearance(true);
         } else if (key === 'ArrowLeft' && contextMenu.appearance) {
@@ -57,19 +64,23 @@ export default function PatchbayContextMenu({ contextMenu, contextNode, appearan
     return createPortal(<div className="patchbay-context-menu" role="menu" ref={contextMenuRef}
             aria-label={contextMenu.appearance ? 'Block appearance' : contextMenu.kind === 'pane' ? 'Graph actions' :
                 contextMenu.kind === 'node' ? contextNode?.type === 'process' ? 'Process actions' : 'Block actions' : 'Connection actions'}
-            style={{ left: Math.max(contextMenuInset, contextMenu.x), top: contextMenuTop, maxHeight: `calc(100vh - ${contextMenuTop}px - var(--space-2))` }}
+            style={{ left: contextMenuLeft, top: contextMenuTop, maxHeight: `calc(100vh - ${contextMenuTop}px - var(--space-2))` }}
             onKeyDown={navigateContextMenu}
             onPointerDown={event => event.stopPropagation()}>
 
             {contextMenu.appearance && contextNode ? <BlockAppearanceMenu node={contextNode} appearance={appearance}
-                onChoose={chooseAppearance} onBack={() => showAppearance(false)} /> : sections.map(({ heading, description, items }, index) =>
+                onChoose={chooseAppearance} onBack={() => showAppearance(false)} /> : sections.map(({ heading, description, items, separator }, index) =>
                     <React.Fragment key={index}>
                         {heading && <strong>{heading}</strong>}
                         {description && <p>{description}</p>}
-                        {items.filter(Boolean).map(({ label, action, disabled, opensAppearance }) => <button key={label} type="button" role="menuitem"
-                            className={opensAppearance ? 'routing-appearance-entry' : undefined}
+                        {separator && <hr role="separator" />}
+                        {items.filter(Boolean).map(({ label, action, disabled, opensAppearance, shortcut, key: keyBinding, critical }) => <button key={label} type="button" role="menuitem"
+                            className={opensAppearance ? 'routing-appearance-entry' : critical ? 'patchbay-context-danger' : undefined}
+                            aria-keyshortcuts={keyBinding}
                             aria-haspopup={opensAppearance ? 'menu' : undefined} disabled={disabled}
-                            onClick={opensAppearance ? () => showAppearance(true) : () => onAction(action)}>{label}</button>)}
+                            onClick={opensAppearance ? () => showAppearance(true) : () => onAction(action)}>{label}
+                            {shortcut && <kbd aria-hidden="true">{shortcut}</kbd>}
+                        </button>)}
                     </React.Fragment>)}
         </div>, document.body);
 }

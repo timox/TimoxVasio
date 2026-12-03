@@ -1,0 +1,128 @@
+.App {
+    display: grid;
+    grid-template-columns: var(--nav-width) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+}
+
+.App-header {
+    grid-column: 1 / -1;
+    background: var(--surface-header);
+}
+
+.section-rail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-1);
+    padding-block: var(--space-3);
+    border-inline-end: var(--length-1) solid var(--border-subtle);
+    background: var(--surface-nav);
+    z-index: var(--layer-8);
+}
+
+.section-rail > button {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: var(--nav-target-size);
+    height: var(--nav-target-size);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--text-secondary);
+}
+
+.section-rail > button[aria-current="page"] {
+    background: var(--nav-selected);
+    color: var(--nav-selected-text);
+}
+
+.section-rail svg {
+    width: var(--nav-icon-size);
+    height: var(--nav-icon-size);
+    stroke: currentColor;
+    stroke-width: var(--nav-icon-stroke);
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    fill: none;
+}
+
+.section-rail-tooltip {
+    position: absolute;
+    display: none;
+    inset-inline-start: calc(100% + var(--space-2));
+    padding: var(--space-1) var(--space-2);
+    color: var(--text-primary);
+    background: var(--surface-card);
+    border: var(--length-1) solid var(--border-control);
+    border-radius: var(--radius-control);
+    box-shadow: var(--shadow-overlay);
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.section-rail > button:is(:hover, :focus-visible) .section-rail-tooltip { display: block; }
+.App > .main-content { grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; }
+
+.view-channels > .main-content { gap: var(--space-2); padding: var(--space-2); }
+.view-channels .routing-content { flex: 1; min-height: 0; gap: var(--space-2); }
+.view-channels .routing-workspace-section {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    padding: 0;
+    background: transparent;
+    border: 0;
+}
+
+.routing-workspace-section .patchbay,
+.routing-workspace-section .routing-view-panel,
+.routing-workspace-section .patchbay-workspace {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+}
+
+.routing-workspace-section .patchbay { margin: 0; }
+.routing-workspace-section .patchbay-flow { flex: 1; height: auto; min-height: 0; }
+.routing-workspace-section .routing-view-panel:not([hidden]):last-child { overflow: auto; }
+
+.patchbay-flow .patchbay-legend {
+    position: absolute;
+    inset-inline-start: var(--space-3);
+    inset-block-end: var(--space-3);
+    z-index: var(--layer-4);
+    background: var(--surface-card);
+    border-color: var(--routing-outline);
+    border-radius: var(--radius-control);
+    color: var(--routing-muted-text);
+    font-size: var(--text-badge);
+}
+.patchbay-flow .patchbay-legend > div { display: grid; }
+.patchbay-legend i {
+    display: inline-block;
+    width: var(--handle-size);
+    height: var(--handle-size);
+    margin-inline-end: var(--space-1);
+    border: var(--handle-outline-width) solid currentColor;
+    border-radius: var(--radius-50-percent);
+}
+.patchbay-legend .legend-asio { color: var(--routing-asio); border-radius: var(--handle-radius); }
+.patchbay-legend .legend-application { color: var(--routing-process); }
+.patchbay-legend .legend-wasapi { color: var(--routing-wasapi); }
+.patchbay-legend .legend-scmixer { color: var(--routing-scmixer); }
+.patchbay-legend svg { width: var(--length-22); height: var(--length-8); }
+.legend-pending { stroke: var(--cable-default); stroke-width: var(--cable-sample-width); stroke-dasharray: var(--cable-dash-pending); }
+.legend-muted { stroke: var(--cable-muted); stroke-width: var(--cable-sample-width); stroke-dasharray: var(--cable-dash-muted); }
+.patchbay-flow .react-flow__minimap {
+    width: var(--routing-map-width);
+    height: var(--routing-map-height);
+    margin: var(--space-3);
+    border: var(--length-1) solid var(--routing-outline);
+    border-radius: var(--radius-control);
+    overflow: hidden;
+}

@@ -9,10 +9,7 @@ installPatchbayTestLayout();
 
 const applicationSections = container => within(getByRole(container, 'navigation', { name: 'Application sections' }));
 const sectionButton = (container, name) => applicationSections(container).getByRole('button', { name });
-const applyButton = container => {
-    const name = 'Apply configuration';
-    return applicationSections(container).queryByRole('button', { name }) || getByRole(container, 'button', { name });
-};
+const applyButton = container => getByRole(container, 'button', { name: 'Apply configuration' });
 
 const button = (container, name) => getByRole(container, 'button', { name });
 const activateTab = (container, name) => act(async () => Simulate.click(getByRole(container, 'tab', { name })));
@@ -20,7 +17,7 @@ const tabPanel = (container, name) => {
     const tab = queryByRole(container, 'tab', { name });
     return tab ? document.getElementById(tab.getAttribute('aria-controls')) : null;
 };
-const routingConfiguration = container => within(getByRole(container, 'status', { name: 'Routing configuration' }));
+const routingConfiguration = container => within(getByRole(container, 'group', { name: 'Routing graph controls' }));
 const graph = container => getByRole(container, 'region', { name: 'Graphical connections' });
 const addConnectionDialog = () => within(getByRole(document.body, 'dialog', { name: 'Add a connection' }));
 const processDialog = () => within(getByRole(document.body, 'dialog', { name: 'Process configuration' }));
@@ -576,10 +573,10 @@ test('pending edits can be discarded without applying or deleting saved connecti
         await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         await act(async () => Simulate.click(within(getByRole(container, 'group', { name: 'Routing graph controls' })).getByRole('button', { name: 'Expand all' })));
         await addFromMenu(container, 'virtual:TimoxVasio:42:output:1', 'physical:interface-1:output:1');
-        expect(applicationSections(container).queryByRole('button', { name: /Discard/ })).not.toBeNull();
-        await act(async () => Simulate.click(applicationSections(container).queryByRole('button', { name: /Discard/ })));
+        expect(routingConfiguration(container).queryByRole('button', { name: /Discard/ })).not.toBeNull();
+        await act(async () => Simulate.click(routingConfiguration(container).getByRole('button', { name: /Discard/ })));
         expect(applyConfiguration).not.toHaveBeenCalled();
-        expect(applicationSections(container).queryByRole('button', { name: /Discard/ })).toBeNull();
+        expect(routingConfiguration(container).queryByRole('button', { name: /Discard/ })).toBeNull();
         expect(container.textContent).toContain('Saved connections remain unchanged');
     } finally {
         await act(async () => root.unmount()); container.remove();
@@ -644,7 +641,7 @@ test('quick routing suggests the next free stereo pair and stages both channels 
         await act(async () => Simulate.click(addConnectionDialog().getByRole('button', { name: /Add routes? to draft/ })));
         expect(addConnectionDialog().getByRole('status').textContent).toContain('3–4 → Interface réelle · Outputs 3–4');
         await act(async () => Simulate.click(addConnectionDialog().getByRole('button', { name: /Add routes? to draft/ })));
-        expect(getByRole(container, 'status', { name: 'Routing configuration' }).textContent).toContain('Pending changes');
+        expect(getByRole(container, 'status', { name: 'Routing configuration' }).textContent).toMatch(/changes? pending/i);
         expect(applyConfiguration).not.toHaveBeenCalled();
         await act(async () => Simulate.click(applyButton(container)));
         expect(applyConfiguration.mock.calls[0][0].routes.map(route => [
@@ -713,7 +710,7 @@ test('profiled virtual ports can be routed before their applications open channe
     }
 });
 
-test('a configured but stopped driver can be released from the logs view', async () => {
+test('engine controls are available from the header outside the logs view', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const startAudio = jest.fn().mockResolvedValue({ accepted: true });
     const stopAudio = jest.fn().mockResolvedValue({ accepted: true });
@@ -730,13 +727,13 @@ test('a configured but stopped driver can be released from the logs view', async
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        const logsTab = sectionButton(container, 'Logs');
-        await act(async () => Simulate.click(logsTab));
-        const startButton = getByRole(container, 'button', { name: 'Start audio engine' });
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
+        const header = within(getByRole(container, 'banner'));
+        const startButton = header.getByRole('button', { name: 'Start audio engine' });
         expect(startButton).not.toBeNull();
         await act(async () => { Simulate.click(startButton); await new Promise(resolve => setTimeout(resolve, 200)); });
         expect(startAudio).toHaveBeenCalledTimes(1);
-        const stopButton = getByRole(container, 'button', { name: 'Stop audio engine' });
+        const stopButton = header.getByRole('button', { name: 'Stop audio engine' });
         expect(stopButton).not.toBeNull();
         await act(async () => { await Simulate.click(stopButton); });
         expect(stopAudio).toHaveBeenCalledTimes(1);
@@ -1146,7 +1143,7 @@ test('a connection label and color persist locally without applying audio config
         await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         await act(async () => measureNodes.splice(0).forEach(measure => measure()));
         expect(queryByRole(document.body, 'dialog', { name: /^(Process configuration|Group connection appearance|Connection properties)$/ })).toBeNull();
-        await chooseContextAction(container.querySelector('[data-testid="rf__edge-saved-route"]'), 'Edit this connection…');
+        await chooseContextAction(container.querySelector('[data-testid="rf__edge-saved-route"]'), 'Modify connection…');
         expect(getByRole(document.body, 'textbox', { name: 'Connection label' }).value).toBe('WASAPI L');
         expect(labels()).toEqual([]);
         expect(meterCodes()).toEqual(['L', 'R']);
@@ -1160,8 +1157,7 @@ test('a connection label and color persist locally without applying audio config
         expect(colorVariants().getByRole('button', { pressed: true }).getAttribute('aria-label')).toBe('Variant 4');
         expect(document.body.textContent).toContain('Headphone');
         expect(container.textContent).toContain('Configuration applied');
-        expect(applyButton(container).disabled).toBe(true);
-        await act(async () => { await Simulate.click(applyButton(container)); });
+        expect(queryByRole(container, 'button', { name: 'Apply configuration' })).toBeNull();
         expect(applyConfiguration).not.toHaveBeenCalled();
         await act(async () => root.unmount());
         window.vasio.getState.mockResolvedValue({ ...savedState, routes: [{ ...route, id: 'engine-reassigned-id' }, right] });
@@ -1169,7 +1165,7 @@ test('a connection label and color persist locally without applying audio config
         await act(async () => { root.render(<App />); await Promise.resolve(); });
         await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         await act(async () => measureNodes.splice(0).forEach(measure => measure()));
-        await chooseContextAction(container.querySelector('[data-testid="rf__edge-engine-reassigned-id"]'), 'Edit this connection…');
+        await chooseContextAction(container.querySelector('[data-testid="rf__edge-engine-reassigned-id"]'), 'Modify connection…');
         expect(getByRole(document.body, 'textbox', { name: 'Connection label' }).value).toBe('Headphone');
         expect(labels()).toEqual(['Headphone']);
         expect(colorVariants().getByRole('button', { pressed: true }).getAttribute('aria-label')).toBe('Variant 4');
@@ -1231,8 +1227,7 @@ test('bulk appearance edits update several connections without applying audio co
         const visuals = JSON.parse(window.localStorage.getItem('timoxvasio.route-visuals.v1'));
         expect(routes.map(route => visuals[visualKey(route)])).toEqual(routes.map(() => ({ label: 'Headphone', variant: null })));
         expect(container.textContent).toContain('Configuration applied');
-        expect(applyButton(container).disabled).toBe(true);
-        await act(async () => { await Simulate.click(applyButton(container)); });
+        expect(queryByRole(container, 'button', { name: 'Apply configuration' })).toBeNull();
         expect(applyConfiguration).not.toHaveBeenCalled();
     } finally {
         await act(async () => root.unmount());

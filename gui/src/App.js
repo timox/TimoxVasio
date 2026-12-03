@@ -5,6 +5,7 @@ import './ProfessionalTheme.css';
 import './Workspace.css';
 import './RoutingPalette.css';
 import './DarkTheme.css';
+import './AtelierLayout.css';
 import AppThemeToggle, { useAppTheme } from './AppThemeToggle';
 import AudioHelpDialog, { AudioHelpContent } from './AudioHelpDialog';
 import ContextHelp from './ContextHelp';
@@ -677,6 +678,8 @@ function App() {
     const availableRates = selectedPhysical?.sampleRates || [];
     const bufferSizes = suggestedBufferSizes(selectedPhysical?.bufferSizes);
     const virtualDriver = apiState?.virtualDrivers.find(driver => driver.id === 'TimoxVasio');
+    const hasConnectedAsioClients = (virtualDriver?.clients.length || 0) > 0;
+    const engineControlsBusy = !!engineAction || configurationLocked;
     const bufferHealth = apiState?.bufferHealth;
     const measurements = apiState?.performanceMeasurements;
     const measurementWindow = measurements?.enabled ? measurements.window : null;
@@ -800,21 +803,22 @@ function App() {
                     <AppThemeToggle darkMode={darkMode} toggleTheme={toggleTheme} />
                     <div className="status"><span className={`status-light ${engine?.state || 'disconnected'}`} />
                         {connectionError || `Engine: ${engine?.state || 'pending'}`}</div>
+                    <button type="button" className="engine-start" onClick={() => manageEngine('start')}
+                        disabled={engineControlsBusy || (!connectionError && engine?.state === 'running')}>
+                        {engineAction === 'start' ? 'Starting…' : 'Start audio engine'}</button>
+                    <button type="button" className="engine-stop" onClick={() => manageEngine('stop')}
+                        disabled={engineControlsBusy || !!connectionError || hasConnectedAsioClients || !(engine?.physicalDriverId || runningSoftwareClock)}
+                        title={hasConnectedAsioClients ? 'Close connected ASIO applications before stopping the engine.' : undefined}>
+                        {engineAction === 'stop' ? 'Stopping…' : 'Stop audio engine'}</button>
                 </div>
             </header>
-            <nav className="view-tabs" aria-label="Application sections">
-                <div className="view-tabs-heading">Sections</div>
-                {navigation.filter(section => section.isAvailable(engineClient)).map(({ id, label }) =>
-                    <button key={id} type="button" className={activeView === id ? 'selected' : ''} aria-current={activeView === id ? 'page' : undefined}
-                        onClick={() => { setRoutingDialog(null); setProfileCatalogOpen(false); setActiveView(id); if (id === 'diagnostics') refreshDiagnostics(); }}>{label}</button>)}
-                {activeView === 'channels' && <div className="view-tabs-actions">
-                    <span className={configurationDirty ? 'draft-indicator pending' : 'draft-indicator'}>
-                        {configurationDirty ? 'Changes pending' : 'Configuration applied'}</span>
-                    <button type="button" className="apply-configuration" onClick={applyConfigurationDraft}
-                        disabled={!apiState || !configuration || !configurationDirty || configurationLocked || !!hardwareTransfer || invalidSoftwareFormat || incompatiblePhysicalRoutes.length > 0}>Apply configuration</button>
-                    {configurationDirty && <button type="button" className="discard-draft" onClick={discardDraft}
-                        disabled={configurationLocked || !!hardwareTransfer}>Discard pending edits</button>}
-                </div>}
+            <nav className="section-rail" aria-label="Application sections">
+                {navigation.filter(section => section.isAvailable(engineClient)).map(({ id, label, icon }) =>
+                    <button key={id} type="button" aria-label={label} aria-current={activeView === id ? 'page' : undefined}
+                        onClick={() => { setRoutingDialog(null); setProfileCatalogOpen(false); setActiveView(id); if (id === 'diagnostics') refreshDiagnostics(); }}>
+                        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d={icon} /></svg>
+                        <span className="section-rail-tooltip" aria-hidden="true">{label}</span>
+                    </button>)}
             </nav>
             {activeView === 'about' ? <main className="main-content api-console about-content">
                 <div className="workspace-heading"><div><h2>À propos de {releaseInfo.product.name}</h2><p>Versions des composants de cette préversion.</p></div></div>
@@ -1034,9 +1038,7 @@ function App() {
             </main> : activeView === 'diagnostics' ? <main className="main-content api-console">
                 <section className="section diagnostics-view"><div className="section-heading"><div><h2>Engine logs</h2><p className="hint">Persistent logs: %LOCALAPPDATA%\TimoxVasio\logs\engine.log and ssl360.log</p></div>
                     <div className="diagnostics-actions"><label className="field">Log level<select value={diagnostics.level} onChange={event => setDiagnosticLevel(event.target.value)}><option value="info">Standard</option><option value="debug">Detailed</option></select></label>
-                        <button type="button" onClick={refreshDiagnostics} disabled={diagnosticsLoading}>{diagnosticsLoading ? 'Refreshing…' : 'Refresh'}</button>
-                        {(connectionError || engine?.state !== 'running') && <button type="button" className="engine-start" onClick={() => manageEngine('start')} disabled={!!engineAction}>{engineAction === 'start' ? 'Starting…' : 'Start audio engine'}</button>}
-                        {!connectionError && (engine?.physicalDriverId || runningSoftwareClock) && <button type="button" className="engine-stop" onClick={() => manageEngine('stop')} disabled={!!engineAction || (virtualDriver?.clients.length || 0) > 0} title={(virtualDriver?.clients.length || 0) > 0 ? 'Close connected ASIO applications before stopping the engine.' : undefined}>{engineAction === 'stop' ? 'Stopping…' : 'Stop audio engine'}</button>}</div></div>
+                        <button type="button" onClick={refreshDiagnostics} disabled={diagnosticsLoading}>{diagnosticsLoading ? 'Refreshing…' : 'Refresh'}</button></div></div>
                     {(diagnosticsError || diagnostics.engineError) && <div className="error-panel">{diagnosticsError || diagnostics.engineError}</div>}
                     {migrationLog.length > 0 && <div className="migration-log" aria-label="Connection migrations">
                         <h3>Connection migration history</h3>
@@ -1187,17 +1189,6 @@ function App() {
                     </>}
                 </section>}
 
-                {activeView === 'channels' && <div className={`apply-bar${configurationDirty ? ' pending' : ''}`} role="status" aria-label="Routing configuration" aria-live="polite">
-                    <span>{hardwareTransfer ? 'Connection transfer needs attention — use the recovery options above.' : incompatiblePhysicalRoutes.length > 0
-                        ? 'Driver change blocked — resolve the old hardware connections above.' : configurationDirty
-                        ? 'Pending changes — Apply configuration to activate the draft; audio routing will briefly pause.'
-                        : 'Configuration applied — saved routes match the engine. Check active counts below.'}</span>
-                    <button className="apply-configuration" onClick={applyConfigurationDraft}
-                        disabled={!apiState || !configuration || !configurationDirty || configurationLocked || !!hardwareTransfer || invalidSoftwareFormat || incompatiblePhysicalRoutes.length > 0}>Apply configuration</button>
-                    {configurationDirty && <button type="button" className="discard-draft" onClick={discardDraft}
-                        disabled={configurationLocked || !!hardwareTransfer}>Discard pending edits</button>}
-                </div>}
-
                 {activeView === 'configuration' && apiState?.apiVersion === '1.1' && <section className="section setup-panel" id="setup-wasapi" role="tabpanel" aria-labelledby="setup-tab-wasapi" hidden={setupTab !== 'wasapi'} aria-label="Windows audio bridges">
                     <h2>Windows audio</h2>
                     <p className="setup-description">Connect Windows devices or audio playing in Windows applications.</p><SectionTabs id="wasapi" label="Windows audio topics" value={wasapiTab} onChange={setWasapiTab} tabs={[{id:'devices',label:'Devices and applications'},{id:'status',label:'Live status'},{id:'help',label:'Help'}]} />
@@ -1271,7 +1262,15 @@ function App() {
                         onEditBridge={id => setBridgeDialog({ kind: 'edit', bridge: configuration.wasapiBridges.find(item => item.id === id) })}
                         onRemoveBridge={id => setBridgeDialog({ kind: 'remove', bridge: configuration.wasapiBridges.find(item => item.id === id) })}
                         isConnectionAllowed={bridgeConnectionAllowed}
-                        disabled={configurationLocked} />
+                        disabled={configurationLocked}
+                        configurationNotice={hardwareTransfer ? 'Connection transfer needs attention — use the recovery options above.' :
+                            incompatiblePhysicalRoutes.length ? 'Driver change blocked — resolve the old hardware connections above.' : undefined}
+                        configurationActions={configurationDirty && <>
+                            <button type="button" className="discard-draft" onClick={discardDraft}
+                                disabled={configurationLocked || !!hardwareTransfer}>Discard pending edits</button>
+                            <button type="button" className="apply-configuration" onClick={applyConfigurationDraft}
+                                disabled={!apiState || !configuration || configurationLocked || !!hardwareTransfer || invalidSoftwareFormat || incompatiblePhysicalRoutes.length > 0}>Apply configuration</button>
+                        </>} />
                 </section>}
                 {activeView === 'channels' && routingDialog && createPortal(<div className="routing-dialog-backdrop" onMouseDown={event => {
                     if (event.target === event.currentTarget) setRoutingDialog(null);

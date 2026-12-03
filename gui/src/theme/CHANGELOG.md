@@ -1,5 +1,11 @@
 # Journal du système de design
 
+## 2026-12-03 · 1.3.1-alpha.1 · Organisation Atelier
+
+- Rail des sections et barre de routage unique. Le rail mesure 56 px, les cibles 40 px, les pictogrammes 20 px, avec un trait de 1,6. Les valeurs sont communes aux deux thèmes.
+- Le menu de câble regroupe la modification, la coupure, l’apparence, la matrice et la suppression. Le menu s’ouvre aussi au clavier et conserve les dialogues existants.
+- La légende repliable et la minicarte restent dans le graphe. Les tokens de minicarte définissent 168 × 104 px et un cadre de vue de 2 px dans les deux thèmes.
+
 ## 2026-12-03 · 1.3.1-alpha.1 · Composants existants
 
 - Application de l’échelle typographique aux en-têtes, aux contrôles, aux mesures, aux légendes du graphe et à la page À propos. Les libellés de câble passent à 11 px, selon le guide de gestion du système de design.

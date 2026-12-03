@@ -469,13 +469,6 @@ button:disabled { opacity: var(--opacity-1); color: var(--text-muted); backgroun
 }
 .bridge-enabled-field { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-3) 0; }
 .bridge-enabled-field input[type='checkbox'] { width: var(--length-18); height: var(--length-18); flex: 0 0 auto; margin: 0; }
-.patchbay-context-menu { position: fixed; z-index: var(--layer-120); display: grid; min-width: var(--length-220); max-width: min(var(--length-360), calc(var(--length-100-vw) - var(--length-16))); padding: var(--spacing-5px); border: var(--length-1) solid var(--border-strong); border-radius: var(--radius-card); background: var(--paint-paper); box-shadow: 0 var(--length-10) var(--length-30) var(--patchbay-context-menu-shadow); }
-.patchbay-context-menu strong { padding: var(--space-7) var(--space-9); overflow: hidden; color: var(--text-secondary); font-size: var(--text-caption); text-overflow: ellipsis; white-space: nowrap; }
-.patchbay-context-menu button { width: 100%; padding: var(--space-9); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-primary); text-align: left; }
-.patchbay-context-menu button:hover:not(:disabled), .patchbay-context-menu button:focus-visible { background: var(--accent-surface); }
-.patchbay-context-menu button:disabled { opacity: var(--opacity-point-45); }
-.patchbay-context-menu { overflow-y: auto; }
-.patchbay-context-menu .routing-appearance-entry::after { content: '›'; float: right; }
 .routing-appearance-options { display: grid; grid-template-columns: repeat(var(--length-2-2), minmax(0, 1fr)); gap: var(--spacing-2px) var(--spacing-6px); padding: var(--spacing-5px); }
 .routing-appearance-options > span { grid-column: var(--length-1-2) / var(--length-minus-1); padding: var(--spacing-5px) var(--space-1); color: var(--text-secondary); font-size: var(--text-caption); font-weight: var(--weight-badge); }
 .patchbay-context-menu .routing-appearance-options button { display: flex; align-items: center; gap: var(--spacing-6px); min-height: var(--length-32); padding: var(--space-1) var(--spacing-6px); }

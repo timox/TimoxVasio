@@ -24,7 +24,8 @@ const ToolbarIcon = ({ icon }) => <svg className="patchbay-toolbar-icon" viewBox
 export default function PatchbayGraphToolbar({
     filtersActive, onClearFilters, onExpandAll, onCollapseAll, onRevealConnection,
     hasSelection, onCancelSelection, onResetLayout, profileCount, onShowProfiles, children,
-    onZoomOut, onZoomIn, onRecenter, onAutoArrange, hasNodes,
+    onZoomOut, onZoomIn, onRecenter, onAutoArrange, hasNodes, viewTabs, graphVisible = true,
+    configurationActions, configurationNotice,
 }) {
     const engineSession = useEngineSession();
     const confirmedProfileCount = engineSession?.confirmedProfiles.length ?? profileCount;
@@ -56,7 +57,8 @@ export default function PatchbayGraphToolbar({
             event.stopPropagation();
             closeDisclosure(disclosure, true);
         }}>
-        <div className="patchbay-toolbar-actions">
+        {viewTabs}
+        {graphVisible && <><div className="patchbay-toolbar-actions">
             <details className="patchbay-toolbar-foldout patchbay-search-disclosure" name={disclosureGroup}>
                 <summary className="patchbay-toolbar-control">
                     <ToolbarIcon icon="search" />
@@ -113,6 +115,15 @@ export default function PatchbayGraphToolbar({
                 title="Auto-arrange blocks without changing connections or names" disabled={!hasNodes} onClick={onAutoArrange}>
                 <ToolbarIcon icon="arrange" />Auto-arrange
             </button>
-        </div>
+        </div></>}
+        {engineSession && <div className="patchbay-configuration-actions">
+            <span className={engineSession.configurationDirty ? 'pending' : ''} role="status" aria-label="Routing configuration">
+                {configurationNotice || (engineSession.configurationDirty
+                    ? engineSession.pendingChangeCount === 1 ? '1 change pending'
+                        : engineSession.pendingChangeCount > 1 ? `${engineSession.pendingChangeCount} changes pending` : 'Changes pending'
+                    : engineSession.apiState ? 'Configuration applied' : 'Engine disconnected')}
+            </span>
+            {configurationActions}
+        </div>}
     </div>;
 }

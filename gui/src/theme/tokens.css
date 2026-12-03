@@ -78,7 +78,15 @@
     --radius-surface: 5px;
     --radius-card: 6px;
     --radius-pill: 12px;
-    --nav-width: 176px;
+    /* Section rail width, hit area, pictogram size and stroke in both themes. */
+    --nav-width: 56px;
+    --nav-target-size: 40px;
+    --nav-icon-size: 20px;
+    --nav-icon-stroke: 1.6;
+    /* Minimap footprint and visible viewport frame, identical in both themes. */
+    --routing-map-width: 168px;
+    --routing-map-height: 104px;
+    --routing-map-viewport-stroke: 2px;
     --header-height: 44px;
     --control-height: 34px;
     --tab-height: 45px;

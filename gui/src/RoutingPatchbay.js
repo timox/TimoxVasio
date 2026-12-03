@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import RoutingHelp from './RoutingHelp';
 import { createPortal } from 'react-dom';
-import { ReactFlow, ReactFlowProvider, Background, MarkerType, useNodesState, useReactFlow, useUpdateNodeInternals } from '@xyflow/react';
+import { ReactFlow, ReactFlowProvider, Background, MarkerType, MiniMap, useNodesState, useReactFlow, useUpdateNodeInternals } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { readThemeNumber } from './theme/read-theme-token';
 import { routeVisualKey } from './route-visuals';
@@ -114,6 +114,11 @@ const PatchbayCanvas = ({ modelNodes, edges, visibleKey, layoutResetVersion, onS
         onEdgeContextMenu={(event, edge) => { event.preventDefault(); onEdgeContextMenu(event, edge.id); }}>
         <PatchbayHandleLayoutUpdater modelNodes={modelNodes} />
         <Background color="var(--routing-grid)" gap={readThemeNumber('--graph-grid-gap')} />
+        {nodes.length > 0 && <MiniMap ariaLabel="Routing minimap" nodeColor="var(--routing-outline)"
+            bgColor="var(--surface-card)" maskColor="transparent" maskStrokeColor="var(--accent)"
+            style={{ width: readThemeNumber('--routing-map-width') || undefined,
+                height: readThemeNumber('--routing-map-height') || undefined }}
+            maskStrokeWidth={readThemeNumber('--routing-map-viewport-stroke') || undefined} />}
         <PatchbayAutoFit visibleKey={visibleKey ? `${visibleKey}:${layoutResetVersion}` : ''} />
     </ReactFlow>;
 };
@@ -197,13 +202,14 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     selectedRouteId = null, onSelectRoute = () => {}, routeVisuals = {}, onChangeRouteVisual = () => {},
     onBulkChangeRouteVisuals = () => {}, onEditRoute = () => {}, confirmedRoutes = [], activeRoutes = [],
     meters = {}, disabled = false, profiles = emptyProfiles, onAssignProfile = async () => {},
-    onShowProfiles = () => {},
+    onShowProfiles = () => {}, configurationActions, configurationNotice,
     onRemoveProcessConfiguration = async () => {}, onTransferProcessConnections = () => {},
     onCreateConnection = () => {}, onShowProcessDetail = () => {}, onShowClientPerformance,
     onCreateBridge, onShowNativeAudio, onConfigurePwar, onEditBridge = () => {}, onRemoveBridge = () => {}, isConnectionAllowed = () => true }) {
     const { getNodes, zoomIn, zoomOut, fitView } = useReactFlow();
     const [contextMenu, setContextMenu] = useState(null);
     const contextMenuRef = useRef(null);
+    const contextMenuTrigger = useRef(null);
     const [routingTab, setRoutingTab] = useState('graph');
     const routingTabsId = React.useId();
     const [processDialogKey, setProcessDialogKey] = useState(null);
@@ -431,8 +437,8 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     const selectedRouteVisible = !!(selectedRoute && routeVisible(selectedRoute));
     const hiddenRouteCount = routes.filter(route => !routeVisible(route)).length;
     const openContextMenu = (event, kind, id = null) => {
-        setContextMenu({ kind, id, x: Math.min(event.clientX, window.innerWidth - 250),
-            y: Math.min(event.clientY, window.innerHeight - 250) });
+        contextMenuTrigger.current = event.target?.closest('[tabindex]') || document.activeElement;
+        setContextMenu({ kind, id, x: event.clientX ?? 0, y: event.clientY ?? 0 });
     };
     React.useEffect(() => {
         if (!contextMenu) return undefined;
@@ -440,6 +446,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         const dismiss = event => {
             if (event.type === 'keydown' && event.key !== 'Escape') return;
             setContextMenu(null);
+            if (event.type === 'keydown') contextMenuTrigger.current?.focus();
         };
         document.addEventListener('pointerdown', dismiss);
         document.addEventListener('keydown', dismiss);
@@ -604,16 +611,21 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     if (contextRoute) {
         const { id, sourceEndpointId, destinationEndpointId, mute } = contextRoute;
         contextMenuSections.push({ heading: describeRoute(contextRoute), items: [
-            { label: 'Edit this connection…', action: () => {
+            { label: 'Modify connection…', key: 'Enter', shortcut: 'Enter', action: () => {
                 setSelectedNodeKey(null); setBulkOpen(false); onSelectRoute(id);
                 setConnectionDialogOpen(true);
             } },
-            { label: 'Inspect channel matrix', action: () => {
+            { label: mute ? 'Unmute' : 'Mute', key: 'm', shortcut: 'M', disabled, action: () => onEditRoute(id, 'mute', !mute) },
+            { label: 'Appearance…', action: () => {
+                setSelectedNodeKey(null); setBulkOpen(false); onSelectRoute(id);
+                setConnectionDialogOpen('appearance');
+            } },
+            { label: 'Channel matrix…', action: () => {
                 setSelectedNodeKey(null); setBulkOpen(false); setConnectionDialogOpen(false);
                 onSelectRoute(id); setMatrixOpen(true);
-            } },
-            { label: mute ? 'Unmute this connection' : 'Mute this connection', disabled, action: () => onEditRoute(id, 'mute', !mute) },
-            { label: 'Remove this connection', disabled, action: () => {
+            } }
+        ] }, { separator: true, items: [
+            { label: 'Remove connection', key: 'delete', shortcut: 'Del', critical: true, disabled, action: () => {
                 onToggleRoute(sourceEndpointId, destinationEndpointId);
                 setConnectionDialogOpen(false);
                 if (selectedRouteId === id) onSelectRoute(null);
@@ -743,7 +755,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     };
 
     return <div className="patchbay" style={{ '--selected-route-color': cableColor(selectedPalette, selectedVisual) }}>
-        <div className="routing-view-tabs" role="tablist" aria-label="Routing views">
+        <PatchbayGraphToolbar viewTabs={<div className="routing-view-tabs" role="tablist" aria-label="Routing views">
             {['graph', 'help'].map(tab => <button key={tab} type="button" role="tab" id={`${routingTabsId}-${tab}-tab`}
                 aria-controls={`${routingTabsId}-${tab}-panel`} aria-selected={routingTab === tab} tabIndex={routingTab === tab ? 0 : -1}
                 onClick={() => { setContextMenu(null); setRoutingTab(tab); }}
@@ -754,9 +766,9 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                     setContextMenu(null); setRoutingTab(next);
                     document.getElementById(`${routingTabsId}-${next}-tab`)?.focus();
                 }}>{tab === 'graph' ? 'Graph' : 'Help'}</button>)}
-        </div>
-        <div className="routing-view-panel" role="tabpanel" id={`${routingTabsId}-graph-panel`} aria-labelledby={`${routingTabsId}-graph-tab`} hidden={routingTab !== 'graph'}>
-        <PatchbayGraphToolbar filtersActive={Boolean(sourceSearch.trim() || destinationSearch.trim() || effectiveFocusPairId)}
+        </div>}
+            graphVisible={routingTab === 'graph'} configurationActions={configurationActions} configurationNotice={configurationNotice}
+            filtersActive={Boolean(sourceSearch.trim() || destinationSearch.trim() || effectiveFocusPairId)}
             onClearFilters={() => { setSourceSearch(''); setDestinationSearch(''); setFocusPairId(''); }}
             onExpandAll={showConnectionView} onCollapseAll={() => setAllGroupsCollapsed(true)}
             onRevealConnection={routes.length ? () => revealRoute(selectedRoute || routes[0], true) : undefined}
@@ -774,6 +786,8 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                 </select>
             </label>}
         </PatchbayGraphToolbar>
+        <div className="routing-view-panel" role="tabpanel" id={`${routingTabsId}-graph-panel`} aria-labelledby={`${routingTabsId}-graph-tab`} hidden={routingTab !== 'graph'}>
+
         <div className="patchbay-workspace">
         <div className="patchbay-flow" role="region" aria-label="Graphical connections"
             ref={graphRef}
@@ -786,11 +800,20 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                 if (event.key === 'Escape') { selectSource(null); setContextMenu(null); }
                 if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
                     event.preventDefault();
+                    const edge = event.target.closest('[data-testid^="rf__edge-"]');
+                    if (edge) {
+                        const { left, bottom } = edge.getBoundingClientRect();
+                        openContextMenu({ clientX: left, clientY: bottom, target: edge }, 'edge', edge.dataset.testid.slice('rf__edge-'.length));
+                        return;
+                    }
                     const block = event.target.closest('[data-node-key]');
                     if (block) {
                         const { left, bottom } = block.getBoundingClientRect();
-                        openContextMenu({ clientX: left, clientY: bottom }, 'node', block.dataset.nodeKey);
-                    } else setContextMenu({ kind: 'pane', x: 24, y: 140 });
+                        openContextMenu({ clientX: left, clientY: bottom, target: block }, 'node', block.dataset.nodeKey);
+                    } else {
+                        const { left, top } = graphRef.current.getBoundingClientRect();
+                        openContextMenu({ clientX: left, clientY: top, target: graphRef.current }, 'pane');
+                    }
                 }
             }}>
             <PatchbayCanvas modelNodes={flowNodes} edges={flowEdges}
@@ -821,14 +844,25 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                 }}>Clear searches</button>}
 
             </div>}
+            <details className="patchbay-legend" onContextMenu={event => event.stopPropagation()}>
+                <summary>Legend</summary>
+                <div>
+                    <span><i className="legend-asio" aria-hidden="true" />Physical ASIO</span>
+                    <span><i className="legend-application" aria-hidden="true" />Application</span>
+                    <span><i className="legend-wasapi" aria-hidden="true" />WASAPI</span>
+                    <span><i className="legend-scmixer" aria-hidden="true" />SCMixer</span>
+                    <span><svg viewBox="0 0 22 8" aria-hidden="true"><path className="legend-pending" d="M0 4h22" /></svg>Pending cable</span>
+                    <span><svg viewBox="0 0 22 8" aria-hidden="true"><path className="legend-muted" d="M0 4h22" /></svg>Muted cable</span>
+                </div>
+            </details>
         </div>
         {(selectedNode || (selectedRoute && connectionDialogOpen) || bulkOpen) && createPortal(<div className="routing-dialog-backdrop" onMouseDown={event => {
             if (event.target === event.currentTarget) {
                 setSelectedNodeKey(null); setConnectionDialogOpen(false); setBulkOpen(false);
             }
         }}><aside className="patchbay-inspector patchbay-inspector-dialog" role="dialog" aria-modal="true"
-            aria-label={selectedNode ? 'Process configuration' : bulkOpen ? 'Group connection appearance' : 'Connection properties'}>
-            <div className="routing-dialog-heading"><h2>{selectedNode ? 'Process configuration' : bulkOpen ? 'Group connection appearance' : 'Connection properties'}</h2>
+            aria-label={selectedNode ? 'Process configuration' : bulkOpen ? 'Group connection appearance' : connectionDialogOpen === 'appearance' ? 'Connection appearance' : 'Connection properties'}>
+            <div className="routing-dialog-heading"><h2>{selectedNode ? 'Process configuration' : bulkOpen ? 'Group connection appearance' : connectionDialogOpen === 'appearance' ? 'Connection appearance' : 'Connection properties'}</h2>
                 <button type="button" onClick={() => { setSelectedNodeKey(null); setConnectionDialogOpen(false); setBulkOpen(false); }}>Close</button></div>
             {selectedNode ? <div className="patchbay-process-editor">
                 <h3>{selectedNode.type === 'profile' ? 'Channel profile' :
@@ -962,7 +996,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                 </fieldset>
                 <span className="route-visual-note">Appearance only · saved locally for this source and destination.</span>
             </div>
-            <div className="route-audio-editor">
+            {connectionDialogOpen !== 'appearance' && <><div className="route-audio-editor">
                 <label>Gain (dB)
                     <input className="route-gain-input" type="number" min="-120" max="24" step="0.1"
                         disabled={disabled} value={selectedRoute.gainDb ?? 0}
@@ -982,7 +1016,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                     onToggleRoute(selectedRoute.sourceEndpointId, selectedRoute.destinationEndpointId);
                     setConnectionDialogOpen(false);
                     onSelectRoute(null);
-                }}>Remove selected connection</button>
+                }}>Remove selected connection</button></>}
             </div> : <p className="patchbay-inspector-empty">Select a cable or choose a connection above to edit it.</p>}
             </>}
             </>}

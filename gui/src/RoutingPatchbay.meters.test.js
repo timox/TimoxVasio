@@ -6,6 +6,7 @@ jest.mock('@xyflow/react', () => ({
     ReactFlow: ({ edges }) => <pre data-testid="edges">{JSON.stringify(edges)}</pre>,
     ReactFlowProvider: ({ children }) => children,
     Background: () => null,
+    MiniMap: () => null,
     useNodesState: nodes => [nodes, () => {}, () => {}],
     useReactFlow: () => ({ getNodes: () => [], zoomIn: () => {}, zoomOut: () => {}, fitView: () => {} }),
     Position: { Left: 'left', Right: 'right' }

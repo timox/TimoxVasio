@@ -23,9 +23,22 @@
 }
 
 .patchbay-viewport-actions {
+    margin-inline-start: auto;
+}
+
+.patchbay-graph-toolbar .routing-view-tabs { margin: 0; border: 0; }
+.patchbay-graph-toolbar .routing-view-tabs > button { min-width: 0; min-height: var(--length-36); }
+.patchbay-configuration-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
     padding-inline-start: var(--space-2);
     border-inline-start: var(--length-1) solid var(--border-subtle);
+    font-size: var(--text-control);
+    line-height: var(--text-control-line);
+    color: var(--success);
 }
+.patchbay-configuration-actions .pending { color: var(--warning); }
 
 .patchbay-graph-toolbar .patchbay-toolbar-control {
     display: inline-flex;

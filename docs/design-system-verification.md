@@ -24,3 +24,5 @@ Un calcul de luminance sRGB à partir des valeurs de `tokens.css`, en appliquant
 Le bloc racine de `DarkTheme.css` a été retiré. Les tests emploient désormais des noms accessibles pour les actions, ainsi que des identifiants de test et attributs SVG pour les dessins décoratifs et la simulation des dimensions React Flow sous jsdom. Les 191 tests passent après cette correction.
 
 La mesure de référence avant le lot 3 donne **800 px** de hauteur utile à **1920 × 1080**. Playwright a ouvert la vue Routing de l’interface de développement et mesuré la zone « Graphical connections » via `getBoundingClientRect()` (haut 221 px, bas 1021 px). La mesure de mise en page a été effectuée sans connexion au moteur.
+
+Après le lot 3, la même mesure donne **955 px** (haut 117 px, bas 1072 px), soit **155 px de plus**. Le résultat a été reproduit avec une liaison ASIO fictive. Dans ce scénario, Maj+F10 ouvre le menu du câble focalisé et la flèche bas déplace le focus vers « Mute ».

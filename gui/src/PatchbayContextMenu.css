@@ -1,0 +1,39 @@
+.patchbay-context-menu {
+    position: fixed;
+    z-index: var(--layer-120);
+    display: grid;
+    min-width: min(var(--length-220), calc(100vw - var(--space-4)));
+    max-width: min(var(--length-360), calc(100vw - var(--space-4)));
+    padding: var(--spacing-5px);
+    border: var(--length-1) solid var(--border-control);
+    border-radius: var(--radius-card);
+    background: var(--surface-card);
+    box-shadow: var(--shadow-overlay);
+    overflow-y: auto;
+}
+
+.patchbay-context-menu > strong {
+    padding: var(--space-7) var(--space-9);
+    color: var(--text-secondary);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-title);
+}
+
+.patchbay-context-menu button {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-9);
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--text-primary);
+    text-align: left;
+}
+
+.patchbay-context-menu kbd { color: var(--text-secondary); font: inherit; font-size: var(--text-caption); }
+.patchbay-context-menu hr { border: 0; border-top: var(--length-1) solid var(--border-subtle); }
+.patchbay-context-menu button.patchbay-context-danger:not(:disabled) { color: var(--danger); }
+.patchbay-context-menu button:is(:hover, :focus-visible):not(:disabled) { background: var(--accent-surface); }
+.patchbay-context-menu button:disabled { color: var(--text-muted); }
+.patchbay-context-menu .routing-appearance-entry::after { content: '›'; }
