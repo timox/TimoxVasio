@@ -28,6 +28,7 @@ import { transferProcessConnections } from './process-connection-transfer';
 import releaseInfo from './release-info';
 import { engineClient } from './engine-client';
 import { EngineClientProvider, useEngineSession } from './EngineClientProvider';
+import { navigation } from './navigation';
 const { configurationFromState } = require('./api-contract');
 const openApiDocument = require('./openapi-spec.generated');
 const applicationProductName = process.env.REACT_APP_PRODUCT_NAME || 'TimoxVasio';
@@ -827,7 +828,7 @@ function App() {
             </header>
             <nav className="view-tabs" aria-label="Application sections">
                 <div className="view-tabs-heading">Sections</div>
-                {[['configuration', 'Audio setup'], ['channels', 'Routing'], ...(engineClient.ssl12ModuleInstalled ? [['ssl12', 'SSL 12']] : []), ['recording', 'Recording'], ['analysis', 'Analysis'], ['performance', 'Performance'], ['api', 'API and Swagger'], ['diagnostics', 'Logs'], ['about', 'À propos']].map(([id, label]) =>
+                {navigation.filter(section => section.isAvailable(engineClient)).map(({ id, label }) =>
                     <button key={id} type="button" className={activeView === id ? 'selected' : ''} aria-current={activeView === id ? 'page' : undefined}
                         onClick={() => { setRoutingDialog(null); setProfileCatalogOpen(false); setActiveView(id); if (id === 'diagnostics') refreshDiagnostics(); }}>{label}</button>)}
                 {activeView === 'channels' && <div className="view-tabs-actions">
