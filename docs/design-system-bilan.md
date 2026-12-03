@@ -18,6 +18,8 @@ Le rail des sections, la barre de routage, la légende repliable et la minicarte
 
 Les dimensions, leur emploi et les autres changements de tokens sont recensés dans le [journal du système de design](../gui/src/theme/CHANGELOG.md). Les couples et les valeurs des variantes sont détaillés dans le [relevé de contrastes](design-system-contrasts.md). La [vérification préalable](design-system-verification.md) donne le protocole de mesure et les vérifications clavier. Les [captures des 11 vues ou onglets](design-system-captures) couvrent les deux thèmes.
 
+Les règles CSS de l’ancienne colonne de sections et de l’ancienne barre d’application ont été retirées. L’indicateur du moteur utilise la taille de légende de 12 px prévue par le système.
+
 ## Reste à vérifier
 
 Le guide de gestion cite l’artefact Claude « TimoxVasio » comme référence visuelle. Son lien ou son export est nécessaire pour comparer le registre `tokens.json` et les fiches de composants aux maquettes externes. Le registre local, le CSS généré et les contrastes répertoriés sont contrôlés par les tests du dépôt.

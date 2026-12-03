@@ -19,7 +19,7 @@
 
 :is(.routing-dialog, .patchbay-inspector, .patchbay-context-menu, .confirmation-panel,
     .connection-matrix, .routing-add, .routing-process-detail, .wasapi-device-branch, .performance-guide,
-    .apply-bar, .saved-route-group, .saved-route-connection, .saved-route-connection-detail,
+    .saved-route-group, .saved-route-connection, .saved-route-connection-detail,
     .correlation-graph, .configured-routes li, .application-flow, .flow-summary, .asio-buffer-pair div,
     .driver-setting, .application-channel-card, .application-channel-directions > div, .engine-control-bar,
     .routing-matrix, .matrix-scroll, .api-event-stream, .swagger-panel, .swagger-panel .swagger-ui .opblock,
@@ -81,15 +81,13 @@ button:disabled {
     background: var(--accent-strong);
 }
 
-:is(.setup-state.pending, .apply-bar.pending, .driver-change-recovery, .matrix-empty,
+:is(.setup-state.pending, .driver-change-recovery, .matrix-empty,
     .routed-app-readings .callback-over-budget, .endpoint-status.offline, .log-level.warning) {
     background: var(--warning-surface);
     color: var(--warning);
 }
 
-.apply-bar.pending span { color: var(--warning); }
-
-:is(.driver-change-blocker, .driver-change-blocker + .apply-bar, .process-remove-confirm,
+:is(.driver-change-blocker, .process-remove-confirm,
     .error-panel, .log-level.error) {
     background: var(--danger-surface);
     color: var(--danger);
