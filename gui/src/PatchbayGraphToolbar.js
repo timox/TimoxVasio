@@ -117,7 +117,8 @@ export default function PatchbayGraphToolbar({
             </button>
         </div></>}
         {engineSession && <div className="patchbay-configuration-actions">
-            <span className={engineSession.configurationDirty ? 'pending' : ''} role="status" aria-label="Routing configuration">
+            <span data-state={!engineSession.apiState ? 'offline' : engineSession.configurationDirty || configurationNotice ? 'pending' : 'applied'}
+                role="status" aria-label="Routing configuration">
                 {configurationNotice || (engineSession.configurationDirty
                     ? engineSession.pendingChangeCount === 1 ? '1 change pending'
                         : engineSession.pendingChangeCount > 1 ? `${engineSession.pendingChangeCount} changes pending` : 'Changes pending'

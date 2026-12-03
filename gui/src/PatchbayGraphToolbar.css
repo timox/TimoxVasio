@@ -38,7 +38,17 @@
     line-height: var(--text-control-line);
     color: var(--success);
 }
-.patchbay-configuration-actions .pending { color: var(--warning); }
+.patchbay-configuration-actions [data-state="pending"] { color: var(--warning); }
+.patchbay-configuration-actions [data-state="offline"] { color: var(--danger); }
+.patchbay-configuration-actions [data-state="applied"]::before {
+    content: '';
+    display: inline-block;
+    width: var(--length-8);
+    height: var(--length-8);
+    margin-inline-end: var(--space-1);
+    border-radius: var(--radius-50-percent);
+    background: currentColor;
+}
 
 .patchbay-graph-toolbar .patchbay-toolbar-control {
     display: inline-flex;
@@ -106,6 +116,11 @@
     color: var(--text-primary);
     font-size: var(--text-badge);
     font-variant-numeric: tabular-nums;
+}
+.patchbay-profile-count {
+    border-radius: var(--radius-pill);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-title);
 }
 
 .patchbay-toolbar-foldout > summary {
