@@ -34,6 +34,8 @@ Les entrées et sorties d’une interface ASIO sont regroupées dans un seul blo
 
 Les captures utilisent une configuration d’exemple. [Graphe en thème clair](docs/images/routing-1.3.1-light.png) · [Configuration audio Windows](docs/images/audio-setup-1.3.1-wasapi.png) · [SSL 12 Direct Control](docs/images/ssl12-direct-control-1.3.1.png)
 
+[Menu d’une connexion](docs/images/connection-menu-1.3.1.png) · [Performances par application](docs/images/performance-1.3.1.png) · [Enregistrement WAV](docs/images/recording-1.3.1.png)
+
 ## Architecture interne
 
 - `TimoxVasio.dll` est chargé par les applications ASIO et échange les blocs audio avec le moteur via une mémoire partagée.

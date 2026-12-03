@@ -34,6 +34,8 @@ An ASIO interface’s inputs and outputs share one block. **Expand all** shows u
 
 The screenshots show an example configuration. [Graph in the light theme](docs/images/routing-1.3.1-light.png) · [Windows audio setup](docs/images/audio-setup-1.3.1-wasapi.png) · [SSL 12 Direct Control](docs/images/ssl12-direct-control-1.3.1.png)
 
+[Connection menu](docs/images/connection-menu-1.3.1.png) · [Per-application performance](docs/images/performance-1.3.1.png) · [WAV recording](docs/images/recording-1.3.1.png)
+
 ## Internal architecture
 
 - ASIO applications load `TimoxVasio.dll`, which exchanges audio blocks with the engine through shared memory.
