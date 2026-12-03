@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef } from 'react';
 import './PatchbayGraphToolbar.css';
+import { useEngineSession } from './EngineClientProvider';
 
 const closeDisclosure = (disclosure, restoreFocus = false) => {
     disclosure.open = false;
@@ -25,6 +26,8 @@ export default function PatchbayGraphToolbar({
     hasSelection, onCancelSelection, onResetLayout, profileCount, onShowProfiles, children,
     onZoomOut, onZoomIn, onRecenter, onAutoArrange, hasNodes,
 }) {
+    const engineSession = useEngineSession();
+    const confirmedProfileCount = engineSession?.confirmedProfiles.length ?? profileCount;
     const toolbarRef = useRef(null);
     const disclosureGroup = useId();
 
@@ -94,7 +97,7 @@ export default function PatchbayGraphToolbar({
             <button type="button" className="patchbay-toolbar-control patchbay-profile-button" onClick={onShowProfiles}
                 aria-haspopup="dialog" title="Manage saved application profiles">
                 <ToolbarIcon icon="profiles" />
-                <span>Profiles</span><span className="patchbay-profile-count">{profileCount}</span>
+                <span>Profiles</span><span className="patchbay-profile-count">{confirmedProfileCount}</span>
             </button>
         </div>
         <div className="patchbay-viewport-actions" role="group" aria-label="Graph viewport">

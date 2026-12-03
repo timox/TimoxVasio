@@ -1,0 +1,52 @@
+import React from 'react';
+import { Handle, Position } from '@xyflow/react';
+import { meterPeakDbfs, permitted } from './patchbay-rules';
+
+const shortPortName = endpoint => endpoint.name.replace(/^TimoxVasio .+? (In|Out) (\d+)/, '$1 $2');
+
+function PatchbayPort({ group, endpoint, side, allLinkedDestinations, selectedSourceId, selectedKind, isConnectionAllowed, selectedRoute, disabled, selectSource, connect, meters }) {
+    const handleType = group.badgeType === 'wasapiApp' ? 'wasapiApp' : group.kind;
+    const connected = side === 'destination' && allLinkedDestinations.has(endpoint.id);
+    const invalid = side === 'destination' && selectedSourceId &&
+        (!permitted(selectedKind, group.kind) || !isConnectionAllowed(selectedSourceId, endpoint.id));
+    return <li key={endpoint.id}>
+        <button type="button" className={`patchbay-port nodrag ${side}${selectedSourceId === endpoint.id ? ' selected' : ''}${connected ? ' linked' : ''}${selectedRoute && (side === 'source' ? selectedRoute.sourceEndpointId : selectedRoute.destinationEndpointId) === endpoint.id ? ' route-selected' : ''}`}
+            data-port-id={endpoint.id} data-side={side} disabled={disabled || !!invalid || group.readOnly}
+            aria-pressed={side === 'source' ? selectedSourceId === endpoint.id : undefined}
+            aria-label={side === 'source' ? `${group.label}, ${endpoint.name}, select as source` :
+                `${group.label}, ${endpoint.name}${connected ? ', connected' : ''}${selectedSourceId ? ', select as destination' : ''}`}
+            title={endpoint.name}
+            onClick={() => { if (group.readOnly) return; if (side === 'source') selectSource(endpoint.id);
+                else connect(endpoint.id, group.kind); }}>
+            {side === 'destination' && <Handle type="target" id={endpoint.id} position={Position.Left}
+                isConnectable={!disabled && !group.readOnly} className={`patchbay-flow-handle ${handleType}`} />}
+            <span>{shortPortName(endpoint)}</span>
+            {meters[endpoint.meterEndpointId || endpoint.id]?.peakDbfs != null && (() => {
+                const meter = meters[endpoint.meterEndpointId || endpoint.id];
+                const peak = meterPeakDbfs(meter);
+                const levelPercent = Math.max(0, Math.min(100, (peak + 90) / 90 * 100));
+                const signalPresent = peak > -90;
+                const lufs = meter.shortTermLufs;
+                return <span className={`patchbay-signal-meter${signalPresent ? ' present' : ''}`}
+                    title={`Niveau de crête affiché : ${peak.toFixed(1)} dBFS. LUFS court terme : ${typeof lufs === 'number' ? `${lufs.toFixed(1)} LUFS` : 'mesure en cours (fenêtre de 3 s)'}.`}>
+                    <span className="patchbay-signal-meter-track" aria-hidden="true">
+                        <span style={{ width: `${levelPercent}%` }} />
+                    </span>
+                    <small className="patchbay-level">{peak.toFixed(0)} dBFS</small>
+                    <small className="patchbay-lufs">{typeof lufs === 'number' ? `${lufs.toFixed(0)} LUFS` : '… LUFS'}</small>
+                </span>;
+            })()}
+            {side === 'source' && <Handle type="source" id={endpoint.id} position={Position.Right}
+                isConnectable={!disabled && !group.readOnly} className={`patchbay-flow-handle ${handleType}`} />}
+        </button>
+    </li>;
+}
+
+export function PatchbayPorts({ groups, side, ...ports }) {
+    return groups.map(group => <div className="patchbay-port-group" key={group.id}>
+        {groups.length > 1 && <small>{group.id.startsWith('profile:') ? 'Channel profile' :
+            group.id.startsWith('saved:') ? 'Configured ports' : 'Open ports'}</small>}
+        <ul>{group.endpoints.map(endpoint =>
+            <PatchbayPort key={endpoint.id} group={group} endpoint={endpoint} side={side} {...ports} />)}</ul>
+    </div>);
+}

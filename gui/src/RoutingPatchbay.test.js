@@ -226,6 +226,8 @@ test('block appearance saves a palette and styles only outgoing links', async ()
         const nodes = [...container.querySelectorAll('.react-flow__node')];
         for (const node of nodes) Object.defineProperties(node, { offsetWidth: { value: 160 }, offsetHeight: { value: 80 } });
         await act(async () => measureNodes.forEach(measure => measure()));
+        expect(getByRole(container, 'group', { name: /^ASIO.*→/ })).not.toBeNull();
+        expect(getByRole(container, 'group', { name: /^WASAPI bridge.*→/ })).not.toBeNull();
         const block = container.querySelector('[data-node-key="process:TimoxVasio:42"]');
         await chooseContextAction(block, 'Appearance…');
         await act(async () => preset('Ocean').click());
