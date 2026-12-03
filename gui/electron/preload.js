@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld('vasio', {
     stopSsl360Processes: () => ipcRenderer.invoke('ssl12:ssl360-action', 'stop'),
     startSsl360Processes: () => ipcRenderer.invoke('ssl12:ssl360-action', 'start'),
     getState: () => ipcRenderer.invoke('api:get-state'),
+    getConnectionRecovery: () => ipcRenderer.invoke('api:get-connection-recovery'),
+    updateConnectionRecovery: update => ipcRenderer.invoke('api:update-connection-recovery', update),
     getDrivers: () => ipcRenderer.invoke('api:get-drivers'),
     getWasapiDevices: () => ipcRenderer.invoke('api:get-wasapi-devices'),
     getWindowsAudioApplications: () => ipcRenderer.invoke('api:get-windows-audio-applications'),

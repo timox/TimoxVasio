@@ -22,7 +22,8 @@ import BufferTimingDiagram from './BufferTimingDiagram';
 import AnalysisTimeline, { LineChart } from './AnalysisTimeline';
 import { clientCounterRates } from './client-counter-rates';
 import AudioRecordingPanel from './AudioRecordingPanel';
-import { readHardwareTransfer, routesForOtherDrivers, saveHardwareTransfer, transferRoutesToDriver } from './hardware-transfer';
+import { routesForOtherDrivers, transferRoutesToDriver } from './hardware-transfer';
+import { useConnectionRecovery } from './connection-recovery';
 import { readRouteVisuals, routeVisualKey, saveRouteVisuals } from './route-visuals';
 import { transferProcessConnections } from './process-connection-transfer';
 import releaseInfo from './release-info';
@@ -32,12 +33,6 @@ import { navigation } from './navigation';
 const { configurationFromState } = require('./api-contract');
 const openApiDocument = require('./openapi-spec.generated');
 const applicationProductName = process.env.REACT_APP_PRODUCT_NAME || 'TimoxVasio';
-const migrationLogKey = 'timoxvasio.connection-migrations.v1';
-const readMigrationLog = () => {
-    try { return JSON.parse(window.localStorage.getItem(migrationLogKey)) || []; }
-    catch { return []; }
-};
-
 function App() {
     const {
         connectionError, apiState, setApiState, engine, configuration, setConfiguration, resetDraft, mergeDraftWith,
@@ -70,10 +65,10 @@ function App() {
     const [bridgeInventoryBusy, setBridgeInventoryBusy] = useState(false);
     const [processInventoryBusy, setProcessInventoryBusy] = useState(false);
     const [processInventoryError, setProcessInventoryError] = useState('');
-    const [migrationLog, setMigrationLog] = useState(readMigrationLog);
+    const { migrationLog, hardwareTransfer, saveTransfer, appendMigrationLog } =
+        useConnectionRecovery(!!apiState && !connectionError, setNotice);
     const pendingMigrations = useRef([]);
     const [routeVisuals, setRouteVisuals] = useState(readRouteVisuals);
-    const [hardwareTransfer, setHardwareTransfer] = useState(readHardwareTransfer);
     const [activeView, setActiveView] = useState('configuration');
     const [setupTab, setSetupTab] = useState('asio');
     const [helpTopic, setHelpTopic] = useState(null);
@@ -106,11 +101,6 @@ function App() {
     const confirmationDialog = useRef(null);
 
     useEffect(() => { saveRouteVisuals(routeVisuals); }, [routeVisuals]);
-    useEffect(() => { saveHardwareTransfer(hardwareTransfer); }, [hardwareTransfer]);
-    useEffect(() => {
-        try { window.localStorage.setItem(migrationLogKey, JSON.stringify(migrationLog)); }
-        catch { /* Local storage may be disabled. */ }
-    }, [migrationLog]);
     useEffect(() => {
         if (!routingDialog) return undefined;
         const closeOnEscape = event => { if (event.key === 'Escape') setRoutingDialog(null); };
@@ -566,8 +556,7 @@ function App() {
             (!archiveOnly && !result.routes.every(route => saved.some(item => item.sourceEndpointId === route.sourceEndpointId &&
             item.destinationEndpointId === route.destinationEndpointId && item.gainDb === route.gainDb && item.mute === route.mute)))
         ) throw new Error('The new driver or its connections could not be confirmed. Their backup remains available.');
-        setHardwareTransfer(null);
-        saveHardwareTransfer(null);
+        await saveTransfer(null, plan);
         setNotice(archiveOnly
             ? `Driver switched. Previous hardware connections were removed. Backup: ${backupPath}`
             : `${result.routes.length} hardware ${result.routes.length === 1 ? 'connection' : 'connections'} transferred to ${driver.name}.`);
@@ -583,8 +572,7 @@ function App() {
             const plan = { targetDriverId: merged.physicalDriverId, previousConfiguration,
                 routes: routesForOtherDrivers(merged.routes, merged.physicalDriverId) };
             plan.backupPath = await engineClient.saveDriverBackup(plan);
-            setHardwareTransfer(plan);
-            saveHardwareTransfer(plan);
+            await saveTransfer(plan, null);
             // Keep old-card endpoints persisted while discovering the target.
             // They remain dormant, and an absent card can still be restored.
             await engineClient.applyConfiguration(Number.isInteger(latest.configurationRevision)
@@ -630,21 +618,20 @@ function App() {
                 !previous.routes.every(route => saved.some(item => item.sourceEndpointId === route.sourceEndpointId &&
                     item.destinationEndpointId === route.destinationEndpointId && item.gainDb === route.gainDb && item.mute === route.mute)))
                 throw new Error('The previous driver or its connections could not be confirmed. The backup remains available.');
-            setHardwareTransfer(null);
-            saveHardwareTransfer(null);
+            await saveTransfer(null, hardwareTransfer);
             setNotice(previousSoftwareClock ? 'Previous software clock and connections restored.' : 'Previous driver and connections restored.');
         } catch (error) { setNotice(error.message); }
         finally { setApplying(false); }
     };
     const applyConfigurationDraft = () => applyConfiguration({
         hardwareTransfer, invalidSoftwareFormat, incompatiblePhysicalRoutes,
-        onApplied: () => {
+        onApplied: async () => {
             if (pendingMigrations.current.length) {
                 const time = new Date().toISOString();
                 const migrations = pendingMigrations.current;
-                setMigrationLog(current => [...migrations.map(item => ({ time,
+                await appendMigrationLog(migrations.map(item => ({ time,
                     message: `Migrated connection: ${item.from.sourceEndpointId} → ${item.from.destinationEndpointId}` +
-                        ` became ${item.to.sourceEndpointId} → ${item.to.destinationEndpointId}` })), ...current].slice(0, 100));
+                        ` became ${item.to.sourceEndpointId} → ${item.to.destinationEndpointId}` })).slice(0, 100));
                 pendingMigrations.current = [];
             }
         }
@@ -663,7 +650,7 @@ function App() {
         [route.sourceEndpointId, route.destinationEndpointId].some(endpointId => endpointId.startsWith('physical:'))) : [];
     const incompatiblePhysicalRoutes = softwareClock ? []
         : routesForOtherDrivers(configuration?.routes || [], configuration?.physicalDriverId);
-    const keepRunningPhysicalDriver = () => {
+    const keepRunningPhysicalDriver = async () => {
         if (!apiState) return;
         const confirmed = configurationFromState(apiState);
         updateDraft(current => {
@@ -675,8 +662,8 @@ function App() {
         });
         if (hardwareTransfer && hardwareTransfer.targetDriverId !== confirmed.physicalDriverId &&
             incompatiblePhysicalRoutes.length > 0) {
-            setHardwareTransfer(null);
-            saveHardwareTransfer(null);
+            try { await saveTransfer(null, hardwareTransfer); }
+            catch (error) { setNotice(error.message); return; }
         }
         setNotice('');
     };

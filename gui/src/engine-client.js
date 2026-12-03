@@ -3,6 +3,8 @@ export const engineClient = {
     get ssl12ModuleInstalled() { return window.vasio?.ssl12ModuleInstalled; },
     get pwarModuleInstalled() { return window.vasio?.pwarModuleInstalled; },
     getState: () => window.vasio.getState(),
+    getConnectionRecovery: () => window.vasio.getConnectionRecovery(),
+    updateConnectionRecovery: update => window.vasio.updateConnectionRecovery(update),
     subscribeEvents: listener => window.vasio.subscribeEvents(listener),
     onDisconnect: listener => window.vasio.onDisconnect(listener),
     onEngineConnection: listener => window.electronAPI.onEngineConnection(listener),

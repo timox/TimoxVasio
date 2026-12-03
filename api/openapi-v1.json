@@ -13,6 +13,70 @@
     }
   ],
   "paths": {
+    "/api/v1/connection-recovery": {
+      "get": {
+        "operationId": "getConnectionRecovery",
+        "summary": "Read the pending driver transfer and recent connection migrations",
+        "responses": {
+          "200": {
+            "description": "Current connection recovery data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/api-v1.json#/definitions/connectionRecovery"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The recovery store could not be read"
+          }
+        }
+      },
+      "put": {
+        "operationId": "updateConnectionRecovery",
+        "summary": "Update the driver transfer or append migration entries",
+        "description": "A plan update checks the previously observed plan. Journal updates keep the latest 100 entries without activating or reconfiguring audio.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/api-v1.json#/definitions/connectionRecoveryUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current connection recovery data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/api-v1.json#/definitions/connectionRecovery"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid update"
+          },
+          "409": {
+            "description": "The plan changed since it was read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/api-v1.json#/definitions/connectionRecovery"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The recovery store could not be written"
+          }
+        }
+      }
+    },
     "/api/v1/midi": {
       "get": {
         "operationId": "getMidiPatchbay",

@@ -284,7 +284,7 @@ export function EngineClientProvider({ applicationProductName, children }) {
                 ? { ...merged, expectedConfigurationRevision: latestState.configurationRevision }
                 : merged);
             const confirmed = await refreshState({ resetDraft: true });
-            onApplied();
+            await onApplied();
             setNotice(confirmed.engine.state === 'running'
                 ? 'Configuration applied. Audio engine running.'
                 : confirmed.engine.state === 'stopped' && merged.routes.length === 0

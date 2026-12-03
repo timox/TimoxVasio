@@ -227,6 +227,10 @@ function createWindow() {
 }
 
 ipcMain.handle('api:get-state', async () => (await getApiClient()).getState());
+ipcMain.handle('api:get-connection-recovery', async () =>
+    (await getApiClient()).httpRequest('GET', '/api/v1/connection-recovery'));
+ipcMain.handle('api:update-connection-recovery', async (_event, update) =>
+    (await getApiClient()).httpRequest('PUT', '/api/v1/connection-recovery', update));
 ipcMain.handle('api:get-drivers', async () => (await getApiClient()).getDrivers());
 ipcMain.handle('api:get-wasapi-devices', async () => (await getApiClient()).getWasapiDevices());
 ipcMain.handle('api:get-windows-audio-applications', async () => (await getApiClient()).getWindowsAudioApplications());

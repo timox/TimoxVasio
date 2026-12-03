@@ -7,6 +7,7 @@
 #endif
 #include "native_audio_api.h"
 #include "audio_controller.h"
+#include "connection_recovery_store.h"
 #include "routing_graph.h"
 #include "persistent_routes.h"
 #include "vasio_client_manager.h"
@@ -419,6 +420,7 @@ struct ControlApiServer::Impl {
     AudioController& controller;
     PwarConfigurationStore pwarConfiguration;
     PwarClientSupervisor pwarClient;
+    ConnectionRecoveryStore connectionRecovery;
     EngineDiagnostics& diagnostics;
 #if defined(TIMOX_ENGINE_MIDI)
     MidiPatchbay* midi = nullptr;
@@ -1234,6 +1236,35 @@ struct ControlApiServer::Impl {
             setCors(request, response);
             response.set_content(Json{{"client", pwarClient.Snapshot()}}.dump(), "application/json; charset=utf-8");
         });
+        const auto recoveryResponse = [](httplib::Response& response, int status, const Json& value) {
+            response.status = status;
+            response.set_content(value.dump(), "application/json; charset=utf-8");
+        };
+        server.Get("/api/v1/connection-recovery", [this, recoveryResponse](const httplib::Request& request, httplib::Response& response) {
+            setCors(request, response);
+            try {
+                recoveryResponse(response, 200, connectionRecovery.Read());
+            } catch (const std::exception&) {
+                recoveryResponse(response, 500, Json{{"code", "RECOVERY_STORE_FAILED"},
+                    {"message", "The engine could not read connection recovery data."}});
+            }
+        });
+        server.Put("/api/v1/connection-recovery", [this, recoveryResponse](const httplib::Request& request, httplib::Response& response) {
+            setCors(request, response);
+            try {
+                if (request.body.size() > 2 * 1024 * 1024) throw std::invalid_argument("Recovery update is too large");
+                const auto update = Json::parse(request.body, nullptr, false);
+                Json result;
+                const bool saved = connectionRecovery.Update(update, result);
+                recoveryResponse(response, saved ? 200 : 409, result);
+            } catch (const std::invalid_argument&) {
+                recoveryResponse(response, 400, Json{{"code", "INVALID_RECOVERY_UPDATE"},
+                    {"message", "Expected a connection transfer plan or a journal update."}});
+            } catch (const std::exception&) {
+                recoveryResponse(response, 500, Json{{"code", "RECOVERY_STORE_FAILED"},
+                    {"message", "The engine could not save connection recovery data."}});
+            }
+        });
         server.Get("/api/v1/state", [this](const httplib::Request& request, httplib::Response& response) {
             setCors(request, response);
             response.set_content(stateJson().dump(), "application/json; charset=utf-8");
@@ -1333,6 +1364,7 @@ struct ControlApiServer::Impl {
         server.Options("/api/v1/openapi.json", optionsHandler);
         server.Options("/api/v1/schemas/api-v1.json", optionsHandler);
         server.Options("/api/v1/application-profiles", optionsHandler);
+        server.Options("/api/v1/connection-recovery", optionsHandler);
         server.Options("/api/v1/pwar", optionsHandler);
         server.Options("/api/v1/diagnostics", optionsHandler);
 #if defined(TIMOX_ENGINE_MIDI)

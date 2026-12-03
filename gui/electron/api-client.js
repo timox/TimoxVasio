@@ -107,7 +107,8 @@ class ApiClient extends EventEmitter {
 
     async httpRequest(method, path, body) {
         const routes = ['/api/v1/state', '/api/v1/drivers', '/api/v1/wasapi-devices', '/api/v1/windows-audio-applications', '/api/v1/openapi.json',
-            '/api/v1/schemas/api-v1.json', '/api/v1/diagnostics', '/api/v1/application-profiles', '/api/v1/pwar', '/api/v1/pwar/client'];
+            '/api/v1/schemas/api-v1.json', '/api/v1/diagnostics', '/api/v1/application-profiles', '/api/v1/pwar', '/api/v1/pwar/client',
+            '/api/v1/connection-recovery'];
         const documented = routes.includes(path) ||
             (typeof path === 'string' && /^\/api\/v1\/diagnostics\?limit=\d+$/.test(path));
         if (!['GET', 'PUT'].includes(method) || !documented)
@@ -117,7 +118,8 @@ class ApiClient extends EventEmitter {
             headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
             body: body === undefined ? undefined : JSON.stringify(body)
         });
-        return { status: response.status, body: await response.json() };
+        const bodyUnavailable = path === '/api/v1/connection-recovery' && response.status === 404;
+        return { status: response.status, body: bodyUnavailable ? null : await response.json() };
     }
 
     sendCommand(command) {

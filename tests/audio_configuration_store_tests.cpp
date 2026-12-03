@@ -1,5 +1,6 @@
 #include "audio_configuration_store.h"
 #include "audio_controller.h"
+#include "connection_recovery_store.h"
 
 #include <windows.h>
 
@@ -283,6 +284,27 @@ int wmain() {
         passed = require(store.Load(restored, error) == ConfigurationLoadStatus::Error,
             "malformed configuration is reported as an error") && passed;
     }
+
+    const auto recoveryDirectory = std::filesystem::path(path).replace_extension();
+    const auto recoveryConfiguration = recoveryDirectory / L"configuration.json";
+    ConnectionRecoveryStore recovery(recoveryConfiguration);
+    using Json = ConnectionRecoveryStore::Json;
+    const Json plan{{"targetDriverId", "next-driver"}, {"routes", Json::array()}};
+    const Json journal = Json::array({Json{{"time", "2026-12-03T00:00:00.000Z"}, {"message", "Transferred connection"}}});
+    const Json legacyRecovery{{"hardwareTransfer", plan}, {"appendMigrationLog", journal}, {"legacyImportId", "legacy-instance"}};
+    Json snapshot;
+    passed = require(recovery.Update(legacyRecovery, snapshot) && snapshot["hardwareTransfer"] == plan &&
+        snapshot["migrationLog"] == journal, "imports the recovery plan and journal atomically") && passed;
+    ConnectionRecoveryStore reopened(recoveryConfiguration);
+    passed = require(reopened.Read() == snapshot, "another instance reads the saved recovery snapshot") && passed;
+    passed = require(!reopened.Update(Json{{"hardwareTransfer", nullptr}}, snapshot) &&
+        snapshot["hardwareTransfer"] == plan, "a stale client cannot clear a different plan") && passed;
+    passed = require(reopened.Update(Json{{"hardwareTransfer", nullptr}, {"expectedHardwareTransfer", plan}}, snapshot) &&
+        snapshot["hardwareTransfer"].is_null(), "clears the previously observed transfer") && passed;
+    passed = require(reopened.Update(legacyRecovery, snapshot) && snapshot["hardwareTransfer"].is_null() &&
+        snapshot["migrationLog"] == journal, "replaying a legacy import cannot recreate a completed transfer") && passed;
+    DeleteFileW((recoveryDirectory / L"connection-recovery.json").c_str());
+    RemoveDirectoryW(recoveryDirectory.c_str());
 
     DeleteFileW(path.c_str());
     if (!passed) return 1;

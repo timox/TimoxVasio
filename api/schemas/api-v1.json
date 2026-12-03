@@ -24,6 +24,148 @@
     { "$ref": "#/definitions/event" }
   ],
   "definitions": {
+    "connectionRecoveryPlan": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Pending physical driver transfer. A null value means no transfer is pending.",
+      "required": [
+        "targetDriverId",
+        "routes"
+      ],
+      "properties": {
+        "targetDriverId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "routes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/connectionRecoveryRoute"
+          }
+        },
+        "previousConfiguration": {
+          "type": "object",
+          "required": [
+            "routes"
+          ],
+          "properties": {
+            "routes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/connectionRecoveryRoute"
+              }
+            }
+          }
+        },
+        "backupPath": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 32768
+        }
+      }
+    },
+    "connectionRecoveryRoute": {
+      "type": "object",
+      "required": [
+        "id",
+        "sourceEndpointId",
+        "destinationEndpointId"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "sourceEndpointId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "destinationEndpointId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      }
+    },
+    "connectionMigrationLog": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "required": [
+          "time",
+          "message"
+        ],
+        "properties": {
+          "time": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16384
+          }
+        }
+      }
+    },
+    "connectionRecovery": {
+      "type": "object",
+      "required": [
+        "hardwareTransfer",
+        "migrationLog"
+      ],
+      "properties": {
+        "hardwareTransfer": {
+          "$ref": "#/definitions/connectionRecoveryPlan"
+        },
+        "migrationLog": {
+          "$ref": "#/definitions/connectionMigrationLog"
+        }
+      }
+    },
+    "connectionRecoveryUpdate": {
+      "type": "object",
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "hardwareTransfer"
+          ]
+        },
+        {
+          "required": [
+            "appendMigrationLog"
+          ]
+        }
+      ],
+      "properties": {
+        "hardwareTransfer": {
+          "$ref": "#/definitions/connectionRecoveryPlan"
+        },
+        "expectedHardwareTransfer": {
+          "$ref": "#/definitions/connectionRecoveryPlan",
+          "description": "Previously observed plan. The default expected value is null. An update to the current value is idempotent."
+        },
+        "appendMigrationLog": {
+          "$ref": "#/definitions/connectionMigrationLog"
+        },
+        "legacyImportId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Stable identifier reused when retrying the import of legacy renderer data."
+        }
+      }
+    },
     "midiReferenceClock": {
       "type": "object",
       "required": [
