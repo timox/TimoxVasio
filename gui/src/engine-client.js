@@ -1,0 +1,32 @@
+export const engineClient = {
+    supports: method => typeof window.vasio?.[method] === 'function',
+    get ssl12ModuleInstalled() { return window.vasio?.ssl12ModuleInstalled; },
+    get pwarModuleInstalled() { return window.vasio?.pwarModuleInstalled; },
+    getState: () => window.vasio.getState(),
+    subscribeEvents: listener => window.vasio.subscribeEvents(listener),
+    onDisconnect: listener => window.vasio.onDisconnect(listener),
+    onEngineConnection: listener => window.electronAPI.onEngineConnection(listener),
+    onEngineDiagnostic: listener => window.electronAPI.onEngineDiagnostic(listener),
+    getApplicationProfiles: () => window.vasio.getApplicationProfiles(),
+    replaceApplicationProfiles: profiles => window.vasio.replaceApplicationProfiles(profiles),
+    applyConfiguration: configuration => window.vasio.applyConfiguration(configuration),
+    saveDriverBackup: plan => window.vasio.saveDriverBackup(plan),
+    getDiagnostics: limit => window.vasio.getDiagnostics(limit),
+    setDiagnosticLevel: level => window.vasio.setDiagnosticLevel(level),
+    getWasapiDevices: () => window.vasio.getWasapiDevices(),
+    getWindowsAudioApplications: () => window.vasio.getWindowsAudioApplications(),
+    getNetworkAddresses: () => window.vasio.getNetworkAddresses?.(),
+    startAudio: () => window.vasio.startAudio(),
+    stopAudio: () => window.vasio.stopAudio(),
+    startCorrelation: id => window.vasio.startCorrelation(id),
+    stopCorrelation: () => window.vasio.stopCorrelation(),
+    chooseRecordingPath: () => window.vasio.chooseRecordingPath(),
+    getSsl360Processes: () => window.vasio.getSsl360Processes(),
+    startSsl360Processes: () => window.vasio.startSsl360Processes(),
+    stopSsl360Processes: () => window.vasio.stopSsl360Processes(),
+    ssl12Request: (...args) => window.vasio.ssl12Request(...args),
+    httpRequest: (...args) => window.vasio.httpRequest(...args),
+    executeCommand: request => window.vasio.executeCommand(request)
+};
+
+export const getMidiClient = () => typeof window === 'undefined' ? undefined : window.vasio;

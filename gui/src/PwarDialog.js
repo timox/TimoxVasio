@@ -1,3 +1,4 @@
+import { engineClient } from './engine-client';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -14,7 +15,7 @@ export default function PwarDialog({ clients = [], activeRoutes = [], connected 
     const [clientConfiguration, setClientConfiguration] = useState({ peerAddress: '', maxQueueMs: 100 });
     const [clientStatus, setClientStatus] = useState(null);
     const request = async (method, body) => {
-        const response = await window.vasio.httpRequest(method, '/api/v1/pwar', body);
+        const response = await engineClient.httpRequest(method, '/api/v1/pwar', body);
         if (response.status < 200 || response.status >= 300)
             throw new Error(response.body?.message || `PWAR settings unavailable (HTTP ${response.status})`);
         return response.body;
@@ -27,7 +28,7 @@ export default function PwarDialog({ clients = [], activeRoutes = [], connected 
         const refreshClient = async () => {
             if (!connected) return;
             try {
-                const response = await window.vasio.httpRequest('GET', '/api/v1/pwar/client');
+                const response = await engineClient.httpRequest('GET', '/api/v1/pwar/client');
                 if (response.status < 200 || response.status >= 300)
                     throw new Error(response.body?.message || `PWAR client unavailable (HTTP ${response.status})`);
                 if (!disposed) {
@@ -43,7 +44,7 @@ export default function PwarDialog({ clients = [], activeRoutes = [], connected 
         };
         refreshClient();
         const poll = window.setInterval(refreshClient, 1500);
-        window.vasio.getNetworkAddresses?.().then(value => {
+        engineClient.getNetworkAddresses()?.then(value => {
             if (!disposed) setWindowsAddresses(Array.isArray(value) ? value : []);
         }).catch(() => {});
         const previous = document.activeElement;
@@ -77,7 +78,7 @@ export default function PwarDialog({ clients = [], activeRoutes = [], connected 
     const pwarClients = connected && clientRunning && Number.isInteger(clientStatus?.pid) && clientStatus.pid > 0
         ? clients.filter(client => client.pid === clientStatus.pid) : [];
     const runClientCommand = async (command, payload) => perform(async () => {
-        const result = await window.vasio.executeCommand({
+        const result = await engineClient.executeCommand({
             id: `pwar-client-${command}-${Date.now()}`, command,
             ...(payload ? { payload } : {})
         });
@@ -122,7 +123,7 @@ export default function PwarDialog({ clients = [], activeRoutes = [], connected 
                     !Number.isInteger(Number(clientConfiguration.maxQueueMs)) || Number(clientConfiguration.maxQueueMs) < 1 || Number(clientConfiguration.maxQueueMs) > 2000}
                     onClick={() => runClientCommand('pwar.client.start', { peerAddress: clientConfiguration.peerAddress.trim(), maxQueueMs: Number(clientConfiguration.maxQueueMs) })}>Start client</button>
                 <button disabled={disabled || !clientRunning} onClick={() => runClientCommand('pwar.client.stop')}>Stop client</button>
-                <button disabled={busy || !connected} onClick={() => window.vasio.httpRequest('GET', '/api/v1/pwar/client').then(response => {
+                <button disabled={busy || !connected} onClick={() => engineClient.httpRequest('GET', '/api/v1/pwar/client').then(response => {
                     if (response.status < 200 || response.status >= 300) throw new Error(response.body?.message || 'Unable to refresh PWAR client status');
                     setClientStatus(response.body.client || response.body);
                 }).catch(reason => { setClientStatus(null); setError(reason.message); })}>Refresh status</button>

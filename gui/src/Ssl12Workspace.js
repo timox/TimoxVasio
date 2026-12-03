@@ -1,3 +1,4 @@
+import { engineClient } from './engine-client';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import './Ssl12Workspace.css';
 import SectionTabs from './SectionTabs';
@@ -93,7 +94,7 @@ export default function Ssl12Workspace({ apiState }) {
     const refresh = useCallback(async () => {
         const generation = snapshotGeneration.current;
         try {
-            const response = await window.vasio.ssl12Request('GET');
+            const response = await engineClient.ssl12Request('GET');
             if (generation !== snapshotGeneration.current) return;
             if (response.status !== 200) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
@@ -113,7 +114,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setProcessMessage('');
         try {
-            setProcesses(await window.vasio.getSsl360Processes());
+            setProcesses(await engineClient.getSsl360Processes());
             await refresh();
         } catch (requestError) {
             setProcesses(null);
@@ -126,7 +127,7 @@ export default function Ssl12Workspace({ apiState }) {
         setProcessMessage('');
         try {
             const starting = action === 'start';
-            const { canceled, processes: remaining } = await (starting ? window.vasio.startSsl360Processes() : window.vasio.stopSsl360Processes());
+            const { canceled, processes: remaining } = await (starting ? engineClient.startSsl360Processes() : engineClient.stopSsl360Processes());
             setProcesses(remaining);
             if (!canceled && !starting && remaining.length) setProcessMessage(`Still running: ${remaining.join(', ')}`);
             if (!canceled && starting && !remaining.length) setProcessMessage('SSL 360° did not report a running process. Check again before enabling direct control.');
@@ -146,7 +147,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await window.vasio.ssl12Request('PUT', { enabled });
+            const response = await engineClient.ssl12Request('PUT', { enabled });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -163,7 +164,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await window.vasio.ssl12Request('PUT', { control, channel, value });
+            const response = await engineClient.ssl12Request('PUT', { control, channel, value });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -179,7 +180,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await window.vasio.ssl12Request('PUT', { control, value });
+            const response = await engineClient.ssl12Request('PUT', { control, value });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -195,7 +196,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await window.vasio.ssl12Request('PUT', { bus, valueDb });
+            const response = await engineClient.ssl12Request('PUT', { bus, valueDb });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -211,7 +212,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await window.vasio.ssl12Request('PUT', { bus, mode, value });
+            const response = await engineClient.ssl12Request('PUT', { bus, mode, value });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -227,7 +228,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await window.vasio.ssl12Request('PUT', { strip, bus, valueDb });
+            const response = await engineClient.ssl12Request('PUT', { strip, bus, valueDb });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -245,7 +246,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await window.vasio.ssl12Request('PUT', {
+            const response = await engineClient.ssl12Request('PUT', {
                 strip, pan: current.pan, mute: current.mute, solo: current.solo, ...patch, faderDb
             });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
@@ -263,7 +264,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await window.vasio.ssl12Request('PUT', { directRoute: { strip, enabled } });
+            const response = await engineClient.ssl12Request('PUT', { directRoute: { strip, enabled } });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -279,7 +280,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await window.vasio.ssl12Request('PUT', { loopbackSource });
+            const response = await engineClient.ssl12Request('PUT', { loopbackSource });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {
@@ -295,7 +296,7 @@ export default function Ssl12Workspace({ apiState }) {
         setBusy(true);
         setError('');
         try {
-            const response = await window.vasio.ssl12Request('PUT', { button, function: functionId });
+            const response = await engineClient.ssl12Request('PUT', { button, function: functionId });
             if (response.status !== 202) throw new Error(response.body?.message || `HTTP ${response.status}`);
             setSnapshot(response.body);
         } catch (requestError) {

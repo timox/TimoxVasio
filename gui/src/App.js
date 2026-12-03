@@ -26,8 +26,9 @@ import { readHardwareTransfer, routesForOtherDrivers, saveHardwareTransfer, tran
 import { readRouteVisuals, routeVisualKey, saveRouteVisuals } from './route-visuals';
 import { transferProcessConnections } from './process-connection-transfer';
 import releaseInfo from './release-info';
-const { configurationFromState, deviceTopologyKey, mergeClientObservations } = require('./api-contract');
-const { mergeConfigurationDraft } = require('./configuration-merge');
+import { engineClient } from './engine-client';
+import { EngineClientProvider, useEngineSession } from './EngineClientProvider';
+const { configurationFromState } = require('./api-contract');
 const openApiDocument = require('./openapi-spec.generated');
 const applicationProductName = process.env.REACT_APP_PRODUCT_NAME || 'TimoxVasio';
 const migrationLogKey = 'timoxvasio.connection-migrations.v1';
@@ -37,27 +38,27 @@ const readMigrationLog = () => {
 };
 
 function App() {
+    const {
+        connectionError, apiState, setApiState, engine, configuration, setConfiguration, resetDraft, mergeDraftWith,
+        configurationDirty, configurationLocked, applyConfiguration, applying, setApplying, notice, setNotice,
+        applicationProfiles, setApplicationProfiles, confirmedProfiles, setConfirmedProfiles,
+        profilesLoading, profilesError, setProfilesError, refreshState,
+        meters, transportHistory, setTransportHistory, performanceHistory, setPerformanceHistory,
+        selectedStereoPairId, setSelectedStereoPairId, correlation, correlationHistory, setCorrelationHistory, apiEvents
+    } = useEngineSession();
     const { darkMode, toggleTheme } = useAppTheme();
     useEffect(() => { document.title = applicationProductName; }, []);
-    const [connectionError, setConnectionError] = useState('Connecting to engine…');
-    const [apiState, setApiState] = useState(null);
-    const connectionGeneration = useRef(0);
-    const [configuration, setConfiguration] = useState(null);
-    const [engine, setEngine] = useState(null);
     const softwareClock = configuration?.clockSource?.kind === 'software';
     const runningSoftwareClock = engine?.clockSource?.kind === 'software';
     const invalidSoftwareFormat = softwareClock && (!Number.isInteger(configuration.sampleRate) ||
         configuration.sampleRate < 8000 || configuration.sampleRate > 384000 ||
         !Number.isInteger(configuration.bufferFrames) || configuration.bufferFrames < 16 || configuration.bufferFrames > 8192);
-    const [applicationProfiles, setApplicationProfiles] = useState(null);
-    const [confirmedProfiles, setConfirmedProfiles] = useState([]);
+
     const [shownProfileNames, setShownProfileNames] = useState(() => new Set());
-    const [profilesLoading, setProfilesLoading] = useState(true);
+
     const [profilesSaving, setProfilesSaving] = useState(false);
-    const [profilesError, setProfilesError] = useState('');
+
     const [profilesNotice, setProfilesNotice] = useState('');
-    const [notice, setNotice] = useState('');
-    const [applying, setApplying] = useState(false);
     const [selectedRouteId, setSelectedRouteId] = useState(null);
     const [routingDialog, setRoutingDialog] = useState(null);
     const [signalGeneratorAdded, setSignalGeneratorAdded] = useState(false);
@@ -91,22 +92,6 @@ function App() {
     const [diagnosticsError, setDiagnosticsError] = useState('');
     const [diagnosticsLoading, setDiagnosticsLoading] = useState(false);
     const [engineAction, setEngineAction] = useState('');
-    const [rawMeters, setMeters] = useState({});
-    const meters = useMemo(() => {
-        const unavailable = (apiState?.virtualDrivers || []).flatMap(driver => (driver.clients || [])
-            .filter(client => client.activity?.available === false || client.activity?.successfulExchangeCount === 0 ||
-                ['initialized', 'buffers-ready', 'stopped', 'detached'].includes(client.activity?.state))
-            .map(client => `virtual:${driver.id}:${client.pid}:output:`));
-        return Object.fromEntries(Object.entries(rawMeters).map(([id, meter]) => [id,
-            unavailable.some(prefix => id.startsWith(prefix))
-                ? { ...meter, peakDbfs: null, shortTermLufs: null, displayPeakDbfs: null } : meter]));
-    }, [rawMeters, apiState?.virtualDrivers]);
-    const [transportHistory, setTransportHistory] = useState([]);
-    const [performanceHistory, setPerformanceHistory] = useState([]);
-    const [selectedStereoPairId, setSelectedStereoPairId] = useState('');
-    const [correlation, setCorrelation] = useState({ state: 'stopped', correlation: null });
-    const [correlationHistory, setCorrelationHistory] = useState([]);
-    const [apiEvents, setApiEvents] = useState([]);
     const [consoleMode, setConsoleMode] = useState('websocket');
     const [consoleCommand, setConsoleCommand] = useState('engine.start');
     const [consoleRequest, setConsoleRequest] = useState(() => JSON.stringify({
@@ -118,18 +103,6 @@ function App() {
     const [measurementsError, setMeasurementsError] = useState('');
     const [consoleConfirmation, setConsoleConfirmation] = useState('');
     const confirmationDialog = useRef(null);
-    const metersRef = useRef({});
-    const deviceTopologyRef = useRef(null);
-    const lastConfirmedConfiguration = useRef(null);
-    const draftBaseConfiguration = useRef(null);
-
-    useEffect(() => {
-        if (Object.keys(rawMeters).some(id => rawMeters[id].peakDbfs !== meters[id].peakDbfs ||
-            rawMeters[id].shortTermLufs !== meters[id].shortTermLufs || rawMeters[id].displayPeakDbfs !== meters[id].displayPeakDbfs)) {
-            metersRef.current = { ...meters };
-            setMeters(meters);
-        }
-    }, [rawMeters, meters]);
 
     useEffect(() => { saveRouteVisuals(routeVisuals); }, [routeVisuals]);
     useEffect(() => { saveHardwareTransfer(hardwareTransfer); }, [hardwareTransfer]);
@@ -174,13 +147,13 @@ function App() {
     const refreshDiagnostics = useCallback(async () => {
         setDiagnosticsLoading(true);
         setDiagnosticsError('');
-        try { setDiagnostics(await window.vasio.getDiagnostics(300)); }
+        try { setDiagnostics(await engineClient.getDiagnostics(300)); }
         catch (error) { setDiagnosticsError(error.message); }
         finally { setDiagnosticsLoading(false); }
     }, []);
 
     const setDiagnosticLevel = async level => {
-        try { await window.vasio.setDiagnosticLevel(level); await refreshDiagnostics(); }
+        try { await engineClient.setDiagnosticLevel(level); await refreshDiagnostics(); }
         catch (error) { setDiagnosticsError(error.message); }
     };
 
@@ -188,229 +161,17 @@ function App() {
         setEngineAction(action);
         setDiagnosticsError('');
         try {
-            if (action === 'start') await window.vasio.startAudio();
-            else if (action === 'reset') await window.vasio.executeCommand({
+            if (action === 'start') await engineClient.startAudio();
+            else if (action === 'reset') await engineClient.executeCommand({
                 id: `engine-reset-${Date.now()}`, command: 'engine.reset'
             });
-            else await window.vasio.stopAudio();
+            else await engineClient.stopAudio();
             await new Promise(resolve => setTimeout(resolve, 150));
             await refreshState();
             if (action === 'reset') setNotice(`${runningSoftwareClock ? 'Software clock restarted' : 'Physical driver reopened'} with the last saved connections. Pending edits were not applied.`);
         } catch (error) { setDiagnosticsError(error.message); setNotice(error.message); }
         finally { setEngineAction(''); }
     };
-
-    const recordPerformanceState = useCallback(state => {
-        const window = state.performanceMeasurements?.enabled ? state.performanceMeasurements.window : null;
-        const routedPids = new Set((state.routes || []).flatMap(route =>
-            [route.sourceEndpointId, route.destinationEndpointId].map(id =>
-                /^virtual:TimoxVasio:(\d+):/.exec(id)?.[1]).filter(Boolean).map(Number)));
-        const clients = (state.virtualDrivers?.flatMap(driver => driver.clients || []) || [])
-            .filter(client => routedPids.has(client.pid));
-        const clientCounters = (state.virtualDrivers || []).flatMap(driver => (driver.clients || []).flatMap(client =>
-            client.activity?.available && client.activity.stable ? [{ driverId: driver.id, pid: client.pid,
-                processName: client.processName, callbackCount: client.activity.callbackCount,
-                exchangedFrames: client.activity.exchangedFrames }] : []));
-        if (!state.bufferHealth && !window && !clientCounters.length && !clients.some(client => typeof client.processCpuPercent === 'number')) return;
-        setPerformanceHistory(current => [...current, {
-            time: Date.now(),
-            sampleRate: state.engine?.sampleRate,
-            bufferFrames: state.engine?.bufferFrames,
-            bufferHealth: state.bufferHealth,
-            clientCounters,
-            clients: clients.map(client => ({ pid: client.pid, processName: client.processName,
-                cpuPercent: client.processCpuPercent ?? null,
-                callbackWorstNs: window?.clients?.find(item => item.processId === client.pid)?.hostCallback?.worstNs ?? null }))
-        }].slice(-1800));
-    }, []);
-
-    const updateMeterTopology = useCallback(state => {
-        const key = deviceTopologyKey(state);
-        if (deviceTopologyRef.current !== key || (state.engine && state.engine.state !== 'running')) {
-            metersRef.current = {};
-            setMeters({});
-        }
-        deviceTopologyRef.current = key;
-    }, []);
-
-    const refreshState = useCallback(async ({ resetDraft = false } = {}) => {
-        const generation = connectionGeneration.current;
-        const state = await window.vasio.getState();
-        if (generation !== connectionGeneration.current) return;
-        updateMeterTopology(state);
-        recordPerformanceState(state);
-        const confirmedConfiguration = configurationFromState(state);
-        const previousConfirmed = lastConfirmedConfiguration.current;
-        setApiState(current => ({
-            ...state,
-            windowsAudioApplications: current?.windowsAudioApplications || [],
-            windowsAudioApplicationInventoryError: current?.windowsAudioApplicationInventoryError || null
-        }));
-        setEngine(state.engine);
-        setConfiguration(current => {
-            if (resetDraft || !current || !previousConfirmed ||
-                JSON.stringify(current) === JSON.stringify(previousConfirmed)) {
-                draftBaseConfiguration.current = confirmedConfiguration;
-                return confirmedConfiguration;
-            }
-            return current;
-        });
-        lastConfirmedConfiguration.current = confirmedConfiguration;
-        setSelectedStereoPairId(current => state.stereoPairs?.some(pair => pair.id === current) ? current : '');
-        return state;
-    }, [recordPerformanceState, updateMeterTopology]);
-
-    const refreshApplicationProfiles = useCallback(async () => {
-        setProfilesLoading(true);
-        setProfilesError('');
-        try {
-            const result = await window.vasio.getApplicationProfiles();
-            setApplicationProfiles(result.profiles);
-            setConfirmedProfiles(result.profiles);
-        } catch (error) {
-            setProfilesError(error.status === 404
-                ? 'The running engine does not support application profiles yet. Rebuild and restart TimoxVasio Engine.'
-                : error.message);
-        } finally {
-            setProfilesLoading(false);
-        }
-    }, []);
-
-    useEffect(() => {
-        let disposed = false;
-        let disconnectListener;
-        let diagnosticListener;
-        if (!window.vasio || typeof window.vasio.subscribeEvents !== 'function') {
-            setConnectionError(`Launch ${applicationProductName} to access the audio engine.`);
-            return undefined;
-        }
-        const unsubscribeEvents = window.vasio.subscribeEvents(message => {
-            if (['engine.status', 'devices.changed', 'routes.changed', 'engine.error', 'audio.meter', 'audio.correlation', 'audio.testSignal.changed', 'audio.recording.changed', 'audio.stereoPairs.changed', 'supervision.observations', 'client.routing.changed'].includes(message.event))
-                setApiEvents(current => [...current, { time: new Date().toISOString(), event: message.event, payload: message.payload }].slice(-500));
-            if (message.event === 'engine.status') {
-                setEngine(message.payload);
-                if (message.payload.state !== 'running') { metersRef.current = {}; setMeters({}); }
-            }
-            if (message.event === 'devices.changed') {
-                updateMeterTopology(message.payload);
-                setApiState(current => current && ({ ...current, ...message.payload }));
-            }
-            if (message.event === 'supervision.observations')
-                setApiState(current => mergeClientObservations(current, message.payload));
-            if (message.event === 'routes.changed') {
-                refreshState().catch(error => setConnectionError(error.message));
-                metersRef.current = {};
-                setMeters({});
-            }
-            if (message.event === 'wasapi.bridges.changed')
-                setApiState(current => current && ({ ...current, wasapiBridges: message.payload.wasapiBridges }));
-            if (message.event === 'engine.error') setNotice(message.payload.message);
-            if (message.event === 'audio.meter') {
-                const now = Date.now();
-                const previous = metersRef.current[message.payload.endpointId];
-                const elapsedMs = previous ? now - previous.receivedAt : 0;
-                const heldPeak = previous?.displayPeakDbfs ?? previous?.peakDbfs ?? -120;
-                const releasedPeak = Math.max(-120, heldPeak - elapsedMs * 0.012);
-                const meter = { ...message.payload, receivedAt: now,
-                    displayPeakDbfs: Number.isFinite(message.payload.peakDbfs)
-                        ? Math.max(message.payload.peakDbfs, releasedPeak) : null };
-                metersRef.current[message.payload.endpointId] = meter;
-                setMeters(current => ({ ...current, [message.payload.endpointId]: meter }));
-            }
-            if (message.event === 'audio.stereoPairs.changed')
-                setApiState(current => current && ({ ...current, stereoPairs: message.payload.stereoPairs }));
-            if (message.event === 'client.routing.changed')
-                setApiState(current => current && ({ ...current, clientRoutings: message.payload.clientRoutings }));
-            if (message.event === 'audio.testSignal.changed')
-                setApiState(current => current && ({ ...current, testSignal: message.payload }));
-            if (message.event === 'audio.recording.changed')
-                setApiState(current => current && ({ ...current, recording: message.payload }));
-            if (message.event === 'audio.correlation') {
-                setCorrelation(message.payload);
-                setCorrelationHistory(current => message.payload.state === 'stopped' ? [] :
-                    message.payload.correlation == null ? current : [...current, message.payload.correlation].slice(-40));
-            }
-        });
-        const connect = async () => {
-            try {
-                await Promise.all([refreshState(), refreshApplicationProfiles()]);
-                if (disposed) return;
-                setConnectionError('');
-                disconnectListener = window.electronAPI.onEngineConnection(status => {
-                    const generation = ++connectionGeneration.current;
-                    if (!status.connected) {
-                        metersRef.current = {}; setMeters({}); deviceTopologyRef.current = null;
-                        setConnectionError(status.error || 'The VASIO engine is stopped');
-                    }
-                    else refreshState().then(() => {
-                        if (!disposed && generation === connectionGeneration.current) setConnectionError('');
-                    }).catch(error => {
-                        if (!disposed && generation === connectionGeneration.current) setConnectionError(error.message);
-                    });
-                });
-                diagnosticListener = window.electronAPI.onEngineDiagnostic(message => {
-                    setNotice(message);
-                    setApiEvents(current => [...current, { time: new Date().toISOString(), event: 'engine.diagnostic', payload: { message } }].slice(-500));
-                });
-                const unsubscribeDisconnect = window.vasio.onDisconnect(() => {
-                    ++connectionGeneration.current;
-                    if (!disposed) {
-                        metersRef.current = {}; setMeters({}); deviceTopologyRef.current = null;
-                        setConnectionError('API connection lost');
-                    }
-                });
-                disconnectListener = (() => {
-                    const removeEngineListener = disconnectListener;
-                    return () => { removeEngineListener(); unsubscribeDisconnect(); };
-                })();
-            } catch (error) {
-                if (!disposed) setConnectionError(error.message);
-            }
-        };
-        connect();
-        return () => {
-            disposed = true;
-            unsubscribeEvents();
-            if (disconnectListener) disconnectListener();
-            if (diagnosticListener) diagnosticListener();
-        };
-    }, [refreshApplicationProfiles, refreshState, updateMeterTopology]);
-
-    useEffect(() => {
-        if (!window.vasio?.getState) return undefined;
-        const timer = window.setInterval(() => {
-            const generation = connectionGeneration.current;
-            window.vasio.getState().then(state => {
-                if (generation !== connectionGeneration.current) return;
-                updateMeterTopology(state);
-                recordPerformanceState(state);
-                setApiState(current => ({
-                    ...state,
-                    windowsAudioApplications: current?.windowsAudioApplications || [],
-                    windowsAudioApplicationInventoryError: current?.windowsAudioApplicationInventoryError || null
-                }));
-                setEngine(state.engine);
-                setConnectionError('');
-            }).catch(error => { if (generation === connectionGeneration.current) setConnectionError(error.message); });
-        }, 5000);
-        return () => window.clearInterval(timer);
-    }, [recordPerformanceState, updateMeterTopology]);
-
-    useEffect(() => {
-        const timer = window.setInterval(() => {
-            const time = Date.now();
-            const directions = new Map();
-            Object.values(metersRef.current).forEach(meter => {
-                const match = /^virtual:TimoxVasio:(\d+):(input|output):/.exec(meter.endpointId);
-                if (match && !directions.has(`${match[1]}:${match[2]}`)) directions.set(`${match[1]}:${match[2]}`, {
-                    time, key: `${match[1]}:${match[2]}`, pid: Number(match[1]), direction: match[2],
-                    underruns: meter.underruns, overruns: meter.overruns
-                });
-            });
-            if (directions.size) setTransportHistory(current => [...current, ...directions.values()].slice(-7200));
-        }, 5000);
-        return () => window.clearInterval(timer);
-    }, []);
 
     const endpoints = useMemo(() => {
         if (!apiState) return { all: [], sourceGroups: [], destinationGroups: [] };
@@ -499,18 +260,18 @@ function App() {
                 source.resolvedEndpointId && source.resolvedEndpointId === destination.resolvedEndpointId);
     };
     const refreshBridgeInventory = async () => {
-        if (!window.vasio.getWasapiDevices) return;
+        if (!engineClient.supports('getWasapiDevices')) return;
         setBridgeInventoryBusy(true);
-        try { const inventory = await window.vasio.getWasapiDevices();
+        try { const inventory = await engineClient.getWasapiDevices();
             setApiState(current => ({ ...current, ...inventory }));
         } catch (error) { setNotice(error.message); }
         finally { setBridgeInventoryBusy(false); }
     };
     const refreshWasapiProcesses = async () => {
-        if (!window.vasio.getWindowsAudioApplications) return;
+        if (!engineClient.supports('getWindowsAudioApplications')) return;
         setProcessInventoryBusy(true);
         try {
-            const inventory = await window.vasio.getWindowsAudioApplications();
+            const inventory = await engineClient.getWindowsAudioApplications();
             setApiState(current => ({ ...current, ...inventory }));
             setProcessInventoryError(inventory.windowsAudioApplicationInventoryError || '');
         } catch (error) {
@@ -618,7 +379,6 @@ function App() {
         activeProfileNames, shownProfileNames, signalGeneratorAdded]);
     const confirmedRoutes = apiState ? configurationFromState(apiState).routes : [];
 
-    const configurationLocked = applying || engine?.state === 'reconfiguring';
     const stableEndpointId = id => {
         const match = /^virtual:TimoxVasio:(\d+):(input|output):(\d+)$/.exec(id);
         if (!match) return id;
@@ -705,7 +465,7 @@ function App() {
                 profile.processName.toLocaleLowerCase() !== processName.toLocaleLowerCase());
             next.push({ processName, inputChannels: channels.inputChannels,
                 outputChannels: channels.outputChannels });
-            const result = await window.vasio.replaceApplicationProfiles(next);
+            const result = await engineClient.replaceApplicationProfiles(next);
             setApplicationProfiles(result.profiles);
             setConfirmedProfiles(result.profiles);
             const clients = result.restartRequiredClients;
@@ -740,11 +500,11 @@ function App() {
         let profileApplied = false;
         try {
             if (removedRoutes.length) {
-                await window.vasio.applyConfiguration({ ...original, routes: remainingRoutes });
+                await engineClient.applyConfiguration({ ...original, routes: remainingRoutes });
                 routesApplied = true;
             }
             if (profileRemoved) {
-                const result = await window.vasio.replaceApplicationProfiles(remainingProfiles);
+                const result = await engineClient.replaceApplicationProfiles(remainingProfiles);
                 profileApplied = true;
                 setApplicationProfiles(result.profiles);
                 setConfirmedProfiles(result.profiles);
@@ -761,13 +521,13 @@ function App() {
             const recoveryErrors = [];
             if (profileApplied) {
                 try {
-                    const restoredProfiles = await window.vasio.replaceApplicationProfiles(confirmedProfiles);
+                    const restoredProfiles = await engineClient.replaceApplicationProfiles(confirmedProfiles);
                     setApplicationProfiles(restoredProfiles.profiles);
                     setConfirmedProfiles(restoredProfiles.profiles);
                 } catch (rollbackError) { recoveryErrors.push(`profile: ${rollbackError.message}`); }
             }
             if (routesApplied) {
-                try { await window.vasio.applyConfiguration(original); await refreshState({ resetDraft: true }); }
+                try { await engineClient.applyConfiguration(original); await refreshState({ resetDraft: true }); }
                 catch (rollbackError) { recoveryErrors.push(`connections: ${rollbackError.message}`); }
             }
             const message = recoveryErrors.length ? `${error.message} Recovery failed for ${recoveryErrors.join('; ')}.` : error.message;
@@ -790,13 +550,13 @@ function App() {
         const backupCoversRoutes = plan.backupPath && obsolete.every(route =>
             plan.routes.some(item => JSON.stringify(item) === JSON.stringify(route)));
         const backupPath = archiveOnly && !backupCoversRoutes
-            ? await window.vasio.saveDriverBackup({ ...plan,
+            ? await engineClient.saveDriverBackup({ ...plan,
                 previousConfiguration: plan.previousConfiguration || confirmed, routes: obsolete }) : plan.backupPath;
         const affected = new Set((archiveOnly ? obsolete : plan.routes).map(route => route.id));
         const migrated = { ...confirmed, routes: [
             ...confirmed.routes.filter(route => !affected.has(route.id)),
             ...(archiveOnly ? [] : result.routes)] };
-        await window.vasio.applyConfiguration(Number.isInteger(state.configurationRevision)
+        await engineClient.applyConfiguration(Number.isInteger(state.configurationRevision)
             ? { ...migrated, expectedConfigurationRevision: state.configurationRevision } : migrated);
         const final = await refreshState({ resetDraft: true });
         const saved = configurationFromState(final).routes;
@@ -816,18 +576,17 @@ function App() {
         setApplying(true);
         setNotice('Saving the existing audio configuration before opening the selected driver…');
         try {
-            const latest = await window.vasio.getState();
+            const latest = await engineClient.getState();
             const previousConfiguration = configurationFromState(latest);
-            const merged = mergeConfigurationDraft(draftBaseConfiguration.current || previousConfiguration,
-                configuration, previousConfiguration);
+            const merged = mergeDraftWith(previousConfiguration);
             const plan = { targetDriverId: merged.physicalDriverId, previousConfiguration,
                 routes: routesForOtherDrivers(merged.routes, merged.physicalDriverId) };
-            plan.backupPath = await window.vasio.saveDriverBackup(plan);
+            plan.backupPath = await engineClient.saveDriverBackup(plan);
             setHardwareTransfer(plan);
             saveHardwareTransfer(plan);
             // Keep old-card endpoints persisted while discovering the target.
             // They remain dormant, and an absent card can still be restored.
-            await window.vasio.applyConfiguration(Number.isInteger(latest.configurationRevision)
+            await engineClient.applyConfiguration(Number.isInteger(latest.configurationRevision)
                 ? { ...merged, expectedConfigurationRevision: latest.configurationRevision } : merged);
             const opened = await refreshState({ resetDraft: true });
             if (opened.engine.physicalDriverId !== plan.targetDriverId)
@@ -839,7 +598,7 @@ function App() {
     const retryHardwareTransfer = async (skipTransfer = false) => {
         if (!hardwareTransfer || configurationLocked || !apiState) return;
         setApplying(true);
-        try { await restoreHardwareTransfer(hardwareTransfer, await window.vasio.getState(), skipTransfer); }
+        try { await restoreHardwareTransfer(hardwareTransfer, await engineClient.getState(), skipTransfer); }
         catch (error) { setNotice(error.message); }
         finally { setApplying(false); }
     };
@@ -852,7 +611,7 @@ function App() {
         try {
             if (!previousSoftwareClock && apiState.engine.physicalDriverId !== previous.physicalDriverId) {
                 const current = configurationFromState(apiState);
-                await window.vasio.applyConfiguration({ ...current,
+                await engineClient.applyConfiguration({ ...current,
                     ...(current.clockSource || previous.clockSource ? { clockSource: previous.clockSource || { kind: 'asio' } } : {}),
                     physicalDriverId: previous.physicalDriverId,
                     sampleRate: previous.sampleRate, bufferFrames: previous.bufferFrames,
@@ -860,7 +619,7 @@ function App() {
                         .some(id => id.startsWith('physical:'))) });
                 await refreshState({ resetDraft: true });
             }
-            await window.vasio.applyConfiguration(previous);
+            await engineClient.applyConfiguration(previous);
             const restored = await refreshState({ resetDraft: true });
             const saved = configurationFromState(restored).routes;
             if (restored.engine.physicalDriverId !== previous.physicalDriverId ||
@@ -876,24 +635,9 @@ function App() {
         } catch (error) { setNotice(error.message); }
         finally { setApplying(false); }
     };
-    const applyConfiguration = async () => {
-        if (!configuration || configurationLocked || hardwareTransfer || invalidSoftwareFormat) return;
-        if (incompatiblePhysicalRoutes.length) {
-            setNotice('Use “Back up and apply driver configuration” to resolve connections to the previous driver.');
-            return;
-        }
-        setApplying(true);
-        setNotice('Applying configuration…');
-        try {
-            const latestState = await window.vasio.getState();
-            const latestConfiguration = configurationFromState(latestState);
-            const merged = mergeConfigurationDraft(
-                draftBaseConfiguration.current || latestConfiguration,
-                configuration, latestConfiguration);
-            await window.vasio.applyConfiguration(Number.isInteger(latestState.configurationRevision)
-                ? { ...merged, expectedConfigurationRevision: latestState.configurationRevision }
-                : merged);
-            const confirmed = await refreshState({ resetDraft: true });
+    const applyConfigurationDraft = () => applyConfiguration({
+        hardwareTransfer, invalidSoftwareFormat, incompatiblePhysicalRoutes,
+        onApplied: () => {
             if (pendingMigrations.current.length) {
                 const time = new Date().toISOString();
                 const migrations = pendingMigrations.current;
@@ -902,19 +646,8 @@ function App() {
                         ` became ${item.to.sourceEndpointId} → ${item.to.destinationEndpointId}` })), ...current].slice(0, 100));
                 pendingMigrations.current = [];
             }
-            setNotice(confirmed.engine.state === 'running'
-                ? 'Configuration applied. Audio engine running.'
-                : confirmed.engine.state === 'stopped' && merged.routes.length === 0
-                    ? 'Configuration applied. Audio engine stopped.'
-                : confirmed.engine.state === 'stopped' && !confirmed.routes.length
-                    ? 'Configured routes are waiting for their application channels to open.'
-                : `Configuration applied. Audio engine ${confirmed.engine.state}.`);
-        } catch (error) {
-            setNotice(error.message);
-        } finally {
-            setApplying(false);
         }
-    };
+    });
 
     const physicalDrivers = apiState?.physicalDrivers || [];
     const selectPhysicalDriver = driverId => updateDraft(current => ({
@@ -995,7 +728,7 @@ function App() {
         setMeasurementsBusy(true);
         setMeasurementsError('');
         try {
-            await window.vasio.executeCommand({ id: `performance-measurements-${Date.now()}`,
+            await engineClient.executeCommand({ id: `performance-measurements-${Date.now()}`,
                 command: 'performance.measurements.set', payload: { enabled } });
             await refreshState();
         } catch (error) { setMeasurementsError(error.message); }
@@ -1003,7 +736,7 @@ function App() {
     };
     const setTestSignal = async (command, payload) => {
         try {
-            await window.vasio.executeCommand({ id: `test-signal-${Date.now()}`, command, ...(payload ? { payload } : {}) });
+            await engineClient.executeCommand({ id: `test-signal-${Date.now()}`, command, ...(payload ? { payload } : {}) });
             await refreshState();
         } catch (error) { setNotice(error.message); }
     };
@@ -1039,16 +772,13 @@ function App() {
     ]);
     const startCorrelation = async () => {
         if (!selectedStereoPairId) return;
-        try { await window.vasio.startCorrelation(selectedStereoPairId); setCorrelationHistory([]); }
+        try { await engineClient.startCorrelation(selectedStereoPairId); setCorrelationHistory([]); }
         catch (error) { setNotice(error.message); }
     };
-    const configurationDirty = !!(apiState && configuration &&
-        JSON.stringify(configuration) !== JSON.stringify(configurationFromState(apiState)));
     const discardDraft = () => {
         if (!apiState || configurationLocked || !configurationDirty) return;
         const saved = configurationFromState(apiState);
-        draftBaseConfiguration.current = saved;
-        setConfiguration(saved);
+        resetDraft(saved);
         setSelectedRouteId(null);
         pendingMigrations.current = [];
         setNotice('Pending edits discarded. Saved connections remain unchanged.');
@@ -1059,7 +789,7 @@ function App() {
         (configuration.sampleRate && configuration.sampleRate !== engine.sampleRate) ||
         (configuration.bufferFrames && configuration.bufferFrames !== engine.bufferFrames)));
     const stopCorrelation = async () => {
-        try { await window.vasio.stopCorrelation(); }
+        try { await engineClient.stopCorrelation(); }
         catch (error) { setNotice(error.message); }
     };
     const runConsoleRequest = async () => {
@@ -1067,8 +797,8 @@ function App() {
         try {
             const request = JSON.parse(consoleRequest);
             const result = consoleMode === 'http'
-                ? await window.vasio.httpRequest(request.method, request.path, request.body)
-                : await window.vasio.executeCommand(request);
+                ? await engineClient.httpRequest(request.method, request.path, request.body)
+                : await engineClient.executeCommand(request);
             setConsoleResult(JSON.stringify(result, null, 2));
         } catch (error) {
             setConsoleResult(JSON.stringify({ code: error.code || 'CLIENT_ERROR', message: error.message }, null, 2));
@@ -1097,13 +827,13 @@ function App() {
             </header>
             <nav className="view-tabs" aria-label="Application sections">
                 <div className="view-tabs-heading">Sections</div>
-                {[['configuration', 'Audio setup'], ['channels', 'Routing'], ...(window.vasio.ssl12ModuleInstalled ? [['ssl12', 'SSL 12']] : []), ['recording', 'Recording'], ['analysis', 'Analysis'], ['performance', 'Performance'], ['api', 'API and Swagger'], ['diagnostics', 'Logs'], ['about', 'À propos']].map(([id, label]) =>
+                {[['configuration', 'Audio setup'], ['channels', 'Routing'], ...(engineClient.ssl12ModuleInstalled ? [['ssl12', 'SSL 12']] : []), ['recording', 'Recording'], ['analysis', 'Analysis'], ['performance', 'Performance'], ['api', 'API and Swagger'], ['diagnostics', 'Logs'], ['about', 'À propos']].map(([id, label]) =>
                     <button key={id} type="button" className={activeView === id ? 'selected' : ''} aria-current={activeView === id ? 'page' : undefined}
                         onClick={() => { setRoutingDialog(null); setProfileCatalogOpen(false); setActiveView(id); if (id === 'diagnostics') refreshDiagnostics(); }}>{label}</button>)}
                 {activeView === 'channels' && <div className="view-tabs-actions">
                     <span className={configurationDirty ? 'draft-indicator pending' : 'draft-indicator'}>
                         {configurationDirty ? 'Changes pending' : 'Configuration applied'}</span>
-                    <button type="button" className="apply-configuration" onClick={applyConfiguration}
+                    <button type="button" className="apply-configuration" onClick={applyConfigurationDraft}
                         disabled={!apiState || !configuration || !configurationDirty || configurationLocked || !!hardwareTransfer || invalidSoftwareFormat || incompatiblePhysicalRoutes.length > 0}>Apply configuration</button>
                     {configurationDirty && <button type="button" className="discard-draft" onClick={discardDraft}
                         disabled={configurationLocked || !!hardwareTransfer}>Discard pending edits</button>}
@@ -1488,7 +1218,7 @@ function App() {
                         ? 'Driver change blocked — resolve the old hardware connections above.' : configurationDirty
                         ? 'Pending changes — Apply configuration to activate the draft; audio routing will briefly pause.'
                         : 'Configuration applied — saved routes match the engine. Check active counts below.'}</span>
-                    <button className="apply-configuration" onClick={applyConfiguration}
+                    <button className="apply-configuration" onClick={applyConfigurationDraft}
                         disabled={!apiState || !configuration || !configurationDirty || configurationLocked || !!hardwareTransfer || invalidSoftwareFormat || incompatiblePhysicalRoutes.length > 0}>Apply configuration</button>
                     {configurationDirty && <button type="button" className="discard-draft" onClick={discardDraft}
                         disabled={configurationLocked || !!hardwareTransfer}>Discard pending edits</button>}
@@ -1501,7 +1231,7 @@ function App() {
                     <div className="analysis-actions">
                         <button type="button" onClick={() => setActiveView('channels')}>Open Routing for Windows audio</button>
                         <button type="button" disabled={configurationLocked || !!hardwareTransfer} onClick={() => setBridgeDialog({ kind: 'add' })}>Create bridge</button>
-                        <button type="button" disabled={bridgeInventoryBusy || !window.vasio.getWasapiDevices} onClick={refreshBridgeInventory}>Refresh Windows endpoints</button></div>
+                        <button type="button" disabled={bridgeInventoryBusy || !engineClient.supports('getWasapiDevices')} onClick={refreshBridgeInventory}>Refresh Windows endpoints</button></div>
                     {apiState.wasapiInventoryError && <p role="alert">Windows endpoint discovery: {apiState.wasapiInventoryError}</p>}
                     {!(configuration?.wasapiBridges || []).length && <p>No Windows audio bridges configured.</p>}
                     {(configuration?.wasapiBridges || []).map(bridge => <article className="application-channel-card" key={bridge.id}>
@@ -1563,7 +1293,7 @@ function App() {
                         }}
                         onCreateBridge={apiState?.apiVersion === '1.1' ? () => setBridgeDialog({ kind: 'add' }) : undefined}
                         onShowNativeAudio={() => setNativeDialogOpen(true)}
-                        onConfigurePwar={window.vasio.pwarModuleInstalled ? () => setPwarDialogOpen(true) : undefined}
+                        onConfigurePwar={engineClient.pwarModuleInstalled ? () => setPwarDialogOpen(true) : undefined}
                         onEditBridge={id => setBridgeDialog({ kind: 'edit', bridge: configuration.wasapiBridges.find(item => item.id === id) })}
                         onRemoveBridge={id => setBridgeDialog({ kind: 'remove', bridge: configuration.wasapiBridges.find(item => item.id === id) })}
                         isConnectionAllowed={bridgeConnectionAllowed}
@@ -1596,8 +1326,6 @@ function App() {
                         </div>}
                     </>}
                 </div></div>, document.body)}
-
-
 
                 {activeView === 'channels' && profileCatalogOpen && createPortal(<div className="routing-dialog-backdrop profile-catalog-backdrop" onMouseDown={event => {
                     if (event.target === event.currentTarget) setProfileCatalogOpen(false);
@@ -1651,7 +1379,7 @@ function App() {
                             routes: current.routes.filter(route => ![route.sourceEndpointId, route.destinationEndpointId].some(endpoint => endpoint.startsWith(`wasapi:${id}:`))) }));
                         setBridgeDialog(null);
                     }} />}
-                {activeView === 'configuration' && <div className="analysis-actions setup-footer"><button className="apply-configuration" onClick={applyConfiguration} disabled={!apiState || !configuration || configurationLocked || !!hardwareTransfer || invalidSoftwareFormat || incompatiblePhysicalRoutes.length > 0}>
+                {activeView === 'configuration' && <div className="analysis-actions setup-footer"><button className="apply-configuration" onClick={applyConfigurationDraft} disabled={!apiState || !configuration || configurationLocked || !!hardwareTransfer || invalidSoftwareFormat || incompatiblePhysicalRoutes.length > 0}>
                     Apply configuration
                 </button>{configurationDirty && <button type="button" className="discard-draft" onClick={discardDraft}
                     disabled={configurationLocked || !!hardwareTransfer}>Discard pending edits</button>}
@@ -1841,4 +1569,6 @@ function ChannelMeter({ endpoint, meter }) {
     </div>;
 }
 
-export default App;
+export default function AppWithEngine() {
+    return <EngineClientProvider applicationProductName={applicationProductName}><App /></EngineClientProvider>;
+}

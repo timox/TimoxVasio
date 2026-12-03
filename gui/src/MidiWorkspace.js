@@ -1,3 +1,4 @@
+import { getMidiClient } from './engine-client';
 import { readThemeNumber } from './theme/read-theme-token';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -293,7 +294,7 @@ function MidiMonitorDialog({ api, port, baselineSequence, onClose }) {
     </Modal>;
 }
 
-export default function MidiWorkspace({ api = typeof window !== 'undefined' ? window.vasio : undefined,
+export default function MidiWorkspace({ api = getMidiClient(),
     storage = typeof window !== 'undefined' ? window.localStorage : undefined, now: fixedNow }) {
     const [midi, setMidi] = useState(null);
     const [error, setError] = useState('');

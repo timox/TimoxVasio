@@ -1,3 +1,4 @@
+import { engineClient } from './engine-client';
 import React, { useMemo, useState } from 'react';
 
 export default function AudioRecordingPanel({ apiState, engine, onRefresh }) {
@@ -22,7 +23,7 @@ export default function AudioRecordingPanel({ apiState, engine, onRefresh }) {
     const chooseFile = async () => {
         setError('');
         try {
-            const selected = await window.vasio.chooseRecordingPath();
+            const selected = await engineClient.chooseRecordingPath();
             if (selected) setFilePath(selected);
         } catch (requestError) { setError(requestError.message || 'Unable to choose a WAV file path'); }
     };
@@ -33,7 +34,7 @@ export default function AudioRecordingPanel({ apiState, engine, onRefresh }) {
         try {
             const request = { id: `audio-recording-${Date.now()}`, command };
             if (command === 'audio.recording.start') request.payload = { leftEndpointId, rightEndpointId, filePath };
-            await window.vasio.executeCommand(request);
+            await engineClient.executeCommand(request);
             await onRefresh();
         } catch (requestError) { setError(requestError.message || 'Recording command failed'); }
         finally { setBusy(false); }
