@@ -26,7 +26,7 @@ app.setPath('userData', path.join(app.getPath('appData'), 'timox-vsounddealer'))
 const ssl360LogFile = path.join(process.env.LOCALAPPDATA || app.getPath('userData'), 'TimoxVasio', 'logs', 'ssl360.log');
 const logSsl360 = (level, message) => writeSsl360Log(ssl360LogFile, level, message)
     .catch(error => console.error('Could not write SSL 360° log:', error.message));
-app.setName('TimoxVSSC');
+app.setName('TimoxVasio');
 const ownsGuiLock = app.requestSingleInstanceLock();
 if (!ownsGuiLock) app.quit();
 app.on('second-instance', () => {
@@ -202,6 +202,8 @@ function createWindow() {
     });
     mainWindow = new BrowserWindow({
         width: 1400, height: 900,
+        title: app.getName(),
+        icon: path.join(__dirname, 'icons', 'icon.ico'),
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
             additionalArguments: [
