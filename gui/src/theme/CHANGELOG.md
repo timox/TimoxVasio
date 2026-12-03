@@ -1,5 +1,16 @@
 # Journal du système de design
 
+## 2026-12-03 · 1.3.1-alpha.1 · Dessin du graphe
+
+- L’en-tête du nœud mesure 40 px, les bandes de capacité et de pied 26 px, le liseré 4 px et le retrait des libellés de port 14 px. La teinte d’en-tête mélange la catégorie à 12 % en clair et 26 % en sombre. La piste d’un vu-mètre de port mesure 44 × 5 px dans les deux thèmes.
+- Les contours des nœuds, le cadre et les nœuds de la minicarte partagent `--routing-outline`. Les valeurs changent de `#aebcc7` à `#758591` en clair et de `#525f6d` à `#738290` en sombre pour respecter le contraste de la minicarte.
+- La barre de niveau SSL 12 passe de `#45c779` à `#269b58` en clair pour rester visible sur sa piste. Le sombre conserve `#45c779`.
+- Les libellés de câble reprennent le contour du câble, y compris les dérogations de palette. Les câbles WASAPI restent pleins selon la règle déjà appliquée dans le graphe.
+- Un bloc focalisé se déplace avec les flèches. « Modify connection… » permet aussi de réattacher un câble à deux ports compatibles au clavier.
+- Le pictogramme de flux audio conserve son trait de 2,6 dans les deux thèmes via `--routing-flow-icon-stroke`.
+- `tokens.json` devient le registre local. `tokens.css` en est généré. Les tests comparent les deux fichiers, recherchent les couleurs codées en dur et vérifient les 159 couples de contraste déclarés, variantes de câble comprises.
+- Seize variantes de câble sont assombries en clair pour dépasser 3:1. Le relevé de contrastes donne les valeurs détaillées. Les choix enregistrés restent associés à la même variante.
+
 ## 2026-12-03 · 1.3.1-alpha.1 · Organisation Atelier
 
 - Rail des sections et barre de routage unique. Le rail mesure 56 px, les cibles 40 px, les pictogrammes 20 px, avec un trait de 1,6. Les valeurs sont communes aux deux thèmes.

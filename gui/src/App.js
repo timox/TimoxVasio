@@ -4,7 +4,7 @@ import './App.css';
 import './ProfessionalTheme.css';
 import './Workspace.css';
 import './RoutingPalette.css';
-import './DarkTheme.css';
+import './AppSurfaces.css';
 import './AtelierLayout.css';
 import AppThemeToggle, { useAppTheme } from './AppThemeToggle';
 import AudioHelpDialog, { AudioHelpContent } from './AudioHelpDialog';
@@ -384,19 +384,19 @@ function App() {
         configurationLocked || !current ? current : update(current));
     const updateConfiguration = (field, value) => updateDraft(current => ({ ...current, [field]: value }));
     const toggleRoute = (sourceEndpointId, destinationEndpointId) => setConfiguration(current => {
-        if (!current) return current;
-        if (!bridgeConnectionAllowed(sourceEndpointId, destinationEndpointId) && !current.routes.some(route =>
-            route.sourceEndpointId === sourceEndpointId && route.destinationEndpointId === destinationEndpointId)) return current;
         if (configurationLocked || !current) return current;
-        sourceEndpointId = stableEndpointId(sourceEndpointId);
-        destinationEndpointId = stableEndpointId(destinationEndpointId);
+        const stableSource = stableEndpointId(sourceEndpointId);
+        const stableDestination = stableEndpointId(destinationEndpointId);
         const existing = current.routes.find(route => route.sourceEndpointId === sourceEndpointId &&
-            route.destinationEndpointId === destinationEndpointId);
+            route.destinationEndpointId === destinationEndpointId) || current.routes.find(route =>
+            stableEndpointId(route.sourceEndpointId) === stableSource &&
+            stableEndpointId(route.destinationEndpointId) === stableDestination);
         if (existing) return { ...current, routes: current.routes.filter(route => route.id !== existing.id) };
+        if (!bridgeConnectionAllowed(sourceEndpointId, destinationEndpointId)) return current;
         return { ...current, routes: [...current.routes, {
             id: `route-${Date.now()}-${current.routes.length}`,
-            sourceEndpointId,
-            destinationEndpointId,
+            sourceEndpointId: stableSource,
+            destinationEndpointId: stableDestination,
             gainDb: 0,
             mute: false
         }] };

@@ -1,4 +1,5 @@
 import React from 'react';
+import './PatchbayPort.css';
 import { Handle, Position } from '@xyflow/react';
 import { meterPeakDbfs } from './patchbay-rules';
 import { meterFraction, routeAllowed, signalPresent } from './audio-capabilities';
@@ -29,7 +30,7 @@ function PatchbayPort({ group, endpoint, side, allLinkedDestinations, selectedSo
                 const present = signalPresent(peak, routingCapabilities);
                 const lufs = meter.shortTermLufs;
                 return <span className={`patchbay-signal-meter${present ? ' present' : ''}`}
-                    title={`Niveau de crête affiché : ${peak.toFixed(1)} dBFS. LUFS court terme : ${typeof lufs === 'number' ? `${lufs.toFixed(1)} LUFS` : 'mesure en cours (fenêtre de 3 s)'}.`}>
+                    title={`Displayed peak: ${peak.toFixed(1)} dBFS · Short-term loudness: ${typeof lufs === 'number' ? `${lufs.toFixed(1)} LUFS` : 'measuring (3 s window)'}`}>
                     <span className="patchbay-signal-meter-track" aria-hidden="true">
                         <span style={{ width: `${levelPercent}%` }} />
                     </span>

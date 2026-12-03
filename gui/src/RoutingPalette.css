@@ -2,43 +2,24 @@
 .patchbay .patchbay-flow,
 .patchbay .patchbay-scroll { background: var(--routing-canvas); border-color: var(--routing-outline); }
 .patchbay .react-flow__background-pattern { fill: var(--routing-grid); }
+.patchbay .react-flow__attribution { background: var(--routing-canvas); }
+.patchbay .react-flow__attribution a { color: var(--routing-muted-text); }
 .patchbay .patchbay-interface { background: var(--paint-paper); border-color: var(--routing-outline); }
-.patchbay .patchbay-flow .patchbay-interface { box-shadow: 0 var(--length-2) var(--length-7) var(--patchbay-flow-patchbay-interface-shadow-2); }
 .patchbay .patchbay-interface-title { color: var(--routing-text); border-bottom-color: var(--patchbay-interface-title-border-bottom-color); }
-.patchbay .patchbay-interface.physical { border-left-color: var(--routing-asio); }
-.patchbay .patchbay-interface.process { border-left-color: var(--routing-process); }
-.patchbay .patchbay-interface.testSignal { border-left: var(--length-4) solid var(--routing-test-signal); }
-.patchbay .patchbay-interface.scmixer { border-left: var(--length-4) solid var(--routing-scmixer); }
-.patchbay .patchbay-interface.scmixer .patchbay-interface-title { background: var(--scmixer-patchbay-interface-title-fill); }
 .patchbay .connection.scmixer-internal { opacity: var(--opacity-point-86); }
-.patchbay .test-signal-marker { fill: var(--routing-test-signal); stroke: var(--paint-paper); stroke-width: var(--stroke-width-1point-5); pointer-events: none; }
+.patchbay .test-signal-marker { fill: var(--routing-test-signal); stroke: var(--routing-canvas); stroke-width: var(--stroke-width-1point-5); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .patchbay .test-signal-marker { display: none; } }
 .patchbay .routing-cable-label { position: absolute; transform: translate(calc(var(--length-minus-50-percent) + var(--cable-label-x, 0px)), calc(var(--length-minus-50-percent) + var(--cable-label-y, 0px))); display: flex; align-items: center; width: max-content; gap: var(--space-1); padding: var(--spacing-2px) var(--spacing-5px); border: var(--length-1) solid; border-radius: var(--radius-control); background: var(--paint-paper); box-shadow: 0 var(--length-1) var(--length-3) var(--routing-cable-label-shadow); font-size: var(--text-badge); font-weight: var(--weight-badge-strong); line-height: var(--text-badge-line); white-space: nowrap; pointer-events: none; }
 .routing-cable-label:is([data-cable-tether="above"], [data-cable-tether="below"])::before { content: ''; position: absolute; left: var(--length-50-percent); width: var(--length-1); height: var(--cable-tether-length); background: currentColor; }
 .routing-cable-label[data-cable-tether="above"]::before { bottom: 100%; }
 .routing-cable-label[data-cable-tether="below"]::before { top: 100%; }
-.patchbay .routing-cable-label.asio { color: var(--routing-cable-label-asio-text); border-color: var(--routing-cable-label-asio-outline); background: var(--routing-cable-label-asio-fill); }
-.patchbay .routing-cable-label.wasapi { color: var(--routing-cable-label-wasapi-text); border-color: var(--routing-wasapi); background: var(--routing-cable-label-wasapi-fill); }
-.patchbay .routing-cable-label.test-signal-label { color: var(--routing-cable-label-test-signal-label-text); border-color: var(--routing-test-signal); background: var(--routing-cable-label-test-signal-label-fill); }
 .patchbay .routing-cable-label .routing-link-icon { width: var(--length-14); height: var(--length-14); flex: 0 0 var(--length-14); }
 .patchbay .routing-cable-caption { display: flex; align-items: center; gap: var(--space-1); }
 .patchbay .routing-cable-meter { position: absolute; top: 0; left: 0; width: var(--length-44); height: var(--length-44); offset-anchor: center; offset-rotate: 0deg; pointer-events: none; }
 .patchbay .routing-cable-meter-code { fill: var(--routing-text); font-size: var(--text-badge); font-weight: var(--weight-750); text-anchor: middle; }
 .patchbay .routing-level-segments { stroke: var(--routing-canvas); pointer-events: none; }
-.patchbay .patchbay-interface.wasapi { border-color: var(--patchbay-interface-wasapi-outline); border-left: var(--length-4) solid var(--routing-wasapi); }
-.patchbay .patchbay-interface.wasapiApp { border-color: var(--patchbay-interface-wasapiapp-outline); border-left: var(--length-4) solid var(--routing-copy); }
-.patchbay .patchbay-interface.profile { border-color: var(--patchbay-interface-profile-outline-2); }
-.patchbay .patchbay-interface.saved { border-color: var(--patchbay-interface-saved-outline-2); }
-.patchbay .patchbay-interface.physical .patchbay-interface-title { background: var(--physical-patchbay-interface-title-fill-2); }
-.patchbay .patchbay-interface.process .patchbay-interface-title { background: var(--process-patchbay-interface-title-fill-2); }
-.patchbay .patchbay-interface.wasapi .patchbay-interface-title { background: var(--wasapi-patchbay-interface-title-fill); }
-.patchbay .patchbay-interface.wasapiApp .patchbay-interface-title { background: var(--wasapiapp-patchbay-interface-title-fill); }
-.patchbay .patchbay-interface.profile .patchbay-interface-title { background: var(--profile-patchbay-interface-title-fill-2); }
-.patchbay .patchbay-interface.saved .patchbay-interface-title { background: var(--saved-patchbay-interface-title-fill-2); }
-.patchbay .patchbay-interface[data-block-palette] { border-left-color: var(--block-accent); }
-.patchbay .patchbay-interface[data-block-palette] .patchbay-interface-title { background: var(--block-header); }
 .patchbay .routing-flow-marker,
-.patchbay .routing-level-dot { stroke: var(--paint-paper); stroke-width: var(--stroke-width-1point-5); pointer-events: none; }
+.patchbay .routing-level-dot { stroke: var(--routing-canvas); stroke-width: var(--stroke-width-1point-5); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {
     .patchbay .routing-flow-marker { display: none; }
     .patchbay .react-flow__edge.animated .react-flow__edge-path { animation: none; stroke-dasharray: none; }
@@ -67,17 +48,11 @@
     box-shadow: inset 0 0 0 var(--length-2) var(--selected-route-color);
 }
 .patchbay .patchbay-port:disabled { color: var(--patchbay-port-text); background: var(--patchbay-port-fill-2); }
-.patchbay .patchbay-flow-handle.react-flow__handle { background: var(--paint-paper); border-color: var(--routing-process); }
-.patchbay .patchbay-flow-handle.physical-input,
-.patchbay .patchbay-flow-handle.physical-output { border-color: var(--routing-asio); }
-.patchbay .patchbay-flow-handle.wasapi-capture,
-.patchbay .patchbay-flow-handle.wasapi-render { border-color: var(--routing-wasapi); }
-.patchbay .patchbay-flow-handle.wasapiApp { border-color: var(--routing-copy); }
 .patchbay .patchbay-port.selected .patchbay-flow-handle { border-color: var(--routing-selection); background: var(--routing-selection); }
 .patchbay .patchbay-port.route-selected .patchbay-flow-handle { border-color: var(--selected-route-color); background: var(--selected-route-color); }
 .patchbay .patchbay-flow-handle:hover { background: var(--patchbay-flow-handle-fill); }
 /* A neutral halo separates overlapping cables without replacing their colors. */
-.patchbay .patchbay-flow .react-flow__edge.selected .react-flow__edge-path { filter: drop-shadow(0 0 var(--length-1) var(--paint-paper)) drop-shadow(0 0 var(--length-2) var(--selected-react-flow-edge-path-filter)); }
+.patchbay .patchbay-flow .react-flow__edge.selected .react-flow__edge-path { filter: drop-shadow(0 0 var(--length-1) var(--paint-paper)) drop-shadow(0 0 var(--length-2) var(--cable-halo)); }
 .patchbay .patchbay-flow .react-flow__edge.subdued { opacity: var(--opacity-point-38); }
 .patchbay .patchbay-flow .react-flow__edge-text { fill: var(--patchbay-flow-react-flow-edge-text-fill-2); }
 .patchbay .patchbay-flow-controls { border-color: var(--routing-outline); background: var(--paint-paper); box-shadow: 0 var(--length-2) var(--length-7) var(--patchbay-flow-controls-shadow-2); }

@@ -21,7 +21,7 @@ export function RoutingTypeBadge({ type, direction }) {
         : direction === 'duplex' ? { icon: 'duplex', label: 'IN/OUT' } : null;
     return <span className={`routing-type-badge ${type}`} title={item.description}>
         {flow ? <span className={`routing-flow-direction ${flow.icon}`}><AudioFlowIcon kind={flow.icon} /><span>{flow.label}</span></span> : <>
-            <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{item.path}</svg>
+            <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="var(--stroke-width-1point-6)" strokeLinecap="round" strokeLinejoin="round">{item.path}</svg>
             <span>{item.label}</span>
         </>}
     </span>;
@@ -30,7 +30,7 @@ export function RoutingTypeBadge({ type, direction }) {
 export function RoutingLinkIcon({ type }) {
     const item = type === 'wasapi' ? blockTypes.wasapi : blockTypes.physical;
     return <svg className="routing-link-icon" viewBox="0 0 20 20" aria-hidden="true" fill="none"
-        stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{item.path}</svg>;
+        stroke="currentColor" strokeWidth="var(--stroke-width-1point-6)" strokeLinecap="round" strokeLinejoin="round">{item.path}</svg>;
 }
 
 export default function RoutingHelp() {

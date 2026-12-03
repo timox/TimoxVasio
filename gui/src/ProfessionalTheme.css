@@ -220,7 +220,6 @@ button:disabled { opacity: var(--opacity-1); color: var(--text-muted); backgroun
 .patchbay-flow .react-flow__edge-path { cursor: pointer; }
 .patchbay-flow .react-flow__edge.selected .react-flow__edge-path { filter: drop-shadow(0 0 var(--length-3) var(--paint-paper)); }
 .patchbay-flow .react-flow__edge.subdued { opacity: var(--opacity-point-32); }
-.patchbay-flow .react-flow__edge.muted .react-flow__edge-path { stroke: var(--muted-react-flow-edge-path-stroke) !important; }
 .patchbay-flow .react-flow__edge-text { fill: var(--patchbay-flow-react-flow-edge-text-fill); font-size: var(--text-card-title); font-weight: var(--weight-badge-strong); }
 .patchbay-flow-handle.react-flow__handle { position: absolute; top: var(--length-50-percent); width: var(--length-13); height: var(--length-13); border: var(--length-2) solid var(--patchbay-flow-handle-react-flow-handle-outline); border-radius: var(--radius-50-percent); background: var(--paint-paper); }
 .patchbay-flow-handle.react-flow__handle-left { left: var(--length-minus-7); }

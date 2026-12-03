@@ -91,6 +91,18 @@ const withClockApp = async (initialState, check) => {
     }
 };
 
+test('removing a cable keyed by a legacy client PID removes it from the draft', async () => {
+    const route = { id: 'legacy-pid-route', sourceEndpointId: state.virtualDrivers[0].outputEndpoints[0].id,
+        destinationEndpointId: state.physicalDrivers[0].outputEndpoints[0].id, gainDb: 0, mute: false };
+    await withClockApp({ ...state, apiVersion: '1.1', routes: [route] }, async container => {
+        await act(async () => sectionButton(container, 'Routing').click());
+        const cable = getByRole(graph(container), 'group', { name: /^ASIO: .*Sortie 1/ });
+        await chooseContextAction(cable, 'Remove connection');
+        expect(queryByRole(graph(container), 'group', { name: /^ASIO: .*Sortie 1/ })).toBeNull();
+        expect(getByRole(container, 'status', { name: 'Routing configuration' }).textContent).toBe('1 change pending');
+    });
+});
+
 test('the signal generator is added from the graph menu and started from its block', async () => {
     const sourceEndpointId = 'test-signal:source';
     const destinationEndpointId = 'physical:interface-1:output:1';

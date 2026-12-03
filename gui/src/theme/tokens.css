@@ -1,4 +1,7 @@
+/* Generated from tokens.json. Run node src/theme/generate-tokens.cjs from gui. */
 :root {
+    /* Native form controls and browser UI follow the active application theme. */
+    --app-color-scheme: light;
     --surface-page: #edf0f3;
     --surface-app: #dbe7ed;
     --surface-header: #ffffff;
@@ -31,10 +34,10 @@
     --warning-surface: #fff1d2;
     --danger: #a44446;
     --danger-surface: #f8e9e9;
-
     --routing-canvas: #edf1f4;
     --routing-grid: #c7d1d9;
-    --routing-outline: #aebcc7;
+    /* Outline and minimap nodes against the graph canvas and card surfaces. */
+    --routing-outline: #758591;
     --routing-text: #263644;
     --routing-muted-text: #536573;
     --routing-asio: #326984;
@@ -49,7 +52,7 @@
     --meter-track: #e1e6e9;
     --meter-idle: #89949b;
     --meter-present: #21815e;
-    --meter-ssl: #45c779;
+    --meter-ssl: #269b58;
     --callback-over-surface: #fff1e9;
     --callback-over-text: #a73d23;
     --chart-physical: #198594;
@@ -65,7 +68,6 @@
     --cable-meter-track: #dce4ea;
     --cable-meter-graduation: #627787;
     --midi-grid: #dbe5ea;
-
     --shadow-node: 0 2px 7px #2636441a;
     --shadow-overlay: 0 4px 18px #1b374326;
     --space-1: 4px;
@@ -94,6 +96,14 @@
     --handle-size: 13px;
     --handle-radius: 3px;
     --handle-outline-width: 2px;
+    /* Node dimensions, category mixing and the port-meter track. */
+    --routing-node-accent-width: 4px;
+    --routing-node-header-height: 40px;
+    --routing-node-strip-height: 26px;
+    --routing-node-header-tint: 12%;
+    --routing-port-label-inset: 14px;
+    --meter-port-width: 44px;
+    --meter-port-height: 5px;
     --focus-width: 2px;
     --focus-offset: 2px;
     --circuit-corner-radius: 7px;
@@ -119,7 +129,6 @@
     --cable-segment-width: 8px;
     --cable-meter-outline-width: 2px;
     --cable-sample-width: 3px;
-
     --font-sans: "Segoe UI Variable Text", "Segoe UI", Arial, sans-serif;
     --font-mono: source-code-pro, Menlo, Monaco, Consolas, "Courier New", monospace;
     --text-view-title: 21px;
@@ -181,9 +190,11 @@
     --legacy-cable-9: #5f8a94;
     --palette-default-cable-9: var(--legacy-cable-9);
     --legacy-cable-10: #6b939c;
-    --palette-default-cable-10: var(--legacy-cable-10);
+    /* Cable palette shade adjusted for contrast on the light routing canvas. Legacy saved colors still resolve to this variant. */
+    --palette-default-cable-10: #688f98;
     --legacy-cable-11: #789ca5;
-    --palette-default-cable-11: var(--legacy-cable-11);
+    /* Cable palette shade adjusted for contrast on the light routing canvas. Legacy saved colors still resolve to this variant. */
+    --palette-default-cable-11: #6e8e97;
     --palette-slate-accent: #526579;
     --palette-slate-header: #e8eef3;
     --palette-slate-cable: #4d6176;
@@ -197,8 +208,10 @@
     --palette-slate-cable-7: #627486;
     --palette-slate-cable-8: #6d7d8f;
     --palette-slate-cable-9: #788797;
-    --palette-slate-cable-10: #82909f;
-    --palette-slate-cable-11: #8d9aa7;
+    /* Cable palette shade adjusted for contrast on the light routing canvas. Legacy saved colors still resolve to this variant. */
+    --palette-slate-cable-10: #7d8a99;
+    /* Cable palette shade adjusted for contrast on the light routing canvas. Legacy saved colors still resolve to this variant. */
+    --palette-slate-cable-11: #7f8a96;
     --palette-ocean-accent: #275f8f;
     --palette-ocean-header: #e5eff8;
     --palette-ocean-cable: #266b9f;
@@ -212,8 +225,10 @@
     --palette-ocean-cable-7: #407dab;
     --palette-ocean-cable-8: #4d86b0;
     --palette-ocean-cable-9: #5a8fb6;
-    --palette-ocean-cable-10: #6797bc;
-    --palette-ocean-cable-11: #74a0c2;
+    /* Cable palette shade adjusted for contrast on the light routing canvas. Legacy saved colors still resolve to this variant. */
+    --palette-ocean-cable-10: #618db0;
+    /* Cable palette shade adjusted for contrast on the light routing canvas. Legacy saved colors still resolve to this variant. */
+    --palette-ocean-cable-11: #678dab;
     --palette-teal-accent: #1b6f63;
     --palette-teal-header: #e2f2ed;
     --palette-teal-cable: #187e72;
@@ -226,9 +241,12 @@
     --palette-teal-cable-6: #26867a;
     --palette-teal-cable-7: #348d83;
     --palette-teal-cable-8: #42958b;
-    --palette-teal-cable-9: #4f9d94;
-    --palette-teal-cable-10: #5da59c;
-    --palette-teal-cable-11: #6baca5;
+    /* Cable palette shade adjusted for contrast on the light routing canvas. Legacy saved colors still resolve to this variant. */
+    --palette-teal-cable-9: #4b958d;
+    /* Cable palette shade adjusted for contrast on the light routing canvas. Legacy saved colors still resolve to this variant. */
+    --palette-teal-cable-10: #54948c;
+    /* Cable palette shade adjusted for contrast on the light routing canvas. Legacy saved colors still resolve to this variant. */
+    --palette-teal-cable-11: #5b938d;
     --palette-amber-accent: #8a591b;
     --palette-amber-header: #f7ecd8;
     --palette-amber-cable: #946225;
@@ -241,9 +259,12 @@
     --palette-amber-cable-6: #9a6b32;
     --palette-amber-cable-7: #a1753f;
     --palette-amber-cable-8: #a77e4c;
-    --palette-amber-cable-9: #ae8859;
-    --palette-amber-cable-10: #b49166;
-    --palette-amber-cable-11: #bb9b73;
+    /* Cable palette shade adjusted for contrast on the light routing canvas. Legacy saved colors still resolve to this variant. */
+    --palette-amber-cable-9: #a78255;
+    /* Cable palette shade adjusted for contrast on the light routing canvas. Legacy saved colors still resolve to this variant. */
+    --palette-amber-cable-10: #a3835c;
+    /* Cable palette shade adjusted for contrast on the light routing canvas. Legacy saved colors still resolve to this variant. */
+    --palette-amber-cable-11: #a08462;
     --palette-violet-accent: #654a89;
     --palette-violet-header: #f0eaf8;
     --palette-violet-cable: #73539a;
@@ -257,8 +278,10 @@
     --palette-violet-cable-7: #8468a6;
     --palette-violet-cable-8: #8c72ac;
     --palette-violet-cable-9: #957cb2;
-    --palette-violet-cable-10: #9d87b8;
-    --palette-violet-cable-11: #a591be;
+    /* Cable palette shade adjusted for contrast on the light routing canvas. Legacy saved colors still resolve to this variant. */
+    --palette-violet-cable-10: #9580af;
+    /* Cable palette shade adjusted for contrast on the light routing canvas. Legacy saved colors still resolve to this variant. */
+    --palette-violet-cable-11: #9381aa;
     --palette-rose-accent: #8e4555;
     --palette-rose-header: #f7e8ec;
     --palette-rose-cable: #9b4760;
@@ -272,8 +295,10 @@
     --palette-rose-cable-7: #a75d73;
     --palette-rose-cable-8: #ad687d;
     --palette-rose-cable-9: #b37386;
-    --palette-rose-cable-10: #b97e90;
-    --palette-rose-cable-11: #bf8999;
+    /* Cable palette shade adjusted for contrast on the light routing canvas. Legacy saved colors still resolve to this variant. */
+    --palette-rose-cable-10: #b2798b;
+    /* Cable palette shade adjusted for contrast on the light routing canvas. Legacy saved colors still resolve to this variant. */
+    --palette-rose-cable-11: #ac7b8a;
     /* Measurements and component colors carried over from the existing interface. */
     --font-api-console: Consolas, 'Cascadia Code', monospace;
     --font-api-operation: Consolas, monospace;
@@ -1023,11 +1048,14 @@
     --view-tabs-selected-fill: #e0eaf0;
     --view-tabs-selected-text: #163e53;
     --length-minus-16: -16px;
+    /* Stroke of the audio direction pictograms, identical in both themes. */
+    --routing-flow-icon-stroke: 2.6;
 }
 
 :root[data-timox-dark] {
+    --routing-node-header-tint: 26%;
     --cable-muted: #89919a;
-    color-scheme: dark;
+    --app-color-scheme: dark;
     --surface-page: #181b20;
     --surface-app: var(--surface-page);
     --surface-header: #1d2228;
@@ -1059,10 +1087,9 @@
     --warning-surface: #362d22;
     --danger: #f3a9a9;
     --danger-surface: #3a292e;
-
     --routing-canvas: #15191e;
     --routing-grid: #333c46;
-    --routing-outline: #525f6d;
+    --routing-outline: #738290;
     --routing-text: #e7edf3;
     --routing-muted-text: #a6b2be;
     --routing-asio: #89bedf;
@@ -1077,12 +1104,12 @@
     --meter-track: #525f6d;
     --meter-idle: #a6b2be;
     --meter-present: #8bd0a8;
+    --meter-ssl: #45c779;
     --callback-over-surface: #362d22;
     --callback-over-text: #efc281;
     --chart-cpu: #a796e6;
     --cable-default: #83b9c9;
     --cable-halo: #90ccd4;
-
     --shadow-node: 0 2px 7px #0000004d;
     --shadow-overlay: 0 4px 18px #00000066;
     --palette-default-cable-0: #5e8591;
@@ -1187,4 +1214,16 @@
     --palette-rose-cable-9: #eeb2c4;
     --palette-rose-cable-10: #f0b8c8;
     --palette-rose-cable-11: #f1becd;
+    --cable-meter-surface: #252b33;
+    --cable-meter-test-surface: #362d22;
+    --cable-meter-track: #2c343d;
+    --cable-meter-graduation: #a6b2be;
+    --confirmation-panel-fill-2: rgb(5 10 14 / 72%);
+    --audio-adhesion-diagram-adhesion-copy-fill: #33304b;
+    --audio-adhesion-diagram-adhesion-copy-stroke: #b7a8e3;
+    --audio-adhesion-diagram-adhesion-copy-link-stroke: #b7a8e3;
+    --audio-adhesion-diagram-fill: #b7a8e3;
+    --audio-adhesion-diagram-adhesion-graph-fill: #23352e;
+    --audio-adhesion-diagram-adhesion-windows-fill: #2c343d;
+    --audio-adhesion-diagram-adhesion-device-fill: #362d22;
 }

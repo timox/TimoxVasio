@@ -1,4 +1,5 @@
 import React from 'react';
+import './PatchbayNode.css';
 import { createPortal } from 'react-dom';
 import { RoutingTypeBadge } from './RoutingHelp';
 import { PatchbayPorts } from './PatchbayPort';

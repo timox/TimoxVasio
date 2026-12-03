@@ -3,6 +3,7 @@ import { BaseEdge, EdgeLabelRenderer, getBezierPath, getSmoothStepPath, getStrai
 import { RoutingLinkIcon } from './RoutingHelp';
 import { getCircuitPath } from './patchbay-circuit';
 import { readThemeNumber } from './theme/read-theme-token';
+import './RoutingEdge.css';
 
 const RoutingLinkDrawing = ({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, style, markerEnd, interactionWidth, data, circuitPath }) => {
     const geometry = { sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition };
@@ -54,7 +55,7 @@ const RoutingLinkDrawing = ({ id, sourceX, sourceY, targetX, targetY, sourcePosi
             </svg> : <div className={`routing-cable-label ${data.routeType}${data.testSignalFlowing ? ' test-signal-label' : ''} nodrag nopan`}
                 data-cable-label={id} data-label-x={labelX} data-label-y={labelY}
                 data-label-text={`${data.label}${data.testSignalFlowing ? ' · Test signal' : ''}`}
-                style={{ left: labelX, top: labelY }} aria-hidden="true">
+                style={{ left: labelX, top: labelY, '--cable-label-outline': style?.stroke }} aria-hidden="true">
                 <span className="routing-cable-caption"><RoutingLinkIcon type={data.routeType} />
                     <span className="routing-cable-label-text">{data.label}{data.testSignalFlowing && ' · Test signal'}</span>
                 </span>

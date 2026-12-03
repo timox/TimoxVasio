@@ -10,7 +10,7 @@ const paths = {
 
 export default function AudioFlowIcon({ kind = 'device', className = '' }) {
     return <svg className={`audio-flow-icon ${className}`.trim()} viewBox="0 0 40 40" aria-hidden="true"
-        fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+        fill="none" stroke="currentColor" strokeWidth="var(--routing-flow-icon-stroke)" strokeLinecap="round" strokeLinejoin="round">
         {paths[kind] || paths.device}
     </svg>;
 }

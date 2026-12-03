@@ -1,0 +1,38 @@
+.patchbay .patchbay-flow .patchbay-node-ports .patchbay-port {
+    min-height: var(--port-height);
+    background: var(--surface-card);
+}
+.patchbay .patchbay-flow .patchbay-port.destination { padding-inline-start: var(--routing-port-label-inset); }
+.patchbay .patchbay-flow .patchbay-port.source { padding-inline-end: var(--routing-port-label-inset); }
+.patchbay .patchbay-flow .patchbay-port:is(:hover, .selected, .route-selected):not(:disabled) { background: var(--accent-surface); }
+.patchbay .patchbay-flow .patchbay-port:disabled { background: var(--surface-inset); }
+.patchbay .patchbay-flow .patchbay-port.linked { background: var(--accent-surface); }
+.patchbay .patchbay-flow .patchbay-port-group li + li { border-top: var(--length-1) solid var(--border-subtle); }
+
+.patchbay .patchbay-flow .patchbay-flow-handle.react-flow__handle {
+    width: var(--handle-size);
+    height: var(--handle-size);
+    border: var(--handle-outline-width) solid var(--block-tint, var(--routing-process));
+    background: var(--surface-card);
+}
+.patchbay .patchbay-flow .patchbay-flow-handle.react-flow__handle-left {
+    left: calc(var(--handle-size) / -2 - var(--routing-node-accent-width));
+}
+.patchbay .patchbay-flow .patchbay-flow-handle.react-flow__handle-right { right: calc(var(--handle-size) / -2); }
+.patchbay .patchbay-flow .patchbay-flow-handle:is(.physical-input, .physical-output) { border-radius: var(--handle-radius); }
+.patchbay .patchbay-flow .patchbay-port.selected .patchbay-flow-handle {
+    border-color: var(--routing-selection);
+    background: var(--routing-selection);
+}
+.patchbay .patchbay-flow .patchbay-port.route-selected .patchbay-flow-handle {
+    border-color: var(--selected-route-color);
+    background: var(--selected-route-color);
+}
+.patchbay .patchbay-flow .patchbay-signal-meter { flex: 0 0 auto; }
+.patchbay .patchbay-flow .patchbay-signal-meter-track {
+    width: var(--meter-port-width);
+    height: var(--meter-port-height);
+    background: var(--meter-track);
+}
+.patchbay .patchbay-flow .patchbay-signal-meter-track > span { background: var(--meter-idle); }
+.patchbay .patchbay-flow .patchbay-signal-meter.present .patchbay-signal-meter-track > span { background: var(--meter-present); }

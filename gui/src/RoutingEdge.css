@@ -1,0 +1,7 @@
+.patchbay .routing-cable-label {
+    background: var(--surface-card);
+    border-color: var(--cable-label-outline, var(--cable-default));
+    color: var(--routing-text);
+}
+
+.patchbay .routing-cable-label.test-signal-label { color: var(--routing-test-signal); }

@@ -1,0 +1,31 @@
+.app-header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2) var(--space-4);
+    min-width: 0;
+}
+
+.App-header .app-theme-toggle {
+    display: inline-grid;
+    width: var(--length-30);
+    height: var(--length-30);
+    min-height: 0;
+    place-items: center;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    color: var(--text-secondary);
+}
+
+.app-theme-toggle svg {
+    width: var(--theme-icon-size);
+    height: var(--theme-icon-size);
+}
+
+.App-header .app-theme-toggle:hover {
+    border-color: transparent;
+    background: var(--accent-surface);
+    color: var(--text-primary);
+}

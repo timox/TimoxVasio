@@ -206,7 +206,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     onRemoveProcessConfiguration = async () => {}, onTransferProcessConnections = () => {},
     onCreateConnection = () => {}, onShowProcessDetail = () => {}, onShowClientPerformance,
     onCreateBridge, onShowNativeAudio, onConfigurePwar, onEditBridge = () => {}, onRemoveBridge = () => {}, isConnectionAllowed = () => true }) {
-    const { getNodes, zoomIn, zoomOut, fitView } = useReactFlow();
+    const { getNodes, updateNode, zoomIn, zoomOut, fitView } = useReactFlow();
     const [contextMenu, setContextMenu] = useState(null);
     const contextMenuRef = useRef(null);
     const contextMenuTrigger = useRef(null);
@@ -436,6 +436,8 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     const routeVisible = route => visibleSourceIds.has(route.sourceEndpointId) && visibleDestinationIds.has(route.destinationEndpointId);
     const selectedRouteVisible = !!(selectedRoute && routeVisible(selectedRoute));
     const hiddenRouteCount = routes.filter(route => !routeVisible(route)).length;
+    const saveNodePosition = (nodeId, position) => setNodeLayout(current => ({ ...current,
+        [nodeId]: { ...current[nodeId], x: position.x, y: position.y } }));
     const openContextMenu = (event, kind, id = null) => {
         contextMenuTrigger.current = event.target?.closest('[tabindex]') || document.activeElement;
         setContextMenu({ kind, id, x: event.clientX ?? 0, y: event.clientY ?? 0 });
@@ -466,7 +468,14 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     const contextNodeRoutes = contextNode ? routesForNode(contextNode) : [];
     const processDialogNode = allNodes.find(node => node.key === processDialogKey);
     const processDialogRoutes = processDialogNode ? routesForNode(processDialogNode) : [];
-    const menuAction = callback => { setContextMenu(null); callback(); };
+    const menuAction = (callback, restoreFocus = false) => {
+        setContextMenu(null);
+        callback();
+        if (restoreFocus) {
+            const trigger = contextMenuTrigger.current;
+            requestAnimationFrame(() => (trigger?.isConnected ? trigger : graphRef.current)?.focus());
+        }
+    };
     const showAppearance = appearance => setContextMenu(current => ({ ...current, appearance }));
     const setAppearanceField = (nodeKeys, field, value) => {
         if (!nodeKeys.length) return;
@@ -680,7 +689,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         const blockStyle = blockAppearance[appearanceFor(source)];
         const outgoing = OUTGOING_LINK_STYLES.find(preset => preset.id === visual?.outgoing)
             || OUTGOING_LINK_STYLES.find(preset => preset.id === blockStyle?.outgoing) || OUTGOING_LINK_STYLES[0];
-        const color = cableColor(blockPalette(blockStyle?.palette), visual);
+        const color = route.mute ? 'var(--cable-muted)' : testSignalFlowing ? 'var(--routing-test-signal)' : cableColor(blockPalette(blockStyle?.palette), visual);
         const baseWidth = testSignalFlowing ? '--cable-width-test-signal' : selected ? '--cable-width-selected' :
             routeType === 'wasapi' ? (state === 'active' ? '--cable-width-wasapi' : '--cable-width-wasapi-saved') :
                 state === 'active' ? '--cable-width-active' : '--cable-width-saved';
@@ -689,7 +698,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         return { id: route.id, source, target, sourceHandle: route.sourceEndpointId,
             targetHandle: route.destinationEndpointId, type: 'routing-link', interactionWidth: cableHitWidth,
             reconnectable: !disabled, selected, animated: outgoing.id === 'default' && routeType === 'asio' && signalFlowing && !testSignalFlowing,
-            markerEnd: outgoing.arrow ? { type: MarkerType.ArrowClosed, color: route.mute ? 'var(--cable-muted)' : color,
+            markerEnd: outgoing.arrow ? { type: MarkerType.ArrowClosed, color,
                 width: cableArrowSize, height: cableArrowSize, markerUnits: 'userSpaceOnUse' } : undefined,
             className: `connection ${routeType}-link ${state}${route.mute ? ' muted' : ''}${selected ? ' selected' : selectedRouteId && !testSignalFlowing ? ' subdued' : ''}`,
             style: { stroke: color,
@@ -798,6 +807,18 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
             }}
             tabIndex="0" onKeyDown={event => {
                 if (event.key === 'Escape') { selectSource(null); setContextMenu(null); }
+                const blockId = event.target.matches('[data-testid^="rf__node-"]') ? event.target.dataset.id : null;
+                if (blockId && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+                    const node = getNodes().find(item => item.id === blockId);
+                    if (node) {
+                        event.preventDefault();
+                        const step = readThemeNumber('--graph-grid-gap');
+                        const position = { x: node.position.x + (event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0),
+                            y: node.position.y + (event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0) };
+                        updateNode(blockId, { position });
+                        saveNodePosition(blockId, position);
+                    }
+                }
                 if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
                     event.preventDefault();
                     const edge = event.target.closest('[data-testid^="rf__edge-"]');
@@ -819,8 +840,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
             <PatchbayCanvas modelNodes={flowNodes} edges={flowEdges}
                 visibleKey={flowNodes.length ? visibleKey : ''} layoutResetVersion={layoutResetVersion}
                 disabled={disabled} validConnection={validFlowConnection}
-                onSavePosition={(nodeId, position) => setNodeLayout(current => ({ ...current,
-                    [nodeId]: { ...current[nodeId], x: position.x, y: position.y } }))}
+                onSavePosition={saveNodePosition}
                 onConnect={connection => {
                     if (!disabled && validFlowConnection(connection))
                         onToggleRoute(connection.sourceHandle, connection.targetHandle);
@@ -1011,6 +1031,33 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
             </button>}
             <button type="button" className="inspect-connection-matrix" ref={matrixTriggerRef} aria-haspopup="dialog"
                 onClick={() => setMatrixOpen(true)}>Inspect channel matrix</button>
+            <details className="route-reconnect">
+                <summary>Reconnect cable</summary>
+                <form key={routeVisualKey(selectedRoute)} className="route-audio-editor" onSubmit={event => {
+                    event.preventDefault();
+                    const { source, destination } = event.currentTarget.elements;
+                    const sourceGroup = sourceGroupByEndpoint.get(source.value);
+                    const destinationGroup = destinationGroupByEndpoint.get(destination.value);
+                    if (!sourceGroup || !destinationGroup || !routeAllowed(sourceGroup.kind, destinationGroup.kind, routingCapabilities) ||
+                        !isConnectionAllowed(source.value, destination.value)) {
+                        destination.setCustomValidity('Choose a compatible source and destination.');
+                        destination.reportValidity();
+                        return;
+                    }
+                    onReconnectRoute(selectedRoute.id, source.value, destination.value);
+                    event.currentTarget.closest('details').open = false;
+                }} onChange={event => event.currentTarget.elements.destination.setCustomValidity('')}>
+                    <label>Source channel<select name="source" defaultValue={selectedRoute.sourceEndpointId} disabled={disabled}>
+                        {[...sourceGroupByEndpoint].filter(([, group]) => !group.readOnly).map(([id]) =>
+                            <option key={id} value={id}>{endpointNames.get(id) || id}</option>)}
+                    </select></label>
+                    <label>Destination channel<select name="destination" defaultValue={selectedRoute.destinationEndpointId} disabled={disabled}>
+                        {[...destinationGroupByEndpoint].filter(([, group]) => !group.readOnly).map(([id]) =>
+                            <option key={id} value={id}>{endpointNames.get(id) || id}</option>)}
+                    </select></label>
+                    <button type="submit" disabled={disabled}>Reconnect</button>
+                </form>
+            </details>
             <button type="button" className="remove-selected-connection" disabled={disabled}
                 onClick={() => {
                     onToggleRoute(selectedRoute.sourceEndpointId, selectedRoute.destinationEndpointId);

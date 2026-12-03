@@ -38,14 +38,14 @@ export default function PatchbayContextMenu({ contextMenu, contextNode, appearan
     const contextMenuInset = readThemeNumber('--space-2');
     const contextMenuTop = contextMenu ? Math.max(contextMenuInset, Math.min(contextMenu.y,
         window.innerHeight - readThemeNumber(contextMenu.appearance ? '--appearance-menu-height' : '--routing-menu-height'))) : contextMenuInset;
-    const contextMenuLeft = `clamp(var(--space-2), ${contextMenu.x}px, calc(100vw - var(--length-360) - var(--space-2)))`;
+    const contextMenuLeft = `clamp(var(--space-2), ${contextMenu.x}px, calc(var(--length-100-vw) - var(--length-360) - var(--space-2)))`;
     const navigateContextMenu = event => {
         const { key } = event;
         const shortcut = key === 'Enter' || event.altKey || event.ctrlKey || event.metaKey ? null
             : sections.flatMap(section => section.items).find(item => item && !item.disabled && item.key === key.toLowerCase());
         if (shortcut) {
             event.preventDefault();
-            onAction(shortcut.action);
+            onAction(shortcut.action, true);
         } else if (key === 'ArrowRight' && event.target.getAttribute('aria-haspopup') === 'menu') {
             event.preventDefault();
             showAppearance(true);
@@ -64,7 +64,7 @@ export default function PatchbayContextMenu({ contextMenu, contextNode, appearan
     return createPortal(<div className="patchbay-context-menu" role="menu" ref={contextMenuRef}
             aria-label={contextMenu.appearance ? 'Block appearance' : contextMenu.kind === 'pane' ? 'Graph actions' :
                 contextMenu.kind === 'node' ? contextNode?.type === 'process' ? 'Process actions' : 'Block actions' : 'Connection actions'}
-            style={{ left: contextMenuLeft, top: contextMenuTop, maxHeight: `calc(100vh - ${contextMenuTop}px - var(--space-2))` }}
+            style={{ left: contextMenuLeft, top: contextMenuTop, maxHeight: `calc(var(--length-100-vh) - ${contextMenuTop}px - var(--space-2))` }}
             onKeyDown={navigateContextMenu}
             onPointerDown={event => event.stopPropagation()}>
 
@@ -73,7 +73,7 @@ export default function PatchbayContextMenu({ contextMenu, contextNode, appearan
                     <React.Fragment key={index}>
                         {heading && <strong>{heading}</strong>}
                         {description && <p>{description}</p>}
-                        {separator && <hr role="separator" />}
+                        {separator && <hr />}
                         {items.filter(Boolean).map(({ label, action, disabled, opensAppearance, shortcut, key: keyBinding, critical }) => <button key={label} type="button" role="menuitem"
                             className={opensAppearance ? 'routing-appearance-entry' : critical ? 'patchbay-context-danger' : undefined}
                             aria-keyshortcuts={keyBinding}

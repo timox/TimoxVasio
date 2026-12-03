@@ -26,3 +26,5 @@ Le bloc racine de `DarkTheme.css` a été retiré. Les tests emploient désormai
 La mesure de référence avant le lot 3 donne **800 px** de hauteur utile à **1920 × 1080**. Playwright a ouvert la vue Routing de l’interface de développement et mesuré la zone « Graphical connections » via `getBoundingClientRect()` (haut 221 px, bas 1021 px). La mesure de mise en page a été effectuée sans connexion au moteur.
 
 Après le lot 3, la même mesure donne **955 px** (haut 117 px, bas 1072 px), soit **155 px de plus**. Le résultat a été reproduit avec une liaison ASIO fictive. Dans ce scénario, Maj+F10 ouvre le menu du câble focalisé et la flèche bas déplace le focus vers « Mute ».
+
+La vérification finale avec Playwright a exercé la coupure et la suppression d’une liaison par raccourci, l’annulation du brouillon, l’ouverture des fenêtres d’apparence et de matrice depuis le câble, le déplacement d’un bloc par les flèches et les dimensions de la minicarte. Les tests React couvrent le réattachement via les champs de la fenêtre « Modify connection… » et la sélection seule, qui laisse les fenêtres fermées. Ces vérifications utilisent une liaison fictive.

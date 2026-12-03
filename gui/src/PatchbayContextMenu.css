@@ -2,8 +2,8 @@
     position: fixed;
     z-index: var(--layer-120);
     display: grid;
-    min-width: min(var(--length-220), calc(100vw - var(--space-4)));
-    max-width: min(var(--length-360), calc(100vw - var(--space-4)));
+    min-width: min(var(--length-220), calc(var(--length-100-vw) - var(--space-4)));
+    max-width: min(var(--length-360), calc(var(--length-100-vw) - var(--space-4)));
     padding: var(--spacing-5px);
     border: var(--length-1) solid var(--border-control);
     border-radius: var(--radius-card);

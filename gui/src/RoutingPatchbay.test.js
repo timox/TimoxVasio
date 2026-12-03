@@ -447,17 +447,19 @@ test('channel matrix opens in a dialog and closes with Escape', async () => {
     }
 });
 
-test('a focused cable opens its menu and can be muted by keyboard', async () => {
+test('a focused cable opens its menu and supports keyboard muting and reconnection', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const route = { id: 'keyboard-route', sourceEndpointId: sourceGroups[0].endpoints[0].id,
         destinationEndpointId: destinationGroups[0].endpoints[0].id, mute: false };
     const edit = jest.fn();
+    const reconnect = jest.fn();
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
     try {
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups}
-            destinationGroups={destinationGroups} routes={[route]} onEditRoute={edit} />));
+            destinationGroups={destinationGroups} routes={[route]} selectedRouteId={route.id}
+            onEditRoute={edit} onReconnectRoute={reconnect} />));
         const cable = getByRole(container, 'group', { name: /^ASIO.*→/ });
         await act(async () => Simulate.click(cable));
         expect(queryByRole(document.body, 'dialog')).toBeNull();
@@ -469,6 +471,17 @@ test('a focused cable opens its menu and can be muted by keyboard', async () => 
         await act(async () => Simulate.keyDown(document.activeElement, { key: 'm' }));
         expect(edit).toHaveBeenCalledWith(route.id, 'mute', true);
         expect(queryByRole(document.body, 'menu')).toBeNull();
+        cable.focus();
+        await act(async () => Simulate.keyDown(cable, { key: 'ContextMenu' }));
+        await act(async () => Simulate.click(getByRole(document.body, 'menuitem', { name: 'Modify connection…' })));
+        const editor = within(getByRole(document.body, 'dialog', { name: 'Connection properties' }));
+        const disclosure = editor.getByText('Reconnect cable');
+        await act(async () => disclosure.click());
+        const destination = editor.getByRole('combobox', { name: 'Destination channel' });
+        destination.value = destinationGroups[1].endpoints[0].id;
+        await act(async () => Simulate.change(destination));
+        await act(async () => Simulate.submit(editor.getByRole('button', { name: 'Reconnect' }).form));
+        expect(reconnect).toHaveBeenCalledWith(route.id, route.sourceEndpointId, destination.value);
     } finally {
         await act(async () => root.unmount());
         container.remove();

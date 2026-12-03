@@ -1,0 +1,129 @@
+.setup-workspace .setup-footer {
+    background: var(--surface-header);
+}
+
+.routing-view-tabs > button[aria-selected="true"] {
+    background: var(--accent-surface);
+    color: var(--text-primary);
+}
+
+:is(.setup-tabs, .section-tabs, .saved-route-group[open] > summary, .saved-route-matrix td.empty,
+    .connection-state, .pwar-direction, .json-example, .analysis-chart, .log-level.debug) {
+    background: var(--surface-inset);
+}
+
+.setup-tabs button[aria-selected="true"],
+.setup-tabs button[aria-selected="true"]::after {
+    background: var(--surface-panel);
+}
+
+:is(.routing-dialog, .patchbay-inspector, .patchbay-context-menu, .confirmation-panel,
+    .connection-matrix, .routing-add, .routing-process-detail, .wasapi-device-branch, .performance-guide,
+    .apply-bar, .saved-route-group, .saved-route-connection, .saved-route-connection-detail,
+    .correlation-graph, .configured-routes li, .application-flow, .flow-summary, .asio-buffer-pair div,
+    .driver-setting, .application-channel-card, .application-channel-directions > div, .engine-control-bar,
+    .routing-matrix, .matrix-scroll, .api-event-stream, .swagger-panel, .swagger-panel .swagger-ui .opblock,
+    .journal-list li, .routed-app-readings > div, .route-matrix th, .route-matrix td, .route-matrix .matrix-source-endpoint) {
+    background: var(--surface-card);
+    color: var(--text-primary);
+}
+
+.confirmation-panel::backdrop,
+:is(.routing-dialog-backdrop, .audio-help-backdrop) {
+    background: var(--confirmation-panel-fill-2);
+}
+
+:is(button:not(.app-theme-toggle), input:not([type]), input[type="text"], input[type="number"], select, textarea) {
+    background-color: var(--surface-control);
+    color: var(--text-primary);
+}
+
+:is(.field select, .field input, .configured-routes input[type="number"],
+    .application-profile-table input, .profile-add-row input, .matrix-search-row input, .patchbay-search input,
+    .driver-change-target select, .api-console-panel textarea, .inspector-route-picker select,
+    .process-connection-transfer select, .bulk-route-search input, .bulk-label-input, .swagger-panel .swagger-ui input,
+    .swagger-panel .swagger-ui textarea, .swagger-panel .swagger-ui select, .field textarea) {
+    background-color: var(--surface-control);
+}
+
+button:hover:not(:disabled) {
+    background-color: var(--accent-surface);
+}
+
+button:disabled {
+    background-color: var(--surface-inset);
+    border-color: var(--border-subtle);
+    color: var(--text-muted);
+}
+
+:is(.setup-tabs button, .section-tabs > button,
+    .routing-view-tabs > button, .patchbay-context-menu button, .patchbay-group-toggle) {
+    background-color: transparent;
+}
+
+:is(.routing-view-tabs > button[aria-selected="true"], .patchbay-context-menu button:hover:not(:disabled),
+    .patchbay-context-menu button:focus-visible, .routing-appearance-options button[aria-checked="true"],
+    .view-navigation button.selected, .api-subnavigation button.selected,
+    .patchbay-group-toggle:hover:not(:disabled)) {
+    background-color: var(--accent-surface);
+    color: var(--text-primary);
+}
+
+:is(.apply-configuration, .save-profiles,
+    .quick-routing-add, .bulk-apply):not(:disabled),
+.transport-steps li::before {
+    background: var(--accent);
+    color: var(--on-accent);
+}
+
+:is(.apply-configuration, .save-profiles,
+    .quick-routing-add, .bulk-apply):hover:not(:disabled) {
+    background: var(--accent-strong);
+}
+
+:is(.setup-state.pending, .apply-bar.pending, .driver-change-recovery, .matrix-empty,
+    .routed-app-readings .callback-over-budget, .endpoint-status.offline, .log-level.warning) {
+    background: var(--warning-surface);
+    color: var(--warning);
+}
+
+.apply-bar.pending span { color: var(--warning); }
+
+:is(.driver-change-blocker, .driver-change-blocker + .apply-bar, .process-remove-confirm,
+    .error-panel, .log-level.error) {
+    background: var(--danger-surface);
+    color: var(--danger);
+}
+
+.driver-change-recovery button { color: var(--warning); }
+.process-remove-confirm button:first-of-type {
+    background: var(--surface-control);
+    color: var(--danger);
+}
+
+:is(.setup-state:not(.pending), .endpoint-status.active) {
+    background: var(--success-surface);
+    color: var(--success);
+}
+
+.profile-catalog-status.connected { color: var(--success); }
+.profile-catalog-state.connected { background: var(--success); border-color: var(--success); }
+.profile-catalog-state.inactive { background: var(--surface-inset); }
+
+:is(.wasapi-scope-option, .wasapi-mode-option) .audio-flow-icon {
+    background: var(--surface-inset);
+    color: var(--accent);
+}
+
+.wasapi-mode-option:has(input[value="endpointLoopback"]) .audio-flow-icon { color: var(--warning); }
+.wasapi-mode-option:has(input[value="render"]) .audio-flow-icon { color: var(--success); }
+.wasapi-picker-direction { background: var(--surface-raised); color: var(--text-secondary); }
+.wasapi-picker-direction.input { background: var(--success-surface); color: var(--success); }
+.wasapi-picker-direction.output { background: var(--accent-surface); color: var(--accent); }
+
+.route-highlighted { background: var(--accent-surface) !important; }
+
+.route-color-swatches :is(button, button:hover:not(:disabled)) {
+    background: var(--swatch);
+    border-color: var(--surface-card);
+}

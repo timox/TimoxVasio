@@ -1,0 +1,48 @@
+.patchbay .patchbay-interface.physical { --block-tint: var(--routing-asio); }
+.patchbay .patchbay-interface.process { --block-tint: var(--routing-process); }
+.patchbay .patchbay-interface.wasapi { --block-tint: var(--routing-wasapi); }
+.patchbay .patchbay-interface.wasapiApp { --block-tint: var(--routing-copy); }
+.patchbay .patchbay-interface.profile { --block-tint: var(--routing-profile); }
+.patchbay .patchbay-interface.saved { --block-tint: var(--routing-saved); }
+.patchbay .patchbay-interface.scmixer { --block-tint: var(--routing-scmixer); }
+.patchbay .patchbay-interface.testSignal { --block-tint: var(--routing-test-signal); }
+
+.patchbay .patchbay-flow .patchbay-interface {
+    border-color: var(--routing-outline);
+    border-inline-start: var(--routing-node-accent-width) solid var(--block-accent, var(--block-tint, var(--routing-outline)));
+    background: var(--surface-card);
+    box-shadow: var(--shadow-node);
+}
+
+.patchbay .patchbay-flow .patchbay-interface:is(.profile, .saved) { border-style: dashed; }
+.patchbay-flow .patchbay-interface .patchbay-interface-title {
+    min-height: var(--routing-node-header-height);
+    background: var(--block-header, color-mix(in srgb, var(--block-tint, var(--routing-outline)) var(--routing-node-header-tint), var(--surface-card)));
+    border-bottom-color: var(--border-subtle);
+}
+
+.patchbay .patchbay-flow .patchbay-group-toggle { padding-block: 0; min-height: var(--routing-node-header-height); }
+.patchbay .patchbay-flow .patchbay-capacity {
+    display: flex;
+    align-items: center;
+    min-height: var(--routing-node-strip-height);
+    padding-block: 0;
+    background: var(--surface-inset);
+    border-bottom-color: var(--border-subtle);
+}
+.patchbay .patchbay-flow .patchbay-unused-ports { min-height: var(--routing-node-strip-height); }
+.patchbay .patchbay-flow .patchbay-port-heading {
+    font-size: var(--text-kicker-size);
+    line-height: var(--text-kicker-line);
+    letter-spacing: var(--tracking-badge);
+}
+.patchbay .patchbay-flow .routing-type-badge { color: var(--block-tint, var(--routing-process)); background: var(--surface-card); }
+.patchbay .patchbay-flow :is(.patchbay-disclosure-button, .patchbay-unused-ports):not(:hover):not(:disabled) {
+    background: transparent;
+    color: var(--text-secondary);
+}
+.patchbay .patchbay-flow-empty { background: var(--surface-card); box-shadow: var(--shadow-overlay); }
+.patchbay .patchbay-flow :is(.patchbay-test-controls.running, .patchbay-test-controls.running button) {
+    background: var(--warning-surface);
+    color: var(--warning);
+}

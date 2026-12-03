@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useState } from 'react';
+import './AppThemeToggle.css';
 
 const themeStorageKey = 'timoxvasio.theme.v1';
 
