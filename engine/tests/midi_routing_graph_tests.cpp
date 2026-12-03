@@ -101,6 +101,34 @@ bool testMessageCategoriesAndMultiWordPackets() {
     return true;
 }
 
+bool testIndividualMessagesAndParameterFilters() {
+    MidiRoute route{"types", kPorts[0], kPorts[1]};
+    route.messages = midi_ump::NoteOff | midi_ump::Stop | midi_ump::Rpn;
+    route.channelMask = 1u;
+    route.reclock = true;
+    std::string error;
+    auto graph = MidiRoutingGraph::Create(kPorts, {route}, error);
+    CHECK(graph);
+    const std::uint32_t messages[] = {
+        midi1(0, 0x9, 0, 60, 100),
+        midi1(0, 0x9, 0, 60, 0),
+        midi1(0, 0x8, 1, 60, 64),
+        0x10F80000u, 0x10FA0000u, 0x10FC0000u,
+        midi1(0, 0xB, 0, 101, 0), midi1(0, 0xB, 0, 100, 1),
+        midi1(0, 0xB, 0, 6, 12), midi1(0, 0xB, 1, 6, 12),
+        midi1(0, 0xB, 0, 99, 0), midi1(0, 0xB, 0, 98, 1), midi1(0, 0xB, 0, 96, 0),
+        midi1(0, 0xB, 0, 101, 127), midi1(0, 0xB, 0, 100, 127), midi1(0, 0xB, 0, 38, 12),
+    };
+    RecordingSink sink;
+    graph->Process(0, messages, std::size(messages), sink);
+    const std::vector<std::uint32_t> expected{messages[1], messages[5], messages[6], messages[7], messages[8], messages[13], messages[14]};
+    std::vector<std::uint32_t> actual;
+    for (const auto& event : sink.sent) actual.push_back(event.words.front());
+    CHECK(actual == expected);
+    CHECK(graph->Filtered(0) == std::size(messages) - expected.size());
+    return true;
+}
+
 bool testInactiveAndInvalidRoutes() {
     MidiRoute missing;
     missing.id = "missing"; missing.sourcePortId = "midi:virtual:daw"; missing.destinationPortId = "midi:endpoint:gone";
@@ -128,6 +156,7 @@ int main() {
     ok &= testForwardsUnchangedToEveryRoute();
     ok &= testChannelFilterRemapAndTranspose();
     ok &= testMessageCategoriesAndMultiWordPackets();
+    ok &= testIndividualMessagesAndParameterFilters();
     ok &= testInactiveAndInvalidRoutes();
     if (!ok) return 1;
     std::puts("MidiRoutingGraphTests passed");

@@ -528,10 +528,25 @@
               "pitchBend",
               "systemRealtime",
               "systemCommon",
-              "sysex"
+              "sysex",
+              "noteOff",
+              "noteOn",
+              "ordinaryControlChange",
+              "quarterFrame",
+              "songPosition",
+              "songSelect",
+              "tuneRequest",
+              "clock",
+              "start",
+              "continue",
+              "stop",
+              "activeSensing",
+              "systemReset",
+              "rpn",
+              "nrpn"
             ]
           },
-          "description": "Accepted message categories; default all."
+          "description": "Accepted MIDI 1.0 categories; default all. Legacy groups remain valid: notes includes noteOff and noteOn, controlChange includes ordinaryControlChange, rpn and nrpn, systemCommon includes quarterFrame, songPosition, songSelect and tuneRequest, and systemRealtime includes clock, start, continue, stop, activeSensing and systemReset."
         },
         "outputChannel": {
           "oneOf": [

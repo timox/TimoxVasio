@@ -192,7 +192,7 @@ public:
     MidiApplyResult Apply(const MidiPatchbayConfiguration& configuration, bool persist = true);
 
     // Re-enumerates MIDI 1.0 ports and reopens routed ones that came back.
-    void Refresh();
+    void Refresh(bool retryConnections = true);
 
     // Engine clock: tempo (saved) and transport ("start", "stop", "continue",
     // or empty). Ticks are counted in reference clock samples, so the clock

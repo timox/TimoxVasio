@@ -13,6 +13,7 @@ const groups = [
     [3, 'focus', 'surface-header surface-control surface-card accent-surface'],
     [3, 'routing-asio routing-process routing-wasapi routing-copy routing-scmixer routing-profile routing-saved routing-outline', 'surface-card routing-canvas'],
     [3, 'routing-selection cable-default cable-muted routing-test-signal cable-halo', 'routing-canvas'],
+    [3, 'palette-ocean-cable palette-violet-cable palette-amber-cable palette-teal-cable', 'surface-card'],
     [3, 'meter-present', 'meter-track'],
     [3, 'meter-ssl', 'surface-panel'],
     [3, 'chart-physical chart-cpu chart-callback chart-limit', 'surface-inset'],

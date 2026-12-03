@@ -1,0 +1,90 @@
+import React from 'react';
+import { Handle, Position } from '@xyflow/react';
+import { clockStateLabel, formatBpm, formatEndpointSummary, isActive, portObservation } from './midi-model';
+
+export const outHandle = portId => `out:${portId}`;
+export const inHandle = portId => `in:${portId}`;
+export const WIDGET_HANDLE = 'in:widget';
+
+export function MidiEndpointNode({ node, engineClock, referenceClock, observations, now, tint }) {
+    const renderPort = port => {
+        const observed = portObservation(port.portRef, observations);
+        const active = port.side === 'source' && isActive(observed.activity?.lastUnixMs, now);
+        const clock = port.side === 'source' && observed.clock?.running ? observed.clock : null;
+        return <li key={`${port.side}:${port.id}`} className={`patchbay-port ${port.side}`}>
+            {port.side === 'destination' && <Handle type="target" id={inHandle(port.id)} position={Position.Left}
+                className="patchbay-flow-handle midi-handle" />}
+            {port.side === 'source' && <span className={`midi-led${active ? ' on' : ''}`} role="img"
+                aria-label={active ? 'Activity' : 'No recent activity'}
+                title={active ? 'MIDI activity · notes, controllers or other messages' : 'No recent MIDI activity'} />}
+            <span className="midi-port-name" title={port.name}>{port.name}
+                {port.portRef.kind === 'virtual' && <small>{port.side === 'source' ? 'from app' : 'to app'}</small>}</span>
+            {clock && <span className={`midi-clock-badge${clock.echoSuspected ? ' echo' : ''}`}
+                title={clockStateLabel(clock)}>♩ {formatBpm(clock)}</span>}
+            {port.side === 'source' && <Handle type="source" id={outHandle(port.id)} position={Position.Right}
+                className="patchbay-flow-handle midi-handle" />}
+        </li>;
+    };
+
+    const renderPorts = node => {
+        const inputs = node.ports.filter(port => port.side === 'destination');
+        const outputs = node.ports.filter(port => port.side === 'source');
+        const absent = node.ports.filter(port => port.side === 'absent');
+        return <>
+            <div className={`patchbay-node-ports${inputs.length && outputs.length ? '' : ' single-column'}`}>
+                {[[inputs, 'inputs', 'Inputs'], [outputs, 'outputs', 'Outputs']].map(([ports, side, label]) =>
+                    ports.length > 0 && <div key={side} className={`patchbay-node-${side}`}>
+                        <span className="patchbay-port-heading">{label}</span>
+                        <ul className="patchbay-port-group" aria-label={label}>{ports.map(renderPort)}</ul>
+                    </div>)}
+            </div>
+            {absent.length > 0 && <ul aria-label="Unavailable ports">{absent.map(renderPort)}</ul>}
+        </>;
+    };
+
+    const nodeHeading = (type, label) => <div className="patchbay-interface-title midi-node-heading">
+        <span className="routing-type-badge">{type}</span><strong title={label}>{label}</strong>
+    </div>;
+
+    const renderEngineClock = node => <div className="patchbay-interface midi-node"
+        data-node-id={node.id} role="group" aria-label="Engine clock" style={{ '--block-tint': tint }}>
+        {nodeHeading('Clock', 'Engine clock')}
+        <div className="patchbay-capacity midi-node-summary">
+            {engineClock?.mode === 'midi-clock' ? `External MIDI clock${engineClock.locked ? ` · ${engineClock.bpm?.toFixed?.(1) || '…'} BPM` : ' · waiting for tempo'}`
+                : referenceClock?.source === 'asio' ? 'Counted in sound card samples'
+                    : referenceClock?.source === 'software' ? 'Counted in software clock samples' : 'Reference clock not running'}
+        </div>
+        <div className="midi-engine-clock-body">
+            <output className="midi-engine-clock-bpm">{(engineClock?.bpm ?? 120).toFixed(1)}</output> BPM
+            <span className="midi-engine-clock-state">{engineClock?.waitingForReferenceClock ? 'Waiting for the reference clock'
+                : engineClock?.running ? 'Running' : 'Stopped'}</span>
+        </div>
+        {renderPorts(node)}
+    </div>;
+
+    const renderNode = node => node.kind === 'engineClock' ? renderEngineClock(node) : <div className={`patchbay-interface midi-node${node.offline ? ' offline' : ''}`}
+        data-node-id={node.id} role="group" aria-label={`${node.kind === 'application' ? 'MIDI loopback' : 'MIDI device'} ${node.label}`}
+        style={{ '--block-tint': tint }}>
+        {nodeHeading(node.kind === 'application' ? 'Loopback' : 'MIDI device', node.label)}
+        <div className="patchbay-capacity midi-node-summary">
+            {node.offline ? 'Offline' : node.role === 'loopback' ? 'Windows MIDI Services' : formatEndpointSummary(node.ports[0]?.portRef)}
+        </div>
+        {renderPorts(node)}
+    </div>;
+
+    return renderNode(node);
+}
+
+export function MidiBpmNode({ widget, port, label, observations, now, tint }) {
+        const clock = port ? portObservation(port, observations).clock : null;
+        const beat = clock?.running && isActive(clock.lastTickUnixMs, now);
+        return <div className="patchbay-interface midi-bpm-widget"
+            style={{ '--block-tint': tint }} data-widget-id={widget.id} role="group" aria-label="BPM display">
+            <Handle type="target" id={WIDGET_HANDLE} position={Position.Left} className="patchbay-flow-handle midi-handle" />
+            <div className="patchbay-interface-title midi-node-heading"><span className={`midi-led clock${beat ? ' on' : ''}`} aria-hidden="true" /><strong>BPM display</strong></div>
+            <output className="midi-bpm-value" aria-live="off">{port ? formatBpm(clock) : '—'}</output>
+            <div className="midi-bpm-port">{widget.portId ? label : 'Not assigned'}</div>
+            <div className="midi-bpm-state">{port ? clockStateLabel(clock) : widget.portId ? 'Port not available' : 'Right-click to assign a port'}
+                {clock?.transport && <span className="midi-transport"> · {clock.transport}</span>}</div>
+        </div>;
+    }

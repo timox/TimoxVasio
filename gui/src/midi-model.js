@@ -6,12 +6,29 @@ export const VIRTUAL_PREFIX = 'midi:virtual:';
 export const PORT_PREFIX = 'midi:port:';
 export const ENGINE_CLOCK_PORT = 'midi:clock:engine';
 export const ENGINE_CLOCK_NODE = 'midi-engine-clock';
+export const MIDI_CHANNELS = Array.from({ length: 16 }, (_, index) => index + 1);
 export const MESSAGE_CATEGORIES = [
-    ['notes', 'Notes'], ['controlChange', 'Control change'], ['programChange', 'Program change'],
-    ['pitchBend', 'Pitch bend'], ['channelPressure', 'Channel pressure'], ['polyPressure', 'Poly pressure'],
-    ['systemRealtime', 'Clock and transport'], ['systemCommon', 'System common'], ['sysex', 'SysEx']
+    ['noteOff', 'Note off'], ['noteOn', 'Note on'], ['polyPressure', 'Polyphonic pressure'],
+    ['ordinaryControlChange', 'Control change'], ['programChange', 'Program change'],
+    ['channelPressure', 'Channel pressure'], ['pitchBend', 'Pitch bend'], ['sysex', 'System exclusive'],
+    ['quarterFrame', 'MTC quarter frame'], ['songPosition', 'Song position'], ['songSelect', 'Song select'],
+    ['tuneRequest', 'Tune request'], ['clock', 'Clock'], ['start', 'Start'], ['continue', 'Continue'],
+    ['stop', 'Stop'], ['activeSensing', 'Active sensing'], ['systemReset', 'System reset'],
+    ['rpn', 'RPN'], ['nrpn', 'NRPN'],
 ];
+const LEGACY_MESSAGE_CATEGORIES = {
+    notes: ['noteOff', 'noteOn'],
+    controlChange: ['ordinaryControlChange', 'rpn', 'nrpn'],
+    systemCommon: ['quarterFrame', 'songPosition', 'songSelect', 'tuneRequest'],
+    systemRealtime: ['clock', 'start', 'continue', 'stop', 'activeSensing', 'systemReset'],
+};
+
+export function selectedMidiMessages(messages) {
+    return new Set(messages ? messages.flatMap(id => LEGACY_MESSAGE_CATEGORIES[id] || [id])
+        : MESSAGE_CATEGORIES.map(([id]) => id));
+}
 export const ACTIVITY_WINDOW_MS = 300;
+const ENDPOINT_DISCOVERY_WINDOW_MS = 2000;
 export const WIDGET_STORAGE_KEY = 'timox-vssc.midi.bpmWidgets';
 export const LAYOUT_STORAGE_KEY = 'timox-vssc.midi.layout';
 
@@ -40,6 +57,15 @@ export function observationsByPort(midiObservations) {
 
 export const isActive = (lastUnixMs, now) =>
     typeof lastUnixMs === 'number' && now - lastUnixMs >= 0 && now - lastUnixMs <= ACTIVITY_WINDOW_MS;
+
+export function activeMidiNodeIds(nodes, observations, now) {
+    return nodes.filter(node => node.ports.some(({ portRef }) => {
+        const observed = portObservation(portRef, observations);
+        const recentTraffic = [observed.activity?.lastUnixMs, portRef.lastSentUnixMs, portRef.lastReceivedUnixMs]
+            .some(at => Number.isFinite(at) && now >= at && now - at < ENDPOINT_DISCOVERY_WINDOW_MS);
+        return observed.online !== false && (observed.clock?.running || recentTraffic);
+    })).map(node => node.id);
+}
 
 export function formatBpm(clock) {
     if (!clock?.running) return '—';
@@ -95,7 +121,7 @@ export function routeStatusById(midi) {
 }
 
 export function formatRouteStatus(route, status = {}) {
-    const parts = [route?.enabled === false || status.active === false ? 'Disabled' : 'Active'];
+    const parts = [route?.enabled === false ? 'Disabled' : status.active === false ? 'Inactive' : 'Active'];
     const forwarded = Number(status.forwarded) || 0;
     const filtered = Number(status.filtered) || 0;
     parts.push(`${forwarded.toLocaleString('en-US')} message${forwarded === 1 ? '' : 's'}`);
@@ -227,7 +253,7 @@ export function referenceClockLabel(referenceClock) {
 }
 
 export function defaultPosition(node, index) {
-    if (node.kind === 'widget') return { x: 40 + index * 200, y: -170 };
+    if (node.kind === 'widget') return { x: 400 + index * 360, y: -170 };
     if (node.kind === 'engineClock') return { x: 40, y: -170 };
     const column = node.kind === 'application' ? 1
         : node.ports.some(port => port.side === 'source') ? 0 : 2;

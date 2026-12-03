@@ -2,72 +2,35 @@ import { getMidiClient } from './engine-client';
 import { readThemeNumber } from './theme/read-theme-token';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ReactFlow, Background, Handle, Position, useNodesState, useReactFlow } from '@xyflow/react';
-import '@xyflow/react/dist/style.css';
+import { ReactFlowProvider, useReactFlow } from '@xyflow/react';
+import { MidiEndpointNode, MidiBpmNode, WIDGET_HANDLE } from './MidiGraphNodes';
+import MidiGraphCanvas, { midiFitOptions } from './MidiGraphCanvas';
+import { useCableLabelLayout } from './patchbay-label-layout';
+import { arrangePatchbayNodes } from './patchbay-layout';
+import { MidiGraphProfiles, MidiGraphToolbar } from './MidiGraphToolbar';
+import { readMidiGraphPreferences, saveMidiGraphPreferences } from './midi-graph-preferences';
+import { midiPalette } from './midi-graph-appearance';
+import MidiAppearanceForm from './MidiAppearanceForm';
+import { makeMidiGraphEdges } from './midi-graph-edges';
 import './MidiWorkspace.css';
 import {
-    ENGINE_CLOCK_PORT, MESSAGE_CATEGORIES, VIRTUAL_PREFIX, buildMidiNodes, referenceClockLabel, clockStateLabel, defaultPosition, emptyConfiguration,
-    formatBpm, formatEndpointSummary, formatMidiWords, formatRouteStatus, isActive, loadLayout, loadWidgets, observationsByPort, portObservation, routeChannelClass, routeStatusById,
-    saveLayout, saveWidgets, slugify, sourcePorts, suggestedClockPort, validPortName, widgetNodeId,
+    ENGINE_CLOCK_PORT, MESSAGE_CATEGORIES, MIDI_CHANNELS, VIRTUAL_PREFIX, activeMidiNodeIds, applicationNodeId, buildMidiNodes,
+    referenceClockLabel, defaultPosition, emptyConfiguration,
+    formatBpm, formatMidiWords, formatRouteStatus, loadLayout, loadWidgets, observationsByPort, portObservation, routeStatusById,
+    saveLayout, saveWidgets, selectedMidiMessages, slugify, sourcePorts, suggestedClockPort, validPortName, widgetNodeId,
     withApplicationPort, withRoute, withUpdatedRoute, withoutApplicationPort, withoutRoute
 } from './midi-model';
 
-// Handles carry the side so a virtual port can be both a source and a destination.
-const outHandle = portId => `out:${portId}`;
-const inHandle = portId => `in:${portId}`;
-const WIDGET_HANDLE = 'in:widget';
-
-const MidiFlowNode = ({ data }) => data.render();
-const nodeTypes = { midi: MidiFlowNode };
-
-// Recenters when blocks appear or disappear (ports load after the first render).
-function MidiFitView({ nodeCount }) {
-    const { fitView } = useReactFlow();
-    const previous = useRef(0);
-    useEffect(() => {
-        if (previous.current === nodeCount) return undefined;
-        previous.current = nodeCount;
-        if (!nodeCount) return undefined;
-        const timer = window.setTimeout(() => fitView({ padding: 0.2, maxZoom: 1, duration: 0 }), 50);
-        return () => window.clearTimeout(timer);
-    }, [nodeCount, fitView]);
-    return <div className="patchbay-flow-controls" role="group" aria-label="Graph zoom">
-        <button type="button" onClick={() => fitView({ padding: 0.2, maxZoom: 1, duration: 0 })}>Recenter graph</button>
-    </div>;
-}
-
-function MidiCanvas({ modelNodes, edges, isValidConnection, onConnect, onSavePosition,
-    onPaneContextMenu, onNodeContextMenu, onEdgeContextMenu }) {
-    const [nodes, setNodes, onNodesChange] = useNodesState(modelNodes);
-    useEffect(() => {
-        setNodes(current => {
-            const existing = new Map(current.map(node => [node.id, node]));
-            return modelNodes.map(node => {
-                const old = existing.get(node.id);
-                return old ? { ...old, ...node, position: old.position, measured: old.measured } : node;
-            });
-        });
-    }, [modelNodes, setNodes]);
-    return <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes}
-        fitView fitViewOptions={{ padding: 0.2, maxZoom: 1 }} minZoom={0.4} maxZoom={2}
-        panOnDrag zoomOnScroll={false} zoomOnPinch zoomOnDoubleClick={false}
-        deleteKeyCode={null} selectionKeyCode={null} isValidConnection={isValidConnection}
-        onNodesChange={onNodesChange}
-        onNodeDragStop={(event, node) => onSavePosition(node.id, node.position)}
-        onConnect={onConnect}
-        onPaneContextMenu={event => { event.preventDefault(); onPaneContextMenu(event); }}
-        onNodeContextMenu={(event, node) => { event.preventDefault(); onNodeContextMenu(event, node.id); }}
-        onEdgeContextMenu={(event, edge) => { event.preventDefault(); onEdgeContextMenu(event, edge.id); }}>
-        <Background color="var(--midi-grid)" gap={readThemeNumber('--graph-grid-gap')} />
-        <MidiFitView nodeCount={modelNodes.length} />
-    </ReactFlow>;
-}
-
 function Modal({ label, onClose, children }) {
+    const panel = useRef(null);
+    useEffect(() => {
+        const dialog = panel.current;
+        if (!dialog.contains(document.activeElement)) dialog.focus();
+    }, []);
     return createPortal(<div className="routing-dialog-backdrop" onMouseDown={event => {
         if (event.target === event.currentTarget) onClose();
     }} onKeyDown={event => { if (event.key === 'Escape') onClose(); }}>
-        <div className="routing-dialog midi-dialog" role="dialog" aria-modal="true" aria-label={label}>
+        <div className="routing-dialog midi-dialog" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={panel}>
             <div className="routing-dialog-heading"><h2>{label}</h2>
                 <button type="button" onClick={onClose}>Close</button></div>
             {children}
@@ -100,16 +63,16 @@ function ApplicationPortDialog({ port, takenIds, onSave, onClose }) {
     </Modal>;
 }
 
-function RouteDialog({ route, title, onSave, onDelete, onClose }) {
+function RouteDialog({ route, title, status, onSave, onDelete, onClose }) {
     const [enabled, setEnabled] = useState(route.enabled !== false);
     const [reclock, setReclock] = useState(route.reclock === true);
     const fromEngineClock = route.source === ENGINE_CLOCK_PORT;
-    const [channels, setChannels] = useState(new Set(route.channels || Array.from({ length: 16 }, (_, i) => i + 1)));
-    const [messages, setMessages] = useState(new Set(route.messages || MESSAGE_CATEGORIES.map(([id]) => id)));
+    const [channels, setChannels] = useState(() => new Set(route.channels || MIDI_CHANNELS));
+    const [messages, setMessages] = useState(() => selectedMidiMessages(route.messages));
     const [outputChannel, setOutputChannel] = useState(route.outputChannel ?? '');
     const [transpose, setTranspose] = useState(route.transpose ?? 0);
-    const toggle = (set, setter, value) => setter(() => {
-        const next = new Set(set);
+    const toggle = (setter, value) => setter(current => {
+        const next = new Set(current);
         if (next.has(value)) next.delete(value); else next.add(value);
         return next;
     });
@@ -117,7 +80,7 @@ function RouteDialog({ route, title, onSave, onDelete, onClose }) {
     const valid = channels.size > 0 && messages.size > 0 && transposeValid;
     const save = () => {
         const next = { id: route.id, source: route.source, destination: route.destination, enabled };
-        if (channels.size < 16) next.channels = [...channels].sort((a, b) => a - b);
+        if (channels.size < MIDI_CHANNELS.length) next.channels = MIDI_CHANNELS.filter(channel => channels.has(channel));
         if (messages.size < MESSAGE_CATEGORIES.length) next.messages = MESSAGE_CATEGORIES.map(([id]) => id).filter(id => messages.has(id));
         if (outputChannel !== '') next.outputChannel = Number(outputChannel);
         if (Number(transpose) !== 0) next.transpose = Number(transpose);
@@ -126,29 +89,39 @@ function RouteDialog({ route, title, onSave, onDelete, onClose }) {
     };
     return <Modal label="MIDI connection properties" onClose={onClose}>
         <p className="hint">{title}</p>
+        <p className="hint">{formatRouteStatus(route, status || { active: false })}</p>
         <label className="checkbox"><input type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)} />
             Connection enabled</label>
         {!fromEngineClock && <label className="checkbox"><input type="checkbox" checked={reclock}
             onChange={event => setReclock(event.target.checked)} />
             Reclock on the reference clock: re-emit clock ticks on a regular grid in reference clock samples (removes jitter, keeps the source tempo)</label>}
         <fieldset className="midi-channel-grid"><legend>Source channels</legend>
-            {Array.from({ length: 16 }, (_, i) => i + 1).map(channel =>
+            <div className="midi-filter-controls">
+                <button type="button" onClick={() => setChannels(new Set(MIDI_CHANNELS))}>Allow all channels</button>
+                <button type="button" onClick={() => setChannels(new Set())}>Clear channel selection</button>
+            </div>
+            {MIDI_CHANNELS.map(channel =>
                 <label key={channel}><input type="checkbox" checked={channels.has(channel)}
-                    onChange={() => toggle(channels, setChannels, channel)} />{channel}</label>)}
+                    onChange={() => toggle(setChannels, channel)} />{channel}</label>)}
+            <p className="hint midi-filter-hint">Channel selection applies to channel messages. System messages have no channel.</p>
         </fieldset>
         <fieldset className="midi-message-grid"><legend>Messages</legend>
+            <div className="midi-filter-controls">
+                <button type="button" onClick={() => setMessages(selectedMidiMessages())}>Allow all messages</button>
+                <button type="button" onClick={() => setMessages(new Set())}>Clear message selection</button>
+            </div>
             {MESSAGE_CATEGORIES.map(([id, label]) =>
                 <label key={id}><input type="checkbox" checked={messages.has(id)}
-                    onChange={() => toggle(messages, setMessages, id)} />{label}</label>)}
+                    onChange={() => toggle(setMessages, id)} />{label}</label>)}
         </fieldset>
         <label className="field">Send on channel
             <select value={outputChannel} onChange={event => setOutputChannel(event.target.value)}>
                 <option value="">Unchanged</option>
-                {Array.from({ length: 16 }, (_, i) => i + 1).map(channel => <option key={channel} value={channel}>{channel}</option>)}
+                {MIDI_CHANNELS.map(channel => <option key={channel} value={channel}>{channel}</option>)}
             </select></label>
         <label className="field">Transpose (semitones)
             <input type="number" min="-127" max="127" value={transpose} onChange={event => setTranspose(event.target.value)} /></label>
-        {!valid && <p className="midi-dialog-error">Keep at least one channel and one message type; transpose is −127 to 127.</p>}
+        {!valid && <p className="midi-dialog-error">Select at least one channel and one message type. Transpose must be between −127 and 127 semitones.</p>}
         <div className="dialog-actions">
             <button type="button" className="danger" onClick={onDelete}>Delete connection</button>
             <button type="button" onClick={onClose}>Cancel</button>
@@ -294,7 +267,11 @@ function MidiMonitorDialog({ api, port, baselineSequence, onClose }) {
     </Modal>;
 }
 
-export default function MidiWorkspace({ api = getMidiClient(),
+export default function MidiWorkspace(props) {
+    return <ReactFlowProvider><MidiGraph {...props} /></ReactFlowProvider>;
+}
+
+function MidiGraph({ api = getMidiClient(),
     storage = typeof window !== 'undefined' ? window.localStorage : undefined, now: fixedNow }) {
     const [midi, setMidi] = useState(null);
     const [error, setError] = useState('');
@@ -303,10 +280,19 @@ export default function MidiWorkspace({ api = getMidiClient(),
     const [live, setLive] = useState({});  // engineClock and referenceClock from supervision events
     const [widgets, setWidgets] = useState(() => loadWidgets(storage));
     const [layout, setLayout] = useState(() => loadLayout(storage));
+    const [preferences, setPreferences] = useState(() => {
+        const saved = readMidiGraphPreferences(storage);
+        return { ...saved, placed: saved.placed || Object.keys(loadLayout(storage)).filter(id => id.startsWith('midi-')) };
+    });
+    const [layoutRevision, setLayoutRevision] = useState(0);
     const [tick, setTick] = useState(() => Date.now());
     const [menu, setMenu] = useState(null);
     const [dialog, setDialog] = useState(null);
     const graphRef = useRef(null);
+    const menuRef = useRef(null);
+    const menuTrigger = useRef(null);
+    const { fitView, zoomIn, zoomOut, getNodes } = useReactFlow();
+    useCableLabelLayout(graphRef, getNodes);
     const now = fixedNow ?? tick;
 
     const refresh = React.useCallback(async () => {
@@ -316,6 +302,20 @@ export default function MidiWorkspace({ api = getMidiClient(),
     }, [api]);
 
     useEffect(() => { refresh(); }, [refresh]);
+    useEffect(() => {
+        if (!api?.observeMidi || busy) return undefined;
+        let cancelled = false;
+        let timer;
+        const observe = async () => {
+            try {
+                const next = await api.observeMidi();
+                if (!cancelled) setMidi(next);
+            } catch { /* a retry must not replace the last known graph */ }
+            if (!cancelled) timer = window.setTimeout(observe, 1500);
+        };
+        timer = window.setTimeout(observe, 1500);
+        return () => { cancelled = true; window.clearTimeout(timer); };
+    }, [api, busy]);
     useEffect(() => {
         if (!api?.subscribeEvents) return undefined;
         return api.subscribeEvents(message => {
@@ -332,14 +332,36 @@ export default function MidiWorkspace({ api = getMidiClient(),
     }, [fixedNow]);
     useEffect(() => saveWidgets(storage, widgets), [storage, widgets]);
     useEffect(() => saveLayout(storage, layout), [storage, layout]);
+    useEffect(() => saveMidiGraphPreferences(storage, preferences), [storage, preferences]);
+    useEffect(() => {
+        if (!menu) return undefined;
+        menuRef.current?.querySelector('button:not(:disabled)')?.focus();
+        const dismiss = event => {
+            if (event.type === 'pointerdown' && menuRef.current?.contains(event.target)) return;
+            if (event.type === 'keydown' && event.key !== 'Escape') return;
+            setMenu(null);
+            if (event.type === 'keydown') menuTrigger.current?.focus();
+        };
+        document.addEventListener('pointerdown', dismiss);
+        document.addEventListener('keydown', dismiss);
+        return () => {
+            document.removeEventListener('pointerdown', dismiss);
+            document.removeEventListener('keydown', dismiss);
+        };
+    }, [menu]);
 
-    const configuration = midi?.configuration || emptyConfiguration();
+    const configuration = useMemo(() => midi?.configuration || emptyConfiguration(), [midi?.configuration]);
     const apply = async next => {
-        if (!api?.replaceMidiConfiguration) return;
+        if (!api?.replaceMidiConfiguration) return false;
         setBusy(true);
-        try { setMidi(await api.replaceMidiConfiguration(next)); setError(''); }
+        try {
+            setMidi(await api.replaceMidiConfiguration(next));
+            setError('');
+            return true;
+        }
         catch (failure) { setError(failure.message || 'The MIDI configuration was not applied'); }
         finally { setBusy(false); }
+        return false;
     };
 
     const engineClock = live.engineClock || midi?.engineClock;
@@ -366,92 +388,72 @@ export default function MidiWorkspace({ api = getMidiClient(),
     };
     const portById = useMemo(() => new Map((midi?.ports || []).map(port => [port.id, port])), [midi]);
     const statusById = routeStatusById(midi);
-
-    const renderPort = port => {
-        const observed = portObservation(port.portRef, observations);
-        const active = port.side === 'source' && isActive(observed.activity?.lastUnixMs, now);
-        const clock = port.side === 'source' && observed.clock?.running ? observed.clock : null;
-        return <li key={`${port.side}:${port.id}`} className={`midi-port ${port.side}`}>
-            {port.side === 'destination' && <Handle type="target" id={inHandle(port.id)} position={Position.Left}
-                className="patchbay-flow-handle midi-handle" />}
-            {port.side === 'source' && <span className={`midi-led${active ? ' on' : ''}`} role="img"
-                aria-label={active ? 'Activity' : 'No recent activity'} title="Notes, controllers and other messages, not clock ticks" />}
-            <span className="midi-port-name">{port.name}
-                {port.portRef.kind === 'virtual' && <small>{port.side === 'source' ? 'from app' : 'to app'}</small>}</span>
-            {clock && <span className={`midi-clock-badge${clock.echoSuspected ? ' echo' : ''}`}
-                title={clockStateLabel(clock)}>♩ {formatBpm(clock)}</span>}
-            {port.side === 'source' && <Handle type="source" id={outHandle(port.id)} position={Position.Right}
-                className="patchbay-flow-handle midi-handle" />}
-        </li>;
-    };
-
-    const renderEngineClock = node => <div className={`midi-node engine-clock${engineClock?.running ? ' running' : ''}`}
-        data-node-id={node.id} aria-label="Engine clock">
-        <div className="midi-node-heading"><strong>Engine clock</strong>
-            <small>{engineClock?.mode === 'midi-clock' ? `External MIDI Clock${engineClock.locked ? ` · ${engineClock.bpm?.toFixed?.(1) || '…'} BPM` : ' · waiting for tempo'}`
-                : referenceClock?.source === 'asio' ? 'Counted in sound card samples'
-                    : referenceClock?.source === 'software' ? 'Counted in software clock samples' : 'Reference clock not running'}</small></div>
-        <div className="midi-engine-clock-body">
-            <output className="midi-engine-clock-bpm">{(engineClock?.bpm ?? 120).toFixed(1)}</output> BPM
-            <span className="midi-engine-clock-state">{engineClock?.waitingForReferenceClock ? 'Waiting for the reference clock'
-                : engineClock?.running ? 'Running' : 'Stopped'}</span>
-        </div>
-        <ul>{node.ports.map(renderPort)}</ul>
-    </div>;
-
-    const renderNode = node => node.kind === 'engineClock' ? renderEngineClock(node) : <div className={`midi-node ${node.kind}${node.role ? ` ${node.role}` : ''}${node.offline ? ' offline' : ''}`}
-        data-node-id={node.id} aria-label={`${node.kind === 'application' ? 'MIDI loopback' : 'MIDI device'} ${node.label}`}>
-        <div className="midi-node-heading"><strong>{node.label}</strong>
-            <small>{node.role === 'loopback' ? 'Loopback · Windows MIDI Services' : node.offline ? 'Device · offline' : formatEndpointSummary(node.ports[0]?.portRef)}</small></div>
-        <ul>{node.ports.map(renderPort)}</ul>
-    </div>;
-
-    const renderWidget = widget => {
-        const port = portById.get(widget.portId);
-        const clock = port ? portObservation(port, observations).clock : null;
-        const beat = clock?.running && isActive(clock.lastTickUnixMs, now);
-        return <div className={`midi-bpm-widget${clock?.running ? ' running' : ''}${clock?.echoSuspected ? ' echo' : ''}`}
-            data-widget-id={widget.id} aria-label="BPM display">
-            <Handle type="target" id={WIDGET_HANDLE} position={Position.Left} className="patchbay-flow-handle midi-handle" />
-            <div className="midi-bpm-heading"><span className={`midi-led clock${beat ? ' on' : ''}`} aria-hidden="true" />BPM</div>
-            <output className="midi-bpm-value" aria-live="off">{port ? formatBpm(clock) : '—'}</output>
-            <div className="midi-bpm-port">{widget.portId ? portLabel(widget.portId) : 'Not assigned'}</div>
-            <div className="midi-bpm-state">{port ? clockStateLabel(clock) : widget.portId ? 'Port not available' : 'Right-click to assign a port'}
-                {clock?.transport && <span className="midi-transport"> · {clock.transport}</span>}</div>
-        </div>;
-    };
+    const activeNodeIds = useMemo(() => activeMidiNodeIds(graphNodes, observations, fixedNow ?? Date.now()),
+        [graphNodes, observations, fixedNow]);
+    useEffect(() => {
+        setPreferences(current => {
+            const newlyActive = activeNodeIds.filter(id => !current.placed.includes(id));
+            return newlyActive.length ? { ...current, placed: [...current.placed, ...newlyActive] } : current;
+        });
+    }, [activeNodeIds]);
+    const linkedNodeIds = useMemo(() => new Set([
+        ...configuration.routes.flatMap(route => [route.source, route.destination]),
+        ...widgets.map(widget => widget.portId)
+    ].map(id => portOwner.get(id)?.id)), [configuration.routes, widgets, portOwner]);
+    const visibleNodes = useMemo(() => graphNodes.filter(node =>
+        linkedNodeIds.has(node.id) || activeNodeIds.includes(node.id) ||
+        preferences.placed.includes(node.id)), [graphNodes, linkedNodeIds, activeNodeIds, preferences.placed]);
 
     const flowNodes = useMemo(() => [
-        ...graphNodes.map((node, index) => ({ id: node.id, type: 'midi',
-            position: layout[node.id] || defaultPosition(node, index), data: { render: () => renderNode(node) } })),
+        ...visibleNodes.map(node => ({ id: node.id, type: 'midi',
+            ariaLabel: node.kind === 'engineClock' ? 'Engine clock' : `MIDI ${node.kind === 'application' ? 'loopback' : 'device'} ${node.label}`,
+            position: layout[node.id] || defaultPosition(node, graphNodes.indexOf(node)), data: { render: () => <MidiEndpointNode node={node} engineClock={engineClock} referenceClock={referenceClock}
+                observations={observations} now={now} tint={midiPalette(node.kind, preferences.blocks[node.id]?.palette).cable} /> } })),
         ...widgets.map((widget, index) => ({ id: widgetNodeId(widget.id), type: 'midi',
+            ariaLabel: 'BPM display',
             position: layout[widgetNodeId(widget.id)] || defaultPosition({ kind: 'widget' }, index),
-            data: { render: () => renderWidget(widget) } }))
+            data: { render: () => <MidiBpmNode widget={widget} port={portById.get(widget.portId)} label={portLabel(widget.portId)}
+                observations={observations} now={now} tint={midiPalette('widget').cable} /> } }))
     // render closures read the latest observations through `now`
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    ], [graphNodes, widgets, layout, observations, now, portById, engineClock, referenceClock]);
+    ], [graphNodes, visibleNodes, widgets, layout, observations, now, portById, engineClock, referenceClock, preferences.blocks]);
 
-    const flowEdges = [
-        ...configuration.routes.map(route => {
-            const from = portOwner.get(route.source), to = portOwner.get(route.destination);
-            if (!from || !to) return null;
-            const active = !!statusById[route.id]?.active;
-            const routeStatus = statusById[route.id];
-            const channelClass = routeChannelClass(route, routeStatus);
-            const flowing = active && isActive(portObservation(portById.get(route.source) || {}, observations)
-                .activity?.lastUnixMs, now);
-            return { id: `route:${route.id}`, source: from.id, target: to.id,
-                sourceHandle: outHandle(route.source), targetHandle: inHandle(route.destination),
-                className: `midi-route-edge${active ? '' : ' inactive'}${route.reclock ? ' reclock' : ''}${channelClass ? ` ${channelClass}` : ''}`, animated: flowing,
-                label: formatRouteStatus(route, routeStatus), labelShowBg: true,
-                labelBgPadding: [6, 3], labelBgBorderRadius: 4,
-                ariaLabel: `${portLabel(route.source)} to ${route.destination}${routeStatus?.dominantChannel ? `, dominant channel ${routeStatus.dominantChannel}` : ''}${route.reclock ? ', clock reclocked on the reference clock' : ''}${active ? '' : ', inactive'}` };
-        }).filter(Boolean),
-        ...widgets.filter(widget => portOwner.has(widget.portId)).map(widget => ({
-            id: `widget:${widget.id}`, source: portOwner.get(widget.portId).id, target: widgetNodeId(widget.id),
-            sourceHandle: outHandle(widget.portId), targetHandle: WIDGET_HANDLE, className: 'midi-monitor-edge',
-            ariaLabel: `BPM display observes ${portLabel(widget.portId)}` }))
-    ];
+    const flowEdges = makeMidiGraphEdges({ routes: configuration.routes, widgets, portOwner, portById, portLabel, statusById,
+        observations, now, blocks: preferences.blocks, cables: preferences.cables });
+
+    const endpoints = graphNodes.map(node => {
+        const reason = linkedNodeIds.has(node.id) ? 'Connected' : activeNodeIds.includes(node.id) ? 'Active' : '';
+        return { id: node.id, label: node.label, required: !!reason, reason,
+            visible: !!reason || preferences.placed.includes(node.id) };
+    });
+    const toggleEndpoint = (id, checked) => setPreferences(current => ({ ...current,
+        placed: checked ? [...new Set([...current.placed, id])] : current.placed.filter(value => value !== id) }));
+    const autoArrange = () => {
+        const measured = new Map(getNodes().map(node => [node.id, node.measured]));
+        const arranged = arrangePatchbayNodes(flowNodes.map(node => ({
+            ...node, measured: measured.get(node.id) || { width: readThemeNumber('--length-320') },
+        })), flowEdges);
+        setLayout(current => ({ ...current, ...Object.fromEntries(arranged.map(node => [node.id, node.position])) }));
+        setLayoutRevision(current => current + 1);
+    };
+    const saveProfile = name => {
+        const positions = Object.fromEntries(getNodes().map(({ id, position }) => [id, position]));
+        setPreferences(current => ({ ...current, profiles: [
+            ...current.profiles.filter(profile => profile.name.toLowerCase() !== name.toLowerCase()),
+            { name, placed: current.placed, widgets, layout: { ...layout, ...positions },
+                blocks: current.blocks, cables: current.cables },
+        ] }));
+    };
+    const loadProfile = name => {
+        const profile = preferences.profiles.find(item => item.name === name);
+        if (!profile) return;
+        setPreferences(current => ({ ...current, placed: profile.placed,
+            blocks: profile.blocks || {}, cables: profile.cables || {} }));
+        setWidgets(profile.widgets);
+        setLayout(profile.layout);
+        setLayoutRevision(current => current + 1);
+        setDialog(null);
+    };
 
     const isValidConnection = connection =>
         connection.sourceHandle?.startsWith('out:') && connection.targetHandle?.startsWith('in:') &&
@@ -469,7 +471,11 @@ export default function MidiWorkspace({ api = getMidiClient(),
     };
 
     // The menu is fixed-positioned, like the audio patchbay menu.
-    const openMenu = (event, kind, id) => setMenu({ kind, id, x: event.clientX ?? 24, y: event.clientY ?? 24 });
+    const openMenu = (event, kind, id) => {
+        menuTrigger.current = event.target?.closest('[tabindex]') || graphRef.current;
+        const bounds = menuTrigger.current?.getBoundingClientRect();
+        setMenu({ kind, id, x: event.clientX ?? bounds?.left ?? 0, y: event.clientY ?? bounds?.top ?? 0 });
+    };
     const menuAction = action => { setMenu(null); action(); };
     const widgetChoices = sourcePorts(midi).map(port => {
         const clock = portObservation(port, observations).clock;
@@ -497,38 +503,55 @@ export default function MidiWorkspace({ api = getMidiClient(),
         ? `Windows MIDI Services (Windows.Devices.Midi2) is not available on this machine. This version has no legacy MIDI fallback.${midi.error ? ` ${midi.error}` : ''}`
         : '';
 
-    return <section className="section midi-workspace" aria-label="MIDI patchbay">
+    return <section className="section patchbay midi-workspace" aria-label="MIDI patchbay">
         <div className="workspace-heading"><div><h2>MIDI</h2>
             <p>MIDI 1.0 endpoints through Windows MIDI Services. Each application gets its own In and Out ports; the engine observes all traffic.</p></div>
             <div className="midi-status" role="status">
                 {busy ? 'Applying…' : unavailable ? `MIDI unavailable · ${unavailableMessage}` :
-                    midi ? `${graphNodes.length} blocks · ${configuration.routes.length} connections` +
+                    midi ? `${flowNodes.length} blocks · ${flowEdges.length} connections` +
                         (clockSources.length ? ` · clock from ${clockSources.map(port => portLabel(port.portId)).join(', ')}` : '') : 'Loading…'}
                 {referenceClock && <div className="midi-reference-clock">{referenceClockLabel(referenceClock)}</div>}
             </div></div>
         {error && <p className="notice midi-error" role="alert">{error}</p>}
+        <MidiGraphToolbar endpoints={endpoints} profileCount={preferences.profiles.length}
+            onProfiles={() => setDialog({ kind: 'profiles' })} onToggle={toggleEndpoint} onRefresh={refresh}
+            viewport={{ hasNodes: flowNodes.length > 0, onZoomOut: () => zoomOut(), onZoomIn: () => zoomIn(),
+                onRecenter: () => fitView(midiFitOptions), onAutoArrange: autoArrange }} />
         <div className="patchbay-flow midi-flow" role="region" aria-label="MIDI connections" ref={graphRef} tabIndex="0"
             onContextMenu={event => { if (event.defaultPrevented) return; event.preventDefault(); openMenu(event, 'pane'); }}
             onKeyDown={event => {
-                if (event.key === 'Escape') setMenu(null);
                 if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
-                    event.preventDefault(); setMenu({ kind: 'pane', x: 24, y: 24 });
+                    event.preventDefault();
+                    const item = event.target.closest('[aria-roledescription="node"], [aria-roledescription="edge"]');
+                    openMenu(event, item?.getAttribute('aria-roledescription') || 'pane', item?.dataset.id);
                 }
             }}>
-            <MidiCanvas modelNodes={flowNodes} edges={flowEdges} isValidConnection={isValidConnection} onConnect={onConnect}
+            <MidiGraphCanvas modelNodes={flowNodes} edges={flowEdges} layoutRevision={layoutRevision}
+                isValidConnection={isValidConnection} onConnect={onConnect}
                 onSavePosition={(id, position) => setLayout(current => ({ ...current, [id]: { x: position.x, y: position.y } }))}
                 onPaneContextMenu={event => openMenu(event, 'pane')}
                 onNodeContextMenu={(event, id) => openMenu(event, 'node', id)}
                 onEdgeContextMenu={(event, id) => openMenu(event, 'edge', id)} />
-            {midi && !graphNodes.length && !widgets.length && <div className="patchbay-flow-empty" role="status">
+            {midi && !flowNodes.length && <div className="patchbay-flow-empty" role="status">
                 {unavailable ? <><strong>MIDI is unavailable</strong><span>{unavailableMessage}</span></> :
-                    <><strong>No MIDI port yet</strong><span>Right-click the graph to add a MIDI loopback or a BPM display.</span></>}
+                    <><strong>No MIDI block on the graph</strong><span>Select an endpoint from the toolbar or add a loopback from the graph menu.</span></>}
             </div>}
         </div>
-        {menu && createPortal(<div className="patchbay-context-menu" role="menu" aria-label="MIDI actions"
-            style={{ left: Math.max(readThemeNumber('--space-2'), menu.x), top: Math.max(readThemeNumber('--space-2'), menu.y) }}
+        {menu && createPortal(<div className="patchbay-context-menu midi-context-menu" role="menu" aria-label="MIDI actions" ref={menuRef}
+            style={{
+                left: `clamp(var(--space-2), ${menu.x}px, calc(var(--length-100-vw) - var(--length-360) - var(--space-2)))`,
+                top: `clamp(var(--space-2), ${menu.y}px, calc(var(--length-100-vh) - var(--routing-menu-height)))`,
+            }}
             onPointerDown={event => event.stopPropagation()}
-            onKeyDown={event => { if (event.key === 'Escape') setMenu(null); }}>
+            onKeyDown={event => {
+                if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+                event.preventDefault();
+                const items = [...event.currentTarget.querySelectorAll('button:not(:disabled)')];
+                const index = items.indexOf(document.activeElement);
+                const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+                    : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+                items[next]?.focus();
+            }}>
             {menu.kind === 'pane' && <>
                 <button type="button" role="menuitem" disabled={busy || unavailable}
                     onClick={() => menuAction(() => setDialog({ kind: 'port', port: null }))}>Add MIDI loopback…</button>
@@ -537,6 +560,8 @@ export default function MidiWorkspace({ api = getMidiClient(),
             </>}
             {contextNode && <>
                 <strong>{contextNode.label}</strong>
+                <button type="button" role="menuitem" onClick={() => menuAction(() =>
+                    setDialog({ kind: 'appearance', mode: 'block', node: contextNode }))}>Appearance…</button>
                 {contextNode.kind === 'engineClock' && <>
                     <button type="button" role="menuitem" disabled={busy || engineClock?.running || !referenceClock || referenceClock.source === 'none'}
                         title={referenceClock?.source === 'none' ? 'Start audio first: the clock counts the reference clock samples' : undefined}
@@ -571,17 +596,45 @@ export default function MidiWorkspace({ api = getMidiClient(),
             {contextRoute && <>
                 <button type="button" role="menuitem" disabled={busy}
                     onClick={() => menuAction(() => setDialog({ kind: 'route', route: contextRoute }))}>Connection properties…</button>
+                {portOwner.get(contextRoute.source) && <button type="button" role="menuitem" onClick={() => menuAction(() =>
+                    setDialog({ kind: 'appearance', mode: 'cable', route: contextRoute,
+                        node: portOwner.get(contextRoute.source) }))}>Appearance…</button>}
                 <button type="button" role="menuitem" disabled={busy}
                     onClick={() => menuAction(() => apply(withoutRoute(configuration, contextRoute.id)))}>Delete connection</button>
             </>}
             {contextWidgetEdge && <button type="button" role="menuitem"
                 onClick={() => menuAction(() => assignWidget(contextWidgetEdge.id, ''))}>Unassign BPM display</button>}
         </div>, document.body)}
+        {dialog?.kind === 'profiles' && <Modal label="MIDI graph profiles" onClose={() => setDialog(null)}>
+            <MidiGraphProfiles profiles={preferences.profiles} onSave={saveProfile} onLoad={loadProfile}
+                onShowPreset={all => {
+                    setPreferences(current => ({ ...current, placed: all ? graphNodes.map(node => node.id) : activeNodeIds }));
+                    setDialog(null);
+                }}
+                onRemove={name => setPreferences(current => ({ ...current,
+                    profiles: current.profiles.filter(profile => profile.name !== name) }))} />
+        </Modal>}
+        {dialog?.kind === 'appearance' && <Modal label={dialog.mode === 'block' ? 'MIDI block appearance' : 'MIDI cable appearance'}
+            onClose={() => setDialog(null)}>
+            <MidiAppearanceForm mode={dialog.mode}
+                appearance={dialog.mode === 'block' ? preferences.blocks[dialog.node.id] : preferences.cables[dialog.route.id]}
+                canSend={dialog.node.ports.some(port => port.side === 'source')}
+                palette={midiPalette(dialog.node.kind, preferences.blocks[dialog.node.id]?.palette)}
+                onSave={appearance => {
+                    const [section, id] = dialog.mode === 'block' ? ['blocks', dialog.node.id] : ['cables', dialog.route.id];
+                    setPreferences(current => ({ ...current, [section]: { ...current[section], [id]: appearance } }));
+                    setDialog(null);
+                }} onClose={() => setDialog(null)} />
+        </Modal>}
         {dialog?.kind === 'port' && <ApplicationPortDialog port={dialog.port}
             takenIds={new Set(configuration.virtualPorts.map(port => port.id))}
             onClose={() => setDialog(null)}
-            onSave={port => { setDialog(null); apply(withApplicationPort(configuration, port)); }} />}
+            onSave={async port => {
+                setDialog(null);
+                if (await apply(withApplicationPort(configuration, port))) toggleEndpoint(applicationNodeId(port.id), true);
+            }} />}
         {dialog?.kind === 'route' && <RouteDialog route={dialog.route}
+            status={statusById[dialog.route.id]}
             title={`${portLabel(dialog.route.source)} → ${dialog.route.destination.startsWith(VIRTUAL_PREFIX)
                 ? `${portOwner.get(dialog.route.destination)?.label || dialog.route.destination} Out`
                 : portLabel(dialog.route.destination)}`}

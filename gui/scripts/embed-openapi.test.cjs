@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const spec = require('../src/openapi-spec.generated.js');
+const { windowsMidiServices } = require('../artifacts.lock.json').release.engine;
 
 test('Swagger exposes only core TimoxVasio engine controls', () => {
   assert.equal(spec.paths['/api/v1/devices/ssl12'], undefined);
@@ -8,11 +9,11 @@ test('Swagger exposes only core TimoxVasio engine controls', () => {
   assert.ok(html.includes('defaultModelsExpandDepth:1'));
 });
 
-test('preview Swagger omits MIDI controls because MIDI is not shipped', () => {
+test('Swagger exposes MIDI controls only in builds that enable MIDI', () => {
   for (const path of ['/api/v1/midi', '/api/v1/midi/configuration', '/api/v1/midi/clock', '/api/v1/midi/clock/learn'])
-    assert.equal(spec.paths[path], undefined);
-  assert.equal(spec.components.schemas.MidiPatchbay, undefined);
-  assert.equal(spec.components.schemas.MidiConfiguration, undefined);
+    assert.equal(Boolean(spec.paths[path]), windowsMidiServices);
+  assert.equal(Boolean(spec.components.schemas.MidiPatchbay), windowsMidiServices);
+  assert.equal(Boolean(spec.components.schemas.MidiConfiguration), windowsMidiServices);
 });
 
 test('the bundled Swagger document has no references to resolve from file://', () => {

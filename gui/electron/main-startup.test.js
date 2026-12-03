@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 
-async function launch(ownsLock, isPackaged = true, appData = '/app-data', pwarInstalled = false) {
+async function launch(ownsLock, isPackaged = true, appData = '/app-data', pwarInstalled = false, midiPreview = false) {
     const calls = { fetch: 0, spawn: 0, windows: 0, quit: 0, focus: 0, restore: 0, paths: {}, name: null };
     const handlers = new Map();
     const app = Object.assign(new EventEmitter(), {
@@ -15,6 +15,7 @@ async function launch(ownsLock, isPackaged = true, appData = '/app-data', pwarIn
         setPath: (key, value) => { calls.paths[key] = value; },
         setName: value => { calls.name = value; },
         getName: () => calls.name,
+        getVersion: () => '1.3.2-alpha.1',
         requestSingleInstanceLock: () => ownsLock,
         whenReady: () => Promise.resolve(),
         quit: () => { calls.quit++; }
@@ -22,6 +23,7 @@ async function launch(ownsLock, isPackaged = true, appData = '/app-data', pwarIn
     class Window extends EventEmitter {
         constructor(options) { super(); calls.windows++; calls.windowOptions = options; this.webContents = { send() {}, openDevTools() {} }; }
         loadURL() {}
+        loadFile(file) { calls.loadedFile = file; }
         isDestroyed() { return false; }
         isMinimized() { return true; }
         restore() { calls.restore++; }
@@ -35,6 +37,8 @@ async function launch(ownsLock, isPackaged = true, appData = '/app-data', pwarIn
             if (name === 'fs') return { ...fs, readFileSync(file, ...args) {
                 if (String(file).includes('build_codex_110') && String(file).endsWith('engine-build.json'))
                     return JSON.stringify({ version: '1.3.0-alpha.2', revision: 'b'.repeat(40) });
+                if (String(file).includes('midi-132') && String(file).endsWith('engine-build.json'))
+                    return JSON.stringify({ version: '1.3.0-alpha.2', revision: 'c'.repeat(40) });
                 return fs.readFileSync(file, ...args);
             }, statSync(file, ...args) {
                 if (path.basename(file) !== 'PwarAsioClient.exe') return fs.statSync(file, ...args);
@@ -51,7 +55,10 @@ async function launch(ownsLock, isPackaged = true, appData = '/app-data', pwarIn
                 assert.match(options.requiredEngineRevision, /^[a-f0-9]{40}$/); return 52525; } };
             return require(name);
         },
-        __dirname, process: { ...process, resourcesPath: '/resources' }, fetch: () => {}, console: { log() {}, error() {} }
+        __dirname, process: {
+            ...process, resourcesPath: '/resources',
+            env: { ...process.env, TIMOXVASIO_MIDI_PREVIEW: midiPreview ? '1' : '' }
+        }, fetch: () => {}, console: { log() {}, error() {} }
     });
     await new Promise(resolve => setImmediate(resolve));
     return { calls, app, handlers };
@@ -89,6 +96,15 @@ test('development GUI pins discovery to the canonical engine build receipt', asy
     const { calls } = await launch(true, false);
     assert.equal(calls.discoveryOptions.requiredEngineVersion, '1.3.0-alpha.2');
     assert.equal(calls.discoveryOptions.requiredEngineRevision, 'b'.repeat(40));
+});
+
+test('MIDI preview uses the MIDI build receipt, isolated profile and compiled renderer', async () => {
+    const { calls } = await launch(true, false, '/app-data', true, true);
+    assert.equal(calls.discoveryOptions.requiredEngineRevision, 'c'.repeat(40));
+    assert.equal(calls.paths.userData, path.resolve(__dirname, '../../build/midi-132/preview-gui'));
+    assert.equal(calls.loadedFile, path.resolve(__dirname, '../build/index.html'));
+    assert.match(calls.name, /MIDI.*1.3.2-alpha.1/);
+    assert.deepEqual([...calls.windowOptions.webPreferences.additionalArguments], []);
 });
 
 test('driver backups are complete separate JSON files in the user profile', async t => {

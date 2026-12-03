@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.2-alpha.2 — version de test Windows
+
+- Installeur alpha avec le pilote ASIO 1.2.7 vérifié, le moteur compilé avec MIDI et son runtime SDK local.
+
+## 1.3.2-alpha.1 — développement local
+
+- Raccordement du patchbay MIDI existant à l’interface et aux commandes Electron dédiées. L’onglet apparaît quand le moteur annonce la capacité `midiPatchbay` dans l’API 1.1.
+- Graphe MIDI aligné sur le système de design du routage audio. Chaque connexion filtre séparément les canaux et les types de messages MIDI 1.0, y compris Clock, Start, Continue, Stop, RPN et NRPN.
+- Sélection des endpoints MIDI depuis la barre d’outils, placement automatique en cas d’activité, réorganisation du graphe, profils de vue et personnalisation des blocs et câbles.
+- Le build standard conserve MIDI désactivé. La qualification du routage et de l’horloge sur des périphériques réels reste à effectuer.
+
 ## 1.3.1
 
 ### Interface, routage et mesures

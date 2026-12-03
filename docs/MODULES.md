@@ -24,6 +24,10 @@ Le cœur installe le pilote ASIO, le moteur audio et l’interface de contrôle.
 
 Le moteur associe chaque ancre au QPC du début du callback ASIO ou à l’échéance planifiée de l’horloge logicielle. La transmission locale se fait hors du callback. Elle identifie la session, la source et la génération de l’horloge et précise les unités QPC. Le compagnon calcule la correspondance échantillons–QPC. Le test doit démontrer qu’après la perte du moteur, les ticks générés cessent dès la fin des événements déjà planifiés et qu’une nouvelle génération repart sans réutiliser les anciens horodatages.
 
+En développement 1.3.2-alpha.1, le patchbay existant sert de banc de qualification lorsqu’il est compilé avec `TIMOX_ENABLE_WINDOWS_MIDI_SERVICES=ON` et les métadonnées SDK exigées par CMake. L’interface l’affiche si le moteur annonce `capabilities.midiPatchbay` dans `GET /api/v1/state`. Le build standard reste sans MIDI. La séparation en compagnon et la qualification des ancres précèdent son intégration à Setup. [Patchbay et prérequis](../engine/docs/MIDI_PATCHBAY.md)
+
+Le lanceur de développement [start-midi-preview.ps1](../gui/scripts/start-midi-preview.ps1) utilise le moteur MIDI construit dans `build/midi-132/Release` et l’interface compilée dans `gui/build`. Il vérifie l’empreinte du moteur et utilise un profil de test. L’option `-PrepareOnly` vérifie les fichiers et extrait Electron depuis le cache sans démarrer le moteur. Le lancement s’interrompt si un autre moteur occupe déjà la session.
+
 ## Validation et publication
 
 Vérifier une installation neuve, la conservation et le retrait en mise à niveau, le redémarrage avec les préférences conservées et les scénarios d’absence ou d’échec de chaque module. Qualifier séparément le contrôle matériel SSL 12, la continuité audio PWAR et la synchronisation MIDI avec l’horloge audio. Une préversion peut livrer des modules expérimentaux si les limites observées sont indiquées.

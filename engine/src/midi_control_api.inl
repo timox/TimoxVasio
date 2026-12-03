@@ -81,7 +81,7 @@
                     {"message", "The MIDI patchbay is not running in this engine"}}.dump(), "application/json; charset=utf-8");
                 return;
             }
-            midi->Refresh();
+            midi->Refresh(request.get_param_value("observe") != "1");
             response.set_content(midiSnapshotJson(midi->Snapshot()).dump(), "application/json; charset=utf-8");
         });
         server.Put("/api/v1/midi/clock", [this](const httplib::Request& request, httplib::Response& response) {

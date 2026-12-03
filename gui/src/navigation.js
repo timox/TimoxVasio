@@ -3,6 +3,7 @@ const available = () => true;
 export const navigation = [
     { id: 'configuration', label: 'Audio setup', icon: 'M4 5h16M4 12h16M4 19h16M8 3v4m8 3v4m-6 3v4', isAvailable: available },
     { id: 'channels', label: 'Routing', icon: 'M3 4h6v6H3zM15 14h6v6h-6zM9 7h3v10h3', isAvailable: available },
+    { id: 'midi', label: 'MIDI', icon: 'M10 15V5l10-2v10M10 15a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10-2a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z', isAvailable: ({ midiPatchbayAvailable }) => midiPatchbayAvailable === true },
     { id: 'ssl12', label: 'SSL 12', icon: 'M3 6h18v12H3zM7 10v4m3-4v4m6-4a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z', isAvailable: ({ ssl12ModuleInstalled }) => Boolean(ssl12ModuleInstalled) },
     { id: 'recording', label: 'Recording', icon: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z', isAvailable: available },
     { id: 'analysis', label: 'Analysis', icon: 'M3 12h4l3-7 4 14 3-7h4', isAvailable: available },

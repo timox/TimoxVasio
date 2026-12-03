@@ -47,4 +47,13 @@ export const apiConsoleClient = {
     executeCommand: request => window.vasio.console.executeCommand(request)
 };
 
-export const getMidiClient = () => typeof window === 'undefined' ? undefined : window.vasio;
+const midiClient = {
+    getMidi: () => window.vasio.getMidi(),
+    observeMidi: () => window.vasio.observeMidi(),
+    replaceMidiConfiguration: configuration => window.vasio.replaceMidiConfiguration(configuration),
+    setMidiClock: settings => window.vasio.setMidiClock(settings),
+    learnMidiClock: request => window.vasio.learnMidiClock(request),
+    subscribeEvents: engineClient.subscribeEvents
+};
+
+export const getMidiClient = () => typeof window !== 'undefined' && engineClient.supports('getMidi') ? midiClient : undefined;

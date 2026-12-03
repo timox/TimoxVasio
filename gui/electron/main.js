@@ -10,6 +10,12 @@ const { discoverEngine } = require('./engine-discovery');
 const WebSocket = require('ws');
 const { ApiClient } = require('./api-client');
 const artifactLock = require('../artifacts.lock.json');
+const isDev = !app.isPackaged;
+const midiPreviewMode = isDev ? process.env.TIMOXVASIO_MIDI_PREVIEW : undefined;
+const midiPreview = midiPreviewMode === '1' || midiPreviewMode === 'staged';
+const midiPreviewRoot = path.resolve(__dirname, '../../build/midi-132');
+const devEngineDirectory = midiPreview ? path.join(midiPreviewRoot, midiPreviewMode === 'staged' ? 'next' : 'Release')
+    : path.resolve(__dirname, '../../build_codex_110/Release');
 
 let mainWindow;
 let engineProcess;
@@ -22,11 +28,12 @@ let ssl12ModuleInstalled = false;
 // Acquire before discovery: two launchers must not both observe a refused API
 // connection and start competing audio engines.
 // Keep the TVSD preview profile and its process lock across the product rename.
-app.setPath('userData', path.join(app.getPath('appData'), 'timox-vsounddealer'));
+app.setPath('userData', midiPreview ? path.join(midiPreviewRoot, 'preview-gui')
+    : path.join(app.getPath('appData'), 'timox-vsounddealer'));
 const ssl360LogFile = path.join(process.env.LOCALAPPDATA || app.getPath('userData'), 'TimoxVasio', 'logs', 'ssl360.log');
 const logSsl360 = (level, message) => writeSsl360Log(ssl360LogFile, level, message)
     .catch(error => console.error('Could not write SSL 360° log:', error.message));
-app.setName('TimoxVasio');
+app.setName(midiPreview ? `TimoxVasio MIDI · ${app.getVersion()}` : 'TimoxVasio');
 const ownsGuiLock = app.requestSingleInstanceLock();
 if (!ownsGuiLock) app.quit();
 app.on('second-instance', () => {
@@ -43,7 +50,6 @@ function createApiReadiness() {
     return { promise, resolve, reject };
 }
 let apiReady = createApiReadiness();
-const isDev = !app.isPackaged;
 
 function notify(channel, payload) {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
@@ -54,7 +60,7 @@ function startEngine() {
     apiReady = createApiReadiness();
     const readiness = apiReady;
     const enginePath = isDev
-        ? path.resolve(__dirname, '../../build_codex_110/Release/TimoxVirtualAsioEngine.exe')
+        ? path.join(devEngineDirectory, 'TimoxVirtualAsioEngine.exe')
         : path.join(process.resourcesPath, 'backend/TimoxVirtualAsioEngine.exe');
     if (!fs.existsSync(enginePath)) {
         const error = new Error(`TimoxVirtualAsioEngine.exe is missing from the expected path: ${enginePath}`);
@@ -161,7 +167,7 @@ function startSsl12Module() {
 async function attachToExistingEngine() {
     const requiredApiVersion = '1.1';
     const expectedEngine = isDev
-        ? JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../build_codex_110/Release/engine-build.json'), 'utf8'))
+        ? JSON.parse(fs.readFileSync(path.join(devEngineDirectory, 'engine-build.json'), 'utf8'))
         : artifactLock.release.engine;
     const port = await discoverEngine(fetch, {
         requiredApiVersion,
@@ -196,7 +202,7 @@ function createWindow() {
         ? [path.resolve(__dirname, '../../build_codex_110/Release/PwarAsioClient.exe'),
             path.resolve(__dirname, '../..', pwarArtifact.sourcePath)]
         : [path.join(process.resourcesPath, 'backend/PwarAsioClient.exe')];
-    const pwarModuleInstalled = pwarModulePaths.some(modulePath => {
+    const pwarModuleInstalled = !midiPreview && pwarModulePaths.some(modulePath => {
         try { return fs.statSync(modulePath).isFile(); }
         catch { return false; }
     });
@@ -219,15 +225,24 @@ function createWindow() {
         event.preventDefault();
         mainWindow.setTitle(app.getName());
     });
-    const startUrl = isDev
-        ? (process.env.VASIO_CONTROL_URL || `http://localhost:${process.env.PORT || 4000}`)
-        : `file://${path.join(__dirname, '../build/index.html')}`;
-    mainWindow.loadURL(startUrl);
-    if (isDev) mainWindow.webContents.openDevTools();
+    if (isDev && !midiPreview) {
+        mainWindow.loadURL(process.env.VASIO_CONTROL_URL || `http://localhost:${process.env.PORT || 4000}`);
+        mainWindow.webContents.openDevTools();
+    } else {
+        mainWindow.loadFile(path.join(__dirname, '../build/index.html'));
+    }
     mainWindow.on('closed', () => { mainWindow = null; });
 }
 
 ipcMain.handle('api:get-state', async () => (await getApiClient()).getState());
+ipcMain.handle('midi:get-state', async () => (await getApiClient()).getMidi());
+ipcMain.handle('midi:observe', async () => (await getApiClient()).getMidi(true));
+ipcMain.handle('midi:replace-configuration', async (_event, configuration) =>
+    (await getApiClient()).updateMidi('configuration', configuration));
+ipcMain.handle('midi:set-clock', async (_event, settings) =>
+    (await getApiClient()).updateMidi('clock', settings));
+ipcMain.handle('midi:learn-clock', async (_event, request) =>
+    (await getApiClient()).updateMidi('clock/learn', request));
 ipcMain.handle('api:get-connection-recovery', async () =>
     (await getApiClient()).httpRequest('GET', '/api/v1/connection-recovery'));
 ipcMain.handle('api:update-connection-recovery', async (_event, update) =>
@@ -364,7 +379,7 @@ app.whenReady().then(async () => {
         apiReady.reject(error);
         console.error(error.message);
     }
-    try { await startSsl12Module(); }
+    try { if (!midiPreview) await startSsl12Module(); }
     catch (error) { console.error(`Unable to start SSL 12 module: ${error.message}`); }
     createWindow();
 });

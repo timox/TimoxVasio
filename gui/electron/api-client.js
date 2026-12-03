@@ -32,6 +32,18 @@ class ApiClient extends EventEmitter {
         return this.getJson('/api/v1/application-profiles');
     }
 
+    getMidi(observe = false) {
+        return this.getJson(observe ? '/api/v1/midi?observe=1' : '/api/v1/midi');
+    }
+
+    updateMidi(section, value) {
+        return this.requestJson(`/api/v1/midi/${section}`, {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(value)
+        });
+    }
+
     async getDiagnostics(limit = 200) {
         return this.getJson(`/api/v1/diagnostics?limit=${encodeURIComponent(limit)}`);
     }
@@ -60,7 +72,7 @@ class ApiClient extends EventEmitter {
         const response = await fetch(`${this.baseUrl}${path}`, options);
         const body = await response.json();
         if (!response.ok) {
-            const details = body.error || {};
+            const details = body?.error || body || {};
             const error = new Error(details.message || `VASIO API ${path}: HTTP ${response.status}`);
             Object.assign(error, details, { status: response.status });
             throw error;

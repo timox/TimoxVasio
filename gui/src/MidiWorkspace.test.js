@@ -1,6 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Simulate } from 'react-dom/test-utils';
+import { getByRole, getByText, within } from '@testing-library/dom';
 import MidiWorkspace from './MidiWorkspace';
 
 // A light React Flow: renders node contents and exposes the callbacks so tests
@@ -12,15 +13,17 @@ jest.mock('@xyflow/react', () => ({
             {props.nodes.map(node => <div key={node.id} data-flow-node={node.id}
                 onContextMenu={event => { event.stopPropagation(); props.onNodeContextMenu(event, node); }}>
                 {node.data.render()}</div>)}
-            {props.edges.map(edge => <button type="button" key={edge.id} data-flow-edge={edge.id} className={edge.className}
+            {props.edges.map(edge => <button type="button" key={edge.id} data-flow-edge={edge.id}
+                data-id={edge.id} aria-roledescription="edge" className={edge.className}
                 onContextMenu={event => { event.stopPropagation(); props.onEdgeContextMenu(event, edge); }}>{edge.ariaLabel}</button>)}
             {props.children}
         </div>;
     },
+    ReactFlowProvider: ({ children }) => children,
     Background: () => null,
     Handle: ({ id }) => <span data-handle={id} />,
     Position: { Left: 'left', Right: 'right' },
-    useReactFlow: () => ({ fitView: () => {} }),
+    useReactFlow: () => ({ fitView: () => {}, getNodes: () => globalThis.__midiFlow?.nodes || [] }),
     useNodesState: nodes => {
         const [state, setState] = require('react').useState(nodes);
         return [state, setState, () => {}];
@@ -67,6 +70,10 @@ const choose = async (target, label) => {
     await act(async () => Simulate.click(item));
 };
 const dialogButton = label => [...document.querySelectorAll('[role="dialog"] button')].find(button => button.textContent === label);
+const endpointCheckbox = (container, name) => {
+    getByText(container, 'MIDI endpoints').closest('details').open = true;
+    return getByRole(container, 'checkbox', { name });
+};
 
 function fakeApi(initial) {
     let current = initial;
@@ -92,6 +99,8 @@ test('the MIDI tab adds a MIDI loopback from the graph context menu', async () =
     const api = fakeApi(document_({ virtualPorts: [], routes: [] }));
     const view = await mount(api);
     try {
+        expect(view.container.querySelector('[data-flow-node="midi-device:usb"]')).toBeNull();
+        await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
         expect(view.container.querySelector('[data-flow-node="midi-device:usb"]').textContent).toContain('UM-ONE In');
         await choose(view.container.querySelector('[data-testid="flow"]'), 'Add MIDI loopback…');
         const name = document.querySelector('[role="dialog"] input:not([type])');
@@ -111,6 +120,8 @@ test('drawing a cable creates a MIDI route and its context menu deletes it', asy
     const api = fakeApi(document_({ virtualPorts: [{ id: 'bitwig', name: 'Bitwig', input: true, output: true }], routes: [] }));
     const view = await mount(api);
     try {
+        await act(async () => endpointCheckbox(view.container, 'Bitwig').click());
+        await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
         const flow = globalThis.__midiFlow;
         expect(flow.isValidConnection({ sourceHandle: 'out:midi:virtual:bitwig', targetHandle: 'in:midi:virtual:bitwig' })).toBe(false);
         await act(async () => flow.onConnect({ source: 'midi-application:bitwig', target: 'midi-device:usb',
@@ -119,8 +130,71 @@ test('drawing a cable creates a MIDI route and its context menu deletes it', asy
         expect(sent.routes).toEqual([expect.objectContaining({ source: 'midi:virtual:bitwig', destination: 'midi:port:2:usb', enabled: true })]);
         const edge = view.container.querySelector(`[data-flow-edge="route:${sent.routes[0].id}"]`);
         expect(edge).not.toBeNull();
+        expect(globalThis.__midiFlow.edges[0]).toMatchObject({
+            type: 'circuit', data: { routeType: 'midi', label: 'MIDI' }
+        });
+        await act(async () => Simulate.click(edge));
+        expect(document.querySelector('[role="dialog"]')).toBeNull();
+        await act(async () => Simulate.keyDown(edge, { key: 'F10', shiftKey: true }));
+        const properties = menuItem('Connection properties…');
+        expect(properties).toBe(document.activeElement);
+        await act(async () => Simulate.click(properties));
+        expect(document.querySelector('[role="dialog"][aria-label="MIDI connection properties"]').textContent).toContain('Active · 0 messages');
+        await act(async () => Simulate.click(dialogButton('Close')));
         await choose(edge, 'Delete connection');
         expect(api.replaceMidiConfiguration.mock.calls[1][0].routes).toEqual([]);
+    } finally { await view.unmount(); }
+});
+
+test('a connection can filter individual MIDI 1.0 messages and source channels', async () => {
+    const route = { id: 'types', source: 'midi:port:1:usb', destination: 'midi:port:2:usb',
+        messages: ['notes', 'systemRealtime'] };
+    const api = fakeApi(document_({ virtualPorts: [], routes: [route] }));
+    const view = await mount(api);
+    try {
+        const cable = getByRole(view.container, 'button', { name: /UM-ONE In to UM-ONE/ });
+        await choose(cable, 'Connection properties…');
+        const dialog = within(getByRole(document.body, 'dialog', { name: 'MIDI connection properties' }));
+        expect(dialog.getByRole('checkbox', { name: 'Note off' }).checked).toBe(true);
+        expect(dialog.getByRole('checkbox', { name: 'Start' }).checked).toBe(true);
+        expect(dialog.getByRole('checkbox', { name: 'NRPN' }).checked).toBe(false);
+        await act(async () => dialog.getByRole('button', { name: 'Clear message selection' }).click());
+        expect(dialog.getByRole('button', { name: 'Save' }).disabled).toBe(true);
+        await act(async () => dialog.getByRole('checkbox', { name: 'Clock' }).click());
+        await act(async () => dialog.getByRole('checkbox', { name: 'RPN' }).click());
+        await act(async () => dialog.getByRole('button', { name: 'Clear channel selection' }).click());
+        await act(async () => dialog.getByRole('checkbox', { name: '4', exact: true }).click());
+        await act(async () => dialog.getByRole('button', { name: 'Save' }).click());
+        expect(api.replaceMidiConfiguration).toHaveBeenCalledWith(expect.objectContaining({ routes: [
+            expect.objectContaining({ id: 'types', channels: [4], messages: ['clock', 'rpn'] })
+        ] }));
+    } finally { await view.unmount(); }
+});
+
+test('cable appearance follows its source palette without rewriting the MIDI route', async () => {
+    const route = { id: 'colored', source: 'midi:port:1:usb', destination: 'midi:port:2:usb' };
+    const api = fakeApi(document_({ virtualPorts: [], routes: [route] }));
+    const view = await mount(api);
+    try {
+        const cable = getByRole(view.container, 'button', { name: /UM-ONE In to UM-ONE/ });
+        await choose(cable, 'Appearance…');
+        const cableForm = within(getByRole(document.body, 'dialog', { name: 'MIDI cable appearance' }));
+        await act(async () => Simulate.change(cableForm.getByRole('textbox', { name: 'Cable label' }), { target: { value: 'Notes' } }));
+        await act(async () => Simulate.change(cableForm.getByRole('combobox', { name: /Cable color/ }), { target: { value: '2' } }));
+        await act(async () => Simulate.submit(cableForm.getByRole('button', { name: 'Save appearance' }).closest('form')));
+        expect(globalThis.__midiFlow.edges[0]).toMatchObject({
+            style: { stroke: 'var(--palette-ocean-cable-2)' }, data: { label: 'Notes' }
+        });
+        const endpoint = getByRole(view.container, 'group', { name: 'MIDI device UM-ONE' });
+        await choose(endpoint, 'Appearance…');
+        const blockForm = within(getByRole(document.body, 'dialog', { name: 'MIDI block appearance' }));
+        await act(async () => Simulate.change(blockForm.getByRole('combobox', { name: 'Block palette' }), { target: { value: 'amber' } }));
+        await act(async () => Simulate.change(blockForm.getByRole('combobox', { name: 'Outgoing cable style' }), { target: { value: 'straight' } }));
+        await act(async () => Simulate.submit(blockForm.getByRole('button', { name: 'Save appearance' }).closest('form')));
+        expect(globalThis.__midiFlow.edges[0]).toMatchObject({
+            style: { stroke: 'var(--palette-amber-cable-2)' }, data: { label: 'Notes', outgoingStyle: 'straight' }
+        });
+        expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
     } finally { await view.unmount(); }
 });
 
@@ -169,12 +243,43 @@ test('connecting a port to a BPM display assigns it without creating a route', a
     const api = fakeApi(document_({ virtualPorts: [], routes: [] }));
     const view = await mount(api, storage);
     try {
+        await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
         expect(view.container.querySelector('.midi-bpm-widget').textContent).toContain('Not assigned');
         await act(async () => globalThis.__midiFlow.onConnect({ source: 'midi-device:usb', target: 'bpm:w1',
             sourceHandle: 'out:midi:port:1:usb', targetHandle: 'in:widget' }));
         expect(view.container.querySelector('.midi-bpm-widget').textContent).toContain('UM-ONE In');
         expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
     } finally { await view.unmount(); }
+});
+
+test('active endpoints are placed and local graph profiles restore layout and selection', async () => {
+    const snapshot = document_({ virtualPorts: [], routes: [] });
+    snapshot.ports[0].activeClients = 2;
+    const api = fakeApi(snapshot);
+    const view = await mount(api);
+    document.documentElement.style.setProperty('--length-320', '320px');
+    try {
+        expect(endpointCheckbox(view.container, 'UM-ONE').checked).toBe(false);
+        await act(async () => api.emit({ midi: { ports: [{ portId: 'midi:port:1:usb', online: true,
+            activity: { lastUnixMs: NOW - 10 } }] } }));
+        const active = endpointCheckbox(view.container, /UM-ONE.*Active/);
+        expect(active.checked).toBe(true);
+        expect(active.disabled).toBe(true);
+        await act(async () => api.emit({ midi: { ports: [] } }));
+        await act(async () => getByRole(view.container, 'button', { name: 'Auto-arrange' }).click());
+        expect(globalThis.__midiFlow.nodes[0].position).toEqual({ x: 30, y: 30 });
+        await act(async () => getByRole(view.container, 'button', { name: /MIDI profiles/ }).click());
+        const profile = within(getByRole(document.body, 'dialog', { name: 'MIDI graph profiles' }));
+        await act(async () => Simulate.change(profile.getByRole('textbox', { name: 'Profile name' }), { target: { value: 'Studio' } }));
+        await act(async () => Simulate.submit(profile.getByRole('button', { name: 'Save graph profile' }).closest('form')));
+        await act(async () => profile.getByRole('button', { name: 'Close' }).click());
+        await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
+        expect(view.container.querySelector('[data-flow-node="midi-device:usb"]')).toBeNull();
+        await act(async () => getByRole(view.container, 'button', { name: /MIDI profiles/ }).click());
+        await act(async () => getByRole(document.body, 'button', { name: 'Load Studio' }).click());
+        expect(globalThis.__midiFlow.nodes[0].position).toEqual({ x: 30, y: 30 });
+        expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
+    } finally { document.documentElement.style.removeProperty('--length-320'); await view.unmount(); }
 });
 
 test('an unavailable MIDI engine is reported without blocking the tab', async () => {
@@ -212,6 +317,7 @@ test('the engine clock follows the reference clock and is driven from its block 
     try {
         expect(view.container.querySelector('.midi-reference-clock').textContent)
             .toBe('Reference clock: sound card 48000.48 Hz (+10.0 ppm vs Windows counter)');
+        await act(async () => endpointCheckbox(view.container, 'Engine clock').click());
         const block = view.container.querySelector('[data-flow-node="midi-engine-clock"]');
         expect(block.textContent).toContain('Counted in sound card samples');
         expect(block.textContent).toContain('120.0');
@@ -245,6 +351,7 @@ test('without a running reference clock the engine clock cannot be started and s
     const view = await mount(api);
     try {
         expect(view.container.querySelector('.midi-reference-clock').textContent).toBe('Reference clock: not running (start audio)');
+        await act(async () => endpointCheckbox(view.container, 'Engine clock').click());
         const block = view.container.querySelector('[data-flow-node="midi-engine-clock"]');
         expect(block.textContent).toContain('Waiting for the reference clock');
         await act(async () => Simulate.contextMenu(block, { clientX: 10, clientY: 10 }));

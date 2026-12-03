@@ -29,7 +29,7 @@ Le moteur n'ouvre un endpoint que si une route active utilise l'un de ses ports.
 Une route relie un port source à un port destination. Plusieurs routes peuvent partir d'une même source (duplication) ou arriver sur une même destination (fusion). Options, toutes facultatives :
 
 - `channels` : canaux source acceptés (1 à 16, tous par défaut) ;
-- `messages` : catégories acceptées : `notes`, `polyPressure`, `controlChange`, `programChange`, `channelPressure`, `pitchBend`, `systemRealtime` (horloge, start/stop), `systemCommon`, `sysex` ;
+- `messages` : types acceptés par la connexion. Le menu du câble ouvre « MIDI connection properties », où choisir les canaux 1 à 16 et les messages séparément. La liste comprend Note Off, Note On, pression polyphonique, Control Change, Program Change, pression de canal, Pitch Bend, SysEx, MTC Quarter Frame, position et sélection de morceau, Tune Request, Clock, Start, Continue, Stop, Active Sensing, System Reset, RPN et NRPN ;
 - `outputChannel` : réécrit le canal ;
 - `transpose` : décalage en demi-tons. Une note qui sortirait de 0 à 127 est ignorée, à l'enclenchement comme au relâchement, pour qu'aucune note ne reste bloquée ;
 - `enabled` : désactive la route sans la supprimer.
@@ -37,6 +37,10 @@ Une route relie un port source à un port destination. Plusieurs routes peuvent 
 Une route reste inactive si sa source ne peut pas émettre, si sa destination ne peut pas recevoir, ou si l'un des ports est absent. Une route d'un port vers lui-même est refusée. Le moteur ne détecte pas les boucles qui passent par une application qui renvoie son entrée vers sa sortie (MIDI thru).
 
 Seuls les messages MIDI 1.0 circulent. Tout autre message (MIDI 2.0, utilitaire, flux UMP, données flexibles) est ignoré ; il n'y a aucune conversion MIDI 2.0.
+
+Le filtre de canal s’applique aux messages de canal. Les messages système sont filtrés selon leur type. Un Note On de vélocité zéro est classé avec Note Off et transmis avec son encodage d’origine. Pour un instrument qui joue des notes, conserver aussi Note Off évite de laisser des notes actives.
+
+Les sélecteurs RPN et NRPN ainsi que les messages Data Entry, Data Increment et Data Decrement associés sont classés par port source et par canal. Les anciens filtres `notes`, `controlChange`, `systemCommon` et `systemRealtime` couvrent toujours leur groupe complet. « Connect », « Disconnect », « Receive » et « Send » décrivent des événements d’observation. [Table MIDI 1.0 des contrôleurs](https://midi.org/midi-1-0-control-change-messages)
 
 Le routage s'exécute sur les threads de réception de Windows MIDI Services, jamais dans le callback audio. Il ne fait aucune allocation, et le graphe est remplacé d'un bloc à chaque changement de configuration.
 
@@ -92,6 +96,7 @@ Une horloge entrante dont l'oscillateur est indépendant de l'horloge de référ
 ## API
 
 - `GET /api/v1/midi` relit la liste des ports MIDI 1.0 et rouvre les ports routés qui sont revenus (appareil rebranché). Il renvoie ensuite les ports, la configuration et, pour chaque route, `active`, `forwarded` et `filtered`.
+- `GET /api/v1/midi?observe=1` est utilisé par le graphe pour détecter les changements. Il conserve les connexions et les compteurs si les endpoints et leurs directions restent identiques. Dans la barre MIDI, l’inventaire sert à placer les blocs. Les endpoints reliés et ceux où le moteur observe du trafic ou une horloge MIDI restent visibles.
 - `PUT /api/v1/midi/configuration` remplace la configuration complète, l'applique et l'enregistre dans `%LOCALAPPDATA%\TimoxVasio\midi-patchbay.json`.
 
 ```json
@@ -112,6 +117,8 @@ Codes d'erreur : `INVALID_MIDI_CONFIGURATION` (400), `MIDI_CONFIGURATION_FAILED`
 ## Prérequis et compilation
 
 Exécution : Windows 11 avec le runtime Windows MIDI Services préversion 12 (Tools 0.99.94-preview.12, Transports 1.0.43-preview.12). Le transport « Basic MIDI 1.0 Loopback » doit être installé et activé (page Transports de l'outil MIDI Troubleshooting and Repair). Selon les notes de version, ce transport en préversion n'est pas signé et demande le mode développeur de Windows.
+
+Sur un poste où Windows ne fournit pas encore la classe WinRT, le moteur charge le runtime fourni par le SDK à côté de son exécutable. CMake copie `Windows.Devices.Midi2.dll` et `Windows.Devices.Midi2.pri` depuis le même paquet NuGet que le `.winmd`. Si le paquet a été extrait dans une autre structure, renseigner `TIMOX_MIDI2_RUNTIME_DIR`. [Notes de Microsoft sur la distribution du runtime](https://github.com/microsoft/MIDI/releases/)
 
 La préversion 12 n'apporte pas de nouveau paquet d'API. On compile avec les métadonnées du paquet NuGet `Windows.Devices.Midi2` **0.99.92-preview.11**. La compilation ne télécharge rien. Récupérez le paquet, puis :
 

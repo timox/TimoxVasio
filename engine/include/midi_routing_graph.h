@@ -35,8 +35,8 @@ public:
 // every other message type is dropped.
 // Groups are not a routing concept here: each port is one MIDI 1.0 port and the
 // caller sets the destination port's group when sending.
-// Immutable after Create(); Process() performs no allocation or locking and may
-// run concurrently from several receive threads.
+// The routes are immutable after Create(). Process() uses per-source MIDI
+// parameter selection and performs no allocation or locking.
 class MidiRoutingGraph final {
 public:
     static bool ValidateRoute(const MidiRoute& route, std::string& error);
@@ -77,11 +77,13 @@ private:
     explicit MidiRoutingGraph(std::size_t portCount, std::size_t routeCount);
     void ProcessMessage(std::size_t sourceIndex, const std::uint32_t* words, std::size_t count,
         MidiOutputSink& sink) const noexcept;
+    std::uint32_t ControlCategory(std::size_t sourceIndex, std::uint32_t word) const noexcept;
 
     std::size_t portCount_;
     std::vector<std::string> routeIds_;
     std::vector<bool> active_;
     std::vector<std::vector<CompiledRoute>> bySource_;
+    std::unique_ptr<std::array<std::atomic<std::uint16_t>, 16>[]> parameters_;
     std::unique_ptr<std::atomic<std::uint64_t>[]> forwarded_;
     std::unique_ptr<std::atomic<std::uint64_t>[]> filtered_;
     std::unique_ptr<std::array<std::atomic<std::uint64_t>, 16>[]> channelForwarded_;

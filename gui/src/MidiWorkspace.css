@@ -1,85 +1,60 @@
-/* MIDI tab: blocks, activity lights, BPM display. Shares dialog and menu styles with the audio patchbay. */
-.midi-workspace .workspace-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--space-4); }
-.midi-status { color: var(--text-secondary); font-size: var(--text-control); text-align: right; }
+/* MIDI uses the routing canvas, cards, port rows, handles and cable drawing. */
+.midi-workspace .workspace-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: var(--space-4); }
+.midi-status { color: var(--text-secondary); font-size: var(--text-control); }
 .midi-error { margin: var(--space-2) 0; }
-.midi-learn-state { padding: var(--space-10); border: var(--length-1) dashed var(--border-strong); background: var(--midi-learn-state-fill); font-size: var(--text-control); }
-.midi-flow { height: max(var(--length-430), calc(var(--length-100-vh) - var(--length-260))); }
+.midi-learn-state { padding: var(--space-10); border: var(--length-1) solid var(--border-subtle); background: var(--surface-inset); font-size: var(--text-control); }
 
-.midi-node { min-width: var(--length-200); border: var(--length-1) solid var(--border-strong); border-radius: var(--radius-card); background: var(--paint-paper); box-shadow: 0 var(--length-2) var(--length-6) var(--midi-node-shadow); }
-.midi-node.application { border-color: var(--midi-node-application-outline); }
-.midi-node.loopback { border-color: var(--midi-node-loopback-outline); background: var(--midi-node-loopback-fill); }
-.midi-node.loopback .midi-node-heading { background: var(--loopback-midi-node-heading-fill); }
-.midi-node.loopback .midi-node-heading strong::before { content: '↔'; margin-right: var(--spacing-6px); color: var(--loopback-midi-node-heading-text); }
-.midi-node.offline { opacity: var(--opacity-point-55); border-style: dashed; }
-.midi-node-heading { display: flex; flex-direction: column; gap: var(--spacing-2px); padding: var(--space-7) var(--space-10); border-bottom: var(--length-1) solid var(--border-subtle); }
-.midi-node-heading small { color: var(--text-secondary); font-size: var(--text-badge); }
-.midi-node ul { margin: 0; padding: var(--space-1) 0; list-style: none; }
-.midi-port { position: relative; display: flex; align-items: center; gap: var(--space-7); min-height: var(--length-26); padding: var(--spacing-2px) var(--space-14); font-size: var(--text-control); }
-.midi-port.destination { padding-left: var(--space-4); }
-.midi-port.source { justify-content: flex-end; }
-.midi-port.absent { color: var(--text-secondary); font-style: italic; }
-.midi-port-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: var(--length-220); }
-.midi-port-name small { margin-left: var(--spacing-6px); color: var(--text-secondary); font-size: var(--text-badge); }
-.midi-handle { width: var(--length-10); height: var(--length-10); background: var(--midi-handle-fill); border: var(--length-2) solid var(--paint-paper); }
-
-.midi-led { display: inline-block; flex: none; width: var(--length-9); height: var(--length-9); border-radius: var(--radius-50-percent); background: var(--midi-led-fill); box-shadow: inset 0 0 0 var(--length-1) var(--midi-led-shadow); }
-.midi-led.on { background: var(--midi-led-on-fill); box-shadow: 0 0 var(--length-6) var(--midi-led-on-shadow); }
-.midi-led.clock.on { background: var(--clock-on-fill); box-shadow: 0 0 var(--length-6) var(--clock-on-shadow); }
-.midi-clock-badge { padding: var(--spacing-1px) var(--spacing-6px); border-radius: var(--radius-9); background: var(--midi-clock-badge-fill); color: var(--midi-clock-badge-text); font-size: var(--text-badge); font-variant-numeric: tabular-nums; }
-.midi-clock-badge.echo { background: var(--midi-clock-badge-echo-fill); color: var(--text-secondary); text-decoration: line-through; }
-
-.midi-bpm-widget { width: var(--length-170); padding: var(--space-10) var(--space-3); border: var(--length-1) solid var(--midi-bpm-widget-outline); border-radius: var(--radius-8); background: var(--midi-bpm-widget-fill); color: var(--midi-bpm-widget-text); text-align: center; }
-.midi-bpm-widget.echo { border-color: var(--midi-bpm-widget-echo-outline); }
-.midi-bpm-heading { display: flex; align-items: center; justify-content: center; gap: var(--spacing-6px); color: var(--midi-bpm-heading-text); font-size: var(--text-badge); font-weight: var(--weight-title); letter-spacing: var(--tracking-point-08-em); }
-.midi-bpm-value { display: block; margin: var(--space-1) 0; font-size: var(--font-size-34); font-weight: var(--weight-badge-strong); font-variant-numeric: tabular-nums; line-height: var(--leading-1point-1); }
-.midi-bpm-widget:not(.running) .midi-bpm-value { color: var(--running-midi-bpm-value-text); }
-.midi-bpm-port, .midi-bpm-state { overflow: hidden; font-size: var(--text-badge); text-overflow: ellipsis; white-space: nowrap; }
-.midi-bpm-port { color: var(--midi-bpm-port-text); }
-.midi-bpm-state { color: var(--midi-bpm-state-text); }
-
-.react-flow__edge.midi-route-edge { --midi-route-color: var(--react-flow-edge-midi-route-edge-midi-route-color); }
-.react-flow__edge.midi-route-edge .react-flow__edge-path { stroke: var(--midi-route-color); stroke-width: var(--stroke-width-2); }
-.react-flow__edge.midi-route-edge .react-flow__edge-text { fill: var(--text-primary); font-size: var(--text-badge); font-weight: var(--weight-title); }
-.react-flow__edge.midi-route-edge .react-flow__edge-textbg { fill: var(--paint-paper); fill-opacity: var(--length-point-94); stroke: var(--border-subtle); stroke-width: var(--stroke-width-1); }
-.react-flow__edge.midi-route-edge.inactive .react-flow__edge-path { stroke: var(--inactive-react-flow-edge-path-stroke); stroke-dasharray: var(--dash-6) var(--dash-4); }
-.react-flow__edge.midi-route-edge.inactive .react-flow__edge-text { fill: var(--text-secondary); }
-.react-flow__edge.midi-monitor-edge .react-flow__edge-path { stroke: var(--midi-monitor-edge-react-flow-edge-path-stroke); stroke-width: var(--stroke-width-1point-5); stroke-dasharray: var(--dash-2) var(--dash-4); }
-
-.midi-dialog { width: min(var(--length-560), 100%); }
+.midi-flow .react-flow__node-midi { width: var(--length-320); }
+.midi-flow .patchbay-interface.offline { border-style: dashed; }
+.midi-node-heading { gap: var(--space-2); padding-inline: var(--space-10); }
+.midi-node-heading strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.patchbay .midi-flow .midi-node-heading .routing-type-badge { color: var(--routing-text); border-color: var(--block-tint); }
+.midi-node-summary { padding-inline: var(--space-10); color: var(--text-secondary); font-size: var(--text-caption); }
+.midi-node ul { margin: 0; padding: 0; }
+.midi-port-name { min-width: 0; }
+.midi-port-name small { margin-inline-start: var(--space-1); color: var(--text-secondary); font-size: var(--text-badge); }
+.midi-led { display: inline-block; flex: none; width: var(--length-10); height: var(--length-10); border: var(--length-1) solid var(--border-control); border-radius: var(--radius-50-percent); }
+.midi-led.on { background: var(--success); border-color: var(--success); }
+.midi-clock-badge { flex: none; padding-inline: var(--space-1); border-radius: var(--radius-control); background: var(--accent-surface); color: var(--accent); font-size: var(--text-badge); }
+.midi-clock-badge.echo { background: var(--warning-surface); color: var(--warning); }
+.midi-bpm-widget { position: relative; text-align: center; }
+.midi-bpm-value { display: block; color: var(--text-primary); margin-block: var(--space-1); font-size: var(--text-correlation); font-weight: var(--weight-title); }
+.midi-bpm-port, .midi-bpm-state { overflow: hidden; color: var(--text-secondary); font-size: var(--text-caption); text-overflow: ellipsis; white-space: nowrap; }
+.midi-bpm-state { padding-block-end: var(--space-2); }
+.midi-engine-clock-body { display: flex; align-items: baseline; gap: var(--space-1); padding: var(--space-2) var(--space-10); color: var(--text-secondary); font-size: var(--text-caption); }
+.midi-engine-clock-bpm { color: var(--text-primary); font-size: var(--text-metric); font-weight: var(--weight-title); }
+.midi-engine-clock-state { margin-inline-start: auto; }
+.midi-flow .react-flow__edge .react-flow__edge-path { stroke-width: var(--cable-width-saved); }
+.midi-flow .midi-route-active .react-flow__edge-path { stroke-width: var(--cable-width-active); }
+.midi-flow .react-flow__edge.selected .react-flow__edge-path { stroke-width: var(--cable-width-selected); filter: drop-shadow(0 0 var(--length-3) var(--cable-halo)); }
+.midi-flow :is(.react-flow__node, .react-flow__edge):focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: var(--focus-offset); }
+.midi-context-menu { max-height: min(var(--routing-menu-height), calc(var(--length-100-vh) - var(--space-4))); }
+.midi-dialog { width: min(var(--length-560), 100%); scroll-padding-block-end: var(--length-64); }
 .midi-dialog .field { margin: var(--space-10) 0; }
 .midi-dialog label.checkbox { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-2) 0; }
 .midi-dialog fieldset { margin: var(--space-10) 0; border: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-surface); }
 .midi-channel-grid { display: grid; grid-template-columns: repeat(var(--length-8-2), auto); gap: var(--spacing-6px) var(--space-10); }
 .midi-message-grid { display: grid; grid-template-columns: repeat(var(--length-3-2), auto); gap: var(--spacing-6px) var(--space-10); }
+.midi-filter-controls { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.midi-filter-hint { grid-column: 1 / -1; margin: 0; }
 .midi-dialog fieldset label { display: flex; align-items: center; gap: var(--space-1); font-size: var(--text-control); }
 .midi-dialog-error { color: var(--danger); font-size: var(--text-control); }
-.midi-dialog .dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
+.midi-dialog .dialog-actions {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
+    padding-block: var(--space-2);
+    border-block-start: var(--length-1) solid var(--border-subtle);
+    background: var(--surface-card);
+}
 .midi-dialog .dialog-actions .danger { margin-right: auto; color: var(--danger); }
-.midi-monitor { max-height: var(--length-360); overflow: auto; border: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-surface); background: var(--midi-monitor-fill); }
+.midi-monitor { max-height: var(--length-360); overflow: auto; border: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-surface); background: var(--surface-inset); }
 .midi-monitor-message { display: flex; gap: var(--space-3); padding: var(--spacing-6px) var(--space-2); border-bottom: var(--length-1) solid var(--border-subtle); font-size: var(--text-caption); }
 .midi-monitor-message time { flex: 0 0 var(--length-90); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.midi-monitor-message code { color: var(--midi-monitor-message-text); font-weight: var(--weight-title); }
+.midi-monitor-message code { color: var(--text-primary); font-weight: var(--weight-title); }
 
 .midi-reference-clock { margin-top: var(--spacing-2px); font-size: var(--text-caption); }
-.midi-node.engine-clock { border-color: var(--midi-node-engine-clock-outline); }
-.midi-node.engine-clock.running .midi-node-heading strong::after { content: ' ●'; color: var(--running-midi-node-heading-text); }
-.midi-engine-clock-body { display: flex; align-items: baseline; gap: var(--spacing-6px); padding: var(--spacing-6px) var(--space-10) 0; color: var(--text-secondary); font-size: var(--text-caption); }
-.midi-engine-clock-bpm { color: var(--text-primary); font-size: var(--font-size-24); font-weight: var(--weight-badge-strong); font-variant-numeric: tabular-nums; }
-.midi-engine-clock-state { margin-left: auto; }
-.react-flow__edge.midi-route-edge.reclock .react-flow__edge-path { stroke-width: var(--stroke-width-3point-5); }
-.react-flow__edge.midi-route-edge.midi-channel-1 { --midi-route-color: var(--midi-route-edge-midi-channel-1-midi-route-color); }
-.react-flow__edge.midi-route-edge.midi-channel-2 { --midi-route-color: var(--midi-route-edge-midi-channel-2-midi-route-color); }
-.react-flow__edge.midi-route-edge.midi-channel-3 { --midi-route-color: var(--midi-route-edge-midi-channel-3-midi-route-color); }
-.react-flow__edge.midi-route-edge.midi-channel-4 { --midi-route-color: var(--midi-route-edge-midi-channel-4-midi-route-color); }
-.react-flow__edge.midi-route-edge.midi-channel-5 { --midi-route-color: var(--midi-route-edge-midi-channel-5-midi-route-color); }
-.react-flow__edge.midi-route-edge.midi-channel-6 { --midi-route-color: var(--midi-route-edge-midi-channel-6-midi-route-color); }
-.react-flow__edge.midi-route-edge.midi-channel-7 { --midi-route-color: var(--midi-route-edge-midi-channel-7-midi-route-color); }
-.react-flow__edge.midi-route-edge.midi-channel-8 { --midi-route-color: var(--midi-route-edge-midi-channel-8-midi-route-color); }
-.react-flow__edge.midi-route-edge.midi-channel-9 { --midi-route-color: var(--midi-route-edge-midi-channel-9-midi-route-color); }
-.react-flow__edge.midi-route-edge.midi-channel-10 { --midi-route-color: var(--midi-route-edge-midi-channel-10-midi-route-color); }
-.react-flow__edge.midi-route-edge.midi-channel-11 { --midi-route-color: var(--midi-route-edge-midi-channel-11-midi-route-color); }
-.react-flow__edge.midi-route-edge.midi-channel-12 { --midi-route-color: var(--midi-route-edge-midi-channel-12-midi-route-color); }
-.react-flow__edge.midi-route-edge.midi-channel-13 { --midi-route-color: var(--midi-route-edge-midi-channel-13-midi-route-color); }
-.react-flow__edge.midi-route-edge.midi-channel-14 { --midi-route-color: var(--midi-route-edge-midi-channel-14-midi-route-color); }
-.react-flow__edge.midi-route-edge.midi-channel-15 { --midi-route-color: var(--midi-route-edge-midi-channel-15-midi-route-color); }
-.react-flow__edge.midi-route-edge.midi-channel-16 { --midi-route-color: var(--midi-route-edge-midi-channel-16-midi-route-color); }

@@ -161,6 +161,16 @@ bool testApplyRoutesAndPersists() {
         if (port.id == "midi:port:1:usb-synth") CHECK(port.sent == 1 && port.received == 0);
     }
 
+    // Polling for active endpoints updates the published inventory without resetting route statistics.
+    state.endpoints.front().activeClients = 2;
+    patchbay.Refresh(false);
+    const auto observed = patchbay.Snapshot();
+    CHECK(observed.routes.size() == snapshot.routes.size());
+    for (std::size_t index = 0; index < observed.routes.size(); ++index) {
+        CHECK(observed.routes[index].forwarded == snapshot.routes[index].forwarded);
+        CHECK(observed.routes[index].filtered == snapshot.routes[index].filtered);
+    }
+
     // Persisted file reloads into an equivalent configuration.
     std::ifstream input(store);
     std::string text((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
@@ -193,7 +203,7 @@ bool testReapplyKeepsConnectionsAndHotplugReopens() {
 
     // Keyboard plugged in later.
     state.endpoints.push_back(endpoints()[1]);
-    patchbay.Refresh();
+    patchbay.Refresh(false);
     CHECK(cookieOf(state, "usb-keys") != 0);
     // Synth unplugged: its connection is released.
     state.endpoints.erase(state.endpoints.begin());
@@ -292,6 +302,13 @@ bool testValidation() {
         configuration, error));
     CHECK(!midi_patchbay_json::Decode(R"({"virtualPorts":[],"routes":[{"id":"r","source":"a","destination":"b","messages":["noise"]}]})",
         configuration, error));
+    CHECK(midi_patchbay_json::Decode(
+        R"({"virtualPorts":[],"routes":[{"id":"r","source":"midi:port:1:a","destination":"midi:port:1:b","messages":["notes","controlChange","stop","quarterFrame"]}]})",
+        configuration, error));
+    const auto filter = midi_ump::Notes | midi_ump::ControlChange | midi_ump::Stop | midi_ump::QuarterFrame;
+    CHECK(configuration.routes[0].messages == filter);
+    CHECK(midi_patchbay_json::Decode(midi_patchbay_json::Encode(configuration), configuration, error));
+    CHECK(configuration.routes[0].messages == filter);
     CHECK(midi_patchbay_json::Decode(
         R"({"virtualPorts":[],"routes":[{"id":"r","source":"midi:virtual:missing","destination":"midi:port:1:x"}]})",
         configuration, error));

@@ -11,6 +11,7 @@ import AudioHelpDialog, { AudioHelpContent } from './AudioHelpDialog';
 import ContextHelp from './ContextHelp';
 import SectionTabs from './SectionTabs';
 import Ssl12Workspace from './Ssl12Workspace';
+import MidiWorkspace from './MidiWorkspace';
 import RoutingPatchbay, { TEST_SIGNAL_SOURCE_ID } from './RoutingPatchbay';
 import NativeAudioDialog from './NativeAudioDialog';
 import PwarDialog from './PwarDialog';
@@ -45,6 +46,7 @@ function App() {
         meters, transportHistory, setTransportHistory, performanceHistory, setPerformanceHistory,
         selectedStereoPairId, setSelectedStereoPairId, correlation, correlationHistory, setCorrelationHistory, apiEvents
     } = useEngineSession();
+    const midiPatchbayAvailable = apiState?.capabilities?.midiPatchbay === true && engineClient.supports('getMidi');
     const { darkMode, toggleTheme } = useAppTheme();
     useEffect(() => { document.title = applicationProductName; }, []);
     const softwareClock = configuration?.clockSource?.kind === 'software';
@@ -815,7 +817,7 @@ function App() {
                 </div>
             </header>
             <nav className="section-rail" aria-label="Application sections">
-                {navigation.filter(section => section.isAvailable(engineClient)).map(({ id, label, icon }) =>
+                {navigation.filter(section => section.isAvailable({ ssl12ModuleInstalled: engineClient.ssl12ModuleInstalled, midiPatchbayAvailable })).map(({ id, label, icon }) =>
                     <button key={id} type="button" aria-label={label} aria-current={activeView === id ? 'page' : undefined}
                         onClick={() => { setRoutingDialog(null); setProfileCatalogOpen(false); setActiveView(id); if (id === 'diagnostics') refreshDiagnostics(); }}>
                         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d={icon} /></svg>
@@ -839,6 +841,9 @@ function App() {
                     <dl className="about-contracts"><div><dt>Version GUI</dt><dd>{releaseInfo.product.version}</dd></div><div><dt>API requise</dt><dd>{releaseInfo.apiVersion}</dd></div></dl>
                 </section>
             </main> : activeView === 'ssl12' ? null
+                : activeView === 'midi' ? <main className="main-content">
+                    {midiPatchbayAvailable ? <MidiWorkspace /> : <p role="status">The connected engine does not expose the MIDI patchbay.</p>}
+                </main>
                 : activeView === 'recording' ? <main className="main-content api-console">
                 <div className="workspace-heading"><h2>Recording</h2></div>
                 <AudioRecordingPanel apiState={apiState} engine={engine} onRefresh={refreshState} />

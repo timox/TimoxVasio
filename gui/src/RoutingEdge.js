@@ -56,7 +56,7 @@ const RoutingLinkDrawing = ({ id, sourceX, sourceY, targetX, targetY, sourcePosi
                 data-cable-label={id} data-label-x={labelX} data-label-y={labelY}
                 data-label-text={`${data.label}${data.testSignalFlowing ? ' · Test signal' : ''}`}
                 style={{ left: labelX, top: labelY, '--cable-label-outline': style?.stroke }} aria-hidden="true">
-                <span className="routing-cable-caption"><RoutingLinkIcon type={data.routeType} />
+                <span className="routing-cable-caption">{data.routeType !== 'midi' && <RoutingLinkIcon type={data.routeType} />}
                     <span className="routing-cable-label-text">{data.label}{data.testSignalFlowing && ' · Test signal'}</span>
                 </span>
             </div>}

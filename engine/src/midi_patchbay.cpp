@@ -21,16 +21,33 @@ constexpr std::size_t kMaximumRoutes = 512;
 constexpr std::uintmax_t kMaximumStoreBytes = 1024 * 1024;
 
 struct CategoryName { const char* name; std::uint32_t bit; };
-constexpr CategoryName kCategories[] = {
+constexpr CategoryName kLegacyCategories[] = {
     {"notes", midi_ump::Notes},
-    {"polyPressure", midi_ump::PolyPressure},
     {"controlChange", midi_ump::ControlChange},
+    {"systemRealtime", midi_ump::SystemRealtime},
+    {"systemCommon", midi_ump::SystemCommon},
+};
+constexpr CategoryName kCategories[] = {
+    {"noteOff", midi_ump::NoteOff},
+    {"noteOn", midi_ump::NoteOn},
+    {"polyPressure", midi_ump::PolyPressure},
+    {"ordinaryControlChange", midi_ump::OrdinaryControlChange},
     {"programChange", midi_ump::ProgramChange},
     {"channelPressure", midi_ump::ChannelPressure},
     {"pitchBend", midi_ump::PitchBend},
-    {"systemRealtime", midi_ump::SystemRealtime},
-    {"systemCommon", midi_ump::SystemCommon},
     {"sysex", midi_ump::SysEx},
+    {"quarterFrame", midi_ump::QuarterFrame},
+    {"songPosition", midi_ump::SongPosition},
+    {"songSelect", midi_ump::SongSelect},
+    {"tuneRequest", midi_ump::TuneRequest},
+    {"clock", midi_ump::Clock},
+    {"start", midi_ump::Start},
+    {"continue", midi_ump::Continue},
+    {"stop", midi_ump::Stop},
+    {"activeSensing", midi_ump::ActiveSensing},
+    {"systemReset", midi_ump::SystemReset},
+    {"rpn", midi_ump::Rpn},
+    {"nrpn", midi_ump::Nrpn},
 };
 
 bool startsWith(const std::string& value, const char* prefix) {
@@ -113,11 +130,15 @@ bool decodeRoute(const Json& item, MidiRoute& route, std::string& error) {
         if (!messages.is_array() || messages.empty()) { error = "messages must be a non-empty array"; return false; }
         route.messages = 0;
         for (const auto& name : messages) {
-            bool known = false;
-            if (name.is_string())
+            std::uint32_t bit = 0;
+            if (name.is_string()) {
                 for (const auto& category : kCategories)
-                    if (name.get<std::string>() == category.name) { route.messages |= category.bit; known = true; }
-            if (!known) { error = "Unknown MIDI message category " + name.dump(); return false; }
+                    if (name == category.name) bit = category.bit;
+                for (const auto& category : kLegacyCategories)
+                    if (name == category.name) bit = category.bit;
+            }
+            if (!bit) { error = "Unknown MIDI message category " + name.dump(); return false; }
+            route.messages |= bit;
         }
     }
     if (item.contains("outputChannel") && !decodeOptionalNumber(item["outputChannel"], route.outputChannel, "outputChannel", error))
@@ -139,8 +160,14 @@ bool decodeRoute(const Json& item, MidiRoute& route, std::string& error) {
 
 Json encodeRoute(const MidiRoute& route) {
     Json messages = Json::array();
+    auto remaining = route.messages;
+    for (const auto& category : kLegacyCategories) {
+        if ((remaining & category.bit) != category.bit) continue;
+        messages.push_back(category.name);
+        remaining &= ~category.bit;
+    }
     for (const auto& category : kCategories)
-        if (route.messages & category.bit) messages.push_back(category.name);
+        if (remaining & category.bit) messages.push_back(category.name);
     return Json{{"id", route.id}, {"source", route.sourcePortId}, {"destination", route.destinationPortId},
         {"enabled", route.enabled},
         {"channels", encodeMask(route.channelMask)}, {"messages", std::move(messages)},
@@ -702,7 +729,7 @@ MidiApplyResult MidiPatchbay::Apply(const MidiPatchbayConfiguration& configurati
     return result;
 }
 
-void MidiPatchbay::Refresh() {
+void MidiPatchbay::Refresh(bool retryConnections) {
     std::lock_guard<std::mutex> lock(controlMutex_);
     if (!backend_) return;
     std::vector<MidiEndpointInfo> endpoints;
@@ -711,9 +738,17 @@ void MidiPatchbay::Refresh() {
         enumerationError_ = error;
         return;
     }
+    const auto topology = [](const auto& inventory) {
+        std::map<std::string, std::pair<bool, bool>> ports;
+        for (const auto& endpoint : inventory)
+            for (const auto& port : endpoint.ports)
+                ports[PortId(port.group, endpoint.endpointId)] = {port.source, port.destination};
+        return ports;
+    };
+    const bool topologyChanged = topology(endpoints_) != topology(endpoints);
     endpoints_ = std::move(endpoints);
     enumerationError_.clear();
-    ApplyLocked(configuration_);
+    if (retryConnections || topologyChanged) ApplyLocked(configuration_);
 }
 
 MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& configuration) {
@@ -881,7 +916,7 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
     std::set<std::string> reclockIds;
     for (std::size_t i = 0; i < routes.size(); ++i) {
         const auto& route = routes[i];
-        if (!route.enabled || !route.reclock || !(route.messages & midi_ump::SystemRealtime) ||
+        if (!route.enabled || !route.reclock || !(route.messages & midi_ump::Clock) ||
             route.sourcePortId == kEngineClockPort) continue;  // the engine clock is already on the card grid
         auto& reclocker = reclockers_[route.id];
         if (!reclocker) reclocker = std::make_shared<Reclocker>();

@@ -18,8 +18,25 @@ const toolbarIcons = {
     arrange: 'M2.5 3.5h5v5h-5zM2.5 11.5h5v5h-5zM12.5 7.5h5v5h-5zM7.5 6h2.5v8H7.5m2.5-4h2.5',
 };
 
-const ToolbarIcon = ({ icon }) => <svg className="patchbay-toolbar-icon" viewBox="0 0 20 20"
+export const ToolbarIcon = ({ icon }) => <svg className="patchbay-toolbar-icon" viewBox="0 0 20 20"
     aria-hidden="true" focusable="false"><path d={toolbarIcons[icon]} /></svg>;
+
+export function PatchbayViewportControls({ onZoomOut, onZoomIn, onRecenter, onAutoArrange, hasNodes }) {
+    return <div className="patchbay-viewport-actions" role="group" aria-label="Graph viewport">
+        <div className="patchbay-viewport-zoom" role="group" aria-label="Graph zoom">
+            <button type="button" className="patchbay-toolbar-control" aria-label="Zoom out" title="Zoom out"
+                disabled={!hasNodes} onClick={onZoomOut}><ToolbarIcon icon="minus" /></button>
+            <button type="button" className="patchbay-toolbar-control" aria-label="Zoom in" title="Zoom in"
+                disabled={!hasNodes} onClick={onZoomIn}><ToolbarIcon icon="plus" /></button>
+        </div>
+        <button type="button" className="patchbay-toolbar-control" aria-label="Recenter graph" title="Recenter graph"
+            disabled={!hasNodes} onClick={onRecenter}><ToolbarIcon icon="recenter" /></button>
+        {onAutoArrange && <button type="button" className="patchbay-toolbar-control" aria-label="Auto-arrange"
+            title="Auto-arrange blocks without changing connections or names" disabled={!hasNodes} onClick={onAutoArrange}>
+            <ToolbarIcon icon="arrange" />Auto-arrange
+        </button>}
+    </div>;
+}
 
 export default function PatchbayGraphToolbar({
     filtersActive, onClearFilters, onExpandAll, onCollapseAll, onRevealConnection,
@@ -102,20 +119,7 @@ export default function PatchbayGraphToolbar({
                 <span>Profiles</span><span className="patchbay-profile-count">{confirmedProfileCount}</span>
             </button>
         </div>
-        <div className="patchbay-viewport-actions" role="group" aria-label="Graph viewport">
-            <div className="patchbay-viewport-zoom" role="group" aria-label="Graph zoom">
-                <button type="button" className="patchbay-toolbar-control" aria-label="Zoom out" title="Zoom out"
-                    disabled={!hasNodes} onClick={onZoomOut}><ToolbarIcon icon="minus" /></button>
-                <button type="button" className="patchbay-toolbar-control" aria-label="Zoom in" title="Zoom in"
-                    disabled={!hasNodes} onClick={onZoomIn}><ToolbarIcon icon="plus" /></button>
-            </div>
-            <button type="button" className="patchbay-toolbar-control" aria-label="Recenter graph" title="Recenter graph"
-                disabled={!hasNodes} onClick={onRecenter}><ToolbarIcon icon="recenter" /></button>
-            <button type="button" className="patchbay-toolbar-control" aria-label="Auto-arrange"
-                title="Auto-arrange blocks without changing connections or names" disabled={!hasNodes} onClick={onAutoArrange}>
-                <ToolbarIcon icon="arrange" />Auto-arrange
-            </button>
-        </div></>}
+        <PatchbayViewportControls {...{ onZoomOut, onZoomIn, onRecenter, onAutoArrange, hasNodes }} /></>}
         {engineSession && <div className="patchbay-configuration-actions">
             <span data-state={!engineSession.apiState ? 'offline' : engineSession.configurationDirty || configurationNotice ? 'pending' : 'applied'}
                 role="status" aria-label="Routing configuration">

@@ -91,6 +91,24 @@ const withClockApp = async (initialState, check, bridge = {}) => {
     }
 };
 
+test('MIDI navigation is shown only when the engine advertises the patchbay', async () => {
+    const getMidi = jest.fn().mockResolvedValue({
+        available: false, error: 'Windows MIDI Services is not running',
+        configuration: { virtualPorts: [], routes: [] }, ports: [], routes: []
+    });
+    await withClockApp(state, container => {
+        expect(applicationSections(container).queryByRole('button', { name: 'MIDI' })).toBeNull();
+        expect(getMidi).not.toHaveBeenCalled();
+    }, { getMidi });
+    await withClockApp({ ...state, apiVersion: '1.1', capabilities: { midiPatchbay: true } }, async container => {
+        expect(getMidi).not.toHaveBeenCalled();
+        await act(async () => sectionButton(container, 'MIDI').click());
+        expect(getByRole(container, 'region', { name: 'MIDI patchbay' })).toBeTruthy();
+        expect(getByText(container, 'MIDI is unavailable')).toBeTruthy();
+        expect(getMidi).toHaveBeenCalledTimes(1);
+    }, { getMidi });
+});
+
 test('SSL 12 keeps its process check and direct control when switching sections', async () => {
     const getSsl360Processes = jest.fn().mockResolvedValue([]);
     const getSsl12State = jest.fn().mockResolvedValue({ status: 200, body: { enabled: false } });

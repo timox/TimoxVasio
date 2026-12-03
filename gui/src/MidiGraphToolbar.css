@@ -1,0 +1,16 @@
+.midi-endpoint-list {
+    display: grid;
+    gap: var(--space-2);
+    min-width: 0;
+    max-height: var(--length-360);
+    overflow: auto;
+    margin: 0;
+    padding: var(--space-2);
+    border: var(--length-1) solid var(--border-subtle);
+}
+.midi-endpoint-list label { display: flex; align-items: flex-start; gap: var(--space-2); overflow-wrap: anywhere; }
+.midi-endpoint-list small { display: block; color: var(--text-secondary); font-size: var(--text-caption); }
+.midi-profile-form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2); }
+.midi-profile-list { list-style: none; margin: var(--space-3) 0 0; padding: 0; }
+.midi-profile-list li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding-block: var(--space-2); border-top: var(--length-1) solid var(--border-subtle); }
+.midi-profile-list li > span { flex: 1; overflow-wrap: anywhere; }

@@ -813,8 +813,12 @@ struct ControlApiServer::Impl {
         };
         describeRoutePorts(state.configuredRoutes);
         describeRoutePorts(state.routes);
+        Json capabilities{{"wasapiProcessLoopback", supportsWasapiProcessLoopback()}, {"routing", routingCapabilities()}};
+#if defined(TIMOX_ENGINE_MIDI)
+        capabilities["midiPatchbay"] = midi != nullptr;
+#endif
         return Json{{"apiVersion", "1.1"}, {"configurationRevision", state.configurationRevision},
-            {"capabilities", {{"wasapiProcessLoopback", supportsWasapiProcessLoopback()}, {"routing", routingCapabilities()}}},
+            {"capabilities", std::move(capabilities)},
             {"routeEndpoints", std::move(routeEndpoints)},
             {"engine", {{"state", state.state}, {"version", TIMOX_ENGINE_VERSION},
                          {"revision", TIMOX_ENGINE_REVISION}, {"clockSource", clockSourceJson(state)},

@@ -1,5 +1,11 @@
 # Journal du système de design
 
+## 2026-12-03 · 1.3.2-alpha.1 · Graphe MIDI
+
+- Le graphe MIDI reprend le fond, les blocs, les ports, les câbles « circuit » et les commandes de zoom du routage audio. Les palettes existantes distinguent les catégories MIDI dans les deux thèmes.
+- Les compteurs détaillés restent accessibles depuis le menu du câble, ouvrable au clavier. L’étiquette du câble affiche un état compact pour dégager le graphe.
+- La barre MIDI réutilise le sélecteur déroulant et les commandes de viewport du graphe. Les profils de vue conservent les blocs choisis, les positions, les afficheurs BPM et l’apparence. Les palettes et variantes existantes s’appliquent aux blocs et câbles MIDI sans ajouter de tokens.
+
 ## 2026-12-03 · 1.3.1-alpha.1 · Vérification de livraison
 
 - Audio setup masque l’action d’application lorsque la configuration ne comporte aucune modification. Le seuil des graphiques temporels utilise la même couleur que le token `--chart-limit` contrôlé par le relevé de contrastes.

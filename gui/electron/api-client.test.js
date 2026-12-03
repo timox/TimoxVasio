@@ -84,6 +84,38 @@ test('HTTP reads return the API state and driver inventory unchanged', async () 
     } finally { await fixture.close(); }
 });
 
+test('MIDI uses its dedicated HTTP routes and preserves engine errors', async () => {
+    const received = [];
+    const server = http.createServer(async (request, response) => {
+        const chunks = [];
+        for await (const chunk of request) chunks.push(chunk);
+        const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null;
+        received.push([request.method, request.url, body]);
+        response.setHeader('content-type', 'application/json');
+        if (request.url === '/api/v1/midi/clock/learn') {
+            response.statusCode = 400;
+            response.end(JSON.stringify({ code: 'INVALID_MIDI_LEARN', message: 'No MIDI source port' }));
+        } else response.end(JSON.stringify({ available: true }));
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const baseUrl = `http://127.0.0.1:${server.address().port}`;
+    const client = new ApiClient({ baseUrl, webSocketUrl: 'ws://unused', WebSocket });
+    try {
+        assert.deepEqual(await client.getMidi(), { available: true });
+        await client.updateMidi('configuration', { virtualPorts: [], routes: [] });
+        await client.updateMidi('clock', { bpm: 120 });
+        await assert.rejects(client.updateMidi('clock/learn', { action: 'begin', slot: 'beat' }), {
+            code: 'INVALID_MIDI_LEARN', message: 'No MIDI source port', status: 400
+        });
+        assert.deepEqual(received, [
+            ['GET', '/api/v1/midi', null],
+            ['PUT', '/api/v1/midi/configuration', { virtualPorts: [], routes: [] }],
+            ['PUT', '/api/v1/midi/clock', { bpm: 120 }],
+            ['PUT', '/api/v1/midi/clock/learn', { action: 'begin', slot: 'beat' }]
+        ]);
+    } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
 test('WASAPI inventory refresh uses its documented route and retains discovery errors', async () => {
     const fixture = await createApiFixture();
     try {

@@ -388,10 +388,25 @@
               "pitchBend",
               "systemRealtime",
               "systemCommon",
-              "sysex"
+              "sysex",
+              "noteOff",
+              "noteOn",
+              "ordinaryControlChange",
+              "quarterFrame",
+              "songPosition",
+              "songSelect",
+              "tuneRequest",
+              "clock",
+              "start",
+              "continue",
+              "stop",
+              "activeSensing",
+              "systemReset",
+              "rpn",
+              "nrpn"
             ]
           },
-          "description": "Accepted message categories; default all."
+          "description": "Accepted MIDI 1.0 categories; default all. Legacy groups remain valid: notes includes noteOff and noteOn, controlChange includes ordinaryControlChange, rpn and nrpn, systemCommon includes quarterFrame, songPosition, songSelect and tuneRequest, and systemRealtime includes clock, start, continue, stop, activeSensing and systemReset."
         },
         "outputChannel": {
           "oneOf": [
@@ -1142,7 +1157,7 @@
       "properties": {
         "apiVersion": { "enum": ["1.0", "1.1"] },
         "configurationRevision": { "type": "integer", "minimum": 0 },
-        "capabilities": { "type": "object", "properties": { "wasapiProcessLoopback": { "type": "boolean", "description": "Whether the engine can create a separate graph source from one Windows process tree's shared audio." }, "routing": { "$ref": "#/definitions/routingCapabilities" } }, "additionalProperties": false },
+        "capabilities": { "type": "object", "properties": { "wasapiProcessLoopback": { "type": "boolean", "description": "Whether the engine can create a separate graph source from one Windows process tree's shared audio." }, "midiPatchbay": { "type": "boolean", "description": "Whether the engine exposes the optional MIDI patchbay API." }, "routing": { "$ref": "#/definitions/routingCapabilities" } }, "additionalProperties": false },
         "routeEndpoints": {"type":"object","description":"Metadata for active or saved route ports, including absent devices and clients.","additionalProperties":{"$ref":"#/definitions/routingEndpointMetadata"}},
         "engine": { "$ref": "#/definitions/engine" },
         "physicalDrivers": { "type": "array", "items": { "$ref": "#/definitions/physicalDriver" } },

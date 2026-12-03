@@ -18,13 +18,13 @@ function verify(root, packaged = false) {
         require('./release-metadata.cjs').checkEngine(root, lock);
         require('./release-metadata.cjs').checkPwar(root, lock);
     }
-    for (const name of [...required, ...optionalRuntime.filter(name =>
-        lock.artifacts.some(entry => entry.path === name))]) {
+    const runtimeFiles = lock.release?.engine.windowsMidiServices ? optionalRuntime : [];
+    for (const name of [...required, ...runtimeFiles]) {
         const item = lock.artifacts.find(entry => entry.path === name);
         if (!item?.revision || !/^[a-f0-9]{64}$/.test(item.sha256 || '')) throw new Error(`Unpinned artifact: ${name}`);
         const file = path.join(root, name);
         if (hash(file) !== item.sha256) throw new Error(`Artifact hash mismatch: ${name}`);
-        if (packaged && name.startsWith('artifacts/backend/') && name.endsWith('.exe')) {
+        if (packaged && name.startsWith('artifacts/backend/')) {
             const packagedPath = path.join(root, 'dist/win-unpacked/resources/backend', path.basename(name));
             if (path.basename(name) === 'PwarAsioClient.exe') {
                 if (fs.existsSync(packagedPath)) throw new Error('Unconditional PWAR payload must not appear in the unpacked application');
