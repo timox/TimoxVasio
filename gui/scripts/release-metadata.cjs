@@ -6,11 +6,11 @@ const hash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).d
 function checkSource(root, lock) {
     const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'))).version;
     const release = lock.release;
-    const stable = version === release?.productVersion;
-    if (!release || release.productVersion !== '1.3.0' || release.guiVersion !== version ||
+    const productVersion = /^(\d+\.\d+\.\d+)(?:-alpha\.\d+)?$/.exec(version)?.[1];
+    const stable = version === productVersion;
+    if (!productVersion || !release || release.productVersion !== productVersion || release.guiVersion !== version ||
         release.channel !== (stable ? 'stable' : 'alpha') || release.testOnly !== !stable ||
-        release.status !== (stable ? '1.3.0-release' : '1.3.0-preview-not-released') ||
-        (!stable && !/^1\.3\.0-alpha\.\d+$/.test(version)))
+        release.status !== `${productVersion}-${stable ? 'release' : 'preview-not-released'}`)
         throw new Error('Release metadata must match the GUI candidate version/channel');
     if (lock.requiredApiVersion !== '1.1' || release.engine.apiVersion !== lock.requiredApiVersion)
         throw new Error('Release API version mismatch');
