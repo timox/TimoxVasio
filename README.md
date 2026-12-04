@@ -13,14 +13,14 @@ Je voulais envoyer le son de Mixxx et de Renoise dans SuperCollider sous Windows
 - Les outils **VB-Audio** ne me donnaient pas l’API de routage dont j’avais besoin.
 
 J’ai donc écrit un pilote que chaque application reconnaît comme un périphérique ASIO classique, et un moteur dont je peux piloter les routes par API.
-J'ai observé une croyance qui penser que le protocole ASIO est "exclusif". C'est vrai parce qu'un pilote asio commerciale gère pas plus de canaux qu'il n'en propose  et ceux ci sont effectivement en nombre limités. en virtualisant un pilote ASIO, donc en le détachant du matériel, le nombre de canaux asio gérables est limité par la mémoire.
-Et faire circuler le son entre n'importe quelle application audio n'était faisable qu'à cette condition.
 
-Le graph représente les circuits sonores, leur nature et les applications qui utilisent ces circuits. C'est ce qui permet de manipuler simplement la configuration du routage TimoxVasio. On peut également y apporter des "bridge WASAPI" depuis la version 1.3.0. LE Scsynth.exe de l"image ci-dessous est la représentation de  [**SCmixer**] (https://github.com/timox/SCMixer), un projet complémentaire qui gère le traitement des canaux sonores entrant en s'appuyant sur l'excellent Super Collider.
-Ces application sont mon support d'apprentissage pour le traitement des signaux. Sous linux, il y a déjà Pipewire. Je m'en suis inspiré pour construire TimoxVasio et SCMixer.
+On dit souvent qu’ASIO est « exclusif ». En pratique, c’est le pilote de l’interface qui détermine si plusieurs applications peuvent l’ouvrir en même temps. Avec TimoxVasio, seul le moteur ouvre le pilote physique. Chaque application ouvre le pilote virtuel et dispose de ses propres canaux. Je peux ainsi envoyer Mixxx et Renoise vers des entrées distinctes de SuperCollider, même si mon interface n’a que quelques prises. [Fonctionnement du moteur et du pilote](docs/ARCHITECTURE.md).
 
-<img width="1729" height="1043" alt="{66810DD5-1A14-4B94-86A6-934E5FD3E935}" src="https://github.com/user-attachments/assets/12fc4afe-6450-4907-98c4-0a6025620aaa" />
+Le graphe montre quelles applications envoient du son, sur quels canaux et vers quelles destinations. Depuis la v1.3.0, les [ponts WASAPI](docs/ASIO_WASAPI_GUIDE.md) permettent aussi d’y connecter des entrées et sorties audio Windows.
 
+Dans la capture ci-dessous, le bloc `scsynth.exe` correspond au serveur audio de [SuperCollider](https://supercollider.github.io/). Je l’utilise avec [SCMixer](https://github.com/timox/SCMixer), l’application que j’ai conçue pour traiter les signaux que lui envoie TimoxVasio. Ces deux projets me servent à apprendre le traitement du signal. Pour leur conception, je me suis inspiré du routage audio de [PipeWire](https://pipewire.org/) sous Linux.
+
+![Graphe de routage de TimoxVasio avec le serveur audio scsynth.exe utilisé par SCMixer](https://github.com/user-attachments/assets/12fc4afe-6450-4907-98c4-0a6025620aaa)
 
 ## Fonctionnement
 
@@ -42,23 +42,22 @@ Quand un pilote ASIO physique sert d’horloge maître, le moteur utilise sa fr�
 
 ## Fonctionnalités de la v1.3.1
 
-- Jusqu’à **256 entrées et 256 sorties par application**, c'est déjà suffisant pour faire énormément de choses
+- Jusqu’à **256 entrées et 256 sorties par application**. Ces canaux virtuels peuvent relier les applications entre elles avant l’envoi vers une sortie physique.
 - Chaque application dispose de ses propres canaux. Ses routes sont enregistrées par nom d’exécutable et restaurées à la reconnexion.
 - Des vu-mètres indiquent le niveau des canaux actifs et routés. Un indicateur mesure la corrélation gauche/droite des paires stéréo.
 - L’API REST est décrite par un contrat OpenAPI. Control intègre une page Swagger et une console API.
 - Le graphe affiche un bloc par interface ASIO, en vue compacte ou dépliée, avec un thème clair ou sombre.
 - Deux modules sont proposés en option : **SSL 12 Direct Control** et **PWAR**, un relais vers PipeWire sous Linux, en version alpha.
 - Applications testées : **Ableton Live, Renoise et Mixxx**.
-- [**SCmixer**] (https://github.com/timox/SCMixer) est une application de gestion des traitements sonores par Supercollider. Elle spécifiquement conçue pour travailler avec TimoxVasio. 
 
 ## Limites connues
 
 - Le module **MIDI** existe, mais il est désactivé dans la distribution v1.3.1.
 - L’installateur est **non signé**. Windows SmartScreen peut afficher un avertissement. Vérifiez le téléchargement à l’aide du fichier `SHA256SUMS.txt`.
-- La matrice globale reste difficile à lire. Pour ouvrir la matrice détaillée des canaux, sélectionnez une connexion.
-- Les essais matériels ASIO ont porté sur **une seule interface audio, la SSL 12**. La compatibilité avec d’autres interfaces reste à vérifier.
-- Des essais ont été fait sur divers matériel sans pilotes ASIO en passant par des bridges wasapi
-- Aucune mesure de latence n’a encore été publiée, j'utilise timoxvasio au quotidien sans rencontrer de problèmes mais je publierais des mesures de performance sous peu.
+- La matrice globale reste difficile à lire. Pour ouvrir la matrice détaillée des canaux, ouvrez le menu contextuel de la connexion.
+- J’ai testé le routage ASIO sur **une seule interface audio, la SSL 12**. La compatibilité avec d’autres interfaces ASIO reste à vérifier.
+- J’ai aussi testé plusieurs périphériques sans pilote ASIO en les reliant au graphe par des ponts WASAPI.
+- J’utilise TimoxVasio au quotidien sans rencontrer de problème sur ma configuration. Je prévois de publier prochainement des mesures de performances, notamment de latence.
 
 ## Installation
 
@@ -90,7 +89,7 @@ Consultez le [guide de compilation sous Windows](docs/COMPILATION.md) et les [in
 
 ## Contribuer
 
-Les **essais sur d’autres interfaces audio** sont particulièrement utiles. Si vous testez TimoxVasio, ouvrez un ticket pour décrire le résultat, même si tout fonctionne. Précisez :
+Les **essais sur d’autres interfaces audio** sont particulièrement utiles. Si vous testez TimoxVasio, [ouvrez un ticket](https://github.com/timox/TimoxVasio/issues/new) pour décrire le résultat, même si tout fonctionne. Précisez :
 
 - le modèle de l’interface et la version de son pilote ASIO ;
 - la fréquence d’échantillonnage et la taille de tampon utilisées ;
