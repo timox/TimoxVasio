@@ -2,61 +2,93 @@
 
 [Français](README.md) · **English**
 
-TimoxVasio is a virtual ASIO driver and audio routing engine for Windows x64.
+TimoxVasio is a virtual ASIO driver and routing engine for Windows x64. Several audio applications can send their audio through one physical ASIO device and be routed channel by channel.
 
-## Capabilities and features
+## Why it exists
 
-- **ASIO** — Channel-by-channel routing between applications and physical interfaces, with gain and mute per connection. The driver exposes up to 256 channels in each direction per application. A profile can advertise fewer channels. [Mixxx compatibility](docs/mixxx-256-channel-compatibility.en.md)
-- **WASAPI** — Capture from a Windows input, copy shared audio from an application or output, and send audio to a Windows output.
-- **Clock** — ASIO applications use the engine's sample rate and block size. The engine can use a physical driver or the software clock.
-- **Metering and recording** — Level meters, a test signal generator and two-channel stereo float32 WAV recording.
-- **Control** — Configure routes through the interface or the local HTTP and WebSocket API.
+I wanted to route Mixxx and Renoise into SuperCollider on Windows, each on its own channels. None of the existing options did what I needed:
 
-## Installation
+- **JACK** was unstable on my setup.
+- **ReaRoute** only works while Reaper is running.
+- **VB-Audio** tools didn't give me the routing API I needed for this setup.
 
-Windows 10 or 11 x64 and administrator rights.
+So I wrote a driver that each application sees as a normal ASIO device, plus an engine that does the routing and can be controlled through an API.
 
-1. Download the [Windows Setup](https://github.com/timox/TimoxVasio/releases/latest).
-2. Close ASIO applications. If **Timox VASIO Control 1.2.7** is installed, uninstall it from Windows Settings.
-3. Run Setup to install the interface, engine and ASIO driver. The SSL 12 and PWAR modules are optional.
+## How it works
 
-[Installation guide](docs/INSTALL.en.md) · [1.3.1 release notes](docs/RELEASE_NOTES_v1.3.1.en.md) · [Changelog](CHANGELOG.md)
+```text
+ App A ─┐                                     ┌─► physical ASIO outputs
+ App B ─┼─► TimoxVasio.dll ─► Engine (routes) ─┤
+ App C ─┘   (virtual ASIO)                     └─◄ physical ASIO inputs
+                                ▲
+                                │ local REST API
+                       Timox VASIO Control (UI)
+```
 
-## Routing
+| Component | File | Role |
+|---|---|---|
+| Driver | `TimoxVasio.dll` | The virtual ASIO driver that applications load |
+| Engine | `TimoxVirtualAsioEngine.exe` | Moves audio between applications and the physical ASIO driver, and applies the routes |
+| Control | Electron app | Sets the master device and routes, and shows levels, diagnostics and logs |
 
-1. Start TimoxVasio. In **Audio setup**, select a physical ASIO driver or the software clock, then set the sample rate and block size.
-2. Open the audio applications and select **TimoxVasio** as their ASIO driver.
-3. In **Routing → Graph**, connect the ports and click **Apply configuration**.
+The engine opens the physical ASIO driver you choose and uses its sample rate and buffer size for every application.
 
-An ASIO interface’s inputs and outputs share one block. **Expand all** shows unused ports.
+## What works (v1.3.1)
 
-![TimoxVasio 1.3.1 routing graph in the dark theme](docs/images/routing-1.3.1-dark.png)
+- Up to **256 inputs / 256 outputs** per application
+- Channels are allocated per application. Routes are saved by executable name, so they are restored when the application reconnects.
+- Level meters for active and routed channels, plus correlation for L/R stereo pairs
+- REST API with an OpenAPI contract, Swagger page and API console built into Control
+- Graph view with one block per ASIO interface, compact or expanded, in light or dark theme
+- Optional: SSL 12 Direct Control, and PWAR, a relay to Linux PipeWire (alpha)
+- Tested with **Ableton Live, Renoise and Mixxx**
 
-The screenshots show an example configuration. [Graph in the light theme](docs/images/routing-1.3.1-light.png) · [Windows audio setup](docs/images/audio-setup-1.3.1-wasapi.png) · [SSL 12 Direct Control](docs/images/ssl12-direct-control-1.3.1.png)
+## Not there yet
 
-[Connection menu](docs/images/connection-menu-1.3.1.png) · [Per-application performance](docs/images/performance-1.3.1.png) · [WAV recording](docs/images/recording-1.3.1.png)
+- **MIDI**: the module exists but is turned off in the v1.3.1 package.
+- **Unsigned installer**: Windows SmartScreen may show a warning. Check the download against `SHA256SUMS.txt`.
+- **Global matrix view**: hard to read for now. Per-channel matrices can only be opened from a single connection.
+- **Hardware coverage**: tested on **one audio interface only (SSL 12)**. Other hardware should work in principle, but this hasn't been checked.
+- No latency measurements have been published yet.
 
-## Internal architecture
+## Install
 
-- ASIO applications load `TimoxVasio.dll`, which exchanges audio blocks with the engine through shared memory.
-- `TimoxVirtualAsioEngine.exe` clocks audio processing, applies routes and manages the physical ASIO driver and WASAPI bridges.
-- The Electron interface controls the engine through the local API on `127.0.0.1`.
+### Requirements
 
-[Architecture details](docs/ARCHITECTURE.en.md)
+- **Windows 10 or 11 x64** and **64-bit ASIO applications**. Administrator rights are required to install and register the virtual driver.
+- **Microsoft Visual C++ v14 Redistributable (x64)**. Install or update the runtime before running Setup. The v1.3.1 driver loads `MSVCP140.dll`, `VCRUNTIME140.dll` and `VCRUNTIME140_1.dll` when an ASIO application opens it. [Download the x64 runtime from Microsoft](https://aka.ms/vc14/vc_redist.x64.exe).
+- **Physical audio I/O** requires an audio interface with its manufacturer's x64 ASIO driver installed. For routing between applications only, Control also offers a software clock.
+- **Optional modules** have their own requirements. SSL 12 Direct Control requires an SSL 12 and the 64-bit FTDI D2XX driver on Windows. PWAR requires a Linux machine running PipeWire and the PWAR relay.
 
-## Alternatives
+Download the Windows x64 Setup and `SHA256SUMS.txt` from the [latest release](https://github.com/timox/TimoxVasio/releases/latest). The Setup installs the Control interface, the engine and the ASIO driver. The driver is also published as a separate archive.
 
-- Windows — [VB-Audio Matrix](https://vb-audio.com/Matrix/) and [Synchronous Audio Router](https://github.com/eiz/SynchronousAudioRouter).
-- Linux — [PipeWire](https://pipewire.org/) and [JACK](https://jackaudio.org/).
+1. Close every ASIO application.
+2. If Timox VASIO Control 1.2.7 is installed, uninstall it first.
+3. Check the Setup against `SHA256SUMS.txt`, then run it. When you upgrade, the modules you already have are preselected.
+4. Start Control and choose your physical ASIO device as the master.
+5. In each application, choose **TimoxVasio** as the ASIO device, then set up the routes in Control.
 
-## Documentation
+## API
 
-- [Interface guide](gui/GUI_GUIDE.en.md)
-- [WASAPI bridges](docs/ASIO_WASAPI_GUIDE.en.md)
-- [SSL 12 and PWAR modules, requirements and sources](docs/MODULES.md)
-- [HTTP and WebSocket API](docs/API.en.md) · [Examples](docs/API_QUICKSTART.en.md)
-- [Building on Windows](docs/BUILD_UNIFIED_PREVIEW.md)
+The engine has a local REST API that lists clients, allocated channels, saved routes and active routes. You can use it to change routing from scripts or other tools.
+
+- [Quick start with PowerShell and Node.js examples](docs/API_QUICKSTART.md)
+- [API reference](docs/API.en.md) and [OpenAPI contract](api/openapi-v1.json)
+
+## Build from source
+
+See the [Windows build guide](docs/COMPILATION.en.md) and [ASIO driver build instructions](docs/BUILD_DRIVERS.en.md).
+
+## Help wanted
+
+What helps most right now is **testing on other hardware**. If you try TimoxVasio with another audio interface, please open an issue whether it works or not. Include:
+
+- the interface and its ASIO driver version
+- the sample rate and buffer size
+- the applications you connected
+
+Bug reports, routing use cases I haven't thought of, and pull requests are welcome too.
 
 ## License
 
-The original code is licensed under [GPL-3.0-only](LICENSE). Third-party dependencies retain their respective licenses. [License details](docs/LICENSING.en.md)
+The original code is GPL-3.0-only. The ASIO SDK and third-party dependencies keep their own licenses. See [licensing details](docs/LICENSING.en.md).

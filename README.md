@@ -2,61 +2,92 @@
 
 **Français** · [English](README.en.md)
 
-TimoxVasio est un pilote ASIO virtuel et un moteur de routage audio pour Windows x64.
+TimoxVasio est un pilote ASIO virtuel et un moteur de routage audio pour Windows x64. Plusieurs applications peuvent partager une même interface ASIO physique, tout en gardant leurs propres canaux. Le routage se règle canal par canal.
 
-## Capacités et fonctionnalités
+## Pourquoi ce projet ?
 
-- **ASIO** — Routage canal par canal entre applications et interfaces physiques, avec gain et sourdine par connexion. Le pilote expose jusqu’à 256 canaux dans chaque sens par application. Un profil permet d’en déclarer moins. [Compatibilité Mixxx](docs/mixxx-256-channel-compatibility.md)
-- **WASAPI** — Capture d’une entrée Windows, copie du son partagé d’une application ou d’une sortie, et lecture vers une sortie Windows.
-- **Horloge** — Les applications ASIO utilisent la fréquence et la taille de bloc du moteur, cadencé par un pilote physique ou par l’horloge logicielle.
-- **Mesure et enregistrement** — Vu-mètres, générateur de signal de test et enregistrement de deux canaux en WAV stéréo float32.
-- **Contrôle** — Configuration des routes dans l’interface ou par l’API locale HTTP et WebSocket.
+Je voulais envoyer le son de Mixxx et de Renoise dans SuperCollider sous Windows, chacun sur ses propres canaux. J’ai essayé plusieurs solutions :
+
+- **JACK** était instable sur ma configuration.
+- **ReaRoute** nécessite de laisser Reaper ouvert.
+- Les outils **VB-Audio** ne me donnaient pas l’API de routage dont j’avais besoin.
+
+J’ai donc écrit un pilote que chaque application reconnaît comme un périphérique ASIO classique, et un moteur dont je peux piloter les routes par API.
+
+## Fonctionnement
+
+```text
+ Appli A ─┐                                     ┌─► sorties ASIO physiques
+ Appli B ─┼─► TimoxVasio.dll ─► Moteur (routage) ┤
+ Appli C ─┘   (ASIO virtuel)          ▲         └─◄ entrées ASIO physiques
+                                      │ API REST locale
+                              Timox VASIO Control
+```
+
+| Composant | Fichier ou application | Rôle |
+|---|---|---|
+| Pilote | `TimoxVasio.dll` | Présente le périphérique ASIO virtuel aux applications audio. |
+| Moteur | `TimoxVirtualAsioEngine.exe` | Transfère les blocs audio entre les applications et le pilote ASIO physique, en appliquant les routes. |
+| Interface | Timox VASIO Control (Electron) | Permet de choisir le périphérique maître, de configurer les routes et de consulter les niveaux, les diagnostics et les journaux. |
+
+Quand un pilote ASIO physique sert d’horloge maître, le moteur utilise sa fréquence d’échantillonnage et sa taille de tampon pour toutes les applications.
+
+## Fonctionnalités de la v1.3.1
+
+- Jusqu’à **256 entrées et 256 sorties par application**.
+- Chaque application dispose de ses propres canaux. Ses routes sont enregistrées par nom d’exécutable et restaurées à la reconnexion.
+- Des vu-mètres indiquent le niveau des canaux actifs et routés. Un indicateur mesure la corrélation gauche/droite des paires stéréo.
+- L’API REST est décrite par un contrat OpenAPI. Control intègre une page Swagger et une console API.
+- Le graphe affiche un bloc par interface ASIO, en vue compacte ou dépliée, avec un thème clair ou sombre.
+- Deux modules sont proposés en option : **SSL 12 Direct Control** et **PWAR**, un relais vers PipeWire sous Linux, en version alpha.
+- Applications testées : **Ableton Live, Renoise et Mixxx**.
+
+## Limites connues
+
+- Le module **MIDI** existe, mais il est désactivé dans la distribution v1.3.1.
+- L’installateur est **non signé**. Windows SmartScreen peut afficher un avertissement. Vérifiez le téléchargement à l’aide du fichier `SHA256SUMS.txt`.
+- La matrice globale reste difficile à lire. Pour ouvrir la matrice détaillée des canaux, sélectionnez une connexion.
+- Les essais matériels ont porté sur **une seule interface audio, la SSL 12**. La compatibilité avec d’autres interfaces reste à vérifier.
+- Aucune mesure de latence n’a encore été publiée.
 
 ## Installation
 
-Windows 10 ou 11 x64 et droits administrateur.
+### Prérequis
 
-1. Télécharger le [Setup Windows](https://github.com/timox/TimoxVasio/releases/latest).
-2. Fermer les applications ASIO. Si **Timox VASIO Control 1.2.7** est installé, le désinstaller depuis les paramètres Windows.
-3. Exécuter le Setup. Il installe l’interface, le moteur et le pilote ASIO. Les modules SSL 12 et PWAR sont facultatifs.
+- **Windows 10 ou 11 x64** et des **applications ASIO 64 bits**. L’installation et l’enregistrement du pilote virtuel nécessitent des droits administrateur.
+- **Microsoft Visual C++ Redistributable v14 (x64)**. Installez ou mettez à jour ce composant avant de lancer l’installateur. Lorsqu’une application ouvre le pilote v1.3.1, celui-ci charge `MSVCP140.dll`, `VCRUNTIME140.dll` et `VCRUNTIME140_1.dll`. [Télécharger le redistribuable x64 sur le site de Microsoft](https://aka.ms/vc14/vc_redist.x64.exe).
+- Pour utiliser des **entrées ou sorties physiques**, installez le pilote ASIO x64 du fabricant de votre interface audio. Pour router le son entre applications uniquement, Control propose aussi une horloge logicielle.
+- **SSL 12 Direct Control** nécessite une SSL 12 et le pilote FTDI D2XX 64 bits sous Windows. **PWAR** nécessite une machine Linux sur laquelle tournent PipeWire et le relais PWAR.
 
-[Guide d’installation](docs/INSTALL.md) · [Notes de version 1.3.1](docs/RELEASE_NOTES_v1.3.1.md) · [Changelog](CHANGELOG.md)
+Téléchargez l’installateur Windows x64 et le fichier `SHA256SUMS.txt` depuis la [page de la dernière version](https://github.com/timox/TimoxVasio/releases/latest). L’installateur comprend Control, le moteur et le pilote ASIO. Le pilote est également disponible dans une archive séparée.
 
-## Routage
+1. Fermez toutes les applications ASIO.
+2. Si **Timox VASIO Control 1.2.7** est installé, désinstallez-le d’abord.
+3. Vérifiez que l’empreinte SHA-256 de l’installateur correspond à celle indiquée dans `SHA256SUMS.txt`, puis lancez-le. Lors d’une mise à niveau, les modules déjà installés sont présélectionnés.
+4. Démarrez Control et choisissez votre interface ASIO physique comme périphérique maître.
+5. Dans chaque application audio, choisissez **TimoxVasio** comme périphérique ASIO, puis configurez les routes dans Control.
 
-1. Démarrer TimoxVasio. Dans **Audio setup**, choisir un pilote ASIO physique ou l’horloge logicielle, puis régler la fréquence et la taille de bloc.
-2. Ouvrir les applications audio et y sélectionner le pilote ASIO **TimoxVasio**.
-3. Dans **Routing → Graph**, relier les ports et cliquer sur **Apply configuration**.
+## API
 
-Les entrées et sorties d’une interface ASIO sont regroupées dans un seul bloc. **Expand all** affiche les ports inutilisés.
+L’API REST locale du moteur permet de consulter les clients connectés, les canaux attribués, les routes enregistrées et les routes actives. Un script ou une autre application peut s’en servir pour modifier le routage.
 
-![Graphe de routage TimoxVasio 1.3.1 en thème sombre](docs/images/routing-1.3.1-dark.png)
+- [Prise en main avec des exemples PowerShell et Node.js](docs/API_QUICKSTART.md)
+- [Référence de l’API](docs/API.md) et [contrat OpenAPI](api/openapi-v1.json)
 
-Les captures utilisent une configuration d’exemple. [Graphe en thème clair](docs/images/routing-1.3.1-light.png) · [Configuration audio Windows](docs/images/audio-setup-1.3.1-wasapi.png) · [SSL 12 Direct Control](docs/images/ssl12-direct-control-1.3.1.png)
+## Compiler à partir des sources
 
-[Menu d’une connexion](docs/images/connection-menu-1.3.1.png) · [Performances par application](docs/images/performance-1.3.1.png) · [Enregistrement WAV](docs/images/recording-1.3.1.png)
+Consultez le [guide de compilation sous Windows](docs/COMPILATION.md) et les [instructions de compilation du pilote ASIO](docs/BUILD_DRIVERS.md).
 
-## Architecture interne
+## Contribuer
 
-- `TimoxVasio.dll` est chargé par les applications ASIO et échange les blocs audio avec le moteur via une mémoire partagée.
-- `TimoxVirtualAsioEngine.exe` cadence le traitement, applique les routes et gère les échanges avec le pilote ASIO physique et les ponts WASAPI.
-- L’interface Electron pilote le moteur via l’API locale sur `127.0.0.1`.
+Les **essais sur d’autres interfaces audio** sont particulièrement utiles. Si vous testez TimoxVasio, ouvrez un ticket pour décrire le résultat, même si tout fonctionne. Précisez :
 
-[Détails de l’architecture](docs/ARCHITECTURE.md)
+- le modèle de l’interface et la version de son pilote ASIO ;
+- la fréquence d’échantillonnage et la taille de tampon utilisées ;
+- les applications que vous avez connectées.
 
-## Alternatives
-
-- Windows — [VB-Audio Matrix](https://vb-audio.com/Matrix/) et [Synchronous Audio Router](https://github.com/eiz/SynchronousAudioRouter).
-- Linux — [PipeWire](https://pipewire.org/) et [JACK](https://jackaudio.org/).
-
-## Documentation
-
-- [Guide de l’interface](gui/GUI_GUIDE.md)
-- [Ponts WASAPI](docs/ASIO_WASAPI_GUIDE.md)
-- [Modules SSL 12 et PWAR, prérequis et sources](docs/MODULES.md)
-- [API HTTP et WebSocket](docs/API.md) · [Exemples](docs/API_QUICKSTART.md)
-- [Compilation sous Windows](docs/BUILD_UNIFIED_PREVIEW.md)
+Les rapports de bugs, les exemples de routage auxquels je n’ai pas pensé et les propositions de modification sont aussi les bienvenus.
 
 ## Licence
 
-Le code original est sous [GPL-3.0-only](LICENSE). Les dépendances conservent leurs licences respectives. [Détails des licences](docs/LICENSING.md)
+Le code original est distribué sous licence GPL-3.0-only. Le SDK ASIO et les dépendances tierces conservent leurs licences respectives. [Détails des licences](docs/LICENSING.md).
