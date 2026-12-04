@@ -376,6 +376,30 @@ test('block appearance saves a palette and styles only outgoing links', async ()
     }
 });
 
+test('SCMixer pair labels share an ASIO port and follow a renamed or moved pair', () => {
+    const report = { clientId: 'scmixer', processId: 99, revision: 1, sources: [
+        { id: 'src-10.in1', name: 'Renoise · Master', inputChannels: [9, 10] },
+        { id: 'src-11.in1', name: 'Mixxx · Batterie', inputChannels: [9, 10] },
+    ] };
+    const ids = [9, 10, 13, 14].map(channel => `virtual:TimoxVasio:99:input:${channel}`);
+    const inputs = { kind: 'virtual-input', clientPid: 99, endpoints: ids.map((id, index) => {
+        const channel = [9, 10, 13, 14][index];
+        return { id, channel, name: `In ${channel}` };
+    }) };
+    const renderNames = publication => clientRoutingGraph([publication], [], [inputs]).destinations[0].endpoints;
+    expect(renderNames(report).map(({ id, name }) => [id, name])).toEqual([
+        [ids[0], 'Renoise · Master / Mixxx · Batterie · In 9'],
+        [ids[1], 'Renoise · Master / Mixxx · Batterie · In 10'],
+        [ids[2], 'In 13'], [ids[3], 'In 14'],
+    ]);
+    const refreshed = { ...report, revision: 2,
+        sources: [report.sources[0], { ...report.sources[1], name: 'Mixxx · Deck A', inputChannels: [13, 14] }] };
+    expect(renderNames(refreshed).map(({ id, name }) => [id, name])).toEqual([
+        [ids[0], 'Renoise · Master · In 9'], [ids[1], 'Renoise · Master · In 10'],
+        [ids[2], 'Mixxx · Deck A · In 13'], [ids[3], 'Mixxx · Deck A · In 14'],
+    ]);
+});
+
 test('SCMixer ConAPI annotates scsynth ports without adding endpoints', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const report = { clientId: 'scmixer', processId: 99, processName: 'scsynth.exe', revision: 1,

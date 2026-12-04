@@ -70,7 +70,7 @@
   "release": {
     "channel": "alpha",
     "productVersion": "1.3.2",
-    "guiVersion": "1.3.2-alpha.2",
+    "guiVersion": "1.3.2-alpha.3",
     "status": "1.3.2-preview-not-released",
     "driver": {
       "repository": "timox/TimoxVasio",
@@ -98,7 +98,7 @@
       "version": "0.1.0-alpha.1"
     },
     "qualification": {
-      "fullWindowsSuite": "not-rerun-for-1.3.2-alpha.2",
+      "fullWindowsSuite": "not-rerun-for-1.3.2-alpha.3",
       "reactSuite": "latest alpha interface suite rerun during packaging",
       "hardwareIntegration": "local ASIO external-host load, start, reset and reopen verified with driver 1.2.7",
       "pwarWindowsSuite": "not-rerun-for-this-candidate",

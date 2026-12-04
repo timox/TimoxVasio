@@ -695,6 +695,9 @@
     --dash-2: 2;
     --length-8-2: 8;
     --length-360: 360px;
+    /* Right-hand MIDI monitor panel sizing, shared by both themes. */
+    --midi-monitor-panel-width: 460px;
+    --midi-monitor-panel-max-width: 50%;
     --midi-monitor-fill: #f7f9fa;
     --midi-monitor-message-text: #087f73;
     --midi-node-engine-clock-outline: #f0a92e;

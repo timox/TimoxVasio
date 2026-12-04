@@ -73,8 +73,8 @@ function App() {
     const [bridgeInventoryBusy, setBridgeInventoryBusy] = useState(false);
     const [processInventoryBusy, setProcessInventoryBusy] = useState(false);
     const [processInventoryError, setProcessInventoryError] = useState('');
-    const { migrationLog, hardwareTransfer, saveTransfer, appendMigrationLog } =
-        useConnectionRecovery(!!apiState && !connectionError, setNotice);
+    const { migrationLog, hardwareTransfer, saveTransfer, appendMigrationLog, recoveryError } =
+        useConnectionRecovery(!!apiState && !connectionError);
     const pendingMigrations = useRef([]);
     const [routeVisuals, setRouteVisuals] = useState(readRouteVisuals);
     const [activeView, setActiveView] = useState('configuration');
@@ -1062,6 +1062,7 @@ function App() {
                 {engine?.lastError && <div className="error-panel">{engine.lastError.message}</div>}
                 {notice && !(activeView === 'channels' && notice.startsWith('Configuration applied')) &&
                     <div className="notice" role="status" aria-label="Application notice">{notice}</div>}
+                {recoveryError && <div className="notice" role="status" aria-label="Connection recovery">{recoveryError}</div>}
                 {!connectionError && apiState?.apiVersion === '1.0' && <div className="notice" role="status" aria-label="Engine compatibility">
                     Older engine connected (API 1.0). Windows audio bridges require the newer engine included with this application.
                     {' '}Closing this window does not stop the background engine. Save your audio work, stop audio, then exit the old engine before reopening the updated application.

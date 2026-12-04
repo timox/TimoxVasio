@@ -52,6 +52,23 @@
     background: var(--surface-card);
 }
 .midi-dialog .dialog-actions .danger { margin-right: auto; color: var(--danger); }
+.midi-graph-area { display: flex; gap: var(--space-2); }
+.midi-graph-area > .midi-flow { flex: 1; min-inline-size: 0; }
+.midi-monitor-panel {
+    align-self: stretch;
+    padding: var(--space-2);
+    border: var(--length-1) solid var(--border-subtle);
+    border-radius: var(--radius-surface);
+    background: var(--surface-panel);
+}
+.midi-monitor-panel.open {
+    flex: 0 1 var(--midi-monitor-panel-width);
+    min-inline-size: 0;
+    max-inline-size: var(--midi-monitor-panel-max-width);
+}
+.midi-monitor-panel .patchbay-toolbar-actions { flex-wrap: wrap; }
+.midi-monitor-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.midi-monitor-panel section + section { margin-block-start: var(--space-4); }
 .midi-monitor { max-height: var(--length-360); overflow: auto; border: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-surface); background: var(--surface-inset); }
 .midi-monitor-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--text-caption); }
 .midi-monitor-table :is(th, td) { padding: var(--space-2); border-bottom: var(--length-1) solid var(--border-subtle); text-align: start; white-space: nowrap; }

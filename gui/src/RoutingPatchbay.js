@@ -179,14 +179,17 @@ export const clientRoutingGraph = (reports, sourceGroups, destinationGroups) => 
         for (const source of report.sources) {
             for (const channel of source.inputChannels) {
                 const endpoint = findEndpoint(destinationGroups, 'input', channel);
-                if (endpoint) inputNames.set(endpoint.id, `${source.name} · In ${channel}`);
+                if (!endpoint) continue;
+                let names = inputNames.get(endpoint.id);
+                if (!names) inputNames.set(endpoint.id, names = new Set());
+                names.add(source.name);
             }
         }
     }
     const annotate = (groups, names) => groups.map(group => {
         const reportClient = processIds.has(groupPid(group));
         const endpoints = group.endpoints.map(endpoint => names.has(endpoint.id)
-            ? { ...endpoint, name: names.get(endpoint.id) } : endpoint);
+            ? { ...endpoint, name: `${[...names.get(endpoint.id)].join(' / ')} · In ${endpoint.channel}` } : endpoint);
         return { ...group, ...(reportClient ? { alwaysVisible: true } : {}), endpoints };
     });
     return { sources: annotate(sourceGroups, new Map()),
@@ -446,7 +449,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     }, [matrixOpen]);
     const selectedVisual = selectedRoute && routeVisuals[routeVisualKey(selectedRoute)];
     const selectedPalette = blockPalette(selectedRoute && sourceAppearance(selectedRoute)?.palette);
-    const endpointNames = new Map([...sourceGroups, ...destinationGroups]
+    const endpointNames = new Map([...graphSourceGroups, ...graphDestinationGroups]
         .flatMap(group => group.endpoints.map(endpoint => [endpoint.id, endpoint.name])));
     const describeRoute = route => `${routeVisuals[routeVisualKey(route)]?.label ? `${routeVisuals[routeVisualKey(route)].label} · ` : ''}${endpointNames.get(route.sourceEndpointId) || route.sourceEndpointId} → ${endpointNames.get(route.destinationEndpointId) || route.destinationEndpointId}`;
     const bulkQuery = bulkSearch.trim().toLocaleLowerCase();

@@ -7,9 +7,42 @@ const journalKey = 'timoxvasio.connection-migrations.v1';
 const plan = { targetDriverId: 'target', routes: [] };
 const migrationLog = [{ time: '2026-12-03T00:00:00.000Z', message: 'Moved a connection' }];
 
+test('clears a recovery read error when the next poll succeeds', async () => {
+    jest.useFakeTimers();
+    const root = createRoot(document.createElement('div'));
+    const original = window.vasio;
+    const body = { hardwareTransfer: plan, migrationLog };
+    window.vasio = {
+        getConnectionRecovery: jest.fn()
+            .mockRejectedValueOnce(new Error('Connection lost'))
+            .mockResolvedValue({ status: 200, body }),
+        updateConnectionRecovery: jest.fn()
+    };
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    let recovery;
+    function RecoveryProbe() {
+        recovery = useConnectionRecovery(true);
+        return null;
+    }
+
+    try {
+        await act(async () => root.render(<RecoveryProbe />));
+        expect(recovery.recoveryError).toBe('Connection lost');
+        await act(async () => jest.advanceTimersByTime(5000));
+        expect(recovery.recoveryError).toBe('');
+        expect(recovery.hardwareTransfer).toEqual(plan);
+        expect(window.vasio.updateConnectionRecovery).not.toHaveBeenCalled();
+    } finally {
+        act(() => root.unmount());
+        window.vasio = original;
+        delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+        jest.useRealTimers();
+    }
+});
+
 test.each([200, 500])('retains the legacy recovery data until a successful import (HTTP %i)', async status => {
     const root = createRoot(document.createElement('div'));
-    const onError = jest.fn();
+    let recovery;
     const original = window.vasio;
     window.vasio = {
         getConnectionRecovery: async () => ({ status: 200, body: { hardwareTransfer: null, migrationLog: [] } }),
@@ -22,7 +55,7 @@ test.each([200, 500])('retains the legacy recovery data until a successful impor
     window.localStorage.setItem('timoxvasio.connection-recovery-import.v1', 'import-id');
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     function RecoveryProbe() {
-        useConnectionRecovery(true, onError);
+        recovery = useConnectionRecovery(true);
         return null;
     }
 
@@ -34,11 +67,11 @@ test.each([200, 500])('retains the legacy recovery data until a successful impor
         if (status === 200) {
             expect(window.localStorage.getItem(HARDWARE_TRANSFER_KEY)).toBeNull();
             expect(window.localStorage.getItem(journalKey)).toBeNull();
-            expect(onError).not.toHaveBeenCalled();
+            expect(recovery.recoveryError).toBe('');
         } else {
             expect(window.localStorage.getItem(HARDWARE_TRANSFER_KEY)).toBe(JSON.stringify(plan));
             expect(window.localStorage.getItem(journalKey)).toBe(JSON.stringify(migrationLog));
-            expect(onError).toHaveBeenCalledWith('Disk unavailable');
+            expect(recovery.recoveryError).toBe('Disk unavailable');
         }
     } finally {
         act(() => root.unmount());

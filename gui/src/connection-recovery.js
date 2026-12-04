@@ -42,10 +42,11 @@ const conflictMessage = 'Another interface updated the connection transfer plan.
 const recoveryError = response => new Error(response.status === 409 ? conflictMessage :
     response.body?.message || 'Connection recovery data could not be saved.');
 
-export function useConnectionRecovery(connected, onError) {
+export function useConnectionRecovery(connected) {
     const supported = engineClient.supports('getConnectionRecovery') && engineClient.supports('updateConnectionRecovery');
     const [recovery, setRecovery] = useState(readLegacyRecovery);
     const [mode, setMode] = useState(supported ? 'loading' : 'legacy');
+    const [readError, setReadError] = useState('');
     const state = useRef(recovery);
     const generation = useRef(0);
 
@@ -60,7 +61,7 @@ export function useConnectionRecovery(connected, onError) {
             try {
                 const remote = await engineClient.getConnectionRecovery();
                 if (disposed || generation.current !== current) return;
-                if (remote.status === 404) { setMode('legacy'); return; }
+                if (remote.status === 404) { setMode('legacy'); setReadError(''); return; }
                 if (remote.status !== 200) throw recoveryError(remote);
                 const migration = await importLegacyRecovery();
                 if (disposed || generation.current !== current) return;
@@ -71,14 +72,15 @@ export function useConnectionRecovery(connected, onError) {
                     setMode('engine');
                 }
                 if (latest.status !== 200) throw recoveryError(latest);
+                setReadError('');
             } catch (error) {
-                if (!disposed && generation.current === current) onError(error.message);
+                if (!disposed && generation.current === current) setReadError(error.message);
             } finally { reading = false; }
         };
         refresh();
         const timer = window.setInterval(refresh, 5000);
         return () => { disposed = true; window.clearInterval(timer); };
-    }, [connected, onError, supported]);
+    }, [connected, supported]);
 
     const update = async changes => {
         if (mode === 'loading') throw new Error('Connection recovery data is still loading.');
@@ -105,6 +107,7 @@ export function useConnectionRecovery(connected, onError) {
 
     return {
         ...recovery,
+        recoveryError: connected ? readError : '',
         saveTransfer: (hardwareTransfer, expectedHardwareTransfer) => update({ hardwareTransfer, expectedHardwareTransfer }),
         appendMigrationLog: entries => update({ appendMigrationLog: entries })
     };

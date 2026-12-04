@@ -236,29 +236,11 @@ function WidgetDialog({ widget, choices, suggested, onSave, onClose }) {
     </Modal>;
 }
 
-function MidiMonitorDialog({ api, port, baselineSequence, onClose }) {
-    const [current, setCurrent] = useState(port);
-    const [error, setError] = useState('');
+function MidiMonitor({ current, baselineSequence }) {
     const [showRaw, setShowRaw] = useState(false);
     const [groupRepeats, setGroupRepeats] = useState(false);
-    useEffect(() => {
-        let cancelled = false;
-        let timer;
-        const refresh = async () => {
-            try {
-                const snapshot = await (api.observeMidi?.() ?? api.getMidi());
-                if (!cancelled) {
-                    setCurrent(snapshot.ports?.find(item => item.id === port.id) || { ...port, recentMessages: [] });
-                    setError('');
-                }
-            } catch (failure) { if (!cancelled) setError(failure.message || 'MIDI monitor unavailable'); }
-            if (!cancelled) timer = window.setTimeout(refresh, 250);
-        };
-        refresh();
-        return () => { cancelled = true; window.clearTimeout(timer); };
-    }, [api, port]);
     const rows = midiMonitorRows(current.recentMessages || [], baselineSequence, groupRepeats);
-    return <Modal label={`MIDI monitor · ${port.name}`} onClose={onClose}>
+    return <>
         <p className="hint">Received messages · up to 64 packets · newest first</p>
         <div className="patchbay-toolbar-actions" role="group" aria-label="MIDI monitor display">
             <label className="checkbox"><input type="checkbox" checked={groupRepeats}
@@ -266,8 +248,8 @@ function MidiMonitorDialog({ api, port, baselineSequence, onClose }) {
             <label className="checkbox"><input type="checkbox" checked={showRaw}
                 onChange={event => setShowRaw(event.target.checked)} />Show raw UMP</label>
         </div>
-        {error && <p className="midi-dialog-error" role="alert">{error}</p>}
-        {!rows.length ? <p className="hint" role="status">Waiting for MIDI…</p> :
+        {current.error && <p className="midi-dialog-error" role="alert">{current.error}</p>}
+        {!rows.length ? <p className="hint" role="status">No MIDI messages received by this monitor yet.</p> :
             <div className="midi-monitor">
                 <table className="midi-monitor-table" aria-label="Received MIDI messages">
                     <thead><tr><th scope="col">Time</th><th scope="col">Message</th><th scope="col">Channel</th>
@@ -283,7 +265,7 @@ function MidiMonitorDialog({ api, port, baselineSequence, onClose }) {
                     </tr>)}</tbody>
                 </table>
             </div>}
-    </Modal>;
+    </>;
 }
 
 export default function MidiWorkspace(props) {
@@ -307,6 +289,8 @@ function MidiGraph({ api = getMidiClient(),
     const [tick, setTick] = useState(() => Date.now());
     const [menu, setMenu] = useState(null);
     const [dialog, setDialog] = useState(null);
+    const [monitorPorts, setMonitorPorts] = useState([]);
+    const [monitorOpen, setMonitorOpen] = useState(false);
     const graphRef = useRef(null);
     const menuRef = useRef(null);
     const menuTrigger = useRef(null);
@@ -325,16 +309,17 @@ function MidiGraph({ api = getMidiClient(),
         if (!api?.observeMidi || busy) return undefined;
         let cancelled = false;
         let timer;
+        const interval = monitorOpen && monitorPorts.length > 0 ? 250 : 1500;
         const observe = async () => {
             try {
                 const next = await api.observeMidi();
                 if (!cancelled) setMidi(next);
             } catch { /* a retry must not replace the last known graph */ }
-            if (!cancelled) timer = window.setTimeout(observe, 1500);
+            if (!cancelled) timer = window.setTimeout(observe, interval);
         };
-        timer = window.setTimeout(observe, 1500);
+        timer = window.setTimeout(observe, interval);
         return () => { cancelled = true; window.clearTimeout(timer); };
-    }, [api, busy]);
+    }, [api, busy, monitorOpen, monitorPorts.length]);
     useEffect(() => {
         if (!api?.subscribeEvents) return undefined;
         return api.subscribeEvents(message => {
@@ -536,6 +521,7 @@ function MidiGraph({ api = getMidiClient(),
             onProfiles={() => setDialog({ kind: 'profiles' })} onToggle={toggleEndpoint} onRefresh={refresh}
             viewport={{ hasNodes: flowNodes.length > 0, onZoomOut: () => zoomOut(), onZoomIn: () => zoomIn(),
                 onRecenter: () => fitView(midiFitOptions), onAutoArrange: autoArrange }} />
+        <div className="midi-graph-area">
         <div className="patchbay-flow midi-flow" role="region" aria-label="MIDI connections" ref={graphRef} tabIndex="0"
             onContextMenu={event => { if (event.defaultPrevented) return; event.preventDefault(); openMenu(event, 'pane'); }}
             onKeyDown={event => {
@@ -555,6 +541,22 @@ function MidiGraph({ api = getMidiClient(),
                 {unavailable ? <><strong>MIDI is unavailable</strong><span>{unavailableMessage}</span></> :
                     <><strong>No MIDI block on the graph</strong><span>Select an endpoint from the toolbar or add a loopback from the graph menu.</span></>}
             </div>}
+        </div>
+        {monitorPorts.length > 0 && <aside className={`midi-monitor-panel${monitorOpen ? ' open' : ''}`} aria-label="MIDI monitor">
+            <button type="button" aria-expanded={monitorOpen} aria-controls="midi-monitor-content"
+                onClick={() => setMonitorOpen(open => !open)}>{monitorOpen ? 'Collapse monitor' : 'Expand monitor'}</button>
+            <div id="midi-monitor-content" hidden={!monitorOpen}>
+                {monitorOpen && monitorPorts.map(monitorPort => <section key={monitorPort.id} aria-label={`Monitor · ${monitorPort.name}`}>
+                    <div className="midi-monitor-heading">
+                        <h3>{monitorPort.name}</h3>
+                        <button type="button" aria-label={`Remove monitor for ${monitorPort.name}`}
+                            onClick={() => setMonitorPorts(ports => ports.filter(port => port.id !== monitorPort.id))}>Remove</button>
+                    </div>
+                    <MidiMonitor current={midi?.ports?.find(port => port.id === monitorPort.id) || { recentMessages: [] }}
+                        baselineSequence={Math.max(0, ...(monitorPort.recentMessages || []).map(message => message.sequence))} />
+                </section>)}
+            </div>
+        </aside>}
         </div>
         {menu && createPortal(<div className="patchbay-context-menu midi-context-menu" role="menu" aria-label="MIDI actions" ref={menuRef}
             style={{
@@ -599,7 +601,10 @@ function MidiGraph({ api = getMidiClient(),
                 {contextVirtual && <button type="button" role="menuitem" disabled={busy}
                     onClick={() => menuAction(() => setDialog({ kind: 'port', port: contextVirtual }))}>Edit MIDI loopback…</button>}
                 {contextMonitorPort && <button type="button" role="menuitem"
-                    onClick={() => menuAction(() => setDialog({ kind: 'monitor', port: contextMonitorPort }))}>Monitor incoming MIDI…</button>}
+                    onClick={() => menuAction(() => {
+                        setMonitorPorts(ports => ports.some(port => port.id === contextMonitorPort.id) ? ports : [...ports, contextMonitorPort]);
+                        setMonitorOpen(true);
+                    })}>Monitor incoming MIDI…</button>}
                 {firstSource(contextNode) && <button type="button" role="menuitem"
                     onClick={() => menuAction(() => addWidget(firstSource(contextNode)))}>Add BPM display for this block…</button>}
                 {contextVirtual && <button type="button" role="menuitem" disabled={busy}
@@ -675,8 +680,5 @@ function MidiGraph({ api = getMidiClient(),
                 if (target) assignWidget(target.id, portId);
                 else setWidgets(current => [...current, { id: `w${Date.now().toString(36)}${current.length}`, portId }]);
             }} />}
-        {dialog?.kind === 'monitor' && <MidiMonitorDialog api={api} port={dialog.port}
-            baselineSequence={Math.max(0, ...(dialog.port.recentMessages || []).map(message => message.sequence))}
-            onClose={() => setDialog(null)} />}
     </section>;
 }

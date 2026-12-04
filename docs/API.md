@@ -309,28 +309,44 @@ TimoxVasio. Les numéros de canaux commencent à 1 et les gains sont linéaires
     "processName": "scsynth.exe",
     "revision": 1,
     "sources": [
-      { "id": "renoise", "name": "Renoise", "inputChannels": [9, 10], "gain": 1, "mute": false }
+      { "id": "src-10.in1", "name": "renoise910 · Master", "inputChannels": [9, 10], "gain": 1, "mute": false },
+      { "id": "src-10.in3", "name": "renoise910 · Entrées 13–14", "inputChannels": [13, 14], "gain": 1, "mute": false },
+      { "id": "src-11.in1", "name": "mixxx · Batterie", "inputChannels": [9, 10], "gain": 1, "mute": false }
     ],
     "outputs": [
       { "id": "master", "name": "Master", "outputChannels": [1, 2], "gain": 1 },
       { "id": "cue", "name": "Cue", "outputChannels": [3, 4], "gain": 1 }
     ],
-    "routes": [
-      { "sourceId": "renoise", "outputId": "master", "gain": 1 },
-      { "sourceId": "renoise", "outputId": "cue", "gain": 0.25 }
-    ]
+    "routes": []
   }
 }
 ```
 
-`sources` décrit les entrées scsynth associées aux sources du mixeur;
-`outputs` décrit ses bus de sortie et leurs canaux scsynth; `routes` relie les
-identifiants des deux listes. Le client garde la connexion WebSocket ouverte et
-renvoie un instantané complet quand ce routage change. `GET /api/v1/state`
-expose ces instantanés dans `clientRoutings`; `client.routing.changed` les
-publie aux abonnés. La fermeture de la connexion retire son instantané.
-Cette forme suit le sérialiseur SCMixer actuel (`master` et `cue`, canaux de
-chaque source et routes vers les deux bus).
+SCMixer publie une entrée de `sources` par paire et par source, jusqu’à 64.
+L’`id` reprend l’identifiant interne stable de la paire et le `name` reprend
+son `displayName`. Un renommage ou un changement de canaux conserve l’`id`
+et déclenche un nouvel instantané avec une `revision` supérieure. L’ordre
+des canaux est celui publié. Chaque entrée a un identifiant unique. Deux
+paires peuvent partager les mêmes canaux avec des identifiants distincts.
+Le graphe TimoxVasio affiche leurs deux noms sur les ports ASIO partagés,
+et les connexions continuent de cibler les canaux scsynth.
+
+SCMixer publie Master et Cue dans `outputs` et laisse `routes` vide. La
+commande générique permet aussi de décrire des routes internes avec les
+identifiants des deux listes. SCMixer vérifie l’activation sur l’union des
+canaux de toutes les paires et dimensionne les entrées jusqu’au canal le
+plus élevé. Le refus de la 65e paire relève de SCMixer.
+
+Le client garde sa connexion WebSocket ouverte et republie un instantané
+complet à chaque changement. `GET /api/v1/state` expose les publications
+dans `clientRoutings`, et `client.routing.changed` les diffuse aux abonnés.
+La fermeture de la connexion retire son instantané.
+
+![Graphe de routage avec les noms des paires SCMixer sur les entrées de scsynth.exe](images/routing-scmixer-pairs.png)
+
+Les noms publiés apparaissent sur les entrées de `scsynth.exe`. Sur cette capture, les quatre paires de Mixxx occupent les entrées 1 à 8 et la paire de Renoise occupe les entrées 9 et 10.
+
+[Consigne SCMixer sur la publication des paires](https://github.com/timox/SCMixer/blob/b8114b4/assets/design-system/consignes-agents/sources-paires-agent.md#L69-L98)
 
 Le contrôle SSL 12 accepte aussi `{ "bus": "headphoneA"|"headphoneB", "mode": "mono"|"cut"|"follow", "value": true|false }`.
 Ces trois modes casque reprennent les réglages Douze (contrôles 2, 4 et 7,

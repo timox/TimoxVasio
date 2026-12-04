@@ -4,6 +4,26 @@ const http = require('node:http');
 const WebSocket = require('ws');
 const { ApiClient } = require('./api-client');
 
+test('retries a dropped connection-recovery read once', async () => {
+    let requests = 0;
+    const body = { hardwareTransfer: null, migrationLog: [] };
+    const server = http.createServer((request, response) => {
+        assert.equal(request.url, '/api/v1/connection-recovery');
+        assert.equal(request.method, 'GET');
+        if (++requests === 1) request.socket.destroy();
+        else response.end(JSON.stringify(body));
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const address = `127.0.0.1:${server.address().port}`;
+        const client = new ApiClient({ baseUrl: `http://${address}`, webSocketUrl: `ws://${address}`, WebSocket });
+        assert.deepEqual(await client.httpRequest('GET', '/api/v1/connection-recovery'), { status: 200, body });
+        assert.equal(requests, 2);
+    } finally {
+        await new Promise(resolve => server.close(resolve));
+    }
+});
+
 async function createApiFixture() {
     const state = { apiVersion: '1.0', engine: { state: 'stopped' }, routes: [] };
     const drivers = { physicalDrivers: [], virtualDrivers: [] };
