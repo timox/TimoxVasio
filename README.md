@@ -13,6 +13,11 @@ Je voulais envoyer le son de Mixxx et de Renoise dans SuperCollider sous Windows
 - Les outils **VB-Audio** ne me donnaient pas l’API de routage dont j’avais besoin.
 
 J’ai donc écrit un pilote que chaque application reconnaît comme un périphérique ASIO classique, et un moteur dont je peux piloter les routes par API.
+J'ai observé une croyance qui penser que le protocole ASIO est "exclusif". C'est vrai parce qu'un pilote asio commerciale gère pas plus de canaux qu'il n'en propose  et ceux ci sont effectivement en nombre limités. en virtualisant un pilote ASIO, donc en le détachant du matériel, le nombre de canaux asio gérables est limité par la mémoire.
+Et faire circuler le son entre n'importe quelle application audio n'était faisable qu'à cette condition.
+
+<img width="1729" height="1043" alt="{66810DD5-1A14-4B94-86A6-934E5FD3E935}" src="https://github.com/user-attachments/assets/12fc4afe-6450-4907-98c4-0a6025620aaa" />
+
 
 ## Fonctionnement
 
@@ -34,22 +39,23 @@ Quand un pilote ASIO physique sert d’horloge maître, le moteur utilise sa fr�
 
 ## Fonctionnalités de la v1.3.1
 
-- Jusqu’à **256 entrées et 256 sorties par application**.
+- Jusqu’à **256 entrées et 256 sorties par application**, c'est déjà suffisant pour faire énormément de choses
 - Chaque application dispose de ses propres canaux. Ses routes sont enregistrées par nom d’exécutable et restaurées à la reconnexion.
 - Des vu-mètres indiquent le niveau des canaux actifs et routés. Un indicateur mesure la corrélation gauche/droite des paires stéréo.
 - L’API REST est décrite par un contrat OpenAPI. Control intègre une page Swagger et une console API.
 - Le graphe affiche un bloc par interface ASIO, en vue compacte ou dépliée, avec un thème clair ou sombre.
 - Deux modules sont proposés en option : **SSL 12 Direct Control** et **PWAR**, un relais vers PipeWire sous Linux, en version alpha.
 - Applications testées : **Ableton Live, Renoise et Mixxx**.
-- "SCmixer" [https://github.com/timox/SCMixer|SCmixer] est une application de gestion des traiteents sonores par Supercollider qui est spécifiquement conçue pour travailler avec TimoxVasio. C'est un autre projet
+- [**SCmixer**] (https://github.com/timox/SCMixer) est une application de gestion des traitements sonores par Supercollider. Elle spécifiquement conçue pour travailler avec TimoxVasio. 
 
 ## Limites connues
 
 - Le module **MIDI** existe, mais il est désactivé dans la distribution v1.3.1.
 - L’installateur est **non signé**. Windows SmartScreen peut afficher un avertissement. Vérifiez le téléchargement à l’aide du fichier `SHA256SUMS.txt`.
 - La matrice globale reste difficile à lire. Pour ouvrir la matrice détaillée des canaux, sélectionnez une connexion.
-- Les essais matériels ont porté sur **une seule interface audio, la SSL 12**. La compatibilité avec d’autres interfaces reste à vérifier.
-- Aucune mesure de latence n’a encore été publiée.
+- Les essais matériels ASIO ont porté sur **une seule interface audio, la SSL 12**. La compatibilité avec d’autres interfaces reste à vérifier.
+- Des essais ont été fait sur divers matériel sans pilotes ASIO en passant par des bridges wasapi
+- Aucune mesure de latence n’a encore été publiée, j'utilise timoxvasio au quotidien sans rencontrer de problèmes mais je publierais des mesures de performance sous peu.
 
 ## Installation
 
