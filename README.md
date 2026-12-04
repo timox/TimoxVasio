@@ -16,6 +16,8 @@ J’ai donc écrit un pilote que chaque application reconnaît comme un périph�
 J'ai observé une croyance qui penser que le protocole ASIO est "exclusif". C'est vrai parce qu'un pilote asio commerciale gère pas plus de canaux qu'il n'en propose  et ceux ci sont effectivement en nombre limités. en virtualisant un pilote ASIO, donc en le détachant du matériel, le nombre de canaux asio gérables est limité par la mémoire.
 Et faire circuler le son entre n'importe quelle application audio n'était faisable qu'à cette condition.
 
+Le graph représente les circuits sonores, leur nature et les applications qui utilisent ces circuits. C'est ce qui permet de manipuler simplement la configuration du routage TimoxVasio. On peut également y apporter des "bridge WASAPI" depuis la version 1.3.0. LE Scsynth.exe de l"image ci-dessous est la représentation de SCMixer, un projet complémentaire qui gère le traitement des canaux sonores entrant en s'appuyant sur l'excellent Super Collider.
+
 <img width="1729" height="1043" alt="{66810DD5-1A14-4B94-86A6-934E5FD3E935}" src="https://github.com/user-attachments/assets/12fc4afe-6450-4907-98c4-0a6025620aaa" />
 
 
