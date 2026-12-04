@@ -41,6 +41,7 @@ Quand un pilote ASIO physique sert d’horloge maître, le moteur utilise sa fr�
 - Le graphe affiche un bloc par interface ASIO, en vue compacte ou dépliée, avec un thème clair ou sombre.
 - Deux modules sont proposés en option : **SSL 12 Direct Control** et **PWAR**, un relais vers PipeWire sous Linux, en version alpha.
 - Applications testées : **Ableton Live, Renoise et Mixxx**.
+- "SCmixer" [https://github.com/timox/SCMixer|SCmixer] est une application de gestion des traiteents sonores par Supercollider qui est spécifiquement conçue pour travailler avec TimoxVasio. C'est un autre projet
 
 ## Limites connues
 
