@@ -14,9 +14,11 @@ flowchart LR
 
 ### Requirements
 
-Windows x64, Renoise API 6.2, TimoxVasio 1.3.2 stable with the engine running, Node.js 22+ on PATH and SuperCollider installed in `Program Files\SuperCollider-<version>`.
+Windows x64, Renoise API 6.2, TimoxVasio 1.3.2 stable with the engine running, and SuperCollider installed in `Program Files\SuperCollider-<version>`.
 
 Reserve a stereo output pair for the send and a free input pair for the return. If IN 1–2 is occupied, enable four inputs in the Renoise profile and select **3–4** in both **Return IN** and **#Line Input**.
+
+The diagram shows the selected session’s ASIO send and return. A moving teal arrow means TimoxVasio reports both channels of that link as active and unmuted. An amber pulse marks an OSC evaluation request from Renoise to sclang over localhost. The arrows indicate routing independently of signal level. Windows PowerShell launches the processes and manages the TimoxVasio routes in the background. Closing and reopening the window restores the session and its draft.
 
 ### Create the effect return in Renoise
 

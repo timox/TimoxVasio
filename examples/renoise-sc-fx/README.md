@@ -14,9 +14,11 @@ flowchart LR
 
 ### Prérequis
 
-Windows x64, Renoise API 6.2, TimoxVasio 1.3.2 stable avec le moteur actif, Node.js 22+ sur le PATH et SuperCollider installé dans `Program Files\SuperCollider-<version>`.
+Windows x64, Renoise API 6.2, TimoxVasio 1.3.2 stable avec le moteur actif, et SuperCollider installé dans `Program Files\SuperCollider-<version>`.
 
 Réservez une paire de sorties pour le départ et une paire d’entrées libre pour le retour. Si IN 1–2 est occupée, activez quatre entrées dans le profil Renoise et sélectionnez **3–4** dans **Return IN** et **#Line Input**.
+
+Le schéma du tool affiche le départ et le retour ASIO de la session sélectionnée. Une flèche turquoise animée indique que TimoxVasio rapporte les deux canaux de cette liaison actifs et non muets. Une impulsion ambre signale l’envoi OSC de **Évaluer le code** à sclang sur localhost. Les flèches indiquent le routage, indépendamment du niveau sonore. Windows PowerShell lance les processus et gère les routes TimoxVasio en arrière-plan. Fermer puis rouvrir la fenêtre rappelle la session et son brouillon.
 
 ### Créer la piste de retour d’effet dans Renoise
 

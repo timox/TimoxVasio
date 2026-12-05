@@ -4,14 +4,15 @@ local menu, unload, last_error, version, views
 local tool = { bundle_path = [[C:\FX Tools\]], tool_will_unload_observable = {
   add_notifier=function(_, callback) unload = callback end } }
 function tool:add_menu_entry(entry) menu = entry end
-function tool:add_timer(fn) timers[fn] = true end
+function tool:add_timer(fn,ms) timers[fn] = ms end
 function tool:remove_timer(fn) timers[fn] = nil end
 function tool:has_timer(fn) return timers[fn] ~= nil end
 local events, song = {}, {}
 for _,k in ipairs({"app_new_document","app_release_document","tool_finished_loading"}) do
   tool[k .. "_observable"] = {add_notifier=function(_,fn) events[k]=fn end}
 end
-local app = { show_custom_dialog=function() return { visible=true } end,
+local window
+local app = { show_custom_dialog=function() window={visible=true}; return window end,
   show_error=function(_, msg) last_error=msg end }
 renoise = {
   song=function() return song end, tool=function() return tool end, app=function() return app end,
@@ -21,8 +22,9 @@ renoise = {
   end end },
   ViewBuilder=function()
     views = {}
-    return setmetatable({ views=views }, { __index=function()
+    return setmetatable({ views=views }, { __index=function(_,kind)
       return function(_, properties)
+        if kind=="canvas" then properties.update=function() end end
         if properties.id then views[properties.id] = properties end
         return properties
       end
@@ -35,10 +37,7 @@ events.tool_finished_loading()
 menu.invoke()
 local launches, closed = 0, false
 io.popen = function(cmd)
-  if cmd:find("--version", 1, true) then
-    return {read=function() return version end, close=function() end}
-  end
-  assert(cmd:find([["C:\FX Tools\supervisor.mjs"]], 1, true))
+  assert(cmd:find([["C:\FX Tools\session.ps1" Launch]], 1, true))
   assert(cmd:find("3 3 52525 1",1,true) or cmd:find("3 5 52525 2",1,true))
   launches = launches + 1
   return {close=function() closed=true end}
@@ -52,19 +51,31 @@ io.open = function(name,mode)
   return { close=function() return true end, read=function() return files[name] end,
     write=function(_, value) files[name] = value; return true end }
 end
-views.start.notifier()
-assert(last_error and last_error:find("Node.js 22+", 1, true) and launches == 0)
-version = "v22.1.0"
 assert(views.send.value == 2 and views.ret.value == 1 and views.ret.items[2] == "3–4")
 views.ret.value = 2
 views.start.notifier()
 assert(launches == 1 and files["mock1.scfx/edit-1.scd"] and not views.start.active)
 files["mock1.scfx/status"] = "Running"
-local tick = next(timers)
+local tick
+for callback,ms in pairs(timers) do if ms==500 then tick=callback end end
+files["mock1.scfx/routing"]="1 0"
 tick()
 assert(views.apply.active)
+local colors={}
+local ctx={fill_rect=function(self) colors[#colors+1]=self.fill_color[1] end}
+views.sendLeft.render(ctx); assert(colors[1]==88)
+colors={}; views.retLeft.render(ctx); assert(colors[1]==108)
+files["mock1.scfx/language-port"]="57771"
+local sent=0
+renoise.Socket={PROTOCOL_UDP=1,create_client=function(ip,port)
+  assert(ip=="127.0.0.1" and port==57771)
+  return {send=function(_,packet) assert(packet=="/timox/scfx/evaluate"); sent=sent+1 end,close=function() end}
+end}
+renoise.Osc={Message=function(address) return {to_binary_data=function() return address end} end}
 views.code.text = "{ |input| input.reverse }"
 views.apply.notifier()
+assert(sent==1)
+colors={}; views.oscRight.render(ctx); assert(colors[1]==241)
 assert(files["mock1.scfx/edit-2.scd"] == views.code.text)
 views.notes.text="Delay\n100% wet\tL/R"
 views.name.text="Delay"
@@ -89,6 +100,14 @@ assert(song.tool_data:match("\n1,2$"))
 local saved=song.tool_data
 views.start.notifier()
 assert(launches==2)
+views.code.text,views.notes.text="live draft","session notes"
+window.visible=false
+files["mock3.scfx/status"]="Running"
+tick()
+menu.invoke()
+assert(launches==2 and views.preset.value==2 and views.code.text=="live draft" and views.notes.text=="session notes")
+assert(not views.start.active and views.apply.active and views.stop.active)
+assert(not files["mock1.scfx/stop"] and not files["mock3.scfx/stop"])
 events.app_release_document()
 assert(files["mock1.scfx/stop"]=="" and files["mock3.scfx/stop"]=="")
 song={tool_data=saved}

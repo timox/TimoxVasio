@@ -6,9 +6,13 @@ options.numOutputBusChannels = 2;
 s = Server.remote(\timoxFx, NetAddr("127.0.0.1", port), options);
 Server.default = s;
 Routine({
-    var file, fx, def, next, outcome, errorText, failed;
+    var file, fx, def, next, outcome, errorText, failed, wake = Condition.new;
     while({ s.serverRunning.not }, { 0.1.wait });
     failed = OSCFunc({ |msg| errorText = msg.asString }, '/fail', s.addr);
+    OSCFunc({ |msg, time, sender|
+        if(sender.ip == "127.0.0.1", { wake.unhang });
+    }, '/timox/scfx/evaluate');
+    File.use(dir +/+ "language-port", "w", { |f| f.write(NetAddr.langPort.asString) });
     loop {
         file = dir +/+ ("edit-" ++ serial ++ ".scd");
         if(File.exists(file), {
@@ -32,8 +36,7 @@ Routine({
             };
             File.use(dir +/+ (outcome ++ serial), "w", { |f| f.write(errorText ? "OK") });
             serial = serial + 1;
-        });
-        0.1.wait;
+        }, { wake.hang });
     };
 }).play(AppClock);
 )

@@ -24,7 +24,7 @@ with ZipFile(output, "w") as archive:
         archive.writestr(info, file.read_bytes())
 with ZipFile(output) as archive:
     assert archive.testzip() is None
-    assert {"main.lua", "manifest.xml", "supervisor.mjs", "routing.mjs", "fx.scd",
+    assert {"main.lua", "manifest.xml", "session.ps1", "fx.scd",
             "SystemOverwrites/SessionStartup.sc", "README.md", "README.en.md", "LICENSE"} == set(archive.namelist())
     assert all(archive.read(k) == v.read_bytes() for k, v in files.items())
 print(output)

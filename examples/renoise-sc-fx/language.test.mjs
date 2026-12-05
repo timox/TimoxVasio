@@ -93,16 +93,21 @@ test('real sclang logs into a mock server, compiles, replaces and rejects a bad 
     } while (true);
   };
   await wait('ok-1');
+  assert.equal(Number(await wait('language-port')), langPort);
+  const evaluate = () => server.send(msg('/timox/scfx/evaluate', '', []), langPort, '127.0.0.1');
   await fs.writeFile(path.join(dir, 'edit-2.scd'), '{ |input| if(thisProcess.platform.startupFiles.notEmpty, { Error("User startup enabled").throw }); input.reverse * 0.25 }');
+  evaluate();
   await wait('ok-2');
   const alternatives = [...examples.matchAll(/^\/\/ (\{.*\})/gm)].map(match => match[1]);
   assert.equal(alternatives.length, 7);
   for (const [i, fx] of alternatives.entries()) {
     await fs.writeFile(path.join(dir, `edit-${i + 3}.scd`), fx);
+    evaluate();
     await wait(`ok-${i + 3}`);
   }
   const invalid = alternatives.length + 3;
   await fs.writeFile(path.join(dir, `edit-${invalid}.scd`), '42');
+  evaluate();
   assert.match(await wait(`error-${invalid}`), /Expected an SC function/);
   assert.deepEqual(edits, ['definition', 1, ...Array(alternatives.length + 1).fill(['definition', 4]).flat()]);
 });

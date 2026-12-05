@@ -82,17 +82,86 @@ local function on_error(fn)
   end
 end
 
+local function notify_language(run)
+  local port = tonumber(read(run,"language-port"))
+  if not port then return end
+  local socket, err = renoise.Socket.create_client("127.0.0.1",port,renoise.Socket.PROTOCOL_UDP)
+  if not socket then return err end
+  local ok, message = pcall(function()
+    socket:send(renoise.Osc.Message("/timox/scfx/evaluate"):to_binary_data())
+  end)
+  socket:close()
+  if ok then run.oscTicks = 7 end
+  if not ok then return tostring(message) end
+end
+
 local function queue_edit(run, code)
   local serial = run.sequence + 1
   local name = "edit-" .. serial .. ".scd"
   write(run, name .. ".tmp", code)
   assert(os.rename(run.dir .. "/" .. name .. ".tmp", run.dir .. "/" .. name))
   run.sequence = serial
+  if serial > 1 then notify_language(run) end
+end
+
+local phase = 0
+local function animate()
+  local run = runs[selected]
+  if not (dialog and dialog.visible and run and not run.stopping) then
+    tool:remove_timer(animate)
+    return
+  end
+  phase = (phase + 1) % 12
+  run.oscTicks = math.max(0,(run.oscTicks or 0)-1)
+  for _,id in ipairs({"sendLeft","sendRight","retLeft","retRight","oscLeft","oscRight"}) do
+    vb.views[id]:update()
+  end
+end
+
+local function graph()
+  local function label(text,width,style,id)
+    return vb:text{id=id,text=text,width=width,align="center",style=style or "normal"}
+  end
+  local function arrow(id,leg,reverse)
+    return vb:canvas{id=id,width=84,height=14,mode="transparent",render=function(ctx)
+      local r=runs[selected]
+      local active=r and not r.stopping and (r[leg]==true or (leg=="oscTicks" and (r.oscTicks or 0)>0))
+      local color=leg=="oscTicks" and {241,182,85} or {88,201,187}
+      ctx.fill_color=active and color or {108,112,118}
+      ctx:fill_rect(3,6,78,2)
+      for i=0,4 do ctx:fill_rect(reverse and 2+i or 80-i,6-i,1,2+2*i) end
+      if active then
+        local position=leg=="oscTicks" and (7-r.oscTicks)*11 or phase*6
+        ctx:fill_rect(reverse and 75-position or 4+position,4,5,6)
+      end
+    end}
+  end
+  return vb:column{spacing=1,
+    vb:column{style="group",vb:row{label("Renoise",140,"strong"),label("",84),label("TimoxVasio · ASIO",178,"strong"),
+      label("",84),label("SuperCollider",130,"strong")},
+    vb:row{label("OUT",140,nil,"graphSend"),arrow("sendLeft","sendOn"),label("Départ stéréo",178),
+      arrow("sendRight","sendOn"),label("scsynth IN 1–2",130)},
+    vb:row{label("IN",140,nil,"graphReturn"),arrow("retLeft","returnOn",true),label("Retour stéréo",178),
+      arrow("retRight","returnOn",true),label("scsynth OUT 1–2",130)}},
+    vb:space{height=3},
+    vb:row{label("Évaluer le code",140),arrow("oscLeft","oscTicks"),label("OSC direct · localhost",178),
+      arrow("oscRight","oscTicks"),label("sclang",130)}}
 end
 
 local function status()
   if not vb then return end
   local run = runs[selected]
+  local send = run and run.send or vb.views.send.value*2-1
+  local ret = run and run.ret or vb.views.ret.value*2-1
+  vb.views.graphSend.text = ("#Send · OUT %d–%d"):format(send,send+1)
+  vb.views.graphReturn.text = ("#Line Input · IN %d–%d"):format(ret,ret+1)
+  if dialog and dialog.visible then
+    if run and not tool:has_timer(animate) then tool:add_timer(animate,100) end
+    if not run then
+      if tool:has_timer(animate) then tool:remove_timer(animate) end
+      for _,id in ipairs({"sendLeft","sendRight","retLeft","retRight","oscLeft","oscRight"}) do vb.views[id]:update() end
+    end
+  end
   vb.views.status.text = messages[selected] or "Stopped."
   vb.views.start.active = not run
   vb.views.stop.active = run ~= nil and not run.stopping
@@ -109,15 +178,12 @@ local function start(i, p)
   for _,run in pairs(runs) do
     assert(run.port ~= p.port or run.ret ~= p.ret, "Return pair already used by another SC FX server.")
   end
-  local probe = assert(io.popen("node.exe --version 2>nul", "r"))
-  local major = tonumber((probe:read("*l") or ""):match("^v(%d+)"))
-  probe:close()
-  assert(major and major >= 22, "Node.js 22+ is required on PATH.")
-  local run = {dir=os.tmpname() .. ".scfx", port=p.port, ret=p.ret, sequence=0, age=0}
+  local run = {dir=os.tmpname() .. ".scfx", port=p.port, send=p.send, ret=p.ret, sequence=0, age=0}
   assert(os.mkdir(run.dir))
   queue_edit(run, p.code)
-  local cmd = "node.exe " .. shell_path(tool.bundle_path .. "supervisor.mjs") .. " " ..
-    shell_path(run.dir) .. (" %d %d %d %d 2>&1"):format(p.send,p.ret,p.port,i)
+  local cmd = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File " ..
+    shell_path(tool.bundle_path .. "session.ps1") .. " Launch " .. shell_path(run.dir) ..
+    (" %d %d %d %d 2>&1"):format(p.send,p.ret,p.port,i)
   run.pipe = assert(io.popen(cmd, "r"))
   runs[i], messages[i] = run, "Démarrage de SuperCollider…"
   last_dir[i] = run.dir
@@ -139,15 +205,24 @@ local function tick()
     local state = read(run,"status")
     run.age = run.age + 1
     if not done and not state and run.age >= 90 then
-      write(run,"stop"); done = "Launcher unavailable. Check Node.js 22+ on PATH."
+      write(run,"stop"); done = "SuperCollider launcher unavailable."
     end
     if done then
       run.pipe:close(); runs[i] = nil; messages[i] = done
       if armed[i] and not run.stopping then renoise.app():show_status(presets[i].name .. " · " .. done) end
     else
       draining = draining or run.stopping
-      run.running = state and state:find("Running",1,true) == 1
-      if not run.stopping then messages[i] = read(run,"error-" .. run.sequence) or state or messages[i] end
+      run.running = (state and state:find("Running",1,true) == 1) or read(run,"ok-1") ~= nil
+      local routing = read(run,"routing") or ""
+      run.sendOn = routing:sub(1,1) == "1"
+      run.returnOn = routing:sub(3,3) == "1"
+      if not run.stopping then
+        local err = read(run,"error-" .. run.sequence)
+        if run.running and run.sequence > 1 and not err and not read(run,"ok-" .. run.sequence) then
+          err = notify_language(run)
+        end
+        messages[i] = err or state or messages[i]
+      end
     end
   end
   if not draining then
@@ -216,12 +291,14 @@ end
 local function show()
   init_library()
   if dialog and dialog.visible then dialog:show(); return end
-  if not vb then
+  if vb then drafts[selected] = capture() end
+  do
     vb = renoise.ViewBuilder()
     local stereo_pairs = {}
     for ch=1,255,2 do stereo_pairs[#stereo_pairs+1] = ("%d–%d"):format(ch,ch+1) end
     local function pair(label,id)
-      return vb:row {vb:text{text=label},vb:popup{id=id,items=stereo_pairs,value=1}}
+      return vb:row {vb:text{text=label},vb:popup{id=id,items=stereo_pairs,value=1,
+        notifier=function() if not updating and vb.views.graphSend then status() end end}}
     end
     vb:column {id="body",margin=8,spacing=6,
       vb:row {spacing=6, vb:popup{id="preset",items={"FX 1"},value=1,notifier=function(i)
@@ -241,7 +318,8 @@ local function show()
       end)}, vb:text{text="Lancer SC au chargement du morceau"}},
       vb:row {spacing=8,pair("Send OUT","send"),pair("Return IN","ret"),vb:text{text="API port"},
         vb:valuebox{id="port",min=1,max=65535,value=52525}},
-      vb:text{text="Windows x64 · Renoise API 6.2 · TimoxVasio 1.3.2 stable · Node.js 22+ on PATH"},
+      graph(),
+      vb:text{text="Windows x64 · Renoise API 6.2 · TimoxVasio 1.3.2 stable"},
       vb:text{text="SuperCollider in Program Files · TimoxVasio engine running · free stereo return"},
       vb:multiline_textfield{id="code",text="",width=620,height=170,font="mono"},
       vb:text{text="Notes"},vb:multiline_textfield{id="notes",text="",width=620,height=60},
@@ -257,6 +335,7 @@ local function show()
     present(selected)
   end
   dialog = renoise.app():show_custom_dialog("TimoxVasio SC FX",vb.views.body)
+  status()
 end
 
 local function release_song()
