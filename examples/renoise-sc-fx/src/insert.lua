@@ -45,13 +45,18 @@ local function find(song,id)
       if is_send or (d.device_path == line_path and d.display_name == return_tag) then
         g.count = g.count+1
         g.devices[#g.devices+1] = d
-        if is_send then g.send, g.track, g.index = d,t,i else g.line = d end
+        if is_send then
+          g.send, g.track, g.track_index, g.index = d,t,ti,i
+        else
+          g.line, g.line_track, g.line_index = d,ti,i
+        end
       end
     end
   end
   if g.count ~= 3 or not (g.bus and g.send and g.line and g.master) then return g end
   local hydra = g.track.devices[g.index+1]
-  if not hydra or hydra.device_path ~= hydra_path or g.track.devices[g.index+2] ~= g.line then return g end
+  if not hydra or hydra.device_path ~= hydra_path or
+     g.line_track ~= g.track_index or g.line_index ~= g.index+2 then return g end
   g.hydra = hydra
   local send_xml, line_xml = g.send.active_preset_data, g.line.active_preset_data
   local receiver = tonumber(send_xml:match("<DestSendTrack>%s*<Value>([^<]+)</Value>"))
@@ -90,7 +95,7 @@ function M.selected(song)
   if id then
     id = tonumber(id)
     local g = find(song,id)
-    if g.out and g.track == t then return id end
+    if g.out and g.track_index == song.selected_track_index then return id end
   end
 end
 
@@ -120,6 +125,10 @@ function M.attach(song,id,name,out_first,in_first)
   assert(type(id) == "number" and id >= 1 and id == math.floor(id), "Invalid SC FX preset ID")
   assert(pair(out_first) and pair(in_first), "Expected odd first channels of stereo pairs")
   local group = find(song,id)
+  if group.out == out_first and group.ret == in_first and group.track_index == song.selected_track_index then
+    song.selected_device_index = group.index+1
+    return id
+  end
   assert(group.count == 0, "SC FX insert already present or incomplete")
   local source, ti, di = song.selected_track, song.selected_track_index, song.selected_device_index
   assert(source and group.master, "Select a track DSP chain")
@@ -134,18 +143,19 @@ function M.attach(song,id,name,out_first,in_first)
       end
     end
   end
-  local bus, added = nil, {}
+  local bus, added = nil, 0
+  local bus_index = #song.tracks+1
   local pos = (di and di > 0) and di+1 or #source.devices+1
   local selected_id = M.selected(song)
   if selected_id then pos = find(song,selected_id).index+3 end
   local function add(p)
-    local d = source:insert_device_at(p,pos+#added)
-    added[#added+1] = d
+    local d = source:insert_device_at(p,pos+added)
+    added = added+1
     d.is_active = false
     return d
   end
   local ok,err = pcall(function()
-    bus = song:insert_track_at(#song.tracks+1)
+    bus = song:insert_track_at(bus_index)
     assert(bus.type == renoise.Track.TRACK_TYPE_SEND, "Renoise did not create a send track")
     local route
     for _,label in ipairs(bus.available_output_routings) do
@@ -176,12 +186,8 @@ function M.attach(song,id,name,out_first,in_first)
     song.selected_track_index, song.selected_device_index = ti,pos+1
   end)
   if not ok then
-    for k=#added,1,-1 do
-      for i,d in ipairs(source.devices) do if d == added[k] then source:delete_device_at(i); break end end
-    end
-    if bus then
-      for i,t in ipairs(song.tracks) do if t == bus then song:delete_track_at(i); break end end
-    end
+    for k=added,1,-1 do source:delete_device_at(pos+k-1) end
+    if bus then song:delete_track_at(bus_index) end
     song.selected_track_index = ti
     if di and di > 0 then song.selected_device_index = di end
     error(err,0)

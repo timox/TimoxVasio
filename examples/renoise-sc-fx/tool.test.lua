@@ -149,6 +149,7 @@ assert(not views.auto.value)
 local native = require("insert")
 local attached, enabled, changed, wet
 local param = {value=50,value_min=0,value_max=100,value_observable={
+  has_notifier=function(_,fn) return changed==fn end,
   add_notifier=function(_,fn) changed=fn end,
   remove_notifier=function(_,fn) assert(fn==changed); changed=nil end}}
 native.attach=function(s,i,name,out,ret)

@@ -62,7 +62,23 @@ local mix=insert.mix(s,4)
 assert(mix==h.parameters[1] and mix.show_in_mixer and mix.value==1)
 for slot=2,4 do s.selected_device_index=slot; assert(insert.selected(s)==4) end
 s.selected_device_index=1; assert(not insert.selected(s))
-assert(not pcall(insert.attach,s,4,"Echo",3,3) and #s.tracks==4)
+assert(insert.attach(s,4,"Echo",3,3)==4 and #s.tracks==4 and #t.devices==4)
+assert(s.selected_device_index==3)
+-- The host can return a fresh wrapper for the same native object on each access.
+local function no_equality() error("unknown property or function '__eq'") end
+local function track_view(track)
+  return setmetatable({}, {__eq=no_equality,__index=function(_,key)
+    if key~="devices" then return track[key] end
+    local devices={}
+    for j,d in ipairs(track.devices) do
+      devices[j]=setmetatable({}, {__eq=no_equality,__index=d})
+    end
+    return devices
+  end})
+end
+local wrapped={tracks={},selected_track=track_view(t),selected_track_index=1,selected_device_index=3}
+for j,track in ipairs(s.tracks) do wrapped.tracks[j]=track_view(track) end
+assert(insert.selected(wrapped)==4 and insert.channels(wrapped,4)==3)
 
 assert(insert.sync(s,4,true) and a.is_active and b.is_active)
 h.is_active=false

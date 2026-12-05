@@ -194,7 +194,8 @@ local function sync_insert(i,run)
   local ready = run and run.running and run.sendOn and run.returnOn and not run.stopping
   insert.sync(song,i,ready == true)
   local param = ready and insert.mix(song,i) or nil
-  if not run or run.mix_param == param then return end
+  if not run or (not param and not run.mix_param) then return end
+  if param and run.mix_changed and param.value_observable:has_notifier(run.mix_changed) then return end
   unbind_mix(run)
   if not param then return end
   local port = tonumber(read(run,"language-port"))
