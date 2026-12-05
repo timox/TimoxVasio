@@ -70,7 +70,7 @@ Download the Windows x64 Setup and `SHA256SUMS.txt` from the [latest release](ht
 
 ## API
 
-[Renoise SC FX tool — stereo send and return through SuperCollider](examples/renoise-sc-fx/README.en.md)
+[SC-VST — SuperCollider effects and inter-application routing for Windows x64 VST3 hosts](https://github.com/timox/SC-VST)
 
 The engine has a local REST API that lists clients, allocated channels, saved routes and active routes. You can use it to change routing from scripts or other tools.
 

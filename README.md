@@ -78,7 +78,7 @@ Téléchargez l’installateur Windows x64 et le fichier `SHA256SUMS.txt` depuis
 
 ## API
 
-[Tool Renoise SC FX — départ et retour stéréo via SuperCollider](examples/renoise-sc-fx/README.md)
+[SC-VST — effets SuperCollider et routage inter-applications pour hôtes VST3 Windows x64](https://github.com/timox/SC-VST)
 
 L’API REST locale du moteur permet de consulter les clients connectés, les canaux attribués, les routes enregistrées et les routes actives. Un script ou une autre application peut s’en servir pour modifier le routage.
 
