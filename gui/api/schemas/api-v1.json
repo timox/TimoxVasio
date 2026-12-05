@@ -1331,6 +1331,8 @@
                 "type": "string",
                 "description": "Executable name of the direct ASIO client process."
               },
+              "routingInstance": {"type":"string"},
+              "routingProcessStart": {"type":"string","pattern":"^[0-9]+$"},
               "processCpuPercent": {
                 "type": [
                   "number",

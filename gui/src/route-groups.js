@@ -2,10 +2,10 @@ const endpointGroups = groups => new Map(groups.flatMap(group =>
     group.endpoints.map(endpoint => [endpoint.id, { group, channel: endpoint.channel }])));
 
 const fallbackEndpoint = id => {
-    const virtual = /^virtual:TimoxVasio:app:([^:]+):(input|output):(\d+)$/.exec(id);
-    if (virtual) return { group: { id: `virtual-app:${virtual[1]}:${virtual[2]}`,
-        label: `${virtual[1]} · ${virtual[2] === 'output' ? 'Outputs' : 'Inputs'}` },
-    channel: Number(virtual[3]) };
+    const virtual = /^virtual:TimoxVasio:app:([^:]+)(?::((?:slot|auto)\d+))?:(input|output):(\d+)$/.exec(id);
+    if (virtual) return { group: { id: `virtual-app:${virtual[1]}:${virtual[2] || ''}:${virtual[3]}`,
+        label: `${virtual[1]} · ${virtual[3] === 'output' ? 'Outputs' : 'Inputs'}` },
+    channel: Number(virtual[4]) };
     const physical = /^physical:(.+):(input|output):(\d+)$/.exec(id);
     if (physical) return { group: { id: `physical:${physical[1]}:${physical[2]}`,
         label: `Physical ${physical[2]}s` }, channel: Number(physical[3]) };

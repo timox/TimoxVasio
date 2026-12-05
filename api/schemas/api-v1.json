@@ -1022,6 +1022,8 @@
             "properties": {
               "pid": { "type": "integer", "minimum": 1, "description": "Process ID of the application that opened the TimoxVasio ASIO driver." },
               "processName": { "type": "string", "description": "Executable name of the direct ASIO client process." },
+              "routingInstance": {"type":"string","description":"Internal route selector; empty for the primary client."},
+              "routingProcessStart": {"type":"string","pattern":"^[0-9]+$","description":"Process creation time for a PID-specific instance claim."},
               "processCpuPercent": { "type": ["number", "null"], "minimum": 0, "maximum": 100, "description": "Windows process CPU averaged across all active logical processors. Null until two process-time samples are available." },
               "processCpuWindowMs": { "type": ["integer", "null"], "minimum": 1, "description": "Elapsed wall time between process CPU samples. Null until the first measurement." },
               "inputChannels": { "type": "array", "uniqueItems": true, "description": "ASIO input channels allocated by createBuffers; these are destinations for graph routes. May be empty while the ASIO client remains attached.", "items": { "type": "integer", "minimum": 1, "maximum": 256 } },

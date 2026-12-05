@@ -35,6 +35,26 @@ inline std::string executableName(const std::wstring& name) {
     return encoded;
 }
 
+inline std::string instanceKey(const VasioClientInfo& info) {
+    if (!info.claimed && info.instanceIndex == 1) return {};
+    return (info.claimed ? "slot" : "auto") + std::to_string(info.instanceIndex);
+}
+
+inline bool splitInstance(std::string& rest, std::string& key) {
+    const auto end = rest.find(':');
+    if (end == std::string::npos) return false;
+    const auto part = rest.substr(0, end);
+    if (part == "input" || part == "output") return true;
+    if (part.size() <= 4 || (part.compare(0, 4, "auto") && part.compare(0, 4, "slot"))) return false;
+    unsigned n = 0;
+    const auto parsed = std::from_chars(part.data() + 4, part.data() + part.size(), n);
+    if (parsed.ec != std::errc{} || parsed.ptr != part.data() + part.size() || part[4] == '0' ||
+        !n || n > 65535 || part == "auto1") return false;
+    key = part;
+    rest.erase(0, end + 1);
+    return true;
+}
+
 inline bool parseChannel(const std::string& value, std::uint32_t& channel) {
     if (value.empty()) return false;
     const auto result = std::from_chars(value.data(), value.data() + value.size(), channel);
@@ -67,7 +87,8 @@ inline std::optional<std::string> encodeEndpoint(const std::string& id,
         if (client.info.processId != pid || client.info.driverId != 1) continue;
         const auto name = executableName(client.info.processName);
         if (name.empty()) break;
-        return std::string(kAppPrefix) + name + id.substr(pidEnd);
+        const auto key = instanceKey(client.info);
+        return std::string(kAppPrefix) + name + (key.empty() ? "" : ":" + key) + id.substr(pidEnd);
     }
     error = "Cannot save a virtual route without its application name";
     return {};
@@ -99,7 +120,9 @@ inline std::optional<std::string> resolveEndpoint(const std::string& id,
     const auto nameEnd = id.find(':', sizeof(kAppPrefix) - 1);
     if (nameEnd == std::string::npos) return {};
     const auto name = id.substr(sizeof(kAppPrefix) - 1, nameEnd - (sizeof(kAppPrefix) - 1));
-    const auto rest = id.substr(nameEnd + 1);
+    auto rest = id.substr(nameEnd + 1);
+    std::string key;
+    if (!Detail::splitInstance(rest, key)) return {};
     const auto separator = rest.find(':');
     if (separator == std::string::npos) return {};
     const auto direction = rest.substr(0, separator);
@@ -108,7 +131,8 @@ inline std::optional<std::string> resolveEndpoint(const std::string& id,
         !parseChannel(rest.substr(separator + 1), channel)) return {};
     const VasioClientSnapshot* match = nullptr;
     for (const auto& client : clients) {
-        if (client.info.driverId != 1 || executableName(client.info.processName) != name) continue;
+        if (client.info.driverId != 1 || executableName(client.info.processName) != name ||
+            instanceKey(client.info) != key) continue;
         if (match) return {}; // Two instances need an explicit, unambiguous route.
         match = &client;
     }
@@ -211,7 +235,9 @@ inline std::optional<RoutingEndpointType> ProfiledEndpointType(const std::string
     if (nameEnd == std::string::npos) return {};
     const auto name = id.substr(sizeof(Detail::kAppPrefix) - 1,
         nameEnd - (sizeof(Detail::kAppPrefix) - 1));
-    const auto rest = id.substr(nameEnd + 1);
+    auto rest = id.substr(nameEnd + 1);
+    std::string key;
+    if (!Detail::splitInstance(rest, key)) return {};
     const auto separator = rest.find(':');
     if (separator == std::string::npos) return {};
     const auto direction = rest.substr(0, separator);
@@ -241,7 +267,9 @@ inline std::optional<RoutingEndpointType> KnownApplicationEndpointType(const std
     const auto name = id.substr(sizeof(Detail::kAppPrefix) - 1,
         nameEnd - (sizeof(Detail::kAppPrefix) - 1));
     if (name.empty()) return {};
-    const auto rest = id.substr(nameEnd + 1);
+    auto rest = id.substr(nameEnd + 1);
+    std::string key;
+    if (!Detail::splitInstance(rest, key)) return {};
     const auto separator = rest.find(':');
     if (separator == std::string::npos) return {};
     const auto direction = rest.substr(0, separator);

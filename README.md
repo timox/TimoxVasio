@@ -20,7 +20,7 @@ Windows 10 ou 11 x64 et droits administrateur.
 2. Fermer les applications ASIO. Si **Timox VASIO Control 1.2.7** est installé, le désinstaller depuis les paramètres Windows.
 3. Exécuter le Setup. Il installe l’interface, le moteur et le pilote ASIO. Les modules SSL 12 et PWAR sont facultatifs.
 
-[Guide d’installation](docs/INSTALL.md) · [Notes de version 1.3.1](docs/RELEASE_NOTES_v1.3.1.md) · [Changelog](CHANGELOG.md)
+[Guide d’installation](docs/INSTALL.md) · [Notes de version 1.3.2](docs/RELEASE_NOTES_v1.3.2.md) · [Changelog](CHANGELOG.md)
 
 ## Routage
 

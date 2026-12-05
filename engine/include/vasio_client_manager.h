@@ -13,6 +13,8 @@ struct VasioClientInfo {
     std::uint32_t driverId;
     std::uint32_t processId;
     std::wstring processName;
+    unsigned instanceIndex = 1;
+    bool claimed = false;
 };
 
 struct VasioClientSnapshot {
@@ -33,10 +35,12 @@ public:
     void Stop();
     // Pins the mapping lifetime while a controller builds or publishes an audio snapshot.
     std::vector<VasioClientSnapshot> GetClientSnapshots() const;
+    bool ClaimInstance(std::uint32_t pid, const std::string& creationTime, unsigned index);
     bool TryReserveShutdown();
     void SetDriverConfiguration(std::uint32_t preferredBufferFrames, std::uint32_t sampleRate);
 
 private:
+    friend struct IsolatedAsioClients;
     struct Client {
         VasioClientInfo info;
         // Owns the stable control attachment across audio epoch replacements.
@@ -46,6 +50,7 @@ private:
 
     void Run() noexcept;
     void Scan();
+    unsigned NextIndex(const std::wstring& name) const;
 
     std::atomic<bool> running_{false};
     std::thread thread_;

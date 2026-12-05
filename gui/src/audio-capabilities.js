@@ -48,7 +48,7 @@ export function legacyEndpoint(id) {
     default: {
         const client = /^([^:]+):(?:(\d+)|app:(.+))$/i.exec(owner);
         return { ...base, kind: `virtual-${direction}`, driverId: client?.[1],
-            processId: client?.[2] ? Number(client[2]) : undefined, processName: client?.[3] };
+            processId: client?.[2] ? Number(client[2]) : undefined, processName: client?.[3]?.split(':')[0] };
     }
     }
 }
@@ -66,11 +66,14 @@ export const indexAudioEndpoints = state => new Map([
 
 export const isPhysicalEndpoint = port => port.kind === 'physical-input' || port.kind === 'physical-output';
 export const isWasapiEndpoint = port => port.kind === 'wasapi-capture' || port.kind === 'wasapi-render';
-export const stableApplicationEndpoint = (name, direction, channel, driverId = 'TimoxVasio') =>
-    `virtual:${driverId}:app:${name.toLowerCase()}:${direction}:${channel}`;
+export const stableApplicationEndpoint = (name, direction, channel, driverId = 'TimoxVasio', instance = '') =>
+    `virtual:${driverId}:app:${name.toLowerCase()}${instance ? ':' + instance : ''}:${direction}:${channel}`;
 export const belongsToApplication = (port, name, client) =>
-    (!!name && port.processName?.toLowerCase() === name.toLowerCase()) ||
-    (client?.processId != null && port.processId === client.processId && port.driverId === client.driverId);
+    client?.processId != null
+        ? port.driverId === client.driverId && (port.processId === client.processId ||
+            (!!name && port.id === stableApplicationEndpoint(name, port.direction, port.channel,
+                client.driverId, client.routingInstance)))
+        : !!name && port.processName?.toLowerCase() === name.toLowerCase();
 export const stereoPair = port => port.stereoPairId ?? Math.floor((port.channel - 1) / 2);
 
 export const blockPeriod = (engine, health) => health?.blockPeriodNs ||

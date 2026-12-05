@@ -394,7 +394,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     const includesProfile = !!assignedProfile;
     const selectedGroups = selectedNode?.type === 'process' ? [...selectedNode.inputs, ...selectedNode.outputs] : [];
     const liveClientGroup = selectedGroups.find(group => group.clientPid != null);
-    const selectedClient = liveClientGroup ? { processId: liveClientGroup.clientPid, driverId: liveClientGroup.clientDriverId } :
+    const selectedClient = liveClientGroup ? { processId: liveClientGroup.clientPid, driverId: liveClientGroup.clientDriverId, routingInstance: liveClientGroup.routingInstance } :
         selectedGroups.flatMap(group => group.endpoints).map(port => describeEndpoint(port, endpointIndex))
             .find(port => port.processId != null);
     const processRoutes = selectedNode ? routes.filter(route => [route.sourceEndpointId, route.destinationEndpointId]
@@ -484,7 +484,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         const ids = [...node.inputs, ...node.outputs].flatMap(group => group.endpoints.map(endpoint => endpoint.id));
         const name = processName(node);
         return [route.sourceEndpointId, route.destinationEndpointId].some(id =>
-            ids.includes(id) || (node.type !== 'physical' && belongsToApplication(describeEndpoint(id, endpointIndex), name)));
+            ids.includes(id) || (node.type !== 'physical' && node.type !== 'process' && belongsToApplication(describeEndpoint(id, endpointIndex), name)));
     });
     const contextNodeRoutes = contextNode ? routesForNode(contextNode) : [];
     const processDialogNode = allNodes.find(node => node.key === processDialogKey);
