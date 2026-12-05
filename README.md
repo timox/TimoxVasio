@@ -89,6 +89,8 @@ L’API REST locale du moteur permet de consulter les clients connectés, les ca
 
 Consultez le [guide de compilation sous Windows](docs/COMPILATION.md) et les [instructions de compilation du pilote ASIO](docs/BUILD_DRIVERS.md).
 
+Pour mesurer la latence et les performances du pilote, compilez l’outil [`vasio-bench`](tools/vasio-bench/README.md).
+
 ## Contribuer
 
 Les **essais sur d’autres interfaces audio** sont particulièrement utiles. Si vous testez TimoxVasio, [ouvrez un ticket](https://github.com/timox/TimoxVasio/issues/new) pour décrire le résultat, même si tout fonctionne. Précisez :

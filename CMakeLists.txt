@@ -300,6 +300,11 @@ if(VASIO_BUILD_PURE_TESTS)
     target_include_directories(DriftResamplerTests PRIVATE ${CMAKE_SOURCE_DIR}/src)
     add_test(NAME DriftResamplerTests COMMAND DriftResamplerTests)
     set_tests_properties(DriftResamplerTests PROPERTIES TIMEOUT 60)
+    add_executable(VasioBenchStatsTests tests/vasio_bench_stats_tests.cpp)
+    target_include_directories(VasioBenchStatsTests PRIVATE ${CMAKE_SOURCE_DIR}/vendor
+        ${CMAKE_SOURCE_DIR}/tools/vasio-bench ${CMAKE_SOURCE_DIR}/tools/vasio-probe)
+    add_test(NAME VasioBenchStatsTests COMMAND VasioBenchStatsTests)
+    set_tests_properties(VasioBenchStatsTests PROPERTIES TIMEOUT 30)
     add_executable(WasapiBridgeIoTests tests/wasapi_bridge_io_tests.cpp)
     target_include_directories(WasapiBridgeIoTests PRIVATE ${CMAKE_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/src)
     add_test(NAME WasapiBridgeIoTests COMMAND WasapiBridgeIoTests)
@@ -610,6 +615,28 @@ if(WIN32)
         )
         target_compile_options(vasio-probe PRIVATE /EHsc)
         target_link_libraries(vasio-probe PRIVATE ole32 user32 advapi32 psapi)
+        # One-shot latency and performance benchmark of the TimoxVasio driver.
+        add_executable(vasio-bench
+            ${CMAKE_SOURCE_DIR}/tools/vasio-bench/main.cpp
+            ${VASIO_PROBE_ASIO_LIST}
+        )
+        target_include_directories(vasio-bench PRIVATE
+            ${ASIO_SDK_PATH}/common
+            ${ASIO_SDK_PATH}/host/pc
+            ${CMAKE_SOURCE_DIR}/vendor
+            ${CMAKE_SOURCE_DIR}/vendor/cpp-httplib
+            ${CMAKE_SOURCE_DIR}/tools/vasio-bench
+            ${CMAKE_SOURCE_DIR}/tools/vasio-probe
+        )
+        target_compile_definitions(vasio-bench PRIVATE NOMINMAX)
+        target_compile_options(vasio-bench PRIVATE /EHsc /utf-8)
+        target_link_libraries(vasio-bench PRIVATE ole32 user32 advapi32 ws2_32 crypt32)
+        add_executable(VasioBenchStatsTests tests/vasio_bench_stats_tests.cpp)
+        target_include_directories(VasioBenchStatsTests PRIVATE
+            ${CMAKE_SOURCE_DIR}/vendor
+            ${CMAKE_SOURCE_DIR}/tools/vasio-bench
+            ${CMAKE_SOURCE_DIR}/tools/vasio-probe)
+        target_compile_options(VasioBenchStatsTests PRIVATE /EHsc /utf-8)
         add_executable(VasioProbeRingTests tests/vasio_probe_ring_tests.cpp)
         target_include_directories(VasioProbeRingTests PRIVATE ${CMAKE_SOURCE_DIR}/tools/vasio-probe)
         add_executable(VasioCadenceStatsTests tests/vasio_cadence_stats_tests.cpp)

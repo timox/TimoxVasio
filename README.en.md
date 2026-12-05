@@ -81,6 +81,8 @@ The engine has a local REST API that lists clients, allocated channels, saved ro
 
 See the [Windows build guide](docs/COMPILATION.en.md) and [ASIO driver build instructions](docs/BUILD_DRIVERS.en.md).
 
+To measure the driver's latency and performance, build the [`vasio-bench`](tools/vasio-bench/README.md) tool (documentation in French).
+
 ## Help wanted
 
 What helps most right now is **testing on other hardware**. If you try TimoxVasio with another audio interface, please open an issue whether it works or not. Include:
