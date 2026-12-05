@@ -8,12 +8,14 @@ A Renoise send track feeds a granular effect in SuperCollider through TimoxVasio
 
 ```mermaid
 flowchart LR
-    C["Snare"] --> M["Renoise Master"]
-    C -->|"Copy via send"| E["To SC track"]
-    E -->|"TimoxVasio"| SC["SuperCollider · grain effect"]
-    SC -->|"TimoxVasio"| R["SC Grains track · return fader"]
-    R --> M
-    M --> H["Speakers or headphones"]
+    subgraph DAW["Renoise"]
+        C["Snare"] -->|"Dry"| M["Master · OUT 1–2"]
+        C -->|"#Send · Keep Source"| D["SC send · OUT 3–4"]
+        R["Grain return · IN 1–2"] -->|Fader| M
+    end
+    D -->|TimoxVasio| SC["SuperCollider<br/>IN 11–12 → Grains → OUT 5–6"]
+    SC -->|TimoxVasio| R
+    M -->|TimoxVasio| O["Audio interface · OUT 1–2"]
 ```
 
 ### 1. Choose the monitor output in TimoxVasio Control
@@ -31,15 +33,15 @@ Assign the Master to **OUT 1–2**. In **Routing**, connect that pair to the int
 From the repository root in PowerShell:
 
 ```powershell
-& 'C:\Program Files\SuperCollider-3.14.1\sclang.exe' -D .\examples\supercollider\grains_renoise.scd
+& 'C:\Program Files\SuperCollider-3.14.1\sclang.exe' -D .\examples\supercollider\grains_renoise.scd 11 5
 ```
 
 | Source | Destination |
 |---|---|
-| Renoise OUT **3–4** (send) | scsynth IN **1–2** |
-| scsynth OUT **1–2** (wet) | Renoise IN **1–2** |
+| Renoise OUT **3–4** (send) | scsynth IN **11–12** |
+| scsynth OUT **5–6** (wet) | Renoise IN **1–2** |
 
-Apply both stereo routes in **Routing**. To use different SC ports, append the first input and output channel numbers to the command. For example, `11 5` selects inputs **11–12** and outputs **5–6**. Allocate those channels in the SC profile and patch accordingly.
+In **Routing**, the **scsynth.exe** profile needs at least **12 inputs and 6 outputs** for this patch. Apply the two stereo routes with **Apply configuration**.
 
 ### 4. Set up the Renoise mixer
 

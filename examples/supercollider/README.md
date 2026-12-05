@@ -8,12 +8,14 @@ Une piste d’envoi de Renoise alimente un effet granulaire dans SuperCollider v
 
 ```mermaid
 flowchart LR
-    C["Caisse claire"] --> M["Master Renoise"]
-    C -->|"Copie par un envoi"| E["Piste Vers SC"]
-    E -->|"TimoxVasio"| SC["SuperCollider · effet de grains"]
-    SC -->|"TimoxVasio"| R["Piste Grains SC · fader de retour"]
-    R --> M
-    M --> H["Enceintes ou casque"]
+    subgraph DAW["Renoise"]
+        C["Caisse claire"] -->|"Son direct"| M["Master · OUT 1–2"]
+        C -->|"#Send · Keep Source"| D["Départ SC · OUT 3–4"]
+        R["Retour grains · IN 1–2"] -->|Fader| M
+    end
+    D -->|TimoxVasio| SC["SuperCollider<br/>IN 11–12 → Grains → OUT 5–6"]
+    SC -->|TimoxVasio| R
+    M -->|TimoxVasio| O["Interface audio · OUT 1–2"]
 ```
 
 ### 1. Choisir la sortie d’écoute dans TimoxVasio Control
@@ -31,15 +33,15 @@ Affectez le Master à **OUT 1–2**. Dans **Routing**, reliez cette paire aux so
 Depuis la racine du dépôt, dans PowerShell :
 
 ```powershell
-& 'C:\Program Files\SuperCollider-3.14.1\sclang.exe' -D .\examples\supercollider\grains_renoise.scd
+& 'C:\Program Files\SuperCollider-3.14.1\sclang.exe' -D .\examples\supercollider\grains_renoise.scd 11 5
 ```
 
 | Source | Destination |
 |---|---|
-| Renoise OUT **3–4** (départ) | scsynth IN **1–2** |
-| scsynth OUT **1–2** (signal traité) | Renoise IN **1–2** |
+| Renoise OUT **3–4** (départ) | scsynth IN **11–12** |
+| scsynth OUT **5–6** (signal traité) | Renoise IN **1–2** |
 
-Appliquez ces deux liaisons stéréo dans **Routing**. Pour changer de paires côté SC, ajoutez à la commande les numéros du premier canal d’entrée et du premier canal de sortie. Par exemple, `11 5` sélectionne les entrées **11–12** et les sorties **5–6**. Prévoyez ces canaux dans le profil SC et adaptez le câblage.
+Dans **Routing**, le profil **scsynth.exe** doit disposer d’au moins **12 entrées et 6 sorties** pour ce câblage. Validez les deux liaisons stéréo avec **Apply configuration**.
 
 ### 4. Configurer le mixeur Renoise
 
