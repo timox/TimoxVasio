@@ -6,7 +6,7 @@ local prefs = renoise.Document.create("TimoxScFx") {
 }
 tool.preferences = prefs
 
-local examples = [[// Alternatives: replace the active function with one line below, then Evaluate.
+local examples = [[// Alternatives: replace the active function with one line below, then click Évaluer le code.
 // { |input| LPF.ar(input, 1800) }                       // Low-pass · 1.8 kHz
 // { |input| (input * 3).tanh * 0.4 }                   // Saturation
 // { |input| FreeVerb2.ar(input[0], input[1], 1, 0.8) }  // Stereo reverb · 100% wet]]
@@ -119,7 +119,7 @@ local function start(i, p)
   local cmd = "node.exe " .. shell_path(tool.bundle_path .. "supervisor.mjs") .. " " ..
     shell_path(run.dir) .. (" %d %d %d %d 2>&1"):format(p.send,p.ret,p.port,i)
   run.pipe = assert(io.popen(cmd, "r"))
-  runs[i], messages[i] = run, "Starting..."
+  runs[i], messages[i] = run, "Démarrage de SuperCollider…"
   last_dir[i] = run.dir
   status()
 end
@@ -243,8 +243,8 @@ local function show()
       vb:text{text="SuperCollider in Program Files · TimoxVasio engine running · free stereo return"},
       vb:multiline_textfield{id="code",text="",width=620,height=170,font="mono"},
       vb:text{text="Notes"},vb:multiline_textfield{id="notes",text="",width=620,height=60},
-      vb:row {spacing=6,vb:button{id="start",text="Start",notifier=on_error(function() start(selected,capture()); monitor() end)},
-        vb:button{id="apply",text="Evaluate",active=false,notifier=on_error(function() queue_edit(runs[selected],vb.views.code.text) end)},
+      vb:row {spacing=6,vb:button{id="start",text="Start SC",notifier=on_error(function() start(selected,capture()); monitor() end)},
+        vb:button{id="apply",text="Évaluer le code",active=false,notifier=on_error(function() queue_edit(runs[selected],vb.views.code.text) end)},
         vb:button{id="stop",text="Stop",active=false,notifier=on_error(function() stop(selected) end)},
         vb:button{text="Track setup",notifier=function()
           local p=capture()

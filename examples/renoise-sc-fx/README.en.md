@@ -29,7 +29,7 @@ This example uses **OUT 3–4** for the send, **IN 3–4** for the return and **
 | SC Return | Create a regular track. Insert **#Line Input**, select stereo IN 3–4 and enable both channels. | Master |
 | Master | | TimoxVasio OUT 1–2, connected to the monitoring output in Control |
 
-Create **SC Send** before selecting it as Receiver. The return track feeds the master directly. In **Tools → TimoxVasio → SC FX**, select **Send OUT 3–4** and **Return IN 3–4**, then press **Start**. Adjust the send with **#Send Amount** and the wet level with the **SC Return** fader. [Renoise routing devices](https://tutorials.renoise.com/wiki/Routing_Devices)
+Create **SC Send** before selecting it as Receiver. The return track feeds the master directly. In **Tools → TimoxVasio → SC FX**, select **Send OUT 3–4** and **Return IN 3–4**, then press **Start SC**. Adjust the send with **#Send Amount** and the wet level with the **SC Return** fader. [Renoise routing devices](https://tutorials.renoise.com/wiki/Routing_Devices)
 
 ### Presets and song startup
 
@@ -37,11 +37,11 @@ Name the effect, enter the SC function and add session details under **Notes**. 
 
 Enable **Lancer SC au chargement du morceau** for each preset to start with this song, then save the XRNS. On reopening, SC FX launches one dedicated server per selected preset. Give simultaneous effects separate return pairs and separate return tracks. For example, a second return on IN 5–6 requires six Renoise inputs. Closing the song stops its servers. Clearing the checkbox and saving the XRNS disables automatic launch for that preset. The XRNS stores references to the local library; moving the song to another computer also requires the library from the tool’s preferences.xml.
 
-**Evaluate** replaces the effect with the function shown in the editor. Its argument carries the two input channels. Return the processed signal from the function. **Stop** removes the four tool cables and closes its SC processes. Closing the window keeps the effect running. An occupied input prevents patching.
+**Évaluer le code** replaces the effect with the function shown in the editor. Its argument carries the two input channels. Return the processed signal from the function. **Stop** removes the four tool cables and closes its SC processes. Closing the window keeps the effect running. An occupied input prevents patching.
 
 The launcher reclaims its logical index after a PID change or engine reconnection. The index depends on the preset and the Renoise instance. When several Renoise instances use automatic identities, their opening order determines that identity.
 
-Replace the active function with one of the seven commented alternatives, remove its leading `//` and click **Evaluate**. After the low-pass filter, saturation and stereo reverb, four examples combine multiple operations.
+Replace the active function with one of the seven commented alternatives, remove its leading `//` and click **Évaluer le code**. After the low-pass filter, saturation and stereo reverb, four examples combine multiple operations.
 
 | Effect | Processing |
 |---|---|

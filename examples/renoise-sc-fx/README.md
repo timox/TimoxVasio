@@ -29,7 +29,7 @@ Cet exemple utilise **OUT 3–4** pour le départ, **IN 3–4** pour le retour e
 | SC Return | Créez une piste ordinaire. Insérez **#Line Input**, sélectionnez la paire IN 3–4 et activez les deux canaux. | Master |
 | Master | | TimoxVasio OUT 1–2, reliée au monitoring dans Control |
 
-Créez **SC Send** avant de la sélectionner comme Receiver. La piste de retour alimente directement le Master. Dans **Tools → TimoxVasio → SC FX**, sélectionnez **Send OUT 3–4** et **Return IN 3–4**, puis **Start**. Le paramètre **Amount** du #Send règle le niveau du départ. Le fader **SC Return** règle le niveau de l’effet. [Devices de routage Renoise](https://tutorials.renoise.com/wiki/Routing_Devices)
+Créez **SC Send** avant de la sélectionner comme Receiver. La piste de retour alimente directement le Master. Dans **Tools → TimoxVasio → SC FX**, sélectionnez **Send OUT 3–4** et **Return IN 3–4**, puis **Start SC**. Le paramètre **Amount** du #Send règle le niveau du départ. Le fader **SC Return** règle le niveau de l’effet. [Devices de routage Renoise](https://tutorials.renoise.com/wiki/Routing_Devices)
 
 ### Presets et ouverture du morceau
 
@@ -37,11 +37,11 @@ Nommez l’effet, saisissez la fonction SC et ajoutez vos indications dans **Not
 
 Cochez **Lancer SC au chargement du morceau** pour chaque preset voulu, puis enregistrez le XRNS. À la réouverture, SC FX lance un serveur dédié par preset coché. Prévoyez une paire d’entrées et une piste de retour distinctes par effet simultané. Par exemple, un second retour sur IN 5–6 demande six entrées dans le profil Renoise. Fermer le morceau arrête ses serveurs. Décochez la case et enregistrez le XRNS pour désactiver le lancement automatique de ce preset. Le XRNS référence la bibliothèque locale. Pour transférer le morceau sur une autre machine, copiez également la bibliothèque enregistrée dans le fichier preferences.xml du tool.
 
-**Evaluate** remplace l’effet par la fonction affichée. Son argument contient les deux canaux d’entrée. La fonction renvoie le signal traité. **Stop** retire les quatre câbles du tool et ferme ses processus SC. Fermer la fenêtre laisse l’effet actif. Un conflit sur une entrée interrompt le câblage.
+**Évaluer le code** remplace l’effet par la fonction affichée. Son argument contient les deux canaux d’entrée. La fonction renvoie le signal traité. **Stop** retire les quatre câbles du tool et ferme ses processus SC. Fermer la fenêtre laisse l’effet actif. Un conflit sur une entrée interrompt le câblage.
 
 Le lanceur retrouve son index logique après un changement de PID et le redemande après reconnexion au moteur. L’index dépend du preset et de l’instance Renoise. Avec plusieurs Renoise identifiés automatiquement, leur ordre d’ouverture détermine cette identité.
 
-Remplacez la fonction active par une des sept variantes en commentaire, retirez son préfixe `//`, puis cliquez sur **Evaluate**. Après le passe-bas, la saturation et la réverbération stéréo, quatre exemples combinent plusieurs opérations.
+Remplacez la fonction active par une des sept variantes en commentaire, retirez son préfixe `//`, puis cliquez sur **Évaluer le code**. Après le passe-bas, la saturation et la réverbération stéréo, quatre exemples combinent plusieurs opérations.
 
 | Effet | Traitement |
 |---|---|
