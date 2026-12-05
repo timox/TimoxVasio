@@ -20,7 +20,7 @@ flowchart LR
 
 1. Open **TimoxVasio Control → Audio setup → Clock**. Set **Clock source** to **Physical ASIO driver**.
 2. In the **ASIO** tab, open **Selected driver** and choose your audio interface driver.
-3. Return to **Clock**. Keep the sample rate and buffer size used by your session. The example session ran at **48,000 Hz** with a **512-frame** buffer.
+3. Return to **Clock**. Keep the sample rate and buffer size used by your session.
 4. If you see **Changes pending**, click **Apply configuration**. If the engine is stopped, click **Start audio engine**. Open **Routing** and locate your interface block.
 
 ### 2. Configure the Renoise channels
@@ -46,7 +46,7 @@ Wait for **SuperCollider 3 server ready**. Locate **scsynth.exe** in **Routing**
 | Snare copy to the effect | Renoise OUT **3–4** | scsynth IN **1–2** |
 | Grains back to the Renoise mixer | scsynth OUT **1–2** | Renoise IN **1–2** |
 
-**If you are using the tested session**, other applications already occupied the first SC channels. Its send uses **scsynth IN 11–12** and its return uses **scsynth OUT 5–6**. For this wiring, the **scsynth.exe** profile needs at least **12 inputs and 6 outputs**. Set them through **Configure process…** as for Renoise, then relaunch the script with `11 5` at the end of the command. Use the same Renoise channels shown in the table.
+For SC inputs **11–12** and outputs **5–6**, append `11 5` to the command and select those pairs in **Routing**. The SC profile needs at least 12 inputs and 6 outputs.
 
 ### 4. Mix the grains in Renoise
 
@@ -57,9 +57,7 @@ Wait for **SuperCollider 3 server ready**. Locate **scsynth.exe** in **Routing**
 
 ### Control the feedback
 
-In the example song, **S02** sends audio to SC and **Track 04** receives the grains. Two paths can feed the grains back into the effect. The multiband send on **Track 04** feeds **S01 → S02**. The `#Line Input` on **S03** also receives inputs **1–2** and sends them to outputs **3–4**.
-
-For a single pass, leave the line input on **Track 04** active, disable its multiband send and mute **S03**. To add feedback, leave that multiband send disabled, lower the **S03** fader fully, unmute the track and raise it slowly. **Track 04** now controls the level you hear and **S03** controls how much signal goes around again. Lower **S03** if repeats grow louder after the last hit.
+To add feedback, insert a `#Send` on **SC Grains** targeting **To SC**, with **Keep Source** enabled. Start with the send level at zero and raise it gradually.
 
 ## Multiband compressor
 

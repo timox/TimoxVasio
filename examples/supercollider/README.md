@@ -20,7 +20,7 @@ flowchart LR
 
 1. Ouvrez **TimoxVasio Control → Audio setup → Clock**. Dans **Clock source**, sélectionnez **Physical ASIO driver**.
 2. Dans l’onglet **ASIO**, ouvrez **Selected driver** et choisissez le pilote de votre interface audio.
-3. Revenez dans **Clock**. Gardez la fréquence et la taille de tampon de votre session. Le montage décrit ici a fonctionné à **48 000 Hz** avec **512 échantillons**.
+3. Revenez dans **Clock**. Gardez la fréquence et la taille de tampon de votre session.
 4. Si **Changes pending** est affiché, cliquez sur **Apply configuration**. Si le moteur est arrêté, cliquez sur **Start audio engine**. Ouvrez **Routing** : le bloc de votre interface doit apparaître.
 
 ### 2. Configurer les canaux de Renoise
@@ -46,7 +46,7 @@ Attendez **SuperCollider 3 server ready**. Le bloc **scsynth.exe** apparaît dan
 | Copie de la caisse claire vers l’effet | Renoise OUT **3–4** | scsynth IN **1–2** |
 | Grains vers le mixeur de Renoise | scsynth OUT **1–2** | Renoise IN **1–2** |
 
-**Si vous reprenez le montage testé**, d’autres applications utilisaient déjà les premiers canaux de SuperCollider. L’envoi arrive donc sur **scsynth IN 11–12** et le retour part de **scsynth OUT 5–6**. Pour ce câblage, le profil de **scsynth.exe** doit offrir au moins **12 entrées et 6 sorties**. Il se règle par **Configure process…**, comme celui de Renoise. Relancez le script avec `11 5` à la fin de la commande. Les canaux de Renoise restent ceux du tableau.
+Pour utiliser les entrées SC **11–12** et les sorties **5–6**, ajoutez `11 5` à la commande et choisissez ces paires dans **Routing**. Le profil SC doit disposer de 12 entrées et 6 sorties au minimum.
 
 ### 4. Doser les grains dans Renoise
 
@@ -57,9 +57,7 @@ Attendez **SuperCollider 3 server ready**. Le bloc **scsynth.exe** apparaît dan
 
 ### Doser la réinjection
 
-Dans le morceau testé, **S02** sert d’envoi vers SC et **Track 04** reçoit les grains. Deux chemins les réinjectent dans l’effet : l’envoi multibande de **Track 04** passe par **S01 → S02**, et le `#Line Input` de **S03** reprend lui aussi l’entrée **1–2** pour la renvoyer en sortie **3–4**.
-
-Pour entendre un seul passage, gardez le `#Line Input` de **Track 04** actif, désactivez son envoi multibande et coupez **S03**. Pour retrouver un feedback réglable, gardez l’envoi multibande de **Track 04** désactivé, baissez complètement le fader de **S03**, réactivez la piste et remontez-la doucement. **Track 04** règle alors le retour audible et **S03** la quantité réinjectée. Si les répétitions grossissent après la dernière frappe, baissez **S03**.
+Pour ajouter du feedback, insérez un `#Send` sur **Grains SC** vers **Vers SC**, en mode **Keep Source**. Partez d’un niveau d’envoi nul et augmentez-le progressivement.
 
 ## Compresseur multibande
 
