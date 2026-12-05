@@ -4,9 +4,7 @@
 
 ## A granular effects return in Renoise
 
-The aim is to add a grain tail to a snare and mix it in Renoise. At the end of the setup, you will hear the snare through the Master as usual. Raising a second fader will bring in the grains after each hit. Lowering it will leave the dry snare.
-
-Renoise sends a copy of the snare to SuperCollider, which turns it into grains. TimoxVasio carries that copy to the effect and returns the processed sound to a Renoise track. Only the final mix goes to your speakers or headphones. One stereo monitor output is enough.
+A Renoise send track feeds a granular effect in SuperCollider through TimoxVasio. The processed signal returns to a dedicated mixer track.
 
 ```mermaid
 flowchart LR
@@ -20,18 +18,18 @@ flowchart LR
 
 ### 1. Choose the monitor output in TimoxVasio Control
 
-1. Open **TimoxVasio Control → Audio setup → Clock**. Set **Clock source** to **Physical ASIO driver**. The audio interface supplies the sample clock.
-2. In the **ASIO** tab, open **Selected driver** and choose the driver for the interface connected to your speakers or headphones.
+1. Open **TimoxVasio Control → Audio setup → Clock**. Set **Clock source** to **Physical ASIO driver**.
+2. In the **ASIO** tab, open **Selected driver** and choose your audio interface driver.
 3. Return to **Clock**. Keep the sample rate and buffer size used by your session. The example session ran at **48,000 Hz** with a **512-frame** buffer.
 4. If you see **Changes pending**, click **Apply configuration**. If the engine is stopped, click **Start audio engine**. Open **Routing** and locate your interface block.
 
-### 2. Listen to Renoise before adding the effect
+### 2. Configure the Renoise channels
 
 In Renoise audio preferences, select **ASIO → TimoxVasio**. In the mixer, assign the **Master** to output pair **1–2**. In **Routing**, a **Renoise.exe** block should now appear alongside the interface.
 
 Renoise needs two output pairs, **1–2** for the Master and **3–4** for the send, and one input pair, **1–2** for the return. If channels are missing, right-click **Renoise.exe → Configure process…**. Set **Input channels** to at least **2** and **Output channels** to at least **4**. Click **Assign profile to this process** (or **Update assigned profile**), then reopen the driver in Renoise audio preferences.
 
-In **Routing**, right-click the graph background and select **Create a new connection**. Connect **Renoise OUT 1** to the left monitor output and **OUT 2** to the right. Hardware playback ports appear under **Inputs** on the interface block because they receive audio for playback. Keep these connections if they already exist. Click **Apply configuration** and play a passage in Renoise. **You should hear the song before continuing.**
+In **Routing**, right-click the graph background and select **Create a new connection**. Connect **Renoise OUT 1** to the left monitor output and **OUT 2** to the right. Hardware playback ports appear under **Inputs** on the interface block. Keep these connections if they already exist. Click **Apply configuration**.
 
 ### 3. Open SuperCollider and connect the send and return
 
@@ -41,7 +39,7 @@ Run the following command in PowerShell from the repository root, adjusting the 
 & 'C:\Program Files\SuperCollider-3.14.1\sclang.exe' -D .\examples\supercollider\grains_renoise.scd
 ```
 
-Wait for **SuperCollider 3 server ready**. The **scsynth.exe** block in **Routing** is the server that produces the grains. Use **Create a new connection** to add the two connections below, left to left and right to right. Click **Apply configuration**.
+Wait for **SuperCollider 3 server ready**. Locate **scsynth.exe** in **Routing**. Use **Create a new connection** to add the two connections below, left to left and right to right. Click **Apply configuration**.
 
 | Signal | Source | Destination |
 |---|---|---|

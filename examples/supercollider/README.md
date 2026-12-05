@@ -4,9 +4,7 @@ Français · [English](README.en.md)
 
 ## Un retour de grains dans Renoise
 
-Vous voulez ajouter une traîne de grains à la caisse claire et la doser dans Renoise. À la fin du montage, vous entendrez la caisse claire sur le Master comme d’habitude. En montant un deuxième fader, vous ajouterez les grains après chaque frappe. En baissant ce fader, vous retrouverez le son sec.
-
-Pour y arriver, Renoise envoie une copie de la caisse claire à SuperCollider, qui la transforme en grains. TimoxVasio transporte cette copie à l’aller, puis ramène le son traité sur une piste de Renoise. Seul le mix final part vers vos enceintes ou votre casque. Une sortie d’écoute stéréo suffit.
+Une piste d’envoi de Renoise alimente un effet granulaire dans SuperCollider via TimoxVasio. Le signal traité revient sur une piste dédiée du mixeur.
 
 ```mermaid
 flowchart LR
@@ -20,18 +18,18 @@ flowchart LR
 
 ### 1. Choisir la sortie d’écoute dans TimoxVasio Control
 
-1. Ouvrez **TimoxVasio Control → Audio setup → Clock**. Dans **Clock source**, sélectionnez **Physical ASIO driver**. L’interface fixe la cadence à laquelle le moteur traite les échantillons audio.
-2. Dans l’onglet **ASIO**, ouvrez **Selected driver** et choisissez le pilote de l’interface sur laquelle vos enceintes ou votre casque sont branchés.
+1. Ouvrez **TimoxVasio Control → Audio setup → Clock**. Dans **Clock source**, sélectionnez **Physical ASIO driver**.
+2. Dans l’onglet **ASIO**, ouvrez **Selected driver** et choisissez le pilote de votre interface audio.
 3. Revenez dans **Clock**. Gardez la fréquence et la taille de tampon de votre session. Le montage décrit ici a fonctionné à **48 000 Hz** avec **512 échantillons**.
 4. Si **Changes pending** est affiché, cliquez sur **Apply configuration**. Si le moteur est arrêté, cliquez sur **Start audio engine**. Ouvrez **Routing** : le bloc de votre interface doit apparaître.
 
-### 2. Faire entendre Renoise avant d’ajouter l’effet
+### 2. Configurer les canaux de Renoise
 
 Dans les préférences audio de Renoise, choisissez **ASIO → TimoxVasio**. Dans le mixeur, affectez le **Master** à la première paire de sorties **1–2**. Dans **Routing**, vous devez maintenant voir un bloc **Renoise.exe** en plus de celui de l’interface.
 
 Prévoyez deux paires de sorties pour Renoise : **1–2** pour le Master et **3–4** pour l’envoi. Une paire d’entrées **1–2** suffira au retour. Si ces canaux manquent, faites un clic droit sur **Renoise.exe → Configure process…**. Réglez **Input channels** à au moins **2** et **Output channels** à au moins **4**. Cliquez sur **Assign profile to this process** (ou **Update assigned profile**), puis rouvrez le pilote dans les préférences audio de Renoise.
 
-Dans **Routing**, faites un clic droit sur le fond du graphe et choisissez **Create a new connection**. Reliez **Renoise OUT 1** à la sortie d’écoute gauche de votre interface et **OUT 2** à la droite. Les prises de lecture de l’interface figurent sous **Inputs** dans son bloc : c’est là que le son entre pour être joué. Si ces connexions existent déjà, conservez-les. Cliquez sur **Apply configuration** et lancez un passage dans Renoise. **Vous devez entendre le morceau avant de continuer.**
+Dans **Routing**, faites un clic droit sur le fond du graphe et choisissez **Create a new connection**. Reliez **Renoise OUT 1** à la sortie d’écoute gauche de votre interface et **OUT 2** à la droite. Les prises de lecture de l’interface figurent sous **Inputs** dans son bloc. Si ces connexions existent déjà, conservez-les. Cliquez sur **Apply configuration**.
 
 ### 3. Ouvrir SuperCollider et câbler l’aller-retour
 
@@ -41,7 +39,7 @@ Depuis la racine du dépôt, lancez le script dans PowerShell. Adaptez le chemin
 & 'C:\Program Files\SuperCollider-3.14.1\sclang.exe' -D .\examples\supercollider\grains_renoise.scd
 ```
 
-Attendez **SuperCollider 3 server ready**. Le bloc **scsynth.exe** apparaît dans **Routing** : c’est le serveur qui produit les grains. Par le même menu **Create a new connection**, ajoutez les deux liaisons ci-dessous, gauche vers gauche et droite vers droite. Cliquez sur **Apply configuration**.
+Attendez **SuperCollider 3 server ready**. Le bloc **scsynth.exe** apparaît dans **Routing**. Par le même menu **Create a new connection**, ajoutez les deux liaisons ci-dessous, gauche vers gauche et droite vers droite. Cliquez sur **Apply configuration**.
 
 | Trajet | Source | Destination |
 |---|---|---|
