@@ -7,7 +7,7 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { client, claim, cablePlan, localApi, updateRoutes } from './routing.mjs';
 
-const [session, sendValue, returnValue, apiValue] = process.argv.slice(2);
+const [session, sendValue, returnValue, apiValue, presetValue = '1'] = process.argv.slice(2);
 const file = name => path.join(session, name);
 const note = message => fs.writeFileSync(file('status'), message);
 const processes = [];
@@ -91,12 +91,20 @@ try {
   log = fs.openSync(file('sc.log'), 'w');
   note('Identifying Renoise...');
   const hostPid = await watchRenoise();
-  const initial = await api.state();
+  const preset = Number(presetValue);
+  if (!Number.isInteger(preset) || preset < 1 || preset > 65535) throw new Error('Invalid preset index.');
+  note('Waiting for Renoise ASIO and TimoxVasio...');
+  const initial = await until(async () => {
+    let state;
+    try { state = await api.state(); } catch { return; }
+    if (client(state, hostPid, 'renoise.exe')) return state;
+  }, 'Renoise ASIO or TimoxVasio unavailable.');
   const host = client(initial, hostPid, 'renoise.exe');
   if (typeof host?.routingInstance !== 'string') throw new Error('Open TimoxVasio 1.3.2 stable as the Renoise ASIO device.');
   if (![send, send + 1].every(ch => host.outputChannels.includes(ch)) ||
       ![ret, ret + 1].every(ch => host.inputChannels.includes(ch))) throw new Error('Renoise send or return channels unavailable.');
-  const slot = 1 + createHash('sha256').update('com.timoxvasio.scfx/' + host.routingInstance).digest().readUInt32LE() % 65535;
+  const base = createHash('sha256').update('com.timoxvasio.scfx/' + host.routingInstance).digest().readUInt32LE();
+  const slot = 1 + (base + preset - 1) % 65535;
   const dir = scDirectory();
   const port = await freeUdpPort();
   note('Starting SuperCollider...');

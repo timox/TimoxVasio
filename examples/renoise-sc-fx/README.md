@@ -8,7 +8,7 @@ Le tool lance un serveur SuperCollider dédié à un départ stéréo. La foncti
 flowchart LR
     P["Piste · #Send"] --> D["Départ Renoise · OUT 3–4"]
     D -->|TimoxVasio| S["scsynth · IN 1–2 → effet → OUT 1–2"]
-    S -->|TimoxVasio| R["Retour Renoise · #Line Input 1–2"]
+    S -->|TimoxVasio| R["Retour Renoise · #Line Input 3–4"]
     R --> M["Master · OUT 1–2"]
 ```
 
@@ -18,16 +18,28 @@ Windows x64, Renoise API 6.2, TimoxVasio 1.3.2 stable avec le moteur actif, Node
 
 Réservez une paire de sorties pour le départ et une paire d’entrées libre pour le retour. Si IN 1–2 est occupée, activez quatre entrées dans le profil Renoise et sélectionnez **3–4** dans **Return IN** et **#Line Input**.
 
-### Configuration
+### Créer la piste de retour d’effet dans Renoise
 
-1. Dans TimoxVasio Control, sélectionnez l’horloge et la sortie de monitoring de la session.
-2. Sélectionnez **ASIO → TimoxVasio** dans Renoise. Dans **Routing → Configure process…**, le profil de Renoise doit ouvrir au moins **4 sorties / 2 entrées**, celui de scsynth **2 sorties / 2 entrées**. Une modification du profil prend effet à la prochaine ouverture du pilote par le processus.
-3. Affectez le Master à **OUT 1–2** et reliez cette paire au monitoring dans Control. Affectez une piste de départ à **OUT 3–4**. Placez un **#Send** sur la piste source. Sur une piste distincte routée au Master, insérez **#Line Input** sur la paire de retour choisie. Un renvoi de cette piste vers le départ refermerait la boucle.
-4. Ouvrez le XRNX dans Renoise. Dans **Tools → TimoxVasio → SC FX**, **Start** lance SC et câble les deux paires. **Send OUT** et **Return IN** sélectionnent les paires stéréo. Le port API par défaut est **52525**.
+Cet exemple utilise **OUT 3–4** pour le départ, **IN 3–4** pour le retour et **OUT 1–2** pour le Master. Dans TimoxVasio Control, activez quatre entrées et quatre sorties dans le profil Renoise et au moins deux de chaque dans le profil scsynth. Sélectionnez TimoxVasio comme pilote ASIO dans Renoise. Un changement de profil prend effet à la prochaine ouverture du pilote.
+
+| Piste | Device | Routage du mixeur |
+|---|---|---|
+| Source | Insérez **#Send** dans Track Effects. Sélectionnez **SC Send** comme **Receiver** et **Keep Source** pour un traitement parallèle. | Master |
+| SC Send | Créez une **Send Track** et nommez-la **SC Send**. | TimoxVasio OUT 3–4 |
+| SC Return | Créez une piste ordinaire. Insérez **#Line Input**, sélectionnez la paire IN 3–4 et activez les deux canaux. | Master |
+| Master | | TimoxVasio OUT 1–2, reliée au monitoring dans Control |
+
+Créez **SC Send** avant de la sélectionner comme Receiver. La piste de retour alimente directement le Master. Dans **Tools → TimoxVasio → SC FX**, sélectionnez **Send OUT 3–4** et **Return IN 3–4**, puis **Start**. Le paramètre **Amount** du #Send règle le niveau du départ. Le fader **SC Return** règle le niveau de l’effet. [Devices de routage Renoise](https://tutorials.renoise.com/wiki/Routing_Devices)
+
+### Presets et ouverture du morceau
+
+Nommez l’effet, saisissez la fonction SC et ajoutez vos indications dans **Notes**. **Save** met à jour le preset sélectionné. **Save as new** conserve une variante distincte. La bibliothèque locale enregistre le code, les notes, les paires stéréo et le port API de chaque preset.
+
+Cochez **Lancer SC au chargement du morceau** pour chaque preset voulu, puis enregistrez le XRNS. À la réouverture, SC FX lance un serveur dédié par preset coché. Prévoyez une paire d’entrées et une piste de retour distinctes par effet simultané. Par exemple, un second retour sur IN 5–6 demande six entrées dans le profil Renoise. Fermer le morceau arrête ses serveurs. Décochez la case et enregistrez le XRNS pour désactiver le lancement automatique de ce preset. Le XRNS référence la bibliothèque locale. Pour transférer le morceau sur une autre machine, copiez également la bibliothèque enregistrée dans le fichier preferences.xml du tool.
 
 **Evaluate** remplace l’effet par la fonction affichée. Son argument contient les deux canaux d’entrée. La fonction renvoie le signal traité. **Stop** retire les quatre câbles du tool et ferme ses processus SC. Fermer la fenêtre laisse l’effet actif. Un conflit sur une entrée interrompt le câblage.
 
-Le lanceur retrouve son index logique après un changement de PID et le redemande après reconnexion au moteur. L’index dérive de l’identité de routage de l’instance Renoise. Avec plusieurs Renoise identifiés automatiquement, leur ordre d’ouverture détermine cette identité.
+Le lanceur retrouve son index logique après un changement de PID et le redemande après reconnexion au moteur. L’index dépend du preset et de l’instance Renoise. Avec plusieurs Renoise identifiés automatiquement, leur ordre d’ouverture détermine cette identité.
 
 Remplacez la fonction active par une des sept variantes en commentaire, retirez son préfixe `//`, puis cliquez sur **Evaluate**. Après le passe-bas, la saturation et la réverbération stéréo, quatre exemples combinent plusieurs opérations.
 
