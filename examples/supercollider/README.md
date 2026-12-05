@@ -165,7 +165,7 @@ Control relie la sortie de l'application aux entrées de `scsynth.exe`, puis la 
 
 - **Entrée / Sortie** : gains en dB, lissés pour éviter les clics.
 - **Coupures** : 200 Hz (bas/médium) et 2 kHz (médium/aigu).
-- **Seuil et ratio** de chaque bande. Au-dessus du seuil, le gain baisse selon le ratio.
+- **Par bande** — seuil et ratio réglables (par défaut −18 dBFS et 3:1). Attaque fixe de 10 ms, relâchement fixe de 200 ms.
 - **Bypass** : court-circuite la compression ; le gain de sortie et le limiteur restent actifs.
 
 ## Piloter depuis Node.js
@@ -212,11 +212,8 @@ $player = New-Object System.Media.SoundPlayer('C:\audio\sortie-compressee.wav')
 $player.PlaySync()
 ```
 
-## Limites
+## Vérification du compresseur
 
-- Démonstration, pas un outil de mastering : un seul compresseur par bande, sans
-  réglage d'attaque ni de relâchement.
-- Le traitement ajoute un bloc de latence, comme tout passage par un pilote ASIO.
 - Testé hors ligne sur un signal synthétique et trois boucles WAV stéréo. Le
   démarrage interactif de SuperCollider et l'ouverture de l'interface ont été
   vérifiés avec TimoxVasio ; le routage audio complet depuis un DAW reste à tester.

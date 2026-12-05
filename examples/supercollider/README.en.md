@@ -122,7 +122,7 @@ Select TimoxVasio for the DAW stereo output. In Control, route that output to th
 
 - **Input and output gain** are in dB and smoothed to avoid clicks.
 - **Crossovers** default to 200 Hz and 2 kHz.
-- **Threshold and ratio** set the gain reduction above the threshold for each band.
+- **Per band:** adjustable threshold and ratio (defaults: −18 dBFS and 3:1). Fixed attack (10 ms) and release (200 ms).
 - **Bypass** disables compression while retaining output gain and limiting.
 
 ## Control from Node.js
@@ -159,9 +159,7 @@ $player = New-Object System.Media.SoundPlayer('C:\audio\compressed.wav')
 $player.PlaySync()
 ```
 
-## Compressor limitations and verification
+## Compressor verification
 
-- Each band has one compressor with fixed attack and release.
-- The ASIO processing path adds one block of latency.
 - Offline checks used a synthetic signal and three stereo WAV loops. Interactive server startup and the GUI were checked with TimoxVasio. End-to-end routing from a DAW remains unverified for the compressor example.
 - WebSocket control in this example has not been tested against a live engine.
