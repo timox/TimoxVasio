@@ -20,8 +20,8 @@ Les numéros de canaux sont **propres à chaque application**. Renoise peut envo
 
 ## 1. Isoler la piste dans Renoise
 
-1. Dans **TimoxVasio Control → Audio setup**, choisissez la SSL 12 comme périphérique physique et démarrez l’audio. Reprenez la fréquence et la taille de tampon de votre session.
-2. Dans les préférences audio de Renoise, sélectionnez **ASIO**, puis **TimoxVasio**. Renoise doit disposer d’au moins quatre canaux de sortie. Si vous venez de modifier son allocation dans Control, rouvrez le pilote dans Renoise.
+1. Préparez d’abord l’écoute. Suivez les [étapes 1 et 2 de la configuration de TimoxVasio](../examples/supercollider/README.md#1-choisir-la-sortie-découte-dans-timoxvasio-control) pour choisir votre interface, démarrer le moteur, configurer Renoise et relier son Master. Dans cet exemple, l’écoute passe par la SSL 12.
+2. Jouez le morceau avec la basse encore sur le Master. Vérifiez que vous entendez le mix sur les sorties **1–2** et que Renoise propose une deuxième paire **3–4**. Vous pouvez maintenant envoyer la basse au compresseur.
 3. Dans **Mix**, repérez la tranche **Basse**. Dans son sélecteur de routage de sortie, choisissez la deuxième paire matérielle **3–4**. Laissez les autres pistes sur **Master**, affecté à la première paire **1–2**. Une piste affectée à une sortie dédiée contourne les effets du Master Renoise. [Manuel du mixeur Renoise](https://tutorials.renoise.com/wiki/Mixer)
 
 ## 2. Démarrer le serveur depuis PowerShell

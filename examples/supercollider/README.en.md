@@ -4,45 +4,58 @@
 
 ## A granular effects return in Renoise
 
-Keep the dry snare on the Renoise Master and bring in a stereo grain tail on its own fader. Only the monitor mix needs physical outputs. TimoxVasio carries the send and return between the applications.
+The aim is to add a grain tail to a snare and mix it in Renoise. At the end of the setup, you will hear the snare through the Master as usual. Raising a second fader will bring in the grains after each hit. Lowering it will leave the dry snare.
+
+Renoise sends a copy of the snare to SuperCollider, which turns it into grains. TimoxVasio carries that copy to the effect and returns the processed sound to a Renoise track. Only the final mix goes to your speakers or headphones. One stereo monitor output is enough.
 
 ```mermaid
 flowchart LR
     C["Snare"] --> M["Renoise Master"]
-    C -->|"#Send · Keep Source"| E["To SC · outputs 3–4"]
-    E -->|"TimoxVasio · SC inputs 11–12"| SC["SuperCollider · grains"]
-    SC -->|"TimoxVasio · SC outputs 5–6"| R["SC Grains · Renoise inputs 1–2"]
+    C -->|"Copy via send"| E["To SC track"]
+    E -->|"TimoxVasio"| SC["SuperCollider · grain effect"]
+    SC -->|"TimoxVasio"| R["SC Grains track · return fader"]
     R --> M
-    M -->|"TimoxVasio · Renoise outputs 1–2"| H["Stereo monitors"]
+    M --> H["Speakers or headphones"]
 ```
 
-### Start SuperCollider
+### 1. Choose the monitor output in TimoxVasio Control
 
-In TimoxVasio Control, start the engine with your usual monitor outputs. The example session ran at 48 kHz with a 512-frame buffer. In the application profiles, allocate at least **2 inputs and 4 outputs** to `Renoise.exe` and **12 inputs and 6 outputs** to `scsynth.exe`. After changing a profile, reopen the ASIO driver in Renoise and restart SuperCollider so the new channels become available.
+1. Open **TimoxVasio Control → Audio setup → Clock**. Set **Clock source** to **Physical ASIO driver**. The audio interface supplies the sample clock.
+2. In the **ASIO** tab, open **Selected driver** and choose the driver for the interface connected to your speakers or headphones.
+3. Return to **Clock**. Keep the sample rate and buffer size used by your session. The example session ran at **48,000 Hz** with a **512-frame** buffer.
+4. If you see **Changes pending**, click **Apply configuration**. If the engine is stopped, click **Start audio engine**. Open **Routing** and locate your interface block.
 
-Run this command in PowerShell from the repository root. Adjust the executable path to match your installation and wait for `SuperCollider 3 server ready`.
+### 2. Listen to Renoise before adding the effect
+
+In Renoise audio preferences, select **ASIO → TimoxVasio**. In the mixer, assign the **Master** to output pair **1–2**. In **Routing**, a **Renoise.exe** block should now appear alongside the interface.
+
+Renoise needs two output pairs, **1–2** for the Master and **3–4** for the send, and one input pair, **1–2** for the return. If channels are missing, right-click **Renoise.exe → Configure process…**. Set **Input channels** to at least **2** and **Output channels** to at least **4**. Click **Assign profile to this process** (or **Update assigned profile**), then reopen the driver in Renoise audio preferences.
+
+In **Routing**, right-click the graph background and select **Create a new connection**. Connect **Renoise OUT 1** to the left monitor output and **OUT 2** to the right. Hardware playback ports appear under **Inputs** on the interface block because they receive audio for playback. Keep these connections if they already exist. Click **Apply configuration** and play a passage in Renoise. **You should hear the song before continuing.**
+
+### 3. Open SuperCollider and connect the send and return
+
+Run the following command in PowerShell from the repository root, adjusting the SuperCollider path for your installation. It uses SC channels **1–2** in both directions. Use these pairs if they are free in your graph.
 
 ```powershell
-& 'C:\Program Files\SuperCollider-3.14.1\sclang.exe' -D .\examples\supercollider\grains_renoise.scd 11 5
+& 'C:\Program Files\SuperCollider-3.14.1\sclang.exe' -D .\examples\supercollider\grains_renoise.scd
 ```
 
-The arguments `11 5` select SC inputs **11–12** and outputs **5–6**, which were free in the example session. On an empty graph, omit both arguments to use **1–2** in each direction and change the SC channels in the table accordingly. If SuperCollider lists the driver under a different name from `ASIO : TimoxVasio`, set `$env:TIMOX_DEVICE` to that name before starting the script.
-
-### Connect the TimoxVasio graph
+Wait for **SuperCollider 3 server ready**. The **scsynth.exe** block in **Routing** is the server that produces the grains. Use **Create a new connection** to add the two connections below, left to left and right to right. Click **Apply configuration**.
 
 | Signal | Source | Destination |
 |---|---|---|
-| Effects send | Renoise OUT **3–4** | scsynth IN **11–12** |
-| Effects return | scsynth OUT **5–6** | Renoise IN **1–2** |
-| Monitor mix | Renoise OUT **1–2** | Physical monitor outputs L/R |
+| Snare copy to the effect | Renoise OUT **3–4** | scsynth IN **1–2** |
+| Grains back to the Renoise mixer | scsynth OUT **1–2** | Renoise IN **1–2** |
 
-### Set up three tracks in Renoise
+**If you are using the tested session**, other applications already occupied the first SC channels. Its send uses **scsynth IN 11–12** and its return uses **scsynth OUT 5–6**. For this wiring, the **scsynth.exe** profile needs at least **12 inputs and 6 outputs**. Set them through **Configure process…** as for Renoise, then relaunch the script with `11 5` at the end of the command. Use the same Renoise channels shown in the table.
 
-1. **Snare** — Route the track to the Master. Add a `#Send` targeting a send track named **To SC**. Select **Keep Source** to retain the dry snare.
-2. **To SC** — In the mixer, assign this send track to the TimoxVasio output pair **3–4**.
-3. **SC Grains** — Create a regular track and lower its fader. Add a stereo `#Line Input` on inputs **1–2** in **L+R** mode. Route this track to the Master and the Master to outputs **1–2**.
+### 4. Mix the grains in Renoise
 
-Play a few widely spaced snare hits. Raise the snare send, then the **SC Grains** fader. Listen for grains after each hit. Muting the return should remove the tail while leaving the dry snare audible.
+1. Create a **Send** track named **To SC** and assign its mixer output to **3–4**.
+2. On the **snare**, add a **#Send** targeting **To SC** and select **Keep Source**. The dry snare continues to the Master.
+3. Create a regular track named **SC Grains**. Lower its fader, add **#Line Input**, select stereo input **1–2** in **L+R** mode and route the track to the Master.
+4. Play a few widely spaced hits. Raise the snare send and then the **SC Grains** fader. Mute the return track. The tail should disappear while the snare remains audible.
 
 ### Control the feedback
 
@@ -111,7 +124,7 @@ Ticks begin after a MIDI destination is configured and the audio reference is ca
 3. Place the cursor inside the parenthesized block and press Ctrl+Enter.
 4. The server opens TimoxVasio with two inputs and two outputs, then opens the controls.
 
-If needed, set `TIMOX_DEVICE` to the device name listed by `ServerOptions.devices` in sclang. Select TimoxVasio for the DAW stereo output. In Control, route that output to the inputs of `scsynth.exe`, then route the SC output to your physical monitor pair.
+Select TimoxVasio for the DAW stereo output. In Control, route that output to the inputs of `scsynth.exe`, then route the SC output to your physical monitor pair.
 
 ## Compressor controls
 

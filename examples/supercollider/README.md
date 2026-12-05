@@ -4,45 +4,58 @@ Français · [English](README.en.md)
 
 ## Un retour de grains dans Renoise
 
-Gardez la caisse claire sur le Master et ajoutez-lui une traîne de grains stéréo sur un fader séparé. Il suffit de deux canaux physiques pour l’écoute. L’envoi et le retour utilisent les canaux virtuels de TimoxVasio.
+Vous voulez ajouter une traîne de grains à la caisse claire et la doser dans Renoise. À la fin du montage, vous entendrez la caisse claire sur le Master comme d’habitude. En montant un deuxième fader, vous ajouterez les grains après chaque frappe. En baissant ce fader, vous retrouverez le son sec.
+
+Pour y arriver, Renoise envoie une copie de la caisse claire à SuperCollider, qui la transforme en grains. TimoxVasio transporte cette copie à l’aller, puis ramène le son traité sur une piste de Renoise. Seul le mix final part vers vos enceintes ou votre casque. Une sortie d’écoute stéréo suffit.
 
 ```mermaid
 flowchart LR
     C["Caisse claire"] --> M["Master Renoise"]
-    C -->|"#Send · Keep Source"| E["Vers SC · sortie 3–4"]
-    E -->|"TimoxVasio · entrée SC 11–12"| SC["SuperCollider · grains"]
-    SC -->|"TimoxVasio · sortie SC 5–6"| R["Grains SC · entrée Renoise 1–2"]
+    C -->|"Copie par un envoi"| E["Piste Vers SC"]
+    E -->|"TimoxVasio"| SC["SuperCollider · effet de grains"]
+    SC -->|"TimoxVasio"| R["Piste Grains SC · fader de retour"]
     R --> M
-    M -->|"TimoxVasio · sortie Renoise 1–2"| H["Écoute stéréo"]
+    M --> H["Enceintes ou casque"]
 ```
 
-### Démarrer SuperCollider
+### 1. Choisir la sortie d’écoute dans TimoxVasio Control
 
-Dans TimoxVasio Control, démarrez le moteur sur votre sortie d’écoute habituelle. Le montage testé tourne à 48 kHz avec un tampon de 512 échantillons. Dans les profils d’application, prévoyez au moins **2 entrées et 4 sorties** pour `Renoise.exe`, **12 entrées et 6 sorties** pour `scsynth.exe`. Ces canaux sont virtuels. Après un changement de profil, rouvrez le pilote ASIO dans Renoise et relancez SuperCollider pour que les nouvelles paires apparaissent.
+1. Ouvrez **TimoxVasio Control → Audio setup → Clock**. Dans **Clock source**, sélectionnez **Physical ASIO driver**. L’interface fixe la cadence à laquelle le moteur traite les échantillons audio.
+2. Dans l’onglet **ASIO**, ouvrez **Selected driver** et choisissez le pilote de l’interface sur laquelle vos enceintes ou votre casque sont branchés.
+3. Revenez dans **Clock**. Gardez la fréquence et la taille de tampon de votre session. Le montage décrit ici a fonctionné à **48 000 Hz** avec **512 échantillons**.
+4. Si **Changes pending** est affiché, cliquez sur **Apply configuration**. Si le moteur est arrêté, cliquez sur **Start audio engine**. Ouvrez **Routing** : le bloc de votre interface doit apparaître.
 
-Depuis la racine du dépôt, lancez l’effet dans PowerShell et attendez `SuperCollider 3 server ready`. Adaptez le chemin de `sclang.exe` à votre installation.
+### 2. Faire entendre Renoise avant d’ajouter l’effet
+
+Dans les préférences audio de Renoise, choisissez **ASIO → TimoxVasio**. Dans le mixeur, affectez le **Master** à la première paire de sorties **1–2**. Dans **Routing**, vous devez maintenant voir un bloc **Renoise.exe** en plus de celui de l’interface.
+
+Prévoyez deux paires de sorties pour Renoise : **1–2** pour le Master et **3–4** pour l’envoi. Une paire d’entrées **1–2** suffira au retour. Si ces canaux manquent, faites un clic droit sur **Renoise.exe → Configure process…**. Réglez **Input channels** à au moins **2** et **Output channels** à au moins **4**. Cliquez sur **Assign profile to this process** (ou **Update assigned profile**), puis rouvrez le pilote dans les préférences audio de Renoise.
+
+Dans **Routing**, faites un clic droit sur le fond du graphe et choisissez **Create a new connection**. Reliez **Renoise OUT 1** à la sortie d’écoute gauche de votre interface et **OUT 2** à la droite. Les prises de lecture de l’interface figurent sous **Inputs** dans son bloc : c’est là que le son entre pour être joué. Si ces connexions existent déjà, conservez-les. Cliquez sur **Apply configuration** et lancez un passage dans Renoise. **Vous devez entendre le morceau avant de continuer.**
+
+### 3. Ouvrir SuperCollider et câbler l’aller-retour
+
+Depuis la racine du dépôt, lancez le script dans PowerShell. Adaptez le chemin de SuperCollider à votre installation. Cette commande utilise la paire **1–2** de SuperCollider dans chaque sens ; utilisez-la si ces canaux sont libres dans votre graphe.
 
 ```powershell
-& 'C:\Program Files\SuperCollider-3.14.1\sclang.exe' -D .\examples\supercollider\grains_renoise.scd 11 5
+& 'C:\Program Files\SuperCollider-3.14.1\sclang.exe' -D .\examples\supercollider\grains_renoise.scd
 ```
 
-`11 5` sélectionne l’entrée SC **11–12** et la sortie SC **5–6**. Ces paires étaient libres dans la session testée. Sur un graphe vide, vous pouvez utiliser **1–2** dans les deux sens en omettant les arguments et en adaptant les deux lignes SC du tableau. Si le pilote porte un autre nom que `ASIO : TimoxVasio`, définissez `$env:TIMOX_DEVICE` avec le nom affiché par SuperCollider avant de lancer la commande.
+Attendez **SuperCollider 3 server ready**. Le bloc **scsynth.exe** apparaît dans **Routing** : c’est le serveur qui produit les grains. Par le même menu **Create a new connection**, ajoutez les deux liaisons ci-dessous, gauche vers gauche et droite vers droite. Cliquez sur **Apply configuration**.
 
-### Câbler le graphe TimoxVasio
-
-| Signal | Source | Destination |
+| Trajet | Source | Destination |
 |---|---|---|
-| Envoi vers les grains | Renoise OUT **3–4** | scsynth IN **11–12** |
-| Retour de grains | scsynth OUT **5–6** | Renoise IN **1–2** |
-| Écoute du morceau | Renoise OUT **1–2** | Sortie physique d’écoute gauche/droite |
+| Copie de la caisse claire vers l’effet | Renoise OUT **3–4** | scsynth IN **1–2** |
+| Grains vers le mixeur de Renoise | scsynth OUT **1–2** | Renoise IN **1–2** |
 
-### Régler les trois pistes dans Renoise
+**Si vous reprenez le montage testé**, d’autres applications utilisaient déjà les premiers canaux de SuperCollider. L’envoi arrive donc sur **scsynth IN 11–12** et le retour part de **scsynth OUT 5–6**. Pour ce câblage, le profil de **scsynth.exe** doit offrir au moins **12 entrées et 6 sorties**. Il se règle par **Configure process…**, comme celui de Renoise. Relancez le script avec `11 5` à la fin de la commande. Les canaux de Renoise restent ceux du tableau.
 
-1. **Caisse claire** — laissez sa sortie sur le Master. Ajoutez un `#Send` vers une piste Send nommée **Vers SC** et sélectionnez **Keep Source**. La caisse claire sèche reste audible.
-2. **Vers SC** — dans le mixeur, affectez la sortie de cette piste à la paire matérielle **3–4** du pilote TimoxVasio.
-3. **Grains SC** — créez une piste ordinaire, baissez son fader et ajoutez un `#Line Input` sur l’entrée **1–2**, en stéréo **L+R**. Dirigez cette piste vers le Master et le Master vers **1–2**.
+### 4. Doser les grains dans Renoise
 
-Lancez quelques frappes espacées. Montez l’envoi sur la caisse claire, puis le fader **Grains SC**. Vous devez entendre les grains après chaque frappe. Coupez **Grains SC** : seule la traîne doit disparaître.
+1. Créez une piste **Send** nommée **Vers SC** et choisissez **3–4** comme sortie dans le mixeur.
+2. Sur la **caisse claire**, ajoutez un périphérique **#Send** dirigé vers **Vers SC** et sélectionnez **Keep Source**. Le son direct continue vers le Master.
+3. Créez une piste ordinaire nommée **Grains SC**. Baissez son fader, ajoutez **#Line Input**, choisissez l’entrée **1–2** en stéréo **L+R** et dirigez la piste vers le Master.
+4. Jouez quelques frappes espacées. Montez l’envoi sur la caisse claire, puis le fader **Grains SC**. Coupez cette piste : la traîne doit disparaître et la caisse claire rester audible.
 
 ### Doser la réinjection
 
@@ -155,10 +168,6 @@ progresser pendant plus de deux secondes, l'envoi s'arrête.
 3. Placer le curseur dans le bloc entre parenthèses et lancer avec Ctrl+Entrée.
 4. Le serveur démarre sur le périphérique `TimoxVasio`, deux entrées et deux sorties,
    puis la fenêtre de réglages s'ouvre.
-
-Le nom du périphérique se règle avec la variable d'environnement `TIMOX_DEVICE` si la
-carte n'est pas nommée `TimoxVasio`. Les noms disponibles sont listés par
-`ServerOptions.devices` dans sclang.
 
 Côté DAW, la sortie stéréo doit être envoyée sur TimoxVasio. Côté routage, Timox VASIO
 Control relie la sortie de l'application aux entrées de `scsynth.exe`, puis la sortie de

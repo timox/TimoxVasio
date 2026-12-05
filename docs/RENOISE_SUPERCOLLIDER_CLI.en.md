@@ -20,8 +20,8 @@ Channel numbers belong to each application. TimoxVasio connects Renoise outputs 
 
 ## 1. Isolate the bass in Renoise
 
-1. In **TimoxVasio Control → Audio setup**, select the SSL 12 as the physical device and start audio. Use the sample rate and buffer size of your session.
-2. In Renoise audio preferences, select **ASIO**, then **TimoxVasio**. Allocate at least four output channels to Renoise. If you have changed the allocation in Control, reopen the driver in Renoise.
+1. First set up monitoring. Follow [steps 1 and 2 of the TimoxVasio setup guide](../examples/supercollider/README.en.md#1-choose-the-monitor-output-in-timoxvasio-control) to select your interface, start the engine, configure Renoise and connect its Master. The SSL 12 is the monitor interface in this example.
+2. Play the song with the bass still on the Master. Confirm that you hear the mix through outputs **1–2** and that Renoise offers a second output pair **3–4**. You can now send the bass to the compressor.
 3. In the **Mix** view, set the **Bass** track output to hardware pair **3–4**. Leave the other tracks on the **Master**, assigned to **1–2**. A dedicated hardware output bypasses the Renoise Master effects. [Renoise mixer manual](https://tutorials.renoise.com/wiki/Mixer)
 
 ## 2. Start the server from PowerShell
