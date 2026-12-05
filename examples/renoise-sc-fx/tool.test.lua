@@ -32,7 +32,7 @@ io.popen = function(cmd)
     return {read=function() return version end, close=function() end}
   end
   assert(cmd:find([["C:\FX Tools\supervisor.mjs"]], 1, true))
-  assert(cmd:find("3 1 52525", 1, true))
+  assert(cmd:find("3 3 52525", 1, true))
   launches = launches + 1
   return {close=function() closed=true end}
 end
@@ -47,6 +47,8 @@ end
 views.start.notifier()
 assert(last_error and last_error:find("Node.js 22+", 1, true) and launches == 0)
 version = "v22.1.0"
+assert(views.send.value == 2 and views.ret.value == 1 and views.ret.items[2] == "3–4")
+views.ret.value = 2
 views.start.notifier()
 assert(launches == 1 and files["mock.scfx/edit-1.scd"] and not views.start.active)
 files["mock.scfx/status"] = "Running"

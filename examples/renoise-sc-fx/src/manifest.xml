@@ -2,7 +2,7 @@
 <RenoiseScriptingTool doc_version="0">
   <Id>com.timoxvasio.scfx</Id>
   <ApiVersion>6.2</ApiVersion>
-  <Version>0.3</Version>
+  <Version>0.4</Version>
   <Author>TimoxVasio contributors</Author>
   <Name>TimoxVasio SC FX</Name>
   <Category>Mixing</Category>

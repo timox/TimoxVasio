@@ -82,8 +82,7 @@ local function start()
   local major = tonumber((probe:read("*l") or ""):match("^v(%d+)"))
   probe:close()
   assert(major and major >= 22, "Node.js 22+ is required on PATH.")
-  local send, ret = vb.views.send.value, vb.views.ret.value
-  assert(send % 2 == 1 and ret % 2 == 1, "Enter the first channel of each stereo pair (1, 3, 5...).")
+  local send, ret = vb.views.send.value * 2 - 1, vb.views.ret.value * 2 - 1
   prefs.send.value, prefs.ret.value, prefs.api_port.value = send, ret, vb.views.port.value
   session = os.tmpname() .. ".scfx"
   assert(os.mkdir(session))
@@ -106,12 +105,15 @@ local function show()
   if dialog and dialog.visible then dialog:show(); return end
   if not vb then
     vb = renoise.ViewBuilder()
-    local function number(label, id, value, max)
-      return vb:row { vb:text { text=label }, vb:valuebox { id=id, min=1, max=max, value=value } }
+    local stereo_pairs = {}
+    for ch = 1, 255, 2 do stereo_pairs[#stereo_pairs + 1] = ("%d–%d"):format(ch, ch + 1) end
+    local function pair(label, id, first)
+      return vb:row { vb:text { text=label }, vb:popup { id=id, items=stereo_pairs, value=math.ceil(first / 2) } }
     end
     vb:column { id="body", margin=8, spacing=6,
-      vb:row { spacing=8, number("Send OUT", "send", prefs.send.value, 255),
-        number("Return IN", "ret", prefs.ret.value, 255), number("API port", "port", prefs.api_port.value, 65535) },
+      vb:row { spacing=8, pair("Send OUT", "send", prefs.send.value),
+        pair("Return IN", "ret", prefs.ret.value), vb:text { text="API port" },
+        vb:valuebox { id="port", min=1, max=65535, value=prefs.api_port.value } },
       vb:multiline_textfield { id="code", text=prefs.effect.value, width=520, height=105, font="mono" },
       vb:row { spacing=6, vb:button { id="start", text="Start", notifier=on_error(start) },
         vb:button { id="apply", text="Evaluate", active=false, notifier=on_error(evaluate) },
