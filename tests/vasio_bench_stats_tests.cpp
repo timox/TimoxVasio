@@ -1,6 +1,7 @@
 // Portable tests of the vasio-bench measurement core and route planning.
 #include "bench_stats.h"
 #include "engine_plan.h"
+#include "bench_summary.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -188,6 +189,86 @@ void testPerformanceLookup() {
     expect(findPerformanceClient(state, 5).is_null(), "unknown performance client is null");
     expect(findVirtualClient(state, 4).value("processName", std::string()) == "vasio-bench.exe", "virtual client found");
 }
+
+void testFormats() {
+    auto state = nlohmann::json::parse(R"({"engine": {"sampleRate": 48000, "bufferFrames": 128,
+      "clockCapabilities": {"sampleRates": [44100, 48000, 96000, 192000],
+        "bufferSizes": {"minimumFrames": 32, "maximumFrames": 1024, "preferredFrames": 128, "granularity": -1}}}})");
+    auto plan = planFormats(state, "", "");
+    expect(plan.ok && plan.formats.size() == 1 && plan.formats[0].bufferFrames == 128, "current format by default");
+    plan = planFormats(state, "auto", "auto");
+    expect(plan.ok && plan.formats.size() == 3 * 6, "auto sweep: 3 rates x 6 power-of-two buffers");
+    expect(plan.formats.front().sampleRate == 44100 && plan.formats.front().bufferFrames == 32, "sweep order");
+    plan = planFormats(state, "48000", "64,128,64");
+    expect(plan.ok && plan.formats.size() == 2, "explicit list without duplicates");
+    expect(!planFormats(state, "48k", "").ok, "invalid rate list rejected");
+    expect(!planFormats(state, "", "0").ok, "zero buffer rejected");
+    expect(!planFormats(state, "", "64,").ok, "trailing comma rejected");
+    expect(automaticBufferSizes(nlohmann::json::parse(R"({"minimumFrames": 48, "maximumFrames": 480,
+        "preferredFrames": 96, "granularity": 48})")) == std::vector<std::uint32_t>{96},
+        "no power of two fits the granularity: preferred size");
+    expect(automaticBufferSizes(nlohmann::json::parse(R"({"minimumFrames": 256, "maximumFrames": 256,
+        "preferredFrames": 256, "granularity": 0})")) == std::vector<std::uint32_t>{256}, "fixed buffer");
+    expect(automaticBufferSizes(nlohmann::json::parse(R"({"minimumFrames": 16, "maximumFrames": 4096,
+        "preferredFrames": 256, "granularity": -1, "suggestedFrames": [64, 256]})")) ==
+        std::vector<std::uint32_t>({64, 256}), "suggested sizes win");
+    const auto configuration = configurationWithFormat(nlohmann::json{{"routes", nlohmann::json::array()},
+        {"sampleRate", 48000}, {"bufferFrames", 128}}, {96000, 64});
+    expect(configuration["sampleRate"] == 96000 && configuration["bufferFrames"] == 64, "format applied to configuration");
+    state["engine"]["clockCapabilities"] = nullptr;
+    expect(!planFormats(state, "", "auto").ok, "auto needs declared capabilities");
+}
+
+void testAudioSetup() {
+    auto state = sampleState();
+    state["engine"]["version"] = "1.3.2";
+    state["engine"]["clockSource"] = {{"kind", "asio"}};
+    state["physicalDrivers"] = nlohmann::json::parse(R"([{"id": "asio:Focusrite", "name": "Focusrite USB ASIO",
+      "inputEndpoints": [{}, {}], "outputEndpoints": [{}, {}, {}, {}], "sampleRates": [48000],
+      "bufferSizes": null, "capabilitiesKnown": true}])");
+    const auto setup = describeAudioSetup(state, 99);
+    expect(setup["physicalInterface"]["name"] == "Focusrite USB ASIO", "interface name recorded");
+    expect(setup["physicalInterface"]["outputChannels"] == 4, "interface channels recorded");
+    expect(setup["clockSource"] == "asio" && setup["engineVersion"] == "1.3.2", "clock and engine recorded");
+    expect(setup["otherAsioClients"] == 1, "other clients counted");
+}
+
+void testSummary() {
+    const auto report = nlohmann::json::parse(R"({"tool": "vasio-bench", "label": "PC A, Focusrite",
+      "startedAt": "2026-12-05T10:00:00+0100",
+      "system": {"manufacturer": "LENOVO", "model": "T14", "cpu": "AMD Ryzen 7", "logicalProcessors": 16,
+        "os": {"productName": "Windows 11 Pro", "displayVersion": "24H2", "build": 26100},
+        "power": {"plan": "Performances élevées", "onBattery": false}},
+      "audioSetup": {"engineVersion": "1.3.2", "clockSource": "asio", "physicalInterface": {"name": "Focusrite"}},
+      "runs": [
+        {"format": {"sampleRate": 48000, "bufferFrames": 128, "bufferMs": 2.6667}, "driver": {"version": 127},
+         "latency": {"reported": {"roundTripFrames": 256}, "roundTripFrames": {"p50": 128, "min": 128, "max": 128},
+           "roundTripMs": {"p50": 2.6667}, "compensationErrorFrames": -128, "changes": 0},
+         "cadence": {"durationSeconds": 20.0, "jitterMs": {"p99": 0.05, "max": 0.2}, "lateCallbacks": 0,
+           "stalledCallbacks": 0, "missingCallbacks": 0, "clock": {"driftPpm": 3.2}},
+         "integrity": {"missingSamples": 0, "duplicatedSamples": 1, "corruptedSamples": 0},
+         "hostCallback": {"loadPercent": 0, "worstFractionOfPeriod": 0.02},
+         "engine": {"performancePhysical": {"routing": {"worstNs": 12000}}, "bufferHealth": {"state": "healthy"}},
+         "verdict": "fail"},
+        {"requestedFormat": {"sampleRate": 96000, "bufferFrames": 32}, "verdict": "skipped", "error": "x"}]})");
+    const auto table = bench_summary::rows(report, "a.json");
+    expect(table.size() == 2, "one row per run");
+    const auto column = [&](std::size_t row, const char* name) { return table[row][bench_summary::columnIndex(name)]; };
+    expect(table[0].size() == bench_summary::columns().size(), "row width matches header");
+    expect(column(0, "machine") == "LENOVO T14", "machine column");
+    expect(column(0, "os") == "Windows 11 Pro 24H2 (build 26100)", "os column");
+    expect(column(0, "interface") == "Focusrite", "interface column");
+    expect(column(0, "rtl_frames") == "128" && column(0, "compensation_error_frames") == "-128", "latency columns");
+    expect(column(0, "compensation_error_ms") == "-2.667", "compensation error in ms");
+    expect(column(0, "sample_errors") == "1", "integrity sum");
+    expect(column(0, "callback_max_pct") == "2.0", "callback percentage");
+    expect(column(0, "engine_routing_worst_us") == "12.0", "engine routing in us");
+    expect(column(1, "sample_rate") == "96000" && column(1, "verdict") == "skipped", "skipped run keeps requested format");
+    const auto csv = bench_summary::toCsv(table, ',');
+    expect(csv.rfind("file,label,", 0) == 0, "csv header");
+    expect(csv.find("\"PC A, Focusrite\"") != std::string::npos, "csv quotes separators");
+    expect(bench_summary::toCsv(table, ';').find("PC A, Focusrite;") != std::string::npos, "semicolon csv");
+}
 } // namespace
 
 int main() {
@@ -198,6 +279,9 @@ int main() {
     testAnalysis();
     testPlan();
     testPerformanceLookup();
+    testFormats();
+    testAudioSetup();
+    testSummary();
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
         return EXIT_FAILURE;

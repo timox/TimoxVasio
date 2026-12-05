@@ -1,8 +1,10 @@
 # vasio-bench
 
-Exécutable autonome qui mesure en une seule commande la latence et les performances du pilote virtuel **TimoxVasio**. Il se comporte comme une application ASIO ordinaire : il ouvre le pilote, demande au moteur une route temporaire de sa propre sortie vers sa propre entrée, envoie une suite d'échantillons numérotés et la relit.
+Exécutable autonome qui mesure la latence et les performances du pilote virtuel **TimoxVasio**, conçu pour collecter des mesures comparables sur différents matériels. Il se comporte comme une application ASIO ordinaire : il ouvre le pilote, demande au moteur une route temporaire de sa propre sortie vers sa propre entrée, envoie une suite d'échantillons numérotés et la relit.
 
-`vasio-probe` reste l'outil de qualification détaillé (modes 1 à 6, scripts de matrice). `vasio-bench` donne en une commande les indicateurs utiles pour juger le pilote ou comparer deux réglages.
+Chaque rapport JSON décrit la machine et la configuration audio, peut couvrir plusieurs tailles de buffer et fréquences, et `vasio-bench summarize` réunit les rapports de toutes les machines dans un tableau ou un fichier CSV.
+
+`vasio-probe` reste l'outil de qualification détaillé (modes 1 à 6, scripts de matrice). `vasio-bench` donne en une commande les indicateurs utiles pour juger le pilote ou comparer des matériels et des réglages.
 
 ## Indicateurs mesurés
 
@@ -31,27 +33,75 @@ L'option `--load P` occupe le processeur pendant P % de chaque période dans le 
 Prérequis : moteur Timox démarré (Timox VASIO Control ouvert), horloge configurée (pilote physique ou horloge logicielle) et pilote 1.2.7 enregistré.
 
 ```powershell
-vasio-bench.exe                          # 20 s sur le canal 1, rapport JSON horodaté
-vasio-bench.exe --seconds 120 --channel 8
-vasio-bench.exe --load 75                # simule une application chargée à 75 %
-vasio-bench.exe --output mesure-128.json
-vasio-bench.exe --list                   # pilotes ASIO enregistrés
+vasio-bench.exe                                  # format actuel, 20 s, canal 1
+vasio-bench.exe --label "Portable A / Focusrite 2i2" --buffers auto
+vasio-bench.exe --buffers 64,128,256 --rates 44100,48000 --seconds 30
+vasio-bench.exe --load 75                        # simule une application chargée à 75 %
+vasio-bench.exe summarize mesures\ --csv comparatif.csv --separator ";"
+vasio-bench.exe --list                           # pilotes ASIO enregistrés
 vasio-bench.exe --help
 ```
 
 Déroulement :
 
 1. Lecture de `GET /api/v1/state` et `GET /api/v1/application-profiles`. L'outil refuse de démarrer si une autre instance est connectée ou si le canal choisi est déjà routé.
-2. Écriture d'un instantané `<rapport>.restore.json`, puis ajout d'un profil d'application pour `vasio-bench.exe` si nécessaire et d'une route à gain unité `sortie N → entrée N`. Les autres routes, la source d'horloge et les ponts WASAPI ne sont pas modifiés. Les mesures de performance du moteur sont activées si elles ne l'étaient pas.
-3. Ouverture du pilote, préchauffage (2 s par défaut, exclu des statistiques), puis mesure. Ctrl+C arrête proprement la mesure.
-4. Arrêt du pilote, restauration de la configuration, des profils et de l'état des mesures moteur, puis suppression de l'instantané. En cas d'échec de restauration, l'instantané est conservé et son chemin est affiché.
-5. Résumé en console et rapport JSON complet (distributions, histogramme de latence, compteurs moteur, constats).
+2. Écriture d'un instantané `<rapport>.restore.json`, puis ajout d'un profil d'application pour `vasio-bench.exe` si nécessaire. Les mesures de performance du moteur sont activées si elles ne l'étaient pas.
+3. Pour chaque format à mesurer : application de la configuration d'origine augmentée d'une route à gain unité `sortie N → entrée N`, avec la fréquence et le buffer demandés, puis attente que le moteur tourne à ce format (20 s au plus). Les autres routes, la source d'horloge et les ponts WASAPI ne sont pas modifiés. Un format refusé par l'interface ou le moteur est noté `skipped` et le balayage continue.
+4. Ouverture du pilote, préchauffage (2 s par défaut, exclu des statistiques), puis mesure et résumé en console. Ctrl+C arrête proprement la mesure en cours et le balayage.
+5. Arrêt du pilote, restauration du format, des routes, des profils et de l'état des mesures moteur, puis suppression de l'instantané. En cas d'échec de restauration, l'instantané est conservé et son chemin est affiché.
+6. Tableau de synthèse si plusieurs formats ont été mesurés, et rapport JSON complet.
+
+Avec `--buffers auto`, l'outil mesure les tailles que l'horloge active déclare : les puissances de deux de 16 à 2048 trames comprises entre son minimum et son maximum, ou sa taille préférée si sa granularité n'en admet aucune. `--rates auto` retient 44,1, 48, 88,2 et 96 kHz si l'horloge les déclare. Comptez environ `formats × (durée + préchauffage + 4 s)`.
 
 Appliquer une configuration peut interrompre brièvement l'audio des autres applications : lancez la mesure dans une fenêtre de test. Les autres clients ASIO peuvent rester ouverts, tant qu'ils n'utilisent pas le canal choisi de `vasio-bench.exe`.
 
-`--no-route` ne modifie rien dans le moteur : créez vous-même la route `virtual:TimoxVasio:app:vasio-bench.exe:output:N → …:input:N`. Sans route, seules la cadence et la durée de callback sont mesurées et le verdict est « inconclusive ». `--offline` n'interroge pas l'API du tout.
+`--no-route` ne modifie rien dans le moteur (il est donc incompatible avec `--buffers` et `--rates`) : créez vous-même la route `virtual:TimoxVasio:app:vasio-bench.exe:output:N → …:input:N`. Sans route, seules la cadence et la durée de callback sont mesurées et le verdict est « inconclusive ». `--offline` n'interroge pas l'API du tout.
 
 Si l'exécutable est renommé, le nom du processus utilisé pour les profils et les routes suit le nouveau nom.
+
+## Campagne de mesures sur plusieurs machines
+
+### Protocole conseillé
+
+Pour que les chiffres soient comparables d'une machine à l'autre :
+
+1. Utiliser la même version de Timox (moteur et pilote) sur toutes les machines. Elle est enregistrée dans le rapport.
+2. Brancher le portable sur secteur et noter le mode d'alimentation. Les deux sont relevés automatiquement, car ils influencent fortement le jitter.
+3. Fermer les autres applications audio, ou au minimum n'utiliser aucune route sur le canal de mesure.
+4. Lancer la même commande partout, avec un libellé qui identifie la machine et l'interface :
+
+   ```powershell
+   vasio-bench.exe --label "Bureau B / RME Babyface" --buffers auto --seconds 30
+   ```
+
+   Pour comparer plus finement le jitter et la dérive, passer à `--seconds 120` ou plus. Pour évaluer la marge sous charge, refaire un passage avec `--load 75`.
+5. Récupérer les fichiers `vasio-bench-*.json` dans un même dossier, puis :
+
+   ```powershell
+   vasio-bench.exe summarize campagne\ --csv campagne.csv --separator ";"
+   ```
+
+   La console affiche un tableau comparatif. Le CSV contient une ligne par format mesuré et s'ouvre dans Excel (`--separator ";"` pour un Excel en français, `,` par défaut).
+
+`summarize` accepte des fichiers et des dossiers (fichiers `*.json`, sans les instantanés `.restore.json`). Il ignore les fichiers qui ne sont pas des rapports vasio-bench. Il fonctionne sans moteur ni pilote : on peut l'exécuter sur n'importe quel PC Windows.
+
+### Données enregistrées dans chaque rapport
+
+| Bloc | Contenu |
+|---|---|
+| `label`, `startedAt` | Libellé libre et horodatage local avec fuseau |
+| `system` | Fabricant et modèle de la machine, processeur, fréquence nominale, cœurs logiques, mémoire, version de Windows (nom, version, build), mode d'alimentation actif, secteur ou batterie |
+| `audioSetup` | Version et révision du moteur, source d'horloge, interface physique (nom, canaux, fréquences et buffers déclarés), format courant, nombre d'autres clients ASIO, de routes et de ponts WASAPI |
+| `runs[]` | Un élément par format : format demandé et obtenu, version du pilote, latences, cadence, intégrité, callback hôte, compteurs moteur, constats et verdict |
+| `options` | Paramètres de la commande |
+
+Le rapport ne contient ni nom d'ordinateur, ni nom d'utilisateur, ni numéro de série. Le libellé est libre : n'y mettez que ce que vous acceptez de partager.
+
+### Colonnes du CSV
+
+`file`, `label`, `started_at`, `machine`, `cpu`, `logical_processors`, `os`, `power_plan`, `on_battery`, `interface`, `clock`, `engine_version`, `driver_version`, `sample_rate`, `buffer_frames`, `buffer_ms`, `seconds`, `load_pct`, `rtl_frames` (médiane), `rtl_ms`, `rtl_min_frames`, `rtl_max_frames`, `declared_rtl_frames`, `compensation_error_frames`, `compensation_error_ms`, `latency_changes`, `jitter_p99_ms`, `jitter_max_ms`, `late_callbacks`, `stalled_callbacks`, `missing_callbacks`, `drift_ppm`, `sample_errors`, `callback_max_pct`, `engine_client_callback_worst_us`, `engine_routing_worst_us`, `engine_discarded_blocks`, `buffer_health`, `verdict`.
+
+Le champ `schemaVersion` du rapport (actuellement 1) changera si sa structure change de façon incompatible.
 
 ## Verdict et codes de sortie
 
@@ -60,9 +110,12 @@ Si l'exécutable est renommé, le nom du processus utilisé pour les profils et 
 | `pass` | Signal reçu, aucune erreur d'intégrité, latence stable, aucun callback manquant | 0 |
 | `warn` | Comme `pass`, avec erreur de compensation, callbacks bloqués, jitter p99 > 25 % de la période, blocs rejetés ou santé du buffer moteur en avertissement | 0 |
 | `fail` | Signal non reçu malgré la route, échantillons perdus, dupliqués ou corrompus, latence instable, callbacks manquants, fermeture du pilote en échec | 1 |
-| `inconclusive` | Mesure interrompue, changement de format pendant la mesure, moins de 3 callbacks, mémoire de mesure saturée ou signal absent avec `--no-route` | 6 |
+| `inconclusive` | Mesure interrompue, changement de format pendant la mesure, format obtenu différent du format demandé, moins de 3 callbacks, mémoire de mesure saturée ou signal absent avec `--no-route` | 6 |
+| `skipped` | Format refusé par l'interface ou le moteur (balayage uniquement) | — |
 
-Autres codes : 2 usage, 3 horloge QPC, 4 hôte ASIO ou COM (pilote non enregistré, format refusé), 5 écriture du rapport, 7 moteur injoignable ou configuration refusée.
+Chaque format a son verdict. Le verdict global est le plus sévère d'entre eux : `fail`, puis `inconclusive` (formats ignorés ou en erreur compris), puis `warn`, puis `pass`.
+
+Autres codes : 2 usage, 3 horloge QPC, 4 hôte ASIO ou COM (pilote non enregistré, format refusé par le pilote), 5 fichier, 7 moteur injoignable ou configuration refusée.
 
 ## Interpréter la latence
 
@@ -80,7 +133,7 @@ cmake --build build_vasio_bench --config Release --target vasio-bench VasioBench
 build_vasio_bench\Release\VasioBenchStatsTests.exe
 ```
 
-La cible n'existe qu'en 64 bits, comme `vasio-probe`. Le cœur de mesure (`bench_stats.h`) et la planification de route (`engine_plan.h`) ne dépendent ni de Windows ni du SDK ASIO. Leurs tests se compilent aussi sous Linux :
+La cible n'existe qu'en 64 bits, comme `vasio-probe`. Le cœur de mesure (`bench_stats.h`), la planification de route et de formats (`engine_plan.h`) et la synthèse (`bench_summary.h`) ne dépendent ni de Windows ni du SDK ASIO. Leurs tests se compilent aussi sous Linux :
 
 ```bash
 cmake -S . -B build_pure -DVASIO_BUILD_PURE_TESTS=ON
@@ -91,6 +144,7 @@ cmake --build build_pure --target VasioBenchStatsTests && ctest --test-dir build
 
 - Le canal doit être au format Float32LSB, celui de TimoxVasio.
 - Le gain de la route doit rester à 0 dB et aucune autre source ne doit être mélangée sur l'entrée mesurée, sinon le motif est vu comme corrompu.
-- Un changement de fréquence ou de buffer pendant la mesure l'arrête (verdict `inconclusive`). Relancez avec le nouveau format.
+- Un changement de fréquence ou de buffer fait de l'extérieur pendant la mesure l'arrête (verdict `inconclusive`).
+- Changer de format peut prendre plusieurs secondes avec certaines interfaces physiques et coupe l'audio des autres applications pendant ce temps.
 - Les compteurs moteur proviennent de la dernière fenêtre de 5 s. Pour une mesure de moins de 6 s, ils peuvent être absents.
 - L'outil n'a pas encore été exécuté sur une installation réelle : la compilation Windows et les tests portables ont été vérifiés, pas la mesure sur matériel.

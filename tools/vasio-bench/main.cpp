@@ -1,16 +1,20 @@
-// vasio-bench: one-shot performance benchmark of the TimoxVasio virtual ASIO driver.
+// vasio-bench: latency and performance benchmark of the TimoxVasio virtual ASIO
+// driver, designed to collect comparable measurements on different machines.
 //
 // The tool opens the driver as an ordinary ASIO host, asks the engine (through
 // its local control API) for a temporary unity-gain route from its own output
 // channel to its own input channel, writes a numbered sample stream and reads it
-// back. From that single run it measures:
+// back. For each measured format it records:
 //   - the real round-trip latency through the virtual route, to the frame;
 //   - the latency declared by the driver (getLatencies) and the compensation error;
 //   - callback cadence, jitter, late or stalled callbacks and clock drift;
 //   - sample integrity (missing, duplicated or corrupted samples, latency slips);
 //   - time spent in the host callback, with an optional synthetic CPU load;
 //   - the engine's own counters (stage timings, buffer health, client CPU).
-// The previous routes and application profiles are restored afterwards.
+// Each report also describes the machine and the audio setup. `--rates` and
+// `--buffers` sweep several formats in one run, and `vasio-bench summarize`
+// merges reports from several machines into one table or CSV file.
+// The previous routes, format and application profiles are restored afterwards.
 
 #include <winsock2.h>
 
@@ -22,25 +26,31 @@
 #include "asiolist.h"
 #include "iasiodrv.h"
 #include "bench_stats.h"
+#include "bench_summary.h"
 #include "driver_registry.h"
 #include "engine_plan.h"
+#include "system_info.h"
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
 namespace {
 using Json = nlohmann::json;
 
-constexpr const char* kToolVersion = "1.0.0";
+constexpr const char* kToolVersion = "1.1.0";
+constexpr int kReportSchemaVersion = 1;
 constexpr std::size_t kMaxRecords = 8u * 1024u * 1024u;
 
 enum ExitCode : int {
@@ -57,6 +67,9 @@ enum ExitCode : int {
 struct Options {
     std::string driver = "TimoxVasio";
     std::string output;
+    std::string label;
+    std::string rates;
+    std::string buffers;
     std::uint32_t seconds = 20;
     std::uint32_t warmupSeconds = 2;
     std::uint32_t channel = 1;
@@ -83,24 +96,32 @@ void usage() {
         "vasio-bench - mesure de latence et de performances du pilote TimoxVasio\n"
         "\n"
         "Usage : vasio-bench [options]\n"
+        "        vasio-bench summarize RAPPORT|DOSSIER... [--csv FICHIER] [--separator \";\"]\n"
         "        vasio-bench --list\n"
         "\n"
-        "Options :\n"
-        "  --driver NOM      Pilote ASIO à mesurer (défaut : TimoxVasio)\n"
-        "  --seconds N       Durée de mesure, 1 à 3600 s (défaut : 20)\n"
+        "Mesure :\n"
+        "  --label TEXTE     Nom libre de la configuration (ex. \"Portable X / Focusrite 2i2\")\n"
+        "  --buffers LISTE   Tailles de buffer à mesurer : auto ou 64,128,256 (défaut : actuelle)\n"
+        "  --rates LISTE     Fréquences à mesurer : auto ou 44100,48000 (défaut : actuelle)\n"
+        "  --seconds N       Durée de mesure par format, 1 à 3600 s (défaut : 20)\n"
         "  --warmup N        Préchauffage exclu des statistiques, 0 à 60 s (défaut : 2)\n"
         "  --channel N       Canal ASIO utilisé pour la boucle, 1 à 256 (défaut : 1)\n"
         "  --load P          Charge CPU simulée dans le callback, 0 à 95 % de la période (défaut : 0)\n"
-        "  --output FICHIER  Rapport JSON (défaut : vasio-bench-AAAAMMJJ-HHMMSS.json)\n"
+        "  --output FICHIER  Rapport JSON (défaut : vasio-bench-[label-]AAAAMMJJ-HHMMSS.json)\n"
+        "  --driver NOM      Pilote ASIO à mesurer (défaut : TimoxVasio)\n"
         "  --api-port PORT   Port de l'API du moteur (défaut : 52525)\n"
-        "  --no-route        Ne modifie pas la configuration du moteur : la route de boucle\n"
-        "                    sortie N -> entrée N de vasio-bench.exe doit déjà exister\n"
+        "  --no-route        Ne modifie pas le moteur : la route de boucle sortie N -> entrée N\n"
+        "                    de vasio-bench.exe doit déjà exister (incompatible avec --buffers/--rates)\n"
         "  --offline         N'interroge pas du tout le moteur (implique --no-route)\n"
         "  --quiet           Pas d'affichage de progression\n"
         "  --list            Liste les pilotes ASIO enregistrés\n"
         "\n"
+        "Synthèse : summarize lit des rapports ou des dossiers de rapports (*.json), affiche un\n"
+        "tableau comparatif et, avec --csv, écrit une ligne par format mesuré (UTF-8, ouvrable\n"
+        "dans Excel ; --separator \";\" pour un Excel en français).\n"
+        "\n"
         "Codes de sortie : 0 réussite (ou avertissements), 1 échec, 2 usage, 3 horloge,\n"
-        "4 hôte ASIO/COM, 5 écriture du rapport, 6 non concluant, 7 moteur injoignable ou refus.");
+        "4 hôte ASIO/COM, 5 fichier, 6 non concluant, 7 moteur injoignable ou refus.");
 }
 
 bool parseUnsigned(const char* text, std::uint32_t minimum, std::uint32_t maximum,
@@ -125,6 +146,9 @@ bool parse(int argc, char** argv, Options& options, std::string& error) {
         std::uint32_t number = 0;
         if (option == "--driver") options.driver = value;
         else if (option == "--output") options.output = value;
+        else if (option == "--label") options.label = value;
+        else if (option == "--rates") options.rates = value;
+        else if (option == "--buffers") options.buffers = value;
         else if (option == "--seconds") {
             if (!parseUnsigned(value, 1, 3600, options.seconds)) { error = "--seconds attend 1 à 3600"; return false; }
         } else if (option == "--warmup") {
@@ -139,6 +163,11 @@ bool parse(int argc, char** argv, Options& options, std::string& error) {
         } else { error = "option inconnue : " + option; return false; }
     }
     if (options.driver.empty()) { error = "--driver ne peut pas être vide"; return false; }
+    if (options.label.size() > 200) { error = "--label est limité à 200 caractères"; return false; }
+    if (options.noRoute && (!options.rates.empty() || !options.buffers.empty())) {
+        error = "--buffers et --rates modifient le format du moteur : incompatibles avec --no-route et --offline";
+        return false;
+    }
     return true;
 }
 
@@ -149,6 +178,19 @@ std::string localTimestamp(const char* format) {
     char buffer[64]{};
     std::strftime(buffer, sizeof(buffer), format, &local);
     return buffer;
+}
+
+// Keeps letters, digits and dashes so the label can appear in a file name.
+std::string fileSlug(const std::string& text) {
+    std::string slug;
+    for (const char c : text) {
+        const auto u = static_cast<unsigned char>(c);
+        if (std::isalnum(u) && u < 128) slug += static_cast<char>(std::tolower(u));
+        else if (!slug.empty() && slug.back() != '-') slug += '-';
+        if (slug.size() >= 40) break;
+    }
+    while (!slug.empty() && slug.back() == '-') slug.pop_back();
+    return slug;
 }
 
 std::string executableName() {
@@ -505,7 +547,9 @@ AsioRun runAsio(AsioDriverList& drivers, HWND hostWindow, const Options& options
     return run;
 }
 
+
 // ---------------------------------------------------------------------------
+// Per-run report.
 
 Json distributionJson(const Distribution& value, double scale = 1.0) {
     return {{"count", value.count}, {"min", value.min * scale}, {"mean", value.mean * scale},
@@ -513,141 +557,432 @@ Json distributionJson(const Distribution& value, double scale = 1.0) {
         {"p99", value.p99 * scale}, {"p999", value.p999 * scale}, {"max", value.max * scale}};
 }
 
-double nsField(const Json& object, const char* stage, const char* field) {
-    if (!object.is_object() || !object.contains(stage) || !object[stage].is_object()) return -1;
-    return object[stage].value(field, -1.0);
+void addFinding(Json& run, const char* severity, const char* code, const std::string& message) {
+    run["findings"].push_back({{"severity", severity}, {"code", code}, {"message", message}});
+}
+
+// Severity order used to combine several runs into one verdict.
+int verdictRank(const std::string& verdict) {
+    if (verdict == "fail") return 4;
+    if (verdict == "error") return 3;
+    if (verdict == "inconclusive" || verdict == "skipped") return 2;
+    if (verdict == "warn") return 1;
+    return 0;
+}
+
+Json buildRunReport(const AsioRun& run, const Options& options, const BenchFormat* requested,
+    std::uint64_t frequency, const std::string& processName) {
+    Json report = {{"findings", Json::array()}, {"verdict", "inconclusive"}, {"driver", run.driver}};
+    if (requested)
+        report["requestedFormat"] = {{"sampleRate", requested->sampleRate}, {"bufferFrames", requested->bufferFrames}};
+    if (!run.started) {
+        report["verdict"] = "error";
+        report["error"] = run.error.empty() ? "démarrage impossible" : run.error;
+        return report;
+    }
+    const auto analysis = analyzeBench(run.measured, run.sampleRate,
+        static_cast<std::uint32_t>(run.bufferFrames), frequency, 5.0);
+    const double msPerFrame = 1000.0 / run.sampleRate;
+    report["format"] = {{"sampleRate", run.sampleRate}, {"bufferFrames", run.bufferFrames},
+        {"bufferMs", run.bufferFrames * msPerFrame}};
+    const bool reported = run.reportedInputLatency >= 0;
+    const long reportedRoundTrip = run.reportedInputLatency + run.reportedOutputLatency;
+    Json latency = {{"reported", reported ? Json{{"inputFrames", run.reportedInputLatency},
+            {"outputFrames", run.reportedOutputLatency}, {"roundTripFrames", reportedRoundTrip},
+            {"roundTripMs", reportedRoundTrip * msPerFrame}} : Json()},
+        {"measured", analysis.latencyMeasured}};
+    if (analysis.latencyMeasured) {
+        Json histogram = Json::object();
+        for (const auto& [frames, count] : analysis.latencyHistogram) histogram[std::to_string(frames)] = count;
+        latency["roundTripFrames"] = distributionJson(analysis.latencyFrames);
+        latency["roundTripMs"] = distributionJson(analysis.latencyFrames, msPerFrame);
+        latency["roundTripBuffers"] = analysis.latencyFrames.p50 / run.bufferFrames;
+        if (reported) latency["compensationErrorFrames"] = analysis.latencyFrames.p50 - reportedRoundTrip;
+        latency["changes"] = analysis.latencyChanges;
+        latency["histogram"] = std::move(histogram);
+    }
+    report["latency"] = std::move(latency);
+    report["cadence"] = {{"durationSeconds", analysis.durationSeconds},
+        {"callbacks", analysis.callbacks}, {"totalCallbacksIncludingWarmup", run.totalCallbacks},
+        {"expectedCallbackRateHz", analysis.expectedCallbackRateHz},
+        {"observedCallbackRateHz", analysis.observedCallbackRateHz},
+        {"expectedPeriodMs", analysis.expectedPeriodMs},
+        {"intervalMs", distributionJson(analysis.intervalMs)},
+        {"jitterMs", distributionJson(analysis.jitterMs)},
+        {"lateCallbacks", analysis.lateCallbacks}, {"stalledCallbacks", analysis.stalledCallbacks},
+        {"timeInfoUsed", run.timeInfoUsed}, {"positionsAvailable", analysis.positionsAvailable}};
+    if (analysis.positionsAvailable) {
+        report["cadence"]["missingCallbacks"] = analysis.cadence.missingCallbacks;
+        report["cadence"]["duplicateCallbacks"] = analysis.cadence.duplicateCallbacks;
+        report["cadence"]["positionStepErrors"] = analysis.cadence.positionStepErrors;
+        report["cadence"]["clock"] = {{"available", analysis.clock.available},
+            {"observedRateHz", analysis.clock.observedRateHz},
+            {"driftPpm", analysis.clock.available ? analysis.clock.driftPpm : analysis.cadence.driftPpm},
+            {"uncertaintyHalfWidthPpm", analysis.clock.uncertaintyHalfWidthPpm}};
+    }
+    report["integrity"] = {{"signalSynchronized", run.synchronized},
+        {"missingSamples", analysis.missingSamples}, {"duplicatedSamples", analysis.duplicatedSamples},
+        {"corruptedSamples", analysis.corruptedSamples}};
+    report["hostCallback"] = {{"loadPercent", options.loadPercent},
+        {"durationUs", distributionJson(analysis.callbackDurationUs)},
+        {"worstFractionOfPeriod", analysis.worstCallbackFractionOfPeriod}};
+    if (!run.engineDuring.is_null()) report["engine"] = run.engineDuring;
+    report["run"] = {{"interrupted", run.interrupted}, {"resetRequests", run.resetRequests},
+        {"otherNotifications", run.otherNotifications}, {"recordOverflow", run.recordOverflow},
+        {"stopped", run.stopped}, {"disposed", run.disposed}, {"closed", run.closed}};
+
+    bool fail = false, inconclusive = false, warn = false;
+    const auto bufferFrames = static_cast<double>(run.bufferFrames);
+    if (requested && (static_cast<std::uint32_t>(run.sampleRate) != requested->sampleRate ||
+        static_cast<std::uint32_t>(run.bufferFrames) != requested->bufferFrames)) {
+        addFinding(report, "info", "format-mismatch", "le pilote a ouvert un format différent de celui demandé");
+        inconclusive = true;
+    }
+    if (!run.synchronized) {
+        addFinding(report, "échec", "loopback-signal-not-detected", options.noRoute
+            ? "signal de boucle non reçu : créez la route sortie " + std::to_string(options.channel) +
+              " -> entrée " + std::to_string(options.channel) + " de " + processName + " ou retirez --no-route"
+            : "signal de boucle non reçu malgré la route temporaire");
+        fail = fail || !options.noRoute;
+        inconclusive = inconclusive || options.noRoute;
+    }
+    const auto integrity = analysis.missingSamples + analysis.duplicatedSamples + analysis.corruptedSamples;
+    if (integrity) {
+        addFinding(report, "échec", "sample-integrity", std::to_string(integrity) +
+            " échantillon(s) perdu(s), dupliqué(s) ou corrompu(s) : décrochage audible probable");
+        fail = true;
+    }
+    if (analysis.latencyChanges) {
+        addFinding(report, "échec", "latency-unstable", "la latence a changé " +
+            std::to_string(analysis.latencyChanges) + " fois pendant la mesure");
+        fail = true;
+    }
+    if (analysis.positionsAvailable && analysis.cadence.missingCallbacks) {
+        addFinding(report, "échec", "missing-callbacks", std::to_string(analysis.cadence.missingCallbacks) +
+            " callback(s) sauté(s) d'après les positions d'échantillon");
+        fail = true;
+    }
+    if (analysis.latencyMeasured && reported) {
+        const double error = analysis.latencyFrames.p50 - reportedRoundTrip;
+        if (error != 0) {
+            char text[256];
+            std::snprintf(text, sizeof(text), "latence déclarée %ld+%ld trames mais aller-retour mesuré %.0f : "
+                "une STAN compensera avec %+.0f trames d'erreur (%.3f ms)", run.reportedInputLatency,
+                run.reportedOutputLatency, analysis.latencyFrames.p50, error, error * msPerFrame);
+            addFinding(report, "avertissement", "reported-latency-mismatch", text);
+            warn = true;
+        }
+    }
+    if (analysis.latencyMeasured && analysis.latencyFrames.min > bufferFrames) {
+        char text[160];
+        std::snprintf(text, sizeof(text), "%.0f trame(s) de latence au-delà du minimum théorique d'un buffer",
+            analysis.latencyFrames.min - bufferFrames);
+        addFinding(report, "info", "latency-above-one-buffer", text);
+    }
+    if (analysis.stalledCallbacks) {
+        addFinding(report, "avertissement", "stalled-callbacks", std::to_string(analysis.stalledCallbacks) +
+            " intervalle(s) de callback supérieur(s) à deux périodes");
+        warn = true;
+    }
+    if (analysis.jitterMs.p99 > 0.25 * analysis.expectedPeriodMs) {
+        addFinding(report, "avertissement", "high-jitter", "jitter p99 supérieur à 25 % de la période");
+        warn = true;
+    }
+    if (run.engineDuring.is_object()) {
+        const auto client = run.engineDuring.value("performanceClient", Json());
+        if (client.is_object() && client.value("ringWaitDiscardedBlocks", 0ull) > 0) {
+            addFinding(report, "avertissement", "engine-discarded-blocks", "le moteur a rejeté " +
+                std::to_string(client.value("ringWaitDiscardedBlocks", 0ull)) + " bloc(s) en attente d'anneau");
+            warn = true;
+        }
+        const auto health = run.engineDuring.value("bufferHealth", Json());
+        if (health.is_object() && health.value("state", std::string()) == "warning") {
+            addFinding(report, "avertissement", "engine-buffer-health", "santé du buffer moteur en avertissement");
+            warn = true;
+        }
+    }
+    if (run.interrupted) {
+        addFinding(report, "info", "interrupted", "mesure interrompue par l'utilisateur");
+        inconclusive = true;
+    }
+    if (run.resetRequests) {
+        addFinding(report, "info", "format-changed", "le pilote a demandé une réinitialisation "
+            "(changement de format) : mesure arrêtée");
+        inconclusive = true;
+    }
+    if (run.recordOverflow) {
+        addFinding(report, "info", "record-overflow", "trop de callbacks pour la mémoire réservée");
+        inconclusive = true;
+    }
+    if (analysis.callbacks < 3) {
+        addFinding(report, "info", "too-few-callbacks", "moins de 3 callbacks mesurés");
+        inconclusive = true;
+    }
+    if (!run.stopped || !run.disposed || !run.closed) {
+        addFinding(report, "échec", "teardown", "stop, disposeBuffers ou fermeture du pilote a échoué");
+        fail = true;
+    }
+    report["verdict"] = fail ? "fail" : inconclusive ? "inconclusive" : warn ? "warn" : "pass";
+    return report;
+}
+
+// ---------------------------------------------------------------------------
+// Console output.
+
+double jsonNumber(const Json& value, std::initializer_list<const char*> path, double fallback = 0) {
+    const auto found = bench_summary::at(value, path);
+    return found.is_number() ? found.get<double>() : fallback;
 }
 
 void printStage(const char* label, const Json& object, const char* stage) {
-    const double mean = nsField(object, stage, "meanNs");
-    const double worst = nsField(object, stage, "worstNs");
+    const double mean = jsonNumber(object, {stage, "meanNs"}, -1);
+    const double worst = jsonNumber(object, {stage, "worstNs"}, -1);
     if (mean < 0) { std::printf("    %-28s n/a\n", label); return; }
     std::printf("    %-28s moyenne %8.1f us   pire %8.1f us\n", label, mean / 1000.0, worst / 1000.0);
 }
 
-void printSummary(const Json& report, const AsioRun& run, const BenchAnalysis& analysis) {
-    const double rate = run.sampleRate;
+void printRunSummary(const Json& run) {
+    std::puts("");
+    if (!run.contains("format")) {
+        std::printf("  Format non mesuré : %s\n", run.value("error", std::string("?")).c_str());
+        return;
+    }
+    const double rate = jsonNumber(run, {"format", "sampleRate"});
+    const double buffer = jsonNumber(run, {"format", "bufferFrames"});
     const auto ms = [rate](double frames) { return rate > 0 ? frames * 1000.0 / rate : 0.0; };
-    std::puts("");
-    std::puts("=================== Résultats vasio-bench ===================");
-    std::printf("  Pilote            : %s (%s)\n", report["driver"].value("reportedName", std::string("?")).c_str(),
-        report["driver"].value("registeredPath", std::string("chemin inconnu")).c_str());
-    std::printf("  Format            : %.0f Hz, buffer %ld trames (%.3f ms)\n", rate, run.bufferFrames,
-        ms(static_cast<double>(run.bufferFrames)));
-    std::printf("  Mesure            : %.1f s, %zu callbacks\n", analysis.durationSeconds, analysis.callbacks);
-    std::puts("");
+    std::printf("=========== %.0f Hz / buffer %.0f trames (%.3f ms) ===========\n", rate, buffer, ms(buffer));
+    std::printf("  Mesure            : %.1f s, %.0f callbacks\n", jsonNumber(run, {"cadence", "durationSeconds"}),
+        jsonNumber(run, {"cadence", "callbacks"}));
     std::puts("  Latence");
-    if (run.reportedInputLatency >= 0)
-        std::printf("    Déclarée (getLatencies)    entrée %ld + sortie %ld = %ld trames (%.3f ms)\n",
-            run.reportedInputLatency, run.reportedOutputLatency,
-            run.reportedInputLatency + run.reportedOutputLatency,
-            ms(static_cast<double>(run.reportedInputLatency + run.reportedOutputLatency)));
-    if (analysis.latencyMeasured) {
-        const auto& latency = analysis.latencyFrames;
+    const auto reported = bench_summary::at(run, {"latency", "reported"});
+    if (reported.is_object())
+        std::printf("    Déclarée (getLatencies)    entrée %.0f + sortie %.0f = %.0f trames (%.3f ms)\n",
+            jsonNumber(reported, {"inputFrames"}), jsonNumber(reported, {"outputFrames"}),
+            jsonNumber(reported, {"roundTripFrames"}), jsonNumber(reported, {"roundTripMs"}));
+    if (bench_summary::at(run, {"latency", "measured"}) == true) {
+        const auto frames = bench_summary::at(run, {"latency", "roundTripFrames"});
         std::printf("    Aller-retour mesuré        min %.0f / médiane %.0f / max %.0f trames\n",
-            latency.min, latency.p50, latency.max);
+            jsonNumber(frames, {"min"}), jsonNumber(frames, {"p50"}), jsonNumber(frames, {"max"}));
         std::printf("                               %.3f ms (médiane), soit %.2f buffers\n",
-            ms(latency.p50), latency.p50 / static_cast<double>(run.bufferFrames));
-        if (run.reportedInputLatency >= 0) {
-            const double error = latency.p50 -
-                static_cast<double>(run.reportedInputLatency + run.reportedOutputLatency);
+            ms(jsonNumber(frames, {"p50"})), jsonNumber(run, {"latency", "roundTripBuffers"}));
+        const auto error = bench_summary::at(run, {"latency", "compensationErrorFrames"});
+        if (error.is_number())
             std::printf("    Erreur de compensation     %+.0f trames (%+.3f ms) mesuré - déclaré\n",
-                error, ms(error));
-        }
-        std::printf("    Stabilité                  %llu changement(s) de latence, %zu valeur(s) distincte(s)\n",
-            static_cast<unsigned long long>(analysis.latencyChanges), analysis.latencyHistogram.size());
+                error.get<double>(), ms(error.get<double>()));
+        std::printf("    Stabilité                  %.0f changement(s) de latence, %zu valeur(s) distincte(s)\n",
+            jsonNumber(run, {"latency", "changes"}), bench_summary::at(run, {"latency", "histogram"}).size());
     } else {
         std::puts("    Aller-retour mesuré        non mesuré (signal de boucle non reçu)");
     }
-    std::puts("");
     std::puts("  Cadence des callbacks");
     std::printf("    Période                    attendue %.3f ms, moyenne %.3f ms (min %.3f / max %.3f)\n",
-        analysis.expectedPeriodMs, analysis.intervalMs.mean, analysis.intervalMs.min, analysis.intervalMs.max);
-    std::printf("    Jitter |écart|             p50 %.3f / p99 %.3f / p99.9 %.3f / max %.3f ms (écart-type %.3f)\n",
-        analysis.jitterMs.p50, analysis.jitterMs.p99, analysis.jitterMs.p999, analysis.jitterMs.max,
-        analysis.intervalMs.stddev);
-    std::printf("    Callbacks en retard        %llu (> 1,5 période), %llu bloqués (> 2 périodes)\n",
-        static_cast<unsigned long long>(analysis.lateCallbacks),
-        static_cast<unsigned long long>(analysis.stalledCallbacks));
-    if (analysis.positionsAvailable) {
-        std::printf("    Positions d'échantillon    %llu callback(s) manquant(s), %llu erreur(s) de pas\n",
-            static_cast<unsigned long long>(analysis.cadence.missingCallbacks),
-            static_cast<unsigned long long>(analysis.cadence.positionStepErrors));
-        if (analysis.clock.available)
+        jsonNumber(run, {"cadence", "expectedPeriodMs"}), jsonNumber(run, {"cadence", "intervalMs", "mean"}),
+        jsonNumber(run, {"cadence", "intervalMs", "min"}), jsonNumber(run, {"cadence", "intervalMs", "max"}));
+    std::printf("    Jitter |écart|             p50 %.3f / p99 %.3f / p99.9 %.3f / max %.3f ms\n",
+        jsonNumber(run, {"cadence", "jitterMs", "p50"}), jsonNumber(run, {"cadence", "jitterMs", "p99"}),
+        jsonNumber(run, {"cadence", "jitterMs", "p999"}), jsonNumber(run, {"cadence", "jitterMs", "max"}));
+    std::printf("    Callbacks en retard        %.0f (> 1,5 période), %.0f bloqués (> 2 périodes)\n",
+        jsonNumber(run, {"cadence", "lateCallbacks"}), jsonNumber(run, {"cadence", "stalledCallbacks"}));
+    if (bench_summary::at(run, {"cadence", "positionsAvailable"}) == true) {
+        std::printf("    Positions d'échantillon    %.0f callback(s) manquant(s), %.0f erreur(s) de pas\n",
+            jsonNumber(run, {"cadence", "missingCallbacks"}), jsonNumber(run, {"cadence", "positionStepErrors"}));
+        if (bench_summary::at(run, {"cadence", "clock", "available"}) == true)
             std::printf("    Dérive d'horloge           %+.1f ppm (bande +/- %.1f ppm) vs QPC\n",
-                analysis.clock.driftPpm, analysis.clock.uncertaintyHalfWidthPpm);
+                jsonNumber(run, {"cadence", "clock", "driftPpm"}),
+                jsonNumber(run, {"cadence", "clock", "uncertaintyHalfWidthPpm"}));
         else
             std::printf("    Dérive d'horloge           %+.1f ppm (estimation, run trop court pour une bande)\n",
-                analysis.cadence.driftPpm);
+                jsonNumber(run, {"cadence", "clock", "driftPpm"}));
     } else {
         std::puts("    Positions d'échantillon    non fournies par le pilote");
     }
-    std::puts("");
-    std::puts("  Intégrité du signal");
-    std::printf("    Échantillons manquants %llu, dupliqués %llu, corrompus %llu\n",
-        static_cast<unsigned long long>(analysis.missingSamples),
-        static_cast<unsigned long long>(analysis.duplicatedSamples),
-        static_cast<unsigned long long>(analysis.corruptedSamples));
-    std::puts("");
-    std::puts("  Callback hôte (charge simulée incluse)");
-    std::printf("    Durée                      moyenne %.1f us, p99 %.1f us, max %.1f us (%.0f %% de la période)\n",
-        analysis.callbackDurationUs.mean, analysis.callbackDurationUs.p99, analysis.callbackDurationUs.max,
-        analysis.worstCallbackFractionOfPeriod * 100.0);
-
-    const auto& engine = report.value("engine", Json::object());
-    if (engine.is_object() && engine.contains("during") && !engine["during"].contains("error")) {
-        const auto& during = engine["during"];
-        std::puts("");
+    std::printf("  Intégrité          manquants %.0f, dupliqués %.0f, corrompus %.0f\n",
+        jsonNumber(run, {"integrity", "missingSamples"}), jsonNumber(run, {"integrity", "duplicatedSamples"}),
+        jsonNumber(run, {"integrity", "corruptedSamples"}));
+    std::printf("  Callback hôte      moyenne %.1f us, p99 %.1f us, max %.1f us (%.0f %% de la période)\n",
+        jsonNumber(run, {"hostCallback", "durationUs", "mean"}), jsonNumber(run, {"hostCallback", "durationUs", "p99"}),
+        jsonNumber(run, {"hostCallback", "durationUs", "max"}),
+        jsonNumber(run, {"hostCallback", "worstFractionOfPeriod"}) * 100.0);
+    const auto engine = run.value("engine", Json());
+    if (engine.is_object() && !engine.contains("error")) {
         std::puts("  Moteur Timox (dernière fenêtre de 5 s)");
-        printStage("Callback client (pilote)", during.value("performanceClient", Json()), "hostCallback");
-        printStage("Écriture anneau", during.value("performanceClient", Json()), "ringWrite");
-        printStage("Attente anneau", during.value("performanceClient", Json()), "ringWait");
-        const auto client = during.value("performanceClient", Json());
+        const auto client = engine.value("performanceClient", Json());
+        const auto physical = engine.value("performancePhysical", Json());
+        printStage("Callback client (pilote)", client, "hostCallback");
+        printStage("Écriture anneau", client, "ringWrite");
+        printStage("Attente anneau", client, "ringWait");
         if (client.is_object())
-            std::printf("    %-28s %llu\n", "Blocs rejetés en attente",
-                static_cast<unsigned long long>(client.value("ringWaitDiscardedBlocks", 0ull)));
-        printStage("Lecture clients (horloge)", during.value("performancePhysical", Json()), "clientRead");
-        printStage("Routage", during.value("performancePhysical", Json()), "routing");
-        printStage("Copie de sortie", during.value("performancePhysical", Json()), "outputCopy");
-        const auto health = during.value("bufferHealth", Json());
+            std::printf("    %-28s %.0f\n", "Blocs rejetés en attente", jsonNumber(client, {"ringWaitDiscardedBlocks"}));
+        printStage("Lecture clients (horloge)", physical, "clientRead");
+        printStage("Routage", physical, "routing");
+        printStage("Copie de sortie", physical, "outputCopy");
+        const auto health = engine.value("bufferHealth", Json());
         if (health.is_object())
-            std::printf("    %-28s %s, %llu départ(s) retardé(s), %llu dépassement(s), marge min %.1f us\n",
+            std::printf("    %-28s %s, %.0f départ(s) retardé(s), %.0f dépassement(s), marge min %.1f us\n",
                 "Santé du buffer", health.value("state", std::string("?")).c_str(),
-                static_cast<unsigned long long>(health.value("delayedStartCount", 0ull)),
-                static_cast<unsigned long long>(health.value("processingOverrunCount", 0ull)),
-                health.value("worstMarginNs", 0.0) / 1000.0);
-        const auto virtualClient = during.value("client", Json());
-        if (virtualClient.is_object() && virtualClient.contains("processCpuPercent") &&
-            virtualClient["processCpuPercent"].is_number())
-            std::printf("    %-28s %.2f %%\n", "CPU de vasio-bench", virtualClient["processCpuPercent"].get<double>());
+                jsonNumber(health, {"delayedStartCount"}), jsonNumber(health, {"processingOverrunCount"}),
+                jsonNumber(health, {"worstMarginNs"}) / 1000.0);
+        const auto cpu = bench_summary::at(engine, {"client", "processCpuPercent"});
+        if (cpu.is_number()) std::printf("    %-28s %.2f %%\n", "CPU de vasio-bench", cpu.get<double>());
     }
-    std::puts("");
     std::puts("  Constats");
-    if (report["findings"].empty()) std::puts("    aucun");
-    for (const auto& finding : report["findings"])
+    if (run["findings"].empty()) std::puts("    aucun");
+    for (const auto& finding : run["findings"])
         std::printf("    [%s] %s\n", finding.value("severity", std::string()).c_str(),
             finding.value("message", std::string()).c_str());
-    std::puts("");
-    std::printf("  Verdict           : %s\n", report.value("verdict", std::string()).c_str());
-    std::puts("=============================================================");
+    std::printf("  Verdict           : %s\n", run.value("verdict", std::string()).c_str());
 }
 
-void addFinding(Json& report, const char* severity, const char* code, const std::string& message) {
-    report["findings"].push_back({{"severity", severity}, {"code", code}, {"message", message}});
+// Compact comparison table: one line per measured format.
+void printTable(const std::vector<std::vector<std::string>>& rows, bool withMachine) {
+    using bench_summary::columnIndex;
+    struct Column { const char* title; const char* name; int width; };
+    std::vector<Column> layout;
+    if (withMachine) {
+        layout.push_back({"Libellé", "label", 24});
+        layout.push_back({"Interface", "interface", 22});
+    }
+    const std::vector<Column> metrics = {{"Hz", "sample_rate", 6}, {"Buffer", "buffer_frames", 6},
+        {"RTL ms", "rtl_ms", 8}, {"Décl.", "declared_rtl_frames", 6}, {"Err.comp ms", "compensation_error_ms", 11},
+        {"Jit p99", "jitter_p99_ms", 8}, {"Bloqués", "stalled_callbacks", 7}, {"Échant.", "sample_errors", 7},
+        {"Charge", "load_pct", 6}, {"Verdict", "verdict", 12}};
+    layout.insert(layout.end(), metrics.begin(), metrics.end());
+    std::string line = " ";
+    for (const auto& column : layout) {
+        char cell[128];
+        std::snprintf(cell, sizeof(cell), " %-*s", column.width, column.title);
+        line += cell;
+    }
+    std::puts(line.c_str());
+    for (const auto& row : rows) {
+        line = " ";
+        for (const auto& column : layout) {
+            auto value = row[columnIndex(column.name)];
+            if (value.size() > static_cast<std::size_t>(column.width)) value = value.substr(0, column.width - 1) + "~";
+            char cell[160];
+            std::snprintf(cell, sizeof(cell), " %-*s", column.width, value.c_str());
+            line += cell;
+        }
+        std::puts(line.c_str());
+    }
 }
 
-bool writeFile(const std::string& path, const Json& value, std::string& error) {
-    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+bool writeText(const std::string& path, const std::string& text, std::string& error) {
+    std::ofstream file(std::filesystem::u8path(path), std::ios::binary | std::ios::trunc);
     if (!file) { error = "impossible d'ouvrir " + path; return false; }
-    const auto text = value.dump(2) + "\n";
     file.write(text.data(), static_cast<std::streamsize>(text.size()));
     if (!file) { error = "impossible d'écrire " + path; return false; }
     return true;
+}
+
+bool writeFile(const std::string& path, const Json& value, std::string& error) {
+    return writeText(path, value.dump(2) + "\n", error);
+}
+
+// ---------------------------------------------------------------------------
+// Engine helpers.
+
+// Waits until the engine runs the requested format, or reports why it does not.
+bool waitForFormat(const EngineClient& engine, const BenchFormat& format, std::string& error) {
+    const auto deadline = GetTickCount64() + 20000;
+    std::string lastState = "inconnu";
+    while (GetTickCount64() < deadline) {
+        if (stopRequested.load()) { error = "interrompu"; return false; }
+        Json state;
+        if (engine.get("/api/v1/state", state, error)) {
+            const auto info = state.value("engine", Json::object());
+            lastState = info.value("state", std::string("inconnu"));
+            if (lastState == "error") {
+                error = "le moteur est en erreur : " +
+                    bench_summary::text(bench_summary::at(info, {"lastError", "message"}));
+                return false;
+            }
+            if (lastState == "running" && info.value("sampleRate", 0u) == format.sampleRate &&
+                info.value("bufferFrames", 0u) == format.bufferFrames) return true;
+        }
+        Sleep(250);
+    }
+    error = "le moteur n'a pas atteint le format demandé en 20 s (état : " + lastState + ")";
+    return false;
+}
+
+// ---------------------------------------------------------------------------
+// summarize: merge reports collected on several machines.
+
+int runSummarize(int argc, char** argv) {
+    std::vector<std::filesystem::path> inputs;
+    std::string csvPath;
+    char separator = ',';
+    for (int index = 2; index < argc; ++index) {
+        const std::string argument = argv[index];
+        if (argument == "--help" || argument == "-h") { usage(); return ExitPass; }
+        if (argument == "--csv" || argument == "--separator") {
+            if (index + 1 >= argc) { std::fprintf(stderr, "erreur : valeur manquante pour %s\n", argument.c_str()); return ExitUsage; }
+            const std::string value = argv[++index];
+            if (argument == "--csv") csvPath = value;
+            else if (value.size() == 1 && (value == "," || value == ";" || value == "\t")) separator = value[0];
+            else if (value == "tab") separator = '\t';
+            else { std::fprintf(stderr, "erreur : --separator attend , ; ou tab\n"); return ExitUsage; }
+            continue;
+        }
+        std::error_code code;
+        const std::filesystem::path path(argument);
+        if (std::filesystem::is_directory(path, code)) {
+            std::vector<std::filesystem::path> found;
+            for (const auto& entry : std::filesystem::directory_iterator(path, code)) {
+                const auto name = entry.path().filename().string();
+                if (entry.is_regular_file() && entry.path().extension() == ".json" &&
+                    name.find(".restore.") == std::string::npos) found.push_back(entry.path());
+            }
+            std::sort(found.begin(), found.end());
+            inputs.insert(inputs.end(), found.begin(), found.end());
+        } else {
+            inputs.push_back(path);
+        }
+    }
+    if (inputs.empty()) {
+        std::fprintf(stderr, "erreur : donnez au moins un rapport ou un dossier\n\n");
+        usage();
+        return ExitUsage;
+    }
+    std::vector<std::vector<std::string>> table;
+    std::size_t reports = 0;
+    for (const auto& path : inputs) {
+        std::ifstream file(path, std::ios::binary);
+        std::stringstream buffer;
+        buffer << file.rdbuf();
+        const auto report = Json::parse(buffer.str(), nullptr, false);
+        if (!file || report.is_discarded() || !report.is_object() ||
+            report.value("tool", std::string()) != "vasio-bench") {
+            std::fprintf(stderr, "ignoré (pas un rapport vasio-bench) : %s\n", path.string().c_str());
+            continue;
+        }
+        if (!report.contains("runs")) {
+            std::fprintf(stderr, "ignoré (rapport vasio-bench 1.0 sans tableau runs) : %s\n", path.string().c_str());
+            continue;
+        }
+        auto rows = bench_summary::rows(report, path.filename().string());
+        table.insert(table.end(), rows.begin(), rows.end());
+        ++reports;
+    }
+    std::printf("%zu rapport(s), %zu format(s) mesuré(s)\n\n", reports, table.size());
+    if (!table.empty()) printTable(table, true);
+    if (!csvPath.empty()) {
+        std::string error;
+        // The BOM lets Excel detect UTF-8.
+        if (!writeText(csvPath, "\xEF\xBB\xBF" + bench_summary::toCsv(table, separator), error)) {
+            std::fprintf(stderr, "erreur : %s\n", error.c_str());
+            return ExitOutput;
+        }
+        std::printf("\nCSV : %s\n", csvPath.c_str());
+    }
+    return reports ? ExitPass : ExitInconclusive;
 }
 } // namespace
 
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
+    if (argc >= 2 && std::string(argv[1]) == "summarize") return runSummarize(argc, argv);
     Options options;
     std::string error;
     if (!parse(argc, argv, options, error)) {
@@ -682,27 +1017,38 @@ int main(int argc, char** argv) {
 
     const auto processName = executableName();
     const auto processId = static_cast<std::uint32_t>(GetCurrentProcessId());
-    if (options.output.empty())
-        options.output = "vasio-bench-" + localTimestamp("%Y%m%d-%H%M%S") + ".json";
+    if (options.output.empty()) {
+        const auto slug = fileSlug(options.label);
+        options.output = "vasio-bench-" + (slug.empty() ? std::string() : slug + "-") +
+            localTimestamp("%Y%m%d-%H%M%S") + ".json";
+    }
     const auto restorePath = options.output + ".restore.json";
 
     Json report = {{"tool", "vasio-bench"}, {"toolVersion", kToolVersion},
-        {"startedAt", localTimestamp("%Y-%m-%dT%H:%M:%S")}, {"processName", processName},
-        {"qpcFrequency", frequency},
+        {"schemaVersion", kReportSchemaVersion},
+        {"label", options.label.empty() ? Json() : Json(options.label)},
+        {"startedAt", localTimestamp("%Y-%m-%dT%H:%M:%S%z")}, {"processName", processName},
+        {"qpcFrequency", frequency}, {"system", system_info::collect()},
         {"options", {{"driver", options.driver}, {"seconds", options.seconds},
             {"warmupSeconds", options.warmupSeconds}, {"channel", options.channel},
-            {"loadPercent", options.loadPercent}, {"noRoute", options.noRoute},
-            {"offline", options.offline}, {"apiPort", options.apiPort}}},
-        {"findings", Json::array()}, {"verdict", "inconclusive"}};
+            {"loadPercent", options.loadPercent}, {"rates", options.rates}, {"buffers", options.buffers},
+            {"noRoute", options.noRoute}, {"offline", options.offline}, {"apiPort", options.apiPort}}},
+        {"runs", Json::array()}, {"verdict", "inconclusive"}};
 
-    std::printf("vasio-bench %s - pilote %s, canal %u, %u s (+%u s de préchauffage)%s\n",
-        kToolVersion, options.driver.c_str(), options.channel, options.seconds,
-        options.warmupSeconds, options.loadPercent ? (", charge " + std::to_string(options.loadPercent) + " %").c_str() : "");
+    std::printf("vasio-bench %s - pilote %s, canal %u%s%s\n", kToolVersion, options.driver.c_str(),
+        options.channel, options.label.empty() ? "" : " - ", options.label.c_str());
+    const auto& system = report["system"];
+    std::printf("  Machine : %s | %s | %s\n",
+        bench_summary::text(bench_summary::joinMachine(system)).c_str(),
+        bench_summary::text(system.value("cpu", Json())).c_str(),
+        bench_summary::text(bench_summary::joinOs(system)).c_str());
 
     // ---- Engine preparation -------------------------------------------------
     EngineClient engine(options.apiPort);
     LoopbackRoutePlan plan;
+    std::vector<BenchFormat> formats;
     bool profilesTouched = false, configurationTouched = false, measurementsTouched = false;
+    std::string setupError;
     if (!options.offline) {
         Json state;
         if (!engine.get("/api/v1/state", state, error)) {
@@ -710,13 +1056,14 @@ int main(int argc, char** argv) {
             CoUninitialize();
             return ExitEngine;
         }
-        const auto engineInfo = state.value("engine", Json::object());
-        report["engine"] = {{"before", {{"state", engineInfo.value("state", Json())},
-            {"version", engineInfo.value("version", Json())}, {"revision", engineInfo.value("revision", Json())},
-            {"clockSource", engineInfo.value("clockSource", Json())},
-            {"physicalDriverId", engineInfo.value("physicalDriverId", Json())},
-            {"sampleRate", engineInfo.value("sampleRate", Json())},
-            {"bufferFrames", engineInfo.value("bufferFrames", Json())}}}};
+        report["audioSetup"] = describeAudioSetup(state, processId);
+        const auto& setup = report["audioSetup"];
+        std::printf("  Audio   : moteur %s, horloge %s%s%s\n",
+            bench_summary::text(setup.value("engineVersion", Json())).c_str(),
+            bench_summary::text(setup.value("clockSource", Json())).c_str(),
+            setup["physicalInterface"].is_object() ? ", interface " : "",
+            setup["physicalInterface"].is_object() ?
+                bench_summary::text(setup["physicalInterface"].value("name", Json())).c_str() : "");
         if (!options.noRoute) {
             Json profiles;
             if (!engine.get("/api/v1/application-profiles", profiles, error)) {
@@ -726,10 +1073,16 @@ int main(int argc, char** argv) {
             }
             plan = planLoopbackRoute(state, profiles, processName, options.channel,
                 "vasio-bench-loopback-" + std::to_string(processId) + "-" + std::to_string(tick()));
-            if (!plan.ok) {
-                std::fprintf(stderr, "erreur : %s\n", plan.error.c_str());
+            const auto formatPlan = planFormats(state, options.rates, options.buffers);
+            if (!plan.ok || !formatPlan.ok) {
+                std::fprintf(stderr, "erreur : %s\n", (plan.ok ? formatPlan.error : plan.error).c_str());
                 CoUninitialize();
                 return ExitEngine;
+            }
+            formats = formatPlan.formats;
+            if (formats.size() > 1) {
+                std::printf("  Balayage : %zu formats, environ %u min\n", formats.size(),
+                    static_cast<unsigned>((formats.size() * (options.seconds + options.warmupSeconds + 4) + 59) / 60));
             }
             if (!writeFile(restorePath, {{"configuration", plan.originalConfiguration},
                     {"profiles", plan.originalProfiles}}, error)) {
@@ -738,51 +1091,69 @@ int main(int argc, char** argv) {
                 return ExitOutput;
             }
             Json ignored;
-            bool prepared = true;
             if (plan.profilesChanged) {
                 profilesTouched = true;
-                prepared = engine.put("/api/v1/application-profiles",
-                    {{"profiles", plan.temporaryProfiles}}, ignored, error);
+                if (!engine.put("/api/v1/application-profiles", {{"profiles", plan.temporaryProfiles}}, ignored, error))
+                    setupError = error;
             }
-            if (prepared) {
-                configurationTouched = true;
-                prepared = engine.applyConfiguration(plan.temporaryConfiguration, error);
-            }
-            if (prepared && !state.value("performanceMeasurements", Json::object()).value("enabled", false)) {
+            if (setupError.empty() && !state.value("performanceMeasurements", Json::object()).value("enabled", false)) {
                 measurementsTouched = true;
                 if (!engine.command("performance.measurements.set", {{"enabled", true}}, ignored, error)) {
-                    addFinding(report, "info", "engine-measurements-unavailable",
-                        "mesures de performance du moteur non activées : " + error);
+                    report["engineMeasurementsError"] = error;
                     measurementsTouched = false;
-                    error.clear();
                 }
             }
-            if (!prepared) {
-                std::fprintf(stderr, "erreur : %s\n", error.c_str());
-                report["engine"]["setupError"] = error;
-            } else {
-                report["engine"]["temporaryRoute"] = plan.route;
+            report["temporaryRoute"] = plan.route;
+            if (setupError.empty())
                 std::printf("  Route temporaire : %s -> %s\n",
                     plan.route["sourceEndpointId"].get<std::string>().c_str(),
                     plan.route["destinationEndpointId"].get<std::string>().c_str());
-            }
         }
     }
+    if (formats.empty()) formats.push_back({});  // current format, engine left untouched
 
-    // ---- Measurement ----------------------------------------------------------
-    AsioRun run;
-    const bool engineReady = !report.contains("engine") || !report["engine"].contains("setupError");
-    if (engineReady) {
+    // ---- Measurements -----------------------------------------------------------
+    int exitCode = ExitPass;
+    if (!setupError.empty()) {
+        std::fprintf(stderr, "erreur : %s\n", setupError.c_str());
+        report["error"] = setupError;
+        exitCode = ExitEngine;
+    } else {
         const HWND hostWindow = CreateWindowExW(0, L"STATIC", L"vasio-bench", WS_OVERLAPPED,
             0, 0, 1, 1, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
         if (!hostWindow) {
-            run.error = "création de la fenêtre hôte ASIO impossible";
-        } else {
-            AsioDriverList drivers;
-            run = runAsio(drivers, hostWindow, options, frequency,
-                options.offline ? nullptr : &engine, processId);
-            DestroyWindow(hostWindow);
+            report["error"] = "création de la fenêtre hôte ASIO impossible";
+            exitCode = ExitHost;
         }
+        for (std::size_t index = 0; hostWindow && index < formats.size() && !stopRequested.load(); ++index) {
+            const auto& format = formats[index];
+            const bool changesFormat = !options.noRoute;
+            const BenchFormat* requested = changesFormat ? &format : nullptr;
+            if (changesFormat) {
+                std::printf("\n[%zu/%zu] %u Hz, buffer %u trames : application du format...\n",
+                    index + 1, formats.size(), format.sampleRate, format.bufferFrames);
+                configurationTouched = true;
+                if (!engine.applyConfiguration(configurationWithFormat(plan.temporaryConfiguration, format), error) ||
+                    !waitForFormat(engine, format, error)) {
+                    std::printf("  Format ignoré : %s\n", error.c_str());
+                    report["runs"].push_back({{"requestedFormat", {{"sampleRate", format.sampleRate},
+                        {"bufferFrames", format.bufferFrames}}}, {"verdict", "skipped"}, {"error", error},
+                        {"findings", Json::array()}});
+                    continue;
+                }
+            }
+            AsioRun run;
+            {
+                AsioDriverList drivers;
+                run = runAsio(drivers, hostWindow, options, frequency,
+                    options.offline ? nullptr : &engine, processId);
+            }
+            auto runReport = buildRunReport(run, options, requested, frequency, processName);
+            printRunSummary(runReport);
+            report["runs"].push_back(std::move(runReport));
+            if (!run.started && !changesFormat) break;
+        }
+        if (hostWindow) DestroyWindow(hostWindow);
     }
 
     // ---- Restore ------------------------------------------------------------------
@@ -808,178 +1179,48 @@ int main(int argc, char** argv) {
         if (!engine.put("/api/v1/application-profiles", {{"profiles", plan.originalProfiles}}, ignored, restoreError))
             restoreErrors.push_back("profils : " + restoreError);
     }
-    if (!options.noRoute && !options.offline) {
+    if (!options.noRoute) {
         if (restoreErrors.empty()) {
             DeleteFileA(restorePath.c_str());
-            report["engine"]["restored"] = true;
+            report["restored"] = true;
         } else {
-            report["engine"]["restored"] = false;
-            report["engine"]["restoreErrors"] = restoreErrors;
-            report["engine"]["restoreSnapshot"] = restorePath;
+            report["restored"] = false;
+            report["restoreErrors"] = restoreErrors;
+            report["restoreSnapshot"] = restorePath;
+            std::fprintf(stderr, "ATTENTION : restauration automatique incomplète ; instantané dans %s\n",
+                restorePath.c_str());
         }
     }
     CoUninitialize();
     if (finishedEvent) SetEvent(finishedEvent);
 
-    // ---- Analysis -------------------------------------------------------------------
-    int exitCode = ExitInconclusive;
-    report["driver"] = run.driver;
-    if (!engineReady) {
-        report["error"] = report["engine"]["setupError"];
-        exitCode = ExitEngine;
-    } else if (!run.started) {
-        report["error"] = run.error.empty() ? "démarrage impossible" : run.error;
-        std::fprintf(stderr, "erreur : %s\n", report["error"].get<std::string>().c_str());
-        exitCode = ExitHost;
-    } else {
-        const auto analysis = analyzeBench(run.measured, run.sampleRate,
-            static_cast<std::uint32_t>(run.bufferFrames), frequency, 5.0);
-        const double msPerFrame = 1000.0 / run.sampleRate;
-        report["format"] = {{"sampleRate", run.sampleRate}, {"bufferFrames", run.bufferFrames},
-            {"bufferMs", run.bufferFrames * msPerFrame}};
-        const bool reported = run.reportedInputLatency >= 0;
-        const long reportedRoundTrip = run.reportedInputLatency + run.reportedOutputLatency;
-        Json latency = {{"reported", reported ? Json{{"inputFrames", run.reportedInputLatency},
-                {"outputFrames", run.reportedOutputLatency}, {"roundTripFrames", reportedRoundTrip},
-                {"roundTripMs", reportedRoundTrip * msPerFrame}} : Json()},
-            {"measured", analysis.latencyMeasured}};
-        if (analysis.latencyMeasured) {
-            Json histogram = Json::object();
-            for (const auto& [frames, count] : analysis.latencyHistogram) histogram[std::to_string(frames)] = count;
-            latency["roundTripFrames"] = distributionJson(analysis.latencyFrames);
-            latency["roundTripMs"] = distributionJson(analysis.latencyFrames, msPerFrame);
-            latency["roundTripBuffers"] = analysis.latencyFrames.p50 / run.bufferFrames;
-            if (reported) latency["compensationErrorFrames"] = analysis.latencyFrames.p50 - reportedRoundTrip;
-            latency["changes"] = analysis.latencyChanges;
-            latency["histogram"] = std::move(histogram);
+    // ---- Overall verdict ------------------------------------------------------------
+    if (exitCode == ExitPass) {
+        std::string worst = "pass";
+        bool anyMeasured = false, anyError = false;
+        for (const auto& run : report["runs"]) {
+            const auto verdict = run.value("verdict", std::string("inconclusive"));
+            anyMeasured = anyMeasured || run.contains("format");
+            anyError = anyError || verdict == "error";
+            if (verdictRank(verdict) > verdictRank(worst)) worst = verdict;
         }
-        report["latency"] = std::move(latency);
-        report["cadence"] = {{"durationSeconds", analysis.durationSeconds},
-            {"callbacks", analysis.callbacks}, {"totalCallbacksIncludingWarmup", run.totalCallbacks},
-            {"expectedCallbackRateHz", analysis.expectedCallbackRateHz},
-            {"observedCallbackRateHz", analysis.observedCallbackRateHz},
-            {"expectedPeriodMs", analysis.expectedPeriodMs},
-            {"intervalMs", distributionJson(analysis.intervalMs)},
-            {"jitterMs", distributionJson(analysis.jitterMs)},
-            {"lateCallbacks", analysis.lateCallbacks}, {"stalledCallbacks", analysis.stalledCallbacks},
-            {"timeInfoUsed", run.timeInfoUsed}, {"positionsAvailable", analysis.positionsAvailable}};
-        if (analysis.positionsAvailable) {
-            report["cadence"]["missingCallbacks"] = analysis.cadence.missingCallbacks;
-            report["cadence"]["duplicateCallbacks"] = analysis.cadence.duplicateCallbacks;
-            report["cadence"]["positionStepErrors"] = analysis.cadence.positionStepErrors;
-            report["cadence"]["clock"] = {{"available", analysis.clock.available},
-                {"observedRateHz", analysis.clock.observedRateHz}, {"driftPpm", analysis.clock.driftPpm},
-                {"uncertaintyHalfWidthPpm", analysis.clock.uncertaintyHalfWidthPpm},
-                {"endpointDriftPpm", analysis.cadence.driftPpm}};
+        if (stopRequested.load() && verdictRank(worst) < 2) worst = "inconclusive";
+        if (report["runs"].empty()) worst = "inconclusive";
+        report["verdict"] = worst == "error" || worst == "skipped" ? "inconclusive" : worst;
+        exitCode = !anyMeasured && anyError ? ExitHost : worst == "fail" ? ExitFail :
+            verdictRank(worst) >= 2 ? ExitInconclusive : ExitPass;
+        if (!anyMeasured && anyError) {
+            for (const auto& run : report["runs"])
+                if (run.contains("error")) std::fprintf(stderr, "erreur : %s\n", run["error"].get<std::string>().c_str());
         }
-        report["integrity"] = {{"signalSynchronized", run.synchronized},
-            {"missingSamples", analysis.missingSamples}, {"duplicatedSamples", analysis.duplicatedSamples},
-            {"corruptedSamples", analysis.corruptedSamples}};
-        report["hostCallback"] = {{"loadPercent", options.loadPercent},
-            {"durationUs", distributionJson(analysis.callbackDurationUs)},
-            {"worstFractionOfPeriod", analysis.worstCallbackFractionOfPeriod}};
-        if (!run.engineDuring.is_null()) report["engine"]["during"] = run.engineDuring;
-        report["run"] = {{"interrupted", run.interrupted}, {"resetRequests", run.resetRequests},
-            {"otherNotifications", run.otherNotifications}, {"recordOverflow", run.recordOverflow},
-            {"stopped", run.stopped}, {"disposed", run.disposed}, {"closed", run.closed}};
-
-        // ---- Findings and verdict ----
-        bool fail = false, inconclusive = false, warn = false;
-        const auto bufferFrames = static_cast<double>(run.bufferFrames);
-        if (!run.synchronized) {
-            addFinding(report, "échec", "loopback-signal-not-detected", options.noRoute
-                ? "signal de boucle non reçu : créez la route sortie " + std::to_string(options.channel) +
-                  " -> entrée " + std::to_string(options.channel) + " de " + processName + " ou retirez --no-route"
-                : "signal de boucle non reçu malgré la route temporaire");
-            fail = !options.noRoute;
-            inconclusive = options.noRoute;
+        const auto rows = bench_summary::rows(report, options.output);
+        if (rows.size() > 1) {
+            std::puts("\n=========================== Synthèse ===========================");
+            printTable(rows, false);
         }
-        const auto integrity = analysis.missingSamples + analysis.duplicatedSamples + analysis.corruptedSamples;
-        if (integrity) {
-            addFinding(report, "échec", "sample-integrity", std::to_string(integrity) +
-                " échantillon(s) perdu(s), dupliqué(s) ou corrompu(s) : décrochage audible probable");
-            fail = true;
-        }
-        if (analysis.latencyChanges) {
-            addFinding(report, "échec", "latency-unstable", "la latence a changé " +
-                std::to_string(analysis.latencyChanges) + " fois pendant la mesure");
-            fail = true;
-        }
-        if (analysis.positionsAvailable && analysis.cadence.missingCallbacks) {
-            addFinding(report, "échec", "missing-callbacks", std::to_string(analysis.cadence.missingCallbacks) +
-                " callback(s) sauté(s) d'après les positions d'échantillon");
-            fail = true;
-        }
-        if (analysis.latencyMeasured && run.reportedInputLatency >= 0) {
-            const double error = analysis.latencyFrames.p50 -
-                (run.reportedInputLatency + run.reportedOutputLatency);
-            if (error != 0) {
-                char text[256];
-                std::snprintf(text, sizeof(text), "latence déclarée %ld+%ld trames mais aller-retour mesuré %.0f : "
-                    "une STAN compensera avec %+.0f trames d'erreur (%.3f ms)", run.reportedInputLatency,
-                    run.reportedOutputLatency, analysis.latencyFrames.p50, error, error * msPerFrame);
-                addFinding(report, "avertissement", "reported-latency-mismatch", text);
-                warn = true;
-            }
-        }
-        if (analysis.latencyMeasured && analysis.latencyFrames.min > bufferFrames) {
-            char text[160];
-            std::snprintf(text, sizeof(text), "%.0f trame(s) de latence au-delà du minimum théorique d'un buffer",
-                analysis.latencyFrames.min - bufferFrames);
-            addFinding(report, "info", "latency-above-one-buffer", text);
-        }
-        if (analysis.stalledCallbacks) {
-            addFinding(report, "avertissement", "stalled-callbacks", std::to_string(analysis.stalledCallbacks) +
-                " intervalle(s) de callback supérieur(s) à deux périodes");
-            warn = true;
-        }
-        if (analysis.jitterMs.p99 > 0.25 * analysis.expectedPeriodMs) {
-            addFinding(report, "avertissement", "high-jitter", "jitter p99 supérieur à 25 % de la période");
-            warn = true;
-        }
-        if (run.engineDuring.is_object()) {
-            const auto client = run.engineDuring.value("performanceClient", Json());
-            if (client.is_object() && client.value("ringWaitDiscardedBlocks", 0ull) > 0) {
-                addFinding(report, "avertissement", "engine-discarded-blocks", "le moteur a rejeté " +
-                    std::to_string(client.value("ringWaitDiscardedBlocks", 0ull)) + " bloc(s) en attente d'anneau");
-                warn = true;
-            }
-            const auto health = run.engineDuring.value("bufferHealth", Json());
-            if (health.is_object() && health.value("state", std::string()) == "warning") {
-                addFinding(report, "avertissement", "engine-buffer-health", "santé du buffer moteur en avertissement");
-                warn = true;
-            }
-        }
-        if (run.interrupted) {
-            addFinding(report, "info", "interrupted", "mesure interrompue par l'utilisateur");
-            inconclusive = true;
-        }
-        if (run.resetRequests) {
-            addFinding(report, "info", "format-changed", "le pilote a demandé une réinitialisation "
-                "(changement de format) : mesure arrêtée");
-            inconclusive = true;
-        }
-        if (run.recordOverflow) {
-            addFinding(report, "info", "record-overflow", "trop de callbacks pour la mémoire réservée");
-            inconclusive = true;
-        }
-        if (analysis.callbacks < 3) {
-            addFinding(report, "info", "too-few-callbacks", "moins de 3 callbacks mesurés");
-            inconclusive = true;
-        }
-        if (!run.stopped || !run.disposed || !run.closed) {
-            addFinding(report, "échec", "teardown", "stop, disposeBuffers ou fermeture du pilote a échoué");
-            fail = true;
-        }
-        report["verdict"] = fail ? "fail" : inconclusive ? "inconclusive" : warn ? "warn" : "pass";
-        exitCode = fail ? ExitFail : inconclusive ? ExitInconclusive : ExitPass;
-        printSummary(report, run, analysis);
+        std::printf("\nVerdict global : %s\n", report["verdict"].get<std::string>().c_str());
     }
-    if (report.contains("engine") && report["engine"].value("restored", true) == false) {
-        std::fprintf(stderr, "ATTENTION : restauration automatique incomplète ; instantané dans %s\n",
-            restorePath.c_str());
-    }
-    report["finishedAt"] = localTimestamp("%Y-%m-%dT%H:%M:%S");
+    report["finishedAt"] = localTimestamp("%Y-%m-%dT%H:%M:%S%z");
     if (!writeFile(options.output, report, error)) {
         std::fprintf(stderr, "erreur : %s\n", error.c_str());
         return ExitOutput;

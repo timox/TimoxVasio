@@ -630,7 +630,7 @@ if(WIN32)
         )
         target_compile_definitions(vasio-bench PRIVATE NOMINMAX)
         target_compile_options(vasio-bench PRIVATE /EHsc /utf-8)
-        target_link_libraries(vasio-bench PRIVATE ole32 user32 advapi32 ws2_32 crypt32)
+        target_link_libraries(vasio-bench PRIVATE ole32 user32 advapi32 ws2_32 crypt32 powrprof)
         add_executable(VasioBenchStatsTests tests/vasio_bench_stats_tests.cpp)
         target_include_directories(VasioBenchStatsTests PRIVATE
             ${CMAKE_SOURCE_DIR}/vendor

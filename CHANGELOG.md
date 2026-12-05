@@ -2,7 +2,7 @@
 
 ## Non publié
 
-- Nouvel outil `vasio-bench.exe` (`tools/vasio-bench`) : en une commande, mesure la latence aller-retour réelle à travers une route temporaire, la compare à la latence déclarée par `getLatencies`, et relève la cadence et le jitter des callbacks, la dérive d’horloge, l’intégrité des échantillons, la durée du callback sous charge simulée et les compteurs de performance du moteur. La configuration et les profils d’origine sont restaurés à la fin. Pas encore exécuté sur matériel.
+- Nouvel outil `vasio-bench.exe` (`tools/vasio-bench`) : en une commande, mesure la latence aller-retour réelle à travers une route temporaire, la compare à la latence déclarée par `getLatencies`, et relève la cadence et le jitter des callbacks, la dérive d’horloge, l’intégrité des échantillons, la durée du callback sous charge simulée et les compteurs de performance du moteur. Chaque rapport décrit la machine (processeur, Windows, mode d’alimentation) et la configuration audio (interface, horloge, versions). `--buffers` et `--rates` mesurent plusieurs formats en un lancement, et `vasio-bench summarize` réunit les rapports de plusieurs machines dans un tableau ou un CSV. Le format, la configuration et les profils d’origine sont restaurés à la fin. Pas encore exécuté sur matériel.
 
 ## 1.3.2-alpha.2 — version de test Windows
 
