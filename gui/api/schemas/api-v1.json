@@ -1331,8 +1331,15 @@
                 "type": "string",
                 "description": "Executable name of the direct ASIO client process."
               },
-              "routingInstance": {"type":"string"},
-              "routingProcessStart": {"type":"string","pattern":"^[0-9]+$"},
+              "routingInstance": {
+                "type": "string",
+                "description": "Internal route selector; empty for the primary client."
+              },
+              "routingProcessStart": {
+                "type": "string",
+                "pattern": "^[0-9]+$",
+                "description": "Process creation time for a PID-specific instance claim."
+              },
               "processCpuPercent": {
                 "type": [
                   "number",
