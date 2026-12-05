@@ -69,7 +69,7 @@ Send a stereo DAW output through TimoxVasio to SuperCollider. The compressor spl
 | `pilotage/pilote.mjs` | Control the TimoxVasio API and compressor from Node.js |
 | `timox_chaine.scd` | Run the three-pair Renoise → SuperCollider → Ableton demo |
 | `chaine_def.scd` | Apply independent saturation, pitch shift and echo |
-| `horloge_midi.scd` | Generate MIDI Clock corrected against the measured audio clock |
+| [`horloge_midi.scd`](MIDI_CLOCK.en.md) | MIDI Clock for the three-band chain |
 | `render_chaine_wav.scd` | Render the six-channel chain offline |
 
 ## Renoise → SuperCollider → Ableton
@@ -89,19 +89,6 @@ s.sendMsg('/n_set', 2000, 'drive', 3);      // lows: saturation, value >= 1
 s.sendMsg('/n_set', 2000, 'echoDecay', 2);  // highs: tail length in seconds
 s.sendMsg('/n_set', 2000, 'midBypass', 1);  // bypass pitch shifting
 ```
-
-### MIDI Clock
-
-The chain loads `horloge_midi.scd`. It measures sample progress against system time over ten seconds and gradually adjusts the `TempoClock` that emits MIDI ticks. This follows the Mixette approach and runs independently of Mixxx. The BPM in the script sets the eighth-note echo time. The correction addresses long-term drift. Individual ticks can still jitter.
-
-To run SC on its own:
-
-1. Run `MIDIClient.init; MIDIClient.destinations.postln;` in the SC interpreter.
-2. Set `~timoxMidiTargets` to the destination pairs for Renoise and Ableton, for example `~timoxMidiTargets = [["Port A", "Port A"], ["Port B", "Port B"]];`.
-3. Wait a few seconds after server startup, run `~timoxClockStart.value;` and enable MIDI Clock input on those ports in both DAWs. Use `~timoxClockStop.value;` to stop.
-4. Change tempo with `~timoxClockSetBpm.value(128);`. The echo follows the eighth-note duration. Read the tick count from `~timoxClockTickCount` and the estimated frequency offset from `~timoxClockPpm`.
-
-Ticks begin after a MIDI destination is configured and the audio reference is calibrated. If the reference stops advancing for more than two seconds, transmission stops.
 
 ## Requirements
 

@@ -83,7 +83,7 @@ DAW ──► TimoxVasio (sortie 1-2) ──► SuperCollider (entrées 1-2)
 | `pilotage/pilote.mjs` | Pilotage en Node.js de l'API TimoxVasio et du compresseur |
 | `timox_chaine.scd` | Démo Renoise → SuperCollider → Ableton sur trois paires stéréo |
 | `chaine_def.scd` | Saturation, variation du pitch et écho indépendants |
-| `horloge_midi.scd` | MIDI Clock autonome corrigé par la fréquence audio mesurée |
+| [`horloge_midi.scd`](MIDI_CLOCK.md) | Horloge MIDI de la chaîne trois bandes |
 | `render_chaine_wav.scd` | Rendu hors ligne de la chaîne à six canaux |
 
 ## Démo Renoise → SuperCollider → Ableton
@@ -115,33 +115,6 @@ s.sendMsg('/n_set', 2000, 'drive', 3);      // grave : saturation, valeur >= 1
 s.sendMsg('/n_set', 2000, 'echoDecay', 2);  // aigu : durée de la traîne en secondes
 s.sendMsg('/n_set', 2000, 'midBypass', 1);  // court-circuite le pitch
 ```
-
-### Horloge MIDI
-
-Le même script charge `horloge_midi.scd`. Il mesure la progression des
-échantillons de `scsynth` par rapport au temps système, estime l'écart de
-fréquence sur dix secondes et ajuste progressivement le `TempoClock` qui émet
-les ticks MIDI. Cette adaptation suit le principe de Mixette, sans dépendre
-de Mixxx : le BPM est fixé dans `horloge_midi.scd` et l'écho
-utilise une croche à ce tempo. La correction de fréquence vise la dérive
-à long terme ; elle ne garantit pas l'absence de gigue à chaque tick.
-
-Pour utiliser le script SC seul :
-
-1. Dans l'interpréteur SC, exécuter `MIDIClient.init; MIDIClient.destinations.postln;`.
-2. Dans l'interpréteur SC, renseigner `~timoxMidiTargets` avec les couples
-   `[device, name]` des ports MIDI qui conduisent à Renoise et Ableton, par
-   exemple `~timoxMidiTargets = [["Port A", "Port A"], ["Port B", "Port B"]];`.
-3. Attendre quelques secondes après le démarrage du serveur, puis exécuter
-   `~timoxClockStart.value;`. Configurer Renoise et Ableton en réception de
-   MIDI Clock sur ces ports. Pour arrêter : `~timoxClockStop.value;`.
-4. Changer le tempo avec `~timoxClockSetBpm.value(128);`. L'écho suit la
-   croche correspondante. Le compteur de ticks envoyés est
-   `~timoxClockTickCount` ; l'estimation de fréquence est `~timoxClockPpm`.
-
-L'horloge n'émet rien tant qu'aucune destination MIDI n'a été configurée ou
-que la référence audio n'a pas été calibrée. Si cette référence cesse de
-progresser pendant plus de deux secondes, l'envoi s'arrête.
 
 ## Prérequis
 
