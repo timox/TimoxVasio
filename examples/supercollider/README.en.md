@@ -18,42 +18,36 @@ flowchart LR
 
 ### 1. Choose the monitor output in TimoxVasio Control
 
-1. Open **TimoxVasio Control → Audio setup → Clock**. Set **Clock source** to **Physical ASIO driver**.
-2. In the **ASIO** tab, open **Selected driver** and choose your audio interface driver.
-3. Return to **Clock**. Keep the sample rate and buffer size used by your session.
-4. If you see **Changes pending**, click **Apply configuration**. If the engine is stopped, click **Start audio engine**. Open **Routing** and locate your interface block.
+In **Audio setup → Clock**, set **Clock source** to **Physical ASIO driver**. Select the interface under **ASIO → Selected driver**. Set the session sample rate and buffer size under **Clock**, then **Apply configuration**. Use **Start audio engine** if the engine is stopped.
 
 ### 2. Configure the Renoise channels
 
-In Renoise audio preferences, select **ASIO → TimoxVasio**. In the mixer, assign the **Master** to output pair **1–2**. In **Routing**, a **Renoise.exe** block should now appear alongside the interface.
+Select **ASIO → TimoxVasio** in Renoise. Allocate at least **2 inputs / 4 outputs**. To change the allocation in Control, right-click **Renoise.exe** in **Routing**, open **Configure process…**, save the profile and reopen the driver in Renoise.
 
-Renoise needs two output pairs, **1–2** for the Master and **3–4** for the send, and one input pair, **1–2** for the return. If channels are missing, right-click **Renoise.exe → Configure process…**. Set **Input channels** to at least **2** and **Output channels** to at least **4**. Click **Assign profile to this process** (or **Update assigned profile**), then reopen the driver in Renoise audio preferences.
+Assign the Master to **OUT 1–2**. In **Routing**, connect that pair to the interface monitor ports (under **Inputs** on the hardware block). Add missing routes from the graph background menu, **Create a new connection**, then **Apply configuration**.
 
-In **Routing**, right-click the graph background and select **Create a new connection**. Connect **Renoise OUT 1** to the left monitor output and **OUT 2** to the right. Hardware playback ports appear under **Inputs** on the interface block. Keep these connections if they already exist. Click **Apply configuration**.
+### 3. Patch the SC send and return
 
-### 3. Open SuperCollider and connect the send and return
-
-Run the following command in PowerShell from the repository root, adjusting the SuperCollider path for your installation. It uses SC channels **1–2** in both directions. Use these pairs if they are free in your graph.
+From the repository root in PowerShell:
 
 ```powershell
 & 'C:\Program Files\SuperCollider-3.14.1\sclang.exe' -D .\examples\supercollider\grains_renoise.scd
 ```
 
-Wait for **SuperCollider 3 server ready**. Locate **scsynth.exe** in **Routing**. Use **Create a new connection** to add the two connections below, left to left and right to right. Click **Apply configuration**.
+| Source | Destination |
+|---|---|
+| Renoise OUT **3–4** (send) | scsynth IN **1–2** |
+| scsynth OUT **1–2** (wet) | Renoise IN **1–2** |
 
-| Signal | Source | Destination |
+Apply both stereo routes in **Routing**. To use different SC ports, append the first input and output channel numbers to the command. For example, `11 5` selects inputs **11–12** and outputs **5–6**. Allocate those channels in the SC profile and patch accordingly.
+
+### 4. Set up the Renoise mixer
+
+| Track | Device / assignment | Output |
 |---|---|---|
-| Snare copy to the effect | Renoise OUT **3–4** | scsynth IN **1–2** |
-| Grains back to the Renoise mixer | scsynth OUT **1–2** | Renoise IN **1–2** |
-
-For SC inputs **11–12** and outputs **5–6**, append `11 5` to the command and select those pairs in **Routing**. The SC profile needs at least 12 inputs and 6 outputs.
-
-### 4. Mix the grains in Renoise
-
-1. Create a **Send** track named **To SC** and assign its mixer output to **3–4**.
-2. On the **snare**, add a **#Send** targeting **To SC** and select **Keep Source**. The dry snare continues to the Master.
-3. Create a regular track named **SC Grains**. Lower its fader, add **#Line Input**, select stereo input **1–2** in **L+R** mode and route the track to the Master.
-4. Play a few widely spaced hits. Raise the snare send and then the **SC Grains** fader. Mute the return track. The tail should disappear while the snare remains audible.
+| Snare | **#Send → To SC**, **Keep Source** | Master |
+| To SC (send track) | Effects send bus | OUT **3–4** |
+| SC Grains (regular track) | **#Line Input**, IN **1–2**, **L+R** | Master |
 
 ### Control the feedback
 

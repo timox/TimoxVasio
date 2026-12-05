@@ -18,42 +18,36 @@ flowchart LR
 
 ### 1. Choisir la sortie d’écoute dans TimoxVasio Control
 
-1. Ouvrez **TimoxVasio Control → Audio setup → Clock**. Dans **Clock source**, sélectionnez **Physical ASIO driver**.
-2. Dans l’onglet **ASIO**, ouvrez **Selected driver** et choisissez le pilote de votre interface audio.
-3. Revenez dans **Clock**. Gardez la fréquence et la taille de tampon de votre session.
-4. Si **Changes pending** est affiché, cliquez sur **Apply configuration**. Si le moteur est arrêté, cliquez sur **Start audio engine**. Ouvrez **Routing** : le bloc de votre interface doit apparaître.
+Dans **Audio setup → Clock**, réglez **Clock source** sur **Physical ASIO driver**. Sélectionnez l’interface dans **ASIO → Selected driver**. Réglez la fréquence et le tampon de la session dans **Clock**, puis validez avec **Apply configuration**. Si le moteur est arrêté, cliquez sur **Start audio engine**.
 
 ### 2. Configurer les canaux de Renoise
 
-Dans les préférences audio de Renoise, choisissez **ASIO → TimoxVasio**. Dans le mixeur, affectez le **Master** à la première paire de sorties **1–2**. Dans **Routing**, vous devez maintenant voir un bloc **Renoise.exe** en plus de celui de l’interface.
+Sélectionnez **ASIO → TimoxVasio** dans Renoise. Prévoyez au minimum **2 entrées / 4 sorties**. Pour modifier cette allocation dans Control, faites un clic droit sur **Renoise.exe** dans **Routing**, ouvrez **Configure process…**, enregistrez le profil, puis rouvrez le pilote dans Renoise.
 
-Prévoyez deux paires de sorties pour Renoise : **1–2** pour le Master et **3–4** pour l’envoi. Une paire d’entrées **1–2** suffira au retour. Si ces canaux manquent, faites un clic droit sur **Renoise.exe → Configure process…**. Réglez **Input channels** à au moins **2** et **Output channels** à au moins **4**. Cliquez sur **Assign profile to this process** (ou **Update assigned profile**), puis rouvrez le pilote dans les préférences audio de Renoise.
+Affectez le Master à **OUT 1–2**. Dans **Routing**, reliez cette paire aux sorties d’écoute de l’interface (rubrique **Inputs** du bloc matériel). Pour ajouter une liaison, utilisez **Create a new connection** dans le menu contextuel du fond du graphe, puis **Apply configuration**.
 
-Dans **Routing**, faites un clic droit sur le fond du graphe et choisissez **Create a new connection**. Reliez **Renoise OUT 1** à la sortie d’écoute gauche de votre interface et **OUT 2** à la droite. Les prises de lecture de l’interface figurent sous **Inputs** dans son bloc. Si ces connexions existent déjà, conservez-les. Cliquez sur **Apply configuration**.
+### 3. Câbler le départ et le retour SC
 
-### 3. Ouvrir SuperCollider et câbler l’aller-retour
-
-Depuis la racine du dépôt, lancez le script dans PowerShell. Adaptez le chemin de SuperCollider à votre installation. Cette commande utilise la paire **1–2** de SuperCollider dans chaque sens ; utilisez-la si ces canaux sont libres dans votre graphe.
+Depuis la racine du dépôt, dans PowerShell :
 
 ```powershell
 & 'C:\Program Files\SuperCollider-3.14.1\sclang.exe' -D .\examples\supercollider\grains_renoise.scd
 ```
 
-Attendez **SuperCollider 3 server ready**. Le bloc **scsynth.exe** apparaît dans **Routing**. Par le même menu **Create a new connection**, ajoutez les deux liaisons ci-dessous, gauche vers gauche et droite vers droite. Cliquez sur **Apply configuration**.
+| Source | Destination |
+|---|---|
+| Renoise OUT **3–4** (départ) | scsynth IN **1–2** |
+| scsynth OUT **1–2** (signal traité) | Renoise IN **1–2** |
 
-| Trajet | Source | Destination |
+Appliquez ces deux liaisons stéréo dans **Routing**. Pour changer de paires côté SC, ajoutez à la commande les numéros du premier canal d’entrée et du premier canal de sortie. Par exemple, `11 5` sélectionne les entrées **11–12** et les sorties **5–6**. Prévoyez ces canaux dans le profil SC et adaptez le câblage.
+
+### 4. Configurer le mixeur Renoise
+
+| Piste | Périphérique / affectation | Sortie |
 |---|---|---|
-| Copie de la caisse claire vers l’effet | Renoise OUT **3–4** | scsynth IN **1–2** |
-| Grains vers le mixeur de Renoise | scsynth OUT **1–2** | Renoise IN **1–2** |
-
-Pour utiliser les entrées SC **11–12** et les sorties **5–6**, ajoutez `11 5` à la commande et choisissez ces paires dans **Routing**. Le profil SC doit disposer de 12 entrées et 6 sorties au minimum.
-
-### 4. Doser les grains dans Renoise
-
-1. Créez une piste **Send** nommée **Vers SC** et choisissez **3–4** comme sortie dans le mixeur.
-2. Sur la **caisse claire**, ajoutez un périphérique **#Send** dirigé vers **Vers SC** et sélectionnez **Keep Source**. Le son direct continue vers le Master.
-3. Créez une piste ordinaire nommée **Grains SC**. Baissez son fader, ajoutez **#Line Input**, choisissez l’entrée **1–2** en stéréo **L+R** et dirigez la piste vers le Master.
-4. Jouez quelques frappes espacées. Montez l’envoi sur la caisse claire, puis le fader **Grains SC**. Coupez cette piste : la traîne doit disparaître et la caisse claire rester audible.
+| Caisse claire | **#Send → Vers SC**, **Keep Source** | Master |
+| Vers SC (piste Send) | Bus de départ d’effet | OUT **3–4** |
+| Grains SC (piste ordinaire) | **#Line Input**, IN **1–2**, **L+R** | Master |
 
 ### Doser la réinjection
 
