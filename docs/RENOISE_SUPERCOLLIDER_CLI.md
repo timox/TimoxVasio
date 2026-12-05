@@ -1,5 +1,7 @@
 # Traiter une piste Renoise avec SuperCollider en ligne de commande
 
+Français · [English](RENOISE_SUPERCOLLIDER_CLI.en.md)
+
 Dans cet exemple, seule la piste **Basse** quitte le mixeur de Renoise. Un serveur SuperCollider lui applique le compresseur trois bandes du dépôt. Les autres pistes continuent de jouer par le Master de Renoise. Le mix des deux arrive sur la même paire d’écoute de la SSL 12.
 
 ## Schéma du signal
@@ -18,15 +20,15 @@ Les numéros de canaux sont **propres à chaque application**. Renoise peut envo
 
 ## 1. Isoler la piste dans Renoise
 
-1. Dans **TimoxVasio Control → Audio setup**, choisis la SSL 12 comme périphérique physique et démarre l’audio. Reprends la fréquence et la taille de tampon de ta session.
-2. Dans les préférences audio de Renoise, sélectionne **ASIO**, puis **TimoxVasio**. Renoise doit disposer d’au moins quatre canaux de sortie. Si tu viens de modifier son allocation dans Control, rouvre le pilote dans Renoise.
-3. Dans **Mix**, repère la tranche **Basse**. Dans son sélecteur de routage de sortie, choisis la deuxième paire matérielle **3–4**. Laisse les autres pistes sur **Master**, affecté à la première paire **1–2**. Une piste affectée à une sortie dédiée contourne les effets du Master Renoise. [Manuel du mixeur Renoise](https://tutorials.renoise.com/wiki/Mixer)
+1. Dans **TimoxVasio Control → Audio setup**, choisissez la SSL 12 comme périphérique physique et démarrez l’audio. Reprenez la fréquence et la taille de tampon de votre session.
+2. Dans les préférences audio de Renoise, sélectionnez **ASIO**, puis **TimoxVasio**. Renoise doit disposer d’au moins quatre canaux de sortie. Si vous venez de modifier son allocation dans Control, rouvrez le pilote dans Renoise.
+3. Dans **Mix**, repérez la tranche **Basse**. Dans son sélecteur de routage de sortie, choisissez la deuxième paire matérielle **3–4**. Laissez les autres pistes sur **Master**, affecté à la première paire **1–2**. Une piste affectée à une sortie dédiée contourne les effets du Master Renoise. [Manuel du mixeur Renoise](https://tutorials.renoise.com/wiki/Mixer)
 
 ## 2. Démarrer le serveur depuis PowerShell
 
-Il faut SuperCollider pour Windows avec ASIO et Node.js 18 ou ultérieur. Les deux terminaux ci-dessous partent de la racine du dépôt. Le port UDP **57120** doit être libre. Si tu utilises déjà un serveur de scène, par exemple SCMixer, vérifie dans Control que tu câbles bien l’instance de cet exemple avant de lancer la lecture.
+Il faut SuperCollider pour Windows avec ASIO et Node.js 18 ou ultérieur. Les deux terminaux ci-dessous partent de la racine du dépôt. Le port UDP **57120** doit être libre. Si vous utilisez déjà un serveur de scène, par exemple SCMixer, vérifiez dans Control que vous câblez bien l’instance de cet exemple avant de lancer la lecture.
 
-**Terminal 1 — compiler l’effet et ouvrir le serveur.** Adapte le chemin de SuperCollider à ton installation. Le dossier temporaire contient uniquement la définition compilée de cet exemple.
+**Terminal 1 — compiler l’effet et ouvrir le serveur.** Adaptez le chemin de SuperCollider à votre installation. Le dossier temporaire contient uniquement la définition compilée de cet exemple.
 
 ```powershell
 $sc = 'C:\Program Files\SuperCollider-3.14.1'
@@ -39,7 +41,7 @@ $env:SC_SYNTHDEF_PATH = $defs.FullName
 & "$sc\scsynth.exe" -B 127.0.0.1 -u 57120 -H 'ASIO : TimoxVasio' -i 2 -o 2
 ```
 
-Attends le message **SuperCollider 3 server ready** et garde ce terminal ouvert. Si le périphérique est refusé, reprends son nom exact dans la liste affichée par SuperCollider au démarrage. Sur Windows, le nom peut inclure le préfixe de l’API audio. [Sélection du périphérique dans SuperCollider](https://doc.sccode.org/Reference/AudioDeviceSelection.html)
+Attendez le message **SuperCollider 3 server ready** et gardez ce terminal ouvert. Si le périphérique est refusé, reprenez son nom exact dans la liste affichée par SuperCollider au démarrage. Sur Windows, le nom peut inclure le préfixe de l’API audio. [Sélection du périphérique dans SuperCollider](https://doc.sccode.org/Reference/AudioDeviceSelection.html)
 
 **Terminal 2 — mettre l’effet en service.** Le serveur ouvre le pilote dès son démarrage. Cette commande crée ensuite le nœud de traitement stéréo, une seule fois.
 
@@ -51,7 +53,7 @@ node $pilote sc-demarrer
 
 ## 3. Câbler les deux trajets dans Control
 
-Ouvre le **graphe audio**. Pour chaque ligne, relie la sortie du premier bloc à l’entrée du second, gauche vers gauche et droite vers droite. Pour modifier la correspondance des canaux, ouvre les propriétés de la connexion par clic droit sur son câble.
+Ouvrez le **graphe audio**. Pour chaque ligne, reliez la sortie du premier bloc à l’entrée du second, gauche vers gauche et droite vers droite. Pour modifier la correspondance des canaux, ouvrez les propriétés de la connexion par clic droit sur son câble.
 
 | Source | Destination | Signal |
 |---|---|---|
@@ -59,11 +61,11 @@ Ouvre le **graphe audio**. Pour chaque ligne, relie la sortie du premier bloc à
 | scsynth OUT **1–2** | SSL 12 OUT **1–2** | Basse traitée |
 | Renoise OUT **1–2** | SSL 12 OUT **1–2** | Reste du morceau |
 
-Vérifie les routes déjà présentes. Une liaison supplémentaire **Renoise 3–4 → SSL 1–2** doublerait la basse avec du son direct. Lance un motif court avec la basse seule et suis les niveaux dans l’ordre du tableau. Réactive ensuite les autres pistes.
+Vérifiez les routes déjà présentes. Une liaison supplémentaire **Renoise 3–4 → SSL 1–2** doublerait la basse avec du son direct. Lancez un motif court avec la basse seule et suivez les niveaux dans l’ordre du tableau. Réactivez ensuite les autres pistes.
 
 ## 4. Entendre et régler l’effet
 
-Dans le **terminal 2**, baisse d’abord la sortie de 12 dB. Si seule la basse devient moins forte, tu traites bien la bonne piste. Remets ensuite le gain à zéro et compare la compression sur un passage régulier.
+Dans le **terminal 2**, baissez d’abord la sortie de 12 dB. Si seule la basse devient moins forte, vous traitez bien la bonne piste. Remettez ensuite le gain à zéro et comparez la compression sur un passage régulier.
 
 ```powershell
 node $pilote sc-regler outDb -12
@@ -74,8 +76,8 @@ node $pilote sc-bypass 1
 node $pilote sc-bypass 0
 ```
 
-Le bypass conserve le gain de sortie et le limiteur. Si le Master entier change de niveau, vérifie la paire envoyée à scsynth. Si son entrée bouge mais que sa sortie reste muette, regarde le terminal 1 après `sc-demarrer` : une erreur *SynthDef not found* indique que le serveur n’a pas chargé le fichier compilé. [Paramètres du compresseur](../examples/supercollider/compresseur_def.scd)
+Le bypass conserve le gain de sortie et le limiteur. Si le Master entier change de niveau, vérifiez la paire envoyée à scsynth. Si son entrée bouge mais que sa sortie reste muette, regardez le terminal 1 après `sc-demarrer` : une erreur *SynthDef not found* indique que le serveur n’a pas chargé le fichier compilé. [Paramètres du compresseur](../examples/supercollider/compresseur_def.scd)
 
 ## Revenir au mix initial
 
-Arrête la lecture, puis remets la sortie de **Basse** sur **Master** dans Renoise. Dans le terminal 2, lance `node $pilote sc-arreter` pour libérer le nœud. Dans le terminal 1, **Ctrl+C** ferme le serveur de cet exemple. Le moteur TimoxVasio et les autres routes peuvent rester actifs.
+Arrêtez la lecture, puis remettez la sortie de **Basse** sur **Master** dans Renoise. Dans le terminal 2, lancez `node $pilote sc-arreter` pour libérer le nœud. Dans le terminal 1, **Ctrl+C** ferme le serveur de cet exemple. Le moteur TimoxVasio et les autres routes peuvent rester actifs.

@@ -1,8 +1,10 @@
 # Exemple : utiliser le pilote TimoxVasio depuis SuperCollider
 
+Français · [English](README.en.md)
+
 ## Un retour de grains dans Renoise
 
-Garde la caisse claire sur le Master et ajoute-lui une traîne de grains stéréo sur un fader séparé. Il suffit de deux canaux physiques pour l’écoute. L’envoi et le retour utilisent les canaux virtuels de TimoxVasio.
+Gardez la caisse claire sur le Master et ajoutez-lui une traîne de grains stéréo sur un fader séparé. Il suffit de deux canaux physiques pour l’écoute. L’envoi et le retour utilisent les canaux virtuels de TimoxVasio.
 
 ```mermaid
 flowchart LR
@@ -16,15 +18,15 @@ flowchart LR
 
 ### Démarrer SuperCollider
 
-Dans TimoxVasio Control, démarre le moteur sur ta sortie d’écoute habituelle. Le montage testé tourne à 48 kHz avec un tampon de 512 échantillons. Dans les profils d’application, prévois au moins **2 entrées et 4 sorties** pour `Renoise.exe`, **12 entrées et 6 sorties** pour `scsynth.exe`. Ces canaux sont virtuels. Après un changement de profil, rouvre le pilote ASIO dans Renoise et relance SuperCollider pour que les nouvelles paires apparaissent.
+Dans TimoxVasio Control, démarrez le moteur sur votre sortie d’écoute habituelle. Le montage testé tourne à 48 kHz avec un tampon de 512 échantillons. Dans les profils d’application, prévoyez au moins **2 entrées et 4 sorties** pour `Renoise.exe`, **12 entrées et 6 sorties** pour `scsynth.exe`. Ces canaux sont virtuels. Après un changement de profil, rouvrez le pilote ASIO dans Renoise et relancez SuperCollider pour que les nouvelles paires apparaissent.
 
-Depuis la racine du dépôt, lance l’effet dans PowerShell et attends `SuperCollider 3 server ready`. Adapte le chemin de `sclang.exe` à ton installation.
+Depuis la racine du dépôt, lancez l’effet dans PowerShell et attendez `SuperCollider 3 server ready`. Adaptez le chemin de `sclang.exe` à votre installation.
 
 ```powershell
 & 'C:\Program Files\SuperCollider-3.14.1\sclang.exe' -D .\examples\supercollider\grains_renoise.scd 11 5
 ```
 
-`11 5` sélectionne l’entrée SC **11–12** et la sortie SC **5–6**. Ces paires étaient libres dans la session testée. Sur un graphe vide, tu peux utiliser **1–2** dans les deux sens en omettant les arguments et en adaptant les deux lignes SC du tableau. Si le pilote porte un autre nom que `ASIO : TimoxVasio`, définis `$env:TIMOX_DEVICE` avec le nom affiché par SuperCollider avant de lancer la commande.
+`11 5` sélectionne l’entrée SC **11–12** et la sortie SC **5–6**. Ces paires étaient libres dans la session testée. Sur un graphe vide, vous pouvez utiliser **1–2** dans les deux sens en omettant les arguments et en adaptant les deux lignes SC du tableau. Si le pilote porte un autre nom que `ASIO : TimoxVasio`, définissez `$env:TIMOX_DEVICE` avec le nom affiché par SuperCollider avant de lancer la commande.
 
 ### Câbler le graphe TimoxVasio
 
@@ -36,17 +38,17 @@ Depuis la racine du dépôt, lance l’effet dans PowerShell et attends `SuperCo
 
 ### Régler les trois pistes dans Renoise
 
-1. **Caisse claire** — laisse sa sortie sur le Master. Ajoute un `#Send` vers une piste Send nommée **Vers SC** et sélectionne **Keep Source**. La caisse claire sèche reste audible.
-2. **Vers SC** — dans le mixeur, affecte la sortie de cette piste à la paire matérielle **3–4** du pilote TimoxVasio.
-3. **Grains SC** — crée une piste ordinaire, baisse son fader et ajoute un `#Line Input` sur l’entrée **1–2**, en stéréo **L+R**. Dirige cette piste vers le Master et le Master vers **1–2**.
+1. **Caisse claire** — laissez sa sortie sur le Master. Ajoutez un `#Send` vers une piste Send nommée **Vers SC** et sélectionnez **Keep Source**. La caisse claire sèche reste audible.
+2. **Vers SC** — dans le mixeur, affectez la sortie de cette piste à la paire matérielle **3–4** du pilote TimoxVasio.
+3. **Grains SC** — créez une piste ordinaire, baissez son fader et ajoutez un `#Line Input` sur l’entrée **1–2**, en stéréo **L+R**. Dirigez cette piste vers le Master et le Master vers **1–2**.
 
-Lance quelques frappes espacées. Monte l’envoi sur la caisse claire, puis le fader **Grains SC**. Tu dois entendre les grains après chaque frappe. Coupe **Grains SC** : seule la traîne doit disparaître.
+Lancez quelques frappes espacées. Montez l’envoi sur la caisse claire, puis le fader **Grains SC**. Vous devez entendre les grains après chaque frappe. Coupez **Grains SC** : seule la traîne doit disparaître.
 
 ### Doser la réinjection
 
 Dans le morceau testé, **S02** sert d’envoi vers SC et **Track 04** reçoit les grains. Deux chemins les réinjectent dans l’effet : l’envoi multibande de **Track 04** passe par **S01 → S02**, et le `#Line Input` de **S03** reprend lui aussi l’entrée **1–2** pour la renvoyer en sortie **3–4**.
 
-Pour entendre un seul passage, garde le `#Line Input` de **Track 04** actif, désactive son envoi multibande et coupe **S03**. Pour retrouver un feedback réglable, garde l’envoi multibande de **Track 04** désactivé, baisse complètement le fader de **S03**, réactive la piste et remonte-la doucement. **Track 04** règle alors le retour audible et **S03** la quantité réinjectée. Si les répétitions grossissent après la dernière frappe, baisse **S03**.
+Pour entendre un seul passage, gardez le `#Line Input` de **Track 04** actif, désactivez son envoi multibande et coupez **S03**. Pour retrouver un feedback réglable, gardez l’envoi multibande de **Track 04** désactivé, baissez complètement le fader de **S03**, réactivez la piste et remontez-la doucement. **Track 04** règle alors le retour audible et **S03** la quantité réinjectée. Si les répétitions grossissent après la dernière frappe, baissez **S03**.
 
 ## Compresseur multibande
 
