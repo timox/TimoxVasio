@@ -134,10 +134,6 @@ de Mixxx : le BPM est fixé dans `horloge_midi.scd` et l'écho
 utilise une croche à ce tempo. La correction de fréquence vise la dérive
 à long terme ; elle ne garantit pas l'absence de gigue à chaque tick.
 
-Avec le [Tool Renoise](../renoise-tool/README.md), les ports Windows MIDI
-Services sont créés et sélectionnés par le bouton **Préparer ports MIDI**.
-Choisir ensuite l'extrémité d'entrée annoncée par le Tool dans chaque DAW.
-
 Pour utiliser le script SC seul :
 
 1. Dans l'interpréteur SC, exécuter `MIDIClient.init; MIDIClient.destinations.postln;`.
@@ -223,9 +219,6 @@ Pour écouter un rendu PCM 16 bits sur la sortie Windows sans ouvrir de DAW :
 $player = New-Object System.Media.SoundPlayer('C:\audio\sortie-compressee.wav')
 $player.PlaySync()
 ```
-
-Le [Tool Renoise de démonstration](../renoise-tool/README.md) prépare les routes
-Renoise → SuperCollider → Ableton et pilote l'horloge MIDI de cet exemple.
 
 ## Limites
 

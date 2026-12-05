@@ -1,5 +1,7 @@
 # Tool Renoise : routage TimoxVasio
 
+**Prototype expérimental.** Les tests automatisés couvrent le compagnon Node.js. La validation de l’extension dans Renoise et de la chaîne audio complète avec Ableton reste à faire.
+
 Cet exemple reprend l'idée du contrôleur Renoise → SuperCollider de
 `grrzzzz/renoise-tools/com.renoise-supercollider.controller.xrnx` : une fenêtre
 Renoise pilote un composant externe. L'ancien exemple prévoyait VB-Cable pour

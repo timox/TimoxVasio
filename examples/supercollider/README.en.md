@@ -102,7 +102,7 @@ s.sendMsg('/n_set', 2000, 'midBypass', 1);  // bypass pitch shifting
 
 The chain loads `horloge_midi.scd`. It measures sample progress against system time over ten seconds and gradually adjusts the `TempoClock` that emits MIDI ticks. This follows the Mixette approach and runs independently of Mixxx. The BPM in the script sets the eighth-note echo time. The correction addresses long-term drift. Individual ticks can still jitter.
 
-With the [Renoise Tool](../renoise-tool/README.md), click **Préparer ports MIDI** to create and select Windows MIDI Services ports. In each DAW, select the input endpoint reported by the Tool. To run SC on its own:
+To run SC on its own:
 
 1. Run `MIDIClient.init; MIDIClient.destinations.postln;` in the SC interpreter.
 2. Set `~timoxMidiTargets` to the destination pairs for Renoise and Ableton, for example `~timoxMidiTargets = [["Port A", "Port A"], ["Port B", "Port B"]];`.
@@ -166,8 +166,6 @@ The renderer reads the source and writes a separate stereo 16-bit PCM WAV at the
 $player = New-Object System.Media.SoundPlayer('C:\audio\compressed.wav')
 $player.PlaySync()
 ```
-
-The [Renoise demo Tool](../renoise-tool/README.md) configures the Renoise → SC → Ableton routes and controls the MIDI Clock used in this example.
 
 ## Compressor limitations and verification
 
