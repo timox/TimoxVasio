@@ -37,7 +37,7 @@ Create **SC Send** before selecting it as Receiver. The return track feeds the m
 
 Name the effect, enter the SC function and add session details under **Notes**. **Save** updates the selected preset. **Save as new** keeps a separate version. Each preset stores its code, notes, stereo pairs and API port in the local library.
 
-To recall a saved preset, select its name in the library and click **Charger**. The saved code, notes and settings replace the current draft. Click **Évaluer le code** to apply the formula to the running server.
+To recall a saved preset, click **Charger…** and choose its name from the list. The saved code, notes and settings replace the current draft. Click **Évaluer le code** to apply the formula to the running server.
 
 Enable **Lancer SC au chargement du morceau** for each preset to start with this song, then save the XRNS. On reopening, SC FX launches one dedicated server per selected preset. Give simultaneous effects separate return pairs and separate return tracks. For example, a second return on IN 5–6 requires six Renoise inputs. Closing the song stops its servers. Clearing the checkbox and saving the XRNS disables automatic launch for that preset. The XRNS stores references to the local library; moving the song to another computer also requires the library from the tool’s preferences.xml.
 

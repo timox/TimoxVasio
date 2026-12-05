@@ -137,15 +137,15 @@ local function graph()
     end}
   end
   return vb:column{spacing=1,
-    vb:column{style="group",vb:row{label("Renoise",140,"strong"),label("",84),label("TimoxVasio · ASIO",178,"strong"),
-      label("",84),label("SuperCollider",130,"strong")},
-    vb:row{label("OUT",140,nil,"graphSend"),arrow("sendLeft","sendOn"),label("Départ stéréo",178),
-      arrow("sendRight","sendOn"),label("scsynth IN 1–2",130)},
-    vb:row{label("IN",140,nil,"graphReturn"),arrow("retLeft","returnOn",true),label("Retour stéréo",178),
-      arrow("retRight","returnOn",true),label("scsynth OUT 1–2",130)}},
+    vb:column{style="group",vb:row{label("Renoise",188,"strong"),label("",84),label("TimoxVasio · ASIO",214,"strong"),
+      label("",84),label("SuperCollider",190,"strong")},
+    vb:row{label("OUT",188,nil,"graphSend"),arrow("sendLeft","sendOn"),label("Départ stéréo",214),
+      arrow("sendRight","sendOn"),label("scsynth IN 1–2",190)},
+    vb:row{label("IN",188,nil,"graphReturn"),arrow("retLeft","returnOn",true),label("Retour stéréo",214),
+      arrow("retRight","returnOn",true),label("scsynth OUT 1–2",190)}},
     vb:space{height=3},
-    vb:row{label("Évaluer le code",140),arrow("oscLeft","oscTicks"),label("OSC direct · localhost",178),
-      arrow("oscRight","oscTicks"),label("sclang",130)}}
+    vb:row{label("Évaluer le code",188),arrow("oscLeft","oscTicks"),label("OSC direct · localhost",214),
+      arrow("oscRight","oscTicks"),label("sclang",190)}}
 end
 
 local function status()
@@ -270,6 +270,21 @@ local function present(i, load_saved)
   status()
 end
 
+local function choose_saved()
+  if prefs.library.value == "" then
+    renoise.app():show_message("Aucune sauvegarde.")
+    return
+  end
+  local entries = {}
+  for i,p in ipairs(presets) do
+    entries[i] = {name=p.name, selected=i==selected, invoke=function()
+      if i~=selected then drafts[selected]=capture() end
+      present(i,true)
+    end}
+  end
+  renoise.app():show_menu(dialog,entries,vb.views.load)
+end
+
 local function save(as_new, arm)
   local p = capture()
   assert(p.name:find("%S"), "Enter a preset name.")
@@ -301,10 +316,10 @@ local function show()
         notifier=function() if not updating and vb.views.graphSend then status() end end}}
     end
     vb:column {id="body",margin=8,spacing=6,
-      vb:row {spacing=6, vb:popup{id="preset",items={"FX 1"},value=1,notifier=function(i)
+      vb:row {spacing=6, vb:popup{id="preset",width=205,items={"FX 1"},value=1,notifier=function(i)
         if not updating and i ~= selected then drafts[selected]=capture(); present(i) end end},
-        vb:button{text="Charger",id="load",notifier=on_error(function() present(selected,true) end)},
-        vb:textfield{id="name",width=150,text=""},vb:button{text="Save",id="save",notifier=on_error(function() save(false) end)},
+        vb:button{text="Charger…",id="load",notifier=on_error(choose_saved)},
+        vb:textfield{id="name",width=240,text=""},vb:button{text="Save",id="save",notifier=on_error(function() save(false) end)},
         vb:button{text="Save as new",id="copy",notifier=on_error(function() save(true) end)}},
       vb:row {spacing=6,vb:checkbox{id="auto",value=false,notifier=on_error(function(value)
         if updating then return end
@@ -321,8 +336,8 @@ local function show()
       graph(),
       vb:text{text="Windows x64 · Renoise API 6.2 · TimoxVasio 1.3.2 stable"},
       vb:text{text="SuperCollider in Program Files · TimoxVasio engine running · free stereo return"},
-      vb:multiline_textfield{id="code",text="",width=620,height=170,font="mono"},
-      vb:text{text="Notes"},vb:multiline_textfield{id="notes",text="",width=620,height=60},
+      vb:multiline_textfield{id="code",text="",width=760,height=220,font="mono"},
+      vb:text{text="Notes"},vb:multiline_textfield{id="notes",text="",width=760,height=70},
       vb:row {spacing=6,vb:button{id="start",text="Start SC",notifier=on_error(function() start(selected,capture()); monitor() end)},
         vb:button{id="apply",text="Évaluer le code",active=false,notifier=on_error(function() queue_edit(runs[selected],vb.views.code.text) end)},
         vb:button{id="stop",text="Stop",active=false,notifier=on_error(function() stop(selected) end)},
@@ -331,7 +346,7 @@ local function show()
           renoise.app():show_message(("SC Send (Send Track) → OUT %d–%d\nSource: #Send → SC Send (Keep Source)\nSC Return (track): #Line Input IN %d–%d, L+R → Master"):format(p.send,p.send+1,p.ret,p.ret+1))
         end},
         vb:button{text="Session log",notifier=function() if last_dir[selected] then renoise.app():open_path(last_dir[selected]) end end}},
-      vb:multiline_text{id="status",text="",width=620,height=44}}
+      vb:multiline_text{id="status",text="",width=760,height=28}}
     present(selected)
   end
   dialog = renoise.app():show_custom_dialog("TimoxVasio SC FX",vb.views.body)

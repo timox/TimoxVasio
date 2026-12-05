@@ -11,8 +11,11 @@ local events, song = {}, {}
 for _,k in ipairs({"app_new_document","app_release_document","tool_finished_loading"}) do
   tool[k .. "_observable"] = {add_notifier=function(_,fn) events[k]=fn end}
 end
-local window
+local window, choices
 local app = { show_custom_dialog=function() window={visible=true}; return window end,
+  show_menu=function(_,parent,entries,anchor)
+    assert(parent==window and anchor==views.load); choices=entries
+  end,
   show_error=function(_, msg) last_error=msg end }
 renoise = {
   song=function() return song end, tool=function() return tool end, app=function() return app end,
@@ -92,6 +95,11 @@ views.preset.notifier(1)
 views.preset.notifier(2)
 assert(views.code.text=="draft")
 views.load.notifier()
+assert(choices[1].name=="Delay" and choices[2].name=="Reverb" and views.code.text=="draft")
+choices[1].invoke()
+assert(views.name.text=="Delay" and views.preset.value==1)
+views.load.notifier()
+choices[2].invoke()
 assert(views.name.text=="Reverb" and views.notes.text=="Delay\n100% wet\tL/R")
 assert(views.code.text==saved_code and views.ret.value==3 and views.port.value==52525)
 assert(launches==1)

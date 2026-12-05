@@ -37,7 +37,7 @@ Créez **SC Send** avant de la sélectionner comme Receiver. La piste de retour 
 
 Nommez l’effet, saisissez la fonction SC et ajoutez vos indications dans **Notes**. **Save** met à jour le preset sélectionné. **Save as new** conserve une variante distincte. La bibliothèque locale enregistre le code, les notes, les paires stéréo et le port API de chaque preset.
 
-Pour rappeler une sauvegarde, sélectionnez son nom dans la bibliothèque et cliquez sur **Charger**. Le code, les notes et les réglages enregistrés remplacent le brouillon affiché. **Évaluer le code** applique ensuite la formule au serveur actif.
+Pour rappeler une sauvegarde, cliquez sur **Charger…** et choisissez son nom dans la liste. Le code, les notes et les réglages enregistrés remplacent le brouillon affiché. **Évaluer le code** applique ensuite la formule au serveur actif.
 
 Cochez **Lancer SC au chargement du morceau** pour chaque preset voulu, puis enregistrez le XRNS. À la réouverture, SC FX lance un serveur dédié par preset coché. Prévoyez une paire d’entrées et une piste de retour distinctes par effet simultané. Par exemple, un second retour sur IN 5–6 demande six entrées dans le profil Renoise. Fermer le morceau arrête ses serveurs. Décochez la case et enregistrez le XRNS pour désactiver le lancement automatique de ce preset. Le XRNS référence la bibliothèque locale. Pour transférer le morceau sur une autre machine, copiez également la bibliothèque enregistrée dans le fichier preferences.xml du tool.
 
