@@ -14,7 +14,7 @@ const port = Number(process.env.TIMOX_RENOISE_PORT ?? 52999);
 const api = process.env.TIMOX_API ?? 'http://127.0.0.1:52525';
 const scPort = Number(process.env.SC_LANG_PORT ?? 57120);
 const sclangPath = process.env.SCLANG_PATH ?? 'C:\\Program Files\\SuperCollider-3.14.1\\sclang.exe';
-const scScript = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'supercollider', 'timox_chaine.scd');
+const scScript = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'supercollider', 'timox_chaine.scd');
 const PREFIX = 'demo-renoise-sc-ableton-';
 // Windows MIDI Services relie A à B. SC ouvre A en sortie ; les DAW ouvrent B en entrée.
 const midiPairs = [

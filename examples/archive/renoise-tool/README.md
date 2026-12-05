@@ -1,6 +1,6 @@
-# Tool Renoise : routage TimoxVasio
+# Archive — Tool Renoise pour TimoxVasio
 
-**Prototype expérimental.** Les tests automatisés couvrent le compagnon Node.js. La validation de l’extension dans Renoise et de la chaîne audio complète avec Ableton reste à faire.
+**Prototype archivé.** Le routage audio courant est décrit dans le [guide SuperCollider](../../supercollider/README.md). Les tests automatisés couvrent le compagnon Node.js. La validation de l’extension dans Renoise et de la chaîne audio complète avec Ableton reste à faire.
 
 Cet exemple reprend l'idée du contrôleur Renoise → SuperCollider de
 `grrzzzz/renoise-tools/com.renoise-supercollider.controller.xrnx` : une fenêtre
@@ -21,7 +21,7 @@ SuperCollider. Le dossier `grrzzzz` n'est pas modifié.
 
 Les trois pistes Renoise peuvent recevoir les bandes grave, médium et aigu
 avec `#Multiband Send`. L'exemple SC correspondant est
-[`../supercollider/timox_chaine.scd`](../supercollider/timox_chaine.scd).
+[`../../supercollider/timox_chaine.scd`](../../supercollider/timox_chaine.scd).
 Le Tool lit le routage de sortie **actuel** des trois pistes choisies. Les noms
 des pistes n'ont aucune importance. Le plan comporte 14 routes mono et conserve
 les autres routes enregistrées. Il privilégie trois paires d'entrée Ableton
@@ -36,7 +36,7 @@ sans route enregistrée ; une route déjà présente reste autorisée et signal�
    TimoxVasio distinctes. Les sorties 1–2, 3–4, 5–6 conviennent pour commencer.
    Couper toute autre sortie de ces pistes qui créerait un chemin audio parallèle.
 3. Le bouton **Démarrer SC** du Tool lance
-   [`../supercollider/timox_chaine.scd`](../supercollider/timox_chaine.scd)
+   [`../../supercollider/timox_chaine.scd`](../../supercollider/timox_chaine.scd)
    avec `sclang` et charge automatiquement l'horloge MIDI. Le serveur SC doit
    disposer des entrées et sorties 1–6 de TimoxVasio. **Arrêter SC** demande
    l'arrêt seulement au processus lancé par ce compagnon.
@@ -51,7 +51,7 @@ Node.js 22 ou plus récent est requis pour le compagnon local. Depuis la racine
 du dépôt :
 
 ```powershell
-node examples/renoise-tool/bridge.mjs
+node examples/archive/renoise-tool/bridge.mjs
 ```
 
 Il écoute seulement sur `127.0.0.1:52999` et contacte l'API TimoxVasio sur
@@ -59,7 +59,7 @@ Il écoute seulement sur `127.0.0.1:52999` et contacte l'API TimoxVasio sur
 
 ```powershell
 $env:TIMOX_API = 'http://127.0.0.1:52526'
-node examples/renoise-tool/bridge.mjs
+node examples/archive/renoise-tool/bridge.mjs
 ```
 
 Installer le fichier `com.timoxvasio.routing-demo.xrnx` dans Renoise, ou copier
@@ -135,7 +135,7 @@ ce port dans le compagnon).
 ## Vérification développeur
 
 ```powershell
-node --test examples/renoise-tool/bridge.test.mjs
+node --test examples/archive/renoise-tool/bridge.test.mjs
 ```
 
 Les tests vérifient le plan des routes et sa conservation des routes existantes.
