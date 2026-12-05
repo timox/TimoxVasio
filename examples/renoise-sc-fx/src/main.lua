@@ -173,7 +173,8 @@ local function capture()
     ret=v.ret.value*2-1,port=v.port.value}
 end
 
-local function present(i)
+local function present(i, load_saved)
+  if load_saved then drafts[i] = nil end
   selected = i
   if not vb then return end
   updating = true
@@ -184,7 +185,7 @@ local function present(i)
   v.preset.value = i
   v.name.text, v.notes.text = p.name,p.notes
   v.code.text = p.code
-  if not drafts[i] then
+  if not drafts[i] and not load_saved then
     if not p.code:find("// Alternatives:",1,true) then v.code.text = v.code.text .. "\n\n" .. examples end
     if not p.code:find("// Modulation & space:",1,true) then v.code.text = v.code.text .. "\n\n" .. advanced end
   end
@@ -225,6 +226,7 @@ local function show()
     vb:column {id="body",margin=8,spacing=6,
       vb:row {spacing=6, vb:popup{id="preset",items={"FX 1"},value=1,notifier=function(i)
         if not updating and i ~= selected then drafts[selected]=capture(); present(i) end end},
+        vb:button{text="Charger",id="load",notifier=on_error(function() present(selected,true) end)},
         vb:textfield{id="name",width=150,text=""},vb:button{text="Save",id="save",notifier=on_error(function() save(false) end)},
         vb:button{text="Save as new",id="copy",notifier=on_error(function() save(true) end)}},
       vb:row {spacing=6,vb:checkbox{id="auto",value=false,notifier=on_error(function(value)

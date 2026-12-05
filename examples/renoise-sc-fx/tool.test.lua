@@ -74,6 +74,16 @@ views.ret.value=3
 views.name.text="Reverb"
 views.copy.notifier()
 assert(views.preset.value==2 and views.auto.value==false)
+local saved_code = views.code.text
+views.name.text, views.notes.text, views.code.text = "draft", "draft", "draft"
+views.ret.value, views.port.value = 6, 54321
+views.preset.notifier(1)
+views.preset.notifier(2)
+assert(views.code.text=="draft")
+views.load.notifier()
+assert(views.name.text=="Reverb" and views.notes.text=="Delay\n100% wet\tL/R")
+assert(views.code.text==saved_code and views.ret.value==3 and views.port.value==52525)
+assert(launches==1)
 views.auto.notifier(true)
 assert(song.tool_data:match("\n1,2$"))
 local saved=song.tool_data
