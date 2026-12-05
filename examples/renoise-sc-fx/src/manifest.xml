@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<RenoiseScriptingTool doc_version="0">
+  <Id>com.timoxvasio.scfx</Id>
+  <ApiVersion>6.2</ApiVersion>
+  <Version>0.1</Version>
+  <Author>TimoxVasio contributors</Author>
+  <Name>TimoxVasio SC FX</Name>
+  <Category>Mixing</Category>
+  <Description>Run a dedicated SuperCollider stereo effect on a Renoise send and return through TimoxVasio.</Description>
+  <Platform>Windows</Platform>
+  <License>GPL-3.0-only</License>
+  <LicensePath>LICENSE</LicensePath>
+  <DocumentationPath>README.md</DocumentationPath>
+</RenoiseScriptingTool>
