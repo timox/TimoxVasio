@@ -6,6 +6,11 @@ local prefs = renoise.Document.create("TimoxScFx") {
 }
 tool.preferences = prefs
 
+local examples = [[// Alternatives: replace the active function with one line below, then Evaluate.
+// { |input| LPF.ar(input, 1800) }                       // Low-pass · 1.8 kHz
+// { |input| (input * 3).tanh * 0.4 }                   // Saturation
+// { |input| FreeVerb2.ar(input[0], input[1], 1, 0.8) }  // Stereo reverb · 100% wet]]
+
 local function write(name, data)
   local f = assert(io.open(session .. "/" .. name, "wb"))
   assert(f:write(data or ""))
@@ -114,7 +119,11 @@ local function show()
       vb:row { spacing=8, pair("Send OUT", "send", prefs.send.value),
         pair("Return IN", "ret", prefs.ret.value), vb:text { text="API port" },
         vb:valuebox { id="port", min=1, max=65535, value=prefs.api_port.value } },
-      vb:multiline_textfield { id="code", text=prefs.effect.value, width=520, height=105, font="mono" },
+      vb:text { text="Windows x64 · Renoise API 6.2 · TimoxVasio 1.3.2 stable · Node.js 22+ on PATH" },
+      vb:text { text="SuperCollider in Program Files · TimoxVasio engine running · free stereo return" },
+      vb:multiline_textfield { id="code", text=prefs.effect.value ..
+        (prefs.effect.value:find("// Alternatives:", 1, true) and "" or "\n\n" .. examples),
+        width=620, height=135, font="mono" },
       vb:row { spacing=6, vb:button { id="start", text="Start", notifier=on_error(start) },
         vb:button { id="apply", text="Evaluate", active=false, notifier=on_error(evaluate) },
         vb:button { id="stop", text="Stop", active=false, notifier=on_error(stop) },

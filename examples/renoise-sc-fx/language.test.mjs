@@ -68,7 +68,8 @@ test('real sclang logs into a mock server, compiles, replaces and rejects a bad 
   const boot = path.join(import.meta.dirname, 'src', 'fx.scd');
   const ui = await fs.readFile(path.join(import.meta.dirname, 'src', 'main.lua'), 'utf8');
   const first = ui.match(/effect = "([^"]+)"/)[1];
-  await fs.writeFile(path.join(dir, 'edit-1.scd'), first);
+  const examples = ui.match(/local examples = \[\[([\s\S]*?)\]\]/)[1];
+  await fs.writeFile(path.join(dir, 'edit-1.scd'), first + '\n' + examples);
   let log = '', exited;
   const proc = spawn(sc, ['-a', '--include-path', path.join(path.dirname(sc), 'SCClassLibrary'),
     '--include-path', path.join(import.meta.dirname, 'src', 'SystemOverwrites'), '-D', '-u', String(langPort), boot, dir, String(server.address().port)],
@@ -93,7 +94,13 @@ test('real sclang logs into a mock server, compiles, replaces and rejects a bad 
   await wait('ok-1');
   await fs.writeFile(path.join(dir, 'edit-2.scd'), '{ |input| if(thisProcess.platform.startupFiles.notEmpty, { Error("User startup enabled").throw }); input.reverse * 0.25 }');
   await wait('ok-2');
-  await fs.writeFile(path.join(dir, 'edit-3.scd'), '42');
-  assert.match(await wait('error-3'), /Expected an SC function/);
-  assert.deepEqual(edits, ['definition', 1, 'definition', 4]);
+  const alternatives = [...examples.matchAll(/^\/\/ (\{.*\})/gm)].map(match => match[1]);
+  assert.equal(alternatives.length, 3);
+  for (const [i, fx] of alternatives.entries()) {
+    await fs.writeFile(path.join(dir, `edit-${i + 3}.scd`), fx);
+    await wait(`ok-${i + 3}`);
+  }
+  await fs.writeFile(path.join(dir, 'edit-6.scd'), '42');
+  assert.match(await wait('error-6'), /Expected an SC function/);
+  assert.deepEqual(edits, ['definition', 1, ...Array(4).fill(['definition', 4]).flat()]);
 });

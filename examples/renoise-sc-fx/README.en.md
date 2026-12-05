@@ -12,16 +12,24 @@ flowchart LR
     R --> M["Master · OUT 1–2"]
 ```
 
+### Requirements
+
+Windows x64, Renoise API 6.2, TimoxVasio 1.3.2 stable with the engine running, Node.js 22+ on PATH and SuperCollider installed in `Program Files\SuperCollider-<version>`.
+
+Reserve a stereo output pair for the send and a free input pair for the return. If IN 1–2 is occupied, enable four inputs in the Renoise profile and select **3–4** in both **Return IN** and **#Line Input**.
+
 ### Setup
 
-1. Windows x64, Renoise API 6.2, TimoxVasio 1.3.2 stable, Node.js 22+ on PATH and SuperCollider installed in `Program Files\SuperCollider-<version>`. In TimoxVasio Control, start the engine with the session clock and monitor output.
+1. In TimoxVasio Control, select the session clock and monitor output.
 2. Select **ASIO → TimoxVasio** in Renoise. Under **Routing → Configure process…**, the Renoise profile needs at least **4 outputs / 2 inputs**, and scsynth needs **2 outputs / 2 inputs**. A profile change takes effect the next time that process opens the driver.
-3. Assign the Master to **OUT 1–2** and patch this pair to the monitors in Control. Assign a send track to **OUT 3–4** and insert **#Send** on the source track. On a separate track routed to Master, insert **#Line Input** on **IN 1–2**. Sending the return back to the send track would create a feedback loop.
+3. Assign the Master to **OUT 1–2** and patch this pair to the monitors in Control. Assign a send track to **OUT 3–4** and insert **#Send** on the source track. On a separate track routed to Master, insert **#Line Input** on the selected return pair. Sending the return back to the send track would create a feedback loop.
 4. Open the XRNX in Renoise. Under **Tools → TimoxVasio → SC FX**, **Start** launches SC and connects both pairs. **Send OUT** and **Return IN** select the stereo pairs. The default API port is **52525**.
 
 **Evaluate** replaces the effect with the function shown in the editor. Its argument carries the two input channels. Return the processed signal from the function. **Stop** removes the four tool cables and closes its SC processes. Closing the window keeps the effect running. An occupied input prevents patching.
 
 The launcher reclaims its logical index after a PID change or engine reconnection. It derives the index from the Renoise instance’s routing identity. When several Renoise instances use automatic identities, their opening order determines that identity.
+
+The editor includes three commented alternatives: a 1.8 kHz low-pass filter, saturation and stereo reverb. Replace the active function with one of these, remove its leading `//` and click **Evaluate**.
 
 ### Verification
 
