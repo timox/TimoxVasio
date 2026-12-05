@@ -100,7 +100,7 @@ try {
   const dir = scDirectory();
   const port = await freeUdpPort();
   note('Starting SuperCollider...');
-  const sc = launch(dir, 'scsynth.exe', ['-u', String(port), '-B', '127.0.0.1', '-H', 'ASIO : TimoxVasio',
+  const sc = launch(dir, 'scsynth.exe', ['-u', String(port), '-l', '1', '-B', '127.0.0.1', '-H', 'ASIO : TimoxVasio',
     '-i', '2', '-o', '2', ...(initial.engine.sampleRate ? ['-S', String(initial.engine.sampleRate)] : [])]);
   const peer = await until(async () => client(await api.state(), sc.pid, 'scsynth.exe'), 'scsynth did not open TimoxVasio.');
   await claim(api, peer, slot);
