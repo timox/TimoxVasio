@@ -44,6 +44,7 @@ test('real sclang logs into a mock server, compiles, replaces and rejects a bad 
   await new Promise(ok => temp.close(ok));
   t.after(() => server.close());
   const edits = [];
+  let liveSynth;
   server.on('message', (data, r) => packets(data, b => {
     const address = b.toString('utf8', 0, b.indexOf(0));
     const tagEnd = b.indexOf(0, align(address.length + 1)), argsAt = align(tagEnd + 1);
@@ -56,7 +57,11 @@ test('real sclang logs into a mock server, compiles, replaces and rejects a bad 
       edits.push('definition');
     }
     if ((address === '/s_new' || b.readUInt32BE(0) === 9) && b.toString('utf8', argsAt, b.indexOf(0, argsAt)) === 'timoxFxInsert') {
-      const addAction = b.readInt32BE(align(b.indexOf(0, argsAt) + 1) + 4);
+      const nodeAt = align(b.indexOf(0, argsAt) + 1);
+      const addAction = b.readInt32BE(nodeAt + 4);
+      const target = b.readInt32BE(nodeAt + 8);
+      assert.equal(target, liveSynth ?? 0, 'target the root on first start, then the live synth');
+      liveSynth = b.readInt32BE(nodeAt);
       edits.push(addAction);
     }
   }));

@@ -21,7 +21,7 @@ Routine({
                 def.send(s);
                 s.sync;
                 if(errorText.notNil, { Error(errorText).throw });
-                next = if(synth.isNil, { Synth.tail(s.defaultGroup, def.name) }, { Synth.replace(synth, def.name) });
+                next = if(synth.isNil, { Synth.tail(RootNode(s), def.name) }, { Synth.replace(synth, def.name) });
                 s.sync;
                 if(errorText.notNil, { Error(errorText).throw });
                 synth = next;
