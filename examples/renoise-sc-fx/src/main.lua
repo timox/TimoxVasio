@@ -1,4 +1,5 @@
 local tool = renoise.tool()
+local insert = require("insert")
 local vb, dialog
 local prefs = renoise.Document.create("TimoxScFx") {
   send = 3, ret = 1, api_port = 52525, library = "", library_id = "",
@@ -51,16 +52,22 @@ local function store_library()
   prefs.library.value = table.concat(lines, "\n")
 end
 
-local function store_song()
+local function store_song(force)
   local song = renoise.song()
   if not song then return end
   local ids = {}
   for i=1,#presets do if armed[i] then ids[#ids+1] = tostring(i) end end
-  if #ids == 0 and not song.tool_data then return end
+  if #ids == 0 and not song.tool_data and not force then return end
   if prefs.library_id.value == "" then
     prefs.library_id.value = tostring(os.time()) .. "-" .. os.tmpname():match("[^/\\]+$")
   end
   song.tool_data = prefs.library_id.value .. "\n" .. table.concat(ids, ",")
+end
+
+local function local_song()
+  local song = renoise.song()
+  if song and prefs.library_id.value ~= "" and
+    (song.tool_data or ""):match("^([^\n]+)") == prefs.library_id.value then return song end
 end
 
 local function write(run, name, data)
@@ -173,10 +180,55 @@ local function shell_path(p)
   return '"' .. p .. '"'
 end
 
+local function unbind_mix(run)
+  if run.mix_param then
+    run.mix_param.value_observable:remove_notifier(run.mix_changed)
+    run.mix_socket:close()
+    run.mix_param = nil
+  end
+end
+
+local function sync_insert(i,run)
+  local song = local_song()
+  if not song then return end
+  local ready = run and run.running and run.sendOn and run.returnOn and not run.stopping
+  insert.sync(song,i,ready == true)
+  local param = ready and insert.mix(song,i) or nil
+  if not run or run.mix_param == param then return end
+  unbind_mix(run)
+  if not param then return end
+  local port = tonumber(read(run,"language-port"))
+  if not port then return end
+  run.mix_socket = renoise.Socket.create_client("127.0.0.1",port,renoise.Socket.PROTOCOL_UDP)
+  if not run.mix_socket then return end
+  run.mix_param = param
+  run.mix_changed = function()
+    local wet = (param.value-param.value_min)/(param.value_max-param.value_min)
+    local packet = renoise.Osc.Message("/timox/scfx/mix",{{tag="f",value=wet}})
+    pcall(function() run.mix_socket:send(packet:to_binary_data()) end)
+  end
+  param.value_observable:add_notifier(run.mix_changed)
+  run.mix_changed()
+end
+
+local function check_insert_channels(i,p)
+  local song = local_song()
+  if song then
+    local send, ret = insert.channels(song,i)
+    assert(not send or (send==p.send and ret==p.ret), "Les canaux du preset doivent correspondre à ceux de l’insert.")
+    return send
+  end
+end
+
 local function start(i, p)
   if runs[i] then return end
-  for _,run in pairs(runs) do
+  local send = check_insert_channels(i,p)
+  local song = local_song()
+  for other,run in pairs(runs) do
     assert(run.port ~= p.port or run.ret ~= p.ret, "Return pair already used by another SC FX server.")
+    if song and run.port == p.port and run.send == p.send then
+      assert(not send and not insert.channels(song,other), "La paire de départ de cet insert est déjà utilisée.")
+    end
   end
   local run = {dir=os.tmpname() .. ".scfx", port=p.port, send=p.send, ret=p.ret, sequence=0, age=0}
   assert(os.mkdir(run.dir))
@@ -194,7 +246,7 @@ local function stop(i)
   pending[i] = nil
   local run = runs[i]
   if run and not run.stopping then
-    write(run,"stop"); run.stopping = true; messages[i] = "Stopping..."; status()
+    write(run,"stop"); run.stopping = true; sync_insert(i,run); messages[i] = "Stopping..."; status()
   end
 end
 
@@ -208,6 +260,8 @@ local function tick()
       write(run,"stop"); done = "SuperCollider launcher unavailable."
     end
     if done then
+      unbind_mix(run)
+      sync_insert(i,nil)
       run.pipe:close(); runs[i] = nil; messages[i] = done
       if armed[i] and not run.stopping then renoise.app():show_status(presets[i].name .. " · " .. done) end
     else
@@ -216,6 +270,7 @@ local function tick()
       local routing = read(run,"routing") or ""
       run.sendOn = routing:sub(1,1) == "1"
       run.returnOn = routing:sub(3,3) == "1"
+      sync_insert(i,run)
       if not run.stopping then
         local err = read(run,"error-" .. run.sequence)
         if run.running and run.sequence > 1 and not err and not read(run,"ok-" .. run.sequence) then
@@ -290,6 +345,7 @@ local function save(as_new, arm)
   assert(p.name:find("%S"), "Enter a preset name.")
   local i = as_new and #presets+1 or selected
   assert(i <= 65535, "Preset limit reached.")
+  if not as_new then check_insert_channels(i,p) end
   if armed[i] or arm then
     for other in pairs(armed) do
       local q = presets[other]
@@ -341,10 +397,24 @@ local function show()
       vb:row {spacing=6,vb:button{id="start",text="Start SC",notifier=on_error(function() start(selected,capture()); monitor() end)},
         vb:button{id="apply",text="Évaluer le code",active=false,notifier=on_error(function() queue_edit(runs[selected],vb.views.code.text) end)},
         vb:button{id="stop",text="Stop",active=false,notifier=on_error(function() stop(selected) end)},
-        vb:button{text="Track setup",notifier=function()
+        vb:button{id="attach",text="Insérer sur la piste",notifier=on_error(function()
           local p=capture()
-          renoise.app():show_message(("SC Send (Send Track) → OUT %d–%d\nSource: #Send → SC Send (Keep Source)\nSC Return (track): #Line Input IN %d–%d, L+R → Master"):format(p.send,p.send+1,p.ret,p.ret+1))
-        end},
+          assert(p.name:find("%S"), "Nommez l’effet.")
+          local run=runs[selected]
+          assert(not run or (p.send==run.send and p.ret==run.ret and p.port==run.port),
+            "Les canaux et le port doivent correspondre à la session active.")
+          local song=renoise.song()
+          assert(not song.tool_data or song.tool_data=="" or local_song(), "Ce morceau utilise une autre bibliothèque SC FX.")
+          for other,active in pairs(runs) do
+            assert(other==selected or active.port~=p.port or (active.send~=p.send and active.ret~=p.ret),
+              "Une autre session utilise le départ ou le retour de cet insert.")
+          end
+          insert.attach(song,selected,p.name,p.send,p.ret)
+          presets[selected]=p
+          store_library()
+          store_song(true)
+          sync_insert(selected,run)
+        end)},
         vb:button{text="Session log",notifier=function() if last_dir[selected] then renoise.app():open_path(last_dir[selected]) end end}},
       vb:multiline_text{id="status",text="",width=760,height=28}}
     present(selected)
@@ -362,7 +432,9 @@ end
 local function restore_song()
   if not loaded or not song_ready then return end
   init_library()
-  local data = renoise.song().tool_data or ""
+  local song = renoise.song()
+  insert.bypass_all(song)
+  local data = song.tool_data or ""
   local key,ids = data:match("^([^\n]+)\n([%d,]*)$")
   if key and key == prefs.library_id.value then
     for id in ids:gmatch("%d+") do
@@ -376,6 +448,13 @@ local function restore_song()
   if next(pending) then monitor() end
 end
 
+tool:add_menu_entry{name="DSP Device:TimoxVasio:Éditer SC FX...",invoke=on_error(function()
+  local song=assert(local_song(),"Ce morceau ne référence pas la bibliothèque SC FX locale.")
+  local i=assert(insert.selected(song),"Sélectionnez un device de l’insert SC FX.")
+  show()
+  assert(presets[i],"Preset SC FX introuvable.")
+  if i~=selected then drafts[selected]=capture(); present(i) end
+end)}
 tool:add_menu_entry{name="Main Menu:Tools:TimoxVasio:SC FX...",invoke=show}
 tool.tool_finished_loading_observable:add_notifier(function() loaded=true; restore_song() end)
 tool.app_new_document_observable:add_notifier(function() song_ready=true; restore_song() end)

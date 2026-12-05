@@ -1,6 +1,6 @@
 (
 var dir = thisProcess.argv[0], port = thisProcess.argv[1].asInteger;
-var options = ServerOptions.new, serial = 1, synth;
+var options = ServerOptions.new, serial = 1, synth, mix = 1.0;
 options.numInputBusChannels = 2;
 options.numOutputBusChannels = 2;
 s = Server.remote(\timoxFx, NetAddr("127.0.0.1", port), options);
@@ -12,6 +12,12 @@ Routine({
     OSCFunc({ |msg, time, sender|
         if(sender.ip == "127.0.0.1", { wake.unhang });
     }, '/timox/scfx/evaluate');
+    OSCFunc({ |msg, time, sender|
+        if((sender.ip == "127.0.0.1") and: { msg[1].isNumber }, {
+            mix = msg[1].clip(0, 1);
+            if(synth.notNil, { synth.set(\wet, mix) });
+        });
+    }, '/timox/scfx/mix');
     File.use(dir +/+ "language-port", "w", { |f| f.write(NetAddr.langPort.asString) });
     loop {
         file = dir +/+ ("edit-" ++ serial ++ ".scd");
@@ -21,14 +27,19 @@ Routine({
             try {
                 fx = thisProcess.interpreter.executeFile(file);
                 if(fx.isKindOf(Function).not, { Error("Expected an SC function.").throw });
-                def = SynthDef(\timoxFxInsert, { Out.ar(0, fx.value(SoundIn.ar([0, 1])).asArray.wrapExtend(2).keep(2)) });
+                def = SynthDef(\timoxFxInsert, { |wet = 1|
+                    var input = SoundIn.ar([0, 1]);
+                    var output = fx.value(input).asArray.wrapExtend(2).keep(2);
+                    Out.ar(0, input + ((output - input) * wet.lag(0.01)));
+                });
                 def.send(s);
                 s.sync;
                 if(errorText.notNil, { Error(errorText).throw });
-                next = if(synth.isNil, { Synth.tail(RootNode(s), def.name) }, { Synth.replace(synth, def.name) });
+                next = if(synth.isNil, { Synth.tail(RootNode(s), def.name, [\wet, mix]) }, { Synth.replace(synth, def.name, [\wet, mix]) });
                 s.sync;
                 if(errorText.notNil, { Error(errorText).throw });
                 synth = next;
+                synth.set(\wet, mix);
             } { |err|
                 err.reportError;
                 errorText = err.errorString;

@@ -44,7 +44,7 @@ test('real sclang logs into a mock server, compiles, replaces and rejects a bad 
   await new Promise(ok => temp.close(ok));
   t.after(() => server.close());
   const edits = [];
-  let liveSynth;
+  let liveSynth, appliedMix;
   server.on('message', (data, r) => packets(data, b => {
     const address = b.toString('utf8', 0, b.indexOf(0));
     const tagEnd = b.indexOf(0, align(address.length + 1)), argsAt = align(tagEnd + 1);
@@ -52,6 +52,10 @@ test('real sclang logs into a mock server, compiles, replaces and rejects a bad 
     if (address === '/status') reply('/status.reply', 'iiiiiffff', [1, 0, 0, 1, 0, 0, 0, 48000, 48000]);
     if (address === '/notify') reply('/done', 'sii', ['/notify', 0, 1]);
     if (address === '/sync') reply('/synced', 'i', [b.readInt32BE(argsAt)]);
+    if ((address === '/n_set' || b.readUInt32BE(0) === 15) &&
+        b.toString('utf8', argsAt + 4, argsAt + 7) === 'wet') {
+      appliedMix = [b.readInt32BE(argsAt), b.readFloatBE(argsAt + 8)];
+    }
     if (address === '/d_recv' && b.includes(Buffer.from('timoxFxInsert'))) {
       assert.equal(b.toString('ascii', argsAt + 4, argsAt + 8), 'SCgf');
       edits.push('definition');
@@ -94,10 +98,14 @@ test('real sclang logs into a mock server, compiles, replaces and rejects a bad 
   };
   await wait('ok-1');
   assert.equal(Number(await wait('language-port')), langPort);
+  server.send(msg('/timox/scfx/mix', 'f', [0.25]), langPort, '127.0.0.1');
+  for (let i=0; i<100 && appliedMix?.[1] !== 0.25; i++) await sleep(20);
+  assert.deepEqual(appliedMix, [liveSynth, 0.25]);
   const evaluate = () => server.send(msg('/timox/scfx/evaluate', '', []), langPort, '127.0.0.1');
   await fs.writeFile(path.join(dir, 'edit-2.scd'), '{ |input| if(thisProcess.platform.startupFiles.notEmpty, { Error("User startup enabled").throw }); input.reverse * 0.25 }');
   evaluate();
   await wait('ok-2');
+  assert.deepEqual(appliedMix, [liveSynth, 0.25]);
   const alternatives = [...examples.matchAll(/^\/\/ (\{.*\})/gm)].map(match => match[1]);
   assert.equal(alternatives.length, 7);
   for (const [i, fx] of alternatives.entries()) {

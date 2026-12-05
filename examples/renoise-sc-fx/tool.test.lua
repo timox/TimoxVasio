@@ -1,18 +1,21 @@
 -- Run from examples/renoise-sc-fx with Lua 5.1+.
+package.path="src/?.lua;" .. package.path
 local files, timers = {}, {}
-local menu, unload, last_error, version, views
+local menu, device_menu, unload, last_error, views
 local tool = { bundle_path = [[C:\FX Tools\]], tool_will_unload_observable = {
   add_notifier=function(_, callback) unload = callback end } }
-function tool:add_menu_entry(entry) menu = entry end
+function tool:add_menu_entry(entry)
+  if entry.name:match("^DSP Device:") then device_menu=entry else menu=entry end
+end
 function tool:add_timer(fn,ms) timers[fn] = ms end
 function tool:remove_timer(fn) timers[fn] = nil end
 function tool:has_timer(fn) return timers[fn] ~= nil end
-local events, song = {}, {}
+local events, song = {}, {tracks={}}
 for _,k in ipairs({"app_new_document","app_release_document","tool_finished_loading"}) do
   tool[k .. "_observable"] = {add_notifier=function(_,fn) events[k]=fn end}
 end
 local window, choices
-local app = { show_custom_dialog=function() window={visible=true}; return window end,
+local app = { show_custom_dialog=function() window={visible=true,show=function() end}; return window end,
   show_menu=function(_,parent,entries,anchor)
     assert(parent==window and anchor==views.load); choices=entries
   end,
@@ -118,7 +121,7 @@ assert(not views.start.active and views.apply.active and views.stop.active)
 assert(not files["mock1.scfx/stop"] and not files["mock3.scfx/stop"])
 events.app_release_document()
 assert(files["mock1.scfx/stop"]=="" and files["mock3.scfx/stop"]=="")
-song={tool_data=saved}
+song={tool_data=saved,tracks={}}
 events.app_new_document()
 tick()
 assert(launches==2)
@@ -129,7 +132,7 @@ assert(launches==4 and closed)
 views.auto.notifier(false)
 assert(song.tool_data:match("\n1$"))
 events.app_release_document()
-song={}
+song={tracks={}}
 events.app_new_document()
 files["mock4.scfx/done"]="Stopped."
 files["mock5.scfx/done"]="Stopped."
@@ -143,5 +146,38 @@ events.app_new_document()
 menu.invoke()
 assert(views.preset.items[2]=="Reverb" and views.notes.text=="Delay\n100% wet\tL/R")
 assert(not views.auto.value)
+local native = require("insert")
+local attached, enabled, changed, wet
+local param = {value=50,value_min=0,value_max=100,value_observable={
+  add_notifier=function(_,fn) changed=fn end,
+  remove_notifier=function(_,fn) assert(fn==changed); changed=nil end}}
+native.attach=function(s,i,name,out,ret)
+  assert(s==song and i==1 and name=="Delay" and out==3 and ret==3)
+  attached=i
+end
+native.channels=function(_,i) if i==attached then return 3,3 end end
+native.selected=function() return attached end
+native.sync=function(_,i,ready) if i==attached then enabled=ready end end
+native.mix=function() return param end
+renoise.Osc.Message=function(address,args)
+  assert(address=="/timox/scfx/mix" and args[1].tag=="f")
+  return {to_binary_data=function() return args[1].value end}
+end
+renoise.Socket.create_client=function() return {close=function() end,send=function(_,v) wet=v end} end
+views.attach.notifier()
+assert(attached==1 and not enabled and song.tool_data:match("^" .. key:gsub("(%W)","%%%1")))
+views.preset.notifier(2)
+device_menu.invoke()
+assert(views.preset.value==1)
+views.start.notifier()
+local path="mock"..tmp..".scfx/"
+files[path.."status"], files[path.."routing"],files[path.."language-port"]="Running","1 1","57771"
+for callback,ms in pairs(timers) do if ms==500 then tick=callback end end
+tick()
+assert(enabled and wet==0.5)
+param.value=25; changed()
+assert(wet==0.25)
+views.stop.notifier()
+assert(not enabled and not changed)
 unload()
 print("Multiple SC servers, song autostart, library and notes round trip passed")

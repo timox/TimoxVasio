@@ -8,8 +8,9 @@ The tool runs a dedicated SuperCollider server on a stereo send. Edit the SC fun
 flowchart LR
     P["Track · #Send"] --> D["Renoise send · OUT 3–4"]
     D -->|TimoxVasio| S["scsynth · IN 1–2 → effect → OUT 1–2"]
+    H["*Hydra · Input"] -. "OSC · dry/wet" .-> S
     S -->|TimoxVasio| R["Renoise return · #Line Input 3–4"]
-    R --> M["Master · OUT 1–2"]
+    R --> M["Same track · next DSP"]
 ```
 
 ### Requirements
@@ -20,7 +21,19 @@ Reserve a stereo output pair for the send and a free input pair for the return. 
 
 The diagram shows the selected session’s ASIO send and return. A moving teal arrow means TimoxVasio reports both channels of that link as active and unmuted. An amber pulse marks an OSC evaluation request from Renoise to sclang over localhost. The arrows indicate routing independently of signal level. Windows PowerShell launches the processes and manages the TimoxVasio routes in the background. Closing and reopening the window restores the session and its draft.
 
-### Create the effect return in Renoise
+### Track insert
+
+Select the DSP that precedes the insert. In **Tools → TimoxVasio → SC FX**, choose the preset and its ASIO pairs, then click **Insérer sur la piste** and **Start SC**. Reserve one send pair and one return pair per insert.
+
+| Track DSP chain | Function |
+|---|---|
+| **#Send** | Sends the signal to the dedicated TimoxVasio output. |
+| **\*Hydra** | Automate **Input** to blend dry and processed audio in SC. The range is fully dry to fully wet. The device switch controls bypass. |
+| **#Line Input** | Returns SC audio to the same track before the next DSP. |
+
+Right-click the insert and choose **TimoxVasio → Éditer SC FX…** to recall its preset and session. The round trip adds ASIO buffer latency.
+
+### Parallel send with a return track
 
 This example uses **OUT 3–4** for the send, **IN 3–4** for the return and **OUT 1–2** for the master. In TimoxVasio Control, enable four inputs and four outputs in the Renoise process profile and at least two of each for scsynth. Select TimoxVasio as Renoise’s ASIO device. A profile change applies when the application reopens the driver.
 
