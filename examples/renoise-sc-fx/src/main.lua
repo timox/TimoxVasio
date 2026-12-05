@@ -11,6 +11,12 @@ local examples = [[// Alternatives: replace the active function with one line be
 // { |input| (input * 3).tanh * 0.4 }                   // Saturation
 // { |input| FreeVerb2.ar(input[0], input[1], 1, 0.8) }  // Stereo reverb · 100% wet]]
 
+local advanced = [[// Modulation & space:
+// { |input| input * SinOsc.kr(4, [0, pi]).range(0.25, 1) }  // Stereo tremolo · opposite L/R phase
+// { |input| var env = Amplitude.kr(input, 0.01, 0.18); RLPF.ar(input, env.clip(0, 1).linexp(0, 1, 300, 3600), 0.35) }  // Envelope wah · attack 10 ms, release 180 ms
+// { |input| var tap = SinOsc.kr([0.21, 0.27]).range(0.18, 0.19); LPF.ar(CombC.ar(input, 0.2, tap, 1.4), 3800) * 0.4 }  // Modulated stereo echo · 180–190 ms
+// { |input| var octave = PitchShift.ar(HPF.ar(input, 200), 0.2, 2); var taps = AllpassC.ar(octave, 0.1, [0.061, 0.089], 1.2); FreeVerb2.ar(taps[0], taps[1], 1, 0.85, 0.5) * 0.5 }  // Shimmer · octave → diffusion → reverb]]
+
 local function write(name, data)
   local f = assert(io.open(session .. "/" .. name, "wb"))
   assert(f:write(data or ""))
@@ -122,8 +128,9 @@ local function show()
       vb:text { text="Windows x64 · Renoise API 6.2 · TimoxVasio 1.3.2 stable · Node.js 22+ on PATH" },
       vb:text { text="SuperCollider in Program Files · TimoxVasio engine running · free stereo return" },
       vb:multiline_textfield { id="code", text=prefs.effect.value ..
-        (prefs.effect.value:find("// Alternatives:", 1, true) and "" or "\n\n" .. examples),
-        width=620, height=135, font="mono" },
+        (prefs.effect.value:find("// Alternatives:", 1, true) and "" or "\n\n" .. examples) ..
+        (prefs.effect.value:find("// Modulation & space:", 1, true) and "" or "\n\n" .. advanced),
+        width=620, height=195, font="mono" },
       vb:row { spacing=6, vb:button { id="start", text="Start", notifier=on_error(start) },
         vb:button { id="apply", text="Evaluate", active=false, notifier=on_error(evaluate) },
         vb:button { id="stop", text="Stop", active=false, notifier=on_error(stop) },

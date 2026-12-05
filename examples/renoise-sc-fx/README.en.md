@@ -29,7 +29,14 @@ Reserve a stereo output pair for the send and a free input pair for the return. 
 
 The launcher reclaims its logical index after a PID change or engine reconnection. It derives the index from the Renoise instance’s routing identity. When several Renoise instances use automatic identities, their opening order determines that identity.
 
-The editor includes three commented alternatives: a 1.8 kHz low-pass filter, saturation and stereo reverb. Replace the active function with one of these, remove its leading `//` and click **Evaluate**.
+Replace the active function with one of the seven commented alternatives, remove its leading `//` and click **Evaluate**. After the low-pass filter, saturation and stereo reverb, four examples combine multiple operations.
+
+| Effect | Processing |
+|---|---|
+| Stereo tremolo | A 4 Hz oscillator modulates the left and right gains in opposite phase. |
+| Envelope wah | Each channel’s amplitude sweeps its resonant filter cutoff from 300 Hz to 3.6 kHz. |
+| Modulated echo | Two oscillators vary the delay times between 180 and 190 ms. A 3.8 kHz low-pass filters the wet output. |
+| Shimmer | A 200 Hz high-pass precedes octave-up pitch shifting. Two all-pass filters diffuse the signal before stereo reverb. |
 
 ### Verification
 

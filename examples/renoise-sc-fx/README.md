@@ -29,7 +29,14 @@ Réservez une paire de sorties pour le départ et une paire d’entrées libre p
 
 Le lanceur retrouve son index logique après un changement de PID et le redemande après reconnexion au moteur. L’index dérive de l’identité de routage de l’instance Renoise. Avec plusieurs Renoise identifiés automatiquement, leur ordre d’ouverture détermine cette identité.
 
-L’éditeur propose trois variantes en commentaire : passe-bas à 1,8 kHz, saturation et réverbération stéréo. Remplacez la fonction active par une variante, retirez son préfixe `//`, puis cliquez sur **Evaluate**.
+Remplacez la fonction active par une des sept variantes en commentaire, retirez son préfixe `//`, puis cliquez sur **Evaluate**. Après le passe-bas, la saturation et la réverbération stéréo, quatre exemples combinent plusieurs opérations.
+
+| Effet | Traitement |
+|---|---|
+| Trémolo stéréo | Un oscillateur à 4 Hz module les gains gauche et droit en opposition de phase. |
+| Wah à enveloppe | L’amplitude de chaque canal pilote la coupure de son filtre résonant entre 300 Hz et 3,6 kHz. |
+| Écho modulé | Deux oscillateurs font varier les délais entre 180 et 190 ms. Un passe-bas à 3,8 kHz filtre le retour d’effet. |
+| Shimmer | Un passe-haut à 200 Hz précède la transposition à l’octave. Deux filtres passe-tout diffusent le signal avant la réverbération stéréo. |
 
 ### Vérification
 
