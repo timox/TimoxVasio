@@ -1,0 +1,35 @@
+cmake_minimum_required(VERSION 3.25)
+project(TimoxScFx VERSION 1.0.0 LANGUAGES CXX)
+enable_testing()
+add_executable(scfx_state_test test/PresetTest.cpp)
+target_compile_features(scfx_state_test PRIVATE cxx_std_17)
+add_test(NAME scfx_state COMMAND scfx_state_test)
+set(VST3_SDK_ROOT "" CACHE PATH "Steinberg VST3 SDK checkout")
+if(NOT VST3_SDK_ROOT)
+    return()
+endif()
+set(SMTG_ENABLE_VST3_PLUGIN_EXAMPLES OFF CACHE BOOL "")
+set(SMTG_ENABLE_VSTGUI_SUPPORT OFF CACHE BOOL "")
+set(SMTG_CREATE_PLUGIN_LINK OFF CACHE BOOL "")
+add_subdirectory("${VST3_SDK_ROOT}" sdk-build)
+set(public_sdk_SOURCE_DIR "${VST3_SDK_ROOT}/public.sdk")
+smtg_add_vst3plugin(TimoxScFx PACKAGE_NAME "TimoxVasio SC FX" SOURCES_LIST
+    vst3/controller.cpp vst3/processor.cpp vst3/factory.cpp vst3/editor.rc
+    session/Runtime.cpp ../../../src/audio_transport.cpp
+    "${public_sdk_SOURCE_DIR}/source/main/dllmain.cpp")
+target_include_directories(TimoxScFx PRIVATE ../../../include)
+target_compile_definitions(TimoxScFx PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(TimoxScFx PRIVATE sdk ole32 ws2_32 shell32 comctl32)
+target_compile_features(TimoxScFx PRIVATE cxx_std_17)
+if(WIN32 AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(scfx_binary_dir "${CMAKE_BINARY_DIR}/VST3/${CMAKE_BUILD_TYPE}/TimoxVasio SC FX.vst3/Contents/x86_64-win")
+    set_target_properties(TimoxScFx PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${scfx_binary_dir}"
+        RUNTIME_OUTPUT_DIRECTORY "${scfx_binary_dir}")
+endif()
+smtg_target_add_plugin_resources(TimoxScFx OUTPUT_SUBDIRECTORY session RESOURCES
+    session/runtime.ps1 ../src/session.ps1 ../src/fx.scd)
+smtg_target_add_plugin_resources(TimoxScFx OUTPUT_SUBDIRECTORY session/SystemOverwrites RESOURCES
+    ../src/SystemOverwrites/SessionStartup.sc)
+add_executable(scfx_editor_test test/EditorTest.cpp)
+target_link_libraries(scfx_editor_test PRIVATE sdk_hosting)
+add_test(NAME scfx_editor COMMAND scfx_editor_test "$<TARGET_FILE:TimoxScFx>")
