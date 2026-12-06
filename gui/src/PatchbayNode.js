@@ -35,9 +35,8 @@ export default function PatchbayNode({ node, fullNode, layout, palette, routes, 
     const isPhysicalDriver = !!node.physicalDriverId;
     const singleColumn = isPhysicalDriver || !node.inputs.length || !node.outputs.length;
     const report = [...fullNode.inputs, ...fullNode.outputs].find(group => group.report)?.report;
-    const insert = report?.attachment?.kind === 'pluginInsert';
-    const destinationHeading = insert ? 'Vers la piste' : isPhysicalDriver ? 'Hardware outputs' : 'Inputs';
-    const sourceHeading = insert ? 'Depuis la piste' : isPhysicalDriver ? 'Hardware inputs' : 'Outputs';
+    const destinationHeading = isPhysicalDriver ? 'Hardware outputs' : 'Inputs';
+    const sourceHeading = isPhysicalDriver ? 'Hardware inputs' : 'Outputs';
     const inputCapacity = isPhysicalDriver ? outputs : inputs;
     const outputCapacity = isPhysicalDriver ? inputs : outputs;
     const client = [...fullNode.inputs, ...fullNode.outputs].find(group => group.clientPid != null);
@@ -58,7 +57,6 @@ export default function PatchbayNode({ node, fullNode, layout, palette, routes, 
                 node.type === 'wasapi' ? node.bridgeKind === 'render' ? 'outOfTimox' :
                     node.bridgeKind === 'endpointLoopback' ? 'copyIntoTimox' : 'inputIntoTimox' :
                     ['physical', 'process'].includes(node.type) ? 'duplex' : undefined} />
-            {insert && <span className="patchbay-insert-badge">INSERT</span>}
             <strong title={layout.label || report?.displayName || node.label}>{layout.label || report?.displayName || node.label}</strong>
             {client && onShowClientPerformance && <button type="button" className={`patchbay-activity nodrag nopan${receivingCallbacks ? ' active' : ''}`}
                 aria-label={`Open Performance for ${layout.label || node.label} (${activityLabel})`}
@@ -73,10 +71,6 @@ export default function PatchbayNode({ node, fullNode, layout, palette, routes, 
                 {testSignal.active ? 'Stop test signal' : 'Start test signal'}
             </button>
         </div>}
-        {insert && report.sources?.some(port => port.active === false) &&
-            <div className="patchbay-capacity">IN : son de la piste du DAW</div>}
-        {insert && report.outputs?.some(port => port.active === false) &&
-            <div className="patchbay-capacity">OUT : reste sur la piste du DAW</div>}
         <div className="patchbay-capacity" title="Connected channels / available channel capacity">
             {node.type === 'process' && !hasAllocatedAsioChannels ? 'ASIO client connected · no channels allocated' :
                 node.type === 'process' && !hasVisiblePorts ? 'ASIO client connected · channels allocated, no linked ports shown' :

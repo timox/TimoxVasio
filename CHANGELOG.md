@@ -1,6 +1,15 @@
 # Changelog
 
-## Non publié
+## 1.3.3-alpha.1 — version de test Windows
+
+- Version 1.3.3-alpha.1 : les plug-ins comparent les versions sans leur suffixe ; un numéro supérieur à 1.3.2 permet d'exiger le rattachement vérifié.
+- Intégration de `release/1.3.2` dans `main` : routage de plusieurs clients ASIO de même nom par emplacement (`routingInstance`, `routingProcessStart`, API `application-instances`, routes enregistrées par `slotN`).
+- Cohérence des versions : `artifacts.lock.json` (`release.engine.version`) et l'écran À propos indiquent la version du moteur figé (ils indiquaient encore `1.3.0-alpha.2`).
+- Journal du moteur : une ligne `info` (composant `clients`) à chaque arrivée ou départ d'un client virtuel, avec le PID, le nom, l'instance et le motif (processus terminé, PID réutilisé, `TimoxVasio.dll` absente de l'inventaire des modules).
+- Patchbay : « Remove this block… » dans le menu contextuel des blocs « Process not open » et « Saved profile ».
+- API, rattachement vérifié d'un plug-in inséré : `attachment.pluginProcess` (PID et date de création) désigne le processus qui charge le plug-in. Le moteur vérifie ce processus et l'hôte (`hostApplication`, déclaré ou parent du processus du plug-in), complète leurs noms, refuse un processus absent ou un PID réutilisé (`ATTACHMENT_PROCESS_NOT_RUNNING`) et cesse de lister le rapport dès que le client, le processus du plug-in ou l'hôte disparaît. `pluginFormat` et `latency` sont facultatifs. L'ancienne forme (`hostProcessId`/`hostProcessName`) reste acceptée. Schéma, Swagger (`ClientRoutingReport`, `AttachedProcess`) et `docs/API*.md` à jour.
+- Patchbay : un client rattaché est dessiné comme un cercle avec un point IN et un point OUT, posé sur le bandeau translucide de son application hôte. Le bandeau n'est pas une route. Le lien pointillé vers l'hôte et le badge « INSERT » sont retirés. Tailles issues des jetons `--patchbay-relay-diameter` et `--patchbay-relay-slot`.
+- Les clients publiés sans `attachment` (SCMixer) restent affichés comme avant.
 
 - Nouvel outil `vasio-bench.exe` (`tools/vasio-bench`) : en une commande, mesure la latence aller-retour réelle à travers une route temporaire, la compare à la latence déclarée par `getLatencies`, et relève la cadence et le jitter des callbacks, la dérive d’horloge, l’intégrité des échantillons, la durée du callback sous charge simulée et les compteurs de performance du moteur. Chaque rapport décrit la machine (processeur, Windows, mode d’alimentation) et la configuration audio (interface, horloge, versions). `--buffers` et `--rates` mesurent plusieurs formats en un lancement, et `vasio-bench summarize` réunit les rapports de plusieurs machines dans un tableau ou un CSV. Le format, la configuration et les profils d’origine sont restaurés à la fin. Pas encore exécuté sur matériel.
 

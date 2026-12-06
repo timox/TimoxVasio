@@ -95,6 +95,8 @@ bool checkDormantMetadata(httplib::Client& client) {
 }
 
 int wmain(int argc, wchar_t** argv) {
+    // Idle child: a live process standing for an ASIO client or a plug-in process in the fixtures.
+    if (argc == 2 && std::wstring(argv[1]) == L"--idle-child") { Sleep(60000); return 0; }
     const auto configPath = tempPath(L"-configuration.json");
     const auto profilesPath = tempPath(L"-profiles.json");
     if (configPath.empty() || profilesPath.empty()) return 2;
@@ -358,7 +360,16 @@ int wmain(int argc, wchar_t** argv) {
 
         wchar_t systemDirectory[MAX_PATH]{};
         const auto systemLength = GetSystemDirectoryW(systemDirectory, MAX_PATH);
-        std::wstring command = L"\"" + std::wstring(systemDirectory, systemLength) + L"\\timeout.exe\" /t 30 /nobreak";
+        // The fixture runs this executable again as an idle child (a console-less timeout.exe exits at once).
+        wchar_t selfPath[MAX_PATH]{};
+        const auto selfLength = GetModuleFileNameW(nullptr, selfPath, MAX_PATH);
+        const std::wstring selfFile(selfPath, selfLength);
+        const std::wstring selfBase = selfFile.substr(selfFile.find_last_of(L'\\') + 1);
+        std::string selfName;
+        for (const auto character : selfBase) selfName += static_cast<char>(character); // ASCII file name
+        std::string selfNameLower = selfName;
+        std::transform(selfNameLower.begin(), selfNameLower.end(), selfNameLower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        std::wstring command = L"\"" + selfFile + L"\" --idle-child";
         std::vector<wchar_t> commandLine(command.begin(), command.end());
         commandLine.push_back(L'\0');
         STARTUPINFOW startup{}; startup.cb = sizeof(startup);
@@ -388,7 +399,7 @@ int wmain(int argc, wchar_t** argv) {
             passed = require(attached, "client manager attaches the temporary process through the Timox shared mapping") && passed;
             if (attached) {
                 routingReport["processId"] = routingProcess.dwProcessId;
-                routingReport["processName"] = "timeout.exe";
+                routingReport["processName"] = selfName;
                 httplib::ws::WebSocketClient routingWebSocket("ws://127.0.0.1:" + std::to_string(port) + "/api/v1/ws", websocketHeaders);
                 routingWebSocket.set_read_timeout(0, 100000);
                 passed = require(static_cast<bool>(routingWebSocket.connect()), "ConAPI publisher opens a separate WebSocket") && passed;
@@ -462,9 +473,89 @@ int wmain(int argc, wchar_t** argv) {
                     passed = require(!staleReply.value("success", true) &&
                         staleReply.value("error", nlohmann::json{}).value("code", std::string{}) == "STALE_CLIENT_ROUTING",
                         "ConAPI rejects a repeated revision on one publisher connection") && passed;
+
+                    // Verified plug-in attachment. A second temporary process stands for the plug-in
+                    // process (AudioPluginServer64 in Renoise); this test process, its parent, is the host.
+                    std::vector<wchar_t> pluginLine(command.begin(), command.end());
+                    pluginLine.push_back(L'\0');
+                    STARTUPINFOW pluginStartup{}; pluginStartup.cb = sizeof(pluginStartup);
+                    PROCESS_INFORMATION pluginProcess{};
+                    const BOOL pluginStarted = CreateProcessW(nullptr, pluginLine.data(), nullptr, nullptr, FALSE,
+                        CREATE_NO_WINDOW, nullptr, nullptr, &pluginStartup, &pluginProcess);
+                    passed = require(pluginStarted != FALSE, "attachment fixture starts a plug-in process") && passed;
+                    if (pluginStarted) {
+                        FILETIME created{}, exited{}, kernel{}, user{};
+                        GetProcessTimes(pluginProcess.hProcess, &created, &exited, &kernel, &user);
+                        const auto pluginStart = (static_cast<std::uint64_t>(created.dwHighDateTime) << 32) | created.dwLowDateTime;
+                        auto relay = routingReport;
+                        relay["clientId"] = "relay-1";
+                        relay["revision"] = 1;
+                        relay["displayName"] = "Track 2";
+                        relay["routes"] = nlohmann::json::array();
+                        relay["attachment"] = {{"kind", "pluginInsert"}, {"transport", "sharedMemory"}, {"label", "Track 2"},
+                            {"pluginFormat", "vst3"},
+                            {"pluginProcess", {{"processId", pluginProcess.dwProcessId}, {"processStart", std::to_string(pluginStart)}}},
+                            {"latency", {{"reportedToHostSamples", 512}, {"transportSamples", 256},
+                                {"sampleRate", 48000}, {"hostBlockFrames", 256}}}};
+                        const auto rejected = [&](nlohmann::json payload, const char* requestId, const char* code) {
+                            const auto reply = routingCommand({{"id", requestId}, {"command", "client.routing.publish"},
+                                {"payload", std::move(payload)}});
+                            return !reply.value("success", true) &&
+                                reply.value("error", nlohmann::json{}).value("code", std::string{}) == code;
+                        };
+                        auto reused = relay;
+                        reused["attachment"]["pluginProcess"]["processStart"] = std::to_string(pluginStart + 1);
+                        passed = require(rejected(reused, "attachment-reused-pid", "ATTACHMENT_PROCESS_NOT_RUNNING"),
+                            "verified attachment rejects a plug-in PID whose creation time differs") && passed;
+                        auto wrongHost = relay;
+                        wrongHost["attachment"]["hostApplication"] = {{"processId", GetCurrentProcessId()}, {"processStart", "1"}};
+                        passed = require(rejected(wrongHost, "attachment-wrong-host", "ATTACHMENT_PROCESS_NOT_RUNNING"),
+                            "verified attachment rejects a host whose creation time differs") && passed;
+                        auto mixed = relay;
+                        mixed["attachment"]["hostProcessId"] = 1;
+                        passed = require(rejected(mixed, "attachment-mixed-forms", "INVALID_CLIENT_ROUTING"),
+                            "verified attachment rejects fields of the display form") && passed;
+                        auto badFormat = relay;
+                        badFormat["attachment"]["pluginFormat"] = "dll";
+                        passed = require(rejected(badFormat, "attachment-bad-format", "INVALID_CLIENT_ROUTING"),
+                            "verified attachment rejects an unknown plug-in format") && passed;
+                        const auto acceptedRelay = routingCommand({{"id", "attachment-verified"},
+                            {"command", "client.routing.publish"}, {"payload", relay}});
+                        passed = require(acceptedRelay.value("success", false),
+                            "verified attachment is accepted for a running plug-in process") && passed;
+                        const auto findRelay = [&]() {
+                            const auto state = client.Get("/api/v1/state");
+                            if (!state || state->status != 200) return nlohmann::json{};
+                            const auto body = nlohmann::json::parse(state->body);
+                            for (const auto& report : body["clientRoutings"])
+                                if (report.value("clientId", std::string{}) == "relay-1") return report;
+                            return nlohmann::json{};
+                        };
+                        const auto listed = findRelay();
+                        passed = require(!listed.is_null() &&
+                            listed["attachment"]["pluginProcess"]["processName"] == selfName &&
+                            listed["attachment"]["pluginProcess"]["processStart"] == std::to_string(pluginStart) &&
+                            listed["attachment"]["hostApplication"]["processId"] == GetCurrentProcessId() &&
+                            !listed["attachment"]["hostApplication"].value("processName", std::string{}).empty() &&
+                            listed["attachment"]["latency"]["transportSamples"] == 256,
+                            "engine completes the plug-in process name and resolves the host application from its parent") && passed;
+                        TerminateProcess(pluginProcess.hProcess, 0);
+                        WaitForSingleObject(pluginProcess.hProcess, 5000);
+                        const auto afterExit = client.Get("/api/v1/state");
+                        bool scmixerKept = false;
+                        const auto afterBody = afterExit && afterExit->status == 200
+                            ? nlohmann::json::parse(afterExit->body) : nlohmann::json::object();
+                        if (afterBody.contains("clientRoutings"))
+                            for (const auto& report : afterBody["clientRoutings"])
+                                scmixerKept = scmixerKept || report.value("clientId", std::string{}) == "scmixer";
+                        passed = require(findRelay().is_null() && scmixerKept,
+                            "an attachment disappears when its plug-in process exits; other reports remain") && passed;
+                        CloseHandle(pluginProcess.hThread);
+                        CloseHandle(pluginProcess.hProcess);
+                    }
                     const auto beforeResponse = client.Get("/api/v1/state");
                     const auto before = nlohmann::json::parse(beforeResponse->body);
-                    const auto dest = "virtual:TimoxVasio:app:timeout.exe:input:9";
+                    const auto dest = "virtual:TimoxVasio:app:" + selfNameLower + ":input:9";
                     const nlohmann::json cable{{"id", "insert-client-test"}, {"sourceEndpointId", "test-signal:source"},
                         {"destinationEndpointId", dest}, {"gainDb", 0.0}, {"mute", false}};
                     nlohmann::json config{{"physicalDriverId", nullptr}, {"sampleRate", 48000}, {"bufferFrames", 256},

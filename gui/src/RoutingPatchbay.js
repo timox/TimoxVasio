@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import RoutingHelp from './RoutingHelp';
 import { createPortal } from 'react-dom';
-import { ReactFlow, ReactFlowProvider, Background, Handle, Position, MarkerType, MiniMap, useNodesState, useReactFlow, useUpdateNodeInternals } from '@xyflow/react';
+import { ReactFlow, ReactFlowProvider, Background, MarkerType, MiniMap, useNodesState, useReactFlow, useUpdateNodeInternals } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { readThemeNumber } from './theme/read-theme-token';
 import { routeVisualKey } from './route-visuals';
@@ -10,6 +10,7 @@ import { transferProcessConnections } from './process-connection-transfer';
 import { arrangePatchbayNodes, patchbayNodeWidth } from './patchbay-layout';
 import RoutingEdge from './RoutingEdge';
 import PatchbayNode from './PatchbayNode';
+import PatchbayRelayNode, { PatchbayHostBand, relayDiameter, relaySlot } from './PatchbayRelayNode';
 import PatchbayContextMenu from './PatchbayContextMenu';
 import { meterPeakDbfs, processName } from './patchbay-rules';
 import { belongsToApplication, describeEndpoint, isWasapiEndpoint, meterFraction, routeAllowed, signalPresent, stereoPair } from './audio-capabilities';
@@ -39,12 +40,7 @@ const ChannelSearch = ({ label, groups, value, onChange }) => {
     </>;
 };
 
-const attachmentHandle = { opacity: 0, pointerEvents: 'none' };
-const PatchbayFlowNode = ({ data }) => <>
-    {data.host && <Handle id="host-attachment" type="source" position={Position.Bottom} isConnectable={false} style={attachmentHandle} />}
-    {data.insert && <Handle id="insert-attachment" type="target" position={Position.Top} isConnectable={false} style={attachmentHandle} />}
-    {data.render()}
-</>;
+const PatchbayFlowNode = ({ data }) => data.render();
 const flowNodeTypes = { patchbay: PatchbayFlowNode };
 const flowEdgeTypes = { 'routing-link': RoutingEdge };
 
@@ -99,8 +95,9 @@ const PatchbayCanvas = ({ modelNodes, edges, visibleKey, layoutResetVersion, onS
             const existing = new Map(current.map(node => [node.id, node]));
             return modelNodes.map(node => {
                 const old = existing.get(node.id);
+                // Fixed nodes (inserts on a host band) follow the model when the band changes.
                 return old ? { ...old, ...node,
-                    position: resetPositions ? node.position : old.position,
+                    position: resetPositions || node.draggable === false ? node.position : old.position,
                     measured: old.measured } : node;
             });
         });
@@ -113,10 +110,10 @@ const PatchbayCanvas = ({ modelNodes, edges, visibleKey, layoutResetVersion, onS
         onNodesChange={onNodesChange}
         onNodeDragStop={(event, node) => onSavePosition(node.id, node.position)}
         onConnect={onConnect} onReconnect={onReconnect}
-        onEdgeClick={(event, edge) => { if (!edge.data?.attachment) onEdgeClick(edge.id); }}
+        onEdgeClick={(event, edge) => onEdgeClick(edge.id)}
         onPaneContextMenu={event => { event.preventDefault(); onPaneContextMenu(event); }}
         onNodeContextMenu={(event, node) => { event.preventDefault(); if (!node.data.hostOnly) onNodeContextMenu(event, node.id); }}
-        onEdgeContextMenu={(event, edge) => { event.preventDefault(); if (!edge.data?.attachment) onEdgeContextMenu(event, edge.id); }}>
+        onEdgeContextMenu={(event, edge) => { event.preventDefault(); onEdgeContextMenu(event, edge.id); }}>
         <PatchbayHandleLayoutUpdater modelNodes={modelNodes} />
         <Background color="var(--routing-grid)" gap={readThemeNumber('--graph-grid-gap')} />
         {nodes.length > 0 && <MiniMap ariaLabel="Routing minimap" nodeColor="var(--routing-outline)"
@@ -155,7 +152,8 @@ const graphNodes = (sources, destinations, sourceGroups, destinationGroups) => {
     const nodes = new Map();
     const add = (group, side) => {
         const key = nodeKey(group);
-        if (!nodes.has(key)) nodes.set(key, { key, label: group.physicalDriverName || group.label, type: group.clientRoutingNodeKey ? 'scmixer' : group.id.startsWith('profile:') ? 'profile' :
+        if (!nodes.has(key)) nodes.set(key, { key, label: group.physicalDriverName || group.label, report: group.report,
+            type: group.clientRoutingNodeKey ? 'scmixer' : group.report?.attachment?.kind === 'pluginInsert' ? 'relay' : group.id.startsWith('profile:') ? 'profile' :
             group.id.startsWith('saved:') ? 'saved' :
             group.badgeType || (group.bridgeId ? 'wasapi' : group.kind.startsWith('physical') ? 'physical' : 'process'),
             bridgeId: group.bridgeId, bridgeKind: group.bridgeKind, physicalDriverId: group.physicalDriverId,
@@ -414,7 +412,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     }, [selectedNodeKey, selectedProcessName, profiles]);
     const isCollapsed = (group, side) => {
         const node = allNodesByKey.get(groupKey(side, group));
-        return !sourceSearch.trim() && !destinationSearch.trim() &&
+        return node?.type !== 'relay' && !sourceSearch.trim() && !destinationSearch.trim() &&
             (collapsedGroups[groupKey(side, group)] ??
                 (!connectedOnly && (node?.inputs.concat(node.outputs).reduce((count, item) => count + item.endpoints.length, 0) || group.endpoints.length) > 8));
     };
@@ -489,7 +487,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         const ids = [...node.inputs, ...node.outputs].flatMap(group => group.endpoints.map(endpoint => endpoint.id));
         const name = processName(node);
         return [route.sourceEndpointId, route.destinationEndpointId].some(id =>
-            ids.includes(id) || (node.type !== 'physical' && node.type !== 'process' && belongsToApplication(describeEndpoint(id, endpointIndex), name)));
+            ids.includes(id) || (!['physical', 'process', 'relay'].includes(node.type) && belongsToApplication(describeEndpoint(id, endpointIndex), name)));
     });
     const contextNodeRoutes = contextNode ? routesForNode(contextNode) : [];
     const processDialogNode = allNodes.find(node => node.key === processDialogKey);
@@ -612,7 +610,13 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                 setEditingNodeKey(key);
                 setRenameDraft(layoutFor(key).label || label);
             } });
-            if (!['physical', 'wasapi', 'wasapiApp', 'testSignal'].includes(type)) {
+            // An insert has no application profile: its executable name is shared by every insert.
+            if (type === 'relay') items.push(
+                { label: 'Add a connection…', action: () => onCreateConnection() },
+                { label: 'Remove a connection…', disabled: !contextNodeRoutes.length, action: () => setProcessDialogKey(key) },
+                { label: 'Modify a connection…', disabled: !contextNodeRoutes.length, action: () => setProcessDialogKey(key) }
+            );
+            if (!['physical', 'wasapi', 'wasapiApp', 'testSignal', 'relay'].includes(type)) {
                 const name = label.split(' · ')[0].trim();
                 const hasRoutes = contextNodeRoutes.length > 0;
                 items.push(
@@ -675,7 +679,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
 
     const columnY = [30, 30, 30];
     const defaultNodeWidth = patchbayNodeWidth();
-    const flowNodes = nodes.map(node => {
+    const flowNodes = nodes.filter(node => node.type !== 'relay').map(node => {
         const fullNode = allNodesByKey.get(node.key);
         const duplexDriver = fullNode.physicalDriverId && fullNode.inputs.length && fullNode.outputs.length;
         const column = !duplexDriver && ['physical', 'wasapi', 'wasapiApp', 'testSignal'].includes(node.type)
@@ -703,32 +707,39 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
             if (pid != null) processes.set(pid, node.key);
         }
     }
-    const attachmentEdges = [];
+    // Inserts sit on a translucent band of their host application, placed under the host's own block
+    // when the host is also a TimoxVasio client. The band is a parent node, never a route.
     const flowById = new Map(flowNodes.map(node => [node.id, node]));
-    for (const report of clientRoutings) {
-        const a = report.attachment;
-        const insert = flowById.get(processes.get(report.processId));
-        if (a?.kind !== 'pluginInsert' || !insert) continue;
-        const hostId = processes.get(a.hostProcessId) || `host-process:${a.hostProcessId}`;
-        if (hostId === insert.id) continue;
-        let host = flowById.get(hostId);
-        if (!host) {
-            host = { id: hostId, type: 'patchbay', selectable: false, connectable: false, draggable: false,
-                position: { x: 30, y: columnY[0] }, data: { hostOnly: true, layoutColumn: 0, layoutHeight: 50,
-                    render: () => <div className="patchbay-interface-title">{a.hostProcessName} · PID {a.hostProcessId}</div> } };
-            columnY[0] += 86;
-            flowNodes.push(host);
-            flowById.set(hostId, host);
-        }
-        host.data.host = true;
-        insert.data.insert = true;
-        host.data.handleLayoutKey = 'host:' + (host.data.handleLayoutKey || '');
-        insert.data.handleLayoutKey = 'insert:' + insert.data.handleLayoutKey;
-        attachmentEdges.push({ id: `attachment:${report.clientId}`, source: host.id, target: insert.id,
-            sourceHandle: 'host-attachment', targetHandle: 'insert-attachment', type: 'straight',
-            label: `insert VST · ${a.label}`, selectable: false, deletable: false, reconnectable: false, focusable: false,
-            data: { attachment: true }, style: { strokeDasharray: '5 5', pointerEvents: 'none' } });
+    const bands = new Map();
+    for (const node of nodes.filter(item => item.type === 'relay')) {
+        const a = node.report.attachment;
+        const host = a.hostApplication || { processId: a.hostProcessId, processName: a.hostProcessName };
+        const id = `band:${host.processId}`;
+        if (!bands.has(id)) bands.set(id, { id, host, relays: [] });
+        bands.get(id).relays.push(node);
     }
+    const bandNodes = [], relayNodes = [];
+    const diameter = relayDiameter(), slot = relaySlot(), gap = slot - diameter, header = readThemeNumber('--space-28');
+    for (const { id, host, relays } of bands.values()) {
+        const width = relays.length * slot + gap, height = 2 * header + diameter;
+        const hostBlock = flowById.get(processes.get(host.processId));
+        const saved = layoutFor(id);
+        let position = hostBlock ? { x: hostBlock.position.x, y: hostBlock.position.y + hostBlock.data.layoutHeight + readThemeNumber('--space-4') }
+            : { x: 30 + defaultNodeWidth + 75, y: columnY[1] };
+        if (!hostBlock) columnY[1] += height + 36;
+        if (saved.x != null) position = { x: saved.x, y: saved.y };
+        bandNodes.push({ id, type: 'patchbay', position, style: { width, height }, selectable: false, connectable: false,
+            draggable: true, data: { hostOnly: true, layoutHeight: height,
+                render: () => <PatchbayHostBand name={host.processName} processId={host.processId} count={relays.length} /> } });
+        relays.forEach((node, index) => relayNodes.push({ id: node.key, type: 'patchbay', parentId: id, extent: 'parent',
+            position: { x: gap + index * slot, y: header },
+            style: { width: diameter, height: diameter }, draggable: false, selectable: false,
+            data: { layoutHeight: diameter, handleLayoutKey: [...node.inputs, ...node.outputs].map(group =>
+                `${group.id}[${group.endpoints.map(endpoint => endpoint.id).join(',')}]`).join('|'),
+                render: () => <PatchbayRelayNode node={node} layout={layoutFor(node.key)} report={node.report} disabled={disabled} /> } }));
+    }
+    // React Flow needs a parent before its children.
+    flowNodes.push(...bandNodes, ...relayNodes);
     const visibleNodeKeys = new Set(flowNodes.map(node => node.id));
     const visibleKey = flowNodes.map(node => node.id).sort().join('|') +
         `:${connectedOnly}:${effectiveFocusPairId}:${sourceSearch}:${destinationSearch}`;
@@ -814,13 +825,16 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
             isConnectionAllowed(connection.sourceHandle, connection.targetHandle);
     };
     const autoArrange = () => {
-        const arranged = arrangePatchbayNodes(getNodes(), layoutEdges);
+        // Inserts move with their host band: arrange top-level nodes, linking a band through its inserts.
+        const parentOf = new Map(flowNodes.filter(node => node.parentId).map(node => [node.id, node.parentId]));
+        const top = id => parentOf.get(id) || id;
+        const arranged = arrangePatchbayNodes(getNodes().filter(node => !node.parentId),
+            layoutEdges.map(edge => ({ source: top(edge.source), target: top(edge.target) })));
         setNodeLayout(current => {
             const next = { ...current };
             const models = new Map(nodes.map(node => [node.key, node]));
             for (const { id, position } of arranged) {
-                const model = models.get(id);
-                if (!model) continue;
+                if (!models.has(id) && !id.startsWith('band:')) continue;
                 next[id] = { ...layoutFor(id, current), ...position };
             }
             return next;
@@ -902,7 +916,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                     }
                 }
             }}>
-            <PatchbayCanvas modelNodes={flowNodes} edges={[...flowEdges, ...attachmentEdges]}
+            <PatchbayCanvas modelNodes={flowNodes} edges={flowEdges}
                 visibleKey={flowNodes.length ? visibleKey : ''} layoutResetVersion={layoutResetVersion}
                 disabled={disabled} validConnection={validFlowConnection}
                 onSavePosition={saveNodePosition}

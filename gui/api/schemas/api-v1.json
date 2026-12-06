@@ -1448,6 +1448,14 @@
       "properties": { "active": { "type": "boolean" }, "frequencyHz": { "const": 1000 }, "levelDbfs": { "const": -30 } },
       "additionalProperties": false
     },
+    "attachedProcess": {
+      "type": "object", "required": ["processId", "processStart"],
+      "properties": {
+        "processId": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+        "processStart": { "type": "string", "pattern": "^[1-9][0-9]*$", "description": "Process creation time in FILETIME ticks, as routingProcessStart." },
+        "processName": { "type": "string", "description": "Set by the engine in reports; not accepted on publication." }
+      }, "additionalProperties": false
+    },
     "clientRoutingReport": {
       "type": "object", "required": ["clientId", "processId", "processName", "revision", "sources", "outputs", "routes"],
       "properties": {
@@ -1456,14 +1464,36 @@
         "processName": { "type": "string", "minLength": 1, "maxLength": 260 },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 260 },
         "attachment": {
-          "type": "object", "required": ["kind", "hostProcessId", "hostProcessName", "label", "transport"],
-          "properties": {
-            "kind": { "const": "pluginInsert" },
-            "hostProcessId": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
-            "hostProcessName": { "type": "string", "minLength": 1, "maxLength": 260 },
-            "label": { "type": "string", "minLength": 1, "maxLength": 260 },
-            "transport": { "const": "sharedMemory" }
-          }, "additionalProperties": false
+          "description": "Plug-in insert attached to a host. The verified form names the plug-in process; the engine checks PID and creation time, resolves hostApplication (declared, or the parent of pluginProcess), adds processName to both, and stops listing the report when the client, the plug-in process or the host exits.",
+          "oneOf": [
+            {
+              "type": "object", "required": ["kind", "hostProcessId", "hostProcessName", "label", "transport"],
+              "properties": {
+                "kind": { "const": "pluginInsert" },
+                "hostProcessId": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+                "hostProcessName": { "type": "string", "minLength": 1, "maxLength": 260 },
+                "label": { "type": "string", "minLength": 1, "maxLength": 260 },
+                "transport": { "const": "sharedMemory" }
+              }, "additionalProperties": false
+            },
+            {
+              "type": "object", "required": ["kind", "pluginProcess", "label", "transport"],
+              "properties": {
+                "kind": { "const": "pluginInsert" },
+                "pluginProcess": { "$ref": "#/definitions/attachedProcess" },
+                "hostApplication": { "$ref": "#/definitions/attachedProcess" },
+                "pluginFormat": { "enum": ["vst3", "au", "clap"] },
+                "label": { "type": "string", "minLength": 1, "maxLength": 260 },
+                "transport": { "const": "sharedMemory" },
+                "latency": { "type": "object", "properties": {
+                  "reportedToHostSamples": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+                  "transportSamples": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+                  "sampleRate": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+                  "hostBlockFrames": { "type": "integer", "minimum": 0, "maximum": 1000000 }
+                }, "additionalProperties": false }
+              }, "additionalProperties": false
+            }
+          ]
         },
         "revision": { "type": "integer", "minimum": 0 },
         "sources": { "type": "array", "maxItems": 64, "items": { "type": "object", "required": ["id", "name", "inputChannels", "gain", "mute"], "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "name": { "type": "string", "minLength": 1, "maxLength": 128 }, "active": { "type": "boolean" }, "hostSide": { "const": "replacesTrackInput" }, "inputChannels": { "$ref": "#/definitions/clientRoutingChannels" }, "gain": { "type": "number", "minimum": 0, "maximum": 16 }, "mute": { "type": "boolean" } }, "additionalProperties": false } },

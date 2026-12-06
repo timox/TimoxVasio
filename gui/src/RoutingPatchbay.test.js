@@ -446,7 +446,7 @@ test('SCMixer ConAPI annotates scsynth ports without adding endpoints', async ()
     } finally { await act(async () => root.unmount()); container.remove(); }
 });
 
-test('two inserts share a host and retain track-side labels when the host joins ASIO', async () => {
+test('inserts of one host are circles on its band, also when the host joins ASIO', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const container = document.createElement('div'); document.body.appendChild(container);
     const root = createRoot(container);
@@ -463,15 +463,16 @@ test('two inserts share a host and retain track-side labels when the host joins 
     const render = pids => act(async () => root.render(<RoutingPatchbay routes={[]} sourceGroups={pids.map(group)} clientRoutings={reports} />));
     try {
         await render([31,32]);
-        expect(container.querySelectorAll('[data-id="host-process:20"]')).toHaveLength(1);
-        expect(container.querySelectorAll('[data-handleid="insert-attachment"]')).toHaveLength(2);
-        expect(container.querySelectorAll('.react-flow__edge')).toHaveLength(2);
-        expect(container.textContent).toContain('insert VST · Track 31');
+        // One band for the host, one circle per insert, no attachment edge (the band is not a route).
+        expect(container.querySelectorAll('[data-id="band:20"]')).toHaveLength(1);
+        expect(container.querySelectorAll('.patchbay-relay')).toHaveLength(2);
+        expect(container.querySelectorAll('.react-flow__edge')).toHaveLength(0);
+        expect(container.textContent).toContain('Host.exe · PID 20');
         expect(container.textContent).toContain('Insert 31');
         expect(container.textContent).toContain('OUT : reste sur la piste du DAW');
         await render([31,32,20]);
-        expect(container.querySelector('[data-id="host-process:20"]')).toBeNull();
-        expect(container.querySelectorAll('[data-handleid="host-attachment"]')).toHaveLength(1);
+        expect(container.querySelectorAll('[data-id="band:20"]')).toHaveLength(1);
+        expect(container.querySelectorAll('.patchbay-relay')).toHaveLength(2);
     } finally {
         await act(async () => root.unmount()); container.remove();
         if (previousBBox) SVGElement.prototype.getBBox = previousBBox;
