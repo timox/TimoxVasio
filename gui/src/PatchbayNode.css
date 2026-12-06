@@ -53,23 +53,3 @@
     background: var(--warning-surface);
     color: var(--warning);
 }
-
-/* Plug-in insert attached to a host: a circle on the host's band, not a block of ASIO channels. */
-.patchbay-relay { position: relative; display: flex; align-items: center; justify-content: center;
-    width: var(--patchbay-relay-diameter); height: var(--patchbay-relay-diameter);
-    border-radius: var(--radius-50-percent); border: var(--length-2) solid var(--routing-process);
-    background: var(--surface-card); box-shadow: var(--shadow-node); text-align: center; }
-.patchbay-relay-body { display: flex; flex-direction: column; gap: var(--length-2); max-width: var(--length-72-percent); overflow: hidden; }
-.patchbay-relay-body strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.patchbay-relay-body span { color: var(--text-secondary); font-size: var(--text-caption); overflow-wrap: anywhere; }
-.patchbay-relay-point { position: absolute; inset-block: 0; width: 0; }
-.patchbay-relay-point.target { inset-inline-start: 0; }
-.patchbay-relay-point.source { inset-inline-end: 0; }
-.patchbay-relay-point > span { position: absolute; inset-block-end: var(--space-minus-2); width: max-content;
-    font-size: var(--text-caption); color: var(--text-secondary); transform: translate(var(--length-minus-50-percent), 100%); }
-.patchbay-relay-point.idle .patchbay-flow-handle { background: var(--surface-card); }
-/* Translucent band carrying the inserts of one host application; it is not a route. */
-.patchbay-host-band { width: 100%; height: 100%; border-radius: var(--radius-pill); pointer-events: none;
-    border: var(--length-1) dashed var(--routing-outline);
-    background: color-mix(in srgb, var(--routing-outline) var(--routing-node-header-tint), transparent); }
-.patchbay-host-band > span { display: block; padding: var(--space-2) var(--space-3); font-size: var(--text-caption); color: var(--text-secondary); }
