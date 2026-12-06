@@ -112,7 +112,7 @@ Json endpointMetadata(const std::string& id) {
         result["kind"] = input ? "virtual-input" : "virtual-output";
         result["driverId"] = owner.substr(8, clientSeparator - 8);
         const auto client = owner.substr(clientSeparator + 1);
-        if (client.rfind("app:", 0) == 0) result["processName"] = client.substr(4);
+        if (client.rfind("app:", 0) == 0) result["processName"] = client.substr(4, client.find(':', 4) - 4);
         else {
             std::uint32_t pid = 0;
             const auto pidEnd = client.data() + client.size();
@@ -661,6 +661,8 @@ struct ControlApiServer::Impl {
             };
             clientArray.push_back({{"pid", client.info.processId},
                 {"processName", utf8(client.info.processName)},
+                {"routingInstance", PersistentRoutes::Detail::instanceKey(client.info)},
+                {"routingProcessStart", std::to_string(client.mapping->ProcessCreationTime())},
                 {"processCpuPercent", cpu.percent ? Json(*cpu.percent) : Json(nullptr)},
                 {"processCpuWindowMs", cpu.windowMs ? Json(*cpu.windowMs) : Json(nullptr)},
                 {"inputChannels", std::move(inputChannels)},
@@ -1258,6 +1260,26 @@ struct ControlApiServer::Impl {
     }
 
     void configureApplicationProfileRoutes() {
+        server.Put("/api/v1/application-instances", [this](const httplib::Request& request, httplib::Response& response) {
+            setCors(request, response);
+            const auto body = Json::parse(request.body, nullptr, false);
+            if (!body.is_object() || body.size() != 3 || !body.contains("pid") ||
+                !body["pid"].is_number_unsigned() || body["pid"] == 0 || body["pid"] > UINT32_MAX ||
+                !body.contains("processStart") || !body["processStart"].is_string() ||
+                !body.contains("index") || !body["index"].is_number_unsigned() ||
+                body["index"] == 0 || body["index"] > 65535) {
+                response.status = 400;
+                response.set_content(R"({"error":"Expected pid, processStart and index from 1 to 65535"})", "application/json");
+                return;
+            }
+            if (!clients.ClaimInstance(body["pid"].get<std::uint32_t>(), body["processStart"].get<std::string>(),
+                    body["index"].get<unsigned>())) {
+                response.status = 409;
+                response.set_content(R"({"error":"Client changed or instance index already claimed"})", "application/json");
+                return;
+            }
+            response.set_content(R"({"accepted":true})", "application/json");
+        });
         server.Get("/api/v1/application-profiles", [this](const httplib::Request& request,
                                                            httplib::Response& response) {
             setCors(request, response);
@@ -1530,6 +1552,7 @@ struct ControlApiServer::Impl {
         server.Options("/api/v1/schemas/api-v1.json", optionsHandler);
         server.Options("/api/v1/application-profiles", optionsHandler);
         server.Options("/api/v1/windows-audio-applications/original-output", optionsHandler);
+        server.Options("/api/v1/application-instances", optionsHandler);
         server.Options("/api/v1/connection-recovery", optionsHandler);
         server.Options("/api/v1/pwar", optionsHandler);
         server.Options("/api/v1/diagnostics", optionsHandler);

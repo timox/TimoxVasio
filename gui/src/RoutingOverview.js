@@ -20,7 +20,7 @@ function Availability({ title, className, endpoints, routedIds }) {
 
 const clientEndpoints = (routes, client, direction) => {
     const pidPrefix = `virtual:TimoxVasio:${client.pid}:${direction}:`;
-    const appPrefix = `virtual:timoxvasio:app:${client.processName.toLowerCase()}:${direction}:`;
+    const appPrefix = `virtual:timoxvasio:app:${client.processName.toLowerCase()}${client.routingInstance ? ':' + client.routingInstance : ''}:${direction}:`;
     const key = direction === 'output' ? 'sourceEndpointId' : 'destinationEndpointId';
     return new Set(routes.map(route => route[key]).filter(id =>
         id.startsWith(pidPrefix) || id.toLowerCase().startsWith(appPrefix)));

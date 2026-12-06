@@ -1,6 +1,7 @@
 param(
     [string]$BuildRoot,
-    [switch]$Package
+    [switch]$Package,
+    [switch]$UsePinnedDriver
 )
 
 $ErrorActionPreference = 'Stop'
@@ -50,8 +51,18 @@ Invoke-Checked 'cmake' (@('-S', $repo, '-B', $engineBuild) + $toolchain + $midiO
     "-DTIMOX_PWAR_CLIENT_VERSION=0.1.0-alpha.1",
     "-DTIMOX_PWAR_CLIENT_REVISION=$revision", "-DTIMOX_PWAR_CLIENT_SHA256=$pwarSha256"))
 Invoke-Checked 'cmake' @('--build', $engineBuild, '--config', 'Release', '--target', 'TimoxVirtualAsioEngine', 'TimoxSsl12Module', 'EngineBuildInfo')
-Invoke-Checked 'cmake' (@('-S', $repo, '-B', $driverBuild) + $toolchain + @('-DVASIO_BUILD_DRIVERS=ON'))
-Invoke-Checked 'cmake' @('--build', $driverBuild, '--config', 'Release', '--target', 'TimoxVasio')
+if ($UsePinnedDriver) {
+    $driver = $lock.artifacts | Where-Object component -eq 'driver'
+    $source = Join-Path $gui $driver.path
+    if ((Get-FileHash -LiteralPath $source).Hash -ne $lock.release.driver.sha256 -or $driver.sha256 -ne $lock.release.driver.sha256) {
+        throw 'Pinned ASIO driver hash mismatch.'
+    }
+    New-Item -ItemType Directory -Force -Path (Join-Path $driverBuild 'Release') | Out-Null
+    Copy-Item -LiteralPath $source -Destination (Join-Path $driverBuild 'Release\TimoxVasio.dll') -Force
+} else {
+    Invoke-Checked 'cmake' (@('-S', $repo, '-B', $driverBuild) + $toolchain + @('-DVASIO_BUILD_DRIVERS=ON'))
+    Invoke-Checked 'cmake' @('--build', $driverBuild, '--config', 'Release', '--target', 'TimoxVasio')
+}
 
 $backend = Join-Path $gui 'artifacts\backend'
 $driverArtifacts = Join-Path $gui 'artifacts\driver'
@@ -105,7 +116,7 @@ foreach ($file in $files) {
     }
     $path = Join-Path $gui $file.Path
     $item.repository = 'timox/TimoxVasio'
-    $item.revision = $revision
+    if ($file.Component -ne 'driver' -or -not $UsePinnedDriver) { $item.revision = $revision }
     $item.sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
     $item.sizeBytes = (Get-Item -LiteralPath $path).Length
     $item.sourcePath = switch ($file.Component) {
@@ -116,7 +127,7 @@ foreach ($file in $files) {
     }
 }
 $lock.release.driver.repository = 'timox/TimoxVasio'
-$lock.release.driver.revision = $revision
+$lock.release.driver.revision = ($lock.artifacts | Where-Object component -eq 'driver').revision
 $lock.release.driver.sha256 = ($lock.artifacts | Where-Object component -eq 'driver').sha256
 $lock.release.engine.repository = 'timox/TimoxVasio'
 $lock.release.engine.revision = $revision

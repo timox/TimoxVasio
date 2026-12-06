@@ -25,6 +25,8 @@ So I wrote a driver that each application sees as a normal ASIO device, plus an 
                        Timox VASIO Control (UI)
 ```
 
+[Installation guide](docs/INSTALL.en.md) · [1.3.2 release notes](docs/RELEASE_NOTES_v1.3.2.en.md) · [Changelog](CHANGELOG.md)
+
 | Component | File | Role |
 |---|---|---|
 | Driver | `TimoxVasio.dll` | The virtual ASIO driver that applications load |

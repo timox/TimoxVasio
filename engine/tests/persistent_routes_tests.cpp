@@ -84,6 +84,26 @@ int main() {
         std::fputs("FAIL: route bound ambiguously to two instances\n", stderr);
         return 1;
     }
+    // Two live processes, then one exit and a new PID reclaiming the tool slot.
+    restarted.info.instanceIndex = 2;
+    const auto secondPid = "virtual:TimoxVasio:" + std::to_string(restarted.info.processId) + ":output:1";
+    auto secondRoute = route;
+    secondRoute.sourceEndpointId = secondPid;
+    const auto split = PersistentRoutes::Encode({route, secondRoute}, {client, restarted}, error);
+    if (split.size() != 2 || split[0].sourceEndpointId == split[1].sourceEndpointId ||
+        PersistentRoutes::Resolve(split, {restarted, client}).size() != 2 ||
+        PersistentRoutes::Resolve(split, {restarted}).size() != 1 ||
+        !PersistentRoutes::Resolve(saved, {restarted}).empty()) return 1;
+    restarted.info.claimed = true;
+    const auto claimed = PersistentRoutes::Encode({secondRoute}, {client, restarted}, error);
+    if (claimed.size() != 1 || claimed[0].sourceEndpointId !=
+        "virtual:TimoxVasio:app:renoise.exe:slot2:output:1") return 1;
+    restarted.info.processId += 10;
+    auto restored = PersistentRoutes::Resolve(claimed, {client, restarted});
+    if (restored.size() != 1 || restored[0].sourceEndpointId !=
+        "virtual:TimoxVasio:" + std::to_string(restarted.info.processId) + ":output:1") return 1;
+    restarted.info.claimed = false;
+    if (!PersistentRoutes::Resolve(claimed, {restarted}).empty()) return 1;
     const std::vector<ApplicationProfile> profiles{{L"Renoise.exe", 8, 8}};
     if (PersistentRoutes::ProfiledEndpointType(saved[0].sourceEndpointId, profiles) !=
             RoutingEndpointType::VirtualOutput ||

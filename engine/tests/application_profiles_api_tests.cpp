@@ -15,6 +15,21 @@
 #include <cstdlib>
 #include <string>
 
+// Inject test clients without scanning or attaching to other ASIO processes on this machine.
+struct IsolatedAsioClients {
+    static void attach(VasioClientManager& clients, std::uint32_t pid,
+            const std::shared_ptr<AudioClientMapping>& mapping) {
+        std::lock_guard<std::mutex> lock(clients.mutex_);
+        const auto index = clients.NextIndex(L"scsynth.exe");
+        clients.clients_.push_back({{1, pid, L"scsynth.exe", index}, mapping, mapping});
+    }
+    static void detach(VasioClientManager& clients, std::uint32_t pid) {
+        std::lock_guard<std::mutex> lock(clients.mutex_);
+        clients.clients_.erase(std::remove_if(clients.clients_.begin(), clients.clients_.end(),
+            [pid](const auto& client) { return client.info.processId == pid; }), clients.clients_.end());
+    }
+};
+
 namespace {
 // Discovery-only ASIO replacement: no physical device or callback is needed to
 // exercise the real controller, API validation and saved-route restoration.
@@ -66,7 +81,7 @@ std::wstring tempPath(const wchar_t* suffix) {
 }
 }
 
-int wmain() {
+int wmain(int argc, wchar_t** argv) {
     const auto configPath = tempPath(L"-configuration.json");
     const auto profilesPath = tempPath(L"-profiles.json");
     if (configPath.empty() || profilesPath.empty()) return 2;
@@ -93,6 +108,36 @@ int wmain() {
 
     httplib::Client client("127.0.0.1", port);
     bool passed = true;
+    const auto missingClaim = client.Put("/api/v1/application-instances",
+        R"({"pid":42,"processStart":"1","index":2})", "application/json");
+    const auto invalidClaim = client.Put("/api/v1/application-instances",
+        R"({"pid":42,"processStart":"1","index":0})", "application/json");
+    passed = require(missingClaim && missingClaim->status == 409 &&
+        invalidClaim && invalidClaim->status == 400, "instance claims validate PID lifetime and index") && passed;
+    if (argc == 2 && std::wstring(argv[1]) == L"--instance-routing-only") {
+        std::shared_ptr<AudioClientMapping> mapping(AudioClientMapping::CreateClient(42, GetCurrentProcessId(), 48000, 256));
+        if (!mapping) return 2;
+        const auto start = std::to_string(mapping->ProcessCreationTime());
+        const auto claim = [&](unsigned pid, std::string stamp) {
+            auto reply = client.Put("/api/v1/application-instances",
+                nlohmann::json{{"pid", pid}, {"processStart", stamp}, {"index", 2}}.dump(), "application/json");
+            return reply ? reply->status : 0;
+        };
+        IsolatedAsioClients::attach(clients, 10, mapping);
+        IsolatedAsioClients::attach(clients, 11, mapping);
+        passed = require(claim(11, "0") == 409 && claim(11, start) == 200 &&
+            claim(11, start) == 200 && claim(10, start) == 409, "exclusive retryable claim") && passed;
+        IsolatedAsioClients::detach(clients, 11);
+        IsolatedAsioClients::attach(clients, 12, mapping);
+        passed = require(claim(12, start) == 200, "new PID reclaims released slot") && passed;
+        const auto registered = clients.GetClientSnapshots();
+        passed = require(registered.size() == 2 && registered[0].info.instanceIndex == 1 &&
+            !registered[0].info.claimed && registered[1].info.claimed &&
+            registered[1].info.instanceIndex == 2, "ordinary and claimed instances remain separate") && passed;
+        api.Stop();
+        controller.Stop();
+        return passed ? 0 : 1;
+    }
     const auto initialState = client.Get("/api/v1/state");
     passed = require(initialState && initialState->status == 200 &&
         nlohmann::json::parse(initialState->body).contains("configuredRoutes"),

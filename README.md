@@ -70,6 +70,8 @@ Quand un pilote ASIO physique sert d’horloge maître, le moteur utilise sa fr�
 
 Téléchargez l’installateur Windows x64 et le fichier `SHA256SUMS.txt` depuis la [page de la dernière version](https://github.com/timox/TimoxVasio/releases/latest). L’installateur comprend Control, le moteur et le pilote ASIO. Le pilote est également disponible dans une archive séparée.
 
+[Guide d’installation](docs/INSTALL.md) · [Notes de version 1.3.2](docs/RELEASE_NOTES_v1.3.2.md) · [Changelog](CHANGELOG.md)
+
 1. Fermez toutes les applications ASIO.
 2. Si **Timox VASIO Control 1.2.7** est installé, désinstallez-le d’abord.
 3. Vérifiez que l’empreinte SHA-256 de l’installateur correspond à celle indiquée dans `SHA256SUMS.txt`, puis lancez-le. Lors d’une mise à niveau, les modules déjà installés sont présélectionnés.

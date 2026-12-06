@@ -291,6 +291,7 @@ function App() {
                 label: `${client.processName} · PID ${client.pid}`,
                 clientPid: client.pid,
                 clientDriverId: driver.id,
+                routingInstance: client.routingInstance,
                 activity: client.activity,
                 kind: direction === 'output' ? 'virtual-output' : 'virtual-input',
                 endpoints: (direction === 'output' ? driver.outputEndpoints : driver.inputEndpoints)
@@ -336,7 +337,8 @@ function App() {
                 group.endpoints = group.endpoints.filter(endpoint => {
                     const port = describeEndpoint(endpoint, endpointIndex);
                     if (!port.processName) return true;
-                    const matches = clients.filter(client => client.processName.trim().toLowerCase() === port.processName.toLowerCase());
+                    const matches = clients.filter(client => client.processName.trim().toLowerCase() === port.processName.toLowerCase() &&
+                        stableApplicationEndpoint(client.processName, port.direction, port.channel, port.driverId, client.routingInstance) === port.id);
                     if (matches.length !== 1) return true;
                     const owner = live.find(item => item.clientPid === matches[0].pid && item.clientDriverId === port.driverId);
                     const runtime = owner?.endpoints.find(source => source.channel === port.channel);
@@ -383,7 +385,7 @@ function App() {
         if (port.processId == null || port.driverId !== 'TimoxVasio') return id;
         const client = apiState?.virtualDrivers.find(driver => driver.id === port.driverId)?.clients
             ?.find(item => item.pid === port.processId);
-        return client?.processName ? stableApplicationEndpoint(client.processName, port.direction, port.channel, port.driverId) : id;
+        return client?.processName ? stableApplicationEndpoint(client.processName, port.direction, port.channel, port.driverId, client.routingInstance) : id;
     };
     const updateDraft = (update) => setConfiguration(current =>
         configurationLocked || !current ? current : update(current));
