@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <map>
 #include <set>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -23,11 +24,7 @@ std::string describeClient(const VasioClientInfo& info) {
 }
 
 namespace {
-constexpr DWORD kScanPeriodMs = 250;
-
-int driverIdFromModule(const wchar_t* name) {
-    return _wcsicmp(name, L"TimoxVasio.dll") == 0 ? 1 : 0;
-}
+void CALLBACK wakeOnExit(PVOID changeEvent, BOOLEAN) { SetEvent(static_cast<HANDLE>(changeEvent)); }
 
 std::uint64_t processCreationTime(std::uint32_t pid) noexcept {
     HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
@@ -47,27 +44,47 @@ VasioClientManager::~VasioClientManager() { Stop(); }
 bool VasioClientManager::Start() {
     bool expected = false;
     if (!running_.compare_exchange_strong(expected, true)) return true;
+    stopEvent_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    changeEvent_ = AudioClientMapping::CreateEngineChangeEvent();
     try {
+        if (!stopEvent_ || !changeEvent_) throw std::runtime_error("events");
         thread_ = std::thread(&VasioClientManager::Run, this);
     } catch (...) {
         running_.store(false);
+        if (stopEvent_) CloseHandle(stopEvent_);
+        if (changeEvent_) CloseHandle(changeEvent_);
+        stopEvent_ = changeEvent_ = nullptr;
         return false;
     }
     return true;
 }
 
 void VasioClientManager::Stop() {
-    if (running_.exchange(false)) {
-        if (thread_.joinable()) thread_.join();
-    } else if (thread_.joinable()) {
-        thread_.join();
-    }
+    if (running_.exchange(false) && stopEvent_) SetEvent(stopEvent_);
+    if (thread_.joinable()) thread_.join();
     std::lock_guard<std::mutex> lock(mutex_);
     for (auto& client : clients_) {
         client.control->SetEngineAttached(false);
         client.control->SignalClient();
+        Release(client);
     }
     clients_.clear();
+    if (stopEvent_) CloseHandle(stopEvent_);
+    if (changeEvent_) CloseHandle(changeEvent_);
+    stopEvent_ = changeEvent_ = nullptr;
+}
+
+void VasioClientManager::WatchExit(Client& client) noexcept {
+    client.process = OpenProcess(SYNCHRONIZE, FALSE, client.info.processId);
+    if (client.process && !RegisterWaitForSingleObject(&client.exitWait, client.process, wakeOnExit,
+            changeEvent_, INFINITE, WT_EXECUTEONLYONCE))
+        client.exitWait = nullptr;
+}
+
+void VasioClientManager::Release(Client& client) noexcept {
+    if (client.exitWait) UnregisterWaitEx(client.exitWait, INVALID_HANDLE_VALUE);
+    if (client.process) CloseHandle(client.process);
+    client.exitWait = client.process = nullptr;
 }
 
 std::vector<VasioClientSnapshot> VasioClientManager::GetClientSnapshots() const {
@@ -97,11 +114,12 @@ void VasioClientManager::SetDriverConfiguration(
     }
 }
 
+// Reads the clients once at start, then only when a client reports a change or one exits.
 void VasioClientManager::Run() noexcept {
-    while (running_.load()) {
-        try { Scan(); } catch (...) { /* Discovery retries on the next interval. */ }
-        for (DWORD elapsed = 0; elapsed < kScanPeriodMs && running_.load(); elapsed += 10) Sleep(10);
-    }
+    const HANDLE waits[] = {stopEvent_, changeEvent_};
+    do {
+        try { Scan(); } catch (...) { /* Read again on the next change. */ }
+    } while (WaitForMultipleObjects(2, waits, FALSE, INFINITE) == WAIT_OBJECT_0 + 1);
 }
 
 unsigned VasioClientManager::NextIndex(const std::wstring& name) const {
@@ -136,7 +154,6 @@ void VasioClientManager::Scan() {
         std::vector<std::string> lines;
         ~Events() { if (sink) for (const auto& line : lines) sink(line); }
     } events{events_, {}};
-    std::set<std::pair<std::uint32_t, std::uint32_t>> found;
     std::set<std::pair<std::uint32_t, std::uint32_t>> existingClients;
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -173,13 +190,12 @@ void VasioClientManager::Scan() {
                 " (PID reused: process creation time differs)");
             client.control->SetEngineAttached(false);
             client.control->SignalClient();
+            Release(client);
             return true;
         }), clients_.end());
     }
 
-    // Client-created mappings are the fastest authoritative signal of an initialized
-    // TimoxVasio instance. Discover and attach it before the slower per-process module scan,
-    // so a host's init timeout does not expire while unrelated processes are inspected.
+    // A client-created mapping is the authoritative sign of an initialized TimoxVasio instance.
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::unique_ptr<AudioClientMapping>>
         fastMappings;
     for (const auto& entry : processes) {
@@ -189,7 +205,6 @@ void VasioClientManager::Scan() {
         if (existingClients.find(key) != existingClients.end()) continue;
         auto mapping = AudioClientMapping::OpenEngine(driver, entry.th32ProcessID, 0);
         if (!mapping) continue;
-        found.insert(key);
         fastMappings.emplace(key, std::move(mapping));
     }
     {
@@ -206,6 +221,7 @@ void VasioClientManager::Scan() {
             mapping->SetBlockFrames(preferredBufferFrames_);
             if (sampleRate_) mapping->SetSampleRate(sampleRate_);
             mapping->SetEngineAttached(true);
+            mapping->SignalClient();   // wakes the driver's init(), which waits for this attachment
             std::wstring processName;
             const auto processEntry = std::find_if(processes.begin(), processes.end(), [&](const auto& item) {
                 return item.th32ProcessID == key.second;
@@ -215,10 +231,10 @@ void VasioClientManager::Scan() {
             const auto index = NextIndex(processName);
             clients_.push_back({{key.first, key.second, std::move(processName), index},
                 control, control});
+            WatchExit(clients_.back());
             events.lines.push_back("Client added: " + describeClient(clients_.back().info) + " (client mapping found)");
         }
-        // Refresh known clients before the slower module inventory. OpenEngine
-        // returns an independent view of the newly published immutable epoch.
+        // OpenEngine returns an independent view of the newly published immutable epoch.
         for (auto& client : clients_) {
             const auto present = std::find_if(processes.begin(), processes.end(), [&](const auto& entry) {
                 return entry.th32ProcessID == client.info.processId;
@@ -233,68 +249,23 @@ void VasioClientManager::Scan() {
         }
     }
 
-    // Keep the module scan for timely client removal and hosts whose driver module is
-    // visible before their mapping has been created.
-    for (const auto& entry : processes) {
-        if (entry.th32ProcessID == GetCurrentProcessId()) continue;
-        HANDLE moduleSnapshot = CreateToolhelp32Snapshot(
-            TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, entry.th32ProcessID);
-        if (moduleSnapshot == INVALID_HANDLE_VALUE) {
-            for (const auto& key : existingClients)
-                if (key.second == entry.th32ProcessID) found.insert(key);
-            continue;
-        }
-        MODULEENTRY32W module{};
-        module.dwSize = sizeof(module);
-        if (Module32FirstW(moduleSnapshot, &module)) {
-            do {
-                const int driverId = driverIdFromModule(module.szModule);
-                if (driverId) found.emplace(static_cast<std::uint32_t>(driverId), entry.th32ProcessID);
-            } while (Module32NextW(moduleSnapshot, &module));
-        }
-        CloseHandle(moduleSnapshot);
-    }
-
+    // A client leaves when its process exits (Windows wakes this thread) or when the host
+    // released the driver, which publishes Detached and signals the change.
     std::lock_guard<std::mutex> lock(mutex_);
     if (shutdownReserved_) return;
     clients_.erase(std::remove_if(clients_.begin(), clients_.end(), [&](Client& client) {
-        const auto key = std::make_pair(client.info.driverId, client.info.processId);
-        if (found.find(key) != found.end()) return false;
         const bool running = std::any_of(processes.begin(), processes.end(), [&](const auto& entry) {
             return entry.th32ProcessID == client.info.processId;
         });
+        const bool released = running &&
+            client.control->PublishedClientState() == AudioClientMapping::ClientState::Detached;
+        if (running && !released) return false;
         events.lines.push_back("Client removed: " + describeClient(client.info) +
-            (running ? " (TimoxVasio.dll missing from the module inventory)" : " (process exited)"));
+            (running ? " (driver released)" : " (process exited)"));
         client.control->SetEngineAttached(false);
         client.control->SignalClient();
+        Release(client);
         return true;
     }), clients_.end());
-
-    for (const auto& key : found) {
-        const auto existing = std::find_if(clients_.begin(), clients_.end(), [&](const Client& client) {
-            return client.info.driverId == key.first && client.info.processId == key.second;
-        });
-        if (existing != clients_.end()) continue;
-        auto mapping = AudioClientMapping::OpenEngine(key.first, key.second, 0);
-        if (!mapping) continue;
-        mapping->SetPreferredBufferFrames(preferredBufferFrames_);
-        mapping->SetBlockFrames(preferredBufferFrames_);
-        if (sampleRate_) mapping->SetSampleRate(sampleRate_);
-        mapping->SetEngineAttached(true);
-        auto control = std::shared_ptr<AudioClientMapping>(std::move(mapping));
-        std::wstring processName;
-        HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, key.second);
-        if (process) {
-            wchar_t path[MAX_PATH]{};
-            DWORD length = MAX_PATH;
-            if (QueryFullProcessImageNameW(process, 0, path, &length)) {
-                const wchar_t* base = wcsrchr(path, L'\\');
-                processName = base ? base + 1 : path;
-            }
-            CloseHandle(process);
-        }
-        const auto index = NextIndex(processName);
-        clients_.push_back({{key.first, key.second, std::move(processName), index}, control, control});
-        events.lines.push_back("Client added: " + describeClient(clients_.back().info) + " (TimoxVasio.dll module found)");
-    }
+    ++revision_;
 }

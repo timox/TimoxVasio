@@ -112,10 +112,13 @@ public:
     std::uint64_t ClientInputOverruns() const noexcept;
     std::uint64_t ClientOutputUnderruns() const noexcept;
     void PublishClientState(ClientState state) noexcept;
+    ClientState PublishedClientState() const noexcept;
     void PublishClientRequestedFormat(std::uint32_t sampleRate,
         std::uint32_t bufferFrames) noexcept;
     void PublishClientExchange(std::uint32_t frames) noexcept;
     void PublishResetRequest() noexcept;
+    // The event clients set on every ASIO state change (PublishClientState); the engine waits on it.
+    static HANDLE CreateEngineChangeEvent() noexcept;
 
 private:
     struct Shared;

@@ -41,6 +41,8 @@ public:
     void SetDriverConfiguration(std::uint32_t preferredBufferFrames, std::uint32_t sampleRate);
     // Receives one line per client added or removed, with the reason. Set it before Start().
     void SetEventSink(std::function<void(const std::string&)> sink) { events_ = std::move(sink); }
+    // Incremented each time clients report a change or one exits.
+    std::uint64_t Revision() const noexcept { return revision_.load(); }
 
 private:
     friend struct IsolatedAsioClients;
@@ -49,13 +51,21 @@ private:
         // Owns the stable control attachment across audio epoch replacements.
         std::shared_ptr<AudioClientMapping> control;
         std::shared_ptr<AudioClientMapping> mapping;
+        // Windows signals the client's exit through these; no periodic check.
+        HANDLE process = nullptr;
+        HANDLE exitWait = nullptr;
     };
 
     void Run() noexcept;
     void Scan();
+    void WatchExit(Client& client) noexcept;
+    static void Release(Client& client) noexcept;
     unsigned NextIndex(const std::wstring& name) const;
 
     std::atomic<bool> running_{false};
+    std::atomic<std::uint64_t> revision_{0};
+    HANDLE stopEvent_ = nullptr;
+    HANDLE changeEvent_ = nullptr;   // set by clients on ASIO state changes and by process exits
     std::thread thread_;
     mutable std::mutex mutex_;
     std::vector<Client> clients_;

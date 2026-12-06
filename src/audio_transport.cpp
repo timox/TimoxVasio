@@ -25,6 +25,9 @@ std::uint64_t processCreationTime(std::uint32_t pid) noexcept {
     return ok ? value.QuadPart : 0;
 }
 
+// Auto-reset event a client sets when its ASIO state changes; the engine waits on it.
+constexpr wchar_t kEngineChangeEvent[] = L"Local\\VASIO-EngineChange-v9";
+
 std::wstring objectName(const wchar_t* kind, std::uint32_t pid, std::uint32_t driver,
     std::uint64_t creation) {
     return L"Local\\VASIO-" + std::wstring(kind) + L"-v9-" + std::to_wstring(pid) + L"-" +
@@ -391,6 +394,7 @@ bool AudioClientMapping::AckAudioGeneration(std::uint32_t expectedRate,
     if (PublishedAudioEpoch() != audio_->epoch || SampleRate() != expectedRate ||
         BlockFrames() != expectedFrames) return false;
     InterlockedExchange64(&shared_->acknowledgedAudioEpoch, static_cast<LONG64>(audio_->epoch));
+    SignalClient();   // wakes the driver's start(), which waits for this acknowledgement
     return true;
 }
 bool AudioClientMapping::AudioGenerationAcknowledged() const noexcept {
@@ -654,6 +658,19 @@ void AudioClientMapping::PublishClientState(ClientState state) noexcept {
         InterlockedIncrement64(&shared_->status.exchangeGeneration);
     }
     InterlockedExchange(&shared_->status.state, static_cast<LONG>(state));
+    // ASIO init, createBuffers, start, stop and release: tell the engine once, it reads the state then.
+    if (HANDLE changed = CreateEventW(nullptr, FALSE, FALSE, kEngineChangeEvent)) {
+        SetEvent(changed);
+        CloseHandle(changed);
+    }
+}
+
+AudioClientMapping::ClientState AudioClientMapping::PublishedClientState() const noexcept {
+    return static_cast<ClientState>(InterlockedCompareExchange(&shared_->status.state, 0, 0));
+}
+
+HANDLE AudioClientMapping::CreateEngineChangeEvent() noexcept {
+    return CreateEventW(nullptr, FALSE, FALSE, kEngineChangeEvent);
 }
 
 void AudioClientMapping::PublishClientRequestedFormat(std::uint32_t sampleRate,

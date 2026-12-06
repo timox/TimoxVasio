@@ -105,8 +105,10 @@ ASIOBool VASIODriver::init(void*) {
     transport_->PublishClientState(AudioClientMapping::ClientState::Initialized);
     transport_->PublishClientRequestedFormat(static_cast<std::uint32_t>(sampleRate_),
         static_cast<std::uint32_t>(bufferFrames_));
+    // The engine signals this client's event when it attaches it.
     const ULONGLONG deadline = GetTickCount64() + kEngineAttachWaitMs;
-    while (!transport_->EngineAttached() && GetTickCount64() < deadline) Sleep(10);
+    for (ULONGLONG now = GetTickCount64(); !transport_->EngineAttached() && now < deadline; now = GetTickCount64())
+        transport_->WaitForClientSignal(static_cast<DWORD>(deadline - now));
     if (!transport_->EngineAttached()) {
         std::strncpy(error_, "TimoxVasio engine did not attach this client", sizeof(error_) - 1);
         error_[sizeof(error_) - 1] = '\0';
@@ -155,10 +157,11 @@ ASIOError VASIODriver::start() {
     if (running_.load()) return ASE_InvalidMode;
     if (!joinCallbackWorker()) return ASE_InvalidMode;
     const auto audioEpoch = transport_->AudioEpoch();
+    // The engine signals this client's event when it acknowledges the generation (AckAudioGeneration).
     const ULONGLONG deadline = GetTickCount64() + kAudioAckWaitMs;
-    while (audioEpoch != 0 && transport_->AudioEpoch() == audioEpoch &&
-           !transport_->AudioGenerationAcknowledged() && GetTickCount64() < deadline)
-        Sleep(10);
+    for (ULONGLONG now = GetTickCount64(); audioEpoch != 0 && transport_->AudioEpoch() == audioEpoch &&
+           !transport_->AudioGenerationAcknowledged() && now < deadline; now = GetTickCount64())
+        transport_->WaitForClientSignal(static_cast<DWORD>(deadline - now));
     if (audioEpoch == 0 || transport_->AudioEpoch() != audioEpoch ||
         !transport_->AudioGenerationAcknowledged() ||
         transport_->SampleRate() != static_cast<std::uint32_t>(sampleRate_) ||
