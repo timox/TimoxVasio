@@ -36,6 +36,7 @@ struct WasapiProcessInfo {
     std::wstring imagePath;
     std::wstring displayName;
     std::vector<std::wstring> renderEndpoints;
+    std::vector<std::wstring> renderEndpointIds;
 };
 
 // Bounded WAVEFORMATEX/WAVEFORMATEXTENSIBLE parsing, no COM or hardware access.

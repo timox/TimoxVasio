@@ -180,7 +180,7 @@ public:
                 endpoints.clear();
                 for (const auto& device : MidiEndpointDeviceInformation::FindAll()) {
                     const std::wstring id{device.EndpointDeviceId()};
-                    if (ownClients.count(id)) continue;  // our own virtual ports
+                    const bool ownLoopback = ownClients.count(id) != 0;
                     const auto transport = device.GetTransportSuppliedInfo();
                     // Basic MIDI 1.0 loopbacks are reported as UMP endpoints by Windows MIDI Services.
                     const bool midi1 = MidiEndpointDeviceInformation::DeviceMatchesFilter(device,
@@ -208,7 +208,9 @@ public:
                         endpoint.activeClients = std::nullopt;
                         endpoint.clients.clear();
                     }
-                    if (!endpoint.ports.empty()) endpoints.push_back(std::move(endpoint));
+                    // Report sessions on our loopbacks without advertising duplicate routable ports.
+                    if (ownLoopback) endpoint.ports.clear();
+                    if (ownLoopback || !endpoint.ports.empty()) endpoints.push_back(std::move(endpoint));
                 }
                 ok = true;
             } catch (const winrt::hresult_error& failure) {

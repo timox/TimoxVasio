@@ -236,7 +236,7 @@ function createWindow() {
 
 ipcMain.handle('api:get-state', async () => (await getApiClient()).getState());
 ipcMain.handle('midi:get-state', async () => (await getApiClient()).getMidi());
-ipcMain.handle('midi:observe', async () => (await getApiClient()).getMidi(true));
+ipcMain.handle('midi:observe', async (_event, ports) => (await getApiClient()).getMidi(true, ports));
 ipcMain.handle('midi:replace-configuration', async (_event, configuration) =>
     (await getApiClient()).updateMidi('configuration', configuration));
 ipcMain.handle('midi:set-clock', async (_event, settings) =>

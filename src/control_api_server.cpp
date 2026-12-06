@@ -1,6 +1,7 @@
 #include <httplib.h>
 #include <nlohmann/json.hpp>
 
+#include "../engine/src/wasapi_original_output.h"
 #include "control_api_server.h"
 #if defined(TIMOX_ENGINE_MIDI)
 #include "midi_patchbay.h"
@@ -870,7 +871,17 @@ struct ControlApiServer::Impl {
                 if (object[key].is_number_integer() && object[key].get<std::int64_t>() < 0) return false;
                 return true;
             };
-            if (payload.size() != 7 || !stringField(payload, "clientId", 128) ||
+            if (payload.contains("attachment")) {
+                const auto& a = payload["attachment"];
+                if (!a.is_object() || a.size() != 5 || !a.contains("kind") || a["kind"] != "pluginInsert" ||
+                    !a.contains("transport") || a["transport"] != "sharedMemory" ||
+                    !unsignedField(a, "hostProcessId") || a["hostProcessId"].get<std::uint64_t>() == 0 ||
+                    a["hostProcessId"].get<std::uint64_t>() > UINT32_MAX ||
+                    !stringField(a, "hostProcessName", 260) || !stringField(a, "label", 260))
+                    return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid host attachment", "validate");
+            }
+            if (payload.size() != 7u + payload.contains("attachment") + payload.contains("displayName") ||
+                (payload.contains("displayName") && !stringField(payload, "displayName", 260)) || !stringField(payload, "clientId", 128) ||
                 !unsignedField(payload, "processId") || payload["processId"].get<std::uint64_t>() == 0 ||
                 payload["processId"].get<std::uint64_t>() > UINT32_MAX || !stringField(payload, "processName", 260) ||
                 !unsignedField(payload, "revision") || !payload.contains("sources") || !payload["sources"].is_array() ||
@@ -901,14 +912,18 @@ struct ControlApiServer::Impl {
             };
             std::set<std::string> sourceIds, outputIds;
             for (const auto& source : payload["sources"]) {
-                if (!source.is_object() || source.size() != 5 || !stringField(source, "id", 128) ||
+                if (!source.is_object() || source.size() != 5u + source.contains("active") + source.contains("hostSide") ||
+                    (source.contains("active") && !source["active"].is_boolean()) ||
+                    (source.contains("hostSide") && source["hostSide"] != "replacesTrackInput") || !stringField(source, "id", 128) ||
                     !stringField(source, "name", 128) || !source.contains("inputChannels") || !validChannels(source["inputChannels"]) ||
                     !source.contains("gain") || !validGain(source["gain"]) || !source.contains("mute") ||
                     !source["mute"].is_boolean() || !sourceIds.insert(source["id"].get<std::string>()).second)
                     return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid or duplicate source", "validate");
             }
             for (const auto& output : payload["outputs"]) {
-                if (!output.is_object() || output.size() != 4 || !stringField(output, "id", 128) ||
+                if (!output.is_object() || output.size() != 4u + output.contains("active") + output.contains("hostSide") ||
+                    (output.contains("active") && !output["active"].is_boolean()) ||
+                    (output.contains("hostSide") && output["hostSide"] != "replacesTrackOutput") || !stringField(output, "id", 128) ||
                     !stringField(output, "name", 128) || !output.contains("outputChannels") || !validChannels(output["outputChannels"]) ||
                     !output.contains("gain") || !validGain(output["gain"]) ||
                     !outputIds.insert(output["id"].get<std::string>()).second)
@@ -1416,6 +1431,21 @@ struct ControlApiServer::Impl {
                 {"wasapiInventoryError", state.wasapiInventoryError.empty() ? Json(nullptr) : Json(state.wasapiInventoryError)}}.dump(),
                 "application/json; charset=utf-8");
         });
+        server.Put("/api/v1/windows-audio-applications/original-output", [](const httplib::Request& request, httplib::Response& response) {
+            if (!validOrigin(request.get_header_value("Origin"))) { response.status = 403; return; }
+            setCors(request, response);
+            Json reply;
+            try {
+                reply = wasapi_original_output::update(Json::parse(request.body, nullptr, false));
+            } catch (const std::invalid_argument& error) {
+                response.status = 400;
+                reply = {{"code", "INVALID_ORIGINAL_OUTPUT"}, {"message", error.what()}};
+            } catch (const std::exception& error) {
+                response.status = 409;
+                reply = {{"code", "ORIGINAL_OUTPUT_FAILED"}, {"message", error.what()}};
+            }
+            response.set_content(reply.dump(), "application/json; charset=utf-8");
+        });
         server.Get("/api/v1/windows-audio-applications", [this](const httplib::Request& request, httplib::Response& response) {
             setCors(request, response);
             controller.EnumerateWasapiProcesses();
@@ -1499,6 +1529,7 @@ struct ControlApiServer::Impl {
         server.Options("/api/v1/openapi.json", optionsHandler);
         server.Options("/api/v1/schemas/api-v1.json", optionsHandler);
         server.Options("/api/v1/application-profiles", optionsHandler);
+        server.Options("/api/v1/windows-audio-applications/original-output", optionsHandler);
         server.Options("/api/v1/connection-recovery", optionsHandler);
         server.Options("/api/v1/pwar", optionsHandler);
         server.Options("/api/v1/diagnostics", optionsHandler);

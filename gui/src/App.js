@@ -248,7 +248,8 @@ function App() {
             label: `${appName || deviceName || bridge.id} · ${bridge.enabled === false ? 'disabled' : runtime?.state || 'pending'}`,
             bridgeKind: bridge.kind, enabled: bridge.enabled !== false,
             resolvedEndpointId: endpointId || null,
-            endpoints: [...ports.values()] };
+            endpoints: [...ports.values()].map(port => appName
+                ? { ...port, name: `${appName} · ${({ 1: 'L', 2: 'R' })[port.channel] || port.channel}` } : port) };
     }), [configuration, apiState, endpointIndex]);
     const bridgeConnectionAllowed = (sourceId, destinationId) => {
         const source = bridgeGroups.find(group => group.endpoints.some(port => port.id === sourceId));

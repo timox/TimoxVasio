@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import RoutingHelp from './RoutingHelp';
 import { createPortal } from 'react-dom';
-import { ReactFlow, ReactFlowProvider, Background, MarkerType, MiniMap, useNodesState, useReactFlow, useUpdateNodeInternals } from '@xyflow/react';
+import { ReactFlow, ReactFlowProvider, Background, Handle, Position, MarkerType, MiniMap, useNodesState, useReactFlow, useUpdateNodeInternals } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { readThemeNumber } from './theme/read-theme-token';
 import { routeVisualKey } from './route-visuals';
@@ -24,7 +24,7 @@ const channelSearchName = (group, endpoint) => `${group.label} ${endpoint.name}`
 const withSearch = (groups, search, keepGroupId) => {
     const query = search.trim().toLocaleLowerCase();
     return groups.map(group => ({ ...group, endpoints: group.endpoints.filter(endpoint =>
-        !query || group.id === keepGroupId || `${channelSearchName(group, endpoint)} ${endpoint.channel || ''}`.toLocaleLowerCase().includes(query)) }))
+        !query || group.id === keepGroupId || `${channelSearchName(group, endpoint)} ${group.report?.displayName || ''} ${endpoint.channel || ''}`.toLocaleLowerCase().includes(query)) }))
         .filter(group => !query || group.endpoints.length);
 };
 
@@ -39,7 +39,12 @@ const ChannelSearch = ({ label, groups, value, onChange }) => {
     </>;
 };
 
-const PatchbayFlowNode = ({ data }) => data.render();
+const attachmentHandle = { opacity: 0, pointerEvents: 'none' };
+const PatchbayFlowNode = ({ data }) => <>
+    {data.host && <Handle id="host-attachment" type="source" position={Position.Bottom} isConnectable={false} style={attachmentHandle} />}
+    {data.insert && <Handle id="insert-attachment" type="target" position={Position.Top} isConnectable={false} style={attachmentHandle} />}
+    {data.render()}
+</>;
 const flowNodeTypes = { patchbay: PatchbayFlowNode };
 const flowEdgeTypes = { 'routing-link': RoutingEdge };
 
@@ -108,10 +113,10 @@ const PatchbayCanvas = ({ modelNodes, edges, visibleKey, layoutResetVersion, onS
         onNodesChange={onNodesChange}
         onNodeDragStop={(event, node) => onSavePosition(node.id, node.position)}
         onConnect={onConnect} onReconnect={onReconnect}
-        onEdgeClick={(event, edge) => onEdgeClick(edge.id)}
+        onEdgeClick={(event, edge) => { if (!edge.data?.attachment) onEdgeClick(edge.id); }}
         onPaneContextMenu={event => { event.preventDefault(); onPaneContextMenu(event); }}
-        onNodeContextMenu={(event, node) => { event.preventDefault(); onNodeContextMenu(event, node.id); }}
-        onEdgeContextMenu={(event, edge) => { event.preventDefault(); onEdgeContextMenu(event, edge.id); }}>
+        onNodeContextMenu={(event, node) => { event.preventDefault(); if (!node.data.hostOnly) onNodeContextMenu(event, node.id); }}
+        onEdgeContextMenu={(event, edge) => { event.preventDefault(); if (!edge.data?.attachment) onEdgeContextMenu(event, edge.id); }}>
         <PatchbayHandleLayoutUpdater modelNodes={modelNodes} />
         <Background color="var(--routing-grid)" gap={readThemeNumber('--graph-grid-gap')} />
         {nodes.length > 0 && <MiniMap ariaLabel="Routing minimap" nodeColor="var(--routing-outline)"
@@ -168,32 +173,27 @@ const graphNodes = (sources, destinations, sourceGroups, destinationGroups) => {
 };
 
 export const clientRoutingGraph = (reports, sourceGroups, destinationGroups) => {
-    const inputNames = new Map(), processIds = new Set();
-    const groupPid = group => group.clientPid ?? group.endpoints
-        .map(port => describeEndpoint(port).processId).find(pid => pid != null);
+    const byPid = new Map();
     for (const report of reports || []) {
-        processIds.add(report.processId);
-        const findEndpoint = (groups, direction, channel) => groups.find(group => group.kind === `virtual-${direction}` &&
-            groupPid(group) === report.processId)?.endpoints
-            .find(endpoint => endpoint.channel === channel);
-        for (const source of report.sources) {
-            for (const channel of source.inputChannels) {
-                const endpoint = findEndpoint(destinationGroups, 'input', channel);
-                if (!endpoint) continue;
-                let names = inputNames.get(endpoint.id);
-                if (!names) inputNames.set(endpoint.id, names = new Set());
-                names.add(source.name);
-            }
-        }
+        if (!byPid.has(report.processId)) byPid.set(report.processId, []);
+        byPid.get(report.processId).push(report);
     }
-    const annotate = (groups, names) => groups.map(group => {
-        const reportClient = processIds.has(groupPid(group));
-        const endpoints = group.endpoints.map(endpoint => names.has(endpoint.id)
-            ? { ...endpoint, name: `${[...names.get(endpoint.id)].join(' / ')} · In ${endpoint.channel}` } : endpoint);
-        return { ...group, ...(reportClient ? { alwaysVisible: true } : {}), endpoints };
+    const annotate = (groups, input) => groups.map(group => {
+        if (group.kind !== (input ? 'virtual-input' : 'virtual-output')) return group;
+        const pid = group.clientPid ?? group.endpoints.map(port => describeEndpoint(port).processId).find(id => id != null);
+        const publications = byPid.get(pid);
+        if (!publications) return group;
+        const report = publications.find(item => item.attachment) || publications.find(item => item.displayName) || publications[0];
+        const ports = publications.flatMap(item => (input ? item.sources : item.outputs) || []);
+        const channels = input ? 'inputChannels' : 'outputChannels';
+        const endpoints = group.endpoints.map(endpoint => {
+            const names = ports.filter(port => port[channels].includes(endpoint.channel)).map(port => port.active === false && report.attachment
+                ? (input ? 'IN : son de la piste du DAW' : 'OUT : reste sur la piste du DAW') : port.name);
+            return names.length ? { ...endpoint, name: `${[...new Set(names)].join(' / ')} · ${input ? 'In' : 'Out'} ${endpoint.channel}` } : endpoint;
+        });
+        return { ...group, report, alwaysVisible: true, endpoints };
     });
-    return { sources: annotate(sourceGroups, new Map()),
-        destinations: annotate(destinationGroups, inputNames) };
+    return { sources: annotate(sourceGroups, false), destinations: annotate(destinationGroups, true) };
 };
 
 export default function RoutingPatchbay(props) {
@@ -463,6 +463,8 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     const saveNodePosition = (nodeId, position) => setNodeLayout(current => ({ ...current,
         [nodeId]: { ...layoutFor(nodeId, current), x: position.x, y: position.y } }));
     const openContextMenu = (event, kind, id = null) => {
+        if ((kind === 'edge' && !routes.some(route => route.id === id)) ||
+            (kind === 'node' && !allNodesByKey.has(id))) return;
         contextMenuTrigger.current = event.target?.closest('[tabindex]') || document.activeElement;
         setContextMenu({ kind, id, x: event.clientX ?? 0, y: event.clientY ?? 0 });
     };
@@ -686,6 +688,40 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                 layoutColumn: column, layoutHeight: blockHeight, handleLayoutKey },
             draggable: true, selectable: false };
     });
+    const processes = new Map();
+    for (const node of nodes) {
+        for (const group of [...node.inputs, ...node.outputs]) {
+            if (!group.kind.startsWith('virtual') || group.id.startsWith('saved:') || group.id.startsWith('profile:')) continue;
+            const pid = group.clientPid ?? group.report?.processId ?? group.endpoints.map(port => describeEndpoint(port).processId).find(id => id != null);
+            if (pid != null) processes.set(pid, node.key);
+        }
+    }
+    const attachmentEdges = [];
+    const flowById = new Map(flowNodes.map(node => [node.id, node]));
+    for (const report of clientRoutings) {
+        const a = report.attachment;
+        const insert = flowById.get(processes.get(report.processId));
+        if (a?.kind !== 'pluginInsert' || !insert) continue;
+        const hostId = processes.get(a.hostProcessId) || `host-process:${a.hostProcessId}`;
+        if (hostId === insert.id) continue;
+        let host = flowById.get(hostId);
+        if (!host) {
+            host = { id: hostId, type: 'patchbay', selectable: false, connectable: false, draggable: false,
+                position: { x: 30, y: columnY[0] }, data: { hostOnly: true, layoutColumn: 0, layoutHeight: 50,
+                    render: () => <div className="patchbay-interface-title">{a.hostProcessName} · PID {a.hostProcessId}</div> } };
+            columnY[0] += 86;
+            flowNodes.push(host);
+            flowById.set(hostId, host);
+        }
+        host.data.host = true;
+        insert.data.insert = true;
+        host.data.handleLayoutKey = 'host:' + (host.data.handleLayoutKey || '');
+        insert.data.handleLayoutKey = 'insert:' + insert.data.handleLayoutKey;
+        attachmentEdges.push({ id: `attachment:${report.clientId}`, source: host.id, target: insert.id,
+            sourceHandle: 'host-attachment', targetHandle: 'insert-attachment', type: 'straight',
+            label: `insert VST · ${a.label}`, selectable: false, deletable: false, reconnectable: false, focusable: false,
+            data: { attachment: true }, style: { strokeDasharray: '5 5', pointerEvents: 'none' } });
+    }
     const visibleNodeKeys = new Set(flowNodes.map(node => node.id));
     const visibleKey = flowNodes.map(node => node.id).sort().join('|') +
         `:${connectedOnly}:${effectiveFocusPairId}:${sourceSearch}:${destinationSearch}`;
@@ -859,7 +895,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                     }
                 }
             }}>
-            <PatchbayCanvas modelNodes={flowNodes} edges={flowEdges}
+            <PatchbayCanvas modelNodes={flowNodes} edges={[...flowEdges, ...attachmentEdges]}
                 visibleKey={flowNodes.length ? visibleKey : ''} layoutResetVersion={layoutResetVersion}
                 disabled={disabled} validConnection={validFlowConnection}
                 onSavePosition={saveNodePosition}

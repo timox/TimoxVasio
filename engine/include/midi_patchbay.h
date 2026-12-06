@@ -8,6 +8,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -136,6 +137,7 @@ struct MidiEngineClockStatus {
     std::string transport;     // last "start", "stop" or "continue"
     std::string mode = "manual";
     std::string source;
+    std::size_t linkPeers = 0;
     bool locked = false;
     std::string learningSlot;
     std::map<std::string, MidiClockLearnBinding> learnedSignals;
@@ -192,7 +194,7 @@ public:
     MidiApplyResult Apply(const MidiPatchbayConfiguration& configuration, bool persist = true);
 
     // Re-enumerates MIDI 1.0 ports and reopens routed ones that came back.
-    void Refresh(bool retryConnections = true);
+    void Refresh(bool retryConnections = true, std::optional<std::set<std::string>> monitoredPorts = std::nullopt);
 
     // Engine clock: tempo (saved) and transport ("start", "stop", "continue",
     // or empty). Ticks are counted in reference clock samples, so the clock
@@ -227,7 +229,7 @@ private:
         std::string displayName;       // virtual port loopbacks only
     };
 
-    MidiApplyResult ApplyLocked(const MidiPatchbayConfiguration& configuration);
+    MidiApplyResult ApplyLocked(const MidiPatchbayConfiguration& configuration, bool onlyMonitorsChanged = false);
     void OnReceive(std::uint64_t cookie, const std::uint32_t* words, std::size_t count) noexcept;
     void Route(const Runtime& runtime, std::uint64_t cookie, const std::uint32_t* words, std::size_t count) noexcept;
     void EmitEngineClock(const Runtime& runtime, std::uint32_t word, std::int64_t atHostNs) noexcept;
@@ -242,6 +244,7 @@ private:
     MidiPatchbayConfiguration configuration_;
     std::vector<MidiEndpointInfo> endpoints_;
     std::string enumerationError_;
+    std::set<std::string> monitoredPorts_;
     // By "<virtual port id>:in", "<virtual port id>:out" or "endpoint:<id>".
     std::map<std::string, OpenConnection> connections_;
     std::map<std::string, std::string> endpointErrors_;  // by endpoint id

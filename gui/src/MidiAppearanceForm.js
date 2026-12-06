@@ -2,11 +2,17 @@ import React, { useState } from 'react';
 import { cableVariants } from './routing-appearance';
 import { midiLinkStyles, midiPalettes } from './midi-graph-appearance';
 
-export default function MidiAppearanceForm({ appearance, mode, canSend, palette, onSave, onClose }) {
+export default function MidiAppearanceForm({ appearance, mode, deviceBadge, canSend, palette, onSave, onClose }) {
     const [draft, setDraft] = useState(appearance || {});
     const set = (key, value) => setDraft(current => ({ ...current, [key]: value }));
     return <form onSubmit={event => { event.preventDefault(); onSave(draft); }}>
         {mode === 'block' ? <>
+            {['Device', 'Passthru'].includes(deviceBadge) && <label className="field">Endpoint role
+                <select value={draft.role || ''} onChange={event => set('role', event.target.value)}>
+                    <option value="">Default ({deviceBadge})</option>
+                    <option>Device</option><option>Passthru</option>
+                </select>
+            </label>}
             <label className="field">Block palette
                 <select value={draft.palette ?? ''} onChange={event => set('palette', event.target.value)}>
                     <option value="">Endpoint category</option>

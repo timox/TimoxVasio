@@ -32,8 +32,13 @@ class ApiClient extends EventEmitter {
         return this.getJson('/api/v1/application-profiles');
     }
 
-    getMidi(observe = false) {
-        return this.getJson(observe ? '/api/v1/midi?observe=1' : '/api/v1/midi');
+    getMidi(observe = false, monitoredPorts) {
+        if (!observe) return this.getJson('/api/v1/midi');
+        const query = new URLSearchParams({ observe: '1' });
+        if (monitoredPorts) {
+            for (const id of monitoredPorts.length ? monitoredPorts : ['']) query.append('monitor', id);
+        }
+        return this.getJson('/api/v1/midi?' + query);
     }
 
     updateMidi(section, value) {

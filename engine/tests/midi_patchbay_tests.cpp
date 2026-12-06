@@ -219,6 +219,40 @@ bool testReapplyKeepsConnectionsAndHotplugReopens() {
     return true;
 }
 
+bool testMonitorReceivesClockWithoutRoute() {
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    MidiPatchbay patchbay(std::make_unique<FakeBackend>(state), tempStore("monitor.json"));
+    CHECK(patchbay.Start().success);
+    const std::string id = "midi:port:2:usb-multi";
+    patchbay.Refresh(false, std::set<std::string>{id});
+    const auto cookie = cookieOf(state, "usb-multi");
+    CHECK(cookie && state.open.size() == 1);
+    const std::uint32_t tick = 0x11F80000u;
+    state.handler(cookie, &tick, 1);
+    patchbay.Refresh(false);
+    const auto snapshot = patchbay.Snapshot();
+    const auto port = std::find_if(snapshot.ports.begin(), snapshot.ports.end(),
+        [&](const auto& entry) { return entry.id == id; });
+    CHECK(port != snapshot.ports.end() && port->open && port->clockTicks == 1);
+    CHECK(port->recentMessages.size() == 1 && port->recentMessages.front().words[0] == tick);
+    CHECK(snapshot.routes.empty() && state.sent.empty());
+    patchbay.Refresh(false, std::set<std::string>{});
+    CHECK(state.open.empty());
+    MidiPatchbayConfiguration configuration;
+    std::string error;
+    CHECK(midi_patchbay_json::Decode(R"({"virtualPorts":[],"routes":[{"id":"keys","source":"midi:port:1:usb-keys","destination":"midi:port:1:usb-synth"}]})", configuration, error));
+    CHECK(patchbay.Apply(configuration, false).success);
+    const std::uint32_t note = 0x20903C64u;
+    state.handler(cookieOf(state, "usb-keys"), &note, 1);
+    patchbay.Refresh(false, std::set<std::string>{id});
+    CHECK(patchbay.Snapshot().routes.front().forwarded == 1);
+    patchbay.Refresh(false, std::set<std::string>{});
+    CHECK(patchbay.Snapshot().routes.front().forwarded == 1);
+    CHECK(cookieOf(state, "usb-keys") && !cookieOf(state, "usb-multi"));
+    return true;
+}
+
 bool testFailuresKeepPreviousConfiguration() {
     FakeBackend::State state;
     state.endpoints = endpoints();
@@ -375,6 +409,21 @@ bool testEndpointMetadataReachesSnapshot() {
     CHECK(port && port->framework == "windows-midi-services" && port->endpointTransport == "KS");
     CHECK(port->manufacturer == "ALLEN&HEATH LTD." && port->nativeDataFormat == "MIDI 1.0 Byte Format");
     CHECK(port->supportsMultiClient && port->activeClients == 5);
+    CHECK(midi_patchbay_json::Decode(kConfiguration, configuration, error));
+    CHECK(patchbay.Apply(configuration, false).success);
+    MidiEndpointInfo loopbackInput;
+    loopbackInput.endpointId = "Timox DAW In";
+    loopbackInput.clients.push_back({123, "Renoise.exe", "Client WinMM"});
+    state.endpoints.push_back(loopbackInput);
+    MidiEndpointInfo loopbackOutput;
+    loopbackOutput.endpointId = "Timox DAW Out";
+    loopbackOutput.clients.push_back({456, "Traktor.exe", "Client WinMM"});
+    state.endpoints.push_back(loopbackOutput);
+    patchbay.Refresh(false);
+    const auto updated = patchbay.Snapshot();
+    const auto loopback = findPort(updated, "midi:virtual:daw");
+    CHECK(loopback && loopback->clients.size() == 2);
+    CHECK(loopback->clients[0].processName == "Renoise.exe" && loopback->clients[1].processName == "Traktor.exe");
     return true;
 }
 
@@ -569,6 +618,31 @@ bool testEngineClockCanFollowExternalMidiClock() {
     return true;
 }
 
+#ifdef TIMOX_TEST_MIDI_LINK
+bool testIntegratedLinkModes() {
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    MidiPatchbay patchbay(std::make_unique<FakeBackend>(state), tempStore("link-clock.json"));
+    patchbay.SetTimeSourcesForTesting(fakeSteadyNs, fakeUnixMs);
+    CHECK(patchbay.Start().success);
+    CHECK(patchbay.SetEngineClock({}, "", "mixxx-link:midi:port:1:usb-keys").success);
+    const auto keys = cookieOf(state, "usb-keys");
+    const std::uint32_t bpm = 0x209F344Eu, beat = 0x209F3264u;
+    state.handler(keys, &bpm, 1);
+    state.handler(keys, &beat, 1);
+    patchbay.PumpClock(gSteadyNs);
+    auto clock = patchbay.Snapshot().engineClock;
+    CHECK(clock.mode == "mixxx-link" && clock.source == "midi:port:1:usb-keys");
+    CHECK(std::abs(clock.bpm - 128) < 0.01 && clock.ticks == 0);
+    CHECK(patchbay.SetEngineClock({}, "", "link").success);
+    CHECK(patchbay.Snapshot().engineClock.mode == "link");
+    CHECK(!patchbay.SetEngineClock({}, "stop").success);
+    CHECK(patchbay.SetEngineClock({}, "", "").success);
+    CHECK(patchbay.Snapshot().engineClock.mode == "manual");
+    return true;
+}
+#endif
+
 bool testMidiLearnCapturesMultipleClockSignals() {
     gSteadyNs = 1'000'000'000;
     SimulatedCard card;
@@ -594,6 +668,8 @@ bool testMidiLearnCapturesMultipleClockSignals() {
     CHECK(patchbay.CommitMidiClockLearn("stop").success);
     auto snapshot = patchbay.Snapshot();
     CHECK(snapshot.engineClock.mode == "midi-learn" && snapshot.engineClock.learnedSignals.size() == 3);
+    CHECK(!patchbay.SetEngineClock(std::nullopt, "start").success);
+    CHECK(!patchbay.SetEngineClock(std::nullopt, "stop").success);
     keys = cookieOf(state, "usb-keys");
     state.handler(keys, &start, 1);
     for (int i = 0; i < 3; ++i) {
@@ -763,11 +839,15 @@ int main() {
     bool ok = true;
     ok &= testApplyRoutesAndPersists();
     ok &= testReapplyKeepsConnectionsAndHotplugReopens();
+    ok &= testMonitorReceivesClockWithoutRoute();
     ok &= testFailuresKeepPreviousConfiguration();
     ok &= testInAndOutAreSwitchedIndependently();
     ok &= testClockIsToldApartFromActivity();
     ok &= testEngineClockFollowsTheSoundCard();
     ok &= testEngineClockCanFollowExternalMidiClock();
+#ifdef TIMOX_TEST_MIDI_LINK
+    ok &= testIntegratedLinkModes();
+#endif
     ok &= testMidiLearnCapturesMultipleClockSignals();
     ok &= testMidiLearnSeesPacketsBeforeRoutingCategoryFilter();
     ok &= testIncomingClockIsReclockedOnTheCardGrid();

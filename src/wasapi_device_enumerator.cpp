@@ -257,6 +257,8 @@ bool WasapiDeviceEnumerator::enumerateActiveRenderProcesses(
             if (hr == kAudioClientNoSingleProcess || FAILED(hr) || pid == 0) continue;
             auto found = byPid.find(pid);
             if (found != byPid.end()) {
+                auto& ids = processes[found->second].renderEndpointIds;
+                if (std::find(ids.begin(), ids.end(), endpointId) == ids.end()) ids.push_back(endpointId);
                 auto& labels = processes[found->second].renderEndpoints;
                 if (std::find(labels.begin(), labels.end(), endpointName) == labels.end()) labels.push_back(endpointName);
                 continue;
@@ -275,6 +277,7 @@ bool WasapiDeviceEnumerator::enumerateActiveRenderProcesses(
             info.processId = pid; info.creationTime = ticks; info.imagePath = path;
             info.displayName = slash == std::wstring::npos ? path : path.substr(slash + 1);
             info.renderEndpoints.push_back(endpointName);
+            info.renderEndpointIds.push_back(endpointId);
             byPid.emplace(pid, processes.size());
             processes.push_back(std::move(info));
         }

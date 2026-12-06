@@ -143,6 +143,15 @@
         }
       }
     },
+    "/api/v1/windows-audio-applications/original-output": {
+      "put": {
+        "operationId": "setOriginalApplicationOutput",
+        "summary": "Redirect the original Windows playback or restore its previous output preferences",
+        "description": "Use processId and creationTime from the Windows audio application inventory. Supply an active WASAPI render endpoint ID connected to a silent virtual sink. Send null to restore. The preference applies to the application across its instances and persists until restored, including across engine restarts. Supply a current instance of the same executable to restore. Newer manual output choices are preserved. Success confirms the Windows preference. observedRenderEndpointIds is an immediate snapshot for this PID (empty for no active playback, null if unavailable). Compare with the requested ID to verify the live stream moved. Applications that pin their own output may require an output change or stream reopen. On partial failure retry or restore with null.",
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["processId","creationTime","silentEndpointId"],"properties":{"processId":{"type":"integer","minimum":1,"maximum":4294967295},"creationTime":{"type":"string","pattern":"^[0-9]+$"},"silentEndpointId":{"oneOf":[{"type":"string","minLength":1},{"type":"null"}]}}}}}},
+        "responses":{"200":{"description":"Preference applied or restored","content":{"application/json":{"schema":{"type":"object","required":["processId","silentEndpointId","observedRenderEndpointIds"],"properties":{"processId":{"type":"integer"},"silentEndpointId":{"type":["string","null"]},"observedRenderEndpointIds":{"type":["array","null"],"items":{"type":"string"}}}}}}},"400":{"description":"Malformed request"},"403":{"description":"Origin forbidden"},"409":{"description":"Stale process, unavailable output, conflicting preference or Windows policy failure"}}
+      }
+    },
     "/api/v1/windows-audio-applications": {
       "get": {
         "operationId": "refreshWindowsAudioApplications",
@@ -452,6 +461,12 @@
             "in": "query",
             "description": "Use 1 for periodic observations. Existing connections are left in place unless the endpoint topology changes.",
             "schema": { "type": "string", "enum": ["1"] }
+          },
+          {
+            "name": "monitor",
+            "in": "query",
+            "description": "Replace the GUI monitor selection with these source port IDs. Repeat for multiple ports, pass an empty value to release them, or omit to keep the selection.",
+            "schema": { "type": "array", "items": { "type": "string" } }
           }
         ],
         "summary": "Read the MIDI 1.0 patchbay: ports, configuration and route counters",
@@ -557,6 +572,10 @@
                     "type": "number",
                     "minimum": 20,
                     "maximum": 300
+                  },
+                  "source": {
+                    "type": "string",
+                    "description": "Empty selects manual BPM. A native MIDI port selects external MIDI Clock. Use link for Ableton Link to MIDI Clock, or mixxx-link:<native port id> to publish Mixxx MIDI for light beats and tempo to Link."
                   },
                   "transport": {
                     "enum": [

@@ -214,7 +214,7 @@ int wmain(int argc, wchar_t** argv) {
     websocket.set_read_timeout(2);
     passed = require(static_cast<bool>(websocket.connect()), "WebSocket accepts the documented subprotocol") && passed;
     std::string websocketMessage;
-    if (passed) {
+    if (websocket.is_open()) {
         websocket.read(websocketMessage); // Initial engine.status
         websocket.read(websocketMessage); // Initial audio.testSignal.changed
         websocket.read(websocketMessage); // Initial pwar.client.status
@@ -362,21 +362,28 @@ int wmain(int argc, wchar_t** argv) {
                             }
                             if (message.value("id", std::string{}) == request["id"].get<std::string>()) {
                                 response = message;
-                                if (!changedEvent || *changedEvent) break;
+                                if (!message.value("success",false)) break;
                             }
+                            if (!response.is_null() && (!changedEvent || *changedEvent)) break;
                         }
                         return response;
                     };
+                    routingReport["displayName"] = "Host - Track 1";
+                    routingReport["attachment"] = {{"kind", "pluginInsert"}, {"hostProcessId", 20044},
+                        {"hostProcessName", "Host.exe"}, {"label", "Track 1"}, {"transport", "sharedMemory"}};
+                    routingReport["outputs"][0]["active"] = false;
+                    routingReport["outputs"][0]["hostSide"] = "replacesTrackOutput";
                     bool publishedEvent = false;
                     const auto acceptedRouting = routingCommand({{"id", "attached-routing"},
                         {"command", "client.routing.publish"}, {"payload", routingReport}}, &publishedEvent);
+                    if (!acceptedRouting.value("success", false)) std::fprintf(stderr, "publish reply: %s\n", acceptedRouting.dump().c_str());
                     passed = require(acceptedRouting.value("success", false),
                         "ConAPI accepts a full topology from an attached Timox ASIO process") && passed;
                     passed = require(publishedEvent, "ConAPI publication reaches WebSocket subscribers as client.routing.changed") && passed;
                     const auto publishedState = client.Get("/api/v1/state");
                     if (publishedState && publishedState->status == 200) {
                         const auto reports = nlohmann::json::parse(publishedState->body)["clientRoutings"];
-                        passed = require(reports.size() == 1 && reports[0]["sources"][0]["inputChannels"] == nlohmann::json::array({9, 10}) &&
+                        passed = require(reports.size() == 1 && reports[0] == routingReport && reports[0]["sources"][0]["inputChannels"] == nlohmann::json::array({9, 10}) &&
                             reports[0]["outputs"].size() == 2 &&
                             reports[0]["outputs"][0]["outputChannels"] == nlohmann::json::array({1, 2}) &&
                             reports[0]["outputs"][1]["id"] == "cue" &&
@@ -410,6 +417,32 @@ int wmain(int argc, wchar_t** argv) {
                     passed = require(!staleReply.value("success", true) &&
                         staleReply.value("error", nlohmann::json{}).value("code", std::string{}) == "STALE_CLIENT_ROUTING",
                         "ConAPI rejects a repeated revision on one publisher connection") && passed;
+                    const auto beforeResponse = client.Get("/api/v1/state");
+                    const auto before = nlohmann::json::parse(beforeResponse->body);
+                    const auto dest = "virtual:TimoxVasio:app:timeout.exe:input:9";
+                    const nlohmann::json cable{{"id", "insert-client-test"}, {"sourceEndpointId", "test-signal:source"},
+                        {"destinationEndpointId", dest}, {"gainDb", 0.0}, {"mute", false}};
+                    nlohmann::json config{{"physicalDriverId", nullptr}, {"sampleRate", 48000}, {"bufferFrames", 256},
+                        {"clockSource", {{"kind", "software"}}}, {"routes", nlohmann::json::array({cable})},
+                        {"expectedConfigurationRevision", before.at("configurationRevision")}};
+                    const auto applied = routingCommand({{"id","client-apply"},{"command","configuration.apply"},{"payload",config}});
+                    passed = require(applied.value("success", false), "vclient routing apply succeeds") && passed;
+                    bool activeRoute = false;
+                    for (int attempt=0; attempt<40 && !activeRoute; ++attempt) {
+                        auto current = client.Get("/api/v1/state");
+                        if (!current || current->status!=200) break;
+                        auto snapshot=nlohmann::json::parse(current->body);
+                        const auto liveDest = "virtual:TimoxVasio:" + std::to_string(routingProcess.dwProcessId) + ":input:9";
+                        activeRoute = snapshot.at("configurationRevision") > before.at("configurationRevision") &&
+                            snapshot.at("configuredRoutes") == config.at("routes") &&
+                            std::any_of(snapshot.at("routes").begin(), snapshot.at("routes").end(), [&](const auto& route) {
+                                return route.at("id") == "insert-client-test" && route.at("destinationEndpointId") == liveDest;
+                            });
+                        if (!activeRoute) Sleep(50);
+                    }
+                    if (!activeRoute) std::fprintf(stderr, "vclient apply reply: %s\n", applied.dump().c_str());
+                    passed = require(activeRoute, "vclient cable is saved and active at the attached PID after apply") && passed;
+                    if (activeRoute) std::puts("PASS: vclient configuration applied, saved and active.");
                     routingWebSocket.close();
                     bool cleared = false;
                     for (int attempt = 0; attempt < 40 && !cleared; ++attempt) {

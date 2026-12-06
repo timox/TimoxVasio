@@ -432,8 +432,8 @@ test('SCMixer ConAPI annotates scsynth ports without adding endpoints', async ()
         expect(container.textContent).toContain('Renoise');
         expect(container.querySelector('[data-port-id="virtual:TimoxVasio:99:input:1"]')).not.toBeNull();
         expect(container.querySelector('[data-port-id="virtual:TimoxVasio:99:output:3"]')).not.toBeNull();
-        expect(container.textContent).not.toContain('Master');
-        expect(container.textContent).not.toContain('Cue');
+        expect(container.textContent).toContain('Master · Out 1');
+        expect(container.textContent).toContain('Cue · Out 3');
         const refreshedReport = { ...report, revision: 2,
             sources: [{ ...report.sources[0], name: 'Renoise refreshed', gain: 0.6 }] };
         await act(async () => root.render(<RoutingPatchbay sourceGroups={graphSources}
@@ -444,6 +444,39 @@ test('SCMixer ConAPI annotates scsynth ports without adding endpoints', async ()
         expect(container.querySelector('[data-port-id="virtual:TimoxVasio:99:input:1"]')).toBeNull();
         expect(container.textContent).not.toContain('Renoise');
     } finally { await act(async () => root.unmount()); container.remove(); }
+});
+
+test('two inserts share a host and retain track-side labels when the host joins ASIO', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement('div'); document.body.appendChild(container);
+    const root = createRoot(container);
+    const previousBBox = SVGElement.prototype.getBBox;
+    SVGElement.prototype.getBBox = () => ({ x: 0, y: 0, width: 90, height: 14 });
+    const reports = [31, 32].map(pid => ({
+        clientId: String(pid), processId: pid, displayName: `Insert ${pid}`,
+        attachment: { kind: 'pluginInsert', hostProcessId: 20, hostProcessName: 'Host.exe', label: `Track ${pid}`, transport: 'sharedMemory' },
+        sources: [], outputs: [{ name: 'Return', outputChannels: [1], hostSide: 'replacesTrackOutput', active: false }]
+    }));
+    const group = pid => ({ id: `virtual:TimoxVasio:${pid}:output`, clientPid: pid,
+        kind: 'virtual-output', label: `Process · PID ${pid}`, endpoints: [
+            { id: `virtual:TimoxVasio:${pid}:output:1`, name: 'Out 1', channel: 1 }] });
+    const render = pids => act(async () => root.render(<RoutingPatchbay routes={[]} sourceGroups={pids.map(group)} clientRoutings={reports} />));
+    try {
+        await render([31,32]);
+        expect(container.querySelectorAll('[data-id="host-process:20"]')).toHaveLength(1);
+        expect(container.querySelectorAll('[data-handleid="insert-attachment"]')).toHaveLength(2);
+        expect(container.querySelectorAll('.react-flow__edge')).toHaveLength(2);
+        expect(container.textContent).toContain('insert VST · Track 31');
+        expect(container.textContent).toContain('Insert 31');
+        expect(container.textContent).toContain('OUT : reste sur la piste du DAW');
+        await render([31,32,20]);
+        expect(container.querySelector('[data-id="host-process:20"]')).toBeNull();
+        expect(container.querySelectorAll('[data-handleid="host-attachment"]')).toHaveLength(1);
+    } finally {
+        await act(async () => root.unmount()); container.remove();
+        if (previousBBox) SVGElement.prototype.getBBox = previousBBox;
+        else delete SVGElement.prototype.getBBox;
+    }
 });
 
 test('a process context menu opens creation for that process', async () => {

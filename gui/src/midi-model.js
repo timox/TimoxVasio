@@ -5,6 +5,7 @@
 export const VIRTUAL_PREFIX = 'midi:virtual:';
 export const PORT_PREFIX = 'midi:port:';
 export const ENGINE_CLOCK_PORT = 'midi:clock:engine';
+export const LINK_BRIDGE_NODE = 'midi-link-bridge';
 export const ENGINE_CLOCK_NODE = 'midi-engine-clock';
 export const MIDI_CHANNELS = Array.from({ length: 16 }, (_, index) => index + 1);
 export const MESSAGE_CATEGORIES = [
@@ -113,7 +114,42 @@ export function buildMidiNodes(midi) {
     }
     for (const node of devices.values())
         if (node.ports.some(port => port.portRef.online)) node.offline = false;
+    if (midi?.available && nodes.some(node => node.kind === 'engineClock'))
+        nodes.push({ id: LINK_BRIDGE_NODE, kind: 'linkBridge', label: 'Ableton Link', ports: [] });
     return nodes;
+}
+
+export function midiEndpointBadge(node, roleOverride) {
+    if (node.kind === 'linkBridge') return 'Bridge';
+    if (node.kind === 'process') return 'App';
+    if (node.role === 'loopback' || node.ports.some(({ portRef }) => portRef.transport === 'BLOOP')) return 'Loop';
+    if (roleOverride === 'Passthru' || roleOverride === 'Device') return roleOverride;
+    if (node.ports.some(({ portRef }) => /^SSL 12 MIDI$/i.test(portRef.name))) return 'Passthru';
+    return 'Device';
+}
+
+export function buildMidiAppNodes(endpoints) {
+    const apps = new Map();
+    for (const endpoint of endpoints) {
+        for (const { portRef } of endpoint.ports) {
+            for (const client of portRef.clients || []) {
+                const label = client.processName || client.sessionName || (client.processId && `PID ${client.processId}`);
+                if (!label) continue;
+                const id = `midi-process:${client.processId || `name:${label}`}`;
+                if (!apps.has(id)) apps.set(id, { id, kind: 'process', label, ports: [], endpoints: new Map() });
+                const executable = (client.processName || '').split(/[\\/]/).pop().toLowerCase();
+                if (executable === 'renoise.exe' || /^traktor(?: pro(?: \d+)?)?\.exe$/.test(executable)) {
+                    apps.get(id).capabilities = 'Supports MIDI input and output · Sends or follows MIDI clock';
+                } else if (executable === 'mixxx.exe') {
+                    apps.get(id).capabilities = 'Supports MIDI input and output · Can send MIDI clock via a controller mapping';
+                } else if (executable === 'midiclock.exe' || executable === 'midi.exe') {
+                    apps.get(id).capabilities = 'Windows MIDI Services · Can send MIDI beat clock';
+                }
+                apps.get(id).endpoints.set(endpoint.id, endpoint.label);
+            }
+        }
+    }
+    return [...apps.values()];
 }
 
 export function routeStatusById(midi) {
@@ -149,8 +185,6 @@ export function formatEndpointSummary(port) {
     if (port?.nativeDataFormat) parts.push(port.nativeDataFormat);
     if (port?.supportsMultiClient === true) parts.push('multi-client');
     if (Number.isInteger(port?.activeClients)) parts.push(`${port.activeClients} client${port.activeClients === 1 ? '' : 's'}`);
-    const clients = (port?.clients || []).map(client => client.processName || client.sessionName).filter(Boolean);
-    if (clients.length) parts.push(`clients: ${clients.join(', ')}`);
     if (port?.manufacturer) parts.push(port.manufacturer);
     return parts.join(' · ');
 }
@@ -253,6 +287,8 @@ export function referenceClockLabel(referenceClock) {
 }
 
 export function defaultPosition(node, index) {
+    if (node.kind === 'linkBridge') return { x: -340, y: -170 };
+    if (node.kind === 'process') return { x: -340, y: 20 + index * 110 };
     if (node.kind === 'widget') return { x: 400 + index * 360, y: -170 };
     if (node.kind === 'engineClock') return { x: 40, y: -170 };
     const column = node.kind === 'application' ? 1

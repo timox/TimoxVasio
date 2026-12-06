@@ -65,6 +65,7 @@
                 {"mode", snapshot.engineClock.mode},
                 {"source", snapshot.engineClock.source.empty() ? Json(nullptr) : Json(snapshot.engineClock.source)},
                 {"locked", snapshot.engineClock.locked},
+                {"linkPeers", snapshot.engineClock.linkPeers},
                 {"learningSlot", snapshot.engineClock.learningSlot.empty() ? Json(nullptr) : Json(snapshot.engineClock.learningSlot)},
                 {"learnedSignals", [&] { Json result = Json::object(); for (const auto& item : snapshot.engineClock.learnedSignals)
                     result[item.first] = {{"port", item.second.portId}, {"status", item.second.status},
@@ -81,7 +82,14 @@
                     {"message", "The MIDI patchbay is not running in this engine"}}.dump(), "application/json; charset=utf-8");
                 return;
             }
-            midi->Refresh(request.get_param_value("observe") != "1");
+            std::optional<std::set<std::string>> monitoredPorts;
+            if (request.has_param("monitor")) {
+                monitoredPorts.emplace();
+                const auto ports = request.params.equal_range("monitor");
+                for (auto it = ports.first; it != ports.second; ++it)
+                    if (!it->second.empty()) monitoredPorts->insert(it->second);
+            }
+            midi->Refresh(request.get_param_value("observe") != "1", std::move(monitoredPorts));
             response.set_content(midiSnapshotJson(midi->Snapshot()).dump(), "application/json; charset=utf-8");
         });
         server.Put("/api/v1/midi/clock", [this](const httplib::Request& request, httplib::Response& response) {

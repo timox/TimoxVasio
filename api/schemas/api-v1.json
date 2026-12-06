@@ -249,12 +249,13 @@
           "description": "Started, but the reference clock is not running: no tick is sent until it runs again."
         },
         "mode": {
-          "enum": ["manual", "midi-clock", "midi-learn"]
+          "enum": ["manual", "midi-clock", "midi-learn", "link", "mixxx-link"]
         },
         "source": {
           "type": ["string", "null"],
-          "description": "Selected MIDI Clock source port in midi-clock mode."
+          "description": "Selected input port in midi-clock or mixxx-link mode."
         },
+        "linkPeers": {"type": "integer", "minimum": 0},
         "locked": {
           "type": "boolean",
           "description": "Enough external F8 ticks have arrived to estimate a valid tempo."
@@ -475,12 +476,12 @@
               "default": 120
             },
             "mode": {
-              "enum": ["manual", "midi-clock", "midi-learn"],
+              "enum": ["manual", "midi-clock", "midi-learn", "link", "mixxx-link"],
               "default": "manual"
             },
             "source": {
-              "type": "string",
-              "pattern": "^midi:port:([1-9]|1[0-6]):.+$"
+              "type": ["string", "null"],
+              "pattern": "^midi:(port:([1-9]|1[0-6]):.+|virtual:.+)$"
             },
             "learn": {
               "type": "object",
@@ -1451,9 +1452,20 @@
         "clientId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "processId": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
         "processName": { "type": "string", "minLength": 1, "maxLength": 260 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 260 },
+        "attachment": {
+          "type": "object", "required": ["kind", "hostProcessId", "hostProcessName", "label", "transport"],
+          "properties": {
+            "kind": { "const": "pluginInsert" },
+            "hostProcessId": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+            "hostProcessName": { "type": "string", "minLength": 1, "maxLength": 260 },
+            "label": { "type": "string", "minLength": 1, "maxLength": 260 },
+            "transport": { "const": "sharedMemory" }
+          }, "additionalProperties": false
+        },
         "revision": { "type": "integer", "minimum": 0 },
-        "sources": { "type": "array", "maxItems": 64, "items": { "type": "object", "required": ["id", "name", "inputChannels", "gain", "mute"], "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "name": { "type": "string", "minLength": 1, "maxLength": 128 }, "inputChannels": { "$ref": "#/definitions/clientRoutingChannels" }, "gain": { "type": "number", "minimum": 0, "maximum": 16 }, "mute": { "type": "boolean" } }, "additionalProperties": false } },
-        "outputs": { "type": "array", "maxItems": 64, "items": { "type": "object", "required": ["id", "name", "outputChannels", "gain"], "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "name": { "type": "string", "minLength": 1, "maxLength": 128 }, "outputChannels": { "$ref": "#/definitions/clientRoutingChannels" }, "gain": { "type": "number", "minimum": 0, "maximum": 16 } }, "additionalProperties": false } },
+        "sources": { "type": "array", "maxItems": 64, "items": { "type": "object", "required": ["id", "name", "inputChannels", "gain", "mute"], "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "name": { "type": "string", "minLength": 1, "maxLength": 128 }, "active": { "type": "boolean" }, "hostSide": { "const": "replacesTrackInput" }, "inputChannels": { "$ref": "#/definitions/clientRoutingChannels" }, "gain": { "type": "number", "minimum": 0, "maximum": 16 }, "mute": { "type": "boolean" } }, "additionalProperties": false } },
+        "outputs": { "type": "array", "maxItems": 64, "items": { "type": "object", "required": ["id", "name", "outputChannels", "gain"], "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "name": { "type": "string", "minLength": 1, "maxLength": 128 }, "active": { "type": "boolean" }, "hostSide": { "const": "replacesTrackOutput" }, "outputChannels": { "$ref": "#/definitions/clientRoutingChannels" }, "gain": { "type": "number", "minimum": 0, "maximum": 16 } }, "additionalProperties": false } },
         "routes": { "type": "array", "maxItems": 4096, "items": { "type": "object", "required": ["sourceId", "outputId", "gain"], "properties": { "sourceId": { "type": "string", "minLength": 1, "maxLength": 128 }, "outputId": { "type": "string", "minLength": 1, "maxLength": 128 }, "gain": { "type": "number", "minimum": 0, "maximum": 16 } }, "additionalProperties": false } }
       }, "additionalProperties": false
     },

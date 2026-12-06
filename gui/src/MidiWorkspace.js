@@ -15,8 +15,8 @@ import { makeMidiGraphEdges } from './midi-graph-edges';
 import { midiMonitorRows } from './midi-monitor-messages';
 import './MidiWorkspace.css';
 import {
-    ENGINE_CLOCK_PORT, MESSAGE_CATEGORIES, MIDI_CHANNELS, VIRTUAL_PREFIX, activeMidiNodeIds, applicationNodeId, buildMidiNodes,
-    referenceClockLabel, defaultPosition, emptyConfiguration,
+    ENGINE_CLOCK_PORT, ENGINE_CLOCK_NODE, LINK_BRIDGE_NODE, MESSAGE_CATEGORIES, MIDI_CHANNELS, VIRTUAL_PREFIX, activeMidiNodeIds, applicationNodeId, buildMidiNodes,
+    referenceClockLabel, buildMidiAppNodes, midiEndpointBadge, defaultPosition, emptyConfiguration,
     formatBpm, formatMidiWords, formatRouteStatus, loadLayout, loadWidgets, observationsByPort, portObservation, routeStatusById,
     saveLayout, saveWidgets, selectedMidiMessages, slugify, sourcePorts, suggestedClockPort, validPortName, widgetNodeId,
     withApplicationPort, withRoute, withUpdatedRoute, withoutApplicationPort, withoutRoute
@@ -151,11 +151,15 @@ function ClockSourceDialog({ ports, source, onSave, onClose }) {
     const [value, setValue] = useState(source || '');
     const choices = ports.filter(port => port.kind === 'port' && port.source && port.online);
     return <Modal label="MIDI clock source" onClose={onClose}>
-        <p className="hint">Use standard MIDI Clock (F8) from a device or application. The engine measures its tempo and regenerates the output on the audio reference clock.</p>
+        <p className="hint">Choose what drives the clock. Link sends MIDI ticks to the engine clock’s routed outputs. Mixxx publishes its MIDI for light beats and BPM to Link.</p>
         <label className="field">Source port
             <select value={value} onChange={event => setValue(event.target.value)} autoFocus>
                 <option value="">Manual BPM</option>
+                <option value="link">Ableton Link → MIDI Clock</option>
                 {choices.map(port => <option key={port.id} value={port.id}>{port.name} · {port.endpointName || port.endpointId}</option>)}
+                <optgroup label="Mixxx MIDI for light → Ableton Link">
+                    {ports.filter(port => port.source && port.online && (port.kind === 'port' || port.kind === 'virtual')).map(port => <option key={port.id} value={`mixxx-link:${port.id}`}>{port.name} · {port.endpointName || port.endpointId}</option>)}
+                </optgroup>
             </select>
         </label>
         {!choices.length && <p className="hint">No native MIDI source port is currently available.</p>}
@@ -249,7 +253,8 @@ function MidiMonitor({ current, baselineSequence }) {
                 onChange={event => setShowRaw(event.target.checked)} />Show raw UMP</label>
         </div>
         {current.error && <p className="midi-dialog-error" role="alert">{current.error}</p>}
-        {!rows.length ? <p className="hint" role="status">No MIDI messages received by this monitor yet.</p> :
+        {!rows.length ? <p className="hint" role="status">{current.open === false
+            ? 'The engine has not opened this MIDI port.' : 'No MIDI messages received by this monitor yet.'}</p> :
             <div className="midi-monitor">
                 <table className="midi-monitor-table" aria-label="Received MIDI messages">
                     <thead><tr><th scope="col">Time</th><th scope="col">Message</th><th scope="col">Channel</th>
@@ -312,14 +317,15 @@ function MidiGraph({ api = getMidiClient(),
         const interval = monitorOpen && monitorPorts.length > 0 ? 250 : 1500;
         const observe = async () => {
             try {
-                const next = await api.observeMidi();
+                const next = await api.observeMidi(monitorPorts.map(port => port.id));
                 if (!cancelled) setMidi(next);
             } catch { /* a retry must not replace the last known graph */ }
             if (!cancelled) timer = window.setTimeout(observe, interval);
         };
-        timer = window.setTimeout(observe, interval);
+        observe();
         return () => { cancelled = true; window.clearTimeout(timer); };
-    }, [api, busy, monitorOpen, monitorPorts.length]);
+    }, [api, busy, monitorOpen, monitorPorts]);
+    useEffect(() => () => { api?.observeMidi?.([]).catch(() => {}); }, [api]);
     useEffect(() => {
         if (!api?.subscribeEvents) return undefined;
         return api.subscribeEvents(message => {
@@ -368,7 +374,10 @@ function MidiGraph({ api = getMidiClient(),
         return false;
     };
 
-    const engineClock = live.engineClock || midi?.engineClock;
+    const engineClock = useMemo(() => live.engineClock ? { ...midi?.engineClock, ...live.engineClock } : midi?.engineClock, [live.engineClock, midi]);
+    const learnedClock = engineClock?.mode === 'midi-learn';
+    const linkClock = engineClock?.mode === 'link' || engineClock?.mode === 'mixxx-link';
+    const externalTransport = engineClock?.mode === 'midi-clock' || learnedClock || linkClock;
     const referenceClock = live.referenceClock || midi?.referenceClock;
     const setClock = async settings => {
         if (!api?.setMidiClock) return;
@@ -400,19 +409,28 @@ function MidiGraph({ api = getMidiClient(),
             return newlyActive.length ? { ...current, placed: [...current.placed, ...newlyActive] } : current;
         });
     }, [activeNodeIds]);
-    const linkedNodeIds = useMemo(() => new Set([
-        ...configuration.routes.flatMap(route => [route.source, route.destination]),
-        ...widgets.map(widget => widget.portId)
-    ].map(id => portOwner.get(id)?.id)), [configuration.routes, widgets, portOwner]);
+    const linkedNodeIds = useMemo(() => {
+        const ids = new Set([
+            ...configuration.routes.flatMap(route => [route.source, route.destination]),
+            ...widgets.map(widget => widget.portId)
+        ].map(id => portOwner.get(id)?.id));
+        if (linkClock) {
+            ids.add(LINK_BRIDGE_NODE);
+            ids.add(engineClock.mode === 'link' ? ENGINE_CLOCK_NODE : portOwner.get(engineClock.source)?.id);
+        }
+        return ids;
+    }, [configuration.routes, widgets, portOwner, linkClock, engineClock]);
     const visibleNodes = useMemo(() => graphNodes.filter(node =>
         linkedNodeIds.has(node.id) || activeNodeIds.includes(node.id) ||
         preferences.placed.includes(node.id)), [graphNodes, linkedNodeIds, activeNodeIds, preferences.placed]);
 
+    const appNodes = useMemo(() => buildMidiAppNodes(visibleNodes), [visibleNodes]);
     const flowNodes = useMemo(() => [
-        ...visibleNodes.map(node => ({ id: node.id, type: 'midi',
-            ariaLabel: node.kind === 'engineClock' ? 'Engine clock' : `MIDI ${node.kind === 'application' ? 'loopback' : 'device'} ${node.label}`,
-            position: layout[node.id] || defaultPosition(node, graphNodes.indexOf(node)), data: { render: () => <MidiEndpointNode node={node} engineClock={engineClock} referenceClock={referenceClock}
-                observations={observations} now={now} tint={midiPalette(node.kind, preferences.blocks[node.id]?.palette).cable} /> } })),
+        ...[...visibleNodes, ...appNodes].map(node => ({ id: node.id, type: 'midi',
+            ariaLabel: node.kind === 'linkBridge' ? 'Ableton Link bridge' : node.kind === 'engineClock' ? 'Engine clock' : `MIDI ${node.kind === 'process' ? 'application' : node.kind === 'application' ? 'loopback' : 'device'} ${node.label}`,
+            position: layout[node.id] || defaultPosition(node, node.kind === 'process' ? appNodes.indexOf(node) : graphNodes.indexOf(node)), data: { render: () => <MidiEndpointNode node={node} engineClock={engineClock} referenceClock={referenceClock}
+                observations={observations} now={now} roleOverride={preferences.blocks[node.id]?.role}
+                tint={midiPalette(node.kind, preferences.blocks[node.id]?.palette).cable} /> } })),
         ...widgets.map((widget, index) => ({ id: widgetNodeId(widget.id), type: 'midi',
             ariaLabel: 'BPM display',
             position: layout[widgetNodeId(widget.id)] || defaultPosition({ kind: 'widget' }, index),
@@ -420,10 +438,29 @@ function MidiGraph({ api = getMidiClient(),
                 observations={observations} now={now} tint={midiPalette('widget').cable} /> } }))
     // render closures read the latest observations through `now`
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    ], [graphNodes, visibleNodes, widgets, layout, observations, now, portById, engineClock, referenceClock, preferences.blocks]);
+    ], [graphNodes, visibleNodes, appNodes, widgets, layout, observations, now, portById, engineClock, referenceClock, preferences.blocks]);
 
     const flowEdges = makeMidiGraphEdges({ routes: configuration.routes, widgets, portOwner, portById, portLabel, statusById,
         observations, now, blocks: preferences.blocks, cables: preferences.cables });
+    if (linkClock) {
+        const followsLink = engineClock.mode === 'link';
+        const source = followsLink ? LINK_BRIDGE_NODE : portOwner.get(engineClock.source)?.id;
+        if (source) flowEdges.push({
+            id: 'ableton-link-clock', source, target: followsLink ? ENGINE_CLOCK_NODE : LINK_BRIDGE_NODE,
+            sourceHandle: followsLink ? 'link' : `out:${engineClock.source}`, targetHandle: 'link',
+            markerEnd: { type: 'arrowclosed' }, label: followsLink ? 'Link tempo & phase' : 'Mixxx beat & BPM',
+            ariaLabel: followsLink ? 'Ableton Link drives MIDI Clock' : 'Mixxx input drives Ableton Link',
+            selectable: false, deletable: false
+        });
+    }
+    for (const app of appNodes) {
+        for (const [endpointId, endpointLabel] of app.endpoints) {
+            const label = `${app.label} has ${endpointLabel} open`;
+            flowEdges.push({ id: `session:${JSON.stringify([app.id, endpointId])}`, source: app.id, target: endpointId,
+                sourceHandle: 'session', targetHandle: 'session', className: 'midi-session-edge',
+                ariaLabel: label, selectable: false, deletable: false });
+        }
+    }
 
     const endpoints = graphNodes.map(node => {
         const reason = linkedNodeIds.has(node.id) ? 'Connected' : activeNodeIds.includes(node.id) ? 'Active' : '';
@@ -476,6 +513,7 @@ function MidiGraph({ api = getMidiClient(),
 
     // The menu is fixed-positioned, like the audio patchbay menu.
     const openMenu = (event, kind, id) => {
+        if (kind === 'edge' && id?.startsWith('session:')) return;
         menuTrigger.current = event.target?.closest('[tabindex]') || graphRef.current;
         const bounds = menuTrigger.current?.getBoundingClientRect();
         setMenu({ kind, id, x: event.clientX ?? bounds?.left ?? 0, y: event.clientY ?? bounds?.top ?? 0 });
@@ -488,7 +526,7 @@ function MidiGraph({ api = getMidiClient(),
     const addWidget = portId => setDialog({ kind: 'widget', widget: null,
         suggested: portId || suggestedClockPort(midi, observations) });
 
-    const contextNode = menu?.kind === 'node' ? graphNodes.find(node => node.id === menu.id) : null;
+    const contextNode = menu?.kind === 'node' ? graphNodes.find(node => node.id === menu.id) || appNodes.find(node => node.id === menu.id) : null;
     const contextWidget = menu?.kind === 'node' && menu.id.startsWith('bpm:')
         ? widgets.find(widget => widgetNodeId(widget.id) === menu.id) : null;
     const contextRoute = menu?.kind === 'edge' && menu.id.startsWith('route:')
@@ -501,7 +539,11 @@ function MidiGraph({ api = getMidiClient(),
     const contextMonitorPort = contextPort || contextNode?.ports.find(port => port.side === 'source')?.portRef || null;
     const firstSource = node => node?.ports.find(port => port.side === 'source')?.id;
 
-    const clockSources = Object.values(observations).filter(port => port.clock?.running);
+    const masterPortId = learnedClock ? configuration.engineClock?.learn?.beat?.port ?? engineClock.learnedSignals?.beat?.port
+        : engineClock?.source;
+    const clockInputs = (midi?.ports || []).filter(port => port.source && port.id !== ENGINE_CLOCK_PORT &&
+        portObservation(port, observations).clock?.running);
+    const otherClockInputs = clockInputs.filter(port => port.id !== masterPortId);
     const unavailable = midi && !midi.available;
     const unavailableMessage = unavailable
         ? `Windows MIDI Services (Windows.Devices.Midi2) is not available on this machine. This version has no legacy MIDI fallback.${midi.error ? ` ${midi.error}` : ''}`
@@ -509,11 +551,17 @@ function MidiGraph({ api = getMidiClient(),
 
     return <section className="section patchbay midi-workspace" aria-label="MIDI patchbay">
         <div className="workspace-heading"><div><h2>MIDI</h2>
-            <p>MIDI 1.0 endpoints through Windows MIDI Services. Each application gets its own In and Out ports; the engine observes all traffic.</p></div>
+            <p>MIDI 1.0 endpoints through Windows MIDI Services. Use a source block’s context menu to monitor incoming messages.</p></div>
             <div className="midi-status" role="status">
                 {busy ? 'Applying…' : unavailable ? `MIDI unavailable · ${unavailableMessage}` :
-                    midi ? `${flowNodes.length} blocks · ${flowEdges.length} connections` +
-                        (clockSources.length ? ` · clock from ${clockSources.map(port => portLabel(port.portId)).join(', ')}` : '') : 'Loading…'}
+                    midi ? `${flowNodes.length} blocks · ${flowEdges.length} connections` : 'Loading…'}
+                {midi?.available && engineClock && <div className="midi-clock-master">
+                    {linkClock ? `${engineClock.mode === 'link' ? 'Ableton Link → MIDI Clock' : `Mixxx (${portLabel(masterPortId)}) → Ableton Link`} · Link peers: ${engineClock.linkPeers ?? 0}`
+                        : externalTransport ? `Selected clock input: ${masterPortId ? portLabel(masterPortId) : 'Unknown port'}` : 'MIDI clock master: Engine (manual)'}
+                    {learnedClock && ' · MIDI Learn'}
+                    {engineClock.mode === 'midi-clock' && !clockInputs.some(port => port.id === masterPortId) && ' · waiting for clock ticks'}
+                </div>}
+                {otherClockInputs.length > 0 && <div>Clock ticks on other inputs: {otherClockInputs.map(port => portLabel(port.id)).join(', ')}</div>}
                 {referenceClock && <div className="midi-reference-clock">{referenceClockLabel(referenceClock)}</div>}
             </div></div>
         {error && <p className="notice midi-error" role="alert">{error}</p>}
@@ -583,15 +631,18 @@ function MidiGraph({ api = getMidiClient(),
                 <strong>{contextNode.label}</strong>
                 <button type="button" role="menuitem" onClick={() => menuAction(() =>
                     setDialog({ kind: 'appearance', mode: 'block', node: contextNode }))}>Appearance…</button>
+                {contextNode.kind === 'linkBridge' && <button type="button" role="menuitem" disabled={busy}
+                    onClick={() => menuAction(() => setDialog({ kind: 'clock-source' }))}>MIDI clock source…</button>}
                 {contextNode.kind === 'engineClock' && <>
-                    <button type="button" role="menuitem" disabled={busy || engineClock?.running || !referenceClock || referenceClock.source === 'none'}
+                    {externalTransport && !linkClock && <span>Use the external MIDI source to start or stop the clock.</span>}
+                    <button type="button" role="menuitem" disabled={busy || externalTransport || engineClock?.running || !referenceClock || referenceClock.source === 'none'}
                         title={referenceClock?.source === 'none' ? 'Start audio first: the clock counts the reference clock samples' : undefined}
                         onClick={() => menuAction(() => setClock({ transport: 'start' }))}>Start clock</button>
-                    <button type="button" role="menuitem" disabled={busy || engineClock?.running || !referenceClock || referenceClock.source === 'none'}
+                    <button type="button" role="menuitem" disabled={busy || externalTransport || engineClock?.running || !referenceClock || referenceClock.source === 'none'}
                         onClick={() => menuAction(() => setClock({ transport: 'continue' }))}>Continue clock</button>
-                    <button type="button" role="menuitem" disabled={busy || !engineClock?.running}
+                    <button type="button" role="menuitem" disabled={busy || externalTransport || !engineClock?.running}
                         onClick={() => menuAction(() => setClock({ transport: 'stop' }))}>Stop clock</button>
-                    <button type="button" role="menuitem" disabled={busy}
+                    <button type="button" role="menuitem" disabled={busy || externalTransport}
                         onClick={() => menuAction(() => setDialog({ kind: 'tempo' }))}>Set tempo…</button>
                     <button type="button" role="menuitem" disabled={busy}
                         onClick={() => menuAction(() => setDialog({ kind: 'clock-source' }))}>MIDI clock source…</button>
@@ -641,6 +692,7 @@ function MidiGraph({ api = getMidiClient(),
         {dialog?.kind === 'appearance' && <Modal label={dialog.mode === 'block' ? 'MIDI block appearance' : 'MIDI cable appearance'}
             onClose={() => setDialog(null)}>
             <MidiAppearanceForm mode={dialog.mode}
+                deviceBadge={dialog.mode === 'block' && dialog.node.kind === 'device' ? midiEndpointBadge(dialog.node) : undefined}
                 appearance={dialog.mode === 'block' ? preferences.blocks[dialog.node.id] : preferences.cables[dialog.route.id]}
                 canSend={dialog.node.ports.some(port => port.side === 'source')}
                 palette={midiPalette(dialog.node.kind, preferences.blocks[dialog.node.id]?.palette)}
@@ -667,7 +719,8 @@ function MidiGraph({ api = getMidiClient(),
             onSave={route => { setDialog(null); apply(withUpdatedRoute(configuration, route)); }} />}
         {dialog?.kind === 'tempo' && <TempoDialog bpm={engineClock?.bpm} onClose={() => setDialog(null)}
             onSave={bpm => { setDialog(null); setClock({ bpm }); }} />}
-        {dialog?.kind === 'clock-source' && <ClockSourceDialog ports={midi?.ports || []} source={engineClock?.source}
+        {dialog?.kind === 'clock-source' && <ClockSourceDialog ports={midi?.ports || []} source={engineClock?.mode === 'link' ? 'link'
+            : engineClock?.mode === 'mixxx-link' ? `mixxx-link:${engineClock.source}` : engineClock?.source}
             onClose={() => setDialog(null)}
             onSave={source => { setDialog(null); setClock({ source }); }} />}
         {dialog?.kind === 'midi-learn' && <MidiLearnDialog api={api} engineClock={engineClock} ports={midi?.ports || []}

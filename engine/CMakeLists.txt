@@ -226,6 +226,12 @@ if(WIN32)
     endif()
 
     option(TIMOX_ENABLE_WINDOWS_MIDI_SERVICES "Build the Windows MIDI Services patchbay backend" OFF)
+    if(TIMOX_ENABLE_WINDOWS_MIDI_SERVICES)
+        include(cmake/MidiLink.cmake)
+        timox_enable_link(TimoxVirtualAsioEngine)
+        timox_enable_link(MidiPatchbayTests)
+        target_compile_definitions(MidiPatchbayTests PRIVATE TIMOX_TEST_MIDI_LINK)
+    endif()
     include(cmake/WindowsMidiServices.cmake)
     timox_configure_windows_midi(TimoxVirtualAsioEngine "${SRC_DIR}/windows_midi_services_backend.cpp")
 

@@ -1,7 +1,7 @@
 import {
     buildMidiNodes, referenceClockLabel, clockStateLabel, formatBpm, isActive, loadWidgets, observationsByPort, saveWidgets, slugify,
     suggestedClockPort, validPortName, withApplicationPort, withRoute, withoutApplicationPort, WIDGET_STORAGE_KEY,
-    formatRouteStatus, formatEndpointSummary, routeChannelClass, formatMidiWords
+    formatRouteStatus, formatEndpointSummary, routeChannelClass, formatMidiWords, midiEndpointBadge, buildMidiAppNodes
 } from './midi-model';
 
 const midi = {
@@ -22,6 +22,28 @@ const midi = {
     routes: [{ id: 'r1', active: true, forwarded: 3, filtered: 0 }]
 };
 
+test('one application session can use a passthru, loop and device without adding MIDI routes', () => {
+    const client = { processId: 23, processName: 'Renoise.exe' };
+    const nodes = buildMidiNodes({ ports: [
+        { ...midi.ports[0], clients: [client] },
+        { ...midi.ports[1], clients: [client] },
+        { ...midi.ports[1], endpointId: 'ssl', name: 'SSL 12 MIDI', clients: [client] },
+        { ...midi.ports[1], endpointId: 'windows-loop', transport: 'BLOOP' }
+    ] });
+    expect(nodes.map(midiEndpointBadge)).toEqual(['Loop', 'Device', 'Passthru', 'Loop']);
+    const apps = buildMidiAppNodes(nodes);
+    expect(apps.map(midiEndpointBadge)).toEqual(['App']);
+    expect([...apps[0].endpoints.keys()]).toEqual(nodes.slice(0, 3).map(node => node.id));
+});
+
+test('Windows clock tools are potential emitters while the MIDI service itself is not labelled as one', () => {
+    const clients = ['C:\\Tools\\MidiClock.exe', 'MIDI.EXE', 'MidiSrv.exe'].map(processName => ({ processName }));
+    const nodes = buildMidiNodes({ ports: [{ ...midi.ports[0], clients }] });
+    expect(buildMidiAppNodes(nodes).map(app => app.capabilities)).toEqual([
+        'Windows MIDI Services · Can send MIDI beat clock', 'Windows MIDI Services · Can send MIDI beat clock', undefined
+    ]);
+});
+
 test('formats route health and processing details for the graph', () => {
     expect(formatRouteStatus({ enabled: true, channels: [1, 2], messages: ['notes'], reclock: true },
         { active: true, forwarded: 1245, filtered: 12 })).toBe('Active · 1,245 messages · 12 filtered · channels 1–2 · reclocking');
@@ -38,7 +60,7 @@ test('formats Windows MIDI Services endpoint capabilities without guessing missi
         manufacturer: 'ALLEN&HEATH LTD.', nativeDataFormat: 'MIDI 1.0 Byte Format',
         supportsMultiClient: true, activeClients: 5,
         clients: [{ processName: 'mixxx.exe', sessionName: 'Client WinMM' }] })).toBe(
-        'Windows MIDI Services / Windows.Devices.Midi2 · KS · MIDI 1.0 Byte Format · multi-client · 5 clients · clients: mixxx.exe · ALLEN&HEATH LTD.');
+        'Windows MIDI Services / Windows.Devices.Midi2 · KS · MIDI 1.0 Byte Format · multi-client · 5 clients · ALLEN&HEATH LTD.');
     expect(formatEndpointSummary({ framework: 'windows-midi-services', transport: null,
         supportsMultiClient: null, activeClients: null })).toBe('Windows MIDI Services / Windows.Devices.Midi2');
 });

@@ -30,7 +30,7 @@ contextBridge.exposeInMainWorld('vasio', {
     startSsl360Processes: () => ipcRenderer.invoke('ssl12:ssl360-action', 'start'),
     getState: () => ipcRenderer.invoke('api:get-state'),
     getMidi: () => ipcRenderer.invoke('midi:get-state'),
-    observeMidi: () => ipcRenderer.invoke('midi:observe'),
+    observeMidi: ports => ipcRenderer.invoke('midi:observe', ports),
     replaceMidiConfiguration: configuration => ipcRenderer.invoke('midi:replace-configuration', configuration),
     setMidiClock: settings => ipcRenderer.invoke('midi:set-clock', settings),
     learnMidiClock: request => ipcRenderer.invoke('midi:learn-clock', request),

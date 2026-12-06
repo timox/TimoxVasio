@@ -1,12 +1,12 @@
 import React from 'react';
 import { Handle, Position } from '@xyflow/react';
-import { clockStateLabel, formatBpm, formatEndpointSummary, isActive, portObservation } from './midi-model';
+import { clockStateLabel, formatBpm, formatEndpointSummary, isActive, midiEndpointBadge, portObservation } from './midi-model';
 
 export const outHandle = portId => `out:${portId}`;
 export const inHandle = portId => `in:${portId}`;
 export const WIDGET_HANDLE = 'in:widget';
 
-export function MidiEndpointNode({ node, engineClock, referenceClock, observations, now, tint }) {
+export function MidiEndpointNode({ node, engineClock, referenceClock, observations, now, tint, roleOverride }) {
     const renderPort = port => {
         const observed = portObservation(port.portRef, observations);
         const active = port.side === 'source' && isActive(observed.activity?.lastUnixMs, now);
@@ -46,17 +46,41 @@ export function MidiEndpointNode({ node, engineClock, referenceClock, observatio
         <span className="routing-type-badge">{type}</span><strong title={label}>{label}</strong>
     </div>;
 
+    if (node.kind === 'linkBridge') {
+        const mode = engineClock?.mode;
+        return <div className="patchbay-interface midi-node" role="group" aria-label="Ableton Link bridge"
+            data-node-id={node.id} style={{ '--block-tint': tint }}>
+            {nodeHeading('Bridge', 'Ableton Link')}
+            <div className="midi-node-summary">{mode === 'link' ? 'Link → MIDI Clock'
+                : mode === 'mixxx-link' ? 'Mixxx → Link' : 'Off'}</div>
+            {(mode === 'link' || mode === 'mixxx-link') && <div className="midi-node-summary">
+                Link peers: {engineClock.linkPeers ?? 0} · {engineClock.bpm?.toFixed(1)} BPM</div>}
+            {mode === 'link' && <Handle type="source" id="link" position={Position.Right} isConnectable={false} />}
+            {mode === 'mixxx-link' && <Handle type="target" id="link" position={Position.Left} isConnectable={false} />}
+        </div>;
+    }
+    if (node.kind === 'process') return <div className="patchbay-interface midi-node"
+        data-node-id={node.id} role="group" aria-label={`MIDI application ${node.label}`} style={{ '--block-tint': tint }}>
+        {nodeHeading(midiEndpointBadge(node), node.label)}
+        {node.capabilities && <div className="midi-node-summary">{node.capabilities}</div>}
+        <Handle type="source" id="session" position={Position.Right} isConnectable={false} className="midi-session-handle" />
+    </div>;
+
     const renderEngineClock = node => <div className="patchbay-interface midi-node"
         data-node-id={node.id} role="group" aria-label="Engine clock" style={{ '--block-tint': tint }}>
         {nodeHeading('Clock', 'Engine clock')}
+        {engineClock?.mode === 'link' && <Handle type="target" id="link" position={Position.Left} isConnectable={false} />}
         <div className="patchbay-capacity midi-node-summary">
-            {engineClock?.mode === 'midi-clock' ? `External MIDI clock${engineClock.locked ? ` · ${engineClock.bpm?.toFixed?.(1) || '…'} BPM` : ' · waiting for tempo'}`
+            {engineClock?.mode === 'link' ? `Ableton Link → MIDI Clock · Link peers: ${engineClock.linkPeers ?? 0}`
+                : engineClock?.mode === 'mixxx-link' ? `Mixxx → Ableton Link · Link peers: ${engineClock.linkPeers ?? 0}`
+                : engineClock?.mode === 'midi-clock' ? `External MIDI clock${engineClock.locked ? ` · ${engineClock.bpm?.toFixed?.(1) || '…'} BPM` : ' · waiting for tempo'}`
+                : engineClock?.mode === 'midi-learn' ? 'External transport and tempo via MIDI Learn'
                 : referenceClock?.source === 'asio' ? 'Counted in sound card samples'
                     : referenceClock?.source === 'software' ? 'Counted in software clock samples' : 'Reference clock not running'}
         </div>
         <div className="midi-engine-clock-body">
             <output className="midi-engine-clock-bpm">{(engineClock?.bpm ?? 120).toFixed(1)}</output> BPM
-            <span className="midi-engine-clock-state">{engineClock?.waitingForReferenceClock ? 'Waiting for the reference clock'
+            <span className="midi-engine-clock-state">{engineClock?.mode === 'mixxx-link' ? 'Listening for Mixxx beats' : engineClock?.waitingForReferenceClock ? 'Waiting for the reference clock'
                 : engineClock?.running ? 'Running' : 'Stopped'}</span>
         </div>
         {renderPorts(node)}
@@ -65,7 +89,8 @@ export function MidiEndpointNode({ node, engineClock, referenceClock, observatio
     const renderNode = node => node.kind === 'engineClock' ? renderEngineClock(node) : <div className={`patchbay-interface midi-node${node.offline ? ' offline' : ''}`}
         data-node-id={node.id} role="group" aria-label={`${node.kind === 'application' ? 'MIDI loopback' : 'MIDI device'} ${node.label}`}
         style={{ '--block-tint': tint }}>
-        {nodeHeading(node.kind === 'application' ? 'Loopback' : 'MIDI device', node.label)}
+        {nodeHeading(midiEndpointBadge(node, roleOverride), node.label)}
+        <Handle type="target" id="session" position={Position.Left} isConnectable={false} className="midi-session-handle" />
         <div className="patchbay-capacity midi-node-summary">
             {node.offline ? 'Offline' : node.role === 'loopback' ? 'Windows MIDI Services' : formatEndpointSummary(node.ports[0]?.portRef)}
         </div>

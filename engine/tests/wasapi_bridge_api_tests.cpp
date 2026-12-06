@@ -45,6 +45,15 @@ int wmain(int argc, wchar_t** argv) {
         const auto response = http.Get("/api/v1/state");
         return response && response->status == 200 ? Json::parse(response->body) : Json::object();
     };
+    for (const auto* invalid : {R"({"processId":0,"creationTime":"1","silentEndpointId":null})",
+        R"({"processId":1,"creationTime":"1","silentEndpointId":""})",
+        R"({"processId":1,"creationTime":"1x","silentEndpointId":null})"}) {
+        const auto result = http.Put("/api/v1/windows-audio-applications/original-output", invalid, "application/json");
+        check(result && result->status == 400, "original output rejects invalid identity or endpoint");
+    }
+    const auto stale = http.Put("/api/v1/windows-audio-applications/original-output",
+        Json{{"processId", GetCurrentProcessId()}, {"creationTime", "1"}, {"silentEndpointId", nullptr}}.dump(), "application/json");
+    check(stale && stale->status == 409, "original output rejects reused PID before updating Windows");
     auto initial = state();
     const auto pwarDefaults = http.Get("/api/v1/pwar");
     check(pwarDefaults && pwarDefaults->status == 200 && !Json::parse(pwarDefaults->body).value("exists", true),

@@ -53,3 +53,5 @@
     background: var(--warning-surface);
     color: var(--warning);
 }
+
+.patchbay-insert-badge { border: 1px solid currentColor; border-radius: 3px; padding: 0 4px; font-size: 0.75em; }

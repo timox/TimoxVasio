@@ -11,6 +11,8 @@
 .patchbay .midi-flow .midi-node-heading .routing-type-badge { color: var(--routing-text); border-color: var(--block-tint); }
 .midi-node-summary { padding-inline: var(--space-10); color: var(--text-secondary); font-size: var(--text-caption); }
 .midi-node ul { margin: 0; padding: 0; }
+.midi-session-handle { opacity: 0; pointer-events: none; }
+.midi-flow .midi-session-edge .react-flow__edge-path { stroke: var(--text-secondary); stroke-dasharray: var(--cable-dash-pending); }
 .midi-port-name { min-width: 0; }
 .midi-port-name small { margin-inline-start: var(--space-1); color: var(--text-secondary); font-size: var(--text-badge); }
 .midi-led { display: inline-block; flex: none; width: var(--length-10); height: var(--length-10); border: var(--length-1) solid var(--border-control); border-radius: var(--radius-50-percent); }
