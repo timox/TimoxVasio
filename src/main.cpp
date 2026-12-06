@@ -112,6 +112,9 @@ int wmain(int argc, wchar_t** argv) {
     diagnostics.Write(EngineDiagnostics::Level::Info, "engine", "Engine process started");
 
     VasioClientManager clients;
+    clients.SetEventSink([&diagnostics](const std::string& line) {
+        diagnostics.Write(EngineDiagnostics::Level::Info, "clients", line);
+    });
     if (!clients.Start()) {
         diagnostics.Write(EngineDiagnostics::Level::Error, "clients", "Unable to start VASIO client discovery");
         std::fprintf(stderr, "Impossible de démarrer la découverte des clients VASIO.\n");

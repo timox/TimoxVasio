@@ -7,6 +7,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <functional>
 #include <vector>
 
 struct VasioClientInfo {
@@ -35,6 +36,8 @@ public:
     std::vector<VasioClientSnapshot> GetClientSnapshots() const;
     bool TryReserveShutdown();
     void SetDriverConfiguration(std::uint32_t preferredBufferFrames, std::uint32_t sampleRate);
+    // Receives one line per client added or removed, with the reason. Set it before Start().
+    void SetEventSink(std::function<void(const std::string&)> sink) { events_ = std::move(sink); }
 
 private:
     struct Client {
@@ -51,6 +54,7 @@ private:
     std::thread thread_;
     mutable std::mutex mutex_;
     std::vector<Client> clients_;
+    std::function<void(const std::string&)> events_;
     std::uint32_t preferredBufferFrames_{256};
     std::uint32_t sampleRate_{};
     bool shutdownReserved_ = false;

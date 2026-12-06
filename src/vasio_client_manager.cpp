@@ -9,6 +9,20 @@
 #include <vector>
 
 namespace {
+// "renoise.exe pid 1234 driver 1" for the engine log.
+std::string describeClient(const VasioClientInfo& info) {
+    std::string name;
+    const int size = WideCharToMultiByte(CP_UTF8, 0, info.processName.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    if (size > 1) {
+        name.resize(static_cast<size_t>(size - 1));
+        WideCharToMultiByte(CP_UTF8, 0, info.processName.c_str(), -1, name.data(), size, nullptr, nullptr);
+    }
+    return (name.empty() ? std::string("?") : name) + " pid " + std::to_string(info.processId) +
+        " driver " + std::to_string(info.driverId);
+}
+}
+
+namespace {
 constexpr DWORD kScanPeriodMs = 250;
 
 int driverIdFromModule(const wchar_t* name) {
@@ -91,6 +105,12 @@ void VasioClientManager::Run() noexcept {
 }
 
 void VasioClientManager::Scan() {
+    // Lines are written after every lock below is released: the sink may block on the log file.
+    struct Events {
+        const std::function<void(const std::string&)>& sink;
+        std::vector<std::string> lines;
+        ~Events() { if (sink) for (const auto& line : lines) sink(line); }
+    } events{events_, {}};
     std::set<std::pair<std::uint32_t, std::uint32_t>> found;
     std::set<std::pair<std::uint32_t, std::uint32_t>> existingClients;
     {
@@ -124,6 +144,8 @@ void VasioClientManager::Scan() {
             if (!creation || creation == client.control->ProcessCreationTime()) return false;
             const auto key = std::make_pair(client.info.driverId, client.info.processId);
             existingClients.erase(key);
+            events.lines.push_back("Client removed: " + describeClient(client.info) +
+                " (PID reused: process creation time differs)");
             client.control->SetEngineAttached(false);
             client.control->SignalClient();
             return true;
@@ -167,6 +189,7 @@ void VasioClientManager::Scan() {
             auto control = std::shared_ptr<AudioClientMapping>(std::move(mapping));
             clients_.push_back({{key.first, key.second, std::move(processName)},
                 control, control});
+            events.lines.push_back("Client added: " + describeClient(clients_.back().info) + " (client mapping found)");
         }
         // Refresh known clients before the slower module inventory. OpenEngine
         // returns an independent view of the newly published immutable epoch.
@@ -211,6 +234,11 @@ void VasioClientManager::Scan() {
     clients_.erase(std::remove_if(clients_.begin(), clients_.end(), [&](Client& client) {
         const auto key = std::make_pair(client.info.driverId, client.info.processId);
         if (found.find(key) != found.end()) return false;
+        const bool running = std::any_of(processes.begin(), processes.end(), [&](const auto& entry) {
+            return entry.th32ProcessID == client.info.processId;
+        });
+        events.lines.push_back("Client removed: " + describeClient(client.info) +
+            (running ? " (TimoxVasio.dll missing from the module inventory)" : " (process exited)"));
         client.control->SetEngineAttached(false);
         client.control->SignalClient();
         return true;
@@ -239,5 +267,6 @@ void VasioClientManager::Scan() {
             }
             CloseHandle(process);
         }
+        events.lines.push_back("Client added: " + describeClient(clients_.back().info) + " (TimoxVasio.dll module found)");
     }
 }

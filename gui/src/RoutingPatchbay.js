@@ -631,6 +631,13 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                     { label: 'Process and channel detail', action: () => onShowProcessDetail(name) }
                 );
             }
+            // Inactive blocks ("Process not open", "Saved profile") exist only through their saved
+            // connections or profile: removing them removes the block.
+            if (['saved', 'profile'].includes(type)) items.push({ label: 'Remove this block…', critical: true, disabled,
+                action: () => {
+                    setSelectedNodeKey(key); setConnectionDialogOpen(false); setBulkOpen(false);
+                    setProcessNotice(''); onSelectRoute(null); setConfirmProcessRemoval(true);
+                } });
             if (type === 'physical') items.push({ label: 'Add a connection…', action: onCreateConnection });
             if (type === 'testSignal') items.push({ label: 'Select as source', action: () => selectSource(TEST_SIGNAL_SOURCE_ID) });
             if (['wasapi', 'wasapiApp'].includes(type)) items.push(
