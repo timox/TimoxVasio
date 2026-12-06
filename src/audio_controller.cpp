@@ -139,6 +139,16 @@ void configureVasioClients(VasioClientManager& clients, std::uint32_t bufferFram
     clients.SetDriverConfiguration(bufferFrames, sampleRate);
 }
 
+// The TimoxVasio driver's COM registration, as written by Setup.
+bool timoxVasioDriverRegistered() {
+    wchar_t path[MAX_PATH]{};
+    DWORD size = sizeof(path);
+    return RegGetValueW(HKEY_CLASSES_ROOT,
+            L"CLSID\\{A4D39126-78CB-4D89-9E0A-54494D4F5856}\\InprocServer32", nullptr,
+            RRF_RT_REG_SZ, nullptr, path, &size) == ERROR_SUCCESS &&
+        GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
+}
+
 LRESULT CALLBACK hostWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     return DefWindowProcW(window, message, wParam, lParam);
 }
@@ -630,7 +640,8 @@ AudioControllerResult AudioController::ApplyConfiguration(
     std::optional<std::uint64_t> expectedConfigurationRevision, bool preserveClockSource,bool preserveWasapiBridges,
     bool preserveNativeAudio) {
     try {
-        return Invoke([this, configuration, expectedConfigurationRevision, preserveClockSource,preserveWasapiBridges,preserveNativeAudio] {
+        return InvokeDriver([this, configuration, expectedConfigurationRevision, preserveClockSource,preserveWasapiBridges,preserveNativeAudio] {
+            if (!blockingError_.empty()) return AudioControllerResult{false, blockingError_};
             if (expectedConfigurationRevision &&
                 *expectedConfigurationRevision != configurationRevision_)
                 return AudioControllerResult{false,
@@ -648,7 +659,8 @@ AudioControllerResult AudioController::ApplyConfiguration(
 
 AudioControllerResult AudioController::StartAudio() {
     try {
-        return Invoke([this] {
+        return InvokeDriver([this] {
+            if (!blockingError_.empty()) return AudioControllerResult{false, blockingError_};
             if (!audioStoppedByCommand_ && Snapshot().state == "running")
                 return AudioControllerResult{true, {}};
             const auto result = ApplyConfigurationCore(desiredConfiguration_);
@@ -662,7 +674,8 @@ AudioControllerResult AudioController::StartAudio() {
 
 AudioControllerResult AudioController::ResetAudio() {
     try {
-        return Invoke([this] {
+        return InvokeDriver([this] {
+            if (!blockingError_.empty()) return AudioControllerResult{false, blockingError_};
             const auto result = ApplyConfigurationCore(desiredConfiguration_);
             if (result.success) {audioStoppedByCommand_ = false;ReconcileNativeOnWorker();}
             return result;
@@ -674,7 +687,7 @@ AudioControllerResult AudioController::ResetAudio() {
 
 AudioControllerResult AudioController::StopAudio() {
     try {
-        return Invoke([this] {
+        return InvokeDriver([this] {
             if (audioStoppedByCommand_) return AudioControllerResult{true, {}};
             auto status = Snapshot();
             status.state = "reconfiguring";
@@ -832,7 +845,16 @@ void AudioController::Run() noexcept {
         hostClockSource_ = AudioClockSource::Asio;
         if (!physicalHost_) throw std::runtime_error("Audio clock host factory returned null");
         RestoreApplicationProfilesOnWorker();
-        RestoreConfigurationOnWorker();
+        // Without the TimoxVasio driver the engine has nothing to do: blocking error, no audio.
+        if (!clockHostFactory_ && !timoxVasioDriverRegistered()) {
+            blockingError_ = "The TimoxVasio ASIO driver is not installed; reinstall TimoxVasio";
+            auto status = Snapshot();
+            status.state = "error";
+            status.lastError = blockingError_;
+            SetStatus(status);
+        } else {
+            RestoreConfigurationOnWorker();
+        }
         const bool notificationsAvailable=SUCCEEDED(deviceNotifications.Start());
         if (startupEvent_) SetEvent(startupEvent_);
         auto nextInventoryRefresh=std::chrono::steady_clock::time_point{};
@@ -895,6 +917,9 @@ void AudioController::Run() noexcept {
                 failed.lastError = "Physical ASIO driver reported a sample-rate change; reapply the configuration to resynchronize TimoxVasio";
                 SetStatus(failed);
             }
+            // kAsioResetRequest / kAsioBufferSizeChange: the driver asks to be reopened once.
+            if (!clockError && physicalHost_ && physicalHost_->consumeResetRequest() && !audioStoppedByCommand_)
+                ApplyConfigurationCore(desiredConfiguration_);
             if (!audioStoppedByCommand_ && (desiredConfiguration_.physicalDriverId ||
                     desiredConfiguration_.clockSource == AudioClockSource::Software)) {
                 ReconcileWasapiOnWorker();

@@ -23,6 +23,17 @@ using BufferDispatch = void (*)(void*, long, const ASIOTime*) noexcept;
 std::atomic<void*> gActiveSession{nullptr};
 BufferDispatch gBufferDispatch = nullptr;
 std::atomic<bool>* gRateChanged = nullptr;
+std::atomic<bool>* gResetRequested = nullptr;
+HWND gHostWindow = nullptr;   // the controller's window, given to the driver's init()
+
+// The driver may call back from any thread: post once to wake the controller.
+void wakeHost() noexcept { if (gHostWindow) PostMessageW(gHostWindow, WM_APP, 0, 0); }
+
+void clearSessionSignals() noexcept {
+    gRateChanged = nullptr;
+    gResetRequested = nullptr;
+    gHostWindow = nullptr;
+}
 
 void dispatchBuffer(long index, const ASIOTime* timeInfo) noexcept {
     if (void* session = gActiveSession.load(std::memory_order_acquire))
@@ -38,13 +49,21 @@ ASIOTime* asioBufferSwitchTimeInfo(ASIOTime* timeInfo, long index, ASIOBool) {
 
 void asioSampleRateChanged(ASIOSampleRate) {
     if (gRateChanged) gRateChanged->store(true, std::memory_order_release);
+    wakeHost();
 }
 
 long asioMessage(long selector, long value, void*, double*) {
     if (selector == kAsioSelectorSupported)
-        return value == kAsioSupportsTimeInfo || value == kAsioEngineVersion ? 1 : 0;
+        return value == kAsioSupportsTimeInfo || value == kAsioEngineVersion ||
+            value == kAsioResetRequest || value == kAsioBufferSizeChange ? 1 : 0;
     if (selector == kAsioSupportsTimeInfo) return 1;
     if (selector == kAsioEngineVersion) return 2;
+    // The driver asks the host to stop, dispose and reopen (ASIO SDK): the controller reapplies.
+    if (selector == kAsioResetRequest || selector == kAsioBufferSizeChange) {
+        if (gResetRequested) gResetRequested->store(true, std::memory_order_release);
+        wakeHost();
+        return 1;
+    }
     return 0;
 }
 
@@ -135,6 +154,8 @@ struct PhysicalAsioHost::Session {
     std::vector<const float*> inputPointers;
     std::vector<float*> outputPointers;
     std::atomic<bool> sampleRateChanged{false};
+    std::atomic<bool> resetRequested{false};
+    HWND hostWindow = nullptr;
     std::uint64_t timingFrequency = 0;
     std::uint64_t timingPeriodTicks = 0;
     std::uint64_t previousCallbackStart = 0; // Physical callback thread only.
@@ -241,7 +262,7 @@ struct PhysicalAsioHost::Session {
         if (buffersCreated) driver->disposeBuffers();
         if (gActiveSession.load(std::memory_order_acquire) == this) {
             gActiveSession.store(nullptr, std::memory_order_release);
-            gRateChanged = nullptr;
+            clearSessionSignals();
         }
         drivers.asioCloseDriver(driverIndex);
     }
@@ -306,6 +327,7 @@ bool PhysicalAsioHost::open(const std::wstring& id, void* systemHandle,
         return false;
     }
     pending->driver = static_cast<IASIO*>(instance);
+    pending->hostWindow = static_cast<HWND>(systemHandle);
     if (pending->driver->init(systemHandle) != ASIOTrue) {
         char message[128]{};
         pending->driver->getErrorMessage(message);
@@ -412,6 +434,10 @@ bool PhysicalAsioHost::refreshCapabilities(PhysicalAsioCapabilities& capabilitie
         if (driver.canSampleRate(rate) == ASE_OK) refreshed.supportedSampleRates.push_back(rate);
     capabilities = std::move(refreshed);
     return true;
+}
+
+bool PhysicalAsioHost::consumeResetRequest() noexcept {
+    return session_ && session_->resetRequested.exchange(false, std::memory_order_acq_rel);
 }
 
 bool PhysicalAsioHost::consumeSampleRateChange() noexcept {
@@ -597,12 +623,14 @@ bool PhysicalAsioHost::start(std::uint32_t bufferFrames,
         static_cast<Session*>(state)->Process(index, timeInfo);
     };
     gRateChanged = &session.sampleRateChanged;
+    gResetRequested = &session.resetRequested;
+    gHostWindow = session.hostWindow;
     const ASIOError createResult = session.driver->createBuffers(session.buffers.data(),
         static_cast<long>(session.buffers.size()), static_cast<long>(bufferFrames), &session.callbacks);
     if (createResult != ASE_OK) {
         error = DescribeAsioFailure(*session.driver, "createBuffers", createResult);
         gActiveSession.store(nullptr, std::memory_order_release);
-        gRateChanged = nullptr;
+        clearSessionSignals();
         return false;
     }
     session.buffersCreated = true;
@@ -612,7 +640,7 @@ bool PhysicalAsioHost::start(std::uint32_t bufferFrames,
             session.driver->disposeBuffers();
             session.buffersCreated = false;
             gActiveSession.store(nullptr, std::memory_order_release);
-            gRateChanged = nullptr;
+            clearSessionSignals();
             return false;
         }
     }
@@ -629,7 +657,7 @@ bool PhysicalAsioHost::start(std::uint32_t bufferFrames,
         session.driver->disposeBuffers();
         session.buffersCreated = false;
         gActiveSession.store(nullptr, std::memory_order_release);
-        gRateChanged = nullptr;
+        clearSessionSignals();
         return false;
     }
     session.started = true;
@@ -652,7 +680,7 @@ void PhysicalAsioHost::stop() noexcept {
     }
     if (gActiveSession.load(std::memory_order_acquire) == &session)
         gActiveSession.store(nullptr, std::memory_order_release);
-    gRateChanged = nullptr;
+    clearSessionSignals();
 }
 
 void PhysicalAsioHost::close() noexcept { session_.reset(); }

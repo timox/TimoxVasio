@@ -92,6 +92,8 @@ public:
     virtual bool refreshCapabilities(AudioClockCapabilities& capabilities, std::string& error) = 0;
     virtual bool consumeSampleRateChange() noexcept = 0;
     virtual std::uint32_t consumeErrorCode() noexcept { return 0; }
+    // ASIO kAsioResetRequest or kAsioBufferSizeChange received since the last call.
+    virtual bool consumeResetRequest() noexcept { return false; }
     virtual AudioClockTimingCounters consumeTimingCounters() noexcept = 0;
     virtual void setStageMeasurementsEnabled(bool enabled) noexcept = 0;
     virtual StageTimingCounters consumeOutputCopyStageCounters() noexcept = 0;

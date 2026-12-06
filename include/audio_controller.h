@@ -17,6 +17,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <future>
@@ -164,8 +165,31 @@ public:
     AudioBufferHealthSnapshot ReadBufferHealth() const;
     AudioControllerResult SetPerformanceMeasurementsEnabled(bool enabled);
     PerformanceMeasurementsSnapshot ReadPerformanceMeasurements() const;
+    // A driver call exceeded the limit and has not returned yet (ASIO calls cannot be interrupted).
+    bool DriverNotResponding() const noexcept { return driverNotResponding_.load(); }
 
 private:
+    static constexpr auto kDriverCallLimit = std::chrono::seconds(5);
+    // Runs on the worker like Invoke; the caller stops waiting after kDriverCallLimit.
+    template<class Function>
+    AudioControllerResult InvokeDriver(Function&& function) {
+        auto task = std::make_shared<std::packaged_task<AudioControllerResult()>>(
+            [this, function = std::forward<Function>(function)]() mutable {
+                auto result = function();
+                driverNotResponding_.store(false);
+                return result;
+            });
+        auto future = task->get_future();
+        {
+            std::lock_guard<std::mutex> lock(queueMutex_);
+            if (!accepting_) throw std::runtime_error("Audio controller is not running");
+            queue_.emplace_back([task] { (*task)(); });
+        }
+        SetEvent(queueEvent_);
+        if (future.wait_for(kDriverCallLimit) == std::future_status::ready) return future.get();
+        driverNotResponding_.store(true);
+        return {false, "The ASIO driver is not responding (no reply within 5 s)"};
+    }
     template<class Function>
     auto Invoke(Function&& function) -> decltype(function()) {
         using Result = decltype(function());
@@ -200,6 +224,8 @@ private:
     mutable std::mutex queueMutex_;
     std::deque<std::function<void()>> queue_;
     bool accepting_ = false;
+    std::atomic<bool> driverNotResponding_{false};
+    std::string blockingError_;   // set once at start, e.g. TimoxVasio driver not installed
     bool stopping_ = false;
     HANDLE queueEvent_ = nullptr;
     HANDLE startupEvent_ = nullptr;

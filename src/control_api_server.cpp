@@ -848,6 +848,11 @@ struct ControlApiServer::Impl {
         Json bufferFrames = state.bufferFrames ? Json(*state.bufferFrames) : Json(nullptr);
         Json lastError = state.lastError.empty() ? Json(nullptr) :
             Json{{"code", "AUDIO_CONFIGURATION_FAILED"}, {"message", state.lastError}, {"operation", "apply"}};
+        // Shown as it is while a blocked driver call has not returned.
+        const bool driverNotResponding = controller.DriverNotResponding();
+        if (driverNotResponding)
+            lastError = {{"code", "ASIO_DRIVER_NOT_RESPONDING"},
+                {"message", "The ASIO driver is not responding"}, {"operation", "apply"}};
         Json routes = Json::array();
         for (const auto& route : state.routes) routes.push_back(routeJson(route));
         Json configuredRoutes = Json::array();
@@ -872,7 +877,7 @@ struct ControlApiServer::Impl {
         return Json{{"apiVersion", "1.1"}, {"configurationRevision", state.configurationRevision},
             {"capabilities", std::move(capabilities)},
             {"routeEndpoints", std::move(routeEndpoints)},
-            {"engine", {{"state", state.state}, {"version", TIMOX_ENGINE_VERSION},
+            {"engine", {{"state", driverNotResponding ? std::string("error") : state.state}, {"version", TIMOX_ENGINE_VERSION},
                          {"revision", TIMOX_ENGINE_REVISION}, {"clockSource", clockSourceJson(state)},
                          {"clockCapabilities", clockCapabilitiesJson(state)}, {"physicalDriverId", std::move(physicalId)},
                          {"sampleRate", std::move(sampleRate)}, {"bufferFrames", std::move(bufferFrames)},
