@@ -247,6 +247,8 @@ function App() {
             badgeType: bridge.kind === 'processLoopback' ? 'wasapiApp' : 'wasapi', kind: capture ? 'wasapi-capture' : 'wasapi-render',
             label: `${appName || deviceName || bridge.id} · ${bridge.enabled === false ? 'disabled' : runtime?.state || 'pending'}`,
             bridgeKind: bridge.kind, enabled: bridge.enabled !== false,
+            // Processes this copy captures: a plug-in host's zone may sit under this block.
+            processIds: runtime?.matchedProcessIds || (bridge.processId ? [bridge.processId] : []),
             resolvedEndpointId: endpointId || null,
             endpoints: [...ports.values()].map(port => appName
                 ? { ...port, name: `${appName} · ${({ 1: 'L', 2: 'R' })[port.channel] || port.channel}` } : port) };

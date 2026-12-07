@@ -29,11 +29,28 @@ export function useCableLabelLayout(graphRef, getNodes) {
         const layout = () => {
             frame = undefined;
             const paths = new Map([...graph.querySelectorAll('.react-flow__edge-path')].map(path => [path.id, path]));
-            const occupied = getNodes().flatMap(node => {
+            // A child node's position is relative to its parent: add the parents' positions.
+            const nodes = getNodes();
+            const byId = new Map(nodes.map(node => [node.id, node]));
+            const origin = node => {
+                let x = 0, y = 0;
+                for (let item = node; item; item = byId.get(item.parentId)) { x += item.position.x; y += item.position.y; }
+                return { x, y };
+            };
+            const occupied = nodes.flatMap(node => {
                 const { width, height } = node.measured || {};
                 if (!width || !height) return [];
-                return [{ x: node.position.x + width / 2, y: node.position.y + height / 2, width, height }];
+                const { x, y } = origin(node);
+                return [{ x: x + width / 2, y: y + height / 2, width, height }];
             });
+            // Text a node draws outside its box (a card's side labels) is occupied too.
+            for (const element of graph.querySelectorAll('[data-label-obstacle]')) {
+                const node = byId.get(element.closest('.react-flow__node')?.dataset.id);
+                const { offsetWidth: width, offsetHeight: height } = element;
+                if (!node || !width || !height) continue;
+                const { x, y } = origin(node);
+                occupied.push({ x: x + element.offsetLeft + width / 2, y: y + element.offsetTop + height / 2, width, height });
+            }
             const labels = [...graph.querySelectorAll('[data-cable-label]')];
             for (const label of labels.filter(label => label.dataset.meterPosition !== undefined)) {
                 const path = paths.get(label.dataset.cableLabel);

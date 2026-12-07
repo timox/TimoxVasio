@@ -5,3 +5,5 @@
 }
 
 .patchbay .routing-cable-label.test-signal-label { color: var(--routing-test-signal); }
+/* Cables to a card are raised (child nodes) to layer 2: their labels stay above every cable. */
+.patchbay .react-flow__edgelabel-renderer { z-index: var(--layer-3); }

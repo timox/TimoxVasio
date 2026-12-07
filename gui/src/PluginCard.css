@@ -1,0 +1,28 @@
+/* A simplified block: block header, the strip, no port list. Points and side labels sit on its edges. */
+.patchbay .patchbay-flow .plugin-card {
+    position: relative;
+    box-sizing: border-box;
+    width: 100%;
+    overflow: visible;
+}
+.patchbay .patchbay-flow .plugin-card .patchbay-capacity { border-bottom: 0; }
+.patchbay .plugin-card-side {
+    position: absolute;
+    top: 0;
+    font-size: var(--text-kicker-size);
+    line-height: var(--text-kicker-line);
+    font-weight: var(--weight-badge);
+    letter-spacing: var(--tracking-badge);
+    text-transform: uppercase;
+    color: var(--block-accent, var(--block-tint, var(--routing-outline)));
+    white-space: nowrap;
+}
+.patchbay .plugin-card-side.in-host { color: var(--text-muted); }
+.patchbay .plugin-card-side.target { right: calc(100% + var(--handle-size)); }
+.patchbay .plugin-card-side.source { left: calc(100% + var(--handle-size)); }
+.patchbay .patchbay-flow .plugin-card-handle.in-host.react-flow__handle {
+    border-style: dotted;
+    border-color: var(--text-muted);
+    background: var(--surface-inset);
+    cursor: default;
+}

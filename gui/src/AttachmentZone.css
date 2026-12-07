@@ -1,0 +1,21 @@
+.patchbay .patchbay-attachment-zone {
+    --zone-accent: var(--block-accent, var(--block-tint, var(--routing-outline)));
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    border: 1px dashed color-mix(in srgb, var(--zone-accent) var(--attachment-zone-border), transparent);
+    border-radius: var(--radius-card);
+    position: relative;
+    overflow: hidden;
+    pointer-events: none;
+}
+/* The block's area stays clear: the fill is the shadow spread around a hole of the block's size. */
+.patchbay .patchbay-attachment-zone-hole {
+    position: absolute;
+    top: calc(var(--attachment-zone-inset) - 1px);
+    left: calc(var(--attachment-zone-inset) - 1px);
+    width: var(--attachment-hole-width, 0px);
+    height: var(--attachment-hole-height, 0px);
+    border-radius: var(--radius-card);
+    box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--zone-accent) var(--attachment-zone-fill), transparent);
+}

@@ -446,30 +446,60 @@ test('SCMixer ConAPI annotates scsynth ports without adding endpoints', async ()
     } finally { await act(async () => root.unmount()); container.remove(); }
 });
 
-test('inserts are shown without attachment edge until the zone exists', async () => {
+test('inserts of one host are cards in one zone under the host block, without blocks of their own', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const container = document.createElement('div'); document.body.appendChild(container);
     const root = createRoot(container);
     const previousBBox = SVGElement.prototype.getBBox;
     SVGElement.prototype.getBBox = () => ({ x: 0, y: 0, width: 90, height: 14 });
     const reports = [31, 32].map(pid => ({
-        clientId: String(pid), processId: pid, displayName: `Insert ${pid}`,
-        attachment: { kind: 'pluginInsert', hostProcessId: 20, hostProcessName: 'Host.exe', label: `Track ${pid}`, transport: 'sharedMemory' },
-        sources: [], outputs: [{ name: 'Return', outputChannels: [1], hostSide: 'replacesTrackOutput', active: false }]
+        clientId: String(pid), processId: pid, processName: 'Relay.exe', displayName: `Insert ${pid}`,
+        attachment: { kind: 'pluginInsert', label: `Track ${pid}`, transport: 'sharedMemory', verified: true,
+            pluginProcess: { processId: 40 + pid, processStart: '2', processName: 'Plugin.exe' },
+            hostApplication: { processId: 20, processStart: '1', processName: 'Host.exe' } },
+        sources: pid === 31 ? [{ id: 'in', name: 'Copy', inputChannels: [1, 2], gain: 1, mute: false }] : [],
+        outputs: [{ name: 'Return', outputChannels: [1, 2], hostSide: 'replacesTrackOutput', active: false }]
     }));
-    const group = pid => ({ id: `virtual:TimoxVasio:${pid}:output`, clientPid: pid,
-        kind: 'virtual-output', label: `Process · PID ${pid}`, endpoints: [
-            { id: `virtual:TimoxVasio:${pid}:output:1`, name: 'Out 1', channel: 1 }] });
-    const render = pids => act(async () => root.render(<RoutingPatchbay routes={[]} sourceGroups={pids.map(group)} clientRoutings={reports} />));
+    const group = (pid, side) => ({ id: `virtual:TimoxVasio:${pid}:${side}`, clientPid: pid,
+        kind: `virtual-${side}`, label: `Process · PID ${pid}`, endpoints: [1, 2].map(channel =>
+            ({ id: `virtual:TimoxVasio:${pid}:${side}:${channel}`, name: `${side} ${channel}`, channel })) });
+    const route = { id: 'feed', sourceEndpointId: 'virtual:TimoxVasio:20:output:1',
+        destinationEndpointId: 'virtual:TimoxVasio:31:input:1' };
+    const render = (pids, routes = [], routeVisuals = {}) => act(async () => root.render(<RoutingPatchbay routes={routes} routeVisuals={routeVisuals}
+        sourceGroups={pids.map(pid => group(pid, 'output'))} destinationGroups={pids.map(pid => group(pid, 'input'))}
+        clientRoutings={reports} />));
     try {
-        await render([31,32]);
-        // Step 1: no attachment edge or band; each insert is provisionally an ordinary block.
+        // The host has no block yet: no zone.
+        await render([31, 32]);
+        expect(container.querySelectorAll('.patchbay-attachment-zone')).toHaveLength(0);
+        // The host block appears: one zone, child of that block, holding one card per insert, and no edge.
+        await render([31, 32, 20]);
+        const zones = container.querySelectorAll('.react-flow__node-attachment-zone');
+        expect(zones).toHaveLength(1);
+        expect(zones[0].getAttribute('data-id')).toBe('attachment-zone:process:virtual:TimoxVasio:20');
+        expect(zones[0].querySelector('.patchbay-attachment-zone.process')).not.toBeNull();
         expect(container.querySelectorAll('.react-flow__edge')).toHaveLength(0);
-        expect(container.querySelectorAll('[data-id^="band:"], [data-id^="host-process:"]')).toHaveLength(0);
-        expect(container.querySelectorAll('.patchbay-interface')).toHaveLength(2);
-        expect(container.textContent).toContain('Insert 31');
-        await render([31,32,20]);
-        expect(container.querySelectorAll('.patchbay-interface')).toHaveLength(3);
+        // The host block stays an ordinary block; the inserts have no block of their own.
+        expect(container.querySelector('.patchbay-interface[data-node-key="process:virtual:TimoxVasio:20"]')).not.toBeNull();
+        expect(container.querySelectorAll('.patchbay-interface:not(.plugin-card)')).toHaveLength(1);
+        const cards = [...container.querySelectorAll('.plugin-card')];
+        expect(cards.map(card => card.textContent)).toEqual([
+            'RELAIPlugin.exePID 71RELAI-inRELAI-out', 'RELAIPlugin.exePID 72RELAI-inRELAI-out']);
+        expect(cards[0].getAttribute('title')).toBe('Track 31 · Relay.exe · PID 31');
+        // Routed points accept cables; points left in the host are grey and do not.
+        expect(cards[0].querySelectorAll('.plugin-card-handle.in-host')).toHaveLength(2);
+        expect(cards[0].querySelector('[data-handleid="virtual:TimoxVasio:31:input:1"]').classList.contains('connectable')).toBe(true);
+        expect(cards[1].querySelector('[data-handleid="virtual:TimoxVasio:32:input:1"]').classList.contains('connectable')).toBe(false);
+        // A route to a card is an ordinary cable to its point.
+        await render([31, 32, 20], [route]);
+        expect(container.querySelectorAll('.react-flow__edge')).toHaveLength(1);
+        // No default label on a card's cable; a label given in Appearance is shown.
+        expect(container.querySelector('.routing-cable-label')).toBeNull();
+        await render([31, 32, 20], [route], { [JSON.stringify([route.sourceEndpointId, route.destinationEndpointId])]: { label: 'Feed' } });
+        expect(container.querySelector('.routing-cable-label')?.textContent).toBe('Feed');
+        // Every insert gone: the zone and its cards are removed.
+        await act(async () => root.render(<RoutingPatchbay routes={[]} sourceGroups={[group(20, 'output')]} clientRoutings={[]} />));
+        expect(container.querySelectorAll('.patchbay-attachment-zone, .plugin-card')).toHaveLength(0);
     } finally {
         await act(async () => root.unmount()); container.remove();
         if (previousBBox) SVGElement.prototype.getBBox = previousBBox;

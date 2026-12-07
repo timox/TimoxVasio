@@ -1,11 +1,11 @@
-.patchbay .patchbay-interface.physical { --block-tint: var(--routing-asio); }
-.patchbay .patchbay-interface.process { --block-tint: var(--routing-process); }
-.patchbay .patchbay-interface.wasapi { --block-tint: var(--routing-wasapi); }
-.patchbay .patchbay-interface.wasapiApp { --block-tint: var(--routing-copy); }
-.patchbay .patchbay-interface.profile { --block-tint: var(--routing-profile); }
-.patchbay .patchbay-interface.saved { --block-tint: var(--routing-saved); }
-.patchbay .patchbay-interface.scmixer { --block-tint: var(--routing-scmixer); }
-.patchbay .patchbay-interface.testSignal { --block-tint: var(--routing-test-signal); }
+.patchbay :is(.patchbay-interface, .patchbay-attachment-zone, .plugin-card).physical { --block-tint: var(--routing-asio); }
+.patchbay :is(.patchbay-interface, .patchbay-attachment-zone, .plugin-card).process { --block-tint: var(--routing-process); }
+.patchbay :is(.patchbay-interface, .patchbay-attachment-zone, .plugin-card).wasapi { --block-tint: var(--routing-wasapi); }
+.patchbay :is(.patchbay-interface, .patchbay-attachment-zone, .plugin-card).wasapiApp { --block-tint: var(--routing-copy); }
+.patchbay :is(.patchbay-interface, .patchbay-attachment-zone, .plugin-card).profile { --block-tint: var(--routing-profile); }
+.patchbay :is(.patchbay-interface, .patchbay-attachment-zone, .plugin-card).saved { --block-tint: var(--routing-saved); }
+.patchbay :is(.patchbay-interface, .patchbay-attachment-zone, .plugin-card).scmixer { --block-tint: var(--routing-scmixer); }
+.patchbay :is(.patchbay-interface, .patchbay-attachment-zone, .plugin-card).testSignal { --block-tint: var(--routing-test-signal); }
 
 .patchbay .patchbay-flow .patchbay-interface {
     border-color: var(--routing-outline);

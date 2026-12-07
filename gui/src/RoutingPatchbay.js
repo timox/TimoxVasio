@@ -16,6 +16,8 @@ import { belongsToApplication, describeEndpoint, isWasapiEndpoint, meterFraction
 import { usePatchbayLayout } from './patchbay-layout-preferences';
 import { useCableLabelLayout } from './patchbay-label-layout';
 import PatchbayGraphToolbar from './PatchbayGraphToolbar';
+import AttachmentZone, { attachmentZoneHeight, clearAttachmentZones, placeAttachmentZones } from './AttachmentZone';
+import PluginCard from './PluginCard';
 
 const emptyProfiles = [];
 export const TEST_SIGNAL_SOURCE_ID = 'test-signal:source';
@@ -40,7 +42,7 @@ const ChannelSearch = ({ label, groups, value, onChange }) => {
 };
 
 const PatchbayFlowNode = ({ data }) => data.render();
-const flowNodeTypes = { patchbay: PatchbayFlowNode };
+const flowNodeTypes = { patchbay: PatchbayFlowNode, 'attachment-zone': AttachmentZone, 'plugin-card': PluginCard };
 const flowEdgeTypes = { 'routing-link': RoutingEdge };
 
 const RouteLabelInput = ({ label, defaultLabel, onChange }) => {
@@ -85,21 +87,34 @@ const PatchbayAutoFit = ({ visibleKey }) => {
 const PatchbayCanvas = ({ modelNodes, edges, visibleKey, layoutResetVersion, onSavePosition,
     disabled, validConnection, onConnect, onReconnect, onEdgeClick, onPaneContextMenu,
     onNodeContextMenu, onEdgeContextMenu }) => {
-    const [nodes, setNodes, onNodesChange] = useNodesState(modelNodes);
+    const [nodes, setNodes, applyNodeChanges] = useNodesState(modelNodes);
+    // Zones follow the measured size of their block: placed again whenever it changes.
+    const onNodesChange = React.useCallback(changes => {
+        applyNodeChanges(changes);
+        if (changes.some(change => change.type === 'dimensions')) setNodes(placeAttachmentZones);
+    }, [applyNodeChanges, setNodes]);
     const previousResetVersion = useRef(layoutResetVersion);
     React.useEffect(() => {
         const resetPositions = previousResetVersion.current !== layoutResetVersion;
         previousResetVersion.current = layoutResetVersion;
         setNodes(current => {
             const existing = new Map(current.map(node => [node.id, node]));
-            return modelNodes.map(node => {
+            return placeAttachmentZones(modelNodes.map(node => {
                 const old = existing.get(node.id);
                 return old ? { ...old, ...node,
-                    position: resetPositions ? node.position : old.position,
+                    position: resetPositions || node.parentId ? node.position : old.position,
                     measured: old.measured } : node;
-            });
+            }));
         });
     }, [modelNodes, layoutResetVersion, setNodes]);
+    // A zone that appears, grows or is dropped over blocks pushes them under it; once a drag ends.
+    React.useEffect(() => {
+        if (nodes.some(node => node.dragging)) return;
+        const moved = clearAttachmentZones(nodes);
+        if (!moved.size) return;
+        setNodes(current => current.map(node => moved.has(node.id) ? { ...node, position: moved.get(node.id) } : node));
+        moved.forEach((position, id) => onSavePosition(id, position));
+    }, [nodes, setNodes, onSavePosition]);
     return <ReactFlow nodes={nodes} edges={edges} nodeTypes={flowNodeTypes} edgeTypes={flowEdgeTypes}
         fitView fitViewOptions={graphFitOptions} minZoom={0.45} maxZoom={2}
         panOnDrag zoomOnScroll={false} zoomOnPinch zoomOnDoubleClick={false}
@@ -668,9 +683,28 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         ] });
     }
 
+    // Plug-in inserts attached to a host process, grouped under the host's block. The host is the
+    // engine-resolved hostApplication; its block is the ASIO client or process copy with that PID.
+    // The publishing client draws no block: it is a card in the host's zone, its ports the card's points.
+    const nodePids = node => new Set([...node.inputs, ...node.outputs].flatMap(group => [group.clientPid,
+        ...(group.processIds || []), ...group.endpoints.map(port => describeEndpoint(port).processId)]));
+    const attachedByHost = new Map();
+    const cardHost = new Map();
+    for (const report of clientRoutings) {
+        const hostPid = report.attachment?.kind === 'pluginInsert' ? report.attachment.hostApplication?.processId : null;
+        if (hostPid == null) continue;
+        const host = nodes.find(node => nodePids(node).has(hostPid));
+        const client = nodes.find(node => nodePids(node).has(report.processId));
+        if (!host || !client || host === client || cardHost.has(client.key)) continue;
+        if (!attachedByHost.has(host.key)) attachedByHost.set(host.key, []);
+        attachedByHost.get(host.key).push({ report, client });
+        cardHost.set(client.key, host.key);
+    }
+    const zoneHeights = new Map([...attachedByHost].map(([key, reports]) => [key, attachmentZoneHeight(reports.length)]));
+    const zoneOffset = readThemeNumber('--attachment-zone-offset') || 0;
     const columnY = [30, 30, 30];
     const defaultNodeWidth = patchbayNodeWidth();
-    const flowNodes = nodes.map(node => {
+    const flowNodes = nodes.filter(node => !cardHost.has(node.key)).map(node => {
         const fullNode = allNodesByKey.get(node.key);
         const duplexDriver = fullNode.physicalDriverId && fullNode.inputs.length && fullNode.outputs.length;
         const column = !duplexDriver && ['physical', 'wasapi', 'wasapiApp', 'testSignal'].includes(node.type)
@@ -681,7 +715,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         const disclosureHeight = showPortDisclosure && portPresentation.get(node.key).unusedCount && node.type !== 'testSignal' ? 30 : 0;
         const blockHeight = (collapsed ? 66 : 82 + portCount * 35 + disclosureHeight) + (node.type === 'testSignal' ? 74 : 0);
         const base = { x: 30 + column * (defaultNodeWidth + 75), y: columnY[column] };
-        columnY[column] += blockHeight + 36;
+        columnY[column] += blockHeight + 36 + (zoneHeights.has(node.key) ? zoneHeights.get(node.key) + zoneOffset : 0);
         const layout = layoutFor(node.key);
         const handleLayoutKey = collapsed ? 'collapsed' : [...node.inputs, ...node.outputs].map(group =>
             `${group.id}[${group.endpoints.map(endpoint => endpoint.id).join(',')}]`).join('|');
@@ -690,7 +724,39 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                 layoutColumn: column, layoutHeight: blockHeight, handleLayoutKey },
             draggable: true, selectable: false };
     });
-    const visibleNodeKeys = new Set(flowNodes.map(node => node.id));
+    // Children after their block (React Flow requirement). A zone is placed by placeAttachmentZones.
+    const zoneNodes = flowNodes.filter(node => attachedByHost.has(node.id)).map(block => {
+        const host = nodes.find(node => node.key === block.id);
+        return { id: `attachment-zone:${block.id}`, type: 'attachment-zone', parentId: block.id,
+            position: { x: 0, y: 0 },
+            style: { width: defaultNodeWidth, height: block.data.layoutHeight + zoneOffset + zoneHeights.get(block.id), pointerEvents: 'none' },
+            draggable: false, selectable: false, connectable: false, focusable: false,
+            data: { hostOnly: true, blockType: host.type, cardCount: attachedByHost.get(block.id).length, label: layoutFor(block.id).label || host.label,
+                palette: blockPalette(blockAppearanceFor(block.id)?.palette), handleLayoutKey: '' } };
+    });
+    // A point is routed by TimoxVasio when a published port with that channel is active; otherwise
+    // the channel stays in the host.
+    const cardHeight = readThemeNumber('--attachment-card-height') || 0;
+    const cardGap = readThemeNumber('--attachment-card-gap') || 0;
+    const zonePadding = readThemeNumber('--attachment-zone-padding') || 0;
+    const cardNodes = zoneNodes.flatMap(zone => attachedByHost.get(zone.parentId).map(({ report, client }, index) => {
+        const full = allNodesByKey.get(client.key) || client;
+        const points = (groups, ports, channels) => groups.flatMap(group => group.endpoints).map(endpoint => ({
+            id: endpoint.id, disabled,
+            active: (ports || []).some(port => port.active !== false && port[channels].includes(endpoint.channel)) }));
+        const inputs = points(full.inputs, report.sources, 'inputChannels');
+        const outputs = points(full.outputs, report.outputs, 'outputChannels');
+        const plugin = report.attachment.pluginProcess;
+        return { id: client.key, type: 'plugin-card', parentId: zone.id,
+            position: { x: zonePadding, y: zonePadding + index * (cardHeight + cardGap) }, // placed by placeAttachmentZones
+            style: { width: defaultNodeWidth },
+            draggable: false, selectable: false, focusable: false,
+            data: { hostOnly: true, blockType: zone.data.blockType, palette: zone.data.palette, cardIndex: index,
+                processName: plugin?.processName || report.processName, processId: plugin?.processId,
+                title: `${report.attachment.label} · ${report.processName} · PID ${report.processId}`, inputs, outputs,
+                handleLayoutKey: [...inputs, ...outputs].map(point => `${point.id}:${point.active}`).join('|') } };
+    }));
+    const visibleNodeKeys = new Set([...flowNodes, ...cardNodes].map(node => node.id));
     const visibleKey = flowNodes.map(node => node.id).sort().join('|') +
         `:${connectedOnly}:${effectiveFocusPairId}:${sourceSearch}:${destinationSearch}`;
     const cableHitWidth = readThemeNumber('--cable-hit-width');
@@ -734,7 +800,9 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                 strokeDasharray: routeType === 'wasapi' ? 'none' : route.mute ? 'var(--cable-dash-muted)' : state === 'pending' ? 'var(--cable-dash-pending)' : undefined },
             data: { routeType, testSignalFlowing, outgoingStyle: outgoing.id, levelFraction, showFlow: outgoing.id === 'flow' && signalFlowing,
                 meterCode: customLabel ? Array.from(customLabel).slice(0, 2).join('') : stereoSide || (routeType === 'wasapi' ? 'WA' : 'AS'),
-                label: `${customLabel || defaultRouteLabel(route)}${route.gainDb > 0 ? ' ▲' : ''}` },
+                // A card's cables carry no default label: only one given in Appearance.
+                label: customLabel || !(cardHost.has(source) || cardHost.has(target))
+                    ? `${customLabel || defaultRouteLabel(route)}${route.gainDb > 0 ? ' ▲' : ''}` : '' },
             ariaLabel: `${routeType === 'wasapi' ? 'WASAPI bridge' : 'ASIO'}${stereoSide ? ` ${stereoSide} channel` : ''}: ${describeRoute(route)}${testSignalFlowing ? ' · test signal flowing' : signalFlowing ? ' · estimated signal from source level and gain' : ''}` };
     }).filter(Boolean);
     const meterBundles = new Map(), circuitBundles = new Map();
@@ -766,7 +834,9 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         const destinationGroup = destinationGroupByEndpoint.get(route.destinationEndpointId);
         const source = sourceGroup && groupKey('source', sourceGroup);
         const target = destinationGroup && groupKey('destination', destinationGroup);
-        return visibleNodeKeys.has(source) && visibleNodeKeys.has(target) ? { source, target } : null;
+        // A card's cables lay out against its host's block.
+        return visibleNodeKeys.has(source) && visibleNodeKeys.has(target)
+            ? { source: cardHost.get(source) || source, target: cardHost.get(target) || target } : null;
     }).filter(Boolean);
     const validFlowConnection = connection => {
         const sourceGroup = sourceGroupByEndpoint.get(connection.sourceHandle);
@@ -775,7 +845,16 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
             isConnectionAllowed(connection.sourceHandle, connection.targetHandle);
     };
     const autoArrange = () => {
-        const arranged = arrangePatchbayNodes(getNodes(), layoutEdges);
+        // A block with a zone occupies down to the zone's bottom, so nothing is placed under the zone.
+        const current = getNodes();
+        const zones = new Map(current.filter(node => node.parentId).map(node => [node.parentId, node]));
+        const arranged = arrangePatchbayNodes(current.filter(node => !node.parentId).map(node => {
+            const zone = zones.get(node.id);
+            if (!zone) return node;
+            const blockHeight = node.measured?.height ?? node.data?.layoutHeight ?? 0;
+            return { ...node, measured: { ...node.measured,
+                height: Math.max(blockHeight, zone.position.y + (zone.style?.height || 0)) } };
+        }), layoutEdges);
         setNodeLayout(current => {
             const next = { ...current };
             const models = new Map(nodes.map(node => [node.key, node]));
@@ -863,7 +942,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                     }
                 }
             }}>
-            <PatchbayCanvas modelNodes={flowNodes} edges={flowEdges}
+            <PatchbayCanvas modelNodes={zoneNodes.length ? [...flowNodes, ...zoneNodes, ...cardNodes] : flowNodes} edges={flowEdges}
                 visibleKey={flowNodes.length ? visibleKey : ''} layoutResetVersion={layoutResetVersion}
                 disabled={disabled} validConnection={validFlowConnection}
                 onSavePosition={saveNodePosition}

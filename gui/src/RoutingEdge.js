@@ -52,7 +52,7 @@ const RoutingLinkDrawing = ({ id, sourceX, sourceY, targetX, targetY, sourcePosi
                 <rect className="routing-cable-meter-fill" data-testid="cable-meter-fill" x="16" y={26 - meterHeight} width="10" height={meterHeight} rx="2" fill={style?.stroke} />
                 <path d="M29 8h4m-4 8.5h4m-4 8.5h4" stroke="var(--cable-meter-graduation)" />
                 <text x="22" y="37" className="routing-cable-meter-code">{data.meterCode}</text>
-            </svg> : <div className={`routing-cable-label ${data.routeType}${data.testSignalFlowing ? ' test-signal-label' : ''} nodrag nopan`}
+            </svg> : data.label && <div className={`routing-cable-label ${data.routeType}${data.testSignalFlowing ? ' test-signal-label' : ''} nodrag nopan`}
                 data-cable-label={id} data-label-x={labelX} data-label-y={labelY}
                 data-label-text={`${data.label}${data.testSignalFlowing ? ' · Test signal' : ''}`}
                 style={{ left: labelX, top: labelY, '--cable-label-outline': style?.stroke }} aria-hidden="true">
