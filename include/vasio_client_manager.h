@@ -45,6 +45,11 @@ public:
     std::uint64_t Revision() const noexcept { return revision_.load(); }
     // Auto-reset event signalled after each revision; the audio controller waits on it.
     HANDLE ChangedEvent() const noexcept { return changedEvent_; }
+    // Called after each revision (must only enqueue). May be set or cleared at any time.
+    void SetChangeListener(std::function<void()> listener) {
+        std::lock_guard<std::mutex> lock(listenerMutex_);
+        changed_ = std::move(listener);
+    }
 
 private:
     friend struct IsolatedAsioClients;
@@ -73,6 +78,8 @@ private:
     mutable std::mutex mutex_;
     std::vector<Client> clients_;
     std::function<void(const std::string&)> events_;
+    std::mutex listenerMutex_;
+    std::function<void()> changed_;
     std::uint32_t preferredBufferFrames_{256};
     std::uint32_t sampleRate_{};
     bool shutdownReserved_ = false;

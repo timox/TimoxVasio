@@ -262,17 +262,18 @@ int wmain(int argc, wchar_t** argv) {
     passed = require(static_cast<bool>(websocket.connect()), "WebSocket accepts the documented subprotocol") && passed;
     std::string websocketMessage;
     if (websocket.is_open()) {
-        websocket.read(websocketMessage); // Initial engine.status
-        websocket.read(websocketMessage); // Initial audio.testSignal.changed
-        websocket.read(websocketMessage); // Initial pwar.client.status
-        websocket.read(websocketMessage); // Initial devices.changed
-        websocket.read(websocketMessage); // Initial audio.stereoPairs.changed
-        websocket.read(websocketMessage); // Initial client.routing.changed
+        // Events are pushed at any time: a reply is recognized by its id, not by its position.
+        const auto acknowledged = [&](const std::string& id) {
+            for (int message = 0; message < 32; ++message) {
+                if (websocket.read(websocketMessage) != httplib::ws::Text) return false;
+                const auto response = nlohmann::json::parse(websocketMessage);
+                if (response.value("id", std::string{}) == id) return response.value("success", false);
+            }
+            return false;
+        };
         passed = require(websocket.send(R"({"id":"measure-on","command":"performance.measurements.set","payload":{"enabled":true}})"),
             "WebSocket accepts stage measurement enable") && passed;
-        passed = require(websocket.read(websocketMessage) == httplib::ws::Text &&
-            nlohmann::json::parse(websocketMessage).value("success", false),
-            "stage measurement enable is acknowledged") && passed;
+        passed = require(acknowledged("measure-on"), "stage measurement enable is acknowledged") && passed;
         const auto measuringState = client.Get("/api/v1/state");
         passed = require(measuringState && measuringState->status == 200 &&
             nlohmann::json::parse(measuringState->body)["performanceMeasurements"]["enabled"] == true &&
@@ -280,14 +281,10 @@ int wmain(int argc, wchar_t** argv) {
             "stage measurement enable does not invent a physical observation") && passed;
         passed = require(websocket.send(R"({"id":"measure-repeat","command":"performance.measurements.set","payload":{"enabled":true}})"),
             "WebSocket accepts repeated stage measurement enable") && passed;
-        passed = require(websocket.read(websocketMessage) == httplib::ws::Text &&
-            nlohmann::json::parse(websocketMessage).value("success", false),
-            "repeated stage measurement enable is acknowledged") && passed;
+        passed = require(acknowledged("measure-repeat"), "repeated stage measurement enable is acknowledged") && passed;
         passed = require(websocket.send(R"({"id":"measure-off","command":"performance.measurements.set","payload":{"enabled":false}})"),
             "WebSocket accepts stage measurement disable") && passed;
-        passed = require(websocket.read(websocketMessage) == httplib::ws::Text &&
-            nlohmann::json::parse(websocketMessage).value("success", false),
-            "stage measurement disable is acknowledged") && passed;
+        passed = require(acknowledged("measure-off"), "stage measurement disable is acknowledged") && passed;
         passed = require(websocket.send(R"({"id":"reset-test","command":"engine.reset"})"),
             "WebSocket accepts a driver reset request") && passed;
         bool resetAcknowledged = false;

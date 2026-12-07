@@ -168,6 +168,15 @@ public:
     AudioBufferHealthSnapshot ReadBufferHealth() const;
     AudioControllerResult SetPerformanceMeasurementsEnabled(bool enabled);
     PerformanceMeasurementsSnapshot ReadPerformanceMeasurements() const;
+    // Called after every published state change (on the controller worker; must only
+    // enqueue). May be set or cleared at any time.
+    void SetStatusListener(std::function<void()> listener) {
+        std::lock_guard<std::mutex> lock(statusListenerMutex_);
+        statusListener_ = std::move(listener);
+    }
+    // Installed ASIO drivers, read at start and each time Windows reports a change of
+    // HKLM\SOFTWARE\ASIO (driver installed or removed).
+    std::vector<PhysicalAsioDriverInfo> PhysicalDrivers() const;
     // Same path as a Windows device notification (tests use it to simulate one).
     void NotifyDevicesChanged() noexcept { if (deviceWake_) SetEvent(deviceWake_); }
     // Receives one line per trigger, state change and error. Set it before Start().
@@ -278,6 +287,12 @@ private:
     HANDLE wasapiWake_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     HANDLE deviceWake_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     std::function<void(bool error, const std::string&)> log_;
+    std::mutex statusListenerMutex_;
+    std::function<void()> statusListener_;
+    mutable std::mutex physicalDriversMutex_;
+    std::vector<PhysicalAsioDriverInfo> physicalDrivers_;
+    void RefreshPhysicalDriversOnWorker();
+    void ObserveBridgesLocked();
     void Log(bool error, const std::string& line) const { if (log_) log_(error, line); }
     std::vector<NativeRoutingBinding> NativeBindings() const;
     bool TryHotSwapRoutes(const std::vector<AudioRoute>& routes,

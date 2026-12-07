@@ -247,10 +247,14 @@ L’état `stopped` sans route signifie que le pilote a été configuré mais qu
 
 Chaque événement a la forme `{ "event": "<nom>", "payload": { ... } }` et n’a pas de champ `id`.
 
+Les événements sont poussés quand l’état change, jamais renvoyés à l’identique. Une réponse porte l’`id` de sa commande et peut être précédée d’événements. Le paramètre `?events=a,b` limite l’abonnement à ces événements ; `?events=` sans nom n’en reçoit aucun (les réponses restent envoyées) ; sans paramètre, tous les événements sont envoyés. Les mesures (`audio.meter`, `clients.activity`, `audio.correlation`) ne sont diffusées que pendant un abonnement.
+
 | Événement | Payload |
 |---|---|
 | `engine.status` | État complet `state`, `physicalDriverId`, `sampleRate`, `bufferFrames`, `lastError` |
-| `devices.changed` | Inventaires `physicalDrivers` et `virtualDrivers` conformes à `/api/v1/drivers` |
+| `devices.changed` | Inventaires `physicalDrivers` et `virtualDrivers` conformes à `/api/v1/drivers`, envoyés quand leur structure change (client, canaux, pilote ASIO installé ou retiré) |
+| `clients.activity` | Mesure toutes les 500 ms environ : `clients[]` avec `pid`, `processCpuPercent`, `processCpuWindowMs`, `activity` |
+| `pwar.client.status` | État du client PWAR |
 | `routes.changed` | Liste complète et confirmée `routes` |
 | `audio.meter` | `endpointId`, `peakDbfs`, `shortTermLufs` (null pendant la mesure initiale de 3 s), `lufsWindowSeconds`, compteurs cumulatifs `underruns` et `overruns` |
 | `engine.error` | Erreur structurée avec `code`, `message` et, si disponible, opération, pilote et code ASIO |

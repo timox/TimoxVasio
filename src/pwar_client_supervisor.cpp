@@ -270,7 +270,7 @@ bool PwarClientSupervisor::startLocked(const std::string& peerAddress, std::uint
         state_ = "starting";
         error_.clear(); stderrTail_.clear();
         clientStatus_ = Json::object(); responses_.clear();
-        ++revision_;
+        Changed();
     }
     try {
         stdoutThread_ = std::thread(&PwarClientSupervisor::readOutput, this, stdoutRead_, false);
@@ -311,7 +311,7 @@ bool PwarClientSupervisor::stopLocked(std::string& error) noexcept {
         std::lock_guard<std::mutex> state(stateMutex_);
         process = process_;
         exited = processExited_;
-        if (process && !exited) { stopRequested_ = true; state_ = "stopping"; ++revision_; }
+        if (process && !exited) { stopRequested_ = true; state_ = "stopping"; Changed(); }
     }
     if (!process) return true;
     if (!exited) {
@@ -373,7 +373,7 @@ bool PwarClientSupervisor::sendCommandLocked(const std::string& command, std::st
     if (reply.contains("status") && reply["status"].is_object()) {
         clientStatus_ = reply["status"];
         state_ = clientStatus_.value("state", state_);
-        ++revision_;
+        Changed();
     }
     return true;
 }
@@ -409,7 +409,7 @@ void PwarClientSupervisor::readOutput(HANDLE pipe, bool standardError) noexcept 
             std::lock_guard<std::mutex> state(stateMutex_);
             stderrTail_.append(buffer.data(), read);
             if (stderrTail_.size() > 4096) stderrTail_.erase(0, stderrTail_.size() - 4096);
-            ++revision_;
+            Changed();
             continue;
         }
         for (DWORD index = 0; index < read; ++index) {
@@ -459,12 +459,12 @@ void PwarClientSupervisor::processLine(std::string line, bool standardError) noe
             state_ = "error";
             error_ = "PWAR client emitted an oversized JSON line";
         }
-        ++revision_;
+        Changed();
     } catch (const std::exception& exception) {
         std::lock_guard<std::mutex> state(stateMutex_);
         state_ = "error";
         error_ = std::string("Invalid PWAR client JSON: ") + exception.what();
-        ++revision_;
+        Changed();
     }
     stateChanged_.notify_all();
 }
@@ -484,7 +484,7 @@ void PwarClientSupervisor::waitForExit() noexcept {
             state_ = "error";
             if (error_.empty()) error_ = "PWAR client exited unexpectedly with code " + std::to_string(code);
         }
-        ++revision_;
+        Changed();
     }
     stateChanged_.notify_all();
 }
@@ -511,7 +511,7 @@ void PwarClientSupervisor::closeChild() noexcept {
         process_ = nullptr; stdinWrite_ = nullptr; stdoutRead_ = nullptr; stderrRead_ = nullptr;
         processExited_ = true;
         if (state_ == "stopping") state_ = "stopped";
-        ++revision_;
+        Changed();
     }
     stateChanged_.notify_all();
 }

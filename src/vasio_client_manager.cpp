@@ -272,4 +272,6 @@ void VasioClientManager::Scan() {
     }), clients_.end());
     ++revision_;
     if (changedEvent_) SetEvent(changedEvent_);
+    std::lock_guard<std::mutex> listenerLock(listenerMutex_);
+    if (changed_) changed_();
 }

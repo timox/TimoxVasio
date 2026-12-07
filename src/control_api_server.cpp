@@ -33,8 +33,11 @@
 #include <iterator>
 #include <limits>
 #include <mutex>
+#include <condition_variable>
+#include <map>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string>
 #include <stdexcept>
 #include <thread>
@@ -566,7 +569,6 @@ struct ControlApiServer::Impl {
     MidiPatchbay* midi = nullptr;
 #endif
     std::function<void()> stopRequest;
-    std::vector<PhysicalAsioDriverInfo> physicalInventory;
     httplib::Server server;
     std::atomic<bool> running{false};
     bool configured = false;
@@ -592,6 +594,186 @@ struct ControlApiServer::Impl {
     std::atomic<std::uint64_t> nextWebSocketId{1};
     mutable ProcessCpuMonitor processCpu;
 
+    // Event push. Producers (controller state, VASIO clients, PWAR client, commands,
+    // connections) only call Trigger(). One dispatcher thread rebuilds what changed and
+    // sends it to each subscribed connection. The only timer is the measurement stream
+    // (meters, client activity, correlation): a signal level has no event. It runs only
+    // while a connection subscribes to it.
+    struct Connection {
+        std::uint64_t id = 0;
+        httplib::ws::WebSocket* socket = nullptr;
+        std::optional<std::set<std::string>> events;  // nullopt: every event (?events= absent)
+        std::uint64_t revision = 0;
+        std::map<std::string, std::string> sent;     // last payload key per derived event
+        bool Wants(const std::string& event) const { return !events || events->count(event) != 0; }
+        void Send(const Json& message) const { socket->send(message.dump()); }
+    };
+    std::mutex connectionsMutex;
+    std::vector<std::shared_ptr<Connection>> connections;
+    std::mutex triggerMutex;
+    std::condition_variable triggerChanged;
+    bool triggered = false;
+    bool dispatcherStopping = false;
+    std::thread dispatcher;
+
+    void Trigger() {
+        { std::lock_guard<std::mutex> lock(triggerMutex); triggered = true; }
+        triggerChanged.notify_one();
+    }
+
+    struct DerivedEvent { std::string name; Json payload; std::string key; };
+    // Client activity and CPU are measurements: excluded from the devices.changed comparison
+    // and sent in clients.activity instead.
+    static std::string structureKey(Json devices) {
+        for (auto& driver : devices["virtualDrivers"])
+            for (auto& client : driver["clients"]) {
+                client.erase("processCpuPercent");
+                client.erase("processCpuWindowMs");
+                for (const char* counter : {"callbackCount", "successfulExchangeCount", "exchangedFrames", "lastCallbackAgeMs"})
+                    client["activity"].erase(counter);
+            }
+        return devices.dump();
+    }
+    std::vector<DerivedEvent> derivedEvents() {
+        std::vector<DerivedEvent> result;
+        const auto add = [&result](std::string name, Json payload, std::string key = {}) {
+            if (key.empty()) key = payload.dump();
+            result.push_back({std::move(name), std::move(payload), std::move(key)});
+        };
+        add("audio.testSignal.changed", testSignalStateJson());
+        add("audio.recording.changed", recordingJson());
+        add("pwar.client.status", pwarClient.Snapshot());
+        auto devices = driversJson();
+        auto pairs = devices["stereoPairs"];
+        const auto key = structureKey(devices);
+        add("devices.changed", std::move(devices), key);
+        add("audio.stereoPairs.changed", Json{{"stereoPairs", std::move(pairs)}});
+        add("client.routing.changed", Json{{"clientRoutings", clientRoutingsJson()}});
+        return result;
+    }
+    bool anyWants(std::initializer_list<const char*> names) {
+        std::lock_guard<std::mutex> lock(connectionsMutex);
+        for (const auto& connection : connections)
+            for (const auto* name : names) if (connection->Wants(name)) return true;
+        return false;
+    }
+    void broadcast(const char* event, const Json& message) {
+        std::lock_guard<std::mutex> lock(connectionsMutex);
+        for (const auto& connection : connections) if (connection->Wants(event)) connection->Send(message);
+    }
+    void sendChanges() {
+        const auto derived = derivedEvents();
+        // A correlated stereo pair that disappeared stops its measurement.
+        std::optional<CorrelationSelection> selection;
+        { std::lock_guard<std::mutex> lock(correlationMutex); selection = correlationSelection; }
+        if (selection) {
+            const auto& pairs = derived[4].payload["stereoPairs"];
+            if (std::none_of(pairs.begin(), pairs.end(), [&](const Json& item) { return item["id"] == selection->id; })) {
+                controller.StopCorrelation();
+                { std::lock_guard<std::mutex> lock(correlationMutex); correlationSelection.reset(); }
+                broadcast("audio.correlation", correlationEvent(std::nullopt));
+            }
+        }
+        std::lock_guard<std::mutex> lock(connectionsMutex);
+        for (const auto& connection : connections) {
+            const auto changes = controller.EventsSince(connection->revision);
+            for (const auto& change : changes) {
+                if (connection->Wants("engine.status")) connection->Send(statusEvent(change));
+                connection->revision = change.revision;
+            }
+            for (const auto& event : derived) {
+                if (!connection->Wants(event.name)) continue;
+                auto& sent = connection->sent[event.name];
+                if (sent == event.key) continue;
+                sent = event.key;
+                connection->Send(Json{{"event", event.name}, {"payload", event.payload}});
+            }
+        }
+    }
+    void sendMeasurements(bool meters, bool correlation) {
+        if (meters) {
+            Json messages = Json::array();
+            for (const auto& meter : controller.ReadMeters()) messages.push_back(meterEvent(meter));
+            Json activity = Json::array();
+            const auto virtualDrivers = virtualDriversJson();
+            if (!virtualDrivers.empty())
+                for (const auto& client : virtualDrivers[0]["clients"])
+                    activity.push_back({{"pid", client["pid"]}, {"processCpuPercent", client["processCpuPercent"]},
+                        {"processCpuWindowMs", client["processCpuWindowMs"]}, {"activity", client["activity"]}});
+            const Json clientsActivity{{"event", "clients.activity"}, {"payload", {{"clients", std::move(activity)}}}};
+            const auto recording = recordingJson();
+            std::lock_guard<std::mutex> lock(connectionsMutex);
+            for (const auto& connection : connections) {
+                if (connection->Wants("audio.meter")) for (const auto& message : messages) connection->Send(message);
+                if (connection->Wants("clients.activity")) connection->Send(clientsActivity);
+                // The recording overrun counter is a measurement too.
+                auto& sent = connection->sent["audio.recording.changed"];
+                if (recording.value("active", false) && connection->Wants("audio.recording.changed") &&
+                        sent != recording.dump()) {
+                    sent = recording.dump();
+                    connection->Send(Json{{"event", "audio.recording.changed"}, {"payload", recording}});
+                }
+            }
+        }
+        if (correlation) {
+            std::optional<CorrelationSelection> selection;
+            { std::lock_guard<std::mutex> lock(correlationMutex); selection = correlationSelection; }
+            if (selection) broadcast("audio.correlation", correlationEvent(selection));
+        }
+    }
+    void dispatch() {
+        using Clock = std::chrono::steady_clock;
+        auto nextMeters = Clock::now();
+        auto nextCorrelation = nextMeters;
+        std::unique_lock<std::mutex> lock(triggerMutex);
+        for (;;) {
+            lock.unlock();
+            const bool meters = anyWants({"audio.meter", "clients.activity"});
+            bool correlating = false;
+            { std::lock_guard<std::mutex> selectionLock(correlationMutex); correlating = correlationSelection.has_value(); }
+            const bool correlation = correlating && anyWants({"audio.correlation"});
+            lock.lock();
+            const auto woken = [this] { return triggered || dispatcherStopping; };
+            if (meters || correlation) {
+                const auto deadline = meters && correlation ? (std::min)(nextMeters, nextCorrelation)
+                    : meters ? nextMeters : nextCorrelation;
+                triggerChanged.wait_until(lock, deadline, woken);
+            } else {
+                triggerChanged.wait(lock, woken);
+            }
+            if (dispatcherStopping) return;
+            const bool changed = triggered;
+            triggered = false;
+            lock.unlock();
+            try {
+                if (changed) sendChanges();
+                const auto now = Clock::now();
+                const bool metersDue = meters && now >= nextMeters;
+                const bool correlationDue = correlation && now >= nextCorrelation;
+                if (metersDue) nextMeters = now + std::chrono::milliseconds(500);
+                if (correlationDue) nextCorrelation = now + std::chrono::milliseconds(100);
+                if (metersDue || correlationDue) sendMeasurements(metersDue, correlationDue);
+            } catch (const std::exception& exception) {
+                diagnostics.Write(EngineDiagnostics::Level::Error, "api", std::string("Event dispatch failed: ") + exception.what());
+            }
+            lock.lock();
+        }
+    }
+    void StartDispatcher() {
+        dispatcher = std::thread([this] { dispatch(); });
+        controller.SetStatusListener([this] { Trigger(); });
+        clients.SetChangeListener([this] { Trigger(); });
+        pwarClient.SetChangeListener([this] { Trigger(); });
+    }
+    void StopDispatcher() noexcept {
+        controller.SetStatusListener({});
+        clients.SetChangeListener({});
+        pwarClient.SetChangeListener({});
+        { std::lock_guard<std::mutex> lock(triggerMutex); dispatcherStopping = true; }
+        triggerChanged.notify_one();
+        if (dispatcher.joinable()) dispatcher.join();
+    }
+
     Impl(VasioClientManager& manager, AudioController& audioController, EngineDiagnostics& engineDiagnostics,
          std::function<void()> requestStop)
         : clients(manager), controller(audioController), diagnostics(engineDiagnostics),
@@ -601,7 +783,7 @@ struct ControlApiServer::Impl {
     Json physicalDriversJson() const {
         Json result = Json::array();
         const auto state = controller.Snapshot();
-        for (const auto& driver : physicalInventory) {
+        for (const auto& driver : controller.PhysicalDrivers()) {
             const auto id = utf8(driver.id);
             const bool selected = state.state != "error" && state.physicalDriverId &&
                 *state.physicalDriverId == id && state.sampleRate && state.bufferFrames;
@@ -1692,171 +1874,71 @@ struct ControlApiServer::Impl {
             return httplib::Server::HandlerResponse::Unhandled;
         });
         server.WebSocket("/api/v1/ws",
-            [this](const httplib::Request&, httplib::ws::WebSocket& websocket) {
-                const auto websocketId = nextWebSocketId.fetch_add(1, std::memory_order_relaxed);
-                websocket.set_read_timeout(std::chrono::milliseconds(100));
-                auto initialState = controller.Snapshot();
-                websocket.send(statusEvent(initialState).dump());
-                websocket.send(Json{{"event", "audio.testSignal.changed"},
-                    {"payload", testSignalStateJson()}}.dump());
-                auto lastTestSignal = testSignalStateJson().dump();
-                auto lastRecordingState = recordingJson().dump();
-                websocket.send(Json{{"event", "audio.recording.changed"},
-                    {"payload", Json::parse(lastRecordingState)}}.dump());
-                auto lastClientRoutings = clientRoutingsJson().dump();
-                auto lastRevision = initialState.revision;
-                auto lastPwarRevision = pwarClient.Revision();
-                websocket.send(Json{{"event", "pwar.client.status"},
-                    {"payload", pwarClient.Snapshot()}}.dump());
-                auto lastMeterTime = std::chrono::steady_clock::now() - std::chrono::milliseconds(500);
-                auto lastCorrelationTime = std::chrono::steady_clock::now() - std::chrono::milliseconds(100);
-                const auto sendAudioMeters = [&] {
-                    for (const auto& meter : controller.ReadMeters())
-                        if (!websocket.send(meterEvent(meter).dump())) return false;
-                    return true;
-                };
-                const auto sendStatusChanges = [&] {
-                    for (const auto& change : controller.EventsSince(lastRevision)) {
-                        if (!websocket.send(statusEvent(change).dump())) return false;
-                        lastRevision = change.revision;
+            [this](const httplib::Request& upgrade, httplib::ws::WebSocket& websocket) {
+                auto connection = std::make_shared<Connection>();
+                connection->id = nextWebSocketId.fetch_add(1, std::memory_order_relaxed);
+                connection->socket = &websocket;
+                // ?events=a,b subscribes to those events only; ?events= to none; absent to all.
+                if (upgrade.has_param("events")) {
+                    std::set<std::string> names;
+                    std::stringstream list(upgrade.get_param_value("events"));
+                    for (std::string name; std::getline(list, name, ',');) if (!name.empty()) names.insert(name);
+                    connection->events = std::move(names);
+                }
+                const auto websocketId = connection->id;
+                // Commands are awaited without a timer; liveness is the WebSocket ping/pong.
+                websocket.set_read_timeout(0, 0);
+                {
+                    // Initial snapshot, then registration under the same lock: the dispatcher
+                    // sends every later change, none can fall in between.
+                    std::lock_guard<std::mutex> lock(connectionsMutex);
+                    const auto state = controller.Snapshot();
+                    connection->revision = state.revision;
+                    if (connection->Wants("engine.status")) connection->Send(statusEvent(state));
+                    for (const auto& event : derivedEvents()) {
+                        if (!connection->Wants(event.name)) continue;
+                        connection->sent[event.name] = event.key;
+                        connection->Send(Json{{"event", event.name}, {"payload", event.payload}});
                     }
-                    const auto pwarRevision = pwarClient.Revision();
-                    if (pwarRevision != lastPwarRevision) {
-                        if (!websocket.send(Json{{"event", "pwar.client.status"},
-                                {"payload", pwarClient.Snapshot()}}.dump())) return false;
-                        lastPwarRevision = pwarRevision;
-                    }
-                    return true;
-                };
-                auto devices = driversJson();
-                auto lastDevices = devices.dump();
-                websocket.send(Json{{"event", "devices.changed"}, {"payload", devices}}.dump());
-                websocket.send(Json{{"event", "audio.stereoPairs.changed"},
-                    {"payload", {{"stereoPairs", stereoPairsJson()}}}}.dump());
-                websocket.send(Json{{"event", "client.routing.changed"},
-                    {"payload", {{"clientRoutings", Json::parse(lastClientRoutings)}}}}.dump());
+                    connections.push_back(connection);
+                }
                 while (websocket.is_open()) {
                     std::string message;
                     const auto result = websocket.read(message);
-                    if (result == httplib::ws::Timeout) {
-                        if (!sendStatusChanges()) break;
-                        const auto now = std::chrono::steady_clock::now();
-                        const auto testSignal = testSignalStateJson();
-                        const auto testSignalText = testSignal.dump();
-                        if (testSignalText != lastTestSignal) {
-                            lastTestSignal = testSignalText;
-                            if (!websocket.send(Json{{"event", "audio.testSignal.changed"},
-                                {"payload", testSignal}}.dump())) break;
-                        }
-                        const auto currentRecording = recordingJson().dump();
-                        if (currentRecording != lastRecordingState) {
-                            lastRecordingState = currentRecording;
-                            if (!websocket.send(Json{{"event", "audio.recording.changed"},
-                                {"payload", Json::parse(currentRecording)}}.dump())) break;
-                        }
-                        const auto clientRoutingsText = clientRoutingsJson().dump();
-                        if (clientRoutingsText != lastClientRoutings) {
-                            lastClientRoutings = clientRoutingsText;
-                            if (!websocket.send(Json{{"event", "client.routing.changed"},
-                                {"payload", {{"clientRoutings", Json::parse(clientRoutingsText)}}}}.dump())) break;
-                        }
-                        if (now - lastMeterTime >= std::chrono::milliseconds(500)) {
-                            lastMeterTime = now;
-                            if (!sendAudioMeters()) break;
-                        }
-                        devices = driversJson();
-                        const auto currentDevices = devices.dump();
-                        if (currentDevices != lastDevices) {
-                            lastDevices = currentDevices;
-                            if (!websocket.send(Json{{"event", "devices.changed"},
-                                {"payload", devices}}.dump())) break;
-                            if (!websocket.send(Json{{"event", "audio.stereoPairs.changed"},
-                                {"payload", {{"stereoPairs", devices["stereoPairs"]}}}}.dump())) break;
-                        }
-                        if (now - lastCorrelationTime >= std::chrono::milliseconds(100)) {
-                            lastCorrelationTime = now;
-                            std::optional<CorrelationSelection> selection;
-                            { std::lock_guard<std::mutex> lock(correlationMutex); selection = correlationSelection; }
-                            if (selection) {
-                                const auto pairs = stereoPairsJson();
-                                const bool stillAvailable = std::any_of(pairs.begin(), pairs.end(), [&selection](const Json& item) {
-                                    return item["id"] == selection->id;
-                                });
-                                if (!stillAvailable) {
-                                    controller.StopCorrelation();
-                                    { std::lock_guard<std::mutex> lock(correlationMutex); correlationSelection.reset(); }
-                                    selection.reset();
-                                }
-                                if (!websocket.send(correlationEvent(selection).dump())) break;
-                            }
-                        }
-                        continue;
-                    }
+                    if (result == httplib::ws::Timeout) continue;
                     if (result != httplib::ws::Text) break;
                     Json request;
                     Json reply;
                     try {
                         request = Json::parse(message);
-                        auto pending = std::async(std::launch::async,
-                            [this, request, websocketId] { return applyCommand(request, websocketId); });
-                        while (pending.wait_for(std::chrono::milliseconds(10)) != std::future_status::ready) {
-                            if (!sendStatusChanges()) return;
-                        }
-                        reply = pending.get();
+                        // State changes made by the command reach every connection through the dispatcher.
+                        reply = applyCommand(request, websocketId);
                     }
                     catch (const Json::exception&) {
                         reply = errorEnvelope("", "INVALID_CONFIGURATION", "Malformed JSON command", "parse");
                     }
                     if (!websocket.send(reply.dump())) break;
-                    if (request.is_object() && (request.value("command", std::string{}) == "audio.recording.start" ||
-                        request.value("command", std::string{}) == "audio.recording.stop") && reply.value("success", false)) {
-                        lastRecordingState = recordingJson().dump();
-                        if (!websocket.send(Json{{"event", "audio.recording.changed"},
-                            {"payload", Json::parse(lastRecordingState)}}.dump())) break;
-                    }
-                    if (request.is_object() && request.value("command", std::string{}) == "client.routing.publish" &&
-                        reply.value("success", false)) {
-                        lastClientRoutings = clientRoutingsJson().dump();
-                        if (!websocket.send(Json{{"event", "client.routing.changed"},
-                            {"payload", {{"clientRoutings", Json::parse(lastClientRoutings)}}}}.dump())) break;
-                    }
-                    if (!sendStatusChanges()) break;
+                    const auto command = request.is_object() ? request.value("command", std::string{}) : std::string{};
                     if (reply.is_object() && reply.value("success", false)) {
-                        const auto command = request.is_object()
-                            ? request.value("command", std::string{}) : std::string{};
                         if (command == "configuration.apply") {
-                            Json routes = stateJson()["routes"];
-                            if (!websocket.send(Json{{"event", "routes.changed"},
-                                {"payload", {{"routes", std::move(routes)}}}}.dump())) break;
-                            if (!websocket.send(Json{{"event", "audio.stereoPairs.changed"},
-                                {"payload", {{"stereoPairs", stereoPairsJson()}}}}.dump())) break;
-                            if (!websocket.send(correlationEvent(std::nullopt).dump())) break;
-                            const auto testSignal = testSignalStateJson();
-                            lastTestSignal = testSignal.dump();
-                            if (!websocket.send(Json{{"event", "audio.testSignal.changed"},
-                                {"payload", testSignal}}.dump())) break;
+                            if (connection->Wants("routes.changed"))
+                                connection->Send(Json{{"event", "routes.changed"}, {"payload", {{"routes", stateJson()["routes"]}}}});
+                            if (connection->Wants("audio.correlation")) connection->Send(correlationEvent(std::nullopt));
                         } else if (command == "audio.correlation.start" || command == "audio.correlation.stop" || command == "engine.stop") {
                             std::optional<CorrelationSelection> selection;
                             { std::lock_guard<std::mutex> lock(correlationMutex); selection = correlationSelection; }
-                            if (!websocket.send(correlationEvent(selection).dump())) break;
-                            if (command == "engine.stop") {
-                                const auto testSignal = testSignalStateJson();
-                                lastTestSignal = testSignal.dump();
-                                if (!websocket.send(Json{{"event", "audio.testSignal.changed"},
-                                    {"payload", testSignal}}.dump())) break;
-                            }
-                        } else if (command == "audio.testSignal.start" || command == "audio.testSignal.stop" || command == "engine.reset") {
-                            const auto testSignal = testSignalStateJson();
-                            lastTestSignal = testSignal.dump();
-                            if (!websocket.send(Json{{"event", "audio.testSignal.changed"},
-                                {"payload", testSignal}}.dump())) break;
+                            if (connection->Wants("audio.correlation")) connection->Send(correlationEvent(selection));
                         }
-                    } else if (controller.Snapshot().state == "error") {
-                        const auto state = controller.Snapshot();
-                        if (!websocket.send(Json{{"event", "engine.error"},
+                    } else if (controller.Snapshot().state == "error" && connection->Wants("engine.error")) {
+                        connection->Send(Json{{"event", "engine.error"},
                             {"payload", {{"code", "AUDIO_CONFIGURATION_FAILED"},
-                                {"message", state.lastError}, {"operation", "apply"}}}}.dump())) break;
+                                {"message", controller.Snapshot().lastError}, {"operation", "apply"}}}});
                     }
+                    Trigger();
+                }
+                {
+                    std::lock_guard<std::mutex> lock(connectionsMutex);
+                    connections.erase(std::remove(connections.begin(), connections.end(), connection), connections.end());
                 }
                 {
                     std::lock_guard<std::mutex> lock(clientRoutingMutex);
@@ -1865,6 +1947,7 @@ struct ControlApiServer::Impl {
                         else ++it;
                     }
                 }
+                Trigger();
             },
             [](const std::vector<std::string>& protocols) {
                 return std::find(protocols.begin(), protocols.end(), kSubprotocol) == protocols.end()
@@ -1890,7 +1973,13 @@ struct ControlApiServer::Impl {
         if (!readResource(moduleDirectory / L"openapi-v1.json", openApiDocument) ||
             !readResource(moduleDirectory / L"schemas" / L"api-v1.json", schemaDocument)) return false;
         configureRoutes();
-        try { physicalInventory = controller.EnumeratePhysicalDrivers(); controller.EnumerateWasapiDevices(); }
+        // A REST command may change state the controller does not publish (test signal,
+        // recording, correlation, client routings): let the dispatcher compare once.
+        server.set_post_routing_handler([this](const httplib::Request& request, httplib::Response&) {
+            if (request.method != "GET") Trigger();
+        });
+        StartDispatcher();
+        try { controller.EnumerateWasapiDevices(); }
         catch (const std::exception& exception) { error = exception.what(); return false; }
         const int selectedPort = requestedPort == 0
             ? server.bind_to_any_port("127.0.0.1")
@@ -1916,6 +2005,7 @@ struct ControlApiServer::Impl {
     }
 
     void Stop() noexcept {
+        StopDispatcher();
         if (!running.exchange(false) && !listenerThread.joinable()) return;
         server.stop();
         if (listenerThread.joinable() && listenerThread.get_id() != std::this_thread::get_id())

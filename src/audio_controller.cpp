@@ -644,7 +644,7 @@ void AudioController::RefreshMeasurementWindows() {
 // and discards older counters, a read at least 5 s later closes it. Bridge health
 // counters are also taken at read time.
 void AudioController::RefreshMeasurementWindowsOnWorker() {
-    if (wasapiManager_ || nativeManager_) SetStatus(Snapshot());
+    { std::lock_guard<std::mutex> lock(stateMutex_); ObserveBridgesLocked(); }
     const auto now = std::chrono::steady_clock::now();
     if (observedBufferHealthGeneration_ != bufferHealthGeneration_) {
         observedBufferHealthGeneration_ = bufferHealthGeneration_;
@@ -928,15 +928,32 @@ AudioCorrelationSnapshot AudioController::ReadCorrelation() {
 }
 
 void AudioController::SetStatus(const AudioControllerSnapshot& snapshot) {
+    std::string previousState, previousError;
     {
-        // Every state change and every new error is logged, even if a later action succeeds.
         std::lock_guard<std::mutex> lock(stateMutex_);
-        if (snapshot.state != state_.state) Log(false, "Audio state: " + state_.state + " -> " + snapshot.state);
-        if (!snapshot.lastError.empty() && snapshot.lastError != state_.lastError) Log(true, snapshot.lastError);
+        previousState = state_.state;
+        previousError = state_.lastError;
+        const auto revision = state_.revision + 1;
+        state_ = snapshot;
+        ObserveBridgesLocked();
+        state_.wasapiDevices=wasapiDevices_;
+        state_.wasapiInventoryError=wasapiInventoryError_;
+        state_.wasapiProcesses=wasapiProcesses_;
+        state_.wasapiProcessInventoryError=wasapiProcessInventoryError_;
+        state_.revision = revision;
+        state_.configurationRevision = configurationRevision_;
+        events_.push_back(state_);
+        if (events_.size() > 64) events_.pop_front();
     }
-    std::lock_guard<std::mutex> lock(stateMutex_);
-    const auto revision = state_.revision + 1;
-    state_ = snapshot;
+    // Every state change and every new error is logged, even if a later action succeeds.
+    if (snapshot.state != previousState) Log(false, "Audio state: " + previousState + " -> " + snapshot.state);
+    if (!snapshot.lastError.empty() && snapshot.lastError != previousError) Log(true, snapshot.lastError);
+    std::lock_guard<std::mutex> lock(statusListenerMutex_);
+    if (statusListener_) statusListener_();
+}
+
+// Bridge health counters are measurements: refreshed in place, without a new revision.
+void AudioController::ObserveBridgesLocked() {
     if(nativeManager_)state_.nativeAudio=nativeManager_->Snapshot(NativeAudioManager::Clock::now());
     else {
         state_.nativeAudio={};state_.nativeAudio.enabled=state_.configuredNativeAudio.enabled;
@@ -948,14 +965,22 @@ void AudioController::SetStatus(const AudioControllerSnapshot& snapshot) {
         WasapiBridgeSnapshot bridge;bridge.id=config.id;bridge.state=config.enabled?"stopped":"disabled";
         bridge.health.state=WasapiBridgeState::Stopped;state_.wasapiBridges.push_back(std::move(bridge));
     }
-    state_.wasapiDevices=wasapiDevices_;
-    state_.wasapiInventoryError=wasapiInventoryError_;
-    state_.wasapiProcesses=wasapiProcesses_;
-    state_.wasapiProcessInventoryError=wasapiProcessInventoryError_;
-    state_.revision = revision;
-    state_.configurationRevision = configurationRevision_;
-    events_.push_back(state_);
-    if (events_.size() > 64) events_.pop_front();
+}
+
+void AudioController::RefreshPhysicalDriversOnWorker() {
+    std::vector<PhysicalAsioDriverInfo> drivers;
+    try {
+        if (hostClockSource_ == AudioClockSource::Asio && physicalHost_) drivers = physicalHost_->enumerate();
+        else if (auto catalog = clockHostFactory_ ? clockHostFactory_() : std::make_unique<PhysicalAsioHost>())
+            drivers = catalog->enumerate();
+    } catch (...) { Log(true, "Unable to read the installed ASIO drivers"); }
+    std::lock_guard<std::mutex> lock(physicalDriversMutex_);
+    physicalDrivers_ = std::move(drivers);
+}
+
+std::vector<PhysicalAsioDriverInfo> AudioController::PhysicalDrivers() const {
+    std::lock_guard<std::mutex> lock(physicalDriversMutex_);
+    return physicalDrivers_;
 }
 
 void AudioController::Run() noexcept {
@@ -993,6 +1018,20 @@ void AudioController::Run() noexcept {
             Log(true, "Windows audio session notifications unavailable (HRESULT " +
                 std::to_string(static_cast<long>(sessionSubscription)) + ")");
         if (!deviceNotificationsError_.empty()) Log(true, deviceNotificationsError_);
+        // Installed ASIO drivers: Windows signals each change of their registry key.
+        // Subscribe first, then read, so an installation in between is not missed.
+        HKEY asioKey = nullptr;
+        HANDLE asioChanged = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        struct AsioWatch { HKEY& key; HANDLE& event; ~AsioWatch() { if (key) RegCloseKey(key); if (event) CloseHandle(event); } }
+            asioWatch{asioKey, asioChanged};
+        const auto watchAsioDrivers = [&] {
+            return asioKey && asioChanged && RegNotifyChangeKeyValue(asioKey, TRUE,
+                REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET, asioChanged, TRUE) == ERROR_SUCCESS;
+        };
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\ASIO", 0, KEY_NOTIFY | KEY_READ, &asioKey) != ERROR_SUCCESS)
+            asioKey = nullptr;
+        if (!watchAsioDrivers()) Log(true, "Windows will not report ASIO driver installations (registry watch unavailable)");
+        RefreshPhysicalDriversOnWorker();
         if (startupEvent_) SetEvent(startupEvent_);
         // Wake sources: queued commands, client changes, device changes, bridge and
         // process events, and window messages (physical ASIO host). Never a timer.
@@ -1004,6 +1043,8 @@ void AudioController::Run() noexcept {
         if (deviceWake_) wakeHandles.push_back(deviceWake_);
         const DWORD windowsDeviceIndex = static_cast<DWORD>(wakeHandles.size());
         if (notificationsAvailable && deviceNotifications.Event()) wakeHandles.push_back(deviceNotifications.Event());
+        const DWORD asioDriversIndex = static_cast<DWORD>(wakeHandles.size());
+        if (asioKey && asioChanged) wakeHandles.push_back(asioChanged);
         for (;;) {
             const DWORD waitResult = MsgWaitForMultipleObjectsEx(static_cast<DWORD>(wakeHandles.size()),
                 wakeHandles.data(), INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
@@ -1013,6 +1054,33 @@ void AudioController::Run() noexcept {
             const bool audioTriggered = devicesChanged || waitResult == WAIT_OBJECT_0 + audioWakeIndex;
             if (devicesChanged) { Log(false, "Windows reported a device change"); sessionNotifications.Refresh(); }
             else if (audioTriggered) Log(false, "Audio bridge, process or session event");
+            if (asioKey && waitResult == WAIT_OBJECT_0 + asioDriversIndex) {
+                Log(false, "Windows reported a change of the installed ASIO drivers");
+                if (!watchAsioDrivers()) Log(true, "ASIO driver registry watch could not be renewed");
+                RefreshPhysicalDriversOnWorker();
+                SetStatus(Snapshot());
+            }
+            // A device was plugged or unplugged: check the ASIO device in use, or try once
+            // to reopen it if audio stopped on an error (the device may be back).
+            if (devicesChanged && desiredConfiguration_.physicalDriverId && !audioStoppedByCommand_ &&
+                    blockingError_.empty()) {
+                RefreshPhysicalDriversOnWorker();
+                const auto current = Snapshot();
+                if (current.state == "running") {
+                    AudioClockCapabilities capabilities;
+                    std::string error;
+                    if (!physicalHost_->refreshCapabilities(capabilities, error)) {
+                        StopPhysicalRuntime();
+                        auto failed = Snapshot();
+                        failed.state = "error";
+                        failed.physicalCapabilities = {};
+                        failed.lastError = "The ASIO device stopped responding after a Windows device change: " + error;
+                        SetStatus(failed);
+                    }
+                } else if (current.state == "error" || current.state == "stopped") {
+                    ApplyConfigurationCore(desiredConfiguration_);
+                }
+            }
             for (;;) {
                 std::function<void()> task;
                 {

@@ -3233,6 +3233,66 @@
             "event",
             "payload"
           ],
+          "description": "Measurement stream, about every 500 ms while subscribed: CPU and ASIO callback counters of each TimoxVasio client. devices.changed is sent only when the inventory structure changes.",
+          "properties": {
+            "event": {
+              "const": "clients.activity"
+            },
+            "payload": {
+              "type": "object",
+              "required": [
+                "clients"
+              ],
+              "properties": {
+                "clients": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "pid",
+                      "processCpuPercent",
+                      "processCpuWindowMs",
+                      "activity"
+                    ],
+                    "properties": {
+                      "pid": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "processCpuPercent": {
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "processCpuWindowMs": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 1
+                      },
+                      "activity": {
+                        "type": "object"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "event",
+            "payload"
+          ],
           "properties": {
             "event": {
               "const": "routes.changed"

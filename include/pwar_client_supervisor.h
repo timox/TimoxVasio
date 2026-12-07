@@ -5,6 +5,7 @@
 #include <Windows.h>
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <string>
@@ -22,8 +23,15 @@ public:
     bool RequestStatus(std::string& error);
     nlohmann::json Snapshot() const;
     std::uint64_t Revision() const noexcept;
+    // Called after each revision, under the state lock: must only enqueue. May be set or cleared at any time.
+    void SetChangeListener(std::function<void()> listener) {
+        std::lock_guard<std::mutex> lock(stateMutex_);
+        changed_ = std::move(listener);
+    }
 
 private:
+    void Changed() noexcept { ++revision_; if (changed_) changed_(); }
+    std::function<void()> changed_;
     bool startLocked(const std::string& peerAddress, std::uint32_t maxQueueMs, std::string& error);
     bool stopLocked(std::string& error) noexcept;
     bool sendCommandLocked(const std::string& command, std::string& error);
