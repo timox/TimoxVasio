@@ -199,7 +199,6 @@ struct WasapiBridgeManager::Session {
     std::unique_ptr<WasapiBridge> bridge;
     WasapiBridgeHealth lastHealth;
     std::uint64_t generation=0;
-    std::uint32_t retryAttempt=0;
     bool identityStale=false;
     // Windows signals the captured process's exit through the manager's wake event.
     HANDLE process=nullptr,exitWait=nullptr;
@@ -393,7 +392,7 @@ std::vector<WasapiBridgeSnapshot> WasapiBridgeManager::Snapshots()const {
     for(const auto& session:sessions_) {
         WasapiBridgeSnapshot snapshot;snapshot.id=session->config.id;snapshot.effectiveInfo=session->effective;
         snapshot.health=session->bridge?session->bridge->Health():session->lastHealth;
-        snapshot.generation=session->generation;snapshot.retryAttempt=session->retryAttempt;
+        snapshot.generation=session->generation;
         if(!session->config.enabled)snapshot.state="disabled";
         else if(session->identityStale)snapshot.state="unavailable";
         else if(!session->bridge)snapshot.state="failed"; // reopened on the next Windows trigger only
@@ -404,10 +403,7 @@ std::vector<WasapiBridgeSnapshot> WasapiBridgeManager::Snapshots()const {
             case WasapiBridgeState::Stopped:snapshot.state="stopped";break;
             default:snapshot.state="starting";break;
         }
-        if(publicationFailures_ && !session->bridge && session->config.enabled) {
-            snapshot.health.error=E_INVALIDARG;
-            snapshot.retryAttempt=(std::max)(snapshot.retryAttempt,publicationFailures_);
-        }
+        if(publicationFailures_ && !session->bridge && session->config.enabled)snapshot.health.error=E_INVALIDARG;
         if(session->io) {
             snapshot.graphFormat=session->io->Format();snapshot.bufferedFrames=session->io->BufferedFrames();
             snapshot.rejectedFrames=session->io->RejectedFrames();snapshot.silencedFrames=session->io->SilencedFrames();
@@ -424,8 +420,7 @@ std::vector<WasapiBridgeSnapshot> WasapiBridgeManager::Snapshots()const {
             auto& aggregate=result[existing->second];
             aggregate.matchedProcessIds.insert(aggregate.matchedProcessIds.end(),snapshot.matchedProcessIds.begin(),snapshot.matchedProcessIds.end());
             aggregate.bufferedFrames+=snapshot.bufferedFrames;aggregate.rejectedFrames+=snapshot.rejectedFrames;
-            aggregate.silencedFrames+=snapshot.silencedFrames;aggregate.retryAttempt=(std::max)(aggregate.retryAttempt,snapshot.retryAttempt);
-            aggregate.retryInMs=(std::max)(aggregate.retryInMs,snapshot.retryInMs);
+            aggregate.silencedFrames+=snapshot.silencedFrames;
             aggregate.generation=(std::max)(aggregate.generation,snapshot.generation);
             aggregate.health.error=snapshot.health.error? snapshot.health.error:aggregate.health.error;
             aggregate.health.mmcssError=snapshot.health.mmcssError? snapshot.health.mmcssError:aggregate.health.mmcssError;
@@ -534,7 +529,6 @@ std::shared_ptr<WasapiBridgeManager> WasapiBridgeManager::Reconcile(Clock::time_
             replacement->lastHealth.state=WasapiBridgeState::Failed;
             replacement->identityStale=exited;
             if(exited)replacement->lastHealth.error=HRESULT_FROM_WIN32(ERROR_INVALID_OWNER);
-            replacement->retryAttempt=retry?current->retryAttempt+1:0;
         }
         candidate->EnsureOfflineProcessGroupIo(replacement);
         candidate->sessions_[index]=std::move(replacement);

@@ -964,12 +964,11 @@
     },
     "wasapiBridge": {
       "type":"object","additionalProperties":false,
-      "required":["id","state","generationId","retryAttempt","retryInMs","effectiveInfo","graphFormat","inputEndpoints","outputEndpoints","health"],
+      "required":["id","state","generationId","effectiveInfo","graphFormat","inputEndpoints","outputEndpoints","health"],
       "properties": {
         "id":{"type":"string","pattern":"^[A-Za-z0-9_-]+$","maxLength":128},
-        "state":{"enum":["idle","starting","disabled","priming","running","retrying","failed","stopped","unavailable"]},
+        "state":{"enum":["idle","starting","disabled","priming","running","failed","stopped","unavailable"]},
         "generationId":{"type":"string","pattern":"^[0-9]+$","description":"Decimal uint64 string preserves exact identity in JavaScript. 0 means no generation."},
-        "retryAttempt":{"type":"integer","minimum":0},"retryInMs":{"type":"integer","minimum":0},
         "matchedProcessIds":{"type":"array","items":{"type":"integer","minimum":1,"maximum":4294967295},"description":"Live process-tree roots captured by a processName bridge."},
         "effectiveInfo":{"oneOf":[{"$ref":"#/definitions/wasapiStreamInfo"},{"type":"null"}]},
         "graphFormat":{"oneOf":[{"$ref":"#/definitions/wasapiGraphFormat"},{"type":"null"}]},
@@ -1127,7 +1126,7 @@
     },
     "nativeAudio": {
       "type": "object",
-      "required": ["enabled", "state", "masterRunning", "attached", "epoch", "wireGeneration", "nativeFormat", "graphFormat", "retryAttempt", "retryInMs", "systemError", "health"],
+      "required": ["enabled", "state", "masterRunning", "attached", "epoch", "wireGeneration", "nativeFormat", "graphFormat", "systemError", "health"],
       "properties": {
         "enabled": {"type":"boolean"},
         "state": {"enum":["disabled","starting","running","unavailable","denied","ownedElsewhere","removed","failed"]},
@@ -1136,7 +1135,6 @@
         "wireGeneration": {"type":"string","pattern":"^[0-9]+$"},
         "nativeFormat": {"type":"object","required":["sampleRate","channels","sampleType"],"properties":{"sampleRate":{"const":48000},"channels":{"const":2},"sampleType":{"const":"pcm32"}},"additionalProperties":false},
         "graphFormat": {"oneOf":[{"type":"null"},{"type":"object","required":["sampleRate","channels","maxQuantum"],"properties":{"sampleRate":{"type":"integer","minimum":1},"channels":{"const":2},"maxQuantum":{"type":"integer","minimum":1}},"additionalProperties":false}]},
-        "retryAttempt": {"type":"integer","minimum":0}, "retryInMs": {"type":"integer","minimum":0},
         "systemError": {"type":"integer","minimum":0},
         "health": {
           "type":"object",
@@ -1177,6 +1175,7 @@
         "stereoPairs": { "type": "array", "items": { "$ref": "#/definitions/stereoPair" } },
         "testSignal": { "$ref": "#/definitions/testSignalState" },
         "recording": { "$ref": "#/definitions/recordingState" },
+        "clientRoutingsRevision": { "type": "integer", "minimum": 0, "description": "Increases on each publication, closed publisher connection and exit of a followed attachment process." },
         "clientRoutings": { "type": "array", "items": { "$ref": "#/definitions/clientRoutingReport" } }
       },
       "additionalProperties": false,
@@ -1464,36 +1463,23 @@
         "processName": { "type": "string", "minLength": 1, "maxLength": 260 },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 260 },
         "attachment": {
-          "description": "Plug-in insert attached to a host. The verified form names the plug-in process; the engine checks PID and creation time, resolves hostApplication (declared, or the parent of pluginProcess), adds processName to both, and stops listing the report when the client, the plug-in process or the host exits.",
-          "oneOf": [
-            {
-              "type": "object", "required": ["kind", "hostProcessId", "hostProcessName", "label", "transport"],
-              "properties": {
-                "kind": { "const": "pluginInsert" },
-                "hostProcessId": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
-                "hostProcessName": { "type": "string", "minLength": 1, "maxLength": 260 },
-                "label": { "type": "string", "minLength": 1, "maxLength": 260 },
-                "transport": { "const": "sharedMemory" }
-              }, "additionalProperties": false
-            },
-            {
-              "type": "object", "required": ["kind", "pluginProcess", "label", "transport"],
-              "properties": {
-                "kind": { "const": "pluginInsert" },
-                "pluginProcess": { "$ref": "#/definitions/attachedProcess" },
-                "hostApplication": { "$ref": "#/definitions/attachedProcess" },
-                "pluginFormat": { "enum": ["vst3", "au", "clap"] },
-                "label": { "type": "string", "minLength": 1, "maxLength": 260 },
-                "transport": { "const": "sharedMemory" },
-                "latency": { "type": "object", "properties": {
-                  "reportedToHostSamples": { "type": "integer", "minimum": 0, "maximum": 1000000 },
-                  "transportSamples": { "type": "integer", "minimum": 0, "maximum": 1000000 },
-                  "sampleRate": { "type": "integer", "minimum": 0, "maximum": 1000000 },
-                  "hostBlockFrames": { "type": "integer", "minimum": 0, "maximum": 1000000 }
-                }, "additionalProperties": false }
-              }, "additionalProperties": false
-            }
-          ]
+          "description": "Plug-in insert attached to a host. The client sends kind, label and transport. The plug-in process is the client's parent, or the ancestor named by pluginProcess. The engine resolves it and hostApplication (the plug-in process's parent) once at publication, each parent created no later than its child, and adds processName to both. Reports carry hostApplication and verified, which the engine sets: true while Windows reports the exit of the client, the plug-in process and the host, false when it denies waiting for one of them. The report is removed as soon as a followed process exits.",
+          "type": "object", "required": ["kind", "label", "transport"],
+          "properties": {
+            "kind": { "const": "pluginInsert" },
+            "label": { "type": "string", "minLength": 1, "maxLength": 260 },
+            "transport": { "const": "sharedMemory" },
+            "pluginProcess": { "$ref": "#/definitions/attachedProcess" },
+            "hostApplication": { "$ref": "#/definitions/attachedProcess", "description": "Set by the engine in reports; not accepted on publication." },
+            "verified": { "type": "boolean", "description": "Set by the engine in reports; not accepted on publication." },
+            "pluginFormat": { "enum": ["vst3", "au", "clap"] },
+            "latency": { "type": "object", "properties": {
+              "reportedToHostSamples": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+              "transportSamples": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+              "sampleRate": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+              "hostBlockFrames": { "type": "integer", "minimum": 0, "maximum": 1000000 }
+            }, "additionalProperties": false }
+          }, "additionalProperties": false
         },
         "revision": { "type": "integer", "minimum": 0 },
         "sources": { "type": "array", "maxItems": 64, "items": { "type": "object", "required": ["id", "name", "inputChannels", "gain", "mute"], "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "name": { "type": "string", "minLength": 1, "maxLength": 128 }, "active": { "type": "boolean" }, "hostSide": { "const": "replacesTrackInput" }, "inputChannels": { "$ref": "#/definitions/clientRoutingChannels" }, "gain": { "type": "number", "minimum": 0, "maximum": 16 }, "mute": { "type": "boolean" } }, "additionalProperties": false } },
@@ -1660,7 +1646,7 @@
           "required": ["event", "payload"],
           "properties": {
             "event": { "const": "client.routing.changed" },
-            "payload": { "type": "object", "required": ["clientRoutings"], "properties": { "clientRoutings": { "type": "array", "items": { "$ref": "#/definitions/clientRoutingReport" } } }, "additionalProperties": false }
+            "payload": { "type": "object", "required": ["clientRoutingsRevision", "clientRoutings"], "properties": { "clientRoutingsRevision": { "type": "integer", "minimum": 0 }, "clientRoutings": { "type": "array", "items": { "$ref": "#/definitions/clientRoutingReport" } } }, "additionalProperties": false }
           },
           "additionalProperties": false
         },

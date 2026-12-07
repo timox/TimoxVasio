@@ -52,7 +52,6 @@ export default function NativeAudioDialog({ status, connected, onClose }) {
             <dt>Active graph format</dt><dd>{graph ? `${graph.sampleRate} Hz · ${graph.channels} channels · ${graph.maxQuantum} frames per block` : current ? 'No active native stream' : '—'}</dd>
         </dl>
         {current && status.systemError > 0 && <p>Windows error: {status.systemError}</p>}
-        {current && status.retryInMs > 0 && <p>Next retry in {status.retryInMs} ms.</p>}
         {health && <><h3>Stream observations</h3><dl className="native-audio-details">
             <dt>Windows to graph: dropped frames</dt><dd>{count(health.kernelRenderDroppedNativeFrames)}</dd>
             <dt>Graph to Windows: dropped frames</dt><dd>{count(health.kernelCaptureDroppedNativeFrames)}</dd>

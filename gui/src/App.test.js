@@ -236,7 +236,7 @@ test('legacy engine explains unavailable WASAPI features without restarting audi
 test('native audio status opens only from graph menu and never sends configuration', async () => {
     const nativeAudio = { enabled: true, state: 'denied', attached: false, masterRunning: true,
         nativeFormat: { sampleRate: 48000, channels: 2, sampleType: 'pcm32' }, graphFormat: null,
-        systemError: 5, retryInMs: 0, health: {} };
+        systemError: 5, health: {} };
     await withClockApp({ ...state, apiVersion: '1.1', nativeAudio }, async container => {
         expect(document.querySelector('[aria-label="Native Windows audio"]')).toBeNull();
         await act(async () => Simulate.click(sectionButton(container, 'Routing')));

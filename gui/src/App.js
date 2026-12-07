@@ -1398,7 +1398,6 @@ function BridgeStatus({ bridge, runtime, devices, compact = false, onHelp }) {
         {!compact && <>
             <div className="section-heading"><h4>Live measurements</h4>{onHelp && <ContextHelp topic="wasapi-status" onOpen={onHelp} label="What do these stream counters mean?" />}</div>
             {format && <p className="setup-description">{format.sampleRate} Hz · {format.channels} channels · {format.encoding} {format.validBits}/{format.containerBits} bits</p>}
-            {runtime?.state === 'retrying' && <p role="status">Retry {runtime.retryAttempt} in {runtime.retryInMs} ms</p>}
             {health ? <dl className="bridge-metrics">
                 <div><dt>Frames currently queued</dt><dd>{health.bufferedFrames ?? '—'} <small>graph frames</small></dd></div>
                 <div><dt>Frames rejected</dt><dd>{health.rejectedFrames ?? '—'} <small>graph frames</small></dd></div>

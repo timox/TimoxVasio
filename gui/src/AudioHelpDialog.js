@@ -68,7 +68,7 @@ const topics = {
         sections: [
             ['Desired state and stream', [
                 'Desired shows whether audio is enabled in the bridge configuration. Stream shows runtime state; enabled does not by itself mean that the device opened successfully.',
-                'The resolved endpoint and format belong to the opened device. Retrying indicates a scheduled reconnection attempt. Priming fills the bridge buffer before normal transfer.'
+                'The resolved endpoint and format belong to the opened device. Failed means the device could not be opened; the bridge reopens it once on the next Windows device change. Priming fills the bridge buffer before normal transfer.'
             ]],
             ['Queue counters', [
                 'Buffered is the current queue fill in graph-rate frames. It changes as audio enters and leaves the queue; it is not a latency measurement.',

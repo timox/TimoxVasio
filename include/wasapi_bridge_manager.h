@@ -12,7 +12,6 @@ struct WasapiBridgeSnapshot {
     std::optional<WasapiStreamInfo> effectiveInfo;
     std::optional<WasapiBridgeFormat> graphFormat;
     std::uint64_t generation=0,bufferedFrames=0,rejectedFrames=0,silencedFrames=0;
-    std::uint32_t retryAttempt=0,retryInMs=0;
     std::vector<std::uint32_t> matchedProcessIds;
 };
 

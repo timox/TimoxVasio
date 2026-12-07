@@ -97,6 +97,22 @@ bool checkDormantMetadata(httplib::Client& client) {
 int wmain(int argc, wchar_t** argv) {
     // Idle child: a live process standing for an ASIO client or a plug-in process in the fixtures.
     if (argc == 2 && std::wstring(argv[1]) == L"--idle-child") { Sleep(60000); return 0; }
+    // Plug-in process: starts an idle child (the relay) and writes its PID to standard output.
+    if (argc == 2 && std::wstring(argv[1]) == L"--plugin-child") {
+        std::wstring line = L"\"" + std::wstring(argv[0]) + L"\" --idle-child";
+        std::vector<wchar_t> buffer(line.begin(), line.end());
+        buffer.push_back(L'\0');
+        STARTUPINFOW startup{}; startup.cb = sizeof(startup);
+        PROCESS_INFORMATION child{};
+        if (!CreateProcessW(nullptr, buffer.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr,
+                &startup, &child)) return 1;
+        DWORD written = 0;
+        WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), &child.dwProcessId, sizeof(child.dwProcessId), &written, nullptr);
+        CloseHandle(child.hThread);
+        CloseHandle(child.hProcess);
+        Sleep(60000);
+        return 0;
+    }
     const auto configPath = tempPath(L"-configuration.json");
     const auto profilesPath = tempPath(L"-profiles.json");
     if (configPath.empty() || profilesPath.empty()) return 2;
@@ -422,8 +438,6 @@ int wmain(int argc, wchar_t** argv) {
                         return response;
                     };
                     routingReport["displayName"] = "Host - Track 1";
-                    routingReport["attachment"] = {{"kind", "pluginInsert"}, {"hostProcessId", 20044},
-                        {"hostProcessName", "Host.exe"}, {"label", "Track 1"}, {"transport", "sharedMemory"}};
                     routingReport["outputs"][0]["active"] = false;
                     routingReport["outputs"][0]["hostSide"] = "replacesTrackOutput";
                     bool publishedEvent = false;
@@ -471,55 +485,88 @@ int wmain(int argc, wchar_t** argv) {
                         staleReply.value("error", nlohmann::json{}).value("code", std::string{}) == "STALE_CLIENT_ROUTING",
                         "ConAPI rejects a repeated revision on one publisher connection") && passed;
 
-                    // Verified plug-in attachment. A second temporary process stands for the plug-in
-                    // process (AudioPluginServer64 in Renoise); this test process, its parent, is the host.
-                    std::vector<wchar_t> pluginLine(command.begin(), command.end());
+                    // Plug-in attachment. The process chain is real: this test process is the host,
+                    // a --plugin-child process is the plug-in process, and its own idle child is the
+                    // relay, an attached Timox ASIO client.
+                    SECURITY_ATTRIBUTES inheritable{sizeof(inheritable), nullptr, TRUE};
+                    HANDLE pidRead = nullptr, pidWrite = nullptr;
+                    const bool pipeCreated = CreatePipe(&pidRead, &pidWrite, &inheritable, 0) != FALSE &&
+                        SetHandleInformation(pidRead, HANDLE_FLAG_INHERIT, 0) != FALSE;
+                    std::wstring pluginCommand = L"\"" + selfFile + L"\" --plugin-child";
+                    std::vector<wchar_t> pluginLine(pluginCommand.begin(), pluginCommand.end());
                     pluginLine.push_back(L'\0');
                     STARTUPINFOW pluginStartup{}; pluginStartup.cb = sizeof(pluginStartup);
+                    pluginStartup.dwFlags = STARTF_USESTDHANDLES;
+                    pluginStartup.hStdOutput = pidWrite;
                     PROCESS_INFORMATION pluginProcess{};
-                    const BOOL pluginStarted = CreateProcessW(nullptr, pluginLine.data(), nullptr, nullptr, FALSE,
+                    const BOOL pluginStarted = pipeCreated && CreateProcessW(nullptr, pluginLine.data(), nullptr, nullptr, TRUE,
                         CREATE_NO_WINDOW, nullptr, nullptr, &pluginStartup, &pluginProcess);
-                    passed = require(pluginStarted != FALSE, "attachment fixture starts a plug-in process") && passed;
-                    if (pluginStarted) {
+                    if (pidWrite) CloseHandle(pidWrite);
+                    DWORD relayPid = 0, pidBytes = 0;
+                    const bool relayStarted = pluginStarted &&
+                        ReadFile(pidRead, &relayPid, sizeof(relayPid), &pidBytes, nullptr) && pidBytes == sizeof(relayPid) && relayPid;
+                    if (pidRead) CloseHandle(pidRead);
+                    passed = require(relayStarted, "attachment fixture starts a plug-in process and its relay child") && passed;
+                    std::unique_ptr<AudioClientMapping> relayMapping;
+                    if (relayStarted) {
+                        relayMapping = AudioClientMapping::CreateClient(1, relayPid, 48000, 256);
+                        AudioClientMapping::ChannelMask relayInputs{}, relayOutputs{};
+                        relayInputs[0] = std::uint64_t{3} << 8;
+                        relayOutputs[0] = std::uint64_t{15};
+                        bool relayAttached = relayMapping && relayMapping->SetActiveChannels(relayInputs, relayOutputs);
+                        // As the driver does in init(): publishing the state signals the engine.
+                        if (relayAttached) relayMapping->PublishClientState(AudioClientMapping::ClientState::Initialized);
+                        for (int attempt = 0; attempt < 60 && relayAttached; ++attempt) {
+                            const auto attachedClients = clients.GetClientSnapshots();
+                            if (std::any_of(attachedClients.begin(), attachedClients.end(), [&](const auto& item) {
+                                    return item.info.processId == relayPid && item.mapping && item.mapping->EngineAttached();
+                                })) break;
+                            if (attempt == 59) relayAttached = false;
+                            Sleep(50);
+                        }
+                        passed = require(relayAttached, "client manager attaches the relay process") && passed;
                         FILETIME created{}, exited{}, kernel{}, user{};
                         GetProcessTimes(pluginProcess.hProcess, &created, &exited, &kernel, &user);
                         const auto pluginStart = (static_cast<std::uint64_t>(created.dwHighDateTime) << 32) | created.dwLowDateTime;
                         auto relay = routingReport;
                         relay["clientId"] = "relay-1";
+                        relay["processId"] = relayPid;
                         relay["revision"] = 1;
                         relay["displayName"] = "Track 2";
                         relay["routes"] = nlohmann::json::array();
-                        relay["attachment"] = {{"kind", "pluginInsert"}, {"transport", "sharedMemory"}, {"label", "Track 2"},
-                            {"pluginFormat", "vst3"},
-                            {"pluginProcess", {{"processId", pluginProcess.dwProcessId}, {"processStart", std::to_string(pluginStart)}}},
-                            {"latency", {{"reportedToHostSamples", 512}, {"transportSamples", 256},
-                                {"sampleRate", 48000}, {"hostBlockFrames", 256}}}};
+                        relay["attachment"] = {{"kind", "pluginInsert"}, {"transport", "sharedMemory"}, {"label", "Track 2"}};
                         const auto rejected = [&](nlohmann::json payload, const char* requestId, const char* code) {
                             const auto reply = routingCommand({{"id", requestId}, {"command", "client.routing.publish"},
                                 {"payload", std::move(payload)}});
                             return !reply.value("success", true) &&
                                 reply.value("error", nlohmann::json{}).value("code", std::string{}) == code;
                         };
-                        auto reused = relay;
-                        reused["attachment"]["pluginProcess"]["processStart"] = std::to_string(pluginStart + 1);
-                        passed = require(rejected(reused, "attachment-reused-pid", "ATTACHMENT_PROCESS_NOT_RUNNING"),
-                            "verified attachment rejects a plug-in PID whose creation time differs") && passed;
-                        auto wrongHost = relay;
-                        wrongHost["attachment"]["hostApplication"] = {{"processId", GetCurrentProcessId()}, {"processStart", "1"}};
-                        passed = require(rejected(wrongHost, "attachment-wrong-host", "ATTACHMENT_PROCESS_NOT_RUNNING"),
-                            "verified attachment rejects a host whose creation time differs") && passed;
-                        auto mixed = relay;
-                        mixed["attachment"]["hostProcessId"] = 1;
-                        passed = require(rejected(mixed, "attachment-mixed-forms", "INVALID_CLIENT_ROUTING"),
-                            "verified attachment rejects fields of the display form") && passed;
+                        auto fiveFields = relay;
+                        fiveFields["attachment"]["hostProcessId"] = 20044;
+                        fiveFields["attachment"]["hostProcessName"] = "Host.exe";
+                        passed = require(rejected(fiveFields, "attachment-five-fields", "INVALID_CLIENT_ROUTING"),
+                            "the unverified host form (hostProcessId, hostProcessName) is refused") && passed;
+                        auto declaredHost = relay;
+                        declaredHost["attachment"]["hostApplication"] = {{"processId", GetCurrentProcessId()}, {"processStart", "1"}};
+                        passed = require(rejected(declaredHost, "attachment-declared-host", "INVALID_CLIENT_ROUTING"),
+                            "the host application is resolved by the engine, not declared") && passed;
                         auto badFormat = relay;
                         badFormat["attachment"]["pluginFormat"] = "dll";
                         passed = require(rejected(badFormat, "attachment-bad-format", "INVALID_CLIENT_ROUTING"),
-                            "verified attachment rejects an unknown plug-in format") && passed;
-                        const auto acceptedRelay = routingCommand({{"id", "attachment-verified"},
-                            {"command", "client.routing.publish"}, {"payload", relay}});
-                        passed = require(acceptedRelay.value("success", false),
-                            "verified attachment is accepted for a running plug-in process") && passed;
+                            "an unknown plug-in format is refused") && passed;
+                        auto reused = relay;
+                        reused["attachment"]["pluginProcess"] = {{"processId", pluginProcess.dwProcessId},
+                            {"processStart", std::to_string(pluginStart + 1)}};
+                        passed = require(rejected(reused, "attachment-reused-pid", "ATTACHMENT_PROCESS_NOT_RUNNING"),
+                            "a declared plug-in PID whose creation time differs is refused") && passed;
+                        FILETIME siblingCreated{}, siblingExited{}, siblingKernel{}, siblingUser{};
+                        GetProcessTimes(routingProcess.hProcess, &siblingCreated, &siblingExited, &siblingKernel, &siblingUser);
+                        auto notAncestor = relay;
+                        notAncestor["attachment"]["pluginProcess"] = {{"processId", routingProcess.dwProcessId},
+                            {"processStart", std::to_string((static_cast<std::uint64_t>(siblingCreated.dwHighDateTime) << 32) |
+                                siblingCreated.dwLowDateTime)}};
+                        passed = require(rejected(notAncestor, "attachment-not-ancestor", "ATTACHMENT_PROCESS_NOT_RUNNING"),
+                            "a declared plug-in process that is not an ancestor of the client is refused") && passed;
                         const auto findRelay = [&]() {
                             const auto state = client.Get("/api/v1/state");
                             if (!state || state->status != 200) return nlohmann::json{};
@@ -528,25 +575,62 @@ int wmain(int argc, wchar_t** argv) {
                                 if (report.value("clientId", std::string{}) == "relay-1") return report;
                             return nlohmann::json{};
                         };
+                        const auto acceptedMinimal = routingCommand({{"id", "attachment-minimal"},
+                            {"command", "client.routing.publish"}, {"payload", relay}});
+                        passed = require(acceptedMinimal.value("success", false),
+                            "the minimal attachment {kind, label, transport} is accepted") && passed;
+                        const auto minimal = findRelay();
+                        passed = require(!minimal.is_null() &&
+                            minimal["attachment"]["pluginProcess"]["processId"] == pluginProcess.dwProcessId &&
+                            minimal["attachment"]["pluginProcess"]["processStart"] == std::to_string(pluginStart) &&
+                            minimal["attachment"]["pluginProcess"]["processName"] == selfName &&
+                            minimal["attachment"]["hostApplication"]["processId"] == GetCurrentProcessId() &&
+                            minimal["attachment"]["hostApplication"]["processName"] == selfName &&
+                            minimal["attachment"]["verified"] == true,
+                            "the engine resolves the plug-in process (parent) and host application (grandparent)") && passed;
+                        auto explicitForm = relay;
+                        explicitForm["revision"] = 2;
+                        explicitForm["attachment"]["pluginFormat"] = "vst3";
+                        explicitForm["attachment"]["pluginProcess"] = {{"processId", pluginProcess.dwProcessId},
+                            {"processStart", std::to_string(pluginStart)}};
+                        explicitForm["attachment"]["latency"] = {{"reportedToHostSamples", 512}, {"transportSamples", 256},
+                            {"sampleRate", 48000}, {"hostBlockFrames", 256}};
+                        const auto acceptedExplicit = routingCommand({{"id", "attachment-explicit"},
+                            {"command", "client.routing.publish"}, {"payload", explicitForm}});
                         const auto listed = findRelay();
-                        passed = require(!listed.is_null() &&
-                            listed["attachment"]["pluginProcess"]["processName"] == selfName &&
-                            listed["attachment"]["pluginProcess"]["processStart"] == std::to_string(pluginStart) &&
+                        passed = require(acceptedExplicit.value("success", false) && !listed.is_null() &&
+                            listed["attachment"]["pluginProcess"]["processId"] == pluginProcess.dwProcessId &&
                             listed["attachment"]["hostApplication"]["processId"] == GetCurrentProcessId() &&
-                            !listed["attachment"]["hostApplication"].value("processName", std::string{}).empty() &&
                             listed["attachment"]["latency"]["transportSamples"] == 256,
-                            "engine completes the plug-in process name and resolves the host application from its parent") && passed;
+                            "an explicit pluginProcess that is an ancestor of the client is accepted") && passed;
+                        // The exit reaches subscribers as a pushed event, without reading the state.
                         TerminateProcess(pluginProcess.hProcess, 0);
-                        WaitForSingleObject(pluginProcess.hProcess, 5000);
-                        const auto afterExit = client.Get("/api/v1/state");
-                        bool scmixerKept = false;
-                        const auto afterBody = afterExit && afterExit->status == 200
-                            ? nlohmann::json::parse(afterExit->body) : nlohmann::json::object();
-                        if (afterBody.contains("clientRoutings"))
-                            for (const auto& report : afterBody["clientRoutings"])
+                        bool removedEvent = false, scmixerKept = false;
+                        for (int message = 0; message < 60 && !removedEvent; ++message) {
+                            if (routingWebSocket.read(websocketMessage) != httplib::ws::Text) continue;
+                            const auto event = nlohmann::json::parse(websocketMessage);
+                            if (event.value("event", std::string{}) != "client.routing.changed") continue;
+                            bool relayListed = false;
+                            scmixerKept = false;
+                            for (const auto& report : event["payload"]["clientRoutings"]) {
+                                relayListed = relayListed || report.value("clientId", std::string{}) == "relay-1";
                                 scmixerKept = scmixerKept || report.value("clientId", std::string{}) == "scmixer";
-                        passed = require(findRelay().is_null() && scmixerKept,
-                            "an attachment disappears when its plug-in process exits; other reports remain") && passed;
+                            }
+                            removedEvent = !relayListed;
+                        }
+                        passed = require(removedEvent && scmixerKept && findRelay().is_null(),
+                            "the plug-in process exit pushes client.routing.changed without the attachment; other reports remain") && passed;
+                    }
+                    if (relayStarted) {
+                        relayMapping.reset();
+                        if (const HANDLE relayHandle = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, relayPid)) {
+                            TerminateProcess(relayHandle, 0);
+                            WaitForSingleObject(relayHandle, 3000);
+                            CloseHandle(relayHandle);
+                        }
+                    }
+                    if (pluginStarted) {
+                        TerminateProcess(pluginProcess.hProcess, 0);
                         CloseHandle(pluginProcess.hThread);
                         CloseHandle(pluginProcess.hProcess);
                     }

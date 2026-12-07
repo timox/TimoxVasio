@@ -34,7 +34,7 @@ inline nlohmann::json NativeAudioApiJson(const NativeAudioManagerSnapshot& s) {
         {"attached", s.attached}, {"epoch", std::to_string(s.epoch)},
         {"wireGeneration", std::to_string(s.wireGeneration)},
         {"nativeFormat", {{"sampleRate", 48000}, {"channels", 2}, {"sampleType", "pcm32"}}},
-        {"graphFormat", std::move(graph)}, {"retryAttempt", s.retryAttempt}, {"retryInMs", s.retryInMs},
+        {"graphFormat", std::move(graph)},
         {"systemError", h.state == NativeAudioState::Failed ? h.systemError : s.lastResult.systemError},
         {"health", {{"renderNativeFrames", h.renderNativeFrames}, {"captureNativeFrames", h.captureNativeFrames},
             {"captureSilencedNativeFrames", h.captureSilencedNativeFrames}, {"captureSilencedGraphFrames", h.captureSilencedGraphFrames},

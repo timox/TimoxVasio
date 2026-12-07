@@ -409,7 +409,6 @@ Json wasapiBridgesJson(const AudioControllerSnapshot& state) {
         Json matchedProcessIds = Json::array();
         for(const auto processId:bridge.matchedProcessIds)matchedProcessIds.push_back(processId);
         result.push_back({{"id", bridge.id}, {"state", bridge.state}, {"generationId", std::to_string(bridge.generation)},
-            {"retryAttempt", bridge.retryAttempt}, {"retryInMs", bridge.retryInMs},
             {"matchedProcessIds",std::move(matchedProcessIds)},
             {"effectiveInfo", std::move(effective)}, {"graphFormat", std::move(graph)},
             {"inputEndpoints", std::move(inputs)}, {"outputEndpoints", std::move(outputs)},
@@ -460,43 +459,60 @@ std::uint64_t fileTimeTicks(const FILETIME& value) {
     return (static_cast<std::uint64_t>(value.dwHighDateTime) << 32) | value.dwLowDateTime;
 }
 
-// Creation time of a running process (FILETIME ticks), or 0 when it is gone or inaccessible.
-// A PID and this value together identify one process instance: a reused PID has another value.
-std::uint64_t processStartTicks(std::uint32_t pid) {
-    const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    if (!process) return 0;
-    FILETIME created{}, exited{}, kernel{}, user{};
-    const bool valid = GetProcessTimes(process, &created, &exited, &kernel, &user) != FALSE;
-    DWORD code = 0;
-    const bool running = GetExitCodeProcess(process, &code) && code == STILL_ACTIVE;
-    CloseHandle(process);
-    return valid && running ? fileTimeTicks(created) : 0;
-}
-
-struct ProcessIdentity {
+// A running process opened once. While the handle is open its PID cannot be reused, so the
+// PID and creation time (FILETIME ticks) identify one process instance for as long as it is
+// held. `synchronize` is false when Windows denies waiting for its exit.
+struct OpenedProcess {
     std::uint32_t processId = 0;
     std::uint64_t start = 0;
-    std::uint32_t parentId = 0;
-    std::string name;
+    HANDLE handle = nullptr;
+    bool synchronize = false;
+    OpenedProcess() = default;
+    OpenedProcess(OpenedProcess&& other) noexcept
+        : processId(other.processId), start(other.start), handle(std::exchange(other.handle, nullptr)),
+          synchronize(other.synchronize) {}
+    OpenedProcess& operator=(OpenedProcess&& other) noexcept {
+        if (this != &other) {
+            if (handle) CloseHandle(handle);
+            processId = other.processId; start = other.start;
+            handle = std::exchange(other.handle, nullptr); synchronize = other.synchronize;
+        }
+        return *this;
+    }
+    ~OpenedProcess() { if (handle) CloseHandle(handle); }
+    HANDLE Release() { return std::exchange(handle, nullptr); }
 };
 
-// Name and parent come from one process snapshot; the start time is read separately.
-std::optional<ProcessIdentity> processIdentity(std::uint32_t pid) {
+std::optional<OpenedProcess> openRunningProcess(std::uint32_t pid) {
+    if (!pid) return std::nullopt;
+    OpenedProcess result;
+    result.processId = pid;
+    result.handle = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    result.synchronize = result.handle != nullptr;
+    if (!result.handle && GetLastError() == ERROR_ACCESS_DENIED)
+        result.handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!result.handle) return std::nullopt;
+    FILETIME created{}, exited{}, kernel{}, user{};
+    DWORD code = 0;
+    if (!GetProcessTimes(result.handle, &created, &exited, &kernel, &user) ||
+        !GetExitCodeProcess(result.handle, &code) || code != STILL_ACTIVE) return std::nullopt;
+    result.start = fileTimeTicks(created);
+    return result;
+}
+
+struct ProcessEntry { std::uint32_t parentId = 0; std::string name; };
+
+// Parent and executable name of every process, from one snapshot.
+std::unordered_map<std::uint32_t, ProcessEntry> processTable() {
+    std::unordered_map<std::uint32_t, ProcessEntry> table;
     const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snapshot == INVALID_HANDLE_VALUE) return std::nullopt;
-    std::optional<ProcessIdentity> result;
+    if (snapshot == INVALID_HANDLE_VALUE) return table;
     PROCESSENTRY32W entry{};
     entry.dwSize = sizeof(entry);
-    for (BOOL more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry)) {
-        if (entry.th32ProcessID != pid) continue;
-        result = ProcessIdentity{pid, 0, entry.th32ParentProcessID, utf8(entry.szExeFile)};
-        break;
-    }
+    for (BOOL more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry))
+        table[entry.th32ProcessID] = {entry.th32ParentProcessID, utf8(entry.szExeFile)};
     CloseHandle(snapshot);
-    if (!result) return std::nullopt;
-    result->start = processStartTicks(pid);
-    if (!result->start) return std::nullopt;
-    return result;
+    return table;
 }
 
 struct ProcessCpuReading {
@@ -582,15 +598,36 @@ struct ControlApiServer::Impl {
     std::atomic<bool> testSignalActive{false};
     mutable std::mutex recordingMutex;
     Json recordingState = {{"active", false}};
-    // `watched`: process instances (PID, creation time) an attachment depends on: the publishing
-    // client, the plug-in process and the host application. The report stops being listed as soon
-    // as one of them exits or its PID is reused.
+    // Exit notifications for the processes an attachment depends on: the publishing client, the
+    // plug-in process and the host application. Windows calls onProcessExit once when one of them
+    // ends: the report is hidden at once and the dispatcher removes it. Destruction unregisters,
+    // waits for a running callback, then closes the process handles.
+    struct AttachmentWatch {
+        Impl* impl = nullptr;
+        std::atomic<bool> exited{false};
+        std::vector<std::pair<HANDLE, HANDLE>> processes;  // process handle, wait handle
+        ~AttachmentWatch() {
+            for (auto& [process, wait] : processes) {
+                if (wait) UnregisterWaitEx(wait, INVALID_HANDLE_VALUE);
+                CloseHandle(process);
+            }
+        }
+    };
+    static void CALLBACK onProcessExit(PVOID context, BOOLEAN) {
+        auto* watch = static_cast<AttachmentWatch*>(context);
+        if (watch->exited.exchange(true)) return;
+        ++watch->impl->clientRoutingsRevision;
+        watch->impl->Trigger();
+    }
+    // The registry of published reports. Its revision increases on a publication, a closed
+    // publisher connection and the exit of a followed process.
     struct ClientRouting {
         std::uint64_t connectionId; Json payload;
-        std::vector<std::pair<std::uint32_t, std::uint64_t>> watched;
+        std::unique_ptr<AttachmentWatch> watch;
     };
     mutable std::mutex clientRoutingMutex;
     std::unordered_map<std::string, ClientRouting> clientRoutings;
+    std::atomic<std::uint64_t> clientRoutingsRevision{0};
     std::atomic<std::uint64_t> nextWebSocketId{1};
     mutable ProcessCpuMonitor processCpu;
 
@@ -648,7 +685,9 @@ struct ControlApiServer::Impl {
         const auto key = structureKey(devices);
         add("devices.changed", std::move(devices), key);
         add("audio.stereoPairs.changed", Json{{"stereoPairs", std::move(pairs)}});
-        add("client.routing.changed", Json{{"clientRoutings", clientRoutingsJson()}});
+        const auto routingsRevision = clientRoutingsRevision.load();
+        add("client.routing.changed", Json{{"clientRoutingsRevision", routingsRevision},
+            {"clientRoutings", clientRoutingsJson()}}, std::to_string(routingsRevision));
         return result;
     }
     bool anyWants(std::initializer_list<const char*> names) {
@@ -662,6 +701,15 @@ struct ControlApiServer::Impl {
         for (const auto& connection : connections) if (connection->Wants(event)) connection->Send(message);
     }
     void sendChanges() {
+        {
+            // Reports whose followed process exited are already hidden; remove them here, off the
+            // Windows wait callback.
+            std::lock_guard<std::mutex> lock(clientRoutingMutex);
+            for (auto it = clientRoutings.begin(); it != clientRoutings.end();) {
+                if (it->second.watch && it->second.watch->exited) it = clientRoutings.erase(it);
+                else ++it;
+            }
+        }
         const auto derived = derivedEvents();
         // A correlated stereo pair that disappeared stops its measurement.
         std::optional<CorrelationSelection> selection;
@@ -961,10 +1009,7 @@ struct ControlApiServer::Impl {
         std::lock_guard<std::mutex> lock(clientRoutingMutex);
         for (const auto& [clientId, routing] : clientRoutings) {
             (void)clientId;
-            const bool alive = std::all_of(routing.watched.begin(), routing.watched.end(), [](const auto& process) {
-                return processStartTicks(process.first) == process.second;
-            });
-            if (alive) result.push_back(routing.payload);
+            if (!routing.watch || !routing.watch->exited) result.push_back(routing.payload);
         }
         return result;
     }
@@ -1077,6 +1122,7 @@ struct ControlApiServer::Impl {
             {"routes", std::move(routes)}, {"configuredRoutes", std::move(configuredRoutes)},
             {"stereoPairs", stereoPairsJson()}, {"testSignal", testSignalStateJson()},
             {"recording", recordingJson()},
+            {"clientRoutingsRevision", clientRoutingsRevision.load()},
             {"clientRoutings", clientRoutingsJson()}};
     }
 
@@ -1110,72 +1156,44 @@ struct ControlApiServer::Impl {
                 if (object[key].is_number_integer() && object[key].get<std::int64_t>() < 0) return false;
                 return true;
             };
-            // A plug-in insert attachment has two accepted forms. The display form names the host
-            // (hostProcessId, hostProcessName) without verification. The verified form names the
-            // plug-in process by PID and creation time; the engine checks it, resolves the host
-            // application (declared, or the plug-in process's parent) and completes both names.
-            // A verified attachment is listed only while the client, the plug-in process and the
-            // host application all keep the same process instance.
-            std::vector<std::pair<std::uint32_t, std::uint64_t>> watched;
-            Json storedAttachment;
+            // A plug-in insert attachment carries what only the client knows: kind, label and
+            // transport. The plug-in process is the client's parent, or the ancestor that the
+            // optional pluginProcess {processId, processStart} names. The host application is the
+            // plug-in process's parent. The engine resolves both once, at publication.
+            std::optional<std::pair<std::uint32_t, std::uint64_t>> declaredPlugin;
             if (payload.contains("attachment")) {
                 const auto& a = payload["attachment"];
-                const bool common = a.is_object() && a.contains("kind") && a["kind"] == "pluginInsert" &&
+                static const std::set<std::string> allowed{"kind", "transport", "label", "pluginProcess",
+                    "pluginFormat", "latency"};
+                bool shape = a.is_object() && a.contains("kind") && a["kind"] == "pluginInsert" &&
                     a.contains("transport") && a["transport"] == "sharedMemory" && stringField(a, "label", 260);
-                const bool display = common && a.size() == 5 && unsignedField(a, "hostProcessId") &&
-                    a["hostProcessId"].get<std::uint64_t>() != 0 && a["hostProcessId"].get<std::uint64_t>() <= UINT32_MAX &&
-                    stringField(a, "hostProcessName", 260);
-                if (display) {
-                    storedAttachment = a;
-                } else {
-                    static const std::set<std::string> allowed{"kind", "transport", "label", "pluginProcess",
-                        "hostApplication", "pluginFormat", "latency"};
-                    bool shape = common && a.contains("pluginProcess");
-                    if (shape) for (const auto& item : a.items()) shape = shape && allowed.count(item.key());
-                    const auto identity = [&](const Json& value) -> std::optional<std::pair<std::uint32_t, std::uint64_t>> {
-                        if (!value.is_object() || value.size() != 2 || !unsignedField(value, "processId") ||
-                            value["processId"].get<std::uint64_t>() == 0 || value["processId"].get<std::uint64_t>() > UINT32_MAX ||
-                            !stringField(value, "processStart", 32)) return std::nullopt;
+                if (shape) for (const auto& item : a.items()) shape = shape && allowed.count(item.key());
+                if (shape && a.contains("pluginProcess")) {
+                    const auto& value = a["pluginProcess"];
+                    shape = value.is_object() && value.size() == 2 && unsignedField(value, "processId") &&
+                        value["processId"].get<std::uint64_t>() != 0 && value["processId"].get<std::uint64_t>() <= UINT32_MAX &&
+                        stringField(value, "processStart", 32);
+                    if (shape) {
                         const auto& text = value["processStart"].get_ref<const std::string&>();
                         std::uint64_t start = 0;
                         const auto parsed = std::from_chars(text.data(), text.data() + text.size(), start);
-                        if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() || !start) return std::nullopt;
-                        return std::make_pair(value["processId"].get<std::uint32_t>(), start);
-                    };
-                    const auto plugin = shape ? identity(a["pluginProcess"]) : std::nullopt;
-                    const auto declaredHost = shape && a.contains("hostApplication") ? identity(a["hostApplication"]) : std::nullopt;
-                    if (shape && a.contains("hostApplication") && !declaredHost) shape = false;
-                    if (shape && a.contains("pluginFormat"))
-                        shape = a["pluginFormat"] == "vst3" || a["pluginFormat"] == "au" || a["pluginFormat"] == "clap";
-                    if (shape && a.contains("latency")) {
-                        static const std::set<std::string> latencyFields{"reportedToHostSamples", "transportSamples",
-                            "sampleRate", "hostBlockFrames"};
-                        const auto& latency = a["latency"];
-                        shape = latency.is_object();
-                        if (shape) for (const auto& item : latency.items())
-                            shape = shape && latencyFields.count(item.key()) && unsignedField(latency, item.key().c_str()) &&
-                                item.value().get<std::uint64_t>() <= 1000000;
+                        shape = parsed.ec == std::errc{} && parsed.ptr == text.data() + text.size() && start;
+                        if (shape) declaredPlugin = std::make_pair(value["processId"].get<std::uint32_t>(), start);
                     }
-                    if (!shape || !plugin)
-                        return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid host attachment", "validate");
-                    const auto pluginInfo = processIdentity(plugin->first);
-                    if (!pluginInfo || pluginInfo->start != plugin->second)
-                        return errorEnvelope(id, "ATTACHMENT_PROCESS_NOT_RUNNING",
-                            "The plug-in process is not running or its PID was reused", "validate");
-                    const auto hostPid = declaredHost ? declaredHost->first : pluginInfo->parentId;
-                    const auto hostInfo = hostPid ? processIdentity(hostPid) : std::nullopt;
-                    // A host started after the plug-in process cannot own it: its PID was reused.
-                    if (!hostInfo || (declaredHost && hostInfo->start != declaredHost->second) ||
-                        hostInfo->start > pluginInfo->start)
-                        return errorEnvelope(id, "ATTACHMENT_PROCESS_NOT_RUNNING",
-                            "The host application is not running or does not own the plug-in process", "validate");
-                    storedAttachment = a;
-                    storedAttachment["pluginProcess"] = {{"processId", pluginInfo->processId},
-                        {"processStart", std::to_string(pluginInfo->start)}, {"processName", pluginInfo->name}};
-                    storedAttachment["hostApplication"] = {{"processId", hostInfo->processId},
-                        {"processStart", std::to_string(hostInfo->start)}, {"processName", hostInfo->name}};
-                    watched = {{pluginInfo->processId, pluginInfo->start}, {hostInfo->processId, hostInfo->start}};
                 }
+                if (shape && a.contains("pluginFormat"))
+                    shape = a["pluginFormat"] == "vst3" || a["pluginFormat"] == "au" || a["pluginFormat"] == "clap";
+                if (shape && a.contains("latency")) {
+                    static const std::set<std::string> latencyFields{"reportedToHostSamples", "transportSamples",
+                        "sampleRate", "hostBlockFrames"};
+                    const auto& latency = a["latency"];
+                    shape = latency.is_object();
+                    if (shape) for (const auto& item : latency.items())
+                        shape = shape && latencyFields.count(item.key()) && unsignedField(latency, item.key().c_str()) &&
+                            item.value().get<std::uint64_t>() <= 1000000;
+                }
+                if (!shape)
+                    return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid host attachment", "validate");
             }
             if (payload.size() != 7u + payload.contains("attachment") + payload.contains("displayName") ||
                 (payload.contains("displayName") && !stringField(payload, "displayName", 260)) || !stringField(payload, "clientId", 128) ||
@@ -1236,17 +1254,65 @@ struct ControlApiServer::Impl {
             }
             const auto clientId = payload["clientId"].get<std::string>();
             Json stored = payload;
-            if (!storedAttachment.is_null()) stored["attachment"] = storedAttachment;
-            // A verified attachment also follows the publishing client's own process instance.
-            if (!watched.empty() && process->mapping)
-                watched.emplace_back(processId, process->mapping->ProcessCreationTime());
+            std::unique_ptr<AttachmentWatch> watch;
+            if (payload.contains("attachment")) {
+                // Each parent must have been created no later than its child; otherwise its PID was
+                // reused. Every process stays open from here on, so its PID cannot be reused again.
+                const auto table = processTable();
+                const auto openParent = [&table](const OpenedProcess& child) -> std::optional<OpenedProcess> {
+                    const auto entry = table.find(child.processId);
+                    if (entry == table.end()) return std::nullopt;
+                    auto parent = openRunningProcess(entry->second.parentId);
+                    if (!parent || parent->start > child.start) return std::nullopt;
+                    return parent;
+                };
+                const auto notRunning = [&id](const char* message) {
+                    return errorEnvelope(id, "ATTACHMENT_PROCESS_NOT_RUNNING", message, "validate");
+                };
+                auto relay = openRunningProcess(processId);
+                if (!relay) return notRunning("The publishing client is not running");
+                auto plugin = openParent(*relay);
+                if (declaredPlugin) {
+                    for (int depth = 0; plugin && depth < 16 &&
+                            (plugin->processId != declaredPlugin->first || plugin->start != declaredPlugin->second); ++depth)
+                        plugin = openParent(*plugin);
+                    if (!plugin || plugin->processId != declaredPlugin->first || plugin->start != declaredPlugin->second)
+                        return notRunning("The plug-in process is not running or is not an ancestor of the client");
+                }
+                if (!plugin) return notRunning("The client has no running parent process");
+                auto host = openParent(*plugin);
+                if (!host) return notRunning("The host application is not running or does not own the plug-in process");
+                const auto described = [&table](const OpenedProcess& opened) {
+                    const auto entry = table.find(opened.processId);
+                    return Json{{"processId", opened.processId}, {"processStart", std::to_string(opened.start)},
+                        {"processName", entry == table.end() ? std::string{} : entry->second.name}};
+                };
+                stored["attachment"]["pluginProcess"] = described(*plugin);
+                stored["attachment"]["hostApplication"] = described(*host);
+                // Windows reports the exit of each process. When it denies waiting for one of them,
+                // the attachment is accepted unverified.
+                watch = std::make_unique<AttachmentWatch>();
+                watch->impl = this;
+                bool verified = true;
+                for (auto* opened : {&*relay, &*plugin, &*host}) {
+                    HANDLE wait = nullptr;
+                    if (!opened->synchronize || !RegisterWaitForSingleObject(&wait, opened->handle, onProcessExit,
+                            watch.get(), INFINITE, WT_EXECUTEONLYONCE)) {
+                        verified = false;
+                        wait = nullptr;
+                    }
+                    watch->processes.emplace_back(opened->Release(), wait);
+                }
+                stored["attachment"]["verified"] = verified;
+            }
             {
                 std::lock_guard<std::mutex> lock(clientRoutingMutex);
                 const auto existing = clientRoutings.find(clientId);
                 if (existing != clientRoutings.end() && existing->second.connectionId == websocketId &&
                     existing->second.payload.value("revision", std::uint64_t{0}) >= payload["revision"].get<std::uint64_t>())
                     return errorEnvelope(id, "STALE_CLIENT_ROUTING", "Routing revision must increase", "validate");
-                clientRoutings[clientId] = {websocketId, std::move(stored), std::move(watched)};
+                clientRoutings[clientId] = ClientRouting{websocketId, std::move(stored), std::move(watch)};
+                ++clientRoutingsRevision;
             }
             return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
         }
@@ -1943,8 +2009,9 @@ struct ControlApiServer::Impl {
                 {
                     std::lock_guard<std::mutex> lock(clientRoutingMutex);
                     for (auto it = clientRoutings.begin(); it != clientRoutings.end();) {
-                        if (it->second.connectionId == websocketId) it = clientRoutings.erase(it);
-                        else ++it;
+                        if (it->second.connectionId != websocketId) { ++it; continue; }
+                        it = clientRoutings.erase(it);
+                        ++clientRoutingsRevision;
                     }
                 }
                 Trigger();
@@ -2006,6 +2073,8 @@ struct ControlApiServer::Impl {
 
     void Stop() noexcept {
         StopDispatcher();
+        // Exit callbacks reach this object: unregister them before it is destroyed.
+        { std::lock_guard<std::mutex> lock(clientRoutingMutex); clientRoutings.clear(); }
         if (!running.exchange(false) && !listenerThread.joinable()) return;
         server.stop();
         if (listenerThread.joinable() && listenerThread.get_id() != std::this_thread::get_id())

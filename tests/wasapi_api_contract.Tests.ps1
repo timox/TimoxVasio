@@ -40,7 +40,7 @@ $format = @{sampleRate=48000;channels=2;containerBits=32;validBits=32;blockAlign
 $health = @{error=0;mmcssError=0;mmcssActive=$true;primingTimedOut=$false;capturedFrames=0;renderedFrames=256;
     droppedCaptureFrames=0;renderSilencedInputFrames=0;renderSilencedDeviceFrames=0;discontinuities=0;timestampErrors=0;
     ratio=1.0001;nominalRatio=1;correctionPpm=100;bufferedFrames=128;rejectedFrames=0;silencedFrames=0}
-$effective = @{id='speakers';state='running';generationId='18446744073709551615';retryAttempt=0;retryInMs=0;
+$effective = @{id='speakers';state='running';generationId='18446744073709551615';
     effectiveInfo=@{endpointId='opaque';kind='render';format=$format;bufferFrames=480;streamLatency100ns=100000;defaultPeriod100ns=100000;minimumPeriod100ns=30000};
     graphFormat=@{sampleRate=48000;channels=2;maxQuantum=256;capacityFrames=2048};
     inputEndpoints=@();outputEndpoints=@(@{id='wasapi:speakers:output:1';name='speakers 1';direction='output';channel=1});health=$health}

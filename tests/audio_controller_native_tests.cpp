@@ -38,7 +38,7 @@ void PublicStateProjection(){
     }
     s.enabled=false;
     Require(NativeAudioApiJson(s)["state"]=="disabled","disabled state overrides historical failure");
-    s={};s.enabled=true;s.state=NativeAudioManagerState::Retrying;
+    s={};s.enabled=true;s.state=NativeAudioManagerState::AwaitingEvent;
     s.lastResult={NativeTransferCode::Unavailable,0,2};
     Require(NativeAudioApiJson(s)["state"]=="unavailable" && NativeAudioApiJson(s)["systemError"]==2,
         "missing transport uses last attempt error without worker health");

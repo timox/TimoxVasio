@@ -5,7 +5,9 @@
 #include <functional>
 
 enum class NativeAudioAction { None, Detach, AttemptOpen };
-enum class NativeAudioManagerState { Disabled, WaitingForMaster, Prepared, Attached, Detaching, Retrying, Failed };
+enum class NativeAudioManagerState { Disabled, WaitingForMaster, Prepared, Attached, Detaching, AwaitingEvent, Failed };
+// AwaitingEvent: the last open failed; the session reopens once on the next trigger
+// (its own failure, or a Windows device change for a missing or removed device).
 struct NativeAudioManagerSnapshot {
     NativeAudioManagerState state=NativeAudioManagerState::Disabled;
     bool enabled=false,masterRunning=false,attached=false;
@@ -16,7 +18,6 @@ struct NativeAudioManagerSnapshot {
     // health may still say Running while the manager is now Disabled.
     NativeAudioHealth health;
     NativeTransferResult lastResult{NativeTransferCode::Ok};
-    std::uint32_t retryAttempt=0,retryInMs=0;
 };
 
 // Control-owner only: no method belongs in a graph callback. SetDesired and

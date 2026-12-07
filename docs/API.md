@@ -71,8 +71,10 @@ graphe : `attached=true` seul ne prouve donc pas que le flux fonctionne.
 `nativeFormat` décrit le protocole fixe PCM32 stéréo à 48 kHz, pas la détection
 d'un périphérique installé. `graphFormat` vaut `null` hors fonctionnement ;
 sinon il contient `sampleRate`, `channels` et `maxQuantum`. `epoch` et
-`wireGeneration` sont des chaînes décimales conservant les 64 bits. `retryInMs`
-est un délai en millisecondes ; `systemError` conserve le code Windows brut.
+`wireGeneration` sont des chaînes décimales conservant les 64 bits.
+`systemError` conserve le code Windows brut. Après un échec, la session est
+rouverte une fois, sur sa propre défaillance ou sur un changement de
+périphérique signalé par Windows ; il n'y a pas de nouvelle tentative minutée.
 Les compteurs `health` suffixés `NativeFrames` et `discardedPacingFrames`
 comptent des frames à 48 kHz ; `captureSilencedGraphFrames` compte des frames
 à la fréquence du graphe. Les autres compteurs comptent des événements. Ils
@@ -259,7 +261,7 @@ Les événements sont poussés quand l’état change, jamais renvoyés à l’i
 | `audio.meter` | `endpointId`, `peakDbfs`, `shortTermLufs` (null pendant la mesure initiale de 3 s), `lufsWindowSeconds`, compteurs cumulatifs `underruns` et `overruns` |
 | `engine.error` | Erreur structurée avec `code`, `message` et, si disponible, opération, pilote et code ASIO |
 | `audio.stereoPairs.changed` | `{ "stereoPairs": [...] }`, liste complète des paires L/R ouvertes et routées |
-| `client.routing.changed` | Liste complète `clientRoutings` publiée par les clients connectés |
+| `client.routing.changed` | `clientRoutingsRevision` et liste complète `clientRoutings` publiée par les clients connectés, une fois par changement |
 | `audio.testSignal.changed` | État du signal généré, actif ou arrêté |
 | `audio.recording.changed` | Endpoint, chemin WAV, fréquence et compteur d’overruns de l’enregistrement |
 | `audio.correlation` | `stereoPairId`, identifiants L/R, coefficient borné à `[-1, 1]` ou `null`, et `state` (`measuring`, `no_signal` ou `stopped`) |
@@ -417,8 +419,10 @@ Cette étape prend en charge le mode partagé, le loopback d'endpoint et le loop
 
 ## Rattachement d’un insert à une piste
 
-Un client peut publier un titre `displayName` et un objet `attachment` dans `client.routing.publish`. Pour un insert, fournissez `kind: "pluginInsert"`, le PID Windows du processus qui charge le plug-in (`hostProcessId`), son nom (`hostProcessName`), la piste (`label`) et `transport: "sharedMemory"`. Le moteur vérifie l’identité du client qui publie. Le PID de l’hôte est une information déclarée pour l’affichage et ne confère aucun droit de routage. Plusieurs inserts peuvent référencer le même hôte.
+Un client peut publier un titre `displayName` et un objet `attachment` dans `client.routing.publish`. Pour un insert, il envoie seulement ce qu’il est seul à savoir : `kind: "pluginInsert"`, la piste (`label`) et `transport: "sharedMemory"`. Le client qui publie doit être un client attaché.
 
-Préférez la forme vérifiée : à la place de `hostProcessId`/`hostProcessName`, fournissez `pluginProcess: {processId, processStart}`, le processus qui charge le plug-in (par exemple `AudioPluginServer64` dans Renoise), avec sa date de création en ticks FILETIME comme `routingProcessStart`. `hostApplication` est facultatif : par défaut, le moteur prend le parent de `pluginProcess`. Le moteur refuse un processus absent ou un PID réutilisé (`ATTACHMENT_PROCESS_NOT_RUNNING`), ajoute `processName` aux deux processus et cesse de lister le rapport dès que le client, le processus du plug-in ou l’hôte disparaît. `pluginFormat` (`vst3`, `au`, `clap`) et `latency` sont des informations d’affichage facultatives.
+Le moteur en déduit, une seule fois à la publication, le processus qui charge le plug-in (`pluginProcess`, le parent du client) et l’application hôte (`hostApplication`, le parent de ce processus). Chaque parent doit avoir été créé avant son enfant, sinon son PID a été réutilisé. Un client qui n’est pas lancé directement par le processus du plug-in peut le nommer : `pluginProcess: {processId, processStart}`, avec sa date de création en ticks FILETIME comme `routingProcessStart`. Ce processus doit être un ancêtre du client. Le moteur refuse un client sans parent en vie, un processus nommé absent, réutilisé ou qui n’est pas un ancêtre, et un hôte absent (`ATTACHMENT_PROCESS_NOT_RUNNING`). Il ajoute `processName` aux deux processus.
+
+Le moteur garde ouverts le client, le processus du plug-in et l’hôte, et Windows le prévient de leur fin. Dès que l’un d’eux se termine, le rapport est retiré, `clientRoutingsRevision` augmente et `client.routing.changed` est diffusé. Rien n’est revérifié à la lecture. Si Windows refuse d’attendre la fin de l’un d’eux, par exemple un hôte lancé en administrateur, le rattachement est accepté avec `verified: false`. `pluginFormat` (`vst3`, `au`, `clap`) et `latency` sont des informations d’affichage facultatives.
 
 Une source peut déclarer `hostSide: "replacesTrackInput"`, une sortie `hostSide: "replacesTrackOutput"`. Dans les deux cas, `active: false` signifie que ce côté utilise la piste du DAW. Le patchbay dessine un client rattaché comme un cercle posé sur le bandeau de son hôte ; le bandeau n’est pas une route. Les câbles audio et le format du flux restent indépendants de ces métadonnées.
