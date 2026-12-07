@@ -8,6 +8,7 @@
 - Interface : l'état, la reprise de connexion et PWAR suivent les événements du moteur ; plus de lecture d'état toutes les 5 s.
 - Rattachement minimal d'un plug-in, résolu une fois à la publication ; `retryInMs`, `retryAttempt` et l'état « retrying » sont retirés.
 - Patchbay : chaque plug-in rattaché à une application est une carte RELAI dans une zone translucide qui entoure le bloc de l'application hôte. Le relais n'a pas de bloc propre. IN et OUT sont routés par TimoxVasio ou restent sur la piste de l'hôte, indépendamment (points gris en pointillés, non connectables). Les câbles d'une carte n'ont pas d'étiquette par défaut ; une étiquette donnée dans « Appearance… » s'affiche. Les étiquettes des câbles passent au-dessus des câbles.
+- PWAR : le client démarre de nouveau depuis une version installée. Le moteur calculait l'empreinte du client en majuscules et la comparait à l'empreinte figée en minuscules.
 - Les plug-ins comparent les versions sans leur suffixe ; un numéro supérieur à 1.3.2 permet d'exiger le rattachement vérifié.
 - Intégration de `release/1.3.2` dans `main` : routage de plusieurs clients ASIO de même nom par emplacement (`routingInstance`, `routingProcessStart`, API `application-instances`, routes enregistrées par `slotN`).
 - Cohérence des versions : `artifacts.lock.json` (`release.engine.version`) et l'écran À propos indiquent la version du moteur figé (ils indiquaient encore `1.3.0-alpha.2`).

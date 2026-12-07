@@ -6,4 +6,6 @@ Driver 1.2.8 installs to `C:\Program Files\Steinberg\VirtualASIO\1.2.8\TimoxVasi
 
 In the patchbay, each plug-in attached to a host application is a RELAI card inside a translucent zone that wraps the host's block. The plug-in's input and output are each either routed by TimoxVasio or left on the host track.
 
+The PWAR network client starts again from an installed release: the engine wrongly rejected its SHA-256.
+
 Windows x64 release. The installer is unsigned.

@@ -6,4 +6,6 @@ Le pilote 1.2.8 s'installe dans `C:\Program Files\Steinberg\VirtualASIO\1.2.8\Ti
 
 Dans le patchbay, chaque plug-in rattaché à une application hôte est une carte RELAI, dans une zone translucide qui entoure le bloc de l'hôte. L'entrée et la sortie du plug-in sont routées par TimoxVasio ou restent sur la piste de l'hôte, indépendamment.
 
+Le client réseau PWAR démarre de nouveau depuis une version installée : le moteur refusait à tort son empreinte SHA-256.
+
 Version Windows x64. Setup non signé.
