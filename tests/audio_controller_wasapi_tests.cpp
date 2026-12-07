@@ -338,6 +338,7 @@ void OfflineRestoreAndStop(const std::wstring& path) {
     Require(controller.Snapshot().state=="running" && controller.Snapshot().routes.empty(),
         "selected ASIO master did not remain live for enabled dormant bridges");
     native->offline=false;
+    controller.NotifyDevicesChanged(); // Windows reports the endpoints coming online.
     Await([&]{return controller.Snapshot().routes.size()==1;},"restored offline bridges never retried");
     Require(controller.StopAudio().success,"explicit stop failed");
     const auto opens=native->opens.load();std::this_thread::sleep_for(std::chrono::milliseconds(350));
@@ -413,14 +414,14 @@ void PublicationBackoff(const std::wstring& path) {
     Await([&]{return controller.Snapshot().lastError.find("reconnection rejected")!=std::string::npos;},
         "unsafe recovered loopback was not rejected visibly");
     const auto opens=native->opens.load();std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    Require(native->opens==opens,"publication failure reopened streams every control tick");
+    Require(native->opens==opens,"publication failure reopened streams without a trigger");
+    controller.NotifyDevicesChanged();
     Await([&]{
         const auto snapshot=controller.Snapshot();
-        // Either worker may recover first while the other waits to retry publication.
         return native->opens>opens && std::any_of(snapshot.wasapiBridges.begin(),snapshot.wasapiBridges.end(),
-            [](const auto& bridge){return bridge.state=="retrying" && bridge.retryAttempt>=2;});
+            [](const auto& bridge){return bridge.state=="failed";});
     },
-        "publication rejection did not use increasing retry backoff");
+        "device change did not make exactly one new attempt that stays visibly failed");
     Require(controller.Snapshot().state=="running" && controller.Snapshot().routes.empty() &&
         controller.Snapshot().configuredRoutes.size()==1,"publication rejection destroyed master or saved route");
     controller.Stop();
@@ -440,10 +441,15 @@ void ActiveDefaultFollowsRole(const std::wstring& path) {
     Require(controller.ApplyConfiguration(config).success,"default-role configuration");
     const auto generation=controller.Snapshot().wasapiBridges[0].generation;
     const auto opens=native->opens.load();
-    Await([&]{return resolutions>0;},"active role was not polled");
+    const auto resolved=resolutions.load();
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    Require(resolutions==resolved,"default role was resolved without a Windows device change");
+    controller.NotifyDevicesChanged();
+    Await([&]{return resolutions>resolved;},"device change did not resolve the active role");
     Require(native->opens==opens && controller.Snapshot().wasapiBridges[0].generation==generation,
         "unchanged default unnecessarily reopened stream");
     native->defaultCollision=true;
+    controller.NotifyDevicesChanged(); // Windows reports the new default device.
     Await([&]{const auto s=controller.Snapshot();return s.wasapiBridges[0].generation>generation &&
         s.wasapiBridges[0].effectiveInfo && s.wasapiBridges[0].effectiveInfo->endpointId==L"render";},
         "active default-role change did not publish a new endpoint generation");

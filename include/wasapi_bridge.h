@@ -19,6 +19,8 @@ struct WasapiBridgeConfig {
     // must remain alive until Stop joins. Never invoked by the graph callback.
     std::int64_t (*controlTimeNanoseconds)(void*) noexcept = nullptr;
     void* controlTimeContext = nullptr;
+    // Optional event signalled when the worker fails (not on Stop); must outlive the bridge.
+    HANDLE wakeEvent = nullptr;
 };
 
 enum class WasapiBridgeState { Idle, Starting, Priming, Running, Stopped, Failed };

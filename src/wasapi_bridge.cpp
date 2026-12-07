@@ -113,7 +113,9 @@ struct WasapiBridge::Impl {
             error.store(result, std::memory_order_release);
             state.store(WasapiBridgeState::Failed, std::memory_order_release);
         } else state.store(WasapiBridgeState::Stopped, std::memory_order_release);
-        if (!startupDelivered.load(std::memory_order_acquire)) CompleteStartup(result);
+        const bool duringStartup = !startupDelivered.load(std::memory_order_acquire);
+        if (duringStartup) CompleteStartup(result);
+        else if (FAILED(result) && result != cancelled && config.wakeEvent) SetEvent(config.wakeEvent);
     }
 
     struct Processing {

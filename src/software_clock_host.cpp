@@ -47,6 +47,7 @@ struct SoftwareClockHost::Session {
     std::int64_t frequency = 0;
     std::atomic<DWORD> initializationError{ERROR_SUCCESS};
     std::atomic<DWORD> runtimeError{ERROR_SUCCESS};
+    HWND window = nullptr; // Controller window, woken when the clock thread fails.
     std::atomic<std::uint64_t> callbacks{0}, delayedStarts{0}, overruns{0}, worstNs{0};
     ~Session() { releaseHandles(); }
     void releaseHandles() noexcept {
@@ -131,15 +132,18 @@ struct SoftwareClockHost::Session {
             }
         }
         AvRevertMmThreadCharacteristics(mmcss);
+        if (window && runtimeError.load(std::memory_order_acquire) != ERROR_SUCCESS)
+            PostMessageW(window, WM_APP, 0, 0);
     }
 };
 
 SoftwareClockHost::SoftwareClockHost() = default;
 SoftwareClockHost::~SoftwareClockHost() { close(); }
 std::vector<AudioClockDeviceInfo> SoftwareClockHost::enumerate() const { return {}; }
-bool SoftwareClockHost::open(const std::wstring& id, void*, AudioClockCapabilities& caps, std::string& error) {
+bool SoftwareClockHost::open(const std::wstring& id, void* systemHandle, AudioClockCapabilities& caps, std::string& error) {
     if (id != L"software") { error = "Invalid software clock identifier"; return false; }
     close(); session_ = std::make_unique<Session>();
+    session_->window = static_cast<HWND>(systemHandle);
     return refreshCapabilities(caps, error);
 }
 bool SoftwareClockHost::setSampleRate(double rate, std::string& error) {

@@ -43,6 +43,10 @@ public:
     // error (e.g. InvalidPacket for graph validation). Ok uses backend health.
     void StopAfterQuiescence(Clock::time_point now,
         NativeTransferResult reason={NativeTransferCode::Ok}) noexcept;
+    // Windows reported a device change: a missing or removed device may be opened again.
+    void DevicesChanged() noexcept;
+    // Event signalled when a running backend fails, so the owner wakes at once.
+    void SetWakeEvent(void* event) noexcept; // Windows event HANDLE
     std::shared_ptr<NativeAudioGeneration> Generation() const noexcept;
     NativeAudioManagerSnapshot Snapshot(Clock::time_point now) const noexcept;
 private:

@@ -173,6 +173,7 @@ void AvailabilityAndRetirement(const std::wstring& path){
     Require(!absent.nativeAudio.attached&&absent.nativeAudio.lastResult.code==NativeTransferCode::Unavailable,"absence not exposed distinctly");
     {std::lock_guard<std::mutex> lock(master->mutex);Require(master->inputs==std::vector<std::uint32_t>{0}&&master->outputs==std::vector<std::uint32_t>{1},"dormant native physical channels not reserved");}
     const auto starts=master->starts.load(),callbacks=master->callbacks.load();native->openCode=NativeTransferCode::Ok;
+    controller.NotifyDevicesChanged(); // Windows reports the native device's arrival.
     Await([&]{return controller.Snapshot().nativeAudio.attached&&controller.Snapshot().routes.size()==2;},"native unavailable did not recover to active routes");
     Require(master->starts==starts&&master->callbacks>callbacks,"native recovery restarted or stalled master");
     Await([&]{return native->heardCapture.load();},"real graph/SRC did not transfer physical capture PCM");

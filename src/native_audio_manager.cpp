@@ -16,15 +16,14 @@ struct NativeAudioManager::Impl {
     std::uint32_t rate=0,quantum=0,actualRate=0,actualQuantum=0,retryAttempt=0;
     NativeTransferResult lastResult{NativeTransferCode::Ok};
     NativeAudioHealth lastHealth;
-    Clock::time_point retryAt{};
+    // A device that is missing or removed is opened again only when Windows reports a device change.
+    bool awaitingDeviceChange=false;
+    void* wake=nullptr;
     bool Matches()const noexcept{return enabled && running && valid && rate==actualRate && quantum==actualQuantum;}
-    void Failure(NativeTransferResult result,Clock::time_point now)noexcept {
+    void Failure(NativeTransferResult result,Clock::time_point)noexcept {
         lastResult=result;attemptAllowed=Retryable(result.code);
-        if(!attemptAllowed){retryAt={};return;}
-        constexpr unsigned seconds[]={1,2,4,8,30};
-        const auto delay=std::chrono::seconds(seconds[(std::min)(retryAttempt,4u)]);
-        if(retryAttempt<(std::numeric_limits<std::uint32_t>::max)())++retryAttempt;
-        retryAt=now>Clock::time_point::max()-delay?Clock::time_point::max():now+delay;
+        awaitingDeviceChange=attemptAllowed;
+        if(attemptAllowed && retryAttempt<(std::numeric_limits<std::uint32_t>::max)())++retryAttempt;
     }
     std::uint64_t AllocateEpoch()noexcept {
         auto next=epochs->load(std::memory_order_relaxed);
@@ -47,9 +46,9 @@ void NativeAudioManager::SetDesired(bool enabled,bool running,std::uint32_t rate
     if(!changed)return;
     p.enabled=enabled;p.running=running;p.rate=rate;p.quantum=quantum;
     p.valid=!enabled || !running || WasapiBridgeCapacityFrames(rate,quantum,48000,4096)!=0;
-    p.attemptAllowed=p.valid;p.retryAttempt=0;p.retryAt={};
-    // Explicit intent/clock changes begin a new attempt policy. Reapplying the
-    // identical desired state leaves denial and retry deadlines untouched.
+    p.attemptAllowed=p.valid;p.retryAttempt=0;p.awaitingDeviceChange=false;
+    // Explicit intent/clock changes begin a new attempt. Reapplying the
+    // identical desired state leaves a denial or a pending failure untouched.
     p.lastResult={p.valid?NativeTransferCode::Ok:NativeTransferCode::InvalidPacket};
     if(!p.valid){p.lastHealth.state=NativeAudioState::Failed;p.lastHealth.error=NativeTransferCode::InvalidPacket;}
 }
@@ -61,7 +60,8 @@ NativeAudioAction NativeAudioManager::Inspect(Clock::time_point now)const noexce
             return NativeAudioAction::Detach;
         return NativeAudioAction::None;
     }
-    if(p.enabled && p.running && p.valid && p.attemptAllowed && now>=p.retryAt)return NativeAudioAction::AttemptOpen;
+    (void)now;
+    if(p.enabled && p.running && p.valid && p.attemptAllowed && !p.awaitingDeviceChange)return NativeAudioAction::AttemptOpen;
     return NativeAudioAction::None;
 }
 NativeTransferResult NativeAudioManager::AttemptOpen(Clock::time_point now)noexcept {
@@ -78,10 +78,11 @@ NativeTransferResult NativeAudioManager::AttemptOpen(Clock::time_point now)noexc
         if(!transport){p.Failure({NativeTransferCode::Unavailable},now);p.lastHealth.state=NativeAudioState::Failed;p.lastHealth.error=NativeTransferCode::Unavailable;return p.lastResult;}
         auto scheduler=p.schedulerFactory?p.schedulerFactory():CreateNativeAudioScheduler();
         p.backend=std::make_unique<NativeAudioBackend>(std::move(transport),std::move(scheduler));
+        p.backend->SetWakeEvent(p.wake);
         p.actualRate=p.rate;p.actualQuantum=p.quantum;p.attached=false;
         const auto result=p.backend->Start(p.rate,p.quantum,epoch);p.lastHealth=p.backend->Health();
         p.lastResult={result,0,p.lastHealth.systemError};
-        if(result==NativeTransferCode::Ok){p.retryAttempt=0;p.retryAt={};p.attemptAllowed=true;}
+        if(result==NativeTransferCode::Ok){p.retryAttempt=0;p.awaitingDeviceChange=false;p.attemptAllowed=true;}
         // Failed Start objects remain owned until explicit retirement. The
         // controller must acknowledge even an unpublished failed preparation.
         return p.lastResult;
@@ -98,11 +99,19 @@ void NativeAudioManager::StopAfterQuiescence(Clock::time_point now,NativeTransfe
     const bool sameIntent=p.Matches();p.lastHealth=p.backend->Health();
     const auto result=NativeTransferResult{p.lastHealth.error,0,p.lastHealth.systemError};
     const bool failed=p.lastHealth.state==NativeAudioState::Failed;
+    const bool wasAttached=p.attached;
     p.attached=false;p.backend->Stop();p.backend.reset();p.actualRate=p.actualQuantum=0;
     if(sameIntent && reason.code!=NativeTransferCode::Ok)p.Failure(reason,now);
-    else if(sameIntent && failed)p.Failure(result,now);
-    else {p.retryAttempt=0;p.retryAt={};p.attemptAllowed=p.valid;}
+    else if(sameIntent && failed) {
+        p.Failure(result,now);
+        // A running session that fails is itself an event: one reopen attempt.
+        // A failed open waits for the next Windows device change.
+        if(wasAttached)p.awaitingDeviceChange=false;
+    }
+    else {p.retryAttempt=0;p.awaitingDeviceChange=false;p.attemptAllowed=p.valid;}
 }
+void NativeAudioManager::DevicesChanged()noexcept {impl_->awaitingDeviceChange=false;}
+void NativeAudioManager::SetWakeEvent(void* event)noexcept {impl_->wake=event;}
 std::shared_ptr<NativeAudioGeneration> NativeAudioManager::Generation()const noexcept {
     return impl_->backend?impl_->backend->Generation():nullptr;
 }
@@ -121,9 +130,5 @@ NativeAudioManagerSnapshot NativeAudioManager::Snapshot(Clock::time_point now)co
     else if(!p.running)result.state=NativeAudioManagerState::WaitingForMaster;
     else if(p.backend)result.state=p.attached?NativeAudioManagerState::Attached:NativeAudioManagerState::Prepared;
     else result.state=p.valid && p.attemptAllowed?NativeAudioManagerState::Retrying:NativeAudioManagerState::Failed;
-    if(!p.backend && p.attemptAllowed && p.enabled && p.running && now<p.retryAt){
-        const auto milliseconds=std::chrono::duration_cast<std::chrono::milliseconds>(p.retryAt-now).count();
-        result.retryInMs=static_cast<std::uint32_t>((std::min)(milliseconds,static_cast<decltype(milliseconds)>((std::numeric_limits<std::uint32_t>::max)())));
-    }
     return result;
 }

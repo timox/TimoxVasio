@@ -28,13 +28,16 @@ public:
         const std::vector<WasapiBridgeConfiguration>& desired,std::uint32_t rate,std::uint32_t quantum,
         const std::shared_ptr<WasapiBridgeManager>& previous,const WasapiBridge::BackendFactory& factory,
         std::string& error,bool allowUnavailable=false,const EndpointResolver& resolver={},
-        const std::vector<std::string>& unavailableBridgeIds={},const std::vector<AudioRoute>& routes={});
-    // Null means no change due. Failures detach the old generation first;
-    // retries use monotonic deadlines (250/500/1000/2000/5000 ms), no sleeps.
-    std::shared_ptr<WasapiBridgeManager> Reconcile(Clock::time_point now);
+        const std::vector<std::string>& unavailableBridgeIds={},const std::vector<AudioRoute>& routes={},
+        HANDLE wakeEvent=nullptr);
+    // Null means no change due. A failed bridge is always detached. Reopening,
+    // default-device and process-membership checks happen only when triggered:
+    // a Windows device change, an audio session creation, a process exit or a
+    // bridge failure (all signalled through wakeEvent or device notifications).
+    std::shared_ptr<WasapiBridgeManager> Reconcile(Clock::time_point now,bool triggered=true);
     // A fully opened candidate can still violate graph constraints (for example
-    // a default loopback resolving to its render destination). Back off these
-    // failures too; never repeatedly open native streams each control tick.
+    // a default loopback resolving to its render destination). It is not
+    // attempted again until the next trigger.
     void DeferPublication(Clock::time_point now) noexcept;
     std::vector<WasapiRoutingBinding> Bindings() const;
     std::vector<WasapiBridgeSnapshot> Snapshots() const;
@@ -51,8 +54,6 @@ private:
     EndpointResolver resolver_;
     std::shared_ptr<std::atomic<std::uint64_t>> nextGeneration_;
     std::uint32_t rate_=0,quantum_=0;
-    Clock::time_point publicationRetryAt_{};
     std::uint32_t publicationFailures_=0;
-    Clock::time_point nextDefaultCheck_{};
-    Clock::time_point nextProcessCheck_{};
+    HANDLE wake_=nullptr;
 };

@@ -27,7 +27,6 @@ std::size_t ProcessGroupChannels(const std::string& bridgeId,const std::vector<A
     }
     return channels;
 }
-constexpr unsigned retryDelays[]={250,500,1000,2000,5000};
 HRESULT ResolveEndpoint(const WasapiOpenConfig& config,std::wstring& resolved) {
     if(config.kind==WasapiStreamKind::ProcessLoopback)return S_OK;
     const auto apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
@@ -201,9 +200,21 @@ struct WasapiBridgeManager::Session {
     WasapiBridgeHealth lastHealth;
     std::uint64_t generation=0;
     std::uint32_t retryAttempt=0;
-    Clock::time_point retryAt{};
     bool identityStale=false;
-    ~Session(){if(bridge)bridge->Stop();}
+    // Windows signals the captured process's exit through the manager's wake event.
+    HANDLE process=nullptr,exitWait=nullptr;
+    void WatchExit(HANDLE wake) noexcept {
+        if(!wake || !config.open.processId || config.open.kind!=WasapiStreamKind::ProcessLoopback)return;
+        process=OpenProcess(SYNCHRONIZE,FALSE,config.open.processId);
+        if(process && !RegisterWaitForSingleObject(&exitWait,process,
+                [](PVOID event,BOOLEAN){SetEvent(static_cast<HANDLE>(event));},wake,INFINITE,WT_EXECUTEONLYONCE))
+            exitWait=nullptr;
+    }
+    ~Session(){
+        if(exitWait)UnregisterWaitEx(exitWait,INVALID_HANDLE_VALUE);
+        if(process)CloseHandle(process);
+        if(bridge)bridge->Stop();
+    }
 };
 
 bool WasapiBridgeManager::Same(const WasapiBridgeConfiguration& a,const WasapiBridgeConfiguration& b) {
@@ -226,7 +237,6 @@ std::shared_ptr<WasapiBridgeManager::Session> WasapiBridgeManager::Create(
         session->identityStale = true;
         session->lastHealth.state = WasapiBridgeState::Failed;
         session->lastHealth.error = HRESULT_FROM_WIN32(ERROR_INVALID_OWNER);
-        session->retryAt = Clock::now() + std::chrono::seconds(1);
         error.clear();
         return session;
     }
@@ -239,7 +249,6 @@ std::shared_ptr<WasapiBridgeManager::Session> WasapiBridgeManager::Create(
             session->identityStale=true;
             session->lastHealth.state=WasapiBridgeState::Failed;
             session->lastHealth.error=hr;
-            session->retryAt=Clock::now()+std::chrono::seconds(1);
             error.clear();
             return session;
         }
@@ -263,7 +272,7 @@ std::shared_ptr<WasapiBridgeManager::Session> WasapiBridgeManager::Create(
     session->io=std::make_shared<WasapiBridgeIo>(WasapiBridgeFormat{
         config.open.kind==WasapiStreamKind::Render?WasapiBridgeDirection::Render:WasapiBridgeDirection::Capture,
         effective.format.channels,rate_,quantum_,session->generation,capacity});
-    WasapiBridgeConfig options;options.endpoint=open;
+    WasapiBridgeConfig options;options.endpoint=open;options.wakeEvent=wake_;
     if(open.kind!=WasapiStreamKind::ProcessLoopback) {
         options.endpoint.endpointId=effective.endpointId;options.endpoint.defaultRole.reset();
     }
@@ -277,11 +286,12 @@ std::shared_ptr<WasapiBridgeManager::Session> WasapiBridgeManager::Create(
         if(open.kind==WasapiStreamKind::ProcessLoopback && !ProcessIdentityStillMatches(open)) {
             session->bridge.reset();session->io.reset();session->effective.reset();
             session->identityStale=true;session->lastHealth.state=WasapiBridgeState::Failed;
-            session->lastHealth.error=started;session->retryAt=Clock::now()+std::chrono::seconds(1);error.clear();return session;
+            session->lastHealth.error=started;error.clear();return session;
         }
         error=Failure("WASAPI worker preparation failed",started);return {};
     }
     session->effective=*actual; // Start handshake synchronizes the worker's Open metadata.
+    session->WatchExit(wake_);
     return session;
 }
 void WasapiBridgeManager::EnsureOfflineProcessGroupIo(const std::shared_ptr<Session>& session)const {
@@ -298,17 +308,15 @@ std::shared_ptr<WasapiBridgeManager> WasapiBridgeManager::Prepare(
     const std::vector<WasapiBridgeConfiguration>& desired,std::uint32_t rate,std::uint32_t quantum,
     const std::shared_ptr<WasapiBridgeManager>& previous,const WasapiBridge::BackendFactory& factory,
     std::string& error,bool allowUnavailable,const EndpointResolver& resolver,
-    const std::vector<std::string>& unavailableBridgeIds,const std::vector<AudioRoute>& routes) {
+    const std::vector<std::string>& unavailableBridgeIds,const std::vector<AudioRoute>& routes,HANDLE wakeEvent) {
     if(!ValidateWasapiBridgeConfigurations(desired,error))return {};
     auto candidate=std::make_shared<WasapiBridgeManager>();candidate->rate_=rate;candidate->quantum_=quantum;
-    candidate->desired_=desired;
+    candidate->desired_=desired;candidate->wake_=wakeEvent;
     candidate->factory_=factory?factory:WasapiBridge::BackendFactory{CreateWasapiBackend};
     candidate->resolver_=resolver?resolver:EndpointResolver{ResolveEndpoint};
-    candidate->nextDefaultCheck_=Clock::now()+std::chrono::seconds(2);
     candidate->nextGeneration_=previous?previous->nextGeneration_:processGeneration;
     for(const auto& config:desired)if(!config.open.processName.empty())
         candidate->processGroupChannels_[config.id]=ProcessGroupChannels(config.id,routes);
-    candidate->nextProcessCheck_=Clock::now()+std::chrono::seconds(2);
     for(const auto& config:desired) {
         if(config.enabled && config.open.kind==WasapiStreamKind::ProcessLoopback && !config.open.processName.empty()) {
             std::vector<WasapiOpenConfig> roots;
@@ -334,7 +342,6 @@ std::shared_ptr<WasapiBridgeManager> WasapiBridgeManager::Prepare(
                 if(!session && mayStayUnavailable) {
                     session=std::make_shared<Session>();session->config=member;
                     session->lastHealth.state=WasapiBridgeState::Failed;session->lastHealth.error=E_FAIL;
-                    session->retryAt=Clock::now()+std::chrono::milliseconds(retryDelays[0]);
                 }
                 if(!session)return {};
                 candidate->EnsureOfflineProcessGroupIo(session);
@@ -351,7 +358,6 @@ std::shared_ptr<WasapiBridgeManager> WasapiBridgeManager::Prepare(
         if(!session && mayStayUnavailable) {
             session=std::make_shared<Session>();session->config=config;
             session->lastHealth.state=WasapiBridgeState::Failed;session->lastHealth.error=E_FAIL;
-            session->retryAt=Clock::now()+std::chrono::milliseconds(retryDelays[0]);
         }
         if(!session)return {};
         candidate->sessions_.push_back(std::move(session));
@@ -390,7 +396,7 @@ std::vector<WasapiBridgeSnapshot> WasapiBridgeManager::Snapshots()const {
         snapshot.generation=session->generation;snapshot.retryAttempt=session->retryAttempt;
         if(!session->config.enabled)snapshot.state="disabled";
         else if(session->identityStale)snapshot.state="unavailable";
-        else if(!session->bridge)snapshot.state="retrying";
+        else if(!session->bridge)snapshot.state="failed"; // reopened on the next Windows trigger only
         else switch(snapshot.health.state) {
             case WasapiBridgeState::Priming:snapshot.state="priming";break;
             case WasapiBridgeState::Running:snapshot.state="running";break;
@@ -398,13 +404,9 @@ std::vector<WasapiBridgeSnapshot> WasapiBridgeManager::Snapshots()const {
             case WasapiBridgeState::Stopped:snapshot.state="stopped";break;
             default:snapshot.state="starting";break;
         }
-        if(!session->identityStale && session->retryAt>now)snapshot.retryInMs=static_cast<std::uint32_t>(
-            std::chrono::duration_cast<std::chrono::milliseconds>(session->retryAt-now).count());
         if(publicationFailures_ && !session->bridge && session->config.enabled) {
             snapshot.health.error=E_INVALIDARG;
             snapshot.retryAttempt=(std::max)(snapshot.retryAttempt,publicationFailures_);
-            if(publicationRetryAt_>now)snapshot.retryInMs=(std::max)(snapshot.retryInMs,
-                static_cast<std::uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(publicationRetryAt_-now).count()));
         }
         if(session->io) {
             snapshot.graphFormat=session->io->Format();snapshot.bufferedFrames=session->io->BufferedFrames();
@@ -445,14 +447,14 @@ std::vector<WasapiBridgeSnapshot> WasapiBridgeManager::Snapshots()const {
         (!snapshot.matchedProcessIds.empty() || groupRunning.find(snapshot.id)!=groupRunning.end())) {
         const auto status=groupRunning.find(snapshot.id);
         if(status!=groupRunning.end())snapshot.state=status->second.first?"running":status->second.second?"starting":
-            snapshot.state=="unavailable"?"unavailable":"retrying";
+            snapshot.state=="unavailable"?"unavailable":"failed";
     }
     return result;
 }
-std::shared_ptr<WasapiBridgeManager> WasapiBridgeManager::Reconcile(Clock::time_point now) {
-    if(now<publicationRetryAt_)return {};
-    if(now>=nextProcessCheck_) {
-        nextProcessCheck_=now+std::chrono::seconds(2);
+std::shared_ptr<WasapiBridgeManager> WasapiBridgeManager::Reconcile(Clock::time_point,bool triggered) {
+    // A rejected publication waits for the next trigger.
+    if(publicationFailures_ && !triggered)return {};
+    if(triggered) {
         std::shared_ptr<WasapiBridgeManager> groupedCandidate;
         bool membershipChanged=false;
         for(const auto& desired:desired_) {
@@ -470,7 +472,7 @@ std::shared_ptr<WasapiBridgeManager> WasapiBridgeManager::Reconcile(Clock::time_
             if(current==found)continue;
             if(!groupedCandidate) {
                 groupedCandidate=std::make_shared<WasapiBridgeManager>(*this);
-                groupedCandidate->publicationFailures_=0;groupedCandidate->publicationRetryAt_={};
+                groupedCandidate->publicationFailures_=0;
             }
             auto& sessions=groupedCandidate->sessions_;
             sessions.erase(std::remove_if(sessions.begin(),sessions.end(),[&](const auto& session) {
@@ -493,7 +495,7 @@ std::shared_ptr<WasapiBridgeManager> WasapiBridgeManager::Reconcile(Clock::time_
                 if(!replacement) {
                     replacement=std::make_shared<Session>();replacement->config=member;
                     replacement->identityStale=true;replacement->lastHealth.state=WasapiBridgeState::Failed;
-                    replacement->lastHealth.error=E_FAIL;replacement->retryAt=now+std::chrono::milliseconds(retryDelays[0]);
+                    replacement->lastHealth.error=E_FAIL;
                 }
                 groupedCandidate->EnsureOfflineProcessGroupIo(replacement);
                 sessions.push_back(std::move(replacement));
@@ -502,16 +504,17 @@ std::shared_ptr<WasapiBridgeManager> WasapiBridgeManager::Reconcile(Clock::time_
         }
         if(membershipChanged)return groupedCandidate;
     }
-    const bool pollDefaults=now>=nextDefaultCheck_;
-    if(pollDefaults)nextDefaultCheck_=now+std::chrono::seconds(2);
     std::shared_ptr<WasapiBridgeManager> candidate;
     for(std::size_t index=0;index<sessions_.size();++index) {
         const auto& current=sessions_[index];if(!current->config.enabled)continue;
-        const bool failed=current->bridge && current->bridge->Health().state==WasapiBridgeState::Failed;
-        const bool retry=!current->bridge && now>=current->retryAt &&
+        // A captured process that exited never returns under the same identity.
+        const bool exited=triggered && current->bridge && current->config.open.kind==WasapiStreamKind::ProcessLoopback &&
+            current->config.open.processId && !ProcessIdentityStillMatches(current->config.open);
+        const bool failed=exited || (current->bridge && current->bridge->Health().state==WasapiBridgeState::Failed);
+        const bool retry=triggered && !current->bridge &&
             (current->config.open.processName.empty() || current->config.open.processId!=0);
         bool defaultChanged=false;
-        if(!failed && !retry && pollDefaults && current->bridge && current->effective && current->config.open.defaultRole) {
+        if(!failed && !retry && triggered && current->bridge && current->effective && current->config.open.defaultRole) {
             std::wstring resolved;
             defaultChanged=SUCCEEDED(resolver_(current->config.open,resolved)) && !resolved.empty() &&
                 resolved!=current->effective->endpointId;
@@ -519,17 +522,19 @@ std::shared_ptr<WasapiBridgeManager> WasapiBridgeManager::Reconcile(Clock::time_
         if(!failed && !retry && !defaultChanged)continue;
         if(!candidate) {
             candidate=std::make_shared<WasapiBridgeManager>(*this);
-            candidate->publicationFailures_=0;candidate->publicationRetryAt_={};
+            candidate->publicationFailures_=0;
         }
         std::shared_ptr<Session> replacement;
-        if(retry || defaultChanged) {std::string error;replacement=Create(current->config,error);}
+        // The failure is itself an event: one reopen attempt, then wait for the next trigger.
+        if(retry || defaultChanged || (failed && !exited)) {std::string error;replacement=Create(current->config,error);}
         if(!replacement) {
             replacement=std::make_shared<Session>();replacement->config=current->config;
             replacement->effective=current->effective;replacement->generation=current->generation;
             replacement->lastHealth=current->bridge?current->bridge->Health():current->lastHealth;
             replacement->lastHealth.state=WasapiBridgeState::Failed;
+            replacement->identityStale=exited;
+            if(exited)replacement->lastHealth.error=HRESULT_FROM_WIN32(ERROR_INVALID_OWNER);
             replacement->retryAttempt=retry?current->retryAttempt+1:0;
-            replacement->retryAt=now+std::chrono::milliseconds(retryDelays[(std::min)(replacement->retryAttempt,4U)]);
         }
         candidate->EnsureOfflineProcessGroupIo(replacement);
         candidate->sessions_[index]=std::move(replacement);
@@ -537,8 +542,6 @@ std::shared_ptr<WasapiBridgeManager> WasapiBridgeManager::Reconcile(Clock::time_
     return candidate;
 }
 
-void WasapiBridgeManager::DeferPublication(Clock::time_point now)noexcept {
-    publicationRetryAt_=now+std::chrono::milliseconds(retryDelays[(std::min)(publicationFailures_,4U)]);
+void WasapiBridgeManager::DeferPublication(Clock::time_point)noexcept {
     if(publicationFailures_<UINT32_MAX)++publicationFailures_;
-    nextDefaultCheck_=publicationRetryAt_;
 }

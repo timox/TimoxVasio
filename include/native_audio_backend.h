@@ -52,6 +52,8 @@ public:
     ~NativeAudioBackend();
     NativeAudioBackend(const NativeAudioBackend&) = delete;
     NativeAudioBackend& operator=(const NativeAudioBackend&) = delete;
+    // Before Start: event signalled if the running worker fails (not on Stop).
+    void SetWakeEvent(void* event) noexcept; // Windows event HANDLE
     NativeTransferCode Start(std::uint32_t graphRate, std::uint32_t maxQuantum,
         std::uint64_t epoch) noexcept;
     void RequestStop() noexcept;

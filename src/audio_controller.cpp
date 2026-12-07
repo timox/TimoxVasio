@@ -1,4 +1,5 @@
 #include "audio_controller.h"
+#include "audio_session_notifications.h"
 #include "software_clock_limits.h"
 
 #include "audio_routing_runtime.h"
@@ -232,7 +233,13 @@ AudioController::AudioController(VasioClientManager& clients, std::wstring confi
       callbackSlot_(&AudioRoutingRuntime::PhysicalCallback),
       wasapiBackendFactory_(std::move(wasapiBackendFactory)),
       wasapiEndpointResolver_(std::move(wasapiEndpointResolver)), nativeTransportFactory_(std::move(nativeTransportFactory)) {}
-AudioController::~AudioController() { Stop(); }
+AudioController::~AudioController() {
+    Stop();
+    wasapiManager_.reset();
+    nativeManager_.reset();
+    if (wasapiWake_) CloseHandle(wasapiWake_);
+    if (deviceWake_) CloseHandle(deviceWake_);
+}
 
 void AudioController::StopPhysicalRuntime() noexcept {
     callbackSlot_.Publish(nullptr);
@@ -411,23 +418,32 @@ void AudioController::RefreshWasapiInventoryOnWorker() {
         try { WasapiDeviceEnumerator{}.enumerate(wasapiDevices_,wasapiInventoryError_); }
         catch(...) {wasapiDevices_.clear();wasapiInventoryError_="Cannot refresh WASAPI inventory";}
     } else wasapiInventoryError_="Cannot initialize COM for WASAPI inventory";
+    // Without device notifications this inventory is not kept up to date: say so.
+    if(wasapiInventoryError_.empty())wasapiInventoryError_=deviceNotificationsError_;
     SetStatus(Snapshot());
 }
 
-void AudioController::ReconcileWasapiOnWorker() {
+void AudioController::ReconcileWasapiOnWorker(bool triggered) {
     {std::lock_guard<std::mutex> lock(queueMutex_);if(stopping_)return;}
     if(!wasapiManager_ || Snapshot().state!="running")return;
     try {
-        auto candidate=wasapiManager_->Reconcile(WasapiBridgeManager::Clock::now());
-        if(candidate && !TryHotSwapRoutes(desiredConfiguration_.routes,clients_.GetClientSnapshots(),candidate)) {
+        auto candidate=wasapiManager_->Reconcile(WasapiBridgeManager::Clock::now(),triggered);
+        if(!candidate)return;
+        if(!TryHotSwapRoutes(desiredConfiguration_.routes,clients_.GetClientSnapshots(),candidate)) {
             wasapiManager_->DeferPublication(WasapiBridgeManager::Clock::now());
             auto status=Snapshot();
-            status.lastError="WASAPI reconnection rejected by graph constraints; retry deferred";
+            status.lastError="WASAPI reconnection rejected by graph constraints";
             SetStatus(status);
+            return;
         }
+        for(const auto& bridge:wasapiManager_->Snapshots())
+            Log(bridge.state=="failed" || bridge.state=="unavailable",
+                "WASAPI bridge " + bridge.id + ": " + bridge.state);
+        SetStatus(Snapshot());
     } catch(...) {
         // A slave preparation/allocation failure must not terminate the master.
-        // The existing manager retains the failed session for the next retry.
+        // The existing manager keeps the failed session until the next trigger.
+        Log(true, "WASAPI bridge reconnection failed with an exception");
     }
 }
 
@@ -439,13 +455,17 @@ std::vector<NativeRoutingBinding> AudioController::NativeBindings() const {
     return generation?std::vector<NativeRoutingBinding>{{"windows",generation}}:std::vector<NativeRoutingBinding>{};
 }
 
-void AudioController::ReconcileNativeOnWorker() noexcept {
+void AudioController::ReconcileNativeOnWorker(bool devicesChanged) noexcept {
     try {
         {std::lock_guard<std::mutex> lock(queueMutex_);if(stopping_)return;}
         const auto current=Snapshot();
         if(audioStoppedByCommand_ || current.state!="running" || !current.sampleRate || !current.bufferFrames)return;
         bool changed=!nativeManager_;
-        if(!nativeManager_)nativeManager_=std::make_shared<NativeAudioManager>(nativeTransportFactory_);
+        if(!nativeManager_) {
+            nativeManager_=std::make_shared<NativeAudioManager>(nativeTransportFactory_);
+            nativeManager_->SetWakeEvent(wasapiWake_);
+        }
+        if(devicesChanged)nativeManager_->DevicesChanged();
         const auto before=nativeManager_->Snapshot(NativeAudioManager::Clock::now());
         changed=changed || before.enabled!=desiredConfiguration_.nativeAudio.enabled || !before.masterRunning ||
             before.desiredRate!=*current.sampleRate || before.desiredQuantum!=*current.bufferFrames;
@@ -493,7 +513,7 @@ std::optional<AudioControllerResult> AudioController::ApplyPreparedLive(
        (configuration.bufferFrames && configuration.bufferFrames!=current.bufferFrames))return std::nullopt;
     std::string error;
     auto candidate=WasapiBridgeManager::Prepare(configuration.wasapiBridges,*current.sampleRate,
-        *current.bufferFrames,wasapiManager_,wasapiBackendFactory_,error,false,wasapiEndpointResolver_,{},configuration.routes);
+        *current.bufferFrames,wasapiManager_,wasapiBackendFactory_,error,false,wasapiEndpointResolver_,{},configuration.routes,wasapiWake_);
     if(!candidate)return AudioControllerResult{false,error};
     auto clients=clients_.GetClientSnapshots();
     auto bindings=candidate->Bindings();
@@ -621,8 +641,10 @@ void AudioController::RefreshMeasurementWindows() {
 }
 
 // A window covers the counters accumulated since it opened; the first read opens it
-// and discards older counters, a read at least 5 s later closes it.
+// and discards older counters, a read at least 5 s later closes it. Bridge health
+// counters are also taken at read time.
 void AudioController::RefreshMeasurementWindowsOnWorker() {
+    if (wasapiManager_ || nativeManager_) SetStatus(Snapshot());
     const auto now = std::chrono::steady_clock::now();
     if (observedBufferHealthGeneration_ != bufferHealthGeneration_) {
         observedBufferHealthGeneration_ = bufferHealthGeneration_;
@@ -906,6 +928,12 @@ AudioCorrelationSnapshot AudioController::ReadCorrelation() {
 }
 
 void AudioController::SetStatus(const AudioControllerSnapshot& snapshot) {
+    {
+        // Every state change and every new error is logged, even if a later action succeeds.
+        std::lock_guard<std::mutex> lock(stateMutex_);
+        if (snapshot.state != state_.state) Log(false, "Audio state: " + state_.state + " -> " + snapshot.state);
+        if (!snapshot.lastError.empty() && snapshot.lastError != state_.lastError) Log(true, snapshot.lastError);
+    }
     std::lock_guard<std::mutex> lock(stateMutex_);
     const auto revision = state_.revision + 1;
     state_ = snapshot;
@@ -953,22 +981,38 @@ void AudioController::Run() noexcept {
         } else {
             RestoreConfigurationOnWorker();
         }
-        const bool notificationsAvailable=SUCCEEDED(deviceNotifications.Start());
+        // Subscribe before anything reads device state, so no change is missed.
+        const auto deviceSubscription = deviceNotifications.Start();
+        const bool notificationsAvailable = SUCCEEDED(deviceSubscription);
+        if (!notificationsAvailable)
+            deviceNotificationsError_ = "Windows device notifications unavailable (HRESULT " +
+                std::to_string(static_cast<long>(deviceSubscription)) + ")";
+        AudioSessionNotifications sessionNotifications(wasapiWake_);
+        const auto sessionSubscription = sessionNotifications.Start();
+        if (FAILED(sessionSubscription))
+            Log(true, "Windows audio session notifications unavailable (HRESULT " +
+                std::to_string(static_cast<long>(sessionSubscription)) + ")");
+        if (!deviceNotificationsError_.empty()) Log(true, deviceNotificationsError_);
         if (startupEvent_) SetEvent(startupEvent_);
-        // Wake sources: queued commands, client changes, device changes, and window
-        // messages (physical ASIO host). No periodic wake except where no trigger exists.
+        // Wake sources: queued commands, client changes, device changes, bridge and
+        // process events, and window messages (physical ASIO host). Never a timer.
         std::vector<HANDLE> wakeHandles{queueEvent_};
         if (clients_.ChangedEvent()) wakeHandles.push_back(clients_.ChangedEvent());
+        const DWORD audioWakeIndex = static_cast<DWORD>(wakeHandles.size());
+        if (wasapiWake_) wakeHandles.push_back(wasapiWake_);
+        const DWORD deviceWakeIndex = static_cast<DWORD>(wakeHandles.size());
+        if (deviceWake_) wakeHandles.push_back(deviceWake_);
+        const DWORD windowsDeviceIndex = static_cast<DWORD>(wakeHandles.size());
         if (notificationsAvailable && deviceNotifications.Event()) wakeHandles.push_back(deviceNotifications.Event());
-        auto nextInventoryRefresh=std::chrono::steady_clock::time_point{};
         for (;;) {
-            // Without device notifications the inventory has no trigger: check it every 5 s.
-            // WASAPI and native bridges still report their health only when asked (step C3).
-            const DWORD timeout = (wasapiManager_ || nativeManager_) ? 250
-                : (wasapiInventoryObserved_ && !notificationsAvailable) ? 5000 : INFINITE;
             const DWORD waitResult = MsgWaitForMultipleObjectsEx(static_cast<DWORD>(wakeHandles.size()),
-                wakeHandles.data(), timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+                wakeHandles.data(), INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             if (waitResult == WAIT_FAILED) throw std::runtime_error("Audio controller message wait failed");
+            const bool devicesChanged = waitResult == WAIT_OBJECT_0 + deviceWakeIndex ||
+                waitResult == WAIT_OBJECT_0 + windowsDeviceIndex;
+            const bool audioTriggered = devicesChanged || waitResult == WAIT_OBJECT_0 + audioWakeIndex;
+            if (devicesChanged) { Log(false, "Windows reported a device change"); sessionNotifications.Refresh(); }
+            else if (audioTriggered) Log(false, "Audio bridge, process or session event");
             for (;;) {
                 std::function<void()> task;
                 {
@@ -984,12 +1028,9 @@ void AudioController::Run() noexcept {
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
             }
-            const auto inventoryNow=std::chrono::steady_clock::now();
-            if(wasapiInventoryObserved_ && (notificationsAvailable ? deviceNotifications.ConsumeChange()
-                    : inventoryNow>=nextInventoryRefresh)) {
+            if(wasapiInventoryObserved_ && deviceNotifications.ConsumeChange()) {
                 // Consume before enumeration so an event during the scan remains pending.
                 RefreshWasapiInventoryOnWorker();
-                nextInventoryRefresh=inventoryNow+std::chrono::seconds(5);
             }
             const auto clockError = physicalHost_ ? physicalHost_->consumeErrorCode() : 0;
             if (clockError) {
@@ -1017,9 +1058,8 @@ void AudioController::Run() noexcept {
                 ApplyConfigurationCore(desiredConfiguration_);
             if (!audioStoppedByCommand_ && (desiredConfiguration_.physicalDriverId ||
                     desiredConfiguration_.clockSource == AudioClockSource::Software)) {
-                ReconcileWasapiOnWorker();
-                ReconcileNativeOnWorker();
-                if((wasapiManager_ || nativeManager_) && waitResult==WAIT_TIMEOUT)SetStatus(Snapshot());
+                ReconcileWasapiOnWorker(audioTriggered);
+                ReconcileNativeOnWorker(devicesChanged);
                 const auto clients = clients_.GetClientSnapshots();
                 const auto resolved = PersistentRoutes::ResolveForClock(desiredConfiguration_.routes,
                     clients, desiredConfiguration_.physicalDriverId,
@@ -1232,7 +1272,7 @@ AudioControllerResult AudioController::ApplyConfigurationCore(
     std::shared_ptr<WasapiBridgeManager> candidate;
     if(configuration.sampleRate && configuration.bufferFrames) {
         candidate=WasapiBridgeManager::Prepare(configuration.wasapiBridges,*configuration.sampleRate,
-            *configuration.bufferFrames,{},wasapiBackendFactory_,preparationError,allowUnavailable,wasapiEndpointResolver_,unavailableBridgeIds,configuration.routes);
+            *configuration.bufferFrames,{},wasapiBackendFactory_,preparationError,allowUnavailable,wasapiEndpointResolver_,unavailableBridgeIds,configuration.routes,wasapiWake_);
         if(!candidate)return {false,preparationError};
     }
     ++bufferHealthGeneration_;
@@ -1298,7 +1338,7 @@ AudioControllerResult AudioController::ApplyConfigurationCore(
     }
 
     if(!candidate)candidate=WasapiBridgeManager::Prepare(configuration.wasapiBridges,sampleRate,
-        physicalBufferFrames,{},wasapiBackendFactory_,error,allowUnavailable,wasapiEndpointResolver_,unavailableBridgeIds,configuration.routes);
+        physicalBufferFrames,{},wasapiBackendFactory_,error,allowUnavailable,wasapiEndpointResolver_,unavailableBridgeIds,configuration.routes,wasapiWake_);
     if(!candidate) {
         physicalHost_->close();next.state="error";next.lastError=error;SetStatus(next);return {false,error};
     }

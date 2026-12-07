@@ -1,5 +1,6 @@
 #include "native_audio_backend.h"
 #include "native_audio_packet_validation.h"
+#include <Windows.h>
 #include "drift_resampler.h"
 #include <algorithm>
 #include <array>
@@ -61,6 +62,7 @@ struct NativeAudioBackend::Impl {
     std::thread worker;
     std::mutex startupMutex;std::condition_variable startupEvent;bool ready=false,used=false;
     std::atomic<bool> stopping{false};
+    void* wake=nullptr; // Event HANDLE signalled when the running worker fails; owned by the control owner.
     std::atomic<NativeAudioState> state{NativeAudioState::Idle};
     std::atomic<NativeTransferCode> error{NativeTransferCode::Ok};
     std::atomic<std::uint32_t> systemError{0};
@@ -225,12 +227,14 @@ struct NativeAudioBackend::Impl {
         state=NativeAudioState::Running;SignalReady(NativeTransferCode::Ok);
         result=Pump();transport->Close();error=result.code;systemError=result.systemError;
         state=stopping?NativeAudioState::Stopped:NativeAudioState::Failed;_mm_setcsr(fp);
+        if(!stopping && wake)SetEvent(wake);
     }
 };
 std::unique_ptr<INativeAudioScheduler> CreateNativeAudioScheduler(){return std::make_unique<Scheduler>();}
 NativeAudioBackend::NativeAudioBackend(std::unique_ptr<INativeAudioTransport> t,std::unique_ptr<INativeAudioScheduler> c)
     :impl_(std::make_unique<Impl>(std::move(t),std::move(c))){}
 NativeAudioBackend::~NativeAudioBackend(){Stop();}
+void NativeAudioBackend::SetWakeEvent(void* event) noexcept {impl_->wake=event;}
 NativeTransferCode NativeAudioBackend::Start(std::uint32_t rate,std::uint32_t quantum,std::uint64_t epoch) noexcept {
     auto& p=*impl_;if(p.used)return NativeTransferCode::Failed;p.used=true;
     const auto capacity=WasapiBridgeCapacityFrames(rate,quantum,48000,4096);

@@ -168,6 +168,10 @@ public:
     AudioBufferHealthSnapshot ReadBufferHealth() const;
     AudioControllerResult SetPerformanceMeasurementsEnabled(bool enabled);
     PerformanceMeasurementsSnapshot ReadPerformanceMeasurements() const;
+    // Same path as a Windows device notification (tests use it to simulate one).
+    void NotifyDevicesChanged() noexcept { if (deviceWake_) SetEvent(deviceWake_); }
+    // Receives one line per trigger, state change and error. Set it before Start().
+    void SetEventSink(std::function<void(bool error, const std::string&)> sink) { log_ = std::move(sink); }
     // A driver call exceeded the limit and has not returned yet (ASIO calls cannot be interrupted).
     bool DriverNotResponding() const noexcept { return driverNotResponding_.load(); }
 
@@ -265,8 +269,16 @@ private:
         const std::vector<std::string>& unavailableBridgeIds = {});
     std::optional<AudioControllerResult> ApplyPreparedLive(const AudioControllerConfiguration& configuration,
         const AudioControllerConfiguration* durable);
-    void ReconcileWasapiOnWorker();
-    void ReconcileNativeOnWorker() noexcept;
+    // triggered/devicesChanged: woken by a Windows device change, an audio session
+    // creation, a captured process exit or a bridge failure.
+    void ReconcileWasapiOnWorker(bool triggered = false);
+    void ReconcileNativeOnWorker(bool devicesChanged = false) noexcept;
+    // Signalled by WASAPI bridges and the native backend on failure, by captured
+    // process exits and by audio session creation. Lives as long as the controller.
+    HANDLE wasapiWake_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    HANDLE deviceWake_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    std::function<void(bool error, const std::string&)> log_;
+    void Log(bool error, const std::string& line) const { if (log_) log_(error, line); }
     std::vector<NativeRoutingBinding> NativeBindings() const;
     bool TryHotSwapRoutes(const std::vector<AudioRoute>& routes,
         const std::vector<VasioClientSnapshot>& clients,
@@ -286,6 +298,7 @@ private:
     std::string wasapiInventoryError_;
     std::vector<WasapiProcessInfo> wasapiProcesses_;
     std::string wasapiProcessInventoryError_;
+    std::string deviceNotificationsError_; // Worker only; shown with the WASAPI inventory.
     bool wasapiInventoryObserved_=false; // Worker only; subscribe after first inventory request.
     void RefreshWasapiInventoryOnWorker();
 };

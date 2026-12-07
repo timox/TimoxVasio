@@ -54,20 +54,20 @@ void RetryAndEpochBounds(){
     auto now=NativeAudioManager::Clock::time_point{};
     NativeAudioManager missing;missing.SetDesired(true,true,48000,256);
     Check(missing.AttemptOpen(now).code==Code::Unavailable,"missing factory is unavailable, never direct native");
-    Check(missing.Inspect(now)==Action::None&&missing.Snapshot(now).retryInMs==1000,"first unavailable backoff1s");
+    Check(missing.Inspect(now+std::chrono::hours(1))==Action::None,"unavailable waits for a device change, not a delay");
+    missing.DevicesChanged();Check(missing.Inspect(now)==Action::AttemptOpen,"device change allows one new attempt");
     auto state=std::make_shared<State>();state->code=Code::Unavailable;
     auto epochs=std::make_shared<std::atomic<std::uint64_t>>(10);
     NativeAudioManager manager([state]{return std::make_unique<Transport>(state);},[]{return std::make_unique<Scheduler>();},epochs);
     manager.SetDesired(true,true,48000,256);
-    for(const unsigned delay:{1000u,2000u,4000u,8000u,30000u,30000u}){
+    for(unsigned attempt=0;attempt<3;++attempt){
         Check(manager.AttemptOpen(now).code==Code::Unavailable,"scripted unavailable result retained");
         Check(manager.Inspect(now)==Action::Detach,"failed prepared backend must retire even before attachment");
         const auto opens=state->opens.load();manager.AttemptOpen(now);
         Check(state->opens==opens,"failed object prevents overlapping retry");manager.StopAfterQuiescence(now);
-        Check(manager.Snapshot(now).retryInMs==delay,"capped exponential native retry delay");
         manager.SetDesired(true,true,48000,256);
-        Check(manager.Inspect(now+std::chrono::milliseconds(delay-1))==Action::None,"same desired config cannot bypass backoff");
-        now+=std::chrono::milliseconds(delay);Check(manager.Inspect(now)==Action::AttemptOpen,"retry allowed at deadline");
+        Check(manager.Inspect(now+std::chrono::hours(1))==Action::None,"no attempt without a device change, whatever the delay");
+        manager.DevicesChanged();Check(manager.Inspect(now)==Action::AttemptOpen,"device change allows one new attempt");
     }
     manager.SetDesired(false,true,48000,256);Check(manager.Inspect(now)==Action::None,"disable cancels expired retry");
     for(const auto failure:{Code::AccessDenied,Code::OwnedElsewhere,Code::InvalidPacket,Code::Failed,Code::Cancelled}){
@@ -111,8 +111,9 @@ void RunningFailureAndPublicationRejection(){
     const auto opens=state->opens.load();manager.AttemptOpen(now);Check(state->opens==opens,"failed active object cannot be replaced before retirement");
     manager.StopAfterQuiescence(now);Check(!manager.Snapshot(now).attached&&!manager.Generation()&&!lifetime.expired(),"retirement cannot destroy separately retained graph generation");
     borrowed.reset();Check(lifetime.expired(),"generation released after final graph owner");
-    Check(manager.Snapshot(now).retryInMs==1000&&manager.Snapshot(now).lastResult.systemError==1617,"Removed schedules typed1s retry");
-    state->readCode=Code::Empty;Check(manager.AttemptOpen(now+std::chrono::seconds(1)).code==Code::Ok&&manager.Generation()->epoch>epoch,"removed backend gets fresh generation");
+    Check(manager.Inspect(now+std::chrono::hours(1))==Action::None&&manager.Snapshot(now).lastResult.systemError==1617,"Removed waits for a device change");
+    manager.DevicesChanged();
+    state->readCode=Code::Empty;Check(manager.AttemptOpen(now).code==Code::Ok&&manager.Generation()->epoch>epoch,"removed backend gets fresh generation");
     manager.MarkAttached();manager.SetDesired(true,false,48000,256);Check(manager.Inspect(now)==Action::Detach,"master stop requires detach");manager.StopAfterQuiescence(now);
     Check(manager.Inspect(now+std::chrono::hours(1))==Action::None&&manager.Snapshot(now).state==NativeAudioManagerState::WaitingForMaster,"no reconnect without running master");
     manager.SetDesired(true,true,48000,256);Check(manager.AttemptOpen(now).code==Code::Ok,"master resumption permits fresh open");

@@ -902,7 +902,7 @@ if(WIN32)
         target_sources(${clock_consumer} PRIVATE src/software_clock_host.cpp
             src/wasapi_bridge_manager.cpp src/wasapi_bridge.cpp src/wasapi_backend.cpp
             src/wasapi_device_enumerator.cpp src/wasapi_sample_conversion.cpp src/drift_resampler.cpp
-            src/wasapi_device_notifications.cpp
+            src/wasapi_device_notifications.cpp src/audio_session_notifications.cpp
             src/native_audio_manager.cpp src/native_audio_backend.cpp)
         target_include_directories(${clock_consumer} PRIVATE ${CMAKE_SOURCE_DIR}/native-windows-audio/include)
         target_compile_definitions(${clock_consumer} PRIVATE NOMINMAX)

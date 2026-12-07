@@ -12,6 +12,8 @@ void require(bool condition, const char* message) {
 
 struct HostState {
     std::atomic<std::uint32_t> failureCode{0};
+    std::atomic<HWND> window{nullptr}; // A real backend posts here when it fails.
+    void Fail(std::uint32_t code) { failureCode.store(code); PostMessageW(window.load(), WM_APP, 0, 0); }
     bool refuseRate = false;
     bool opened = false;
     bool workerLifetime = true;
@@ -36,8 +38,9 @@ public:
         checkThread();
         return {{L"fake", "Test clock"}};
     }
-    bool open(const std::wstring& id, void*, AudioClockCapabilities& caps, std::string&) override {
+    bool open(const std::wstring& id, void* systemHandle, AudioClockCapabilities& caps, std::string&) override {
         checkThread();
+        state_.window.store(static_cast<HWND>(systemHandle));
         require(id == L"fake", "selected device reaches host");
         caps_ = {};
         caps_.inputChannels = caps_.outputChannels = 1;
@@ -168,7 +171,7 @@ int main() {
             require(software.ApplyConfiguration(settings).success &&
                 software.Snapshot().clockSource == AudioClockSource::Asio && catalogState.opened,
                 "explicit transition returns ownership to ASIO host");
-            catalogState.failureCode.store(1234);
+            catalogState.Fail(1234);
             for (unsigned attempt = 0; attempt < 100 && software.Snapshot().state != "error"; ++attempt)
                 Sleep(10);
             require(software.Snapshot().state == "error" && !catalogState.opened,

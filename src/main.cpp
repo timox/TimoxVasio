@@ -123,6 +123,9 @@ int wmain(int argc, wchar_t** argv) {
     AudioController controller(clients,
         AudioConfigurationStore::DefaultPath(),ApplicationProfileStore::DefaultPath(),
         {},{},{},[] {return CreateInstalledNativeAudioTransport();});
+    controller.SetEventSink([&diagnostics](bool error, const std::string& line) {
+        diagnostics.Write(error ? EngineDiagnostics::Level::Error : EngineDiagnostics::Level::Info, "audio", line);
+    });
     if (!controller.Start()) {
         diagnostics.Write(EngineDiagnostics::Level::Error, "audio", "Unable to start the audio controller");
         clients.Stop();
