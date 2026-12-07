@@ -1926,16 +1926,16 @@
         "recording": {
           "$ref": "#/definitions/recordingState"
         },
+        "clientRoutingsRevision": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Increases on each publication, closed publisher connection and exit of a followed attachment process."
+        },
         "clientRoutings": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/clientRoutingReport"
           }
-        },
-        "clientRoutingsRevision": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Increases on each publication, closed publisher connection and exit of a followed attachment process."
         }
       },
       "additionalProperties": false,
@@ -3243,6 +3243,7 @@
             "event",
             "payload"
           ],
+          "description": "Measurement stream while subscribed: the buffer health and performance measurement windows, as in the state. Sent when a window changes.",
           "properties": {
             "event": {
               "const": "audio.performance"
@@ -3271,8 +3272,7 @@
               "additionalProperties": false
             }
           },
-          "additionalProperties": false,
-          "description": "Measurement stream while subscribed: the buffer health and performance measurement windows, as in the state. Sent when a window changes."
+          "additionalProperties": false
         },
         {
           "type": "object",
@@ -3280,6 +3280,7 @@
             "event",
             "payload"
           ],
+          "description": "A saved connection-recovery update (PUT /api/v1/connection-recovery). Read the data again with GET.",
           "properties": {
             "event": {
               "const": "connection.recovery.changed"
@@ -3298,8 +3299,7 @@
               "additionalProperties": false
             }
           },
-          "additionalProperties": false,
-          "description": "A saved connection-recovery update (PUT /api/v1/connection-recovery). Read the data again with GET."
+          "additionalProperties": false
         },
         {
           "type": "object",
