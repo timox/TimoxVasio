@@ -77,9 +77,21 @@ export function useConnectionRecovery(connected) {
                 if (!disposed && generation.current === current) setReadError(error.message);
             } finally { reading = false; }
         };
-        refresh();
-        const timer = window.setInterval(refresh, 5000);
-        return () => { disposed = true; window.clearInterval(timer); };
+        // Another interface's save reaches this one as connection.recovery.changed. An event that
+        // arrives during a read causes one more read.
+        let pending = false;
+        const readNow = async () => {
+            await refresh();
+            if (pending && !disposed) { pending = false; readNow(); }
+        };
+        const unsubscribe = engineClient.supports('subscribeEvents')
+            ? engineClient.subscribeEvents(message => {
+                if (message.event !== 'connection.recovery.changed') return;
+                if (reading) pending = true; else readNow();
+            })
+            : () => {};
+        readNow();
+        return () => { disposed = true; unsubscribe(); };
     }, [connected, supported]);
 
     const update = async changes => {

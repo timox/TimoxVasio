@@ -277,6 +277,39 @@ int wmain(int argc, wchar_t** argv) {
     websocket.set_read_timeout(2);
     passed = require(static_cast<bool>(websocket.connect()), "WebSocket accepts the documented subprotocol") && passed;
     std::string websocketMessage;
+    {
+        // A subscription receives only its events: a saved recovery update and the measurement windows.
+        httplib::ws::WebSocketClient subscribed("ws://127.0.0.1:" + std::to_string(port) +
+            "/api/v1/ws?events=connection.recovery.changed,audio.performance", websocketHeaders);
+        subscribed.set_read_timeout(2);
+        if (subscribed.connect()) {
+            std::set<std::string> names;
+            std::uint64_t initialRevision = 0, pushedRevision = 0;
+            bool saved = false;
+            for (int message = 0; message < 16 && !(pushedRevision && names.count("audio.performance")); ++message) {
+                if (subscribed.read(websocketMessage) != httplib::ws::Text) break;
+                const auto event = nlohmann::json::parse(websocketMessage);
+                const auto name = event.value("event", std::string{});
+                names.insert(name);
+                if (name == "connection.recovery.changed") {
+                    const auto revision = event["payload"]["connectionRecoveryRevision"].get<std::uint64_t>();
+                    if (!saved) {
+                        initialRevision = revision;
+                        const auto put = client.Put("/api/v1/connection-recovery", R"({"hardwareTransfer":null})", "application/json");
+                        saved = put && put->status == 200;
+                    } else if (revision > initialRevision) pushedRevision = revision;
+                }
+            }
+            passed = require(saved && pushedRevision == initialRevision + 1,
+                "a saved connection-recovery update pushes connection.recovery.changed") && passed;
+            passed = require(names.count("audio.performance") == 1,
+                "a subscriber to audio.performance receives the measurement windows") && passed;
+            passed = require(std::all_of(names.begin(), names.end(), [](const std::string& name) {
+                return name == "connection.recovery.changed" || name == "audio.performance"; }),
+                "?events= delivers only the subscribed events") && passed;
+            subscribed.close();
+        } else passed = require(false, "WebSocket accepts an events subscription") && passed;
+    }
     if (websocket.is_open()) {
         // Events are pushed at any time: a reply is recognized by its id, not by its position.
         const auto acknowledged = [&](const std::string& id) {

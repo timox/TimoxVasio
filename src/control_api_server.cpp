@@ -580,6 +580,7 @@ struct ControlApiServer::Impl {
     PwarConfigurationStore pwarConfiguration;
     PwarClientSupervisor pwarClient;
     ConnectionRecoveryStore connectionRecovery;
+    std::atomic<std::uint64_t> connectionRecoveryRevision{0};
     EngineDiagnostics& diagnostics;
 #if defined(TIMOX_ENGINE_MIDI)
     MidiPatchbay* midi = nullptr;
@@ -688,6 +689,7 @@ struct ControlApiServer::Impl {
         const auto routingsRevision = clientRoutingsRevision.load();
         add("client.routing.changed", Json{{"clientRoutingsRevision", routingsRevision},
             {"clientRoutings", clientRoutingsJson()}}, std::to_string(routingsRevision));
+        add("connection.recovery.changed", Json{{"connectionRecoveryRevision", connectionRecoveryRevision.load()}});
         return result;
     }
     bool anyWants(std::initializer_list<const char*> names) {
@@ -749,11 +751,22 @@ struct ControlApiServer::Impl {
                     activity.push_back({{"pid", client["pid"]}, {"processCpuPercent", client["processCpuPercent"]},
                         {"processCpuWindowMs", client["processCpuWindowMs"]}, {"activity", client["activity"]}});
             const Json clientsActivity{{"event", "clients.activity"}, {"payload", {{"clients", std::move(activity)}}}};
+            // Measurement windows close every few seconds: sent when one changes.
+            Json performance;
+            if (anyWants({"audio.performance"})) performance = performanceJson();
+            const auto performanceKey = performance.is_null() ? std::string{} : performance.dump();
             const auto recording = recordingJson();
             std::lock_guard<std::mutex> lock(connectionsMutex);
             for (const auto& connection : connections) {
                 if (connection->Wants("audio.meter")) for (const auto& message : messages) connection->Send(message);
                 if (connection->Wants("clients.activity")) connection->Send(clientsActivity);
+                if (!performance.is_null() && connection->Wants("audio.performance")) {
+                    auto& sentPerformance = connection->sent["audio.performance"];
+                    if (sentPerformance != performanceKey) {
+                        sentPerformance = performanceKey;
+                        connection->Send(Json{{"event", "audio.performance"}, {"payload", performance}});
+                    }
+                }
                 // The recording overrun counter is a measurement too.
                 auto& sent = connection->sent["audio.recording.changed"];
                 if (recording.value("active", false) && connection->Wants("audio.recording.changed") &&
@@ -776,7 +789,7 @@ struct ControlApiServer::Impl {
         std::unique_lock<std::mutex> lock(triggerMutex);
         for (;;) {
             lock.unlock();
-            const bool meters = anyWants({"audio.meter", "clients.activity"});
+            const bool meters = anyWants({"audio.meter", "clients.activity", "audio.performance"});
             bool correlating = false;
             { std::lock_guard<std::mutex> selectionLock(correlationMutex); correlating = correlationSelection.has_value(); }
             const bool correlation = correlating && anyWants({"audio.correlation"});
@@ -1014,7 +1027,9 @@ struct ControlApiServer::Impl {
         return result;
     }
 
-    Json stateJson() const {
+    // bufferHealth and performanceMeasurements: measurement windows, closed on read. Shared by
+    // the state and the audio.performance measurement stream.
+    Json performanceJson() const {
         controller.RefreshMeasurementWindows();
         const auto state = controller.Snapshot();
         const auto bufferHealth = controller.ReadBufferHealth();
@@ -1071,6 +1086,14 @@ struct ControlApiServer::Impl {
                 bufferHealthJson["worstBlockFraction"] = static_cast<double>(bufferHealth.window.worstProcessingNs) /
                     bufferHealth.assessment.blockPeriodNs;
         }
+        return Json{{"bufferHealth", std::move(bufferHealthJson)},
+            {"performanceMeasurements", {{"enabled", measurements.enabled},
+                {"sampleEveryCallbacks", 16}, {"window", std::move(measurementWindow)}}}};
+    }
+
+    Json stateJson() const {
+        auto performance = performanceJson();
+        const auto state = controller.Snapshot();
         Json physicalId = state.physicalDriverId ? Json(*state.physicalDriverId) : Json(nullptr);
         Json sampleRate = state.sampleRate ? Json(*state.sampleRate) : Json(nullptr);
         Json bufferFrames = state.bufferFrames ? Json(*state.bufferFrames) : Json(nullptr);
@@ -1116,9 +1139,8 @@ struct ControlApiServer::Impl {
             {"configuredWasapiBridges", wasapiConfigurationsJson(state.configuredWasapiBridges)},
             {"wasapiBridges", wasapiBridgesJson(state)},
             {"nativeAudio", NativeAudioApiJson(state.nativeAudio)},
-            {"bufferHealth", std::move(bufferHealthJson)},
-            {"performanceMeasurements", {{"enabled", measurements.enabled},
-                {"sampleEveryCallbacks", 16}, {"window", std::move(measurementWindow)}}},
+            {"bufferHealth", std::move(performance["bufferHealth"])},
+            {"performanceMeasurements", std::move(performance["performanceMeasurements"])},
             {"routes", std::move(routes)}, {"configuredRoutes", std::move(configuredRoutes)},
             {"stereoPairs", stereoPairsJson()}, {"testSignal", testSignalStateJson()},
             {"recording", recordingJson()},
@@ -1794,6 +1816,7 @@ struct ControlApiServer::Impl {
                 const auto update = Json::parse(request.body, nullptr, false);
                 Json result;
                 const bool saved = connectionRecovery.Update(update, result);
+                if (saved) ++connectionRecoveryRevision;  // announced by connection.recovery.changed
                 recoveryResponse(response, saved ? 200 : 409, result);
             } catch (const std::invalid_argument&) {
                 recoveryResponse(response, 400, Json{{"code", "INVALID_RECOVERY_UPDATE"},

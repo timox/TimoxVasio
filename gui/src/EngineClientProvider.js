@@ -41,6 +41,11 @@ export function EngineClientProvider({ applicationProductName, children }) {
     const [correlationHistory, setCorrelationHistory] = useState([]);
     const [apiEvents, setApiEvents] = useState([]);
     const metersRef = useRef({});
+    const apiStateRef = useRef(null);
+    useEffect(() => { apiStateRef.current = apiState; }, [apiState]);
+    // Histories sample the measurement streams at the cadence of the timeline, without a timer.
+    const lastPerformanceSample = useRef(0);
+    const lastTransportSample = useRef({});
     const deviceTopologyRef = useRef(null);
     const lastConfirmedConfiguration = useRef(null);
     const draftBaseConfiguration = useRef(null);
@@ -66,6 +71,7 @@ export function EngineClientProvider({ applicationProductName, children }) {
                 processName: client.processName, callbackCount: client.activity.callbackCount,
                 exchangedFrames: client.activity.exchangedFrames }] : []));
         if (!state.bufferHealth && !window && !clientCounters.length && !clients.some(client => typeof client.processCpuPercent === 'number')) return;
+        lastPerformanceSample.current = Date.now();
         setPerformanceHistory(current => [...current, {
             time: Date.now(),
             sampleRate: state.engine?.sampleRate,
@@ -114,6 +120,19 @@ export function EngineClientProvider({ applicationProductName, children }) {
         return state;
     }, [recordPerformanceState, updateMeterTopology]);
 
+    // Events that change the state read it once; events arriving during a read cause one more read.
+    const refreshing = useRef(null);
+    const refreshAgain = useRef(false);
+    const requestRefresh = useCallback(() => {
+        if (refreshing.current) { refreshAgain.current = true; return; }
+        refreshing.current = refreshState()
+            .catch(error => setConnectionError(error.message))
+            .finally(() => {
+                refreshing.current = null;
+                if (refreshAgain.current) { refreshAgain.current = false; requestRefresh(); }
+            });
+    }, [refreshState]);
+
     const refreshApplicationProfiles = useCallback(async () => {
         setProfilesLoading(true);
         setProfilesError('');
@@ -139,12 +158,26 @@ export function EngineClientProvider({ applicationProductName, children }) {
             return undefined;
         }
         const unsubscribeEvents = engineClient.subscribeEvents(message => {
-            if (['engine.status', 'devices.changed', 'routes.changed', 'engine.error', 'audio.meter', 'audio.correlation', 'audio.testSignal.changed', 'audio.recording.changed', 'audio.stereoPairs.changed', 'supervision.observations', 'client.routing.changed'].includes(message.event))
+            if (['engine.status', 'devices.changed', 'routes.changed', 'engine.error', 'audio.meter', 'audio.correlation', 'audio.testSignal.changed', 'audio.recording.changed', 'audio.stereoPairs.changed', 'supervision.observations', 'client.routing.changed', 'audio.performance'].includes(message.event))
                 setApiEvents(current => [...current, { time: new Date().toISOString(), event: message.event, payload: message.payload }].slice(-500));
             if (message.event === 'engine.status') {
                 setEngine(message.payload);
                 if (message.payload.state !== 'running') { metersRef.current = {}; setMeters({}); }
+                // A controller change (bridges, native audio, routes, errors): read the state once.
+                requestRefresh();
             }
+            if (message.event === 'clients.activity') {
+                const merge = current => current && ({ ...current, virtualDrivers: (current.virtualDrivers || []).map(driver => ({
+                    ...driver, clients: (driver.clients || []).map(client => {
+                        const live = message.payload.clients.find(item => item.pid === client.pid);
+                        return live ? { ...client, ...live } : client;
+                    }) })) });
+                const merged = merge(apiStateRef.current);
+                setApiState(merge);
+                if (merged && Date.now() - lastPerformanceSample.current >= 5000) recordPerformanceState(merged);
+            }
+            if (message.event === 'audio.performance')
+                setApiState(current => current && ({ ...current, ...message.payload }));
             if (message.event === 'devices.changed') {
                 updateMeterTopology(message.payload);
                 setApiState(current => current && ({ ...current, ...message.payload }));
@@ -152,7 +185,7 @@ export function EngineClientProvider({ applicationProductName, children }) {
             if (message.event === 'supervision.observations')
                 setApiState(current => mergeClientObservations(current, message.payload));
             if (message.event === 'routes.changed') {
-                refreshState().catch(error => setConnectionError(error.message));
+                requestRefresh();
                 metersRef.current = {};
                 setMeters({});
             }
@@ -170,6 +203,14 @@ export function EngineClientProvider({ applicationProductName, children }) {
                         ? Math.max(message.payload.peakDbfs, releasedPeak) : null };
                 metersRef.current[message.payload.endpointId] = meter;
                 setMeters(current => ({ ...current, [message.payload.endpointId]: meter }));
+                const port = describeEndpoint(message.payload.endpointId, observedEndpoints.current);
+                const key = `${port.processId}:${port.direction}`;
+                if (port.driverId === 'TimoxVasio' && port.processId != null &&
+                        now - (lastTransportSample.current[key] || 0) >= 5000) {
+                    lastTransportSample.current[key] = now;
+                    setTransportHistory(current => [...current, { time: now, key, pid: port.processId,
+                        direction: port.direction, underruns: meter.underruns, overruns: meter.overruns }].slice(-7200));
+                }
             }
             if (message.event === 'audio.stereoPairs.changed')
                 setApiState(current => current && ({ ...current, stereoPairs: message.payload.stereoPairs }));
@@ -228,44 +269,7 @@ export function EngineClientProvider({ applicationProductName, children }) {
             if (disconnectListener) disconnectListener();
             if (diagnosticListener) diagnosticListener();
         };
-    }, [applicationProductName, refreshApplicationProfiles, refreshState, updateMeterTopology]);
-
-    useEffect(() => {
-        if (!engineClient.supports('getState')) return undefined;
-        const timer = window.setInterval(() => {
-            const generation = connectionGeneration.current;
-            engineClient.getState().then(state => {
-                if (generation !== connectionGeneration.current) return;
-                updateMeterTopology(state);
-                recordPerformanceState(state);
-                setApiState(current => ({
-                    ...state,
-                    windowsAudioApplications: current?.windowsAudioApplications || [],
-                    windowsAudioApplicationInventoryError: current?.windowsAudioApplicationInventoryError || null
-                }));
-                setEngine(state.engine);
-                setConnectionError('');
-            }).catch(error => { if (generation === connectionGeneration.current) setConnectionError(error.message); });
-        }, 5000);
-        return () => window.clearInterval(timer);
-    }, [recordPerformanceState, updateMeterTopology]);
-
-    useEffect(() => {
-        const timer = window.setInterval(() => {
-            const time = Date.now();
-            const directions = new Map();
-            Object.values(metersRef.current).forEach(meter => {
-                const port = describeEndpoint(meter.endpointId, observedEndpoints.current);
-                const key = `${port.processId}:${port.direction}`;
-                if (port.driverId === 'TimoxVasio' && port.processId != null && !directions.has(key)) directions.set(key, {
-                    time, key, pid: port.processId, direction: port.direction,
-                    underruns: meter.underruns, overruns: meter.overruns
-                });
-            });
-            if (directions.size) setTransportHistory(current => [...current, ...directions.values()].slice(-7200));
-        }, 5000);
-        return () => window.clearInterval(timer);
-    }, []);
+    }, [applicationProductName, recordPerformanceState, refreshApplicationProfiles, refreshState, requestRefresh, updateMeterTopology]);
 
     const confirmedDraft = apiState ? configurationFromState(apiState) : null;
     const configurationDirty = !!(confirmedDraft && configuration &&

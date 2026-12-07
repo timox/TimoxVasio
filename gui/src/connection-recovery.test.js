@@ -7,16 +7,17 @@ const journalKey = 'timoxvasio.connection-migrations.v1';
 const plan = { targetDriverId: 'target', routes: [] };
 const migrationLog = [{ time: '2026-12-03T00:00:00.000Z', message: 'Moved a connection' }];
 
-test('clears a recovery read error when the next poll succeeds', async () => {
-    jest.useFakeTimers();
+test('clears a recovery read error when the next connection.recovery.changed read succeeds', async () => {
     const root = createRoot(document.createElement('div'));
     const original = window.vasio;
     const body = { hardwareTransfer: plan, migrationLog };
+    const listeners = [];
     window.vasio = {
         getConnectionRecovery: jest.fn()
             .mockRejectedValueOnce(new Error('Connection lost'))
             .mockResolvedValue({ status: 200, body }),
-        updateConnectionRecovery: jest.fn()
+        updateConnectionRecovery: jest.fn(),
+        subscribeEvents: jest.fn(listener => { listeners.push(listener); return () => {}; })
     };
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     let recovery;
@@ -28,7 +29,8 @@ test('clears a recovery read error when the next poll succeeds', async () => {
     try {
         await act(async () => root.render(<RecoveryProbe />));
         expect(recovery.recoveryError).toBe('Connection lost');
-        await act(async () => jest.advanceTimersByTime(5000));
+        await act(async () => listeners.forEach(listener => listener({ event: 'connection.recovery.changed',
+            payload: { connectionRecoveryRevision: 1 } })));
         expect(recovery.recoveryError).toBe('');
         expect(recovery.hardwareTransfer).toEqual(plan);
         expect(window.vasio.updateConnectionRecovery).not.toHaveBeenCalled();

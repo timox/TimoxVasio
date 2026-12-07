@@ -135,18 +135,16 @@ test('losing the API connection clears the displayed measurements', async () => 
     });
 });
 
-test.each(['process replacement', 'engine stopped'])('a polled snapshot invalidates meters after %s', async reason => {
-    jest.useFakeTimers();
-    try {
-        await withApp(async (publish, read) => {
-            await publish({ event: 'audio.meter', payload: meter });
-            const state = reason === 'engine stopped'
-                ? { ...initialState, engine: { ...initialState.engine, state: 'stopped' } }
-                : { ...initialState, virtualDrivers: [{ ...initialState.virtualDrivers[0],
-                    clients: [{ ...initialState.virtualDrivers[0].clients[0], processCreationTime: '200' }] }] };
-            window.vasio.getState.mockResolvedValue(state);
-            await act(async () => jest.advanceTimersByTime(5000));
-            expect(read().meters[endpointId]).toBeUndefined();
-        });
-    } finally { jest.useRealTimers(); }
+test.each(['process replacement', 'engine stopped'])('the state read on engine.status invalidates meters after %s', async reason => {
+    await withApp(async (publish, read) => {
+        await publish({ event: 'audio.meter', payload: meter });
+        const state = reason === 'engine stopped'
+            ? { ...initialState, engine: { ...initialState.engine, state: 'stopped' } }
+            : { ...initialState, virtualDrivers: [{ ...initialState.virtualDrivers[0],
+                clients: [{ ...initialState.virtualDrivers[0].clients[0], processCreationTime: '200' }] }] };
+        window.vasio.getState.mockResolvedValue(state);
+        await publish({ event: 'engine.status', payload: initialState.engine });
+        await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+        expect(read().meters[endpointId]).toBeUndefined();
+    });
 });

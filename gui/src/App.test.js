@@ -935,17 +935,18 @@ test('performance view explains physical buffer measurements without suggesting 
     }
 });
 
-test('performance view refreshes callback timing while it stays open', async () => {
+test('performance view refreshes callback timing from audio.performance', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    jest.useFakeTimers();
     const first = { ...state, bufferHealth: null };
-    const updated = { ...state, bufferHealth: { state: 'healthy', sampleRate: 48000,
+    const bufferHealth = { state: 'healthy', sampleRate: 48000,
         bufferFrames: 1024, windowDurationMs: 5000, callbackCount: 235,
         delayedStartCount: 0, processingOverrunCount: 0, blockPeriodNs: 21333333,
-        worstProcessingNs: 43800, worstMarginNs: 21289533 } };
-    window.vasio = { getState: jest.fn().mockResolvedValueOnce(first).mockResolvedValue(updated),
+        worstProcessingNs: 43800, worstMarginNs: 21289533 };
+    const listeners = [];
+    window.vasio = { getState: jest.fn().mockResolvedValue(first),
         getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
-        subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}) };
+        subscribeEvents: jest.fn(listener => { listeners.push(listener); return () => {}; }),
+        onDisconnect: jest.fn(() => () => {}) };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}),
         onEngineDiagnostic: jest.fn(() => () => {}) };
     const container = document.createElement('div');
@@ -955,12 +956,13 @@ test('performance view refreshes callback timing while it stays open', async () 
         await act(async () => { root.render(<App />); await Promise.resolve(); });
         await act(async () => Simulate.click(sectionButton(container, 'Performance')));
         expect(tabPanel(container, 'Audio callback')?.textContent).toContain('No callback observation yet');
-        await act(async () => { jest.advanceTimersByTime(5000); await Promise.resolve(); });
+        await act(async () => listeners.forEach(listener => listener({ event: 'audio.performance',
+            payload: { bufferHealth, performanceMeasurements: first.performanceMeasurements } })));
         expect(getByRole(container, 'group', { name: 'Callback measurements' })?.textContent).toContain('43.8 µs');
         expect(getByRole(container, 'group', { name: 'Callback measurements' })?.textContent).toContain('Callbacks observed235');
+        expect(window.vasio.getState).toHaveBeenCalledTimes(1);
     } finally {
         await act(async () => root.unmount());
-        jest.useRealTimers();
         container.remove(); delete window.vasio; delete window.electronAPI;
     }
 });

@@ -3245,6 +3245,70 @@
           ],
           "properties": {
             "event": {
+              "const": "audio.performance"
+            },
+            "payload": {
+              "type": "object",
+              "required": [
+                "bufferHealth",
+                "performanceMeasurements"
+              ],
+              "properties": {
+                "bufferHealth": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/definitions/bufferHealth"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "performanceMeasurements": {
+                  "$ref": "#/definitions/performanceMeasurements"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false,
+          "description": "Measurement stream while subscribed: the buffer health and performance measurement windows, as in the state. Sent when a window changes."
+        },
+        {
+          "type": "object",
+          "required": [
+            "event",
+            "payload"
+          ],
+          "properties": {
+            "event": {
+              "const": "connection.recovery.changed"
+            },
+            "payload": {
+              "type": "object",
+              "required": [
+                "connectionRecoveryRevision"
+              ],
+              "properties": {
+                "connectionRecoveryRevision": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false,
+          "description": "A saved connection-recovery update (PUT /api/v1/connection-recovery). Read the data again with GET."
+        },
+        {
+          "type": "object",
+          "required": [
+            "event",
+            "payload"
+          ],
+          "properties": {
+            "event": {
               "const": "routes.changed"
             },
             "payload": {
@@ -3401,15 +3465,15 @@
                 "clientRoutings"
               ],
               "properties": {
+                "clientRoutingsRevision": {
+                  "type": "integer",
+                  "minimum": 0
+                },
                 "clientRoutings": {
                   "type": "array",
                   "items": {
                     "$ref": "#/definitions/clientRoutingReport"
                   }
-                },
-                "clientRoutingsRevision": {
-                  "type": "integer",
-                  "minimum": 0
                 }
               },
               "additionalProperties": false

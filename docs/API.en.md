@@ -170,10 +170,17 @@ Even an identical active configuration may rebuild the stream. An invalid comman
 
 Events have `{ "event": "<name>", "payload": { ... } }` and no `id`.
 
+Events are pushed when the state changes, never resent unchanged. A reply carries its command's `id` and may follow events. The `?events=a,b` parameter subscribes to those events only; `?events=` with no name receives none (replies are still sent); without the parameter, every event is sent. Measurements (`audio.meter`, `clients.activity`, `audio.performance`, `audio.correlation`) are streamed only while subscribed.
+
 | Event | Payload |
 | --- | --- |
 | `engine.status` | Complete `state`, `physicalDriverId`, `sampleRate`, `bufferFrames`, `lastError` |
-| `devices.changed` | `physicalDrivers` and `virtualDrivers` inventories matching `/api/v1/drivers` |
+| `devices.changed` | `physicalDrivers` and `virtualDrivers` inventories matching `/api/v1/drivers`, sent when their structure changes (client, channels, ASIO driver installed or removed) |
+| `clients.activity` | Measurement about every 500 ms: `clients[]` with `pid`, `processCpuPercent`, `processCpuWindowMs`, `activity` |
+| `audio.performance` | Measurement: `bufferHealth` and `performanceMeasurements`, as in the state, sent when a window changes |
+| `pwar.client.status` | PWAR client status |
+| `client.routing.changed` | `clientRoutingsRevision` and the complete `clientRoutings` list, once per change |
+| `connection.recovery.changed` | `connectionRecoveryRevision` after a saved `/api/v1/connection-recovery` update; read it again with GET |
 | `routes.changed` | Complete, confirmed `routes` list |
 | `audio.meter` | `endpointId`, `peakDbfs`, `shortTermLufs` (null during its initial 3-second window), `lufsWindowSeconds`, cumulative `underruns` and `overruns` |
 | `engine.error` | Structured `code`, `message`, and optional operation, driver, ASIO code |

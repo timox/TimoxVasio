@@ -43,7 +43,10 @@ export default function PwarDialog({ clients = [], activeRoutes = [], connected 
             } catch (reason) { if (!disposed) { setClientStatus(null); setError(reason.message); } }
         };
         refreshClient();
-        const poll = window.setInterval(refreshClient, 1500);
+        // The engine pushes pwar.client.status on each client change.
+        const unsubscribe = engineClient.supports('subscribeEvents')
+            ? engineClient.subscribeEvents(message => { if (message.event === 'pwar.client.status') refreshClient(); })
+            : () => {};
         engineClient.getNetworkAddresses()?.then(value => {
             if (!disposed) setWindowsAddresses(Array.isArray(value) ? value : []);
         }).catch(() => {});
@@ -63,7 +66,7 @@ export default function PwarDialog({ clients = [], activeRoutes = [], connected 
             }
         };
         document.addEventListener('keydown', keydown);
-        return () => { disposed = true; window.clearInterval(poll); document.removeEventListener('keydown', keydown);
+        return () => { disposed = true; unsubscribe(); document.removeEventListener('keydown', keydown);
             if (previous?.isConnected) previous.focus(); };
     }, [connected]);
     const perform = async action => {

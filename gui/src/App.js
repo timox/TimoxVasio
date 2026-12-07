@@ -163,7 +163,7 @@ function App() {
             if (action === 'start') await engineClient.startAudio();
             else if (action === 'reset') await engineClient.resetAudio();
             else await engineClient.stopAudio();
-            await new Promise(resolve => setTimeout(resolve, 150));
+            // The reply comes after the engine has applied the command: the state is current.
             await refreshState();
             if (action === 'reset') setNotice(`${runningSoftwareClock ? 'Software clock restarted' : 'Physical driver reopened'} with the last saved connections. Pending edits were not applied.`);
         } catch (error) { setDiagnosticsError(error.message); setNotice(error.message); }

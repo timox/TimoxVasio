@@ -1588,6 +1588,37 @@
         {
           "type": "object",
           "required": ["event", "payload"],
+          "description": "Measurement stream while subscribed: the buffer health and performance measurement windows, as in the state. Sent when a window changes.",
+          "properties": {
+            "event": { "const": "audio.performance" },
+            "payload": {
+              "type": "object", "required": ["bufferHealth", "performanceMeasurements"],
+              "properties": {
+                "bufferHealth": { "oneOf": [{ "$ref": "#/definitions/bufferHealth" }, { "type": "null" }] },
+                "performanceMeasurements": { "$ref": "#/definitions/performanceMeasurements" }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["event", "payload"],
+          "description": "A saved connection-recovery update (PUT /api/v1/connection-recovery). Read the data again with GET.",
+          "properties": {
+            "event": { "const": "connection.recovery.changed" },
+            "payload": {
+              "type": "object", "required": ["connectionRecoveryRevision"],
+              "properties": { "connectionRecoveryRevision": { "type": "integer", "minimum": 0 } },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["event", "payload"],
           "properties": {
             "event": { "const": "routes.changed" },
             "payload": { "type": "object", "required": ["routes"], "properties": { "routes": { "type": "array", "items": { "$ref": "#/definitions/route" } } }, "additionalProperties": false }
