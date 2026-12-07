@@ -124,7 +124,8 @@ bool hashClient(const std::filesystem::path& path, std::string& result, std::str
     BCryptDestroyHash(hash);
     BCryptCloseAlgorithmProvider(algorithm, 0);
     if (!success) return false;
-    static constexpr char hex[] = "0123456789ABCDEF";
+    // Lowercase, as the build pins TIMOX_PWAR_CLIENT_SHA256 (see CMakeLists.txt).
+    static constexpr char hex[] = "0123456789abcdef";
     result.clear(); result.reserve(digest.size() * 2);
     for (const auto byte : digest) {
         result.push_back(hex[byte >> 4]); result.push_back(hex[byte & 0x0F]);
