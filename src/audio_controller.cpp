@@ -608,6 +608,104 @@ PerformanceMeasurementsSnapshot AudioController::ReadPerformanceMeasurements() c
     return performanceMeasurements_;
 }
 
+void AudioController::RefreshMeasurementWindows() {
+    auto task = std::make_shared<std::packaged_task<void()>>([this] { RefreshMeasurementWindowsOnWorker(); });
+    auto done = task->get_future();
+    {
+        std::lock_guard<std::mutex> lock(queueMutex_);
+        if (!accepting_) return;
+        queue_.emplace_back([task] { (*task)(); });
+    }
+    SetEvent(queueEvent_);
+    done.wait_for(std::chrono::milliseconds(100));
+}
+
+// A window covers the counters accumulated since it opened; the first read opens it
+// and discards older counters, a read at least 5 s later closes it.
+void AudioController::RefreshMeasurementWindowsOnWorker() {
+    const auto now = std::chrono::steady_clock::now();
+    if (observedBufferHealthGeneration_ != bufferHealthGeneration_) {
+        observedBufferHealthGeneration_ = bufferHealthGeneration_;
+        bufferWindowStart_ = {};
+    }
+    const auto currentStatus = Snapshot();
+    if (currentStatus.state == "running" && currentStatus.sampleRate &&
+        currentStatus.bufferFrames && physicalHost_) {
+        if (bufferWindowStart_ == std::chrono::steady_clock::time_point{}) {
+            physicalHost_->consumeTimingCounters();
+            bufferWindowStart_ = now;
+        }
+        const auto durationMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+            now - bufferWindowStart_).count();
+        if (durationMs >= 5000) {
+            const auto counters = physicalHost_->consumeTimingCounters();
+            AsioBufferWindow window{*currentStatus.sampleRate, *currentStatus.bufferFrames,
+                static_cast<std::uint64_t>(durationMs), counters.callbacks,
+                counters.delayedStarts, counters.processingOverruns,
+                counters.worstProcessingNs};
+            const auto assessment = bufferHealthPolicy_.Assess(window);
+            { std::lock_guard<std::mutex> lock(bufferHealthMutex_);
+              bufferHealth_ = {true, window, assessment}; }
+            bufferWindowStart_ = now;
+        }
+    } else {
+        bufferWindowStart_ = {};
+        bufferHealthPolicy_.Reset();
+        { std::lock_guard<std::mutex> lock(bufferHealthMutex_); bufferHealth_ = {}; }
+    }
+    const auto discardStageCounters = [this] {
+        if (runtime_) runtime_->ConsumeStageCounters();
+        if (physicalHost_) physicalHost_->consumeOutputCopyStageCounters();
+        for (const auto& client : clients_.GetClientSnapshots())
+            if (client.mapping) client.mapping->ConsumeClientStageCounters();
+    };
+    if (observedPerformanceGeneration_ != performanceMeasurementsGeneration_) {
+        observedPerformanceGeneration_ = performanceMeasurementsGeneration_;
+        performanceWindowStart_ = {};
+    }
+    const bool measuring = ReadPerformanceMeasurements().enabled;
+    if (!measuring || currentStatus.state != "running" || !runtime_ || !physicalHost_) {
+        performanceWindowStart_ = {};
+        return;
+    }
+    if (performanceWindowStart_ == std::chrono::steady_clock::time_point{}) {
+        discardStageCounters();
+        performanceWindowStart_ = now;
+    }
+    if (now - performanceWindowStart_ < std::chrono::seconds(5)) return;
+    LARGE_INTEGER frequencyValue{};
+    QueryPerformanceFrequency(&frequencyValue);
+    const auto frequency = frequencyValue.QuadPart > 0
+        ? static_cast<std::uint64_t>(frequencyValue.QuadPart) : 0;
+    PerformanceMeasurementsWindow window;
+    const auto runtimeCounters = runtime_->ConsumeStageCounters();
+    window.physical.clientRead = durationFromTicks(runtimeCounters.clientRead, frequency);
+    window.physical.routing = durationFromTicks(runtimeCounters.routing, frequency);
+    window.physical.outputCopy = durationFromTicks(
+        physicalHost_->consumeOutputCopyStageCounters(), frequency);
+    for (const auto& client : clients_.GetClientSnapshots()) {
+        PerformanceClientWindow item;
+        item.processId = client.info.processId;
+        item.driverId = client.info.driverId == 1
+            ? "TimoxVasio" : std::to_string(client.info.driverId);
+        if (client.mapping) {
+            const auto counters = client.mapping->ConsumeClientStageCounters();
+            if (client.mapping->EngineAttached() && counters.epoch &&
+                counters.epoch == client.mapping->AudioEpoch() &&
+                counters.epoch == client.mapping->PublishedAudioEpoch()) {
+                item.hostCallback = durationFromTicks(counters.hostCallback, frequency);
+                item.ringWrite = durationFromTicks(counters.ringWrite, frequency);
+                item.ringWait = durationFromTicks(counters.ringWait, frequency);
+                item.ringWaitDiscardedBlocks = counters.ringWaitDiscardedBlocks;
+            }
+        }
+        window.clients.push_back(std::move(item));
+    }
+    { std::lock_guard<std::mutex> lock(performanceMeasurementsMutex_);
+      performanceMeasurements_.window = std::move(window); }
+    performanceWindowStart_ = now;
+}
+
 void AudioController::ResetPerformanceMeasurementsWindow() noexcept {
     ++performanceMeasurementsGeneration_;
     std::lock_guard<std::mutex> lock(performanceMeasurementsMutex_);
@@ -857,44 +955,41 @@ void AudioController::Run() noexcept {
         }
         const bool notificationsAvailable=SUCCEEDED(deviceNotifications.Start());
         if (startupEvent_) SetEvent(startupEvent_);
+        // Wake sources: queued commands, client changes, device changes, and window
+        // messages (physical ASIO host). No periodic wake except where no trigger exists.
+        std::vector<HANDLE> wakeHandles{queueEvent_};
+        if (clients_.ChangedEvent()) wakeHandles.push_back(clients_.ChangedEvent());
+        if (notificationsAvailable && deviceNotifications.Event()) wakeHandles.push_back(deviceNotifications.Event());
         auto nextInventoryRefresh=std::chrono::steady_clock::time_point{};
-        auto nextRouteReconcile = std::chrono::steady_clock::time_point{};
-        auto nextWasapiHealth=std::chrono::steady_clock::time_point{};
-        auto bufferWindowStart = std::chrono::steady_clock::time_point{};
-        auto observedBufferHealthGeneration = bufferHealthGeneration_;
-        auto observedPerformanceGeneration = performanceMeasurementsGeneration_;
-        auto performanceWindowStart = std::chrono::steady_clock::time_point{};
         for (;;) {
-            const DWORD waitResult = MsgWaitForMultipleObjectsEx(1, &queueEvent_, 20,
-                QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            // Without device notifications the inventory has no trigger: check it every 5 s.
+            // WASAPI and native bridges still report their health only when asked (step C3).
+            const DWORD timeout = (wasapiManager_ || nativeManager_) ? 250
+                : (wasapiInventoryObserved_ && !notificationsAvailable) ? 5000 : INFINITE;
+            const DWORD waitResult = MsgWaitForMultipleObjectsEx(static_cast<DWORD>(wakeHandles.size()),
+                wakeHandles.data(), timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             if (waitResult == WAIT_FAILED) throw std::runtime_error("Audio controller message wait failed");
-            if (waitResult == WAIT_OBJECT_0) {
-                for (;;) {
-                    std::function<void()> task;
-                    {
-                        std::lock_guard<std::mutex> lock(queueMutex_);
-                        if (queue_.empty()) break;
-                        task = std::move(queue_.front());
-                        queue_.pop_front();
-                    }
-                    task();
+            for (;;) {
+                std::function<void()> task;
+                {
+                    std::lock_guard<std::mutex> lock(queueMutex_);
+                    if (queue_.empty()) break;
+                    task = std::move(queue_.front());
+                    queue_.pop_front();
                 }
+                task();
             }
-            if (waitResult == WAIT_OBJECT_0 + 1) {
-                MSG message{};
-                while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
-                    TranslateMessage(&message);
-                    DispatchMessageW(&message);
-                }
+            MSG message{};
+            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
             }
             const auto inventoryNow=std::chrono::steady_clock::now();
-            if(wasapiInventoryObserved_ && inventoryNow>=nextInventoryRefresh &&
-               (!notificationsAvailable || !wasapiInventoryError_.empty() || deviceNotifications.ConsumeChange())) {
-                // Consume before enumeration so an event during the scan remains
-                // pending. Coalesce storms; retry errors/registration failure at 5s.
+            if(wasapiInventoryObserved_ && (notificationsAvailable ? deviceNotifications.ConsumeChange()
+                    : inventoryNow>=nextInventoryRefresh)) {
+                // Consume before enumeration so an event during the scan remains pending.
                 RefreshWasapiInventoryOnWorker();
-                nextInventoryRefresh=std::chrono::steady_clock::now()+
-                    ((notificationsAvailable&&wasapiInventoryError_.empty()) ? std::chrono::milliseconds(500) : std::chrono::milliseconds(5000));
+                nextInventoryRefresh=inventoryNow+std::chrono::seconds(5);
             }
             const auto clockError = physicalHost_ ? physicalHost_->consumeErrorCode() : 0;
             if (clockError) {
@@ -924,9 +1019,7 @@ void AudioController::Run() noexcept {
                     desiredConfiguration_.clockSource == AudioClockSource::Software)) {
                 ReconcileWasapiOnWorker();
                 ReconcileNativeOnWorker();
-                if((wasapiManager_ || nativeManager_) && std::chrono::steady_clock::now()>=nextWasapiHealth) {
-                    SetStatus(Snapshot());nextWasapiHealth=std::chrono::steady_clock::now()+std::chrono::milliseconds(250);
-                }
+                if((wasapiManager_ || nativeManager_) && waitResult==WAIT_TIMEOUT)SetStatus(Snapshot());
                 const auto clients = clients_.GetClientSnapshots();
                 const auto resolved = PersistentRoutes::ResolveForClock(desiredConfiguration_.routes,
                     clients, desiredConfiguration_.physicalDriverId,
@@ -937,17 +1030,18 @@ void AudioController::Run() noexcept {
                 const bool generationChanged = runtime_ &&
                     !runtime_->MatchesClientGenerations(clients);
                 const bool callbackNeeded = attachedClient && current.state != "running";
-                if (routesChanged || generationChanged || callbackNeeded) {
-                    const auto now = std::chrono::steady_clock::now();
-                    if (now >= nextRouteReconcile) {
-                        const bool swapped = TryHotSwapRoutes(resolved, clients);
-                        const auto applied = swapped ? AudioControllerResult{true, {}} :
-                            ApplyConfigurationCore(desiredConfiguration_);
-                        nextRouteReconcile = now + (applied.success
-                            ? std::chrono::milliseconds(250) : std::chrono::seconds(2));
+                const std::pair<std::uint64_t, std::uint64_t> reconcileKey{clients_.Revision(), configurationRevision_};
+                if ((routesChanged || generationChanged || callbackNeeded) && reconcileFailedAt_ != reconcileKey) {
+                    // One attempt per client or configuration change; a failure stays displayed.
+                    const bool swapped = TryHotSwapRoutes(resolved, clients);
+                    const auto applied = swapped ? AudioControllerResult{true, {}} :
+                        ApplyConfigurationCore(desiredConfiguration_);
+                    if (applied.success) reconcileFailedAt_.reset();
+                    else {
+                        reconcileFailedAt_ = reconcileKey;
+                        auto failed = Snapshot();
+                        if (failed.lastError != applied.error) { failed.lastError = applied.error; SetStatus(failed); }
                     }
-                } else {
-                    nextRouteReconcile = std::chrono::steady_clock::time_point{};
                 }
                 if (resolved.size() == desiredConfiguration_.routes.size()) {
                     std::string migrationError;
@@ -965,83 +1059,6 @@ void AudioController::Run() noexcept {
                         }
                     }
                 }
-            }
-            if (observedBufferHealthGeneration != bufferHealthGeneration_) {
-                observedBufferHealthGeneration = bufferHealthGeneration_;
-                bufferWindowStart = {};
-            }
-            const auto currentStatus = Snapshot();
-            if (currentStatus.state == "running" && currentStatus.sampleRate &&
-                currentStatus.bufferFrames && physicalHost_) {
-                const auto now = std::chrono::steady_clock::now();
-                if (bufferWindowStart == std::chrono::steady_clock::time_point{})
-                    bufferWindowStart = now;
-                const auto durationMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-                    now - bufferWindowStart).count();
-                if (durationMs >= 5000) {
-                    const auto counters = physicalHost_->consumeTimingCounters();
-                    AsioBufferWindow window{*currentStatus.sampleRate, *currentStatus.bufferFrames,
-                        static_cast<std::uint64_t>(durationMs), counters.callbacks,
-                        counters.delayedStarts, counters.processingOverruns,
-                        counters.worstProcessingNs};
-                    const auto assessment = bufferHealthPolicy_.Assess(window);
-                    { std::lock_guard<std::mutex> lock(bufferHealthMutex_);
-                      bufferHealth_ = {true, window, assessment}; }
-                    bufferWindowStart = now;
-                }
-            } else {
-                bufferWindowStart = {};
-                bufferHealthPolicy_.Reset();
-                { std::lock_guard<std::mutex> lock(bufferHealthMutex_); bufferHealth_ = {}; }
-            }
-            if (observedPerformanceGeneration != performanceMeasurementsGeneration_) {
-                observedPerformanceGeneration = performanceMeasurementsGeneration_;
-                performanceWindowStart = {};
-                if (runtime_) runtime_->ConsumeStageCounters();
-                if (physicalHost_) physicalHost_->consumeOutputCopyStageCounters();
-                for (const auto& client : clients_.GetClientSnapshots())
-                    if (client.mapping) client.mapping->ConsumeClientStageCounters();
-            }
-            const bool measuring = ReadPerformanceMeasurements().enabled;
-            if (measuring && currentStatus.state == "running" && runtime_ && physicalHost_) {
-                const auto now = std::chrono::steady_clock::now();
-                if (performanceWindowStart == std::chrono::steady_clock::time_point{})
-                    performanceWindowStart = now;
-                if (now - performanceWindowStart >= std::chrono::seconds(5)) {
-                    LARGE_INTEGER frequencyValue{};
-                    QueryPerformanceFrequency(&frequencyValue);
-                    const auto frequency = frequencyValue.QuadPart > 0
-                        ? static_cast<std::uint64_t>(frequencyValue.QuadPart) : 0;
-                    PerformanceMeasurementsWindow window;
-                    const auto runtimeCounters = runtime_->ConsumeStageCounters();
-                    window.physical.clientRead = durationFromTicks(runtimeCounters.clientRead, frequency);
-                    window.physical.routing = durationFromTicks(runtimeCounters.routing, frequency);
-                    window.physical.outputCopy = durationFromTicks(
-                        physicalHost_->consumeOutputCopyStageCounters(), frequency);
-                    for (const auto& client : clients_.GetClientSnapshots()) {
-                        PerformanceClientWindow item;
-                        item.processId = client.info.processId;
-                        item.driverId = client.info.driverId == 1
-                            ? "TimoxVasio" : std::to_string(client.info.driverId);
-                        if (client.mapping) {
-                            const auto counters = client.mapping->ConsumeClientStageCounters();
-                            if (client.mapping->EngineAttached() && counters.epoch &&
-                                counters.epoch == client.mapping->AudioEpoch() &&
-                                counters.epoch == client.mapping->PublishedAudioEpoch()) {
-                                item.hostCallback = durationFromTicks(counters.hostCallback, frequency);
-                                item.ringWrite = durationFromTicks(counters.ringWrite, frequency);
-                                item.ringWait = durationFromTicks(counters.ringWait, frequency);
-                                item.ringWaitDiscardedBlocks = counters.ringWaitDiscardedBlocks;
-                            }
-                        }
-                        window.clients.push_back(std::move(item));
-                    }
-                    { std::lock_guard<std::mutex> lock(performanceMeasurementsMutex_);
-                      performanceMeasurements_.window = std::move(window); }
-                    performanceWindowStart = now;
-                }
-            } else {
-                performanceWindowStart = {};
             }
             bool shouldStop = false;
             {
@@ -1185,6 +1202,8 @@ void AudioController::RestoreConfigurationOnWorker() {
         ReconcileNativeOnWorker();
     }
     if (!restored.success) {
+        // Kept as the desired configuration, but not attempted again until clients or configuration change.
+        reconcileFailedAt_ = std::make_pair(clients_.Revision(), configurationRevision_);
         StopPhysicalRuntime();
         auto failed = Snapshot();
         failed.state = "stopped";

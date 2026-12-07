@@ -39,7 +39,10 @@ std::uint64_t processCreationTime(std::uint32_t pid) noexcept {
 }
 }
 
-VasioClientManager::~VasioClientManager() { Stop(); }
+VasioClientManager::~VasioClientManager() {
+    Stop();
+    if (changedEvent_) CloseHandle(changedEvent_);
+}
 
 bool VasioClientManager::Start() {
     bool expected = false;
@@ -268,4 +271,5 @@ void VasioClientManager::Scan() {
         return true;
     }), clients_.end());
     ++revision_;
+    if (changedEvent_) SetEvent(changedEvent_);
 }

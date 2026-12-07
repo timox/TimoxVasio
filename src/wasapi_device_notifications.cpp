@@ -5,7 +5,11 @@
 namespace {
 class ChangeSink final:public IMMNotificationClient {
 public:
-    explicit ChangeSink(std::shared_ptr<std::atomic_bool> changed):changed_(std::move(changed)){}
+    ChangeSink(std::shared_ptr<std::atomic_bool> changed,HANDLE event):changed_(std::move(changed)) {
+        // Own a duplicate so the sink never signals a handle closed by its creator.
+        if(event)DuplicateHandle(GetCurrentProcess(),event,GetCurrentProcess(),&event_,0,FALSE,DUPLICATE_SAME_ACCESS);
+    }
+    ~ChangeSink(){if(event_)CloseHandle(event_);}
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid,void** output) override {
         if(!output)return E_POINTER;
         *output=nullptr;
@@ -24,13 +28,14 @@ public:
     HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow,ERole,LPCWSTR) override{return Change();}
     HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR,const PROPERTYKEY) override{return Change();}
 private:
-    HRESULT Change() noexcept{changed_->store(true,std::memory_order_release);return S_OK;}
+    HRESULT Change() noexcept{changed_->store(true,std::memory_order_release);if(event_)SetEvent(event_);return S_OK;}
     std::atomic<ULONG> references_{1};
     const std::shared_ptr<std::atomic_bool> changed_;
+    HANDLE event_=nullptr;
 };
 }
-IMMNotificationClient* CreateWasapiDeviceChangeSink(std::shared_ptr<std::atomic_bool> changed) noexcept {
-    return changed ? new(std::nothrow) ChangeSink(std::move(changed)) : nullptr;
+IMMNotificationClient* CreateWasapiDeviceChangeSink(std::shared_ptr<std::atomic_bool> changed,HANDLE event) noexcept {
+    return changed ? new(std::nothrow) ChangeSink(std::move(changed),event) : nullptr;
 }
 HRESULT WasapiDeviceNotifications::Start() noexcept {
     if(registered_)return S_FALSE;
@@ -38,7 +43,9 @@ HRESULT WasapiDeviceNotifications::Start() noexcept {
         __uuidof(IMMDeviceEnumerator),reinterpret_cast<void**>(&enumerator_));
     if(FAILED(hr))return hr;
     try{changed_=std::make_shared<std::atomic_bool>(true);}catch(...){Stop();return E_OUTOFMEMORY;}
-    sink_=CreateWasapiDeviceChangeSink(changed_);
+    event_=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+    if(!event_){Stop();return HRESULT_FROM_WIN32(GetLastError());}
+    sink_=CreateWasapiDeviceChangeSink(changed_,event_);
     if(!sink_){Stop();return E_OUTOFMEMORY;}
     hr=enumerator_->RegisterEndpointNotificationCallback(sink_);
     if(FAILED(hr)){Stop();return hr;}
@@ -52,7 +59,9 @@ HRESULT WasapiDeviceNotifications::Stop() noexcept {
     // than leave Windows a dangling callback. It holds only its atomic state,
     // never a controller/handle. No registration retry uses that old sink.
     if(sink_ && (SUCCEEDED(hr)||hr==E_NOTFOUND))sink_->Release();
-    sink_=nullptr;changed_.reset();return hr;
+    sink_=nullptr;changed_.reset();
+    if(event_){CloseHandle(event_);event_=nullptr;}
+    return hr;
 }
 bool WasapiDeviceNotifications::ConsumeChange() noexcept {
     return changed_ && changed_->exchange(false,std::memory_order_acq_rel);

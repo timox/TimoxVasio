@@ -788,6 +788,7 @@ struct ControlApiServer::Impl {
     }
 
     Json stateJson() const {
+        controller.RefreshMeasurementWindows();
         const auto state = controller.Snapshot();
         const auto bufferHealth = controller.ReadBufferHealth();
         const auto measurements = controller.ReadPerformanceMeasurements();

@@ -43,6 +43,8 @@ public:
     void SetEventSink(std::function<void(const std::string&)> sink) { events_ = std::move(sink); }
     // Incremented each time clients report a change or one exits.
     std::uint64_t Revision() const noexcept { return revision_.load(); }
+    // Auto-reset event signalled after each revision; the audio controller waits on it.
+    HANDLE ChangedEvent() const noexcept { return changedEvent_; }
 
 private:
     friend struct IsolatedAsioClients;
@@ -66,6 +68,7 @@ private:
     std::atomic<std::uint64_t> revision_{0};
     HANDLE stopEvent_ = nullptr;
     HANDLE changeEvent_ = nullptr;   // set by clients on ASIO state changes and by process exits
+    HANDLE changedEvent_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     std::thread thread_;
     mutable std::mutex mutex_;
     std::vector<Client> clients_;

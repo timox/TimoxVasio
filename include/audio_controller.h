@@ -162,6 +162,9 @@ public:
     AudioControllerSnapshot Snapshot() const;
     std::vector<AudioControllerSnapshot> EventsSince(std::uint64_t revision) const;
     std::vector<AudioMeterSnapshot> ReadMeters();
+    // Closes the buffer-health and performance windows that are due, at read time.
+    // Returns at once with the previous values when the worker is busy (e.g. in a driver call).
+    void RefreshMeasurementWindows();
     AudioBufferHealthSnapshot ReadBufferHealth() const;
     AudioControllerResult SetPerformanceMeasurementsEnabled(bool enabled);
     PerformanceMeasurementsSnapshot ReadPerformanceMeasurements() const;
@@ -248,6 +251,15 @@ private:
     PerformanceMeasurementsSnapshot performanceMeasurements_;
     std::uint64_t performanceMeasurementsGeneration_ = 0; // Controller worker only.
     void ResetPerformanceMeasurementsWindow() noexcept;
+    void RefreshMeasurementWindowsOnWorker();
+    // Worker only: measurement windows, closed on read.
+    std::chrono::steady_clock::time_point bufferWindowStart_{};
+    std::chrono::steady_clock::time_point performanceWindowStart_{};
+    std::uint64_t observedBufferHealthGeneration_ = 0;
+    std::uint64_t observedPerformanceGeneration_ = 0;
+    // Worker only: {client revision, configuration revision} at which route reconciliation
+    // failed. Not attempted again until one of them changes (no timed retry).
+    std::optional<std::pair<std::uint64_t, std::uint64_t>> reconcileFailedAt_;
     AudioControllerResult ApplyConfigurationCore(const AudioControllerConfiguration& configuration,
         bool allowUnavailable = false,const std::shared_ptr<NativeAudioManager>& retainedNative = {},
         const std::vector<std::string>& unavailableBridgeIds = {});
