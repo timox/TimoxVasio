@@ -8,13 +8,13 @@
 ## Canonical binaries and paths
 | Component | Role | Build | Distribution |
 |---|---|---|---|
-| `TimoxVasio.dll` | ASIO driver loaded by applications | `build_driver_110\Release\TimoxVasio.dll` | Embedded in Setup and available in `gui\dist\TimoxVasio Driver 1.2.7.zip` |
+| `TimoxVasio.dll` | ASIO driver loaded by applications | `build_driver_110\Release\TimoxVasio.dll` | Embedded in Setup and available in `gui\dist\TimoxVasio Driver 1.2.8.zip` |
 | `TimoxVirtualAsioEngine.exe` | Audio engine and API server | `build_codex_110\Release\TimoxVirtualAsioEngine.exe` | Embedded under `resources\backend\` in both Electron executables |
-| `Timox VASIO Control` | Electron interface | Sources in `gui\` | `gui\dist\Timox VASIO Control Setup 1.2.7.exe` and `gui\dist\Timox VASIO Control 1.2.7.exe` |
+| `Timox VASIO Control` | Electron interface | Sources in `gui\` | `gui\dist\TimoxVasio-1.3.3-Setup.exe` |
 
-Electron uses the engine in `build_codex_110\Release` during development and packaging. The packaged application launches it from `process.resourcesPath\backend`. Electron Setup installs the interface, engine, and ASIO DLL, and registers the driver with administrator rights. The portable executable does not install the driver. The ZIP remains available for manual driver installation.
+Electron uses the engine in `build_codex_110\Release` during development and packaging. The packaged application launches it from `process.resourcesPath\backend`. Electron Setup installs the interface, engine, and ASIO DLL, and registers the driver with administrator rights. The ZIP remains available for manual driver installation.
 
-The 1.2.7 driver installs to `C:\Program Files\Steinberg\VirtualASIO\1.2.7\TimoxVasio.dll`. This versioned path allows registration while another application still holds an older DLL open. Restart that application to load the new version.
+The 1.2.8 driver installs to `C:\Program Files\Steinberg\VirtualASIO\1.2.8\TimoxVasio.dll`. This versioned path allows registration while another application still holds an older DLL open. Restart that application to load the new version.
 
 ## Provenance
 - Never select a binary by name alone. Check its path, timestamp, and SHA-256.

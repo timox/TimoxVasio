@@ -14,8 +14,8 @@ test('installer bundles and conditionally removes only its ASIO registration', (
 
     assert.equal(driver.sha256, hash);
     assert.match(installer, /artifacts\\driver\\TimoxVasio\.dll/);
-    assert.match(installer, /VirtualASIO\\1\.2\.7\\TimoxVasio\.dll/);
-    assert.match(installer, /\$R0 == "\$PROGRAMFILES64\\Steinberg\\VirtualASIO\\1\.2\.7\\TimoxVasio\.dll"/);
+    assert.match(installer, /VirtualASIO\\1\.2\.8\\TimoxVasio\.dll/);
+    assert.match(installer, /\$R0 == "\$PROGRAMFILES64\\Steinberg\\VirtualASIO\\1\.2\.8\\TimoxVasio\.dll"/);
     assert.match(installer, /stop-preview-processes\.ps1/);
     assert.match(stopScript, /\[string\]::Equals\(\$process\.Path, \$expectedPath/);
     assert.doesNotMatch(stopScript, /\.Modules\b|\$StopAllTimox/);

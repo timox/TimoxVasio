@@ -10,17 +10,17 @@ Requirements: Windows 10 or 11 x64, 64-bit ASIO applications, administrator righ
 
 1. Download `TimoxVasio-<version>-Setup.exe` from the [latest release](https://github.com/timox/TimoxVasio/releases/latest).
 2. Close ASIO applications. Setup stops while **Timox VASIO Control 1.2.7** is installed. Remove that version in **Settings → Apps → Installed apps**.
-3. Run Setup and accept the Windows administrator prompt. It registers `C:\Program Files\Steinberg\VirtualASIO\1.2.7\TimoxVasio.dll` as the ASIO driver.
+3. Run Setup and accept the Windows administrator prompt. It registers `C:\Program Files\Steinberg\VirtualASIO\1.2.8\TimoxVasio.dll` as the ASIO driver.
 4. Start TimoxVasio before reopening your ASIO applications.
 
 Setup offers optional [SSL 12 and PWAR modules](MODULES.md). They are unchecked on a fresh install and preselected on upgrade when present. Clearing a module removes its binaries and keeps its settings.
 
-For manual driver installation, extract the `TimoxVasio-Driver-1.2.7.zip` asset from this release and run `Installer TimoxVasio.bat` as administrator.
+For manual driver installation, extract the `TimoxVasio-Driver-1.2.8.zip` asset from this release and run `Installer TimoxVasio.bat` as administrator.
 
 To register the DLL by hand from the extracted folder, in an administrator PowerShell:
 
 ```powershell
-$driverDir = 'C:\Program Files\Steinberg\VirtualASIO\1.2.7'
+$driverDir = 'C:\Program Files\Steinberg\VirtualASIO\1.2.8'
 New-Item -ItemType Directory -Force -Path $driverDir | Out-Null
 Copy-Item -LiteralPath '.\TimoxVasio.dll' -Destination (Join-Path $driverDir 'TimoxVasio.dll') -Force
 pwsh -NoProfile -File '.\register_drivers.ps1' install -DllDirectory $driverDir
@@ -34,7 +34,7 @@ From the extracted folder (or `install\` in the repository):
 
 ```powershell
 pwsh -NoProfile -File .\register_drivers.ps1 list
-Get-ChildItem "C:\Program Files\Steinberg\VirtualASIO\1.2.7\TimoxVasio.dll"
+Get-ChildItem "C:\Program Files\Steinberg\VirtualASIO\1.2.8\TimoxVasio.dll"
 ```
 
 The expected driver is `TimoxVasio`. It advertises 256 inputs and 256 outputs; each application only exposes the channels it actually allocates with `createBuffers`.
@@ -53,7 +53,7 @@ From an administrator terminal at the repository root:
 .\install\build_and_install.bat
 ```
 
-The script builds the `TimoxVasio` target in `build_driver_110`, copies `TimoxVasio.dll` to `C:\Program Files\Steinberg\VirtualASIO\1.2.7`, removes old VASIO1–VASIO4 entries and registers the driver. If an older DLL is still locked by an application, it says so; that DLL is no longer registered as a driver.
+The script builds the `TimoxVasio` target in `build_driver_110`, copies `TimoxVasio.dll` to `C:\Program Files\Steinberg\VirtualASIO\1.2.8`, removes old VASIO1–VASIO4 entries and registers the driver. If an older DLL is still locked by an application, it says so; that DLL is no longer registered as a driver.
 
 The engine and the application are built separately: see [BUILD_DRIVERS.en.md](BUILD_DRIVERS.en.md) and [gui/README.en.md](../gui/README.en.md).
 
@@ -65,4 +65,4 @@ Uninstalling Setup also removes the driver registration if it still points to it
 pwsh -NoProfile -File .\register_drivers.ps1 uninstall
 ```
 
-The command removes the ASIO and COM registration. For a manual installation, delete the installed DLL in `C:\Program Files\Steinberg\VirtualASIO\1.2.7\` after closing audio applications. For a Setup installation, uninstall **TimoxVasio** from Windows Settings.
+The command removes the ASIO and COM registration. For a manual installation, delete the installed DLL in `C:\Program Files\Steinberg\VirtualASIO\1.2.8\` after closing audio applications. For a Setup installation, uninstall **TimoxVasio** from Windows Settings.
