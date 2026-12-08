@@ -36,6 +36,7 @@ export function RoutingLinkIcon({ type }) {
 export default function RoutingHelp() {
     return <article className="routing-help">
         <h3>Reading the routing graph</h3>
+        <p>Routing changes apply immediately. The toolbar reports applying, applied or failed; the Logs view keeps the routing journal. Device and clock settings remain separate in Audio setup.</p>
         <p>A block identifies an interface or application. Its badge names the type; its ports are the channels you can connect.</p>
         <section><h4>Block types</h4>
             <dl className="routing-help-types">
@@ -58,9 +59,9 @@ export default function RoutingHelp() {
             <dl className="routing-help-cables">
                 <dt><i className="routing-help-line active" aria-hidden="true" />Active</dt><dd>The saved connection is present in the running graph. This does not prove that a signal is audible.</dd>
                 <dt><i className="routing-help-line flowing" aria-hidden="true" />Signal detected</dt><dd>Moving dashes on ASIO cables indicate an estimated signal above −90 dBFS after route gain.</dd>
-                <dt>Test signal</dt><dd>Right-click the graph background and choose Add signal generator. Select Fixed sine, then select an output. Apply the configuration and start the signal from the block. An arrow follows each active, unmuted test cable.</dd>
+                <dt>Test signal</dt><dd>Right-click the graph background and choose Add signal generator. Select Fixed sine, then select an output. The connection applies immediately; start the signal from the block. An arrow follows each active, unmuted test cable.</dd>
                 <dt><i className="routing-help-line saved" aria-hidden="true" />Saved</dt><dd>The connection is saved but is waiting for its channels to become available.</dd>
-                <dt><i className="routing-help-line pending" aria-hidden="true" />Pending</dt><dd>A pending route is a draft change. Apply configuration to send it to the engine. Pending ASIO cables are dashed.</dd>
+                <dt><i className="routing-help-line pending" aria-hidden="true" />Pending</dt><dd>A routing change is being applied or awaits an available channel. The toolbar reports its result. There is no separate routing validation step.</dd>
                 <dt><i className="routing-help-line muted" aria-hidden="true" />Muted</dt><dd>Muted cables are gray. Muted ASIO cables are also dotted. The connection stays saved.</dd>
                 <dt><i className="routing-help-line selected" aria-hidden="true" />Selected</dt><dd>The cable is emphasized and its ports are outlined. Selection alone opens no properties panel.</dd>
                 <dt><span className="routing-help-gain" aria-hidden="true">▲</span>Positive gain</dt><dd>Gain above 0 dB is applied. Open the connection’s context menu to inspect the value.</dd>

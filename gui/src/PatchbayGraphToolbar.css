@@ -39,6 +39,8 @@
     color: var(--success);
 }
 .patchbay-configuration-actions [data-state="pending"] { color: var(--warning); }
+.patchbay-configuration-actions [data-state="applying"] { color: var(--warning); }
+.patchbay-configuration-actions [data-state="failed"] { color: var(--danger); }
 .patchbay-configuration-actions [data-state="offline"] { color: var(--danger); }
 .patchbay-configuration-actions [data-state="applied"]::before {
     content: '';

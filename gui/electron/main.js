@@ -336,8 +336,14 @@ ipcMain.handle('ssl12:ssl360-action', (event, action) => {
     requireSsl12Workspace(event);
     return ssl12Ownership.setSsl360Running(action);
 });
-ipcMain.handle('api:configuration-apply', async (_event, configuration) =>
-    (await getApiClient()).applyConfiguration(configuration));
+ipcMain.handle('api:configuration-apply', async (_event, configuration) => {
+    try { return await (await getApiClient()).applyConfiguration(configuration); }
+    catch (error) {
+        // Electron preserves the message, but drops custom error properties such as code.
+        if (error.code) throw new Error(`${error.code}: ${error.message}`);
+        throw error;
+    }
+});
 ipcMain.handle('api:driver-backup', async (_event, { targetDriverId, previousConfiguration, routes }) => {
     if (typeof targetDriverId !== 'string' || !Array.isArray(previousConfiguration?.routes) || !Array.isArray(routes))
         throw new Error('Driver backup requires the previous configuration and its connections.');

@@ -638,7 +638,7 @@ test('saved connections can be staged for transfer to an open process', async ()
         const picker = getByRole(document.body, 'combobox', { name: 'Move saved connections to an open process' });
         expect(picker.textContent).toContain('Traktor Pro 4.exe');
         await act(async () => Simulate.change(picker, { target: { value: 'Traktor Pro 4.exe' } }));
-        await act(async () => Simulate.click(getByRole(document.body, 'button', { name: 'Move 1 connections to draft' })));
+        await act(async () => Simulate.click(getByRole(document.body, 'button', { name: 'Move 1 connections' })));
         expect(onTransferProcessConnections).toHaveBeenCalledWith('traktor4.exe', 'Traktor Pro 4.exe');
     } finally {
         await act(async () => root.unmount());

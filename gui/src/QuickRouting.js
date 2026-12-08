@@ -60,7 +60,7 @@ export default function QuickRouting({ sourceGroups = [], destinationGroups = []
     };
 
     return <div className="quick-routing">
-        <p className="hint">Choose where the sound should go. This adds routes to the draft; Apply configuration activates them.</p>
+        <p className="hint">Choose where the sound should go. Connections apply immediately.</p>
         <div className="quick-routing-fields">
             <label className="field">Source
                 <select aria-label="Quick route source" value={sourceGroup?.id || ''}
@@ -105,7 +105,7 @@ export default function QuickRouting({ sourceGroups = [], destinationGroups = []
         </p> : <p className="hint">No matching channels are available in this selection.</p>}
         <p className="hint">Channel availability means no route is recorded; routes do not lock channels.</p>
         <button type="button" className="quick-routing-add" disabled={disabled || !missing.length} onClick={add}>
-            Add {missing.length === 1 ? 'route' : 'routes'} to draft
+            Add {missing.length === 1 ? 'route' : 'routes'}
         </button>
     </div>;
 }

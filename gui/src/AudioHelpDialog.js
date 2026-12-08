@@ -226,7 +226,7 @@ const topics = {
                 'An output-mix copy takes the combined shared audio from one Windows output. It does not identify the applications in that mix. A WASAPI device bridge opens an existing Windows device for Timox; it is not an endpoint offered to applications.'
             ]],
             ['Create a process copy', [
-                'Start audio in an application such as Firefox, refresh active processes, create a process copy and apply the configuration. Timox then exposes a new graph source.',
+                'Start audio in an application such as Firefox, refresh active processes, create a process copy. The configuration is applied immediately. Timox then exposes a new graph source.',
                 'This copy covers shared-mode audio from the selected process and its children. It is not tied to one Windows output device and does not include ASIO or WASAPI-exclusive audio.',
                 'The application’s original output remains unchanged. If the same process is also a Timox ASIO client, these are separate sources. Routing both copies to one output can play the sound twice.'
             ]],
@@ -234,7 +234,7 @@ const topics = {
                 'An output mix copy creates one source from all shared audio playing through a selected Windows output. Use it when a combined mix is what you want; it does not identify or separate the applications in that mix.'
             ]],
             ['Available and offline devices', [
-                'Save a bridge, then apply the configuration to use it in Routing. An unavailable device can be saved with audio disabled. Enable it when it becomes available.',
+                'Save a bridge to apply it immediately in Routing. An unavailable device can be saved with audio disabled. Enable it when it becomes available.',
                 'A device bridge uses the existing Windows driver; it does not install a new Windows audio device. A recording input sends its audio into the graph; a playback bridge sends graph audio to Windows.'
             ]],
             ['Different sample rates', [

@@ -825,7 +825,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         });
     }
     const hasTestRoute = routes.some(route => route.sourceEndpointId === TEST_SIGNAL_SOURCE_ID);
-    const testSignalStatus = !hasTestRoute ? 'Select Fixed sine, choose an output, then apply configuration.' :
+    const testSignalStatus = !hasTestRoute ? 'Select Fixed sine and choose an output; the connection applies immediately.' :
         !testSignal?.active ? '1 kHz · −30 dBFS' : flowEdges.some(edge => edge.data.testSignalFlowing)
             ? 'Test signal running' : 'No active test route visible';
     // A collapsed block hides handles/cables, but remains connected for layout.
@@ -1027,9 +1027,9 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                             onClick={() => {
                                 onTransferProcessConnections(selectedProcessName, transferTargetName);
                                 setSelectedNodeKey(null);
-                            }}>Move {processRoutes.length} connections to draft</button>
+                            }}>Move {processRoutes.length} connections</button>
                         {transferPreview && <p className="hint">{transferPreview.moved - transferPreview.duplicates} new links; {transferPreview.duplicates} already exist on the target and keep their current settings.</p>}
-                        <p className="hint">The old executable name is replaced in these connections. Review the draft before applying it.</p>
+                        <p className="hint">The old executable name is replaced in these connections immediately.</p>
                     </div>}
                 {(processRoutes.length > 0 || (includesProfile && assignedProfile)) && <>
                     <button type="button" className="remove-process-configuration" disabled={disabled || processBusy}
@@ -1200,7 +1200,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         }}><div className="routing-dialog" role="dialog" aria-modal="true" aria-label="Process connections">
             <div className="routing-dialog-heading"><h2>{processDialogNode.label} · Connections</h2>
                 <button type="button" onClick={() => setProcessDialogKey(null)}>Close</button></div>
-            <p className="hint">Choose one connection to edit or remove. Removing changes the draft until you apply the configuration.</p>
+            <p className="hint">Choose one connection to edit or remove. Changes apply immediately.</p>
             <div className="process-dialog-routes">{processDialogRoutes.map(route => <div key={route.id}>
                 <span>{describeRoute(route)}</span>
                 <button type="button" onClick={() => { setSelectedNodeKey(null); setBulkOpen(false);

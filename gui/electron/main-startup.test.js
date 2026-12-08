@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 
-async function launch(ownsLock, isPackaged = true, appData = '/app-data', pwarInstalled = false, midiPreview = false) {
+async function launch(ownsLock, isPackaged = true, appData = '/app-data', pwarInstalled = false, midiPreview = false, configurationError = null) {
     const calls = { fetch: 0, spawn: 0, windows: 0, quit: 0, focus: 0, restore: 0, paths: {}, name: null };
     const handlers = new Map();
     const app = Object.assign(new EventEmitter(), {
@@ -48,10 +48,13 @@ async function launch(ownsLock, isPackaged = true, appData = '/app-data', pwarIn
             } };
             if (name === './engine-process') return { launchEngine() { calls.spawn++; throw new Error('Unexpected spawn'); } };
             if (name === 'ws') return class WebSocket {};
-            if (name === './api-client') return { ApiClient: class ApiClient {} };
+            if (name === './api-client') return { ApiClient: class ApiClient extends EventEmitter {
+                async connect() {}
+                async applyConfiguration() { if (configurationError) throw configurationError; return { accepted: true }; }
+            } };
             if (name === './engine-discovery') return { discoverEngine: async (_fetch, options) => { calls.fetch++; calls.discoveryOptions = options;
                 assert.equal(options.requiredApiVersion, '1.1');
-                assert.equal(options.requiredEngineVersion, '1.3.0-alpha.2');
+                assert.equal(options.requiredEngineVersion, require('../artifacts.lock.json').release.engine.version);
                 assert.match(options.requiredEngineRevision, /^[a-f0-9]{40}$/); return 52525; } };
             return require(name);
         },
@@ -127,4 +130,12 @@ test('driver backups are complete separate JSON files in the user profile', asyn
         assert.ok(Number.isFinite(Date.parse(createdAt)));
         assert.deepEqual(savedPlan, plan);
     }
+});
+
+
+test('configuration conflict codes survive Electron IPC error serialization', async () => {
+    const error = Object.assign(new Error('Configuration changed'), { code: 'CONFIGURATION_CONFLICT' });
+    const { handlers } = await launch(true, true, '/app-data', false, false, error);
+    await assert.rejects(handlers.get('api:configuration-apply')({}, { routes: [] }),
+        /CONFIGURATION_CONFLICT: Configuration changed/);
 });

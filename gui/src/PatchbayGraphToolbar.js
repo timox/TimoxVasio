@@ -121,12 +121,10 @@ export default function PatchbayGraphToolbar({
         </div>
         <PatchbayViewportControls {...{ onZoomOut, onZoomIn, onRecenter, onAutoArrange, hasNodes }} /></>}
         {engineSession && <div className="patchbay-configuration-actions">
-            <span data-state={!engineSession.apiState ? 'offline' : engineSession.configurationDirty || configurationNotice ? 'pending' : 'applied'}
+            <span data-state={!engineSession.apiState ? 'offline' : configurationNotice ? 'pending' : engineSession.routingStatus?.state || 'applied'}
                 role="status" aria-label="Routing configuration">
-                {configurationNotice || (engineSession.configurationDirty
-                    ? engineSession.pendingChangeCount === 1 ? '1 change pending'
-                        : engineSession.pendingChangeCount > 1 ? `${engineSession.pendingChangeCount} changes pending` : 'Changes pending'
-                    : engineSession.apiState ? 'Configuration applied' : 'Engine disconnected')}
+                {configurationNotice || (engineSession.apiState
+                    ? engineSession.routingStatus?.message || 'Routing changes apply immediately.' : 'Engine disconnected')}
             </span>
             {configurationActions}
         </div>}

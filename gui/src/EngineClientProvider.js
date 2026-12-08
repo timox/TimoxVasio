@@ -10,6 +10,8 @@ export function EngineClientProvider({ applicationProductName, children }) {
     const [connectionError, setConnectionError] = useState('Connecting to engine…');
     const [apiState, setApiState] = useState(null);
     const connectionGeneration = useRef(0);
+    const stateReadSequence = useRef(0);
+    const lastStateRead = useRef(null);
     const [configuration, setConfiguration] = useState(null);
     const [engine, setEngine] = useState(null);
     const [applicationProfiles, setApplicationProfiles] = useState(null);
@@ -18,6 +20,8 @@ export function EngineClientProvider({ applicationProductName, children }) {
     const [profilesError, setProfilesError] = useState('');
     const [notice, setNotice] = useState('');
     const [applying, setApplying] = useState(false);
+    const [routingStatus, setRoutingStatus] = useState({ state: 'applied', message: 'Routing changes apply immediately.' });
+    const routingQueue = useRef({ tail: Promise.resolve(), pending: 0 });
     const [rawMeters, setMeters] = useState({});
     const endpointIndex = useMemo(() => indexAudioEndpoints(apiState), [apiState]);
     const observedEndpoints = useRef(endpointIndex);
@@ -95,12 +99,21 @@ export function EngineClientProvider({ applicationProductName, children }) {
 
     const refreshState = useCallback(async ({ resetDraft = false } = {}) => {
         const generation = connectionGeneration.current;
+        const sequence = ++stateReadSequence.current;
         const state = await engineClient.getState();
         if (generation !== connectionGeneration.current) return;
+        const previousRead = lastStateRead.current;
+        if (previousRead?.generation === generation &&
+            ((Number.isInteger(state.configurationRevision) &&
+                state.configurationRevision < previousRead.state.configurationRevision) ||
+            (state.configurationRevision === previousRead.state.configurationRevision && sequence < previousRead.sequence)))
+            return previousRead.state;
+        lastStateRead.current = { generation, sequence, state };
         updateMeterTopology(state);
         recordPerformanceState(state);
         const confirmedConfiguration = configurationFromState(state);
         const previousConfirmed = lastConfirmedConfiguration.current;
+        const previousBase = draftBaseConfiguration.current || previousConfirmed;
         setApiState(current => ({
             ...state,
             windowsAudioApplications: current?.windowsAudioApplications || [],
@@ -108,12 +121,18 @@ export function EngineClientProvider({ applicationProductName, children }) {
         }));
         setEngine(state.engine);
         setConfiguration(current => {
-            if (resetDraft || !current || !previousConfirmed ||
-                JSON.stringify(current) === JSON.stringify(previousConfirmed)) {
+            if (resetDraft || !current || !previousBase) {
                 draftBaseConfiguration.current = confirmedConfiguration;
                 return confirmedConfiguration;
             }
-            return current;
+            try {
+                const merged = mergeConfigurationDraft(previousBase, current, confirmedConfiguration);
+                draftBaseConfiguration.current = confirmedConfiguration;
+                return merged;
+            } catch (error) {
+                setNotice(`${error.message} Your pending changes have been kept.`);
+                return current;
+            }
         });
         lastConfirmedConfiguration.current = confirmedConfiguration;
         setSelectedStereoPairId(current => state.stereoPairs?.some(pair => pair.id === current) ? current : '');
@@ -292,10 +311,72 @@ export function EngineClientProvider({ applicationProductName, children }) {
     }
     const configurationLocked = applying || engine?.state === 'reconfiguring';
 
-    const mergeDraftWith = latest => mergeConfigurationDraft(draftBaseConfiguration.current || latest, configuration, latest);
+    // Keep this draft and its base together while an Apply is waiting for the engine.
+    const draftBase = draftBaseConfiguration.current;
+    const mergeDraftWith = latest => mergeConfigurationDraft(draftBase || latest, configuration, latest);
     const resetDraft = saved => {
         draftBaseConfiguration.current = saved;
         setConfiguration(saved);
+    };
+
+    const applyRouting = update => {
+        routingQueue.current.pending++;
+        setApplying(true);
+        setRoutingStatus({ state: 'applying', message: 'Applying routing immediately…' });
+        const run = async () => {
+            const time = new Date().toISOString();
+            try {
+                for (let attempt = 0; attempt < 2; attempt++) {
+                    const latestState = await engineClient.getState();
+                    const latest = configurationFromState(latestState);
+                    const next = update(latest);
+                    const routes = next.routes;
+                    if (JSON.stringify(next) === JSON.stringify(latest)) {
+                        await refreshState();
+                        setRoutingStatus({ state: 'applied', message: 'Routing unchanged. Changes apply immediately.' });
+                        return null;
+                    }
+                    try {
+                        // Routing uses the confirmed device settings, never a pending device edit.
+                        await engineClient.applyConfiguration({ ...next,
+                            ...(Number.isInteger(latestState.configurationRevision)
+                                ? { expectedConfigurationRevision: latestState.configurationRevision } : {}) });
+                    } catch (error) {
+                        if (!attempt && (error.code === 'CONFIGURATION_CONFLICT' || error.message.includes('CONFIGURATION_CONFLICT'))) continue;
+                        throw error;
+                    }
+                    const confirmed = await refreshState();
+                    if (!confirmed) throw new Error('Engine disconnected before routing was confirmed.');
+                    const before = new Map(latest.routes.map(route => [route.id, route]));
+                    const after = new Map(routes.map(route => [route.id, route]));
+                    const added = routes.filter(route => !before.has(route.id)).length;
+                    const removed = latest.routes.filter(route => !after.has(route.id)).length;
+                    const modified = routes.filter(route => before.has(route.id) &&
+                        JSON.stringify(route) !== JSON.stringify(before.get(route.id))).length;
+                    const bridgesChanged = JSON.stringify(latest.wasapiBridges) !== JSON.stringify(next.wasapiBridges);
+                    const message = `Routing Control applied immediately: ${added} added, ${removed} removed, ${modified} modified.` +
+                        (bridgesChanged ? ' Windows audio bridges updated.' : '') +
+                        (routes.length && !confirmed.routes.length ? ' Saved; waiting for available application channels.' : '');
+                    setRoutingStatus({ state: 'applied', message });
+                    setNotice(message);
+                    setApiEvents(current => [...current, { time, event: 'routing.applied',
+                        payload: { added, removed, modified, routes } }].slice(-500));
+                    return { time, message };
+                }
+            } catch (error) {
+                const message = `Routing change failed: ${error.message}`;
+                await refreshState().catch(() => {});
+                setRoutingStatus({ state: 'failed', message });
+                setNotice(message);
+                setApiEvents(current => [...current, { time, event: 'routing.failed', payload: { message } }].slice(-500));
+                return { time, message };
+            } finally {
+                routingQueue.current.pending--;
+                setApplying(routingQueue.current.pending > 0);
+            }
+        };
+        routingQueue.current.tail = routingQueue.current.tail.then(run, run);
+        return routingQueue.current.tail;
     };
 
     const applyConfiguration = async ({ hardwareTransfer, invalidSoftwareFormat, incompatiblePhysicalRoutes, onApplied }) => {
@@ -331,7 +412,7 @@ export function EngineClientProvider({ applicationProductName, children }) {
 
     return <EngineSessionContext.Provider value={{
         connectionError, apiState, setApiState, engine, configuration, setConfiguration, resetDraft, mergeDraftWith,
-        configurationDirty, pendingChangeCount, configurationLocked, applyConfiguration, applying, setApplying, notice, setNotice,
+        configurationDirty, pendingChangeCount, configurationLocked, applyConfiguration, applyRouting, routingStatus, applying, setApplying, notice, setNotice,
         applicationProfiles, setApplicationProfiles, confirmedProfiles, setConfirmedProfiles,
         profilesLoading, profilesError, setProfilesError, refreshState,
         meters, transportHistory, setTransportHistory, performanceHistory, setPerformanceHistory,

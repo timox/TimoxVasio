@@ -40,7 +40,7 @@ const applicationProductName = process.env.REACT_APP_PRODUCT_NAME || 'TimoxVasio
 function App() {
     const {
         connectionError, apiState, setApiState, engine, configuration, setConfiguration, resetDraft, mergeDraftWith,
-        configurationDirty, configurationLocked, applyConfiguration, applying, setApplying, notice, setNotice,
+        configurationDirty, configurationLocked, applyConfiguration, applyRouting, applying, setApplying, notice, setNotice,
         applicationProfiles, setApplicationProfiles, confirmedProfiles, setConfirmedProfiles,
         profilesLoading, profilesError, setProfilesError, refreshState,
         meters, transportHistory, setTransportHistory, performanceHistory, setPerformanceHistory,
@@ -75,7 +75,6 @@ function App() {
     const [processInventoryError, setProcessInventoryError] = useState('');
     const { migrationLog, hardwareTransfer, saveTransfer, appendMigrationLog, recoveryError } =
         useConnectionRecovery(!!apiState && !connectionError);
-    const pendingMigrations = useRef([]);
     const [routeVisuals, setRouteVisuals] = useState(readRouteVisuals);
     const [activeView, setActiveView] = useState('configuration');
     const [setupTab, setSetupTab] = useState('asio');
@@ -391,8 +390,16 @@ function App() {
     };
     const updateDraft = (update) => setConfiguration(current =>
         configurationLocked || !current ? current : update(current));
+    const updateRouting = async update => {
+        if (configurationLocked || hardwareTransfer) return;
+        const entry = await applyRouting(update);
+        if (entry) {
+            try { await appendMigrationLog([entry]); }
+            catch (error) { setNotice(`${entry.message} Journal could not be saved: ${error.message}`); }
+        }
+    };
     const updateConfiguration = (field, value) => updateDraft(current => ({ ...current, [field]: value }));
-    const toggleRoute = (sourceEndpointId, destinationEndpointId) => setConfiguration(current => {
+    const toggleRoute = (sourceEndpointId, destinationEndpointId) => updateRouting(current => {
         if (configurationLocked || !current) return current;
         const stableSource = stableEndpointId(sourceEndpointId);
         const stableDestination = stableEndpointId(destinationEndpointId);
@@ -410,7 +417,7 @@ function App() {
             mute: false
         }] };
     });
-    const reconnectRoute = (routeId, sourceEndpointId, destinationEndpointId) => setConfiguration(current => {
+    const reconnectRoute = (routeId, sourceEndpointId, destinationEndpointId) => updateRouting(current => {
         if (!bridgeConnectionAllowed(sourceEndpointId, destinationEndpointId)) return current;
         sourceEndpointId = stableEndpointId(sourceEndpointId);
         destinationEndpointId = stableEndpointId(destinationEndpointId);
@@ -419,7 +426,7 @@ function App() {
         return { ...current, routes: current.routes.map(route => route.id === routeId
             ? { ...route, sourceEndpointId, destinationEndpointId } : route) };
     });
-    const addRoutes = routes => updateDraft(current => ({ ...current,
+    const addRoutes = routes => updateRouting(current => ({ ...current,
         routes: [...current.routes, ...routes.filter(route => bridgeConnectionAllowed(route.sourceEndpointId, route.destinationEndpointId)).map((route, index) => ({
             id: `route-${Date.now()}-${current.routes.length + index}`,
             ...route, sourceEndpointId: stableEndpointId(route.sourceEndpointId),
@@ -427,23 +434,15 @@ function App() {
             gainDb: 0, mute: false
         }))]
     }));
-    const moveProcessConnections = (sourceName, destinationName) => {
+    const moveProcessConnections = async (sourceName, destinationName) => {
         if (!configuration || configurationLocked) return;
         const result = transferProcessConnections(configuration.routes, sourceName, destinationName, endpointIndex);
         if (!result.moved) return;
-        const before = new Map(configuration.routes.map(route => [route.id, route]));
-        pendingMigrations.current.push(...result.routes.filter(route => {
-            const original = before.get(route.id);
-            return original && (original.sourceEndpointId !== route.sourceEndpointId ||
-                original.destinationEndpointId !== route.destinationEndpointId);
-        }).map(route => ({ from: before.get(route.id), to: route })));
-        updateDraft(current => ({ ...current, routes: transferProcessConnections(
+        await updateRouting(current => ({ ...current, routes: transferProcessConnections(
             current.routes, sourceName, destinationName, endpointIndex).routes }));
         setSelectedRouteId(null);
-        setNotice(`${result.moved} connections moved from ${sourceName} to ${destinationName} in the draft` +
-            `${result.duplicates ? `; ${result.duplicates} duplicates kept their existing target settings` : ''}. Review the graph, then Apply configuration.`);
     };
-    const editRoute = (id, field, value) => updateDraft(current => ({
+    const editRoute = (id, field, value) => updateRouting(current => ({
         ...current, routes: current.routes.map(route => route.id === id ? { ...route, [field]: value } : route)
     }));
     const assignProfileToProcess = async (processName, channels) => {
@@ -634,17 +633,7 @@ function App() {
         finally { setApplying(false); }
     };
     const applyConfigurationDraft = () => applyConfiguration({
-        hardwareTransfer, invalidSoftwareFormat, incompatiblePhysicalRoutes,
-        onApplied: async () => {
-            if (pendingMigrations.current.length) {
-                const time = new Date().toISOString();
-                const migrations = pendingMigrations.current;
-                await appendMigrationLog(migrations.map(item => ({ time,
-                    message: `Migrated connection: ${item.from.sourceEndpointId} → ${item.from.destinationEndpointId}` +
-                        ` became ${item.to.sourceEndpointId} → ${item.to.destinationEndpointId}` })).slice(0, 100));
-                pendingMigrations.current = [];
-            }
-        }
+        hardwareTransfer, invalidSoftwareFormat, incompatiblePhysicalRoutes, onApplied: async () => {}
     });
 
     const physicalDrivers = apiState?.physicalDrivers || [];
@@ -769,7 +758,6 @@ function App() {
         const saved = configurationFromState(apiState);
         resetDraft(saved);
         setSelectedRouteId(null);
-        pendingMigrations.current = [];
         setNotice('Pending edits discarded. Saved connections remain unchanged.');
     };
     const physicalSettingsPending = !!(configuration && engine && (
@@ -1055,8 +1043,8 @@ function App() {
                     <div className="diagnostics-actions"><label className="field">Log level<select value={diagnostics.level} onChange={event => setDiagnosticLevel(event.target.value)}><option value="info">Standard</option><option value="debug">Detailed</option></select></label>
                         <button type="button" onClick={refreshDiagnostics} disabled={diagnosticsLoading}>{diagnosticsLoading ? 'Refreshing…' : 'Refresh'}</button></div></div>
                     {(diagnosticsError || diagnostics.engineError) && <div className="error-panel">{diagnosticsError || diagnostics.engineError}</div>}
-                    {migrationLog.length > 0 && <div className="migration-log" aria-label="Connection migrations">
-                        <h3>Connection migration history</h3>
+                    {migrationLog.length > 0 && <div className="migration-log" aria-label="Routing journal">
+                        <h3>Routing journal</h3>
                         <ul>{migrationLog.map((entry, index) => <li key={`${entry.time}-${index}`}><time>{entry.time}</time> · {entry.message}</li>)}</ul>
                     </div>}
                     <div className="log-table-wrap"><table className="log-table"><thead><tr><th>UTC time</th><th>Level</th><th>Component</th><th>Message</th></tr></thead>
@@ -1281,12 +1269,7 @@ function App() {
                         disabled={configurationLocked}
                         configurationNotice={hardwareTransfer ? 'Connection transfer needs attention — use the recovery options above.' :
                             incompatiblePhysicalRoutes.length ? 'Driver change blocked — resolve the old hardware connections above.' : undefined}
-                        configurationActions={configurationDirty && <>
-                            <button type="button" className="discard-draft" onClick={discardDraft}
-                                disabled={configurationLocked || !!hardwareTransfer}>Discard pending edits</button>
-                            <button type="button" className="apply-configuration" onClick={applyConfigurationDraft}
-                                disabled={!apiState || !configuration || configurationLocked || !!hardwareTransfer || invalidSoftwareFormat || incompatiblePhysicalRoutes.length > 0}>Apply configuration</button>
-                        </>} />
+                        />
                 </section>}
                 {activeView === 'channels' && routingDialog && createPortal(<div className="routing-dialog-backdrop" onMouseDown={event => {
                     if (event.target === event.currentTarget) setRoutingDialog(null);
@@ -1361,10 +1344,10 @@ function App() {
                     processInventoryError={processInventoryError} onRefreshProcesses={refreshWasapiProcesses}
                     inventoryError={apiState?.wasapiInventoryError} onHelp={setHelpTopic} disabled={configurationLocked || !!hardwareTransfer}
                     onClose={() => setBridgeDialog(null)} onSave={bridge => {
-                        updateDraft(current => ({ ...current, wasapiBridges: [...(current.wasapiBridges || []).filter(item => item.id !== bridge.id), bridge] }));
+                        updateRouting(current => ({ ...current, wasapiBridges: [...(current.wasapiBridges || []).filter(item => item.id !== bridge.id), bridge] }));
                         setBridgeDialog(null);
                     }} onRemove={id => {
-                        updateDraft(current => ({ ...current, wasapiBridges: current.wasapiBridges.filter(item => item.id !== id),
+                        updateRouting(current => ({ ...current, wasapiBridges: current.wasapiBridges.filter(item => item.id !== id),
                             routes: current.routes.filter(route => ![route.sourceEndpointId, route.destinationEndpointId].some(endpoint => describeEndpoint(endpoint, endpointIndex).bridgeId === id)) }));
                         setBridgeDialog(null);
                     }} />}
@@ -1539,7 +1522,7 @@ function BridgeDialog({ dialog, bridges, routes, devices, endpointIndex, runtime
                 {runtime && <details className="bridge-runtime-disclosure"><summary>View current stream status (read-only)</summary><BridgeStatus bridge={dialog.bridge} runtime={runtime} devices={devices} onHelp={onHelp} /></details>}
 
                 {!valid && <p role="status">Choose a valid audio source, a unique ID, and a duration between 0 and 1000 ms.</p>}
-                <button type="button" disabled={disabled || !valid} onClick={save}>Save bridge to draft</button>
+                <button type="button" disabled={disabled || !valid} onClick={save}>Save bridge</button>
             </>}
         </div></div>, document.body);
 }
