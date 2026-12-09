@@ -250,6 +250,21 @@ void VasioClientManager::Scan() {
             if (!next || next->AudioEpoch() != published) continue;
             client.mapping = std::shared_ptr<AudioClientMapping>(std::move(next));
         }
+        // Only this engine attaches its clients, and it detaches one only when removing it. A tracked,
+        // running client found detached was cleared by another process (another engine instance):
+        // attach it again, or its driver waits forever in init() and the host cannot reset it.
+        for (auto& client : clients_) {
+            if (client.control->EngineAttached() ||
+                client.control->PublishedClientState() == AudioClientMapping::ClientState::Detached) continue;
+            const bool running = std::any_of(processes.begin(), processes.end(), [&](const auto& entry) {
+                return entry.th32ProcessID == client.info.processId;
+            });
+            if (!running) continue;
+            client.control->SetEngineAttached(true);
+            client.control->SignalClient();
+            events.lines.push_back("Client re-attached: " + describeClient(client.info) +
+                " (its attachment was cleared by another process)");
+        }
     }
 
     // A client leaves when its process exits (Windows wakes this thread) or when the host

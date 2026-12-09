@@ -1077,7 +1077,7 @@ void AudioController::Run() noexcept {
                         failed.lastError = "The ASIO device stopped responding after a Windows device change: " + error;
                         SetStatus(failed);
                     }
-                } else if (current.state == "error" || current.state == "stopped") {
+                } else if (current.state == "error" || current.state == "idle") {
                     ApplyConfigurationCore(desiredConfiguration_);
                 }
             }
@@ -1297,7 +1297,7 @@ void AudioController::RestoreConfigurationOnWorker() {
     if (status == ConfigurationLoadStatus::Missing) return;
     if (status == ConfigurationLoadStatus::Error) {
         AudioControllerSnapshot failed;
-        failed.state = "stopped";
+        failed.state = "error";
         failed.lastError = std::move(error);
         SetStatus(failed);
         return;
@@ -1314,7 +1314,7 @@ void AudioController::RestoreConfigurationOnWorker() {
         reconcileFailedAt_ = std::make_pair(clients_.Revision(), configurationRevision_);
         StopPhysicalRuntime();
         auto failed = Snapshot();
-        failed.state = "stopped";
+        failed.state = "error";
         failed.physicalCapabilities = {};
         failed.lastError = restored.error;
         SetStatus(failed);
@@ -1363,7 +1363,7 @@ AudioControllerResult AudioController::ApplyConfigurationCore(
         hostClockSource_ = configuration.clockSource;
     }
     if (!software && !configuration.physicalDriverId) {
-        next.state = "stopped";
+        next.state = "idle";
         SetStatus(next);
         return {true, {}};
     }
@@ -1452,7 +1452,7 @@ AudioControllerResult AudioController::ApplyConfigurationCore(
         [](const WasapiBridgeConfiguration& bridge){return bridge.enabled;});
     if (!software && activeRoutes.empty() && !hasAttachedClient(generationClients) &&
         !enabledBridge && !configuration.nativeAudio.enabled) {
-        next.state = "stopped";
+        next.state = "idle";
         next.physicalDriverId = configuration.physicalDriverId;
         next.sampleRate = sampleRate;
         next.bufferFrames = physicalBufferFrames;

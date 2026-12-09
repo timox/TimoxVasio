@@ -1350,10 +1350,12 @@ struct ControlApiServer::Impl {
                 !ParsePwarStartPayload(request["payload"], network, maxQueueMs))
                 return errorEnvelope(id, "INVALID_PWAR_CLIENT_CONFIGURATION",
                     "Expected payload.localAddress, localPort, peerAddress, peerPort, maxQueueMs and optional protocol (pwar or rtp)", "validate");
-            if (controller.Snapshot().state != "running") {
-                diagnostics.Write(EngineDiagnostics::Level::Error, "pwar-client", "Start refused: the Timox audio engine is not running");
+            // The client is itself a TimoxVasio ASIO client: its attachment starts an idle engine.
+            // Only an explicit engine.stop keeps the engine (and so the client) from running.
+            if (controller.Snapshot().state == "stopped") {
+                diagnostics.Write(EngineDiagnostics::Level::Error, "pwar-client", "Start refused: the audio engine was stopped with engine.stop");
                 return errorEnvelope(id, "AUDIO_ENGINE_NOT_RUNNING",
-                    "Start the Timox audio engine before starting the PWAR ASIO client", "start");
+                    "The audio engine was stopped with engine.stop; send engine.start before starting the network client", "start");
             }
             std::string error;
             if (!pwarClient.Start(network, maxQueueMs, error))
@@ -1387,6 +1389,7 @@ struct ControlApiServer::Impl {
                 return errorEnvelope(id, "INVALID_ENGINE_COMMAND", "Engine lifecycle commands accept only id and command", "validate");
             if (request["command"] == "engine.stop" && !clients.GetClientSnapshots().empty())
                 return errorEnvelope(id, "ENGINE_CLIENTS_CONNECTED", "Stop TimoxVasio clients before stopping audio", "stop");
+            if (request["command"] == "engine.reset") clients.RequestScan();
             if (request["command"] == "engine.stop") {
                 { std::lock_guard<std::mutex> lock(correlationMutex); correlationSelection.reset(); }
                 controller.StopCorrelation();

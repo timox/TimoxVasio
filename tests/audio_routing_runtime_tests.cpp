@@ -94,7 +94,33 @@ bool TestSignalUsesConfiguredRoute() {
 }
 }
 
+// A client detached by another process must not block the runtime: physical routes keep working
+// and the client simply exposes no endpoints until it is attached again.
+bool TestDetachedClientDoesNotBlock() {
+    AudioRoutingLayout layout;
+    layout.physicalDriverId = "{detached}";
+    layout.sampleRate = 48000;
+    layout.bufferFrames = 48;
+    layout.physicalInputChannels = 1;
+    layout.physicalOutputChannels = 1;
+    const auto pid = GetCurrentProcessId();
+    auto mapping = AudioClientMapping::CreateClient(1, pid, 48000, 256);
+    if (!mapping || !mapping->SetEngineAttached(false)) return false;
+    AudioClientMapping::ChannelMask inputs{}; inputs[0] = 1;
+    if (!mapping->SetActiveChannels(inputs, {})) return false;
+    layout.clients.push_back({{1, pid, L"detached.exe"}, std::shared_ptr<AudioClientMapping>(std::move(mapping))});
+    layout.routes.push_back({"signal", "test-signal:source", "physical:{detached}:output:1", 0.0, false});
+    std::string error;
+    auto runtime = AudioRoutingRuntime::Create(std::move(layout), error);
+    if (!error.empty()) std::fprintf(stderr, "%s\n", error.c_str());
+    return runtime && error.empty();
+}
+
 int main() {
+    if (!TestDetachedClientDoesNotBlock()) {
+        std::fprintf(stderr, "A detached client blocked the routing runtime.\n");
+        return 30;
+    }
     if (!TestGroupedProcessLoopbackMix()) {
         std::fprintf(stderr, "Named process loopback members were not summed into one graph source.\n");
         return 29;

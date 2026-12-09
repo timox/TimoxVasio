@@ -61,7 +61,8 @@ struct AudioControllerSnapshot {
     AudioClockCapabilities clockCapabilities;
     std::uint64_t revision = 0;
     std::uint64_t configurationRevision = 0;
-    std::string state = "stopped";
+    // idle: nothing to run yet (starts on demand); stopped: only after StopAudio (engine.stop).
+    std::string state = "idle";
     std::optional<std::string> physicalDriverId;
     std::optional<std::uint32_t> sampleRate;
     std::optional<std::uint32_t> bufferFrames;

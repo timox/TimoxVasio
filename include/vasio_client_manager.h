@@ -33,6 +33,8 @@ public:
     VasioClientManager& operator=(const VasioClientManager&) = delete;
 
     bool Start();
+    // Re-reads clients now (also re-attaches clients detached by another process).
+    void RequestScan() noexcept { if (changeEvent_) SetEvent(changeEvent_); }
     void Stop();
     // Pins the mapping lifetime while a controller builds or publishes an audio snapshot.
     std::vector<VasioClientSnapshot> GetClientSnapshots() const;

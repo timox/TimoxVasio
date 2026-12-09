@@ -103,7 +103,7 @@ int main() {
         config.bufferFrames = 64;
         require(controller.ApplyConfiguration(config).success, "device-only configuration applies");
         auto snapshot = controller.Snapshot();
-        require(snapshot.state == "stopped" && snapshot.sampleRate == 96000 &&
+        require(snapshot.state == "idle" && snapshot.sampleRate == 96000 &&
             snapshot.bufferFrames == 64, "discovery keeps confirmed format without starting callbacks");
         const auto stops = state.stops;
         const auto closes = state.closes;

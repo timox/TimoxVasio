@@ -5,6 +5,7 @@
 #include "control_api_server.h"
 #include "vasio_client_manager.h"
 #include "engine_diagnostics.h"
+#include "live_engine_guard.h"
 
 #include <windows.h>
 
@@ -95,6 +96,10 @@ bool checkDormantMetadata(httplib::Client& client) {
 }
 
 int wmain(int argc, wchar_t** argv) {
+    if (LiveTimoxEngineRunning()) {
+        std::fputs("SKIP: a TimoxVasio engine is running; this test would detach its live clients.\n", stderr);
+        return kSkipLiveEngine;
+    }
     // Idle child: a live process standing for an ASIO client or a plug-in process in the fixtures.
     if (argc == 2 && std::wstring(argv[1]) == L"--idle-child") { Sleep(60000); return 0; }
     // Plug-in process: starts an idle child (the relay) and writes its PID to standard output.
@@ -348,12 +353,14 @@ int wmain(int argc, wchar_t** argv) {
         passed = require(websocket.send(R"({"id":"pwar-udp","command":"pwar.client.start","payload":{)" + pwarPayload +
             R"(,"protocol":"udp"}})"), "WebSocket accepts a PWAR client start request") && passed;
         passed = require(errorCode("pwar-udp") == "INVALID_PWAR_CLIENT_CONFIGURATION", "an unknown network protocol is refused") && passed;
+        // A non-IPv4 peer passes payload validation but is refused by the supervisor before any launch,
+        // so no real client starts; an idle engine must not block the start either.
+        const std::string unlaunchable = R"("localAddress":"0.0.0.0","localPort":8321,"peerAddress":"not-an-address","peerPort":8321,"maxQueueMs":100)";
         for (const std::string protocol : {std::string(), std::string(R"(,"protocol":"pwar")"), std::string(R"(,"protocol":"rtp")")}) {
-            passed = require(websocket.send(R"({"id":"pwar-ok","command":"pwar.client.start","payload":{)" + pwarPayload +
+            passed = require(websocket.send(R"({"id":"pwar-ok","command":"pwar.client.start","payload":{)" + unlaunchable +
                 protocol + "}}"), "WebSocket accepts a valid PWAR client start request") && passed;
-            const auto code = errorCode("pwar-ok");
-            passed = require(code != "INVALID_PWAR_CLIENT_CONFIGURATION" && !code.empty(),
-                "pwar, rtp and an absent protocol pass API validation") && passed;
+            passed = require(errorCode("pwar-ok") == "PWAR_CLIENT_START_FAILED",
+                "pwar, rtp and an absent protocol pass API validation without waiting for a running engine") && passed;
         }
         const auto pwarClient = client.Get("/api/v1/pwar/client");
         passed = require(pwarClient && pwarClient->status == 200 &&

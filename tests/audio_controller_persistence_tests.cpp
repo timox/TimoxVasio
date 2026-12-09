@@ -43,8 +43,8 @@ int wmain() {
         AudioController controller(clients, path);
         passed = require(controller.Start(), "controller starts with no saved configuration") && passed;
         const auto initial = controller.Snapshot();
-        passed = require(initial.state == "stopped" && initial.lastError.empty() &&
-            initial.revision == 0, "missing configuration leaves a clean stopped state") && passed;
+        passed = require(initial.state == "idle" && initial.lastError.empty() &&
+            initial.revision == 0, "missing configuration leaves a clean idle state") && passed;
         const auto measurementsOff = controller.ReadPerformanceMeasurements();
         passed = require(!measurementsOff.enabled && !measurementsOff.window,
             "stage measurements default off without a window") && passed;
@@ -76,7 +76,7 @@ int wmain() {
         auto nativeConfiguration = emptyConfiguration;
         nativeConfiguration.nativeAudio.enabled = true;
         passed = require(controller.ApplyConfiguration(nativeConfiguration, std::nullopt, false, false, false).success &&
-            controller.Snapshot().configuredNativeAudio.enabled && controller.Snapshot().state == "stopped",
+            controller.Snapshot().configuredNativeAudio.enabled && controller.Snapshot().state == "idle",
             "explicit native desire persists without activating any audio backend") && passed;
         passed = require(controller.ApplyConfiguration(emptyConfiguration).success &&
             controller.Snapshot().configuredNativeAudio.enabled,
@@ -111,7 +111,7 @@ int wmain() {
         AudioController controller(clients, path);
         passed = require(controller.Start(), "controller starts after restart with a saved configuration") && passed;
         const auto restored = controller.Snapshot();
-        passed = require(restored.state == "stopped" && restored.lastError.empty() &&
+        passed = require(restored.state == "idle" && restored.lastError.empty() &&
             restored.revision >= 2 && restored.configuredNativeAudio.enabled,
             "startup replays the saved configuration before Start returns") && passed;
         controller.Stop();
@@ -123,8 +123,8 @@ int wmain() {
         AudioController controller(clients, path);
         passed = require(controller.Start(), "controller remains available after a restore error") && passed;
         const auto failedRestore = controller.Snapshot();
-        passed = require(failedRestore.state == "stopped" && !failedRestore.lastError.empty(),
-            "invalid saved configuration leaves the engine stopped with an API-visible error") && passed;
+        passed = require(failedRestore.state == "error" && !failedRestore.lastError.empty(),
+            "invalid saved configuration leaves the engine in error with an API-visible message") && passed;
         controller.Stop();
     }
 
