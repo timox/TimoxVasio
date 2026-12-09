@@ -47,5 +47,23 @@ int main() {
     rich[sizeof(rich)-1]=6;
     CHECK(decode(rich,sizeof(rich),out,kFrames)==2);
     CHECK(out[0]==1.0f && std::fabs(out[1]+1.0f)<1e-6f && out[2]==1.0f && out[3]==0.0f);
+    // Only dynamic payload types (96..127) carry this stream; static ones (0..95) are refused.
+    encode(s,in,kFrames,packet,sizeof(packet));
+    packet[1]=0; CHECK(decode(packet,kPacketBytes,out,kFrames)==-1);
+    packet[1]=0x80|96; CHECK(decode(packet,kPacketBytes,out,kFrames)==static_cast<int>(kFrames)); // marker bit ignored
+    packet[2]=0x12; packet[3]=0x34; CHECK(sequence(packet)==0x1234);
+
+    // Sequence tracking: missing packets become silence, late or duplicate packets are dropped.
+    Receiver r{};
+    CHECK(missing(r,100)==0);          // first packet starts the stream
+    CHECK(missing(r,101)==0);
+    CHECK(missing(r,104)==2);          // 102 and 103 lost
+    CHECK(missing(r,104)==-1);         // duplicate
+    CHECK(missing(r,103)==-1);         // late
+    CHECK(missing(r,105)==0);
+    const auto jump=static_cast<std::uint16_t>(106+kMaxGapPackets+1);
+    CHECK(missing(r,jump)==0);         // too large a jump: resynchronise without filling
+    CHECK(missing(r,static_cast<std::uint16_t>(jump+1))==0);
+    Receiver w{}; CHECK(missing(w,0xFFFF)==0 && missing(w,1)==1); // wraps around
     return 0;
 }

@@ -10,6 +10,7 @@ constexpr unsigned kFrames=48,kChannels=2,kHeader=12,kSampleBytes=3;
 constexpr unsigned kPacketBytes=kHeader+kFrames*kChannels*kSampleBytes;
 constexpr std::uint8_t kPayloadType=127;
 constexpr float kScale=8388607.0f;
+constexpr int kMaxGapPackets=32; // larger sequence jumps resynchronise instead of inserting silence
 
 struct Sender { std::uint16_t sequence; std::uint32_t timestamp; std::uint32_t ssrc; };
 
@@ -34,9 +35,9 @@ inline std::size_t encode(Sender& s,const float* interleaved,unsigned frames,std
     return size;
 }
 
-// Returns decoded stereo frames, or -1 for an invalid packet.
+// Returns decoded stereo frames, or -1 for an invalid packet (including a static payload type).
 inline int decode(const std::uint8_t* data,std::size_t bytes,float* interleaved,unsigned maxFrames) {
-    if(!data || !interleaved || bytes<kHeader || (data[0]>>6)!=2) return -1;
+    if(!data || !interleaved || bytes<kHeader || (data[0]>>6)!=2 || (data[1]&0x7F)<96) return -1;
     std::size_t offset=kHeader+std::size_t(data[0]&0x0F)*4,end=bytes;
     if(offset>end) return -1;
     if(data[0]&0x10) {
@@ -59,5 +60,17 @@ inline int decode(const std::uint8_t* data,std::size_t bytes,float* interleaved,
         interleaved[i]=static_cast<float>(q)/kScale;
     }
     return static_cast<int>(frames);
+}
+
+inline std::uint16_t sequence(const std::uint8_t* data) {return static_cast<std::uint16_t>(data[2]<<8|data[3]);}
+
+struct Receiver { bool started=false; std::uint16_t next=0; };
+// Packets lost before seq (to fill with silence), or -1 for a late or duplicate packet.
+inline int missing(Receiver& r,std::uint16_t seq) {
+    if(!r.started) {r.started=true;r.next=static_cast<std::uint16_t>(seq+1);return 0;}
+    const auto gap=static_cast<std::uint16_t>(seq-r.next);
+    if(gap>=0x8000) return -1;
+    r.next=static_cast<std::uint16_t>(seq+1);
+    return gap<=kMaxGapPackets?gap:0;
 }
 }

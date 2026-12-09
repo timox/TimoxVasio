@@ -88,7 +88,7 @@ struct Client {
     bool buffersCreated=false,started=false;
     std::atomic<bool> stop{false},reset{false},failed{false};
     std::atomic<unsigned long long> callbacks{0},txFramesLost{0},rxFramesLost{0},silenced{0},txPackets{0},rxPackets{0},invalid{0};
-    std::atomic<unsigned long long> txExpired{0},rxExpired{0};
+    std::atomic<unsigned long long> txExpired{0},rxExpired{0},rxConcealedFrames{0},rxLatePackets{0};
     std::atomic<unsigned long long> udpResetEvents{0};
     std::atomic<unsigned long long> txQueueOverflowFrames{0},txSendFailures{0},txWouldBlockEvents{0};
     std::atomic<int> lastSendError{0};
@@ -232,8 +232,10 @@ struct Client {
         pwar::rtp::Sender sender{static_cast<std::uint16_t>(random()),random(),random()|1u};
         std::array<float,pwar::rtp::kFrames*2> stereo{};
         std::array<std::uint8_t,pwar::rtp::kPacketBytes> outgoing{};
-        std::array<char,2048> incoming{};
+        std::array<char,9000> incoming{}; // accepts jumbo-MTU senders
         std::array<float,maxFrames*2> decoded{};
+        static const std::array<float,maxFrames*2> silence{};
+        pwar::rtp::Receiver receiver;
         while(!stop.load()) {
             txExpired+=tx.discardExpired(GetTickCount64(),maxQueueMs);
             for(unsigned burst=0;burst<64 && tx.available()>=pwar::rtp::kFrames;++burst) {
@@ -245,6 +247,13 @@ struct Client {
             if(!receiveDatagrams(incoming.data(),static_cast<int>(incoming.size()),[&](int bytes) {
                 const auto count=pwar::rtp::decode(reinterpret_cast<const std::uint8_t*>(incoming.data()),static_cast<std::size_t>(bytes),decoded.data(),maxFrames);
                 if(count<0) {++invalid;return;}
+                const auto lost=pwar::rtp::missing(receiver,pwar::rtp::sequence(reinterpret_cast<const std::uint8_t*>(incoming.data())));
+                if(lost<0) {++rxLatePackets;return;}
+                // Lost packets keep their duration as silence, so later audio is not pulled forward.
+                for(int packet=0;packet<lost;++packet) {
+                    const auto written=rx.write(silence.data(),static_cast<unsigned>(count),GetTickCount64());
+                    rxConcealedFrames+=written;rxFramesLost+=static_cast<unsigned>(count)-written;
+                }
                 if(count) deliver(decoded.data(),static_cast<unsigned>(count));
             })) return;
         }
@@ -261,42 +270,21 @@ struct Client {
                 pwar_packet_t packet{};packet.seq=sequence++;packet.n_samples=wireFrames;packet.num_packets=1;
                 packet.timestamp=packet.seq_timestamp=GetTickCount64()*1000000ull;
                 for(unsigned f=0;f<wireFrames;++f) for(unsigned c=0;c<2;++c) packet.samples[c][f]=stereo[f*2+c];
-                const auto sent=sendto(socket,reinterpret_cast<const char*>(&packet),sizeof(packet),0,reinterpret_cast<const sockaddr*>(&peer),sizeof(peer));
-                if(sent==sizeof(packet)) ++txPackets;
-                else {
-                    const auto error=sent==SOCKET_ERROR?WSAGetLastError():0;
-                    lastSendError=error;++txSendFailures;txFramesLost+=wireFrames;
-                    if(error==WSAEWOULDBLOCK) ++txWouldBlockEvents;
-                }
+                sendDatagram(&packet,static_cast<int>(sizeof(packet)),wireFrames);
             }
-            fd_set readable;FD_ZERO(&readable);FD_SET(socket,&readable);timeval timeout{0,1000};
-            if(select(0,&readable,nullptr,nullptr,&timeout)==SOCKET_ERROR) {
-                std::fprintf(stderr,"UDP select failed (WSA error %d)\n",WSAGetLastError());std::fflush(stderr);failed=true;break;
-            }
-            for(unsigned burst=0;burst<64;++burst) {
-                pwar_packet_t packet{};sockaddr_in sender{};int length=sizeof(sender);
-                const auto bytes=recvfrom(socket,reinterpret_cast<char*>(&packet),sizeof(packet),0,reinterpret_cast<sockaddr*>(&sender),&length);
-                if(bytes==SOCKET_ERROR) {
-                    const auto error=WSAGetLastError();
-                    if(error==WSAEWOULDBLOCK) break;
-                    if(error==WSAEMSGSIZE) {++invalid;continue;}
-                    if(error==WSAECONNRESET) {++udpResetEvents;continue;}
-                    std::fprintf(stderr,"UDP receive failed (WSA error %d)\n",error);std::fflush(stderr);
-                    failed=true;return;
-                }
-                if(sender.sin_family!=AF_INET || sender.sin_addr.s_addr!=peer.sin_addr.s_addr) {++invalid;continue;}
-                if(bytes==sizeof(pwar_latency_info_t)) continue;
-                if(bytes!=sizeof(packet)) {++invalid;continue;}
+            if(!waitReadable()) break;
+            pwar_packet_t packet{};
+            if(!receiveDatagrams(reinterpret_cast<char*>(&packet),static_cast<int>(sizeof(packet)),[&](int bytes) {
+                if(bytes==static_cast<int>(sizeof(pwar_latency_info_t))) return;
+                if(bytes!=static_cast<int>(sizeof(packet))) {++invalid;return;}
                 const auto count=pwar_router_process_packet(&router,&packet,planar.data(),PWAR_ROUTER_MAX_BUFFER_SIZE,2);
-                if(count<0) {++invalid;continue;}
-                if(!count) continue;
-                ++rxPackets;
-                lastRxMs=GetTickCount64();
+                if(count<0) {++invalid;return;}
+                if(!count) return;
                 for(int f=0;f<count;++f) for(unsigned c=0;c<2;++c) {
                     const auto value=planar[c*count+f];stereo[f*2+c]=std::isfinite(value)?value:0;
                 }
-                if(rx.write(stereo.data(),count,GetTickCount64())!=static_cast<unsigned>(count)) rxFramesLost+=count;
-            }
+                deliver(stereo.data(),static_cast<unsigned>(count));
+            })) return;
         }
     }
     pwar::Json status() const {
@@ -318,6 +306,7 @@ struct Client {
             {"tx_queue_overflow_frames",txQueueOverflowFrames.load()},{"tx_send_failures",txSendFailures.load()},
             {"tx_would_block_events",txWouldBlockEvents.load()},{"last_send_error",lastSendError.load()},
             {"tx_expired_frames",txExpired.load()},{"rx_expired_frames",rxExpired.load()},
+            {"rx_concealed_frames",rxConcealedFrames.load()},{"rx_late_packets",rxLatePackets.load()},
             {"reset_requested",reset.load()},{"network_error",failed.load()},
             {"network_active",!stop && rxMs && now>=rxMs && now-rxMs<=1000},
             {"audio_active",!stop && clockActive && signalMs && now>=signalMs && now-signalMs<=1000},
