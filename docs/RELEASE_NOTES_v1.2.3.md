@@ -11,6 +11,6 @@ Cette version corrige l'arrêt du son lorsque Timox VASIO Control est fermé.
 
 ## Installation
 
-Télécharger les quatre fichiers de la [release 1.2.3](https://github.com/timox/TimoxVasio/releases/tag/v1.2.3). Installer le pilote et Control 1.2.3, puis relancer les applications audio qui utilisent encore l'ancienne DLL. Voir le [guide Windows](RELEASE_WINDOWS_1.2.3.md) et le [guide d'installation](INSTALL.md).
+Télécharger les quatre fichiers de la [release 1.2.3](https://github.com/timox/TimoxVasio/releases/tag/v1.2.3). Installer le pilote et Control 1.2.3, puis relancer les applications audio qui utilisent encore l'ancienne DLL. Voir le guide Windows et le [guide d'installation](INSTALL.md).
 
 Après l'installation, fermer Control pendant une lecture audio pour vérifier que le son continue. Le moteur reste disponible sur son API locale ; utiliser « Stop engine » pour arrêter explicitement l'audio lorsque les clients ASIO sont fermés.

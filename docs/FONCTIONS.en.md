@@ -1,17 +1,21 @@
-# Using Timox VASIO Control
+# Using TimoxVasio
 
 [Français](FONCTIONS.md) | **English**
 
-This guide describes [TimoxVasio 1.2.7](https://github.com/timox/TimoxVasio/releases/tag/v1.2.7). The application has six views:
+This guide describes the interface of [TimoxVasio 1.3.3](https://github.com/timox/TimoxVasio/releases/tag/v1.3.3) and the unreleased changes on `main` (see the [changelog](../CHANGELOG.md)). The interface is in English. The icon rail on the left opens the views:
 
 | View | Main use |
 | --- | --- |
-| **Configuration** | Select the physical ASIO driver, sample rate, and buffer size; review assigned application channel profiles. |
-| **Routing** | Inspect patchbay connections, assign a profile to a present process, remove its configuration, then open the matrix for one connection. |
-| **Analysis** | Explore Performance history, transport incidents and stereo correlation; export session data. |
+| **Audio setup** | Select the physical ASIO driver or the software clock, sample rate and block size; manage application channel profiles. |
+| **Routing** | Patchbay: ASIO blocks, applications, plug-in relays, WASAPI bridges, signal generator; connections, channel matrix and appearance. |
+| **MIDI** | MIDI patchbay. Shown only when the engine reports `midiPatchbay`; the distributed build excludes MIDI. |
+| **SSL 12** | SSL 12 direct control. Shown only when the optional module is installed. |
+| **Recording** | Record two routed channels to a float32 stereo WAV file. |
+| **Analysis** | Performance history, transport incidents and stereo correlation; CSV export. |
 | **Performance** | Check that the physical driver callback fits within one block and measure each stage of the audio path. |
 | **API and Swagger** | Read the embedded contract and send HTTP requests or WebSocket commands from the integrated console. |
-| **Logs** | Inspect engine events and set the diagnostic level. |
+| **Logs** | Engine events, diagnostic level and routing journal. |
+| **À propos** | Versions and hashes of the installed components. |
 
 ## Three components, two paths
 
@@ -20,7 +24,7 @@ flowchart LR
     A[ASIO audio applications] <-->|ASIO buffers| D[TimoxVasio.dll]
     D <-->|shared audio transport| E[TimoxVirtualAsioEngine.exe]
     E <-->|ASIO callbacks and clock| P[Physical ASIO driver]
-    U[Timox VASIO Control] <-->|local HTTP and WebSocket| API[Engine API]
+    U[TimoxVasio interface] <-->|local HTTP and WebSocket| API[Engine API]
     API <--> E
 ```
 
@@ -28,13 +32,33 @@ Samples follow the audio path. Control, Swagger, and the console use the local A
 
 ## Open channels, routes, and meters
 
-**Routing** opens on the patchbay and shows saved connections. **Connection pair** focuses one source/destination pair. Right-click the background or a process and choose **Add a connection…** to add a mono/stereo connection. A process block holds its inputs on the left and outputs on the right, including ports from its saved profile. The −, + and **Recenter graph** controls adjust the view; drag the background to pan. The ✥ handle moves a block; **Rename block…** in its context menu assigns a local name without changing its ASIO name.
+**Routing** opens on the patchbay. The graph shows one block per physical ASIO interface (outputs above inputs), one block per connected application and the saved profiles of absent applications. The toolbar above the graph holds source and destination search, zoom, **Recenter graph**, **Auto-arrange**, **Expand all** / **Collapse all** and the legend. A minimap helps navigation. The ✥ handle moves a block; **Rename block…** assigns a local name without changing its ASIO name.
 
-**Auto-arrange**, next to the zoom controls, automatically arranges visible blocks: physical inputs on the left, applications in the middle, physical outputs on the right. Spacing follows block dimensions and the view is recentered. Positions are saved locally; names, connections and audio settings are preserved. No **Apply configuration** action is needed.
+Actions start from the context menu:
 
-The context menu of a present process in Routing opens a dialog to assign its ASIO input/output capacity profile, initially suggesting 2/2. The profile applies to the executable the next time it opens ASIO; 256 is an internal limit, not a set of ports shown by default. In that dialog, **Remove this configuration** removes the process connections and its profile after confirmation without closing the Windows process. Only channels opened by the application become active endpoints. An open channel is not automatically connected. Process and meter details remain collapsed below the graph.
+- **graph background**: **Add a connection…**, **Add signal generator**, **Add Windows audio bridge…**, **Manage PWAR client…**, **Native Windows audio status…**, **Edit appearance of several connections…**;
+- **application block**: **Configure process…** (input/output profile, 2/2 suggested initially), **Process and channel detail**, appearance of the process connections, **Remove this block…** for a "Process not open" or "Saved profile" block;
+- **cable**: **Modify connection…**, **Channel matrix…**, **Appearance…**, **Remove connection**.
 
-Graph blocks distinguish physical hardware, a running process, and a saved profile. Physical and virtual ports use different colors and shapes. A solid cable is saved, a dashed cable has pending changes, and a dotted cable is muted; ▲ indicates positive gain. Right-clicking a cable opens its properties in a dialog: state, gain, mute, and a matrix restricted to linked channels between the two blocks. Selecting a cable alone does not open a panel. An applied connection becomes active only when both ASIO channels are open. Audio changes remain pending until **Apply configuration**. Custom labels and colors are local to Control and do not affect audio processing.
+Forms open in dialogs. Selecting a cable alone opens no panel.
+
+**Routing changes apply immediately** (on `main`, after 1.3.3): creating, editing, reconnecting or removing a connection, adding a WASAPI bridge or moving a process's connections sends the change to the engine with no validation step. The toolbar reports the state (applying, applied, failed); after each command the interface checks the engine state for the links it touched and reports a failure otherwise. The **Logs** view keeps the **Routing journal**, including commands that change nothing. Device and clock settings stay in **Audio setup**. In the published 1.3.3, changes remain pending until **Apply configuration**.
+
+A profile applies to the executable the next time it opens ASIO; 256 is an internal limit, not a number of displayed ports. Only channels the application opens with `createBuffers` become active endpoints, and an open channel is not connected automatically. A connection becomes active only when both channels are open.
+
+Blocks distinguish physical hardware, a running process and a saved profile. A solid cable is active, a dashed cable awaits an available channel or is being applied, a dotted cable is muted; ▲ indicates positive gain. **Circuit** routing draws cables around blocks. Custom labels and colors are local to the interface and do not affect audio processing.
+
+### Plug-in relays
+
+A plug-in inserted in a host application (for example the [SC-VST](https://github.com/timox/SC-VST) effects) appears as a **RELAY** card in a translucent zone below the host block, which keeps its own ports. The relay input and output are routed by TimoxVasio or stay on the host track, independently (grey dashed dots, not connectable). Several relays with the same name are told apart by their process. The client publishes this attachment through the API (`attachment`, see the [API reference](API.en.md)).
+
+### WASAPI bridges, generator and recording
+
+**Add Windows audio bridge…** connects a Windows audio input or output, or a process's audio, to the graph. The [ASIO/WASAPI guide](ASIO_WASAPI_GUIDE.en.md) describes the paths. **Add signal generator** creates a test block (fixed sine): connect it to an output, then start the signal from the block; an arrow follows each active test cable. **Recording** records two active routed channels, chosen for left and right, to a float32 stereo WAV file at the engine sample rate. An existing file is never overwritten; dropped blocks are reported.
+
+### Optional modules
+
+Setup offers [SSL 12 Direct Control and PWAR](MODULES.md). **Manage PWAR client…** opens a single dialog with the local IPv4 address and port, the remote address and port (UDP, 8321 by default), state, counters and the PWAR log. The supervised client's block shows its state and UDP endpoints. These settings and this log are on `main`, not yet in 1.3.3.
 
 ```mermaid
 flowchart LR

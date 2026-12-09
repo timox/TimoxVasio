@@ -1,17 +1,21 @@
-# Utiliser Timox VASIO Control
+# Utiliser TimoxVasio
 
 **Français** | [English](FONCTIONS.en.md)
 
-Cette page décrit les fonctions de [TimoxVasio 1.2.7](https://github.com/timox/TimoxVasio/releases/tag/v1.2.7). L’interface est en anglais ; elle réunit six vues :
+Cette page décrit l'interface de [TimoxVasio 1.3.3](https://github.com/timox/TimoxVasio/releases/tag/v1.3.3) et les changements de `main` qui ne sont pas encore publiés (voir le [changelog](../CHANGELOG.md)). L'interface est en anglais. Le rail d'icônes à gauche donne accès aux vues :
 
 | Vue | Usage principal |
 | --- | --- |
-| **Configuration** | Choisir le pilote ASIO physique, sa fréquence et son tampon; consulter les profils de canaux attribués aux applications. |
-| **Routing** | Voir les connexions dans le patchbay, attribuer un profil à un processus présent, retirer sa configuration, puis ouvrir la matrice d'une connexion précise. |
-| **Analysis** | Explorer l'historique des métriques Performance, les incidents du transport et la corrélation stéréo ; exporter les données. |
-| **Performance** | Vérifier que le callback du pilote physique tient dans le temps d’un bloc et mesurer la durée de chaque étape du trajet audio. |
-| **API and Swagger** | Lire le contrat embarqué et envoyer des requêtes HTTP ou commandes WebSocket depuis la console intégrée. |
-| **Logs** | Consulter les événements du moteur et choisir le niveau de diagnostic. |
+| **Audio setup** | Choisir le pilote ASIO physique ou l'horloge logicielle, la fréquence et la taille de bloc ; gérer les profils de canaux des applications. |
+| **Routing** | Patchbay : blocs ASIO, applications, relais de plug-ins, ponts WASAPI, générateur de signal ; connexions, matrice de canaux et apparence. |
+| **MIDI** | Patchbay MIDI. Affichée seulement si le moteur annonce `midiPatchbay` ; le build distribué n'inclut pas MIDI. |
+| **SSL 12** | Contrôle direct de la SSL 12. Affichée seulement si le module optionnel est installé. |
+| **Recording** | Enregistrer deux canaux routés en WAV stéréo float32. |
+| **Analysis** | Historique des mesures de Performance, incidents du transport et corrélation stéréo ; export CSV. |
+| **Performance** | Vérifier que le callback du pilote physique tient dans le temps d'un bloc et mesurer chaque étape du trajet audio. |
+| **API and Swagger** | Lire le contrat embarqué et envoyer des requêtes HTTP ou des commandes WebSocket depuis la console intégrée. |
+| **Logs** | Événements du moteur, niveau de diagnostic et journal du routage. |
+| **À propos** | Versions et empreintes des composants installés. |
 
 ## Trois composants et deux chemins distincts
 
@@ -20,7 +24,7 @@ flowchart LR
     A[Applications audio ASIO] <-->|buffers ASIO| D[TimoxVasio.dll]
     D <-->|transport audio partagé| E[TimoxVirtualAsioEngine.exe]
     E <-->|callbacks ASIO et horloge| P[Pilote ASIO physique]
-    U[Timox VASIO Control] <-->|HTTP et WebSocket locaux| API[API du moteur]
+    U[Interface TimoxVasio] <-->|HTTP et WebSocket locaux| API[API du moteur]
     API <--> E
 ```
 
@@ -28,13 +32,33 @@ Les échantillons suivent le chemin du haut. L’interface, Swagger et la consol
 
 ## Canaux ouverts, routes et vumètres
 
-**Routing** s'ouvre sur le patchbay et montre les connexions sauvegardées. Le sélecteur **Connection pair** isole un couple source/destination. Le menu contextuel du fond ou d'un processus propose **Add a connection…** pour ajouter une connexion mono/stéréo. Un bloc de processus réunit ses entrées à gauche et ses sorties à droite, y compris les ports issus de son profil enregistré. Les commandes −, + et **Recenter graph** règlent le cadrage ; on peut faire glisser le fond pour parcourir la carte. La poignée ✥ déplace un bloc ; **Rename block…**, dans son menu contextuel, lui donne un nom local sans changer le nom ASIO.
+**Routing** s'ouvre sur le patchbay. Le graphe affiche un bloc par interface ASIO physique (sorties au-dessus des entrées), un bloc par application connectée et les profils enregistrés d'applications absentes. La barre d'outils au-dessus du graphe regroupe la recherche de sources et de destinations, le zoom, **Recenter graph**, **Auto-arrange**, **Expand all** / **Collapse all** et la légende. Une minicarte aide à se repérer. La poignée ✥ déplace un bloc ; **Rename block…** lui donne un nom local sans changer son nom ASIO.
 
-**Auto-arrange**, à côté du zoom, réorganise automatiquement les blocs visibles : entrées physiques à gauche, applications au centre, sorties physiques à droite. Leur taille détermine leur espacement, puis la vue est recentrée. Les positions sont mémorisées localement ; les noms, les connexions et les réglages audio sont conservés. Aucun clic sur **Apply configuration** n’est nécessaire.
+Les actions partent du menu contextuel :
 
-Le menu contextuel d'un processus présent dans Routing ouvre une boîte de dialogue pour lui attribuer un profil de capacité en entrées et sorties ASIO, avec 2/2 proposés au départ. Le profil s'applique à l'exécutable au prochain démarrage ASIO; 256 est une limite interne et non un ensemble de ports affichés par défaut. Dans cette boîte de dialogue, **Remove this configuration** retire les connexions de ce processus et son profil après confirmation, sans fermer le processus Windows. Seuls les canaux ouverts par l'application deviennent des extrémités actives. Un canal ouvert n'est pas automatiquement connecté. Le détail des processus et des vumètres reste replié sous le graphe.
+- **fond du graphe** : **Add a connection…**, **Add signal generator**, **Add Windows audio bridge…**, **Manage PWAR client…**, **Native Windows audio status…**, **Edit appearance of several connections…** ;
+- **bloc d'application** : **Configure process…** (profil d'entrées/sorties, 2/2 proposé au départ), **Process and channel detail**, apparence des connexions du processus, **Remove this block…** pour un bloc « Process not open » ou « Saved profile » ;
+- **câble** : **Modify connection…**, **Channel matrix…**, **Appearance…**, **Remove connection**.
 
-Dans le graphe, les blocs distinguent matériel physique, processus actif et profil sauvegardé. Les ports physiques et virtuels ont des couleurs et des formes distinctes. Un câble continu est sauvegardé, un câble en tirets attend l'application de la configuration et un câble pointillé est muet ; ▲ indique un gain positif. Le menu contextuel d'un câble ouvre ses propriétés dans une boîte de dialogue : état, gain, sourdine et matrice limitée aux canaux reliés entre les deux blocs. Sélectionner un câble seul n'ouvre aucun panneau. Une connexion appliquée ne devient active que lorsque ses deux canaux ASIO sont ouverts. Les modifications audio restent en brouillon jusqu'à **Apply configuration**. Les libellés et couleurs personnalisés sont locaux à Control et ne modifient pas le traitement audio.
+Les formulaires s'ouvrent dans des boîtes de dialogue. Sélectionner un câble seul n'ouvre aucun panneau.
+
+**Les changements de routage s'appliquent immédiatement** (version de `main`, après la 1.3.3) : créer, modifier, reconnecter ou supprimer une connexion, ajouter un pont WASAPI ou transférer les connexions d'un processus envoie la modification au moteur sans étape de validation. La barre d'outils indique l'état (en cours, appliqué, échec) ; après chaque commande, l'interface vérifie dans l'état du moteur que les liens touchés sont bien présents et signale un échec sinon. La vue **Logs** garde le **Routing journal**, y compris les commandes qui ne changent rien. Les réglages de périphérique et d'horloge restent dans **Audio setup**. Dans la 1.3.3 publiée, les changements restent en brouillon jusqu'à **Apply configuration**.
+
+Un profil s'applique à l'exécutable au prochain démarrage ASIO ; 256 est une limite interne, pas un nombre de ports affichés. Seuls les canaux ouverts par l'application avec `createBuffers` deviennent des extrémités actives, et un canal ouvert n'est pas connecté automatiquement. Une connexion ne devient active que lorsque ses deux canaux sont ouverts.
+
+Les blocs distinguent matériel physique, processus actif et profil sauvegardé. Un câble continu est actif, un câble en tirets attend un canal disponible ou une application en cours, un câble pointillé est muet ; ▲ indique un gain positif. Le tracé **Circuit** contourne les blocs. Les libellés et couleurs personnalisés sont locaux à l'interface et ne modifient pas le traitement audio.
+
+### Relais de plug-ins
+
+Un plug-in inséré dans une application hôte (par exemple les effets [SC-VST](https://github.com/timox/SC-VST)) apparaît comme une carte **RELAI** dans une zone translucide sous le bloc de l'hôte, qui garde ses propres ports. L'entrée et la sortie du relais sont routées par TimoxVasio ou restent sur la piste de l'hôte, indépendamment (points gris en pointillés, non connectables). Plusieurs relais de même nom sont distingués par leur processus. Le client publie ce rattachement par l'API (`attachment`, voir la [référence API](API.md)).
+
+### Ponts WASAPI, générateur et enregistrement
+
+**Add Windows audio bridge…** relie une entrée ou une sortie audio Windows, ou le son d'un processus, au graphe. Le [guide ASIO/WASAPI](ASIO_WASAPI_GUIDE.md) décrit les chemins. **Add signal generator** crée un bloc de test (sinus fixe) : connectez-le à une sortie puis démarrez le signal depuis le bloc ; une flèche suit chaque câble de test actif. **Recording** enregistre deux canaux routés actifs, choisis pour la gauche et la droite, dans un fichier WAV stéréo float32 à la fréquence du moteur. Un fichier existant n'est jamais écrasé ; les blocs perdus sont signalés.
+
+### Modules optionnels
+
+Le Setup propose [SSL 12 Direct Control et PWAR](MODULES.md). **Manage PWAR client…** ouvre une seule boîte de dialogue avec l'adresse IPv4 et le port locaux, l'adresse et le port distants (UDP, 8321 par défaut), l'état, les compteurs et le journal PWAR. Le bloc du client supervisé affiche son état et ses points de terminaison UDP. Ces réglages et ce journal sont dans `main`, pas encore dans la 1.3.3.
 
 ```mermaid
 flowchart LR

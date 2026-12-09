@@ -60,7 +60,7 @@ MIDI clock sends 24 ticks (F8) per quarter note, 48 messages per second at 120 B
 
 One misleading case remains: the engine forwards clock from port A to application B, and B sends it back on its "In" (MIDI thru). B then looks like a source. When the engine itself sends clock to a port that also emits clock, it marks that port `echoSuspected`: probably an echo, not a real source.
 
-The topology appears in `supervision` (`GET /api/v1/state`); counters appear in `engine.observations.midi` and in the `supervision.observations` WebSocket event (about every 500 ms). See [the supervision API](SUPERVISION_API.md). Limit: a loopback does not reveal which process opens it. The adherent is the configured application port, not a proven process.
+Counters appear in `engine.observations.midi`. Limit: a loopback does not reveal which process opens it. The adherent is the configured application port, not a proven process.
 
 ## Reference clock and drift
 
@@ -114,8 +114,5 @@ CMake generates the C++/WinRT projection with the Windows SDK `cppwinrt.exe` and
 
 ## Limitations
 
-- Windows compilation with MIDI enabled and isolated tests are checked by `.github/workflows/windows-engine.yml`; consult its run result. The workflow does not install the preview 12 runtime or exercise real MIDI endpoints. Portable routing/configuration tests use a simulated backend.
 - Port names and directions come from the MIDI 1.0 name table and the blocks the device declares. This mapping has not been checked with real devices yet.
 - The loopback endpoint id format is not documented. The engine finds its leftover loopbacks by looking for `tx-<id>-in` / `tx-<id>-out` in it; to be checked on Windows.
-- The paired TimoxVSSC PR provides the GUI; reference-clock MIDI generation and reclocking are implemented, but real audio/MIDI timing remains unqualified.
-- Supervision (`supervision.adherents[].capabilities.midi`) stays `null`: MIDI ports are not yet attached to audio adherents.

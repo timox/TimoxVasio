@@ -264,7 +264,8 @@ S1 à S12 y sont décrites.
    fenêtre cachée, et lit sa sortie standard.
 2. **Journal et découverte.** Le thread principal du moteur initialise le
    journal `engine.log`, puis `VasioClientManager::Start` crée le thread de
-   découverte, qui énumère les processus toutes les 250 ms.
+   découverte, qui lit les clients au démarrage puis à chaque changement signalé
+   par un pilote ou à la fin d'un processus client.
 3. **Contrôleur.** `AudioController::Start` crée le thread worker et attend
    son événement de démarrage (S10). Le worker crée la fenêtre de messages
    ASIO, instancie l'hôte physique, charge `application-profiles.json`, puis
@@ -282,20 +283,21 @@ S1 à S12 y sont décrites.
 6. **Connexion de Control.** Control lit `api.ready`, ouvre la WebSocket
    avec le sous-protocole `vasio.api.v1` et reçoit aussitôt `engine.status`,
    `devices.changed` et `audio.stereoPairs.changed`, puis les changements
-   d'état à chaque tour de lecture et les mesures toutes les 500 ms.
+   d'état dès qu'ils se produisent et, s'il y est abonné, les mesures toutes les
+   500 ms.
 7. **Initialisation de la DLL.** L'hôte instancie le pilote COM et appelle
    `init`. La DLL crée le mapping de contrôle et l'événement, publie l'état
-   `Initialized` et le format demandé, puis scrute l'attachement du moteur
-   toutes les 10 ms pendant 2,5 s au plus. Sans moteur, `init` renvoie tout
+   `Initialized` et le format demandé, signale le changement au moteur et attend
+   son attachement 2,5 s au plus. Sans moteur, `init` renvoie tout
    de même `ASIOTrue` pour rester énumérable ; c'est `createBuffers` qui
    refusera.
-8. **Attachement.** Au scan suivant, la découverte ouvre le mapping du
+8. **Attachement.** Réveillée par ce signal, la découverte ouvre le mapping du
    nouveau processus, y écrit la fréquence et la taille de bloc préférées,
    puis `engineAttached = 1`. `init` renvoie avec la fréquence du moteur.
 9. **Tampons.** L'hôte lit les voies annoncées (profil par exécutable) et
    appelle `createBuffers` : la DLL alloue ses tampons, publie une nouvelle
    époque audio (section `Audio-…-<époque>`) et l'état `BuffersReady`.
-10. **Réconciliation.** Le worker, à son tour de 250 ms, voit la nouvelle
+10. **Réconciliation.** Le worker, réveillé par le changement de client, voit la nouvelle
     génération : il construit le runtime, le permute à chaud (S6) ou, si la
     carte n'est pas encore démarrée, l'ouvre et la démarre, puis acquitte la
     génération avec la fréquence et le bloc confirmés

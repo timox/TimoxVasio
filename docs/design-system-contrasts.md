@@ -189,4 +189,4 @@ Seize variantes étaient sous 3:1 sur la toile claire. Les assombrir légèremen
 
 ## Vérification du rendu
 
-Les [captures](design-system-captures) couvrent les onze vues ou onglets demandés, chacun dans les deux thèmes. Elles utilisent des données audio fictives sans démarrer le moteur. Le contrôle automatisé couvre les couples de tokens et les variantes de câble énumérés ci-dessus. Le [bilan Atelier](design-system-bilan.md) détaille les écarts avec le registre et la maquette de référence. Les états interactifs rendus sont vérifiés sur les scénarios décrits dans la [vérification Atelier](design-system-verification.md).
+Les [captures](design-system-captures) couvrent les onze vues ou onglets demandés, chacun dans les deux thèmes. Elles utilisent des données audio fictives sans démarrer le moteur. Le contrôle automatisé couvre les couples de tokens et les variantes de câble énumérés ci-dessus.

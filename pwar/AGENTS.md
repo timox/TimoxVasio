@@ -1,14 +1,8 @@
-# Timox-Pwar repository guide
+# PWAR — consignes
 
-- Confirm the repository root with `git rev-parse --show-toplevel` and inspect
-  `git status --short --branch` before builds or installations.
-- Own the PWAR transport, Linux backends, standalone Windows client and v1 control
-  contract. TimoxVAudioEngine owns the supervisor, API and integrated observations.
-- Keep source and build dependencies local and explicitly pinned. Do not import
-  binaries from old build folders or infer provenance from filenames.
-- Do not operate shared audio hardware, UDP ports, engine routes, remote hosts or
-  PipeWire graphs without coordination with the parent/integration operator.
-- Unit tests do not establish audio continuity. Preserve the documented failure:
-  70,871 zero frames out of 480,000; Linux rejected 116,992 frames.
-- Keep protocol version 1 and null unmeasured latency/drift fields until separately
-  authorized and tested changes establish a new contract.
+- Confirmer la racine avec `git rev-parse --show-toplevel` et lire `git status` avant tout build ou installation.
+- Ce dossier possède le transport PWAR, les backends Linux, le client Windows et le contrat de contrôle v1. Le moteur (`src/pwar_client_supervisor.cpp`) possède la supervision, l'API et les observations.
+- Dépendances locales et épinglées. Ne pas reprendre de binaire d'un ancien dossier de build ni déduire sa provenance de son nom.
+- Ne pas manipuler matériel audio partagé, ports UDP, routes du moteur, hôtes distants ou graphes PipeWire sans coordination.
+- Les tests unitaires n'établissent pas la continuité audio. Échec documenté : 70 871 trames nulles sur 480 000 ; Linux a rejeté 116 992 trames.
+- Garder le protocole v1 et les champs latence/dérive à `null` tant qu'un changement testé et autorisé n'établit pas un nouveau contrat.

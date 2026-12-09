@@ -33,9 +33,9 @@ for (const response of [
     });
 }
 
-test('TimoxVSSC explicitly requires API 1.1, independently of its product version', async () => {
+test('TimoxVasio explicitly requires API 1.1, independently of its product version', async () => {
     const response = apiVersion => async () => ({ok:true, json:async () => ({apiVersion, virtualDrivers:[{id:'TimoxVasio'}]})});
-    await assert.rejects(discoverEngine(response('1.0'), {requiredApiVersion:'1.1'}), /TimoxVSSC requires engine API 1.1/);
+    await assert.rejects(discoverEngine(response('1.0'), {requiredApiVersion:'1.1'}), /TimoxVasio requires engine API 1.1/);
     assert.equal(await discoverEngine(response('1.1'), {requiredApiVersion:'1.1'}), 52525);
 });
 

@@ -12,6 +12,6 @@ Cette version améliore l'interface de routage et ajoute des exemples de pilotag
 
 ## Installation
 
-Télécharger les quatre fichiers de la [release 1.2.2](https://github.com/timox/TimoxVasio/releases/tag/v1.2.2). Installer le pilote et Control de la même version. Relancer les applications audio qui ont encore une ancienne DLL chargée. Voir le [guide Windows](RELEASE_WINDOWS_1.2.2.md) et le [guide d'installation](INSTALL.md).
+Télécharger les quatre fichiers de la [release 1.2.2](https://github.com/timox/TimoxVasio/releases/tag/v1.2.2). Installer le pilote et Control de la même version. Relancer les applications audio qui ont encore une ancienne DLL chargée. Voir le guide Windows et le [guide d'installation](INSTALL.md).
 
 Le routage audio et l'horloge MIDI des exemples doivent être configurés selon les applications et périphériques présents sur la machine ; les exemples ne synchronisent pas automatiquement tous les DAW.

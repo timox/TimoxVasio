@@ -36,3 +36,7 @@ cmake --build build_codex_110 --config Release --target TimoxVirtualAsioEngine
 ```
 
 The CMake target and output file are named `TimoxVirtualAsioEngine`. Building the engine alone does not produce `TimoxVasio.dll`.
+
+## Build the installer
+
+The [unified build](BUILD_UNIFIED_PREVIEW.md) compiles PWAR, the engine, the SSL 12 module and the driver, then produces Setup. The manual GitHub Actions workflow **Installeur Windows (manuel)** runs the same script and uploads the installer as an artifact.

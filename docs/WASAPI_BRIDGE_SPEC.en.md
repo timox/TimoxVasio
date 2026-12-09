@@ -10,7 +10,7 @@ Windows virtual endpoint in phase 3 are not declared delivered. This remains
 the target design; see the implementation plan and `docs/API.en.md` for the
 current contract and status.
 Target version: 1.3. Design date: 21 October 2026.
-Implementation plan for a coding agent (French): [superpowers/plans/2026-10-21-wasapi-bridge.md](superpowers/plans/2026-10-21-wasapi-bridge.md).
+
 
 This document specifies the interface that lets ASIO applications connected
 to TimoxVasio exchange audio with the Windows audio stack (WASAPI), in both
@@ -678,9 +678,9 @@ The interface rule in `AGENTS.md` applies without exception.
   conversion. The buffer diagram shows the bridge as an extra stage between
   Windows and the ASIO block. These measurements come from
   `wasapi.bridge.status`, with no work added to the callback.
-- **Pending configuration.** Bridge edits follow the same draft as routes:
-  `Changes pending`, `Apply configuration`, `Discard pending edits`.
-  `configuration-merge.js` learns to merge `wasapiBridges` with rule 8.3.
+- **Applying changes.** Bridge edits apply immediately, like routes; the
+  routing toolbar reports applying, applied or failed.
+  `configuration-merge.js` merges `wasapiBridges` with rule 8.3.
 
 ## 10. Windows compatibility and prerequisites
 
@@ -765,7 +765,7 @@ Decision made since this design was written:
 1. The inventory lists active Windows audio sessions by process. Selecting
    one explicitly creates a loopback copy bound to its PID, creation time and
    image path. It does not claim to identify the API used by the application.
-   See the [process-loopback plan](superpowers/plans/2026-10-25-wasapi-process-loopback.md).
+   See the process-loopback plan.
 
 Open design questions:
 

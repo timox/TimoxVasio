@@ -20,4 +20,4 @@ A per-block frequency spectrum is not yet measured. Engine and driver both use v
 
 ## Installation
 
-Download and run [Setup 1.2.6](https://github.com/timox/TimoxVasio/releases/tag/v1.2.6). It installs Control, the engine, and the ASIO DLL without deleting the saved configuration. Restart audio applications that were already open. To change physical cards, select the new card in **ASIO setup**, then use **Switch driver and transfer connections**: Control opens the card and transfers the connections in one action. See the [Windows downloads guide](RELEASE_WINDOWS_1.2.6.en.md).
+Download and run [Setup 1.2.6](https://github.com/timox/TimoxVasio/releases/tag/v1.2.6). It installs Control, the engine, and the ASIO DLL without deleting the saved configuration. Restart audio applications that were already open. To change physical cards, select the new card in **ASIO setup**, then use **Switch driver and transfer connections**: Control opens the card and transfers the connections in one action. See the Windows downloads guide.

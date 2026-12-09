@@ -41,7 +41,7 @@ From the repository root in PowerShell:
 | Renoise OUT **3–4** (send) | scsynth IN **11–12** |
 | scsynth OUT **5–6** (wet) | Renoise IN **1–2** |
 
-In **Routing**, the **scsynth.exe** profile needs at least **12 inputs and 6 outputs** for this patch. Apply the two stereo routes with **Apply configuration**.
+In **Routing**, the **scsynth.exe** profile needs at least **12 inputs and 6 outputs** for this patch. Create the two stereo routes (in the published 1.3.3, confirm them with **Apply configuration**).
 
 ### 4. Set up the Renoise mixer
 

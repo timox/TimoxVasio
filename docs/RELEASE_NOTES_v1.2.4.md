@@ -11,4 +11,4 @@ Le moteur et le pilote sont livrés ensemble en version 1.2.4. Les routes exista
 
 ## Installation
 
-Télécharger les quatre fichiers de la [release 1.2.4](https://github.com/timox/TimoxVasio/releases/tag/v1.2.4). Installer le pilote et Control 1.2.4, puis relancer les applications audio qui utilisent encore l'ancienne DLL. Voir le [guide Windows](RELEASE_WINDOWS_1.2.4.md) et le [guide d'installation](INSTALL.md).
+Télécharger les quatre fichiers de la [release 1.2.4](https://github.com/timox/TimoxVasio/releases/tag/v1.2.4). Installer le pilote et Control 1.2.4, puis relancer les applications audio qui utilisent encore l'ancienne DLL. Voir le guide Windows et le [guide d'installation](INSTALL.md).

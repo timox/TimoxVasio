@@ -64,7 +64,7 @@ Une horloge MIDI envoie 24 ticks (F8) par noire, soit 48 messages par seconde à
 
 Un cas trompeur reste : le moteur transmet l'horloge d'un port A vers une application B, et B la renvoie sur son « In » (MIDI thru). B ressemble alors à une source. Quand le moteur envoie lui-même de l'horloge à un port qui en émet, il marque ce port `echoSuspected` : c'est probablement un écho, pas une vraie source.
 
-Cette topologie apparaît dans `supervision` (`GET /api/v1/state`), et les compteurs dans `engine.observations.midi` et l'événement WebSocket `supervision.observations` (environ toutes les 500 ms). Voir [l'API de supervision](SUPERVISION_API.md). Limite : un loopback ne révèle pas quel processus l'ouvre. L'adhérent est le port d'application configuré, pas un processus prouvé.
+Les compteurs apparaissent dans `engine.observations.midi`. Limite : un loopback ne révèle pas quel processus l'ouvre. L'adhérent est le port d'application configuré, pas un processus prouvé.
 
 ## Horloge de référence et dérive
 
@@ -132,8 +132,5 @@ CMake génère la projection C++/WinRT avec le `cppwinrt.exe` du Windows SDK et 
 
 ## Limites
 
-- La compilation Windows avec MIDI activé et les tests isolés sont contrôlés par `.github/workflows/windows-engine.yml` ; consulter le résultat du run. Le workflow n’installe pas le runtime préversion 12 et ne teste pas de ports MIDI réels. Les tests portables de routage/configuration utilisent un backend simulé.
 - Les noms et le sens des ports viennent de la table de noms MIDI 1.0 et des blocs déclarés par l'appareil. Ce mapping n'a pas encore été vérifié avec de vrais appareils.
 - Le format exact des identifiants d'endpoint des loopbacks n'est pas documenté. Le moteur retrouve ses loopbacks orphelins en y cherchant `tx-<id>-in` / `tx-<id>-out` ; à vérifier sous Windows.
-- La PR TimoxVSSC associée fournit l’interface ; la génération MIDI sur l’horloge de référence et le reclocking sont implémentés, mais la synchronisation audio/MIDI réelle reste à qualifier.
-- La supervision (`supervision.adherents[].capabilities.midi`) reste `null` : les ports MIDI ne sont pas encore rattachés aux adhérents audio.

@@ -30,7 +30,7 @@ L'option `--load P` occupe le processeur pendant P % de chaque période dans le 
 
 ## Utilisation
 
-Prérequis : moteur Timox démarré (Timox VASIO Control ouvert), horloge configurée (pilote physique ou horloge logicielle) et pilote 1.2.7 enregistré.
+Prérequis : moteur démarré (interface TimoxVasio ouverte), horloge configurée (pilote physique ou horloge logicielle) et pilote TimoxVasio 1.2.8 enregistré.
 
 ```powershell
 vasio-bench.exe                                  # format actuel, 20 s, canal 1
