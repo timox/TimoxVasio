@@ -10,7 +10,7 @@ l'endpoint virtuel Windows de phase 3 ne sont pas déclarés livrés. Cette
 spécification reste la conception cible ; voir le plan d'implémentation et
 `docs/API.md` pour l'état et le contrat actuels.
 Version cible : 1.3. Date de la conception : 21 octobre 2026.
-Plan d'implémentation pour agent codeur : [superpowers/plans/2026-10-21-wasapi-bridge.md](superpowers/plans/2026-10-21-wasapi-bridge.md).
+
 
 Ce document spécifie l'interface qui permet aux applications ASIO connectées
 à TimoxVasio d'échanger de l'audio avec la pile audio Windows (WASAPI), dans
@@ -691,10 +691,10 @@ La règle d'interface d'`AGENTS.md` s'applique sans exception.
   Le schéma des buffers montre le pont comme une étape supplémentaire entre
   Windows et le bloc ASIO. Ces mesures viennent de `wasapi.bridge.status`,
   sans travail ajouté dans le callback.
-- **Configuration en attente.** Les modifications de ponts suivent le même
-  brouillon que les routes : `Changes pending`, `Apply configuration`,
-  `Discard pending edits`. `configuration-merge.js` apprend à fusionner
-  `wasapiBridges` avec la règle 8.3.
+- **Application des changements.** Les modifications de ponts s'appliquent
+  immédiatement, comme les routes ; la barre de routage indique en cours,
+  appliqué ou échec. `configuration-merge.js` fusionne `wasapiBridges` avec
+  la règle 8.3.
 
 ## 10. Compatibilité Windows et prérequis
 
@@ -784,7 +784,7 @@ Décision prise depuis la rédaction de cette conception :
    la sélection crée explicitement une copie loopback liée au PID, à l'heure
    de création et au chemin du processus. Il ne prétend pas identifier l'API
    utilisée par l'application. Voir
-   [le plan process-loopback](superpowers/plans/2026-10-25-wasapi-process-loopback.md).
+   le plan process-loopback.
 
 Questions de conception encore ouvertes :
 

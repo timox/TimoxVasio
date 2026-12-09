@@ -12,6 +12,6 @@ This release improves the routing interface and adds examples for the local API.
 
 ## Installation
 
-Download all four files from [release 1.2.2](https://github.com/timox/TimoxVasio/releases/tag/v1.2.2). Install the driver and Control at the same version. Restart audio applications that still have an older DLL loaded. See the [Windows downloads guide](RELEASE_WINDOWS_1.2.2.en.md) and [installation guide](INSTALL.en.md).
+Download all four files from [release 1.2.2](https://github.com/timox/TimoxVasio/releases/tag/v1.2.2). Install the driver and Control at the same version. Restart audio applications that still have an older DLL loaded. See the Windows downloads guide and [installation guide](INSTALL.en.md).
 
 The audio routing and MIDI clock examples require configuration for the applications and devices on your system; the examples do not automatically synchronize every DAW.

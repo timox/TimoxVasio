@@ -45,7 +45,7 @@ flowchart LR
 
 The intended virtual branch uses our `TimoxWindowsAudio.sys` driver and a private transport to the engine. The backend receives Windows render data and supplies Windows capture data to the driver. It does not attempt to write to a microphone through WASAPI. This transport is separate from WASAPI bridges to existing devices.
 
-The per-process audio-copy bridge (*process loopback*) creates a new source from an application's shared Windows audio. Sending graph audio to a microphone selectable by another Windows application requires Timox to provide its own virtual recording endpoint. The native driver prototype and private transport compile, but loading and real transfers still require qualification on a test target; the engine backend is in development. Installation, signing and distribution remain separate work packages. See the [native driver design](superpowers/specs/2026-10-22-native-windows-audio-driver.md).
+The per-process audio-copy bridge (*process loopback*) creates a new source from an application's shared Windows audio. Sending graph audio to a microphone selectable by another Windows application requires Timox to provide its own virtual recording endpoint. The native driver prototype and private transport compile, but loading and real transfers still require qualification on a test target; the engine backend is in development. Installation, signing and distribution remain separate work packages. See the native driver design.
 
 ### Where do FlexASIO and ASIO2WASAPI fit?
 
@@ -163,4 +163,4 @@ If capture is denied, check Windows microphone access for the device and desktop
 
 Measure the cost of resampling in the bridges separately from ASIO performance with bridges disabled.
 
-The [plan](superpowers/plans/2026-10-21-wasapi-bridge.md) and [verification log](superpowers/plans/2026-10-21-wasapi-bridge-progress.md) describe the tests and remaining steps.
+

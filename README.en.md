@@ -22,53 +22,57 @@ So I wrote a driver that each application sees as a normal ASIO device, plus an 
  App C ─┘   (virtual ASIO)                     └─◄ physical ASIO inputs
                                 ▲
                                 │ local REST API
-                       Timox VASIO Control (UI)
+                       TimoxVasio interface
 ```
 
-[Installation guide](docs/INSTALL.en.md) · [1.3.2 release notes](docs/RELEASE_NOTES_v1.3.2.en.md) · [Changelog](CHANGELOG.md)
+[Installation guide](docs/INSTALL.en.md) · [1.3.3 release notes](docs/RELEASE_NOTES_v1.3.3.en.md) · [Changelog](CHANGELOG.md)
 
 | Component | File | Role |
 |---|---|---|
 | Driver | `TimoxVasio.dll` | The virtual ASIO driver that applications load |
 | Engine | `TimoxVirtualAsioEngine.exe` | Moves audio between applications and the physical ASIO driver, and applies the routes |
-| Control | Electron app | Sets the master device and routes, and shows levels, diagnostics and logs |
+| Interface | Electron app | Sets the master device and routes, and shows levels, diagnostics and logs |
 
 The engine opens the physical ASIO driver you choose and uses its sample rate and buffer size for every application.
 
-## What works (v1.3.1)
+## What works (v1.3.3)
 
 - Up to **256 inputs / 256 outputs** per application
-- Channels are allocated per application. Routes are saved by executable name, so they are restored when the application reconnects.
-- Level meters for active and routed channels, plus correlation for L/R stereo pairs
-- REST API with an OpenAPI contract, Swagger page and API console built into Control
-- Graph view with one block per ASIO interface, compact or expanded, in light or dark theme
+- Channels are allocated per application. Routes are saved by executable name, so they are restored when the application reconnects. Several instances of the same application get separate routes.
+- Event-driven engine: driver 1.2.8 reports every ASIO state change, and the engine, WASAPI bridges and interface react to events instead of polling.
+- Plug-ins inserted in a host application, such as the [SC-VST](https://github.com/timox/SC-VST) effects, appear as **RELAY** cards attached to the host block.
+- **WASAPI** bridges connect Windows audio inputs, outputs and a process's audio to the graph. A signal generator and float32 stereo WAV recording help with checks.
+- Level meters for active and routed channels, correlation for L/R stereo pairs, and a **Performance** view for the callback budget and each stage of the audio path
+- REST and WebSocket API with an OpenAPI contract, Swagger page and API console built into the interface
 - Optional: SSL 12 Direct Control, and PWAR, a relay to Linux PipeWire (alpha)
 - Tested with **Ableton Live, Renoise and Mixxx**
 
+On `main`, not yet released: routing changes apply immediately, with no **Apply configuration** button, and the PWAR client is configurable. See the [changelog](CHANGELOG.md) and the [features guide](docs/FONCTIONS.en.md).
+
 ## Not there yet
 
-- **MIDI**: the module exists but is turned off in the v1.3.1 package.
+- **MIDI**: the module exists but is turned off in the v1.3.3 package.
 - **Unsigned installer**: Windows SmartScreen may show a warning. Check the download against `SHA256SUMS.txt`.
 - **Global matrix view**: hard to read for now. Per-channel matrices can only be opened from a single connection.
 - **Hardware coverage**: tested on **one audio interface only (SSL 12)**. Other hardware should work in principle, but this hasn't been checked.
-- No latency measurements have been published yet.
+- No latency measurements have been published yet; the [`vasio-bench`](tools/vasio-bench/README.md) tool can take them.
 
 ## Install
 
 ### Requirements
 
 - **Windows 10 or 11 x64** and **64-bit ASIO applications**. Administrator rights are required to install and register the virtual driver.
-- **Microsoft Visual C++ v14 Redistributable (x64)**. Install or update the runtime before running Setup. The v1.3.1 driver loads `MSVCP140.dll`, `VCRUNTIME140.dll` and `VCRUNTIME140_1.dll` when an ASIO application opens it. [Download the x64 runtime from Microsoft](https://aka.ms/vc14/vc_redist.x64.exe).
-- **Physical audio I/O** requires an audio interface with its manufacturer's x64 ASIO driver installed. For routing between applications only, Control also offers a software clock.
+- **Microsoft Visual C++ v14 Redistributable (x64)**. Install or update the runtime before running Setup. Driver 1.2.8 loads `MSVCP140.dll`, `VCRUNTIME140.dll` and `VCRUNTIME140_1.dll` when an ASIO application opens it. [Download the x64 runtime from Microsoft](https://aka.ms/vc14/vc_redist.x64.exe).
+- **Physical audio I/O** requires an audio interface with its manufacturer's x64 ASIO driver installed. For routing between applications only, TimoxVasio also offers a software clock.
 - **Optional modules** have their own requirements. SSL 12 Direct Control requires an SSL 12 and the 64-bit FTDI D2XX driver on Windows. PWAR requires a Linux machine running PipeWire and the PWAR relay.
 
-Download the Windows x64 Setup and `SHA256SUMS.txt` from the [latest release](https://github.com/timox/TimoxVasio/releases/latest). The Setup installs the Control interface, the engine and the ASIO driver. The driver is also published as a separate archive.
+Download the Windows x64 Setup and `SHA256SUMS.txt` from the [latest release](https://github.com/timox/TimoxVasio/releases/latest). The Setup installs the interface, the engine and the ASIO driver. The driver is also published as a separate archive.
 
 1. Close every ASIO application.
 2. If Timox VASIO Control 1.2.7 is installed, uninstall it first.
 3. Check the Setup against `SHA256SUMS.txt`, then run it. When you upgrade, the modules you already have are preselected.
-4. Start Control and choose your physical ASIO device as the master.
-5. In each application, choose **TimoxVasio** as the ASIO device, then set up the routes in Control.
+4. Start TimoxVasio and choose your physical ASIO device as the master.
+5. In each application, choose **TimoxVasio** as the ASIO device, then set up the routes in the interface.
 
 ## API
 
@@ -83,7 +87,7 @@ The engine has a local REST API that lists clients, allocated channels, saved ro
 
 See the [Windows build guide](docs/COMPILATION.en.md) and [ASIO driver build instructions](docs/BUILD_DRIVERS.en.md).
 
-To measure the driver's latency and performance, build the [`vasio-bench`](tools/vasio-bench/README.md) tool (documentation in French).
+The [unified build](docs/BUILD_UNIFIED_PREVIEW.md) produces the installer, locally or with the manual GitHub Actions workflow **Installeur Windows (manuel)**. To measure the driver's latency and performance, build the [`vasio-bench`](tools/vasio-bench/README.md) tool (documentation in French).
 
 ## Help wanted
 

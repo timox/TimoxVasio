@@ -1,7 +1,7 @@
 #include <httplib.h>
 #include <nlohmann/json.hpp>
 
-#include "../engine/src/wasapi_original_output.h"
+#include "wasapi_original_output.h"
 #include "control_api_server.h"
 #if defined(TIMOX_ENGINE_MIDI)
 #include "midi_patchbay.h"
@@ -1765,7 +1765,7 @@ struct ControlApiServer::Impl {
     }
 
 #if defined(TIMOX_ENGINE_MIDI)
-#include "../engine/src/midi_control_api.inl"
+#include "midi_control_api.inl"
 #endif
 
     void configureRoutes() {

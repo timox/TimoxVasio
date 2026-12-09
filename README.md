@@ -29,54 +29,58 @@ Dans la capture ci-dessous, le bloc `scsynth.exe` correspond au serveur audio de
  Appli B ─┼─► TimoxVasio.dll ─► Moteur (routage) ┤
  Appli C ─┘   (ASIO virtuel)          ▲         └─◄ entrées ASIO physiques
                                       │ API REST locale
-                              Timox VASIO Control
+                            Interface TimoxVasio
 ```
 
 | Composant | Fichier ou application | Rôle |
 |---|---|---|
 | Pilote | `TimoxVasio.dll` | Présente le périphérique ASIO virtuel aux applications audio. |
 | Moteur | `TimoxVirtualAsioEngine.exe` | Transfère les blocs audio entre les applications et le pilote ASIO physique, en appliquant les routes. |
-| Interface | Timox VASIO Control (Electron) | Permet de choisir le périphérique maître, de configurer les routes et de consulter les niveaux, les diagnostics et les journaux. |
+| Interface | TimoxVasio (Electron) | Permet de choisir le périphérique maître, de configurer les routes et de consulter les niveaux, les diagnostics et les journaux. |
 
 Quand un pilote ASIO physique sert d’horloge maître, le moteur utilise sa fréquence d’échantillonnage et sa taille de tampon pour toutes les applications.
 
-## Fonctionnalités de la v1.3.1
+## Fonctionnalités de la v1.3.3
 
 - Jusqu’à **256 entrées et 256 sorties par application**. Ces canaux virtuels peuvent relier les applications entre elles avant l’envoi vers une sortie physique.
-- Chaque application dispose de ses propres canaux. Ses routes sont enregistrées par nom d’exécutable et restaurées à la reconnexion.
-- Des vu-mètres indiquent le niveau des canaux actifs et routés. Un indicateur mesure la corrélation gauche/droite des paires stéréo.
-- L’API REST est décrite par un contrat OpenAPI. Control intègre une page Swagger et une console API.
-- Le graphe affiche un bloc par interface ASIO, en vue compacte ou dépliée, avec un thème clair ou sombre.
+- Chaque application dispose de ses propres canaux. Ses routes sont enregistrées par nom d’exécutable et restaurées à la reconnexion. Plusieurs instances d’une même application ont des routes distinctes.
+- Moteur piloté par événements : le pilote 1.2.8 signale chaque changement d’état ASIO, et le moteur, les ponts WASAPI et l’interface réagissent aux événements au lieu de scruter.
+- Les plug-ins insérés dans une application hôte, comme les effets [SC-VST](https://github.com/timox/SC-VST), apparaissent comme des cartes **RELAI** rattachées au bloc de l’hôte.
+- Des ponts **WASAPI** relient au graphe les entrées et sorties audio Windows et le son d’un processus. Un générateur de signal et l’enregistrement WAV stéréo float32 servent aux vérifications.
+- Des vu-mètres indiquent le niveau des canaux actifs et routés. Un indicateur mesure la corrélation gauche/droite des paires stéréo. La vue **Performance** mesure le budget du callback et chaque étape du trajet audio.
+- L’API REST et WebSocket est décrite par un contrat OpenAPI. L’interface intègre une page Swagger et une console API.
 - Deux modules sont proposés en option : **SSL 12 Direct Control** et **PWAR**, un relais vers PipeWire sous Linux, en version alpha.
 - Applications testées : **Ableton Live, Renoise et Mixxx**.
 
+Dans `main`, pas encore publié : les changements de routage s’appliquent immédiatement, sans bouton **Apply configuration**, et le client PWAR est paramétrable. Voir le [changelog](CHANGELOG.md) et le [guide des fonctions](docs/FONCTIONS.md).
+
 ## Limites connues
 
-- Le module **MIDI** existe, mais il est désactivé dans la distribution v1.3.1.
+- Le module **MIDI** existe, mais il est désactivé dans la distribution v1.3.3.
 - L’installateur est **non signé**. Windows SmartScreen peut afficher un avertissement. Vérifiez le téléchargement à l’aide du fichier `SHA256SUMS.txt`.
 - La matrice globale reste difficile à lire. Pour ouvrir la matrice détaillée des canaux, ouvrez le menu contextuel de la connexion.
 - J’ai testé le routage ASIO sur **une seule interface audio, la SSL 12**. La compatibilité avec d’autres interfaces ASIO reste à vérifier.
 - J’ai aussi testé plusieurs périphériques sans pilote ASIO en les reliant au graphe par des ponts WASAPI.
-- J’utilise TimoxVasio au quotidien sans rencontrer de problème sur ma configuration. Je prévois de publier prochainement des mesures de performances, notamment de latence.
+- J’utilise TimoxVasio au quotidien sans rencontrer de problème sur ma configuration. L’outil [`vasio-bench`](tools/vasio-bench/README.md) mesure la latence et les performances ; je n’ai pas encore publié de résultats.
 
 ## Installation
 
 ### Prérequis
 
 - **Windows 10 ou 11 x64** et des **applications ASIO 64 bits**. L’installation et l’enregistrement du pilote virtuel nécessitent des droits administrateur.
-- **Microsoft Visual C++ Redistributable v14 (x64)**. Installez ou mettez à jour ce composant avant de lancer l’installateur. Lorsqu’une application ouvre le pilote v1.3.1, celui-ci charge `MSVCP140.dll`, `VCRUNTIME140.dll` et `VCRUNTIME140_1.dll`. [Télécharger le redistribuable x64 sur le site de Microsoft](https://aka.ms/vc14/vc_redist.x64.exe).
-- Pour utiliser des **entrées ou sorties physiques**, installez le pilote ASIO x64 du fabricant de votre interface audio. Pour router le son entre applications uniquement, Control propose aussi une horloge logicielle.
+- **Microsoft Visual C++ Redistributable v14 (x64)**. Installez ou mettez à jour ce composant avant de lancer l’installateur. Lorsqu’une application ouvre le pilote 1.2.8, celui-ci charge `MSVCP140.dll`, `VCRUNTIME140.dll` et `VCRUNTIME140_1.dll`. [Télécharger le redistribuable x64 sur le site de Microsoft](https://aka.ms/vc14/vc_redist.x64.exe).
+- Pour utiliser des **entrées ou sorties physiques**, installez le pilote ASIO x64 du fabricant de votre interface audio. Pour router le son entre applications uniquement, TimoxVasio propose aussi une horloge logicielle.
 - **SSL 12 Direct Control** nécessite une SSL 12 et le pilote FTDI D2XX 64 bits sous Windows. **PWAR** nécessite une machine Linux sur laquelle tournent PipeWire et le relais PWAR.
 
-Téléchargez l’installateur Windows x64 et le fichier `SHA256SUMS.txt` depuis la [page de la dernière version](https://github.com/timox/TimoxVasio/releases/latest). L’installateur comprend Control, le moteur et le pilote ASIO. Le pilote est également disponible dans une archive séparée.
+Téléchargez l’installateur Windows x64 et le fichier `SHA256SUMS.txt` depuis la [page de la dernière version](https://github.com/timox/TimoxVasio/releases/latest). L’installateur comprend l’interface, le moteur et le pilote ASIO. Le pilote est également disponible dans une archive séparée.
 
-[Guide d’installation](docs/INSTALL.md) · [Notes de version 1.3.2](docs/RELEASE_NOTES_v1.3.2.md) · [Changelog](CHANGELOG.md)
+[Guide d’installation](docs/INSTALL.md) · [Notes de version 1.3.3](docs/RELEASE_NOTES_v1.3.3.md) · [Changelog](CHANGELOG.md)
 
 1. Fermez toutes les applications ASIO.
 2. Si **Timox VASIO Control 1.2.7** est installé, désinstallez-le d’abord.
 3. Vérifiez que l’empreinte SHA-256 de l’installateur correspond à celle indiquée dans `SHA256SUMS.txt`, puis lancez-le. Lors d’une mise à niveau, les modules déjà installés sont présélectionnés.
-4. Démarrez Control et choisissez votre interface ASIO physique comme périphérique maître.
-5. Dans chaque application audio, choisissez **TimoxVasio** comme périphérique ASIO, puis configurez les routes dans Control.
+4. Démarrez TimoxVasio et choisissez votre interface ASIO physique comme périphérique maître.
+5. Dans chaque application audio, choisissez **TimoxVasio** comme périphérique ASIO, puis configurez les routes dans l’interface.
 
 ## API
 
@@ -91,7 +95,7 @@ L’API REST locale du moteur permet de consulter les clients connectés, les ca
 
 Consultez le [guide de compilation sous Windows](docs/COMPILATION.md) et les [instructions de compilation du pilote ASIO](docs/BUILD_DRIVERS.md).
 
-Pour mesurer la latence et les performances du pilote, compilez l’outil [`vasio-bench`](tools/vasio-bench/README.md).
+Le [build unifié](docs/BUILD_UNIFIED_PREVIEW.md) produit l’installeur, en local ou avec le workflow GitHub Actions manuel **Installeur Windows (manuel)**. Pour mesurer la latence et les performances du pilote, compilez l’outil [`vasio-bench`](tools/vasio-bench/README.md).
 
 ## Contribuer
 

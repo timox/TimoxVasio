@@ -20,4 +20,4 @@ Le spectre par fréquence d'un bloc n'est pas encore mesuré. Le moteur et le pi
 
 ## Installation
 
-Télécharger le [Setup 1.2.6](https://github.com/timox/TimoxVasio/releases/tag/v1.2.6) et le lancer. Il installe Control, le moteur et la DLL ASIO sans effacer la configuration enregistrée. Relancer ensuite les applications audio déjà ouvertes. Pour changer de carte physique, la sélectionner dans **ASIO setup**, puis utiliser **Switch driver and transfer connections** : l'interface ouvre la carte et migre les connexions en une action. Voir le [guide Windows](RELEASE_WINDOWS_1.2.6.md).
+Télécharger le [Setup 1.2.6](https://github.com/timox/TimoxVasio/releases/tag/v1.2.6) et le lancer. Il installe Control, le moteur et la DLL ASIO sans effacer la configuration enregistrée. Relancer ensuite les applications audio déjà ouvertes. Pour changer de carte physique, la sélectionner dans **ASIO setup**, puis utiliser **Switch driver and transfer connections** : l'interface ouvre la carte et migre les connexions en une action. Voir le guide Windows.

@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
 project(VirtualASIODrivers)
 
-include("${CMAKE_SOURCE_DIR}/engine/cmake/EngineVersion.cmake")
-include("${CMAKE_SOURCE_DIR}/engine/cmake/PwarClient.cmake")
+include("${CMAKE_SOURCE_DIR}/cmake/EngineVersion.cmake")
+include("${CMAKE_SOURCE_DIR}/cmake/PwarClient.cmake")
 option(TIMOX_ENABLE_WINDOWS_MIDI_SERVICES "Build Windows MIDI Services into the canonical engine" OFF)
 find_package(Git REQUIRED)
 execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${CMAKE_SOURCE_DIR}" rev-parse HEAD
@@ -392,29 +392,29 @@ if(WIN32)
     )
 
     add_executable(TimoxVirtualAsioEngine ${SOURCES})
-    set(MIDI_SOURCE_DIR "${CMAKE_SOURCE_DIR}/engine/src")
+    set(MIDI_SOURCE_DIR "${CMAKE_SOURCE_DIR}/src")
     add_library(TimoxMidiPatchbay STATIC
         "${MIDI_SOURCE_DIR}/audio_timebase.cpp"
         "${MIDI_SOURCE_DIR}/midi_patchbay.cpp"
         "${MIDI_SOURCE_DIR}/midi_routing_graph.cpp")
-    target_include_directories(TimoxMidiPatchbay PUBLIC "${CMAKE_SOURCE_DIR}/engine/include"
+    target_include_directories(TimoxMidiPatchbay PUBLIC "${CMAKE_SOURCE_DIR}/include"
         PRIVATE "${CMAKE_SOURCE_DIR}/vendor")
     if(TIMOX_ENABLE_WINDOWS_MIDI_SERVICES)
-        include(engine/cmake/MidiLink.cmake)
+        include(cmake/MidiLink.cmake)
         timox_enable_link(TimoxMidiPatchbay)
         target_sources(TimoxVirtualAsioEngine PRIVATE "${MIDI_SOURCE_DIR}/windows_midi_services_backend.cpp")
         target_link_libraries(TimoxVirtualAsioEngine PRIVATE TimoxMidiPatchbay)
         target_compile_definitions(TimoxVirtualAsioEngine PRIVATE TIMOX_ENGINE_MIDI_CLOCK TIMOX_ENGINE_MIDI)
     endif()
-    include(engine/cmake/WindowsMidiServices.cmake)
+    include(cmake/WindowsMidiServices.cmake)
     timox_configure_windows_midi(TimoxVirtualAsioEngine "${MIDI_SOURCE_DIR}/windows_midi_services_backend.cpp")
 
-    add_executable(MidiRoutingGraphTests engine/tests/midi_routing_graph_tests.cpp)
-    add_executable(MidiPatchbayTests engine/tests/midi_patchbay_tests.cpp)
+    add_executable(MidiRoutingGraphTests tests/midi_routing_graph_tests.cpp)
+    add_executable(MidiPatchbayTests tests/midi_patchbay_tests.cpp)
     if(TIMOX_ENABLE_WINDOWS_MIDI_SERVICES)
         target_compile_definitions(MidiPatchbayTests PRIVATE TIMOX_TEST_MIDI_LINK)
     endif()
-    add_executable(AudioTimebaseTests engine/tests/audio_timebase_tests.cpp)
+    add_executable(AudioTimebaseTests tests/audio_timebase_tests.cpp)
     enable_testing()
     foreach(midi_test MidiRoutingGraphTests MidiPatchbayTests AudioTimebaseTests)
         target_link_libraries(${midi_test} PRIVATE TimoxMidiPatchbay)
@@ -938,7 +938,7 @@ add_custom_command(TARGET TimoxVirtualAsioEngine POST_BUILD
         "-DTIMOX_PWAR_CLIENT_VERSION=${TIMOX_PWAR_CLIENT_VERSION}"
         "-DTIMOX_PWAR_CLIENT_REVISION=${TIMOX_PWAR_CLIENT_REVISION}"
         "-DTIMOX_PWAR_CLIENT_SHA256=${TIMOX_PWAR_CLIENT_SHA256}"
-        -P "${CMAKE_SOURCE_DIR}/engine/cmake/WriteBuildInfo.cmake"
+        -P "${CMAKE_SOURCE_DIR}/cmake/WriteBuildInfo.cmake"
     COMMENT "Copying API contracts and writing engine build receipt..."
 )
 
