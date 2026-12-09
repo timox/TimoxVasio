@@ -334,6 +334,31 @@ int wmain(int argc, wchar_t** argv) {
         passed = require(websocket.send(R"({"id":"measure-off","command":"performance.measurements.set","payload":{"enabled":false}})"),
             "WebSocket accepts stage measurement disable") && passed;
         passed = require(acknowledged("measure-off"), "stage measurement disable is acknowledged") && passed;
+        // PWAR/RTP network client: payload validation goes through the API before any launch.
+        const auto errorCode = [&](const std::string& id) {
+            for (int message = 0; message < 32; ++message) {
+                if (websocket.read(websocketMessage) != httplib::ws::Text) return std::string{};
+                const auto response = nlohmann::json::parse(websocketMessage);
+                if (response.value("id", std::string{}) == id)
+                    return response.value("success", true) ? std::string("success") : response["error"].value("code", std::string{});
+            }
+            return std::string{};
+        };
+        const std::string pwarPayload = R"("localAddress":"0.0.0.0","localPort":8321,"peerAddress":"192.0.2.1","peerPort":8321,"maxQueueMs":100)";
+        passed = require(websocket.send(R"({"id":"pwar-udp","command":"pwar.client.start","payload":{)" + pwarPayload +
+            R"(,"protocol":"udp"}})"), "WebSocket accepts a PWAR client start request") && passed;
+        passed = require(errorCode("pwar-udp") == "INVALID_PWAR_CLIENT_CONFIGURATION", "an unknown network protocol is refused") && passed;
+        for (const std::string protocol : {std::string(), std::string(R"(,"protocol":"pwar")"), std::string(R"(,"protocol":"rtp")")}) {
+            passed = require(websocket.send(R"({"id":"pwar-ok","command":"pwar.client.start","payload":{)" + pwarPayload +
+                protocol + "}}"), "WebSocket accepts a valid PWAR client start request") && passed;
+            const auto code = errorCode("pwar-ok");
+            passed = require(code != "INVALID_PWAR_CLIENT_CONFIGURATION" && !code.empty(),
+                "pwar, rtp and an absent protocol pass API validation") && passed;
+        }
+        const auto pwarClient = client.Get("/api/v1/pwar/client");
+        passed = require(pwarClient && pwarClient->status == 200 &&
+            nlohmann::json::parse(pwarClient->body)["client"].contains("protocol"),
+            "GET /api/v1/pwar/client reports the network protocol") && passed;
         passed = require(websocket.send(R"({"id":"reset-test","command":"engine.reset"})"),
             "WebSocket accepts a driver reset request") && passed;
         bool resetAcknowledged = false;

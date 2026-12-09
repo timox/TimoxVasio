@@ -51,7 +51,7 @@ $openApi = Get-Content -LiteralPath $openApiPath -Raw | ConvertFrom-Json -AsHash
 if ($openApi.openapi -ne '3.1.0') { throw 'OpenAPI document must use OpenAPI 3.1.0' }
 if ($openApi.info.title -ne 'TimoxVasio Local Control API' -or $openApi.info.version -ne '1.1.0') { throw 'OpenAPI info metadata is missing or inconsistent' }
 if (-not $api.Contains('openapi-v1.json')) { throw 'API.md does not link to the Swagger/OpenAPI document' }
-foreach ($path in '/api/v1/state', '/api/v1/drivers', '/api/v1/wasapi-devices', '/api/v1/openapi.json', '/api/v1/schemas/api-v1.json', '/api/v1/application-profiles', '/api/v1/ws') {
+foreach ($path in '/api/v1/state', '/api/v1/drivers', '/api/v1/wasapi-devices', '/api/v1/openapi.json', '/api/v1/schemas/api-v1.json', '/api/v1/application-profiles', '/api/v1/ws', '/api/v1/pwar/client') {
     if (-not $openApi.paths.ContainsKey($path)) { throw "OpenAPI document lacks path $path" }
 }
 foreach ($method in 'get', 'put') {
@@ -60,6 +60,9 @@ foreach ($method in 'get', 'put') {
     }
 }
 if (-not $openApi.paths['/api/v1/ws']['get'].ContainsKey('x-websocket')) { throw 'WebSocket operation is not declared in OpenAPI' }
+foreach ($command in 'pwar.client.start', 'pwar.client.stop') {
+    if ($openApi.paths['/api/v1/ws']['get']['x-websocket'].commands -notcontains $command) { throw "WebSocket command $command is not declared in OpenAPI" }
+}
 foreach ($schema in 'State', 'PerformanceMeasurements', 'Drivers', 'StereoPair', 'ApplicationProfiles', 'ReplaceApplicationProfiles', 'ApplicationProfilesUpdate', 'ApplyCommand', 'ClientCommand', 'CorrelationStartCommand', 'CorrelationStopCommand', 'PerformanceMeasurementsSetCommand', 'Response', 'Event') {
     if (-not $openApi.components.schemas.ContainsKey($schema)) { throw "OpenAPI document lacks schema $schema" }
     if (-not $openApi.components.schemas[$schema]['$ref'].StartsWith('./schemas/api-v1.json#')) { throw "OpenAPI schema $schema does not reuse the normative JSON schema" }

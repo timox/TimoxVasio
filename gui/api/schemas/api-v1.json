@@ -3048,6 +3048,88 @@
       },
       "additionalProperties": false
     },
+    "pwarClientStartCommand": {
+      "description": "Start the supervised network audio client (PwarAsioClient.exe) on the TimoxVasio ASIO endpoint. protocol pwar (default) uses PWAR packets for a PWAR Linux peer; rtp uses RTP L24 big-endian stereo 48 kHz, payload type 127, 48 frames per packet, for PipeWire libpipewire-module-rtp-source/rtp-sink. Errors: INVALID_PWAR_CLIENT_CONFIGURATION, AUDIO_ENGINE_NOT_RUNNING, PWAR_CLIENT_START_FAILED. The result carries accepted and client (same object as GET /api/v1/pwar/client).",
+      "type": "object",
+      "required": [
+        "id",
+        "command",
+        "payload"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "command": {
+          "const": "pwar.client.start"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "localAddress",
+            "localPort",
+            "peerAddress",
+            "peerPort",
+            "maxQueueMs"
+          ],
+          "properties": {
+            "localAddress": {
+              "type": "string",
+              "description": "IPv4 address to listen on; 0.0.0.0 for all interfaces"
+            },
+            "localPort": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "peerAddress": {
+              "type": "string",
+              "description": "IPv4 address of the Linux peer; only its datagrams are accepted"
+            },
+            "peerPort": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "maxQueueMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2000
+            },
+            "protocol": {
+              "enum": [
+                "pwar",
+                "rtp"
+              ],
+              "default": "pwar"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "pwarClientStopCommand": {
+      "description": "Stop the supervised network audio client. Errors: INVALID_PWAR_CLIENT_COMMAND, PWAR_CLIENT_STOP_FAILED.",
+      "type": "object",
+      "required": [
+        "id",
+        "command"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "command": {
+          "const": "pwar.client.stop"
+        }
+      },
+      "additionalProperties": false
+    },
     "clientCommand": {
       "oneOf": [
         {
@@ -3085,6 +3167,12 @@
         },
         {
           "$ref": "#/definitions/performanceMeasurementsSetCommand"
+        },
+        {
+          "$ref": "#/definitions/pwarClientStartCommand"
+        },
+        {
+          "$ref": "#/definitions/pwarClientStopCommand"
         }
       ]
     },
@@ -3113,6 +3201,10 @@
               "properties": {
                 "accepted": {
                   "const": true
+                },
+                "client": {
+                  "type": "object",
+                  "description": "pwar.client.start/stop: supervisor snapshot"
                 }
               },
               "additionalProperties": false

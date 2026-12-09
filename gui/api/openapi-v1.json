@@ -82,6 +82,64 @@
         }
       }
     },
+    "/api/v1/pwar/client": {
+      "get": {
+        "operationId": "getPwarClient",
+        "summary": "Read the supervised network audio client (PWAR or RTP)",
+        "description": "Supervisor snapshot: state, pid, protocol (pwar or rtp), localAddress, localPort, peerAddress, peerPort, maxQueueMs, the client's own status counters, error and stderrTail. Also pushed as the pwar.client.status WebSocket event. Start and stop with the pwar.client.start and pwar.client.stop WebSocket commands.",
+        "responses": {
+          "200": {
+            "description": "Current snapshot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "client"
+                  ],
+                  "properties": {
+                    "client": {
+                      "type": "object",
+                      "required": [
+                        "state",
+                        "protocol",
+                        "localAddress",
+                        "localPort",
+                        "peerAddress",
+                        "peerPort"
+                      ],
+                      "properties": {
+                        "state": {
+                          "type": "string"
+                        },
+                        "protocol": {
+                          "enum": [
+                            "pwar",
+                            "rtp"
+                          ]
+                        },
+                        "localAddress": {
+                          "type": "string"
+                        },
+                        "localPort": {
+                          "type": "integer"
+                        },
+                        "peerAddress": {
+                          "type": "string"
+                        },
+                        "peerPort": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/pwar": {
       "get": {
         "operationId": "getPwarSettings",
@@ -636,7 +694,9 @@
             "audio.recording.start",
             "audio.recording.stop",
             "client.routing.publish",
-            "performance.measurements.set"
+            "performance.measurements.set",
+            "pwar.client.start",
+            "pwar.client.stop"
           ],
           "events": [
             "engine.status",
