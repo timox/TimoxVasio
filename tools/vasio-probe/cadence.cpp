@@ -1,6 +1,7 @@
 #include "cadence.h"
 #include "cadence_stats.h"
 #include "clock_regression.h"
+#include "system_time_stats.h"
 #include "callback_ring.h"
 #include "driver_registry.h"
 #include "asiolist.h"
@@ -20,6 +21,13 @@
 namespace {
 using Json = nlohmann::json;
 enum : std::uint32_t { Callback = 1, Message = 2, RateChanged = 3 };
+
+// ASIOTimeStamp and ASIOSamples share the {hi, lo} layout without NATIVE_INT64.
+template <typename Split>
+std::uint64_t joinAsio64(const Split& value) noexcept {
+    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(value.hi)) << 32) |
+        static_cast<std::uint32_t>(value.lo);
+}
 
 std::uint64_t tick() noexcept {
     LARGE_INTEGER qpc{};
@@ -61,15 +69,17 @@ ASIOTime* onTimeInfo(ASIOTime* time, long index, ASIOBool) noexcept {
     if (!context) return time;
     const auto timestamp = tick();
     clearOutput(context, index);
-    std::uint64_t position = 0;
-    bool valid = false;
+    ProbeCallbackEvent event{timestamp, Callback, static_cast<std::int32_t>(index)};
     if (time && (time->timeInfo.flags & kSamplePositionValid)) {
-        position = (static_cast<std::uint64_t>(time->timeInfo.samplePosition.hi) << 32) |
-            static_cast<std::uint32_t>(time->timeInfo.samplePosition.lo);
-        valid = true;
+        event.samplePosition = joinAsio64(time->timeInfo.samplePosition);
+        event.positionValid = true;
+    }
+    if (time && (time->timeInfo.flags & kSystemTimeValid)) {
+        event.systemTimeNs = joinAsio64(time->timeInfo.systemTime);
+        event.systemTimeValid = true;
     }
     context->callbacks.fetch_add(1, std::memory_order_relaxed);
-    context->push({timestamp, Callback, static_cast<std::int32_t>(index), position, valid});
+    context->push(event);
     return time;
 }
 
@@ -128,6 +138,7 @@ Json runCadence(AsioDriverList& drivers, const std::string& driverName,
     const auto maxDuplicates = limits.at("maxDuplicateCallbacks").get<std::uint64_t>();
     const auto maxPositionErrors = limits.at("maxPositionStepErrors").get<std::uint64_t>();
     const auto minCallbacks = limits.at("minCallbacks").get<std::uint64_t>();
+    const auto maxSystemTimeBackwardSteps = limits.value("maxSystemTimeBackwardSteps", std::uint64_t{0});
     if (maxJitterFraction <= 0 || minCallbacks < 2 || durationSeconds == 0) {
         report["error"] = "invalid cadence thresholds or duration";
         report["finishedQpc"] = tick();
@@ -219,15 +230,18 @@ Json runCadence(AsioDriverList& drivers, const std::string& driverName,
     }
     std::vector<CadenceSample> samples;
     std::vector<std::uint64_t> callbackQpcs;
+    std::vector<std::uint64_t> callbackSystemTimes;
     std::uint64_t callbacksWithoutPosition = 0;
     std::thread writer([&] {
         ProbeCallbackEvent event{};
         const auto consume = [&] {
             eventFile << Json{{"qpc", event.qpc}, {"kind", event.kind},
                 {"value", event.value}, {"samplePosition", event.samplePosition},
-                {"positionValid", event.positionValid}}.dump() << '\n';
+                {"positionValid", event.positionValid}, {"systemTimeNs", event.systemTimeNs},
+                {"systemTimeValid", event.systemTimeValid}}.dump() << '\n';
             if (event.kind == Callback) {
                 callbackQpcs.push_back(event.qpc);
+                if (event.systemTimeValid) callbackSystemTimes.push_back(event.systemTimeNs);
                 if (event.positionValid) samples.push_back({event.qpc, event.samplePosition});
                 else ++callbacksWithoutPosition;
             }
@@ -242,6 +256,7 @@ Json runCadence(AsioDriverList& drivers, const std::string& driverName,
     const bool running = driver->start() == ASE_OK;
     const auto runStarted = tick();
     std::vector<CadenceSample> polledPositions;
+    std::vector<std::uint64_t> polledSystemTimes;
     std::uint64_t positionQueryFailures = 0;
     if (running) {
         const auto deadline = runStarted + static_cast<std::uint64_t>(durationSeconds) * frequency;
@@ -250,9 +265,8 @@ Json runCadence(AsioDriverList& drivers, const std::string& driverName,
             ASIOTimeStamp systemTime{};
             const auto queriedQpc = tick();
             if (driver->getSamplePosition(&position, &systemTime) == ASE_OK) {
-                const auto frames = (static_cast<std::uint64_t>(static_cast<std::uint32_t>(position.hi)) << 32) |
-                    static_cast<std::uint32_t>(position.lo);
-                polledPositions.push_back({queriedQpc, frames});
+                polledPositions.push_back({queriedQpc, joinAsio64(position)});
+                polledSystemTimes.push_back(joinAsio64(systemTime));
             } else {
                 ++positionQueryFailures;
             }
@@ -272,9 +286,10 @@ Json runCadence(AsioDriverList& drivers, const std::string& driverName,
     const auto pollPath = eventPath + ".polls.jsonl";
     std::ofstream pollFile(pollPath, std::ios::binary | std::ios::trunc);
     if (pollFile) {
-        for (const auto& sample : polledPositions)
-            pollFile << "{\"qpc\":" << sample.qpc << ",\"samplePosition\":" <<
-                sample.position << "}\n";
+        for (std::size_t index = 0; index < polledPositions.size(); ++index)
+            pollFile << "{\"qpc\":" << polledPositions[index].qpc << ",\"samplePosition\":" <<
+                polledPositions[index].position << ",\"systemTimeNs\":" <<
+                polledSystemTimes[index] << "}\n";
         pollFile.flush();
     }
     const bool pollsSaved = pollFile && pollFile.good();
@@ -367,6 +382,20 @@ Json runCadence(AsioDriverList& drivers, const std::string& driverName,
         {"blockStandardErrorPpm", regression.blockStandardErrorPpm},
         {"endpointQuantizationBoundPpm", regression.endpointQuantizationBoundPpm},
         {"uncertaintyMethod", "max(2 x standard error across non-overlapping blocks, two-buffer endpoint quantization bound); empirical interval, not a calibrated confidence interval"}};
+    const auto callbackClock = summarizeSystemTime(callbackSystemTimes);
+    const auto polledClock = summarizeSystemTime(polledSystemTimes);
+    const auto clockJson = [](const SystemTimeSummary& summary) {
+        return Json{{"samples", summary.samples}, {"backwardSteps", summary.backwardSteps},
+            {"maxBackwardNs", summary.maxBackwardNs}, {"repeatedSteps", summary.repeatedSteps}};
+    };
+    report["driverSystemTime"] = {{"callbacks", clockJson(callbackClock)},
+        {"polling", clockJson(polledClock)},
+        {"maxBackwardSteps", maxSystemTimeBackwardSteps},
+        {"meaning", "ASIOTimeStamp systemTime in the order read: from TimeInfo callbacks with kSystemTimeValid, and from ASIOGetSamplePosition polls. A step back breaks hosts that accumulate it into their own clock (cpal 0.18.2, RustAudio/cpal#1396)."}};
+    if (callbackClock.backwardSteps + polledClock.backwardSteps > maxSystemTimeBackwardSteps)
+        report["findings"].push_back({{"code", "systemtime-backwards"},
+            {"callbackSteps", callbackClock.backwardSteps}, {"pollingSteps", polledClock.backwardSteps},
+            {"maxBackwardNs", (std::max)(callbackClock.maxBackwardNs, polledClock.maxBackwardNs)}});
     report["timeInfoAvailable"] = stats.callbackCount >= minCallbacks &&
         callbacksWithoutPosition == 0;
     if (callbacksWithoutPosition && callbackQpcs.size() >= minCallbacks &&
