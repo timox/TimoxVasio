@@ -26,3 +26,22 @@ test('the port meter bar follows the last peak and a marker shows the held peak'
         expect(container.querySelector('.patchbay-signal-meter-hold')).toBeNull();
     } finally { await act(async () => root.unmount()); container.remove(); }
 });
+
+test('while a cable is drawn, only allowed destination rows become drop zones', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement('div'); document.body.appendChild(container);
+    const root = createRoot(container);
+    const render = draggedSource => act(async () => root.render(<PatchbayPorts draggedSource={draggedSource}
+        groups={[{ id: 'card', label: 'Card', kind: 'physical-output', endpoints: [{ id: 'in1', name: 'In 1' }, { id: 'in2', name: 'In 2' }] }]}
+        side="destination" allLinkedDestinations={new Set()} isConnectionAllowed={(source, destination) => destination === 'in1'}
+        sourceKindOf={() => 'virtual-output'} selectSource={() => {}} connect={() => {}} meters={{}} />));
+    const zone = id => container.querySelector(`[data-port-id="${id}"]`).classList.contains('drop-target');
+    try {
+        await render(null);
+        expect(zone('in1')).toBe(false);
+        await render('app-out');
+        expect(zone('in1')).toBe(true);
+        expect(zone('in2')).toBe(false);
+        expect(container.querySelector('.patchbay-flow-handle')).not.toBeNull();
+    } finally { await act(async () => root.unmount()); container.remove(); }
+});

@@ -85,7 +85,7 @@ const PatchbayAutoFit = ({ visibleKey }) => {
     return null;
 };
 const PatchbayCanvas = ({ modelNodes, edges, visibleKey, layoutResetVersion, onSavePosition,
-    disabled, validConnection, onConnect, onReconnect, onEdgeClick, onPaneContextMenu,
+    disabled, validConnection, onConnect, onConnectStart, onConnectEnd, onReconnect, onEdgeClick, onPaneContextMenu,
     onNodeContextMenu, onEdgeContextMenu }) => {
     const [nodes, setNodes, applyNodeChanges] = useNodesState(modelNodes);
     // Zones follow the measured size of their block: placed again whenever it changes.
@@ -122,7 +122,7 @@ const PatchbayCanvas = ({ modelNodes, edges, visibleKey, layoutResetVersion, onS
         edgesReconnectable={!disabled} isValidConnection={validConnection}
         onNodesChange={onNodesChange}
         onNodeDragStop={(event, node) => onSavePosition(node.id, node.position)}
-        onConnect={onConnect} onReconnect={onReconnect}
+        onConnect={onConnect} onConnectStart={onConnectStart} onConnectEnd={onConnectEnd} onReconnect={onReconnect}
         onEdgeClick={(event, edge) => onEdgeClick(edge.id)}
         onPaneContextMenu={event => { event.preventDefault(); onPaneContextMenu(event); }}
         onNodeContextMenu={(event, node) => { event.preventDefault(); if (!node.data.hostOnly) onNodeContextMenu(event, node.id); }}
@@ -246,6 +246,8 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     const [blockAppearance, setBlockAppearance] = useState(readBlockAppearance);
     const [layoutResetVersion, setLayoutResetVersion] = useState(0);
     const [editingNodeKey, setEditingNodeKey] = useState(null);
+    // Source handle of the cable being drawn: destination rows become drop zones meanwhile.
+    const [draggedSource, setDraggedSource] = useState(null);
     const [renameDraft, setRenameDraft] = useState('');
     const [selectedNodeKey, setSelectedNodeKey] = useState(null);
     const [connectionDialogOpen, setConnectionDialogOpen] = useState(false);
@@ -434,6 +436,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         .flatMap(group => group.endpoints.map(endpoint => endpoint.id)));
     const sourceMap = new Map(sourceGroups.flatMap(group => group.endpoints.map(endpoint => [endpoint.id, group.kind])));
     const selectedKind = sourceMap.get(selectedSourceId);
+    const sourceKindOf = sourceId => sourceMap.get(sourceId);
     const selectedRoute = routes.find(route => route.id === selectedRouteId);
     const matrixSource = selectedRoute ? sourceGroupByEndpoint.get(selectedRoute.sourceEndpointId) : null;
     const matrixDestination = selectedRoute ? destinationGroupByEndpoint.get(selectedRoute.destinationEndpointId) : null;
@@ -595,7 +598,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                 setNodeLayout(current => ({ ...current, [nodeKey]: { ...layoutFor(nodeKey, current), label } }));
                 setEditingNodeKey(null);
             }}
-            portActions={{ allLinkedDestinations, selectedSourceId, selectedKind, isConnectionAllowed, selectedRoute, disabled, selectSource, connect, meters, routingCapabilities }} />;
+            portActions={{ allLinkedDestinations, selectedSourceId, selectedKind, sourceKindOf, draggedSource, isConnectionAllowed, selectedRoute, disabled, selectSource, connect, meters, routingCapabilities }} />;
     };
 
     const contextMenuSections = [];
@@ -946,6 +949,8 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                 visibleKey={flowNodes.length ? visibleKey : ''} layoutResetVersion={layoutResetVersion}
                 disabled={disabled} validConnection={validFlowConnection}
                 onSavePosition={saveNodePosition}
+                onConnectStart={(event, { handleId, handleType }) => setDraggedSource(handleType === 'source' ? handleId : null)}
+                onConnectEnd={() => setDraggedSource(null)}
                 onConnect={connection => {
                     if (!disabled && validFlowConnection(connection))
                         onToggleRoute(connection.sourceHandle, connection.targetHandle);

@@ -1,5 +1,11 @@
 # Journal du système de design
 
+## 2026-12-09 · 1.3.4 · Vumètres de port et dépôt des câbles
+
+- Le vumètre d’un port montre deux valeurs : la barre suit le dernier niveau de crête, et un trait marque la crête maintenue, qui retombe de 12 dB/s. Le libellé en dBFS reste sur la crête maintenue. Nouveaux jetons `--meter-hold` (`var(--text-primary)` dans les deux thèmes), `--meter-hold-width` (2 px) et `--meter-hold-height` (piste + 4 px). Contraste du trait sur la piste : 12,9:1 en clair, 5,5:1 en sombre.
+- Pendant le tracé d’un câble, toute la ligne d’un port de destination autorisé accepte le câble, et la ligne survolée prend la teinte du bloc à 18 %. Hors tracé, rien ne change.
+- `tokens.json` enregistre `--midi-monitor-panel-width` et `--midi-monitor-panel-max-width`, qui n’existaient que dans `tokens.css`.
+
 ## 2026-12-03 · 1.3.2-alpha.1 · Graphe MIDI
 
 - Le graphe MIDI reprend le fond, les blocs, les ports, les câbles « circuit » et les commandes de zoom du routage audio. Les palettes existantes distinguent les catégories MIDI dans les deux thèmes.
