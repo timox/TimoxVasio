@@ -13,6 +13,7 @@
     "maxMissingCallbacks": 0,
     "maxDuplicateCallbacks": 0,
     "maxPositionStepErrors": 0,
+    "maxSystemTimeBackwardSteps": 0,
     "minCallbacks": 3
   },
   "clockComparison": {
