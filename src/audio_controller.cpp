@@ -1,4 +1,5 @@
 #include "audio_controller.h"
+#include "audio_change_description.h"
 #include "audio_session_notifications.h"
 #include "software_clock_limits.h"
 
@@ -1052,8 +1053,10 @@ void AudioController::Run() noexcept {
             const bool devicesChanged = waitResult == WAIT_OBJECT_0 + deviceWakeIndex ||
                 waitResult == WAIT_OBJECT_0 + windowsDeviceIndex;
             const bool audioTriggered = devicesChanged || waitResult == WAIT_OBJECT_0 + audioWakeIndex;
-            if (devicesChanged) { Log(false, "Windows reported a device change"); sessionNotifications.Refresh(); }
-            else if (audioTriggered) Log(false, "Audio bridge, process or session event");
+            if (devicesChanged) sessionNotifications.Refresh();
+            // Logged at the end of this pass: what the event actually changed, not only that it happened.
+            std::optional<AudioControllerSnapshot> beforeEvent;
+            if (audioTriggered) beforeEvent = Snapshot();
             if (asioKey && waitResult == WAIT_OBJECT_0 + asioDriversIndex) {
                 Log(false, "Windows reported a change of the installed ASIO drivers");
                 if (!watchAsioDrivers()) Log(true, "ASIO driver registry watch could not be renewed");
@@ -1168,6 +1171,9 @@ void AudioController::Run() noexcept {
                     }
                 }
             }
+            if (beforeEvent)
+                for (const auto& change : DescribeAudioChanges(*beforeEvent, Snapshot()))
+                    Log(false, (devicesChanged ? "Windows device change: " : "Audio event: ") + change);
             bool shouldStop = false;
             {
                 std::lock_guard<std::mutex> lock(queueMutex_);

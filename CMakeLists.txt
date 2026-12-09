@@ -819,6 +819,13 @@ if(WIN32)
         ole32 oleaut32 winmm user32
     )
 
+    add_executable(AudioChangeDescriptionTests ${CMAKE_SOURCE_DIR}/tests/audio_change_description_tests.cpp)
+    target_include_directories(AudioChangeDescriptionTests PRIVATE ${INCLUDE_DIR} ${SRC_DIR}
+        ${ASIO_SDK_PATH}/common ${ASIO_SDK_PATH}/host ${ASIO_SDK_PATH}/host/pc ${CMAKE_SOURCE_DIR}/vendor
+        ${CMAKE_SOURCE_DIR}/native-windows-audio/include)
+    target_compile_definitions(AudioChangeDescriptionTests PRIVATE NOMINMAX)
+    add_test(NAME AudioChangeDescriptionTests COMMAND AudioChangeDescriptionTests)
+
     add_executable(ApplicationProfilesApiTests
         ${CMAKE_SOURCE_DIR}/tests/application_profiles_api_tests.cpp
         ${SRC_DIR}/control_api_server.cpp
