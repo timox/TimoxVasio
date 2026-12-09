@@ -1,4 +1,5 @@
 #include "pwar_client_supervisor.h"
+#include "pwar_start_request.h"
 
 #include <bcrypt.h>
 #include <nlohmann/json.hpp>
@@ -16,7 +17,6 @@ using Json = nlohmann::json;
 constexpr char kExpectedClientSha256[] = TIMOX_PWAR_CLIENT_SHA256;
 static_assert(sizeof(kExpectedClientSha256) == 1 || sizeof(kExpectedClientSha256) == 65,
               "A configured PWAR module requires a SHA-256 pin");
-constexpr wchar_t kDriverClsid[] = L"{A4D39126-78CB-4D89-9E0A-54494D4F5856}";
 constexpr std::size_t kMaximumLineBytes = 16384;
 constexpr DWORD kStopTimeoutMs = 5000;
 
@@ -63,10 +63,6 @@ std::wstring quoteArgument(const std::wstring& value) {
     result.append(backslashes * 2, L'\\');
     result.push_back(L'"');
     return result;
-}
-
-std::wstring numberArgument(std::uint32_t value) {
-    return std::to_wstring(value);
 }
 
 bool hashClient(const std::filesystem::path& path, std::string& result, std::string& error) {
@@ -181,8 +177,9 @@ bool PwarClientSupervisor::Start(const Network& network, std::uint32_t maxQueueM
 bool PwarClientSupervisor::startLocked(const Network& network, std::uint32_t maxQueueMs, std::string& error) {
     error.clear();
     if (!validPeerAddress(network.peerAddress) || !validPeerAddress(network.localAddress) ||
-        !network.localPort || !network.peerPort || maxQueueMs < 1 || maxQueueMs > 2000) {
-        error = "Local and remote addresses must be IPv4, ports 1 to 65535, queue age 1 to 2000 ms";
+        !network.localPort || !network.peerPort || maxQueueMs < 1 || maxQueueMs > 2000 ||
+        (network.protocol != "pwar" && network.protocol != "rtp")) {
+        error = "Local and remote addresses must be IPv4, ports 1 to 65535, queue age 1 to 2000 ms, protocol pwar or rtp";
         return false;
     }
     {
@@ -239,14 +236,8 @@ bool PwarClientSupervisor::startLocked(const Network& network, std::uint32_t max
         DeleteProcThreadAttributeList(attributeList); closeLocal(); return false;
     }
 
-    const auto wide = [](const std::string& text) { return std::wstring(text.begin(), text.end()); };
-    std::wstring command = quoteArgument(clientPath.wstring()) + L" --driver-clsid " +
-        kDriverClsid + L" --peer " + wide(network.peerAddress) +
-        L" --peer-port " + numberArgument(network.peerPort) +
-        L" --local-address " + wide(network.localAddress) +
-        L" --local-port " + numberArgument(network.localPort) +
-        L" --max-queue-ms " + numberArgument(maxQueueMs) + L" --stdio";
-    log(false, "Launching " + clientPath.string() + ": listen UDP " + network.localAddress + ":" +
+    std::wstring command = quoteArgument(clientPath.wstring()) + PwarClientArguments(network, maxQueueMs);
+    log(false, "Launching " + clientPath.string() + " (" + network.protocol + "): listen UDP " + network.localAddress + ":" +
         std::to_string(network.localPort) + ", send to UDP " + network.peerAddress + ":" +
         std::to_string(network.peerPort) + ", queue " + std::to_string(maxQueueMs) + " ms");
     std::vector<wchar_t> mutableCommand(command.begin(), command.end());
@@ -404,7 +395,7 @@ nlohmann::json PwarClientSupervisor::Snapshot() const {
     Json snapshot{{"available", process_ != nullptr && !processExited_},
         {"pid", processId_ ? Json(processId_) : Json(nullptr)},
         {"state", state_}, {"peerAddress", network_.peerAddress}, {"peerPort", network_.peerPort},
-        {"localAddress", network_.localAddress}, {"localPort", network_.localPort}, {"channels", 2}, {"sampleRate", 48000},
+        {"localAddress", network_.localAddress}, {"localPort", network_.localPort}, {"protocol", network_.protocol}, {"channels", 2}, {"sampleRate", 48000},
         {"maxQueueMs", maxQueueMs_}, {"latencyMs", nullptr}, {"driftPpm", nullptr},
         {"status", std::move(status)}, {"error", error_.empty() ? Json(nullptr) : Json(error_)},
         {"stderrTail", stderrTail_}};

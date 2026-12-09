@@ -457,6 +457,9 @@ if(WIN32)
     add_executable(AsioErrorTests tests/asio_error_tests.cpp)
     target_include_directories(AsioErrorTests PRIVATE ${SRC_DIR})
     target_include_directories(PwarConfigurationStoreTests PRIVATE ${SRC_DIR})
+    add_executable(PwarStartRequestTests tests/pwar_start_request_tests.cpp)
+    target_include_directories(PwarStartRequestTests PRIVATE ${SRC_DIR} ${INCLUDE_DIR} ${CMAKE_SOURCE_DIR}/vendor)
+    add_test(NAME PwarStartRequestTests COMMAND PwarStartRequestTests)
 
     add_executable(SoftwareClockHostTests
         tests/software_clock_host_tests.cpp

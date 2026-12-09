@@ -16,6 +16,7 @@
 #include "engine_diagnostics.h"
 #include "pwar_configuration_store.h"
 #include "pwar_client_supervisor.h"
+#include "pwar_start_request.h"
 
 #include <windows.h>
 #include <winternl.h>
@@ -1343,30 +1344,19 @@ struct ControlApiServer::Impl {
             return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
         }
         if (request["command"] == "pwar.client.start") {
-            const auto unsignedField = [&](const char* name, std::uint64_t minimum, std::uint64_t maximum) {
-                const auto& payload = request["payload"];
-                return payload.contains(name) && payload[name].is_number_unsigned() &&
-                    payload[name].get<std::uint64_t>() >= minimum && payload[name].get<std::uint64_t>() <= maximum;
-            };
-            if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object() ||
-                request["payload"].size() != 5 ||
-                !request["payload"].contains("localAddress") || !request["payload"]["localAddress"].is_string() ||
-                !request["payload"].contains("peerAddress") || !request["payload"]["peerAddress"].is_string() ||
-                !unsignedField("localPort", 1, 65535) || !unsignedField("peerPort", 1, 65535) ||
-                !unsignedField("maxQueueMs", 1, 2000))
+            PwarClientSupervisor::Network network;
+            std::uint32_t maxQueueMs = 0;
+            if (request.size() != 3 || !request.contains("payload") ||
+                !ParsePwarStartPayload(request["payload"], network, maxQueueMs))
                 return errorEnvelope(id, "INVALID_PWAR_CLIENT_CONFIGURATION",
-                    "Expected payload.localAddress, localPort, peerAddress, peerPort and maxQueueMs", "validate");
+                    "Expected payload.localAddress, localPort, peerAddress, peerPort, maxQueueMs and optional protocol (pwar or rtp)", "validate");
             if (controller.Snapshot().state != "running") {
                 diagnostics.Write(EngineDiagnostics::Level::Error, "pwar-client", "Start refused: the Timox audio engine is not running");
                 return errorEnvelope(id, "AUDIO_ENGINE_NOT_RUNNING",
                     "Start the Timox audio engine before starting the PWAR ASIO client", "start");
             }
-            const auto& payload = request["payload"];
-            const PwarClientSupervisor::Network network{payload["localAddress"].get<std::string>(),
-                payload["localPort"].get<std::uint16_t>(), payload["peerAddress"].get<std::string>(),
-                payload["peerPort"].get<std::uint16_t>()};
             std::string error;
-            if (!pwarClient.Start(network, payload["maxQueueMs"].get<std::uint32_t>(), error))
+            if (!pwarClient.Start(network, maxQueueMs, error))
                 return errorEnvelope(id, "PWAR_CLIENT_START_FAILED", error, "start");
             return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}, {"client", pwarClient.Snapshot()}}}};
         }

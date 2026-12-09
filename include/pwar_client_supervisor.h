@@ -19,7 +19,7 @@ public:
     PwarClientSupervisor& operator=(const PwarClientSupervisor&) = delete;
 
     struct Network { std::string localAddress = "0.0.0.0"; std::uint16_t localPort = 8321;
-        std::string peerAddress; std::uint16_t peerPort = 8321; };
+        std::string peerAddress; std::uint16_t peerPort = 8321; std::string protocol = "pwar"; };
     bool Start(const Network& network, std::uint32_t maxQueueMs, std::string& error);
     bool Stop(std::string& error) noexcept;
     bool RequestStatus(std::string& error);
