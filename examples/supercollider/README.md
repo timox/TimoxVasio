@@ -41,7 +41,7 @@ Depuis la racine du dépôt, dans PowerShell :
 | Renoise OUT **3–4** (départ) | scsynth IN **11–12** |
 | scsynth OUT **5–6** (signal traité) | Renoise IN **1–2** |
 
-Dans **Routing**, le profil **scsynth.exe** doit disposer d’au moins **12 entrées et 6 sorties** pour ce câblage. Créez les deux liaisons stéréo (dans la 1.3.3 publiée, validez-les avec **Apply configuration**).
+Dans **Routing**, le profil **scsynth.exe** doit disposer d’au moins **12 entrées et 6 sorties** pour ce câblage. Créez les deux liaisons stéréo (jusqu'à la 1.3.3, validez-les avec **Apply configuration**).
 
 ### 4. Configurer le mixeur Renoise
 

@@ -25,7 +25,7 @@ So I wrote a driver that each application sees as a normal ASIO device, plus an 
                        TimoxVasio interface
 ```
 
-[Installation guide](docs/INSTALL.en.md) · [1.3.3 release notes](docs/RELEASE_NOTES_v1.3.3.en.md) · [Changelog](CHANGELOG.md)
+[Installation guide](docs/INSTALL.en.md) · [1.3.4 release notes](docs/RELEASE_NOTES_v1.3.4.en.md) · [Changelog](CHANGELOG.md)
 
 | Component | File | Role |
 |---|---|---|
@@ -47,7 +47,7 @@ The engine opens the physical ASIO driver you choose and uses its sample rate an
 - Optional: SSL 12 Direct Control, and PWAR, a relay to Linux PipeWire (alpha)
 - Tested with **Ableton Live, Renoise and Mixxx**
 
-On `main`, not yet released: routing changes apply immediately, with no **Apply configuration** button, and the PWAR client is configurable. See the [changelog](CHANGELOG.md) and the [features guide](docs/FONCTIONS.en.md).
+Since 1.3.4, routing changes apply immediately, with no **Apply configuration** button, and the PWAR client is configurable. See the [changelog](CHANGELOG.md) and the [features guide](docs/FONCTIONS.en.md).
 
 ## Not there yet
 
