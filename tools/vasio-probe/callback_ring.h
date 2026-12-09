@@ -11,6 +11,8 @@ struct ProbeCallbackEvent {
     std::int32_t value = 0;
     std::uint64_t samplePosition = 0;
     bool positionValid = false;
+    std::uint64_t systemTimeNs = 0;  // driver's ASIOTimeStamp, cadence mode only
+    bool systemTimeValid = false;
     std::uint64_t counter = 0;
     std::uint32_t corrupted = 0;
     std::uint32_t missing = 0;

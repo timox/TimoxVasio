@@ -1,5 +1,6 @@
 #include "cadence_stats.h"
 #include "clock_regression.h"
+#include "system_time_stats.h"
 #include <cmath>
 #include <vector>
 
@@ -37,4 +38,17 @@ int main() {
     auto backwards = quantized;
     backwards[100].position = backwards[99].position - 1;
     if (estimateClockRegression(backwards, 48000, 480, 1000000, 10).available) return 14;
+
+    // Driver systemTime: QPC-derived values only advance; a coarse clock repeats
+    // a value at a short buffer, which is not a fault.
+    const auto steady = summarizeSystemTime({1000000, 2333333, 3666666, 3666666, 5000000});
+    if (steady.samples != 5 || steady.backwardSteps != 0 || steady.repeatedSteps != 1) return 15;
+    if (steady.maxBackwardNs != 0) return 16;
+
+    // A driver whose systemTime steps back (Focusrite USB ASIO against cpal
+    // 0.18.2): every step back is counted and the largest one is kept.
+    const auto stepping = summarizeSystemTime({10000000, 15000000, 14000000, 20000000, 19999000, 25000000});
+    if (stepping.backwardSteps != 2) return 17;
+    if (stepping.maxBackwardNs != 1000000) return 18;
+    if (summarizeSystemTime({}).samples != 0 || summarizeSystemTime({7}).backwardSteps != 0) return 19;
 }
