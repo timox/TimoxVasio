@@ -18,25 +18,25 @@ const stable = version === productVersion;
 const root = path.resolve(__dirname, '..');
 const file = name => path.join(root, name);
 
-// Files are rewritten only when their content changes, so a partial bump can be completed.
-function write(name, text) {
-    if (fs.readFileSync(file(name), 'utf8') !== text) fs.writeFileSync(file(name), text);
-}
 function editText(name, edits) {
     let text = fs.readFileSync(file(name), 'utf8');
     for (const [pattern, replacement] of edits) {
         if (!pattern.test(text)) throw new Error(`${name}: ${pattern} not found`);
         text = text.replace(pattern, replacement);
     }
-    write(name, text);
+    fs.writeFileSync(file(name), text);
 }
 function editJson(name, edit) {
     const data = JSON.parse(fs.readFileSync(file(name), 'utf8'));
     edit(data);
-    write(name, JSON.stringify(data, null, 2) + '\n');
+    fs.writeFileSync(file(name), JSON.stringify(data, null, 2) + '\n');
 }
 
 const current = JSON.parse(fs.readFileSync(file('gui/package.json'), 'utf8')).version;
+if (current === version) {
+    console.log(`Version already ${version}; nothing to change.`);
+    process.exit(0);
+}
 
 editJson('gui/package.json', data => { data.version = version; });
 editJson('gui/package-lock.json', data => {
@@ -63,4 +63,4 @@ editText('cmake/EngineVersion.cmake', [
 editText('gui/src/release-info.js', [
     [/(id: 'engine',[^}]*?version: ')[^']*(')/, `$1${version}$2`]
 ]);
-console.log(`Version ${current === version ? version : `${current} -> ${version}`} (${stable ? 'stable' : 'alpha'}); all version files aligned.`);
+console.log(`Version ${current} -> ${version} (${stable ? 'stable' : 'alpha'}).`);

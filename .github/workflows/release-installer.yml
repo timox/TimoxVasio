@@ -44,24 +44,20 @@ jobs:
           cache-dependency-path: gui/package-lock.json
 
       - name: Fixer la version
+        if: inputs.version != ''
         env:
           VERSION: ${{ inputs.version }}
         run: |
-          # Sans saisie, la version de gui/package.json est reportée dans les autres fichiers.
-          $version = $env:VERSION
-          if ($version) {
-            if (git ls-remote --tags origin "refs/tags/v$version") { throw "Le tag v$version existe déjà : choisis une version plus récente." }
-          } else {
-            $version = (Get-Content gui/package.json -Raw | ConvertFrom-Json).version
-          }
-          node scripts/set-version.cjs $version
+          if ('${{ github.ref_type }}' -ne 'branch') { throw "Choisir une branche pour fixer la version (ref actuelle : ${{ github.ref_name }})." }
+          $tag = "v$env:VERSION"
+          if (git ls-remote --tags origin "refs/tags/$tag") { throw "Le tag $tag existe déjà : choisis une version plus récente." }
+          node scripts/set-version.cjs $env:VERSION
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           git diff --quiet
           if ($LASTEXITCODE -ne 0) {
-            if ('${{ github.ref_type }}' -ne 'branch') { throw "Choisir une branche pour enregistrer la version (ref actuelle : ${{ github.ref_name }})." }
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git commit -am "Version $version"
+            git commit -am "Version $env:VERSION"
             git push origin "HEAD:${{ github.ref_name }}"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
