@@ -410,9 +410,9 @@ export function EngineClientProvider({ applicationProductName, children }) {
             await onApplied();
             setNotice(confirmed.engine.state === 'running'
                 ? 'Configuration applied. Audio engine running.'
-                : confirmed.engine.state === 'stopped' && merged.routes.length === 0
-                    ? 'Configuration applied. Audio engine stopped.'
-                : confirmed.engine.state === 'stopped' && !confirmed.routes.length
+                : confirmed.engine.state === 'idle' && merged.routes.length === 0
+                    ? 'Configuration applied. The audio engine starts when an application uses TimoxVasio.'
+                : ['idle', 'stopped'].includes(confirmed.engine.state) && !confirmed.routes.length
                     ? 'Configured routes are waiting for their application channels to open.'
                 : `Configuration applied. Audio engine ${confirmed.engine.state}.`);
         } catch (error) {

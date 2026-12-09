@@ -676,7 +676,6 @@ function App() {
     const availableRates = selectedPhysical?.sampleRates || [];
     const bufferSizes = suggestedBufferSizes(selectedPhysical?.bufferSizes);
     const virtualDriver = apiState?.virtualDrivers.find(driver => driver.id === 'TimoxVasio');
-    const hasConnectedAsioClients = (virtualDriver?.clients.length || 0) > 0;
     const engineControlsBusy = !!engineAction || configurationLocked;
     const bufferHealth = apiState?.bufferHealth;
     const measurements = apiState?.performanceMeasurements;
@@ -798,15 +797,12 @@ function App() {
                 <div className="brand"><h1><a href="https://github.com/timox/TimoxVasio" target="_blank" rel="noopener noreferrer" title="Open the TimoxVasio GitHub repository">{applicationProductName}</a></h1></div>
                 <div className="app-header-actions">
                     <AppThemeToggle darkMode={darkMode} toggleTheme={toggleTheme} />
-                    <div className="status"><span className={`status-light ${engine?.state || 'disconnected'}`} />
-                        {connectionError || `Engine: ${engine?.state || 'pending'}`}</div>
-                    <button type="button" className="engine-start" onClick={() => manageEngine('start')}
-                        disabled={engineControlsBusy || (!connectionError && engine?.state === 'running')}>
-                        {engineAction === 'start' ? 'Starting…' : 'Start audio engine'}</button>
-                    <button type="button" className="engine-stop" onClick={() => manageEngine('stop')}
-                        disabled={engineControlsBusy || !!connectionError || hasConnectedAsioClients || !(engine?.physicalDriverId || runningSoftwareClock)}
-                        title={hasConnectedAsioClients ? 'Close connected ASIO applications before stopping the engine.' : undefined}>
-                        {engineAction === 'stop' ? 'Stopping…' : 'Stop audio engine'}</button>
+                    <div className="status" title={engine?.lastError?.message || undefined}><span className={`status-light ${engine?.state || 'disconnected'}`} />
+                        {connectionError || engineStateLabel(engine?.state)}</div>
+                    {/* The engine runs on demand; a manual action is only useful to recover from an error. */}
+                    {!connectionError && engine?.state === 'error' && <button type="button" className="engine-reset"
+                        onClick={() => manageEngine('reset')} disabled={engineControlsBusy}
+                        title={engine.lastError?.message || undefined}>{engineAction === 'reset' ? 'Restarting…' : 'Restart engine'}</button>}
                 </div>
             </header>
             <nav className="section-rail" aria-label="Application sections">
@@ -1539,6 +1535,15 @@ function ChannelMeter({ endpoint, meter }) {
         <output>{peak === null ? 'Pending' : `${peak.toFixed(1)} dBFS`}</output>
     </div>;
 }
+
+const engineStateLabels = {
+    idle: 'Engine idle · starts when an application or PWAR uses TimoxVasio',
+    running: 'Engine running',
+    reconfiguring: 'Engine reconfiguring',
+    stopped: 'Engine stopped (engine.stop)',
+    error: 'Engine error'
+};
+const engineStateLabel = state => engineStateLabels[state] || `Engine: ${state || 'pending'}`;
 
 export default function AppWithEngine() {
     return <EngineClientProvider applicationProductName={applicationProductName}><App /></EngineClientProvider>;

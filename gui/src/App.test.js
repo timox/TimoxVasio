@@ -553,9 +553,7 @@ test('running software clock exposes reset and stop and excludes hardware from r
         expect(getByText(container, /^Live observations/).parentElement.textContent).toContain('Software clock');
         expect(within(tabPanel(container, 'Audio callback')).getByRole('heading', { level: 2 }).textContent).toBe('Software clock callback');
         await act(async () => Simulate.click(sectionButton(container, 'Logs')));
-        expect(getByRole(container, 'button', { name: 'Stop audio engine' })).not.toBeNull();
-        await act(async () => { Simulate.click(getByRole(container, 'button', { name: 'Stop audio engine' })); await new Promise(resolve => setTimeout(resolve, 170)); });
-        expect(window.vasio.stopAudio).toHaveBeenCalledTimes(1);
+        expect(queryByRole(container, 'button', { name: 'Stop audio engine' })).toBeNull();
     });
 });
 
@@ -720,15 +718,16 @@ test('profiled virtual ports can be routed before their applications open channe
     }
 });
 
-test('engine controls are available from the header outside the logs view', async () => {
+test('the header shows the on-demand engine state and offers a restart only on error', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    const startAudio = jest.fn().mockResolvedValue({ accepted: true });
-    const stopAudio = jest.fn().mockResolvedValue({ accepted: true });
+    const resetAudio = jest.fn().mockResolvedValue({ accepted: true });
+    let emit = () => {};
+    const getState = jest.fn().mockResolvedValue({ ...state, engine: { ...state.engine, state: 'idle' },
+        virtualDrivers: [{ ...state.virtualDrivers[0], clients: [] }] });
     window.vasio = {
-        getState: jest.fn().mockResolvedValue({ ...state, virtualDrivers: [{ ...state.virtualDrivers[0], clients: [] }] }),
-        getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
-        subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}),
-        startAudio, stopAudio
+        getState, getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
+        subscribeEvents: jest.fn(handler => { emit = handler; return () => {}; }), onDisconnect: jest.fn(() => () => {}),
+        startAudio: jest.fn(), stopAudio: jest.fn(), resetAudio
     };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}),
         onEngineDiagnostic: jest.fn(() => () => {}) };
@@ -737,16 +736,20 @@ test('engine controls are available from the header outside the logs view', asyn
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
-        const header = within(getByRole(container, 'banner'));
-        const startButton = header.getByRole('button', { name: 'Start audio engine' });
-        expect(startButton).not.toBeNull();
-        await act(async () => { Simulate.click(startButton); await new Promise(resolve => setTimeout(resolve, 200)); });
-        expect(startAudio).toHaveBeenCalledTimes(1);
-        const stopButton = header.getByRole('button', { name: 'Stop audio engine' });
-        expect(stopButton).not.toBeNull();
-        await act(async () => { await Simulate.click(stopButton); });
-        expect(stopAudio).toHaveBeenCalledTimes(1);
+        const header = () => within(getByRole(container, 'banner'));
+        expect(header().queryByRole('button', { name: 'Start audio engine' })).toBeNull();
+        expect(header().queryByRole('button', { name: 'Stop audio engine' })).toBeNull();
+        expect(header().queryByRole('button', { name: 'Restart engine' })).toBeNull();
+        expect(getByRole(container, 'banner').textContent).toContain('Engine idle · starts when an application or PWAR uses TimoxVasio');
+        const failed = { ...state.engine, state: 'error',
+            lastError: { code: 'AUDIO_CONFIGURATION_FAILED', message: 'VASIO client is no longer attached to this engine', operation: 'apply' } };
+        getState.mockResolvedValue({ ...state, engine: failed });
+        await act(async () => { emit({ event: 'engine.status', payload: failed }); await new Promise(resolve => setTimeout(resolve, 50)); });
+        expect(getByRole(container, 'banner').textContent).toContain('Engine error');
+        const restart = header().getByRole('button', { name: 'Restart engine' });
+        expect(restart.title).toContain('VASIO client is no longer attached to this engine');
+        await act(async () => { Simulate.click(restart); await new Promise(resolve => setTimeout(resolve, 50)); });
+        expect(resetAudio).toHaveBeenCalledTimes(1);
     } finally {
         await act(async () => root.unmount());
         container.remove(); delete window.vasio; delete window.electronAPI;
@@ -1456,7 +1459,7 @@ test('the API and diagnostics views use local Swagger assets and the diagnostics
         await act(async () => Promise.resolve());
         expect(window.vasio.getDiagnostics).toHaveBeenCalledWith(300);
         expect(container.textContent).toContain('Engine ready');
-        expect(container.textContent).toContain('Start audio engine');
+        expect(container.textContent).not.toContain('Start audio engine');
     } finally {
         await act(async () => { root.unmount(); });
         container.remove();

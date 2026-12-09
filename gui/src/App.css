@@ -78,7 +78,7 @@
     animation: pulse var(--duration-2-s) infinite;
 }
 
-.status-light.stopped { background: var(--status-light-stopped-fill); box-shadow: none; animation: none; }
+.status-light.stopped, .status-light.idle { background: var(--status-light-stopped-fill); box-shadow: none; animation: none; }
 .status-light.error, .status-light.disconnected { background: var(--status-light-error-fill); box-shadow: 0 0 var(--length-5) var(--status-light-error-shadow); animation: none; }
 .status-light.reconfiguring { background: var(--status-light-reconfiguring-fill); box-shadow: 0 0 var(--length-5) var(--status-light-reconfiguring-shadow); }
 .status-light.running { background: var(--status-light-running-fill); box-shadow: 0 0 var(--length-5) var(--status-light-running-shadow); }
