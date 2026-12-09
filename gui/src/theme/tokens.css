@@ -104,6 +104,10 @@
     --routing-port-label-inset: 14px;
     --meter-port-width: 44px;
     --meter-port-height: 5px;
+    /* Held-peak marker of a port meter; the bar shows the last peak. */
+    --meter-hold: var(--text-primary);
+    --meter-hold-width: 2px;
+    --meter-hold-height: calc(var(--meter-port-height) + 4px);
     /* Plug-in zone around a process block: gap below the block, margin around the block, padding, card pitch, accent mixing and space kept under the zone. */
     --attachment-zone-offset: 4px;
     --attachment-zone-inset: 10px;
@@ -1115,6 +1119,7 @@
     --routing-selection: #90ccd4;
     --meter-track: #525f6d;
     --meter-idle: #a6b2be;
+    --meter-hold: var(--text-primary);
     --meter-present: #8bd0a8;
     --meter-ssl: #45c779;
     --callback-over-surface: #362d22;

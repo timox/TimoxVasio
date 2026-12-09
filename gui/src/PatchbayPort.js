@@ -30,13 +30,16 @@ function PatchbayPort({ group, endpoint, side, allLinkedDestinations, selectedSo
             {meters[endpoint.meterEndpointId || endpoint.id]?.peakDbfs != null && (() => {
                 const meter = meters[endpoint.meterEndpointId || endpoint.id];
                 const peak = meterPeakDbfs(meter);
-                const levelPercent = meterFraction(peak, 'Dbfs', routingCapabilities) * 100;
+                // Bar: last peak (signal dynamics). Marker: held peak, which falls back slowly.
+                const levelPercent = meterFraction(meter.peakDbfs, 'Dbfs', routingCapabilities) * 100;
+                const holdPercent = meterFraction(peak, 'Dbfs', routingCapabilities) * 100;
                 const present = signalPresent(peak, routingCapabilities);
                 const lufs = meter.shortTermLufs;
                 return <span className={`patchbay-signal-meter${present ? ' present' : ''}`}
                     title={`Displayed peak: ${peak.toFixed(1)} dBFS · Short-term loudness: ${typeof lufs === 'number' ? `${lufs.toFixed(1)} LUFS` : 'measuring (3 s window)'}`}>
                     <span className="patchbay-signal-meter-track" aria-hidden="true">
-                        <span style={{ width: `${levelPercent}%` }} />
+                        <span className="patchbay-signal-meter-level" style={{ width: `${levelPercent}%` }} />
+                        {holdPercent > 0 && <span className="patchbay-signal-meter-hold" style={{ left: `${holdPercent}%` }} />}
                     </span>
                     <small className="patchbay-level">{peak.toFixed(0)} dBFS</small>
                     <small className="patchbay-lufs">{typeof lufs === 'number' ? `${lufs.toFixed(0)} LUFS` : '… LUFS'}</small>

@@ -33,6 +33,15 @@
     width: var(--meter-port-width);
     height: var(--meter-port-height);
     background: var(--meter-track);
+    position: relative;
 }
-.patchbay .patchbay-flow .patchbay-signal-meter-track > span { background: var(--meter-idle); }
-.patchbay .patchbay-flow .patchbay-signal-meter.present .patchbay-signal-meter-track > span { background: var(--meter-present); }
+.patchbay .patchbay-flow .patchbay-signal-meter-track > .patchbay-signal-meter-level { background: var(--meter-idle); }
+.patchbay .patchbay-flow .patchbay-signal-meter.present .patchbay-signal-meter-track > .patchbay-signal-meter-level { background: var(--meter-present); }
+.patchbay .patchbay-flow .patchbay-signal-meter-track > .patchbay-signal-meter-hold {
+    position: absolute;
+    top: 50%;
+    width: var(--meter-hold-width);
+    height: var(--meter-hold-height);
+    transform: translate(-50%, -50%);
+    background: var(--meter-hold);
+}
