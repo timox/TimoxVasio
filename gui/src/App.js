@@ -39,7 +39,7 @@ const openApiDocument = require('./openapi-spec.generated');
 const applicationProductName = process.env.REACT_APP_PRODUCT_NAME || 'TimoxVasio';
 function App() {
     const {
-        connectionError, apiState, setApiState, engine, configuration, setConfiguration, resetDraft, mergeDraftWith,
+        connectionError, apiState, setApiState, engine, pwarClient, configuration, setConfiguration, resetDraft, mergeDraftWith,
         configurationDirty, configurationLocked, applyConfiguration, applyRouting, applying, setApplying, notice, setNotice,
         applicationProfiles, setApplicationProfiles, confirmedProfiles, setConfirmedProfiles,
         profilesLoading, profilesError, setProfilesError, refreshState,
@@ -1237,7 +1237,7 @@ function App() {
                     <div className="subtopic-panel topic-help" id="wasapi-panel-help" role="tabpanel" aria-labelledby="wasapi-tab-help" hidden={wasapiTab !== 'help'}><AudioHelpContent topic="wasapi" /></div>
                 </section>}
                 {activeView === 'channels' && <section className="section routing-workspace-section">
-                    <RoutingPatchbay routingCapabilities={routingCapabilities} endpointIndex={endpointIndex} sourceGroups={patchbayGroups.sources}
+                    <RoutingPatchbay pwarClient={pwarClient} routingCapabilities={routingCapabilities} endpointIndex={endpointIndex} sourceGroups={patchbayGroups.sources}
                         destinationGroups={patchbayGroups.destinations} routes={configuration?.routes || []}
                         clientRoutings={apiState?.clientRoutings || []}
                         testSignal={apiState?.testSignal}
@@ -1330,8 +1330,6 @@ function App() {
                 </section></div>, document.body)}
 
                 {activeView === 'channels' && pwarDialogOpen && <PwarDialog
-                    clients={(apiState?.virtualDrivers || []).flatMap(driver => driver.clients || [])}
-                    activeRoutes={apiState?.routes || []}
                     connected={!connectionError} locked={configurationLocked || !!hardwareTransfer}
                     onClose={() => setPwarDialogOpen(false)} />}
                 {activeView === 'channels' && nativeDialogOpen && <NativeAudioDialog status={apiState?.nativeAudio}

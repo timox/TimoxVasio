@@ -210,7 +210,7 @@ export default function RoutingPatchbay(props) {
     return <ReactFlowProvider><RoutingGraph {...props} /></ReactFlowProvider>;
 }
 
-function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], onToggleRoute,
+function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], onToggleRoute, pwarClient,
     clientRoutings = [], routingCapabilities, endpointIndex,
     testSignal, onAddSignalGenerator, onStartTestSignal = () => {}, onStopTestSignal = () => {},
     onReconnectRoute = () => {},
@@ -573,7 +573,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     const renderNode = (node, layout, collapsed) => {
         const nodeKey = node.key;
         const fullNode = allNodesByKey.get(nodeKey) || node;
-        return <PatchbayNode node={node} fullNode={fullNode} layout={layout} collapsed={collapsed}
+        return <PatchbayNode node={node} fullNode={fullNode} layout={layout} collapsed={collapsed} pwarClient={pwarClient}
             palette={blockPalette(blockAppearanceFor(nodeKey)?.palette)}
             routes={routes} focusedRoutes={focusedRoutes} profiles={profiles}
             filtering={!!(sourceSearch.trim() || destinationSearch.trim())}

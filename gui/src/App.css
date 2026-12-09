@@ -525,16 +525,22 @@ button:disabled { opacity: var(--opacity-1); border-color: var(--button-outline-
 .wasapi-process-identity { display: grid; gap: var(--spacing-5px); padding: var(--space-3); border: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-surface); background: var(--surface-inset); }
 @media (max-width: 680px) { .wasapi-process-list li { align-items: flex-start; flex-direction: column; } }
 
-.pwar-dialog-tabs { display: flex; gap: var(--space-2); border-bottom: var(--length-1) solid var(--border-subtle); margin: var(--space-3) 0 var(--space-18); }
-.pwar-dialog-tabs [role="tab"] { border-radius: var(--radius-card) var(--radius-card) 0 0; border-bottom: var(--length-3) solid transparent; background: transparent; color: var(--text-secondary); }
-.pwar-dialog-tabs [role="tab"][aria-selected="true"] { color: var(--text-primary); border-bottom-color: var(--accent-strong); background: var(--surface-raised); }
 .pwar-client-state { display: flex; align-items: center; gap: var(--space-10); flex-wrap: wrap; padding: var(--space-3); margin: var(--space-14) 0; border: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-control); background: var(--surface-raised); text-transform: capitalize; }
 .pwar-state-dot { width: var(--length-10); height: var(--length-10); flex: 0 0 var(--length-10); border-radius: var(--radius-50-percent); background: var(--pwar-state-dot-fill); }
 .pwar-state-dot.running { background: var(--pwar-state-dot-running-fill); box-shadow: 0 0 0 var(--length-3) var(--pwar-state-dot-running-shadow); }
 .pwar-state-dot.error { background: var(--pwar-state-dot-error-fill); }
+.patchbay-interface.pwar-client.pwar-running { box-shadow: 0 0 0 var(--length-3) var(--pwar-state-dot-running-shadow); }
+.patchbay-pwar-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding: var(--spacing-5px) var(--space-2); font-size: var(--font-size-point-88-em); border-top: var(--length-1) solid var(--border-subtle); }
+.patchbay-pwar-status strong::before { content: ""; display: inline-block; width: var(--length-10); height: var(--length-10); margin-right: var(--spacing-5px); border-radius: var(--radius-50-percent); background: var(--pwar-state-dot-fill); vertical-align: middle; }
+.patchbay-pwar-status.running strong::before { background: var(--pwar-state-dot-running-fill); }
+.patchbay-pwar-status.error strong::before { background: var(--pwar-state-dot-error-fill); }
+.pwar-network-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--length-150), 1fr)); gap: var(--space-2) var(--space-4); }
+.pwar-log ol { max-height: var(--length-200); overflow: auto; margin: var(--space-2) 0; padding: 0; list-style: none; font-family: var(--font-mono); font-size: var(--font-size-point-88-em); }
+.pwar-log li { padding: var(--spacing-5px) 0; border-bottom: var(--length-1) solid var(--border-subtle); }
+.pwar-log time { color: var(--text-secondary); }
+.pwar-log .log-level-error { color: var(--pwar-state-dot-error-fill); }
 .pwar-client-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; margin: var(--space-14) 0; }
 .pwar-client-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--length-140), 1fr)); gap: var(--space-2); margin: var(--space-4) 0; }
 .pwar-client-metrics div { padding: var(--space-10) var(--space-3); border-radius: var(--radius-control); background: var(--surface-raised); }
 .pwar-client-metrics dt { color: var(--text-secondary); font-size: var(--font-size-point-88-em); }
 .pwar-client-metrics dd { margin: var(--spacing-5px) 0 0; font-variant-numeric: tabular-nums; }
-.pwar-dialog-tabs button { min-height: var(--length-42); }

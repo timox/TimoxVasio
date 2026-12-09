@@ -164,17 +164,25 @@ PwarClientSupervisor::~PwarClientSupervisor() {
     Stop(ignored);
 }
 
-bool PwarClientSupervisor::Start(const std::string& peerAddress, std::uint32_t maxQueueMs,
-                                 std::string& error) {
-    std::lock_guard<std::mutex> operation(operationMutex_);
-    return startLocked(peerAddress, maxQueueMs, error);
+void PwarClientSupervisor::log(bool error, const std::string& message) noexcept {
+    std::function<void(bool, const std::string&)> logger;
+    { std::lock_guard<std::mutex> state(stateMutex_); logger = logger_; }
+    if (!logger) return;
+    try { logger(error, message); } catch (...) {}
 }
 
-bool PwarClientSupervisor::startLocked(const std::string& peerAddress, std::uint32_t maxQueueMs,
-                                       std::string& error) {
+bool PwarClientSupervisor::Start(const Network& network, std::uint32_t maxQueueMs, std::string& error) {
+    std::lock_guard<std::mutex> operation(operationMutex_);
+    const bool started = startLocked(network, maxQueueMs, error);
+    if (!started) log(true, "Start failed: " + error);
+    return started;
+}
+
+bool PwarClientSupervisor::startLocked(const Network& network, std::uint32_t maxQueueMs, std::string& error) {
     error.clear();
-    if (!validPeerAddress(peerAddress) || maxQueueMs < 1 || maxQueueMs > 2000) {
-        error = "PWAR peer must be an IPv4 address and queue age must be 1 to 2000 ms";
+    if (!validPeerAddress(network.peerAddress) || !validPeerAddress(network.localAddress) ||
+        !network.localPort || !network.peerPort || maxQueueMs < 1 || maxQueueMs > 2000) {
+        error = "Local and remote addresses must be IPv4, ports 1 to 65535, queue age 1 to 2000 ms";
         return false;
     }
     {
@@ -231,9 +239,16 @@ bool PwarClientSupervisor::startLocked(const std::string& peerAddress, std::uint
         DeleteProcThreadAttributeList(attributeList); closeLocal(); return false;
     }
 
+    const auto wide = [](const std::string& text) { return std::wstring(text.begin(), text.end()); };
     std::wstring command = quoteArgument(clientPath.wstring()) + L" --driver-clsid " +
-        kDriverClsid + L" --peer " + std::wstring(peerAddress.begin(), peerAddress.end()) +
+        kDriverClsid + L" --peer " + wide(network.peerAddress) +
+        L" --peer-port " + numberArgument(network.peerPort) +
+        L" --local-address " + wide(network.localAddress) +
+        L" --local-port " + numberArgument(network.localPort) +
         L" --max-queue-ms " + numberArgument(maxQueueMs) + L" --stdio";
+    log(false, "Launching " + clientPath.string() + ": listen UDP " + network.localAddress + ":" +
+        std::to_string(network.localPort) + ", send to UDP " + network.peerAddress + ":" +
+        std::to_string(network.peerPort) + ", queue " + std::to_string(maxQueueMs) + " ms");
     std::vector<wchar_t> mutableCommand(command.begin(), command.end());
     mutableCommand.push_back(L'\0');
     STARTUPINFOEXW startup{};
@@ -266,7 +281,7 @@ bool PwarClientSupervisor::startLocked(const std::string& peerAddress, std::uint
         processExited_ = false;
         startAccepted_ = false;
         stopRequested_ = false;
-        peerAddress_ = peerAddress;
+        network_ = network;
         maxQueueMs_ = maxQueueMs;
         state_ = "starting";
         error_.clear(); stderrTail_.clear();
@@ -290,7 +305,11 @@ bool PwarClientSupervisor::startLocked(const std::string& peerAddress, std::uint
     const bool signaled = stateChanged_.wait_for(state, std::chrono::seconds(10), [this] {
         return startAccepted_ || processExited_ || state_ == "error";
     });
-    if (signaled && startAccepted_) return true;
+    if (signaled && startAccepted_) {
+        state.unlock();
+        log(false, "Client accepted ASIO start (PID " + std::to_string(processInfo.dwProcessId) + ")");
+        return true;
+    }
     error = !error_.empty() ? error_ : signaled ? "The PWAR client exited before accepting ASIO start"
         : "Timed out waiting for the PWAR client ASIO start event";
     state.unlock();
@@ -384,8 +403,8 @@ nlohmann::json PwarClientSupervisor::Snapshot() const {
     Json status = clientStatus_;
     Json snapshot{{"available", process_ != nullptr && !processExited_},
         {"pid", processId_ ? Json(processId_) : Json(nullptr)},
-        {"state", state_}, {"peerAddress", peerAddress_}, {"peerPort", 8321},
-        {"localPort", 8321}, {"channels", 2}, {"sampleRate", 48000},
+        {"state", state_}, {"peerAddress", network_.peerAddress}, {"peerPort", network_.peerPort},
+        {"localAddress", network_.localAddress}, {"localPort", network_.localPort}, {"channels", 2}, {"sampleRate", 48000},
         {"maxQueueMs", maxQueueMs_}, {"latencyMs", nullptr}, {"driftPpm", nullptr},
         {"status", std::move(status)}, {"error", error_.empty() ? Json(nullptr) : Json(error_)},
         {"stderrTail", stderrTail_}};
@@ -407,10 +426,20 @@ void PwarClientSupervisor::readOutput(HANDLE pipe, bool standardError) noexcept 
         DWORD read = 0;
         if (!ReadFile(pipe, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr) || !read) break;
         if (standardError) {
-            std::lock_guard<std::mutex> state(stateMutex_);
-            stderrTail_.append(buffer.data(), read);
-            if (stderrTail_.size() > 4096) stderrTail_.erase(0, stderrTail_.size() - 4096);
-            Changed();
+            {
+                std::lock_guard<std::mutex> state(stateMutex_);
+                stderrTail_.append(buffer.data(), read);
+                if (stderrTail_.size() > 4096) stderrTail_.erase(0, stderrTail_.size() - 4096);
+                Changed();
+            }
+            // Every client diagnostic line reaches the engine log.
+            for (DWORD index = 0; index < read; ++index) {
+                if (buffer[index] == '\n') {
+                    if (!line.empty() && line.back() == '\r') line.pop_back();
+                    if (!line.empty()) log(false, "Client: " + line);
+                    line.clear();
+                } else if (line.size() < kMaximumLineBytes) line.push_back(buffer[index]);
+            }
             continue;
         }
         for (DWORD index = 0; index < read; ++index) {
@@ -429,14 +458,31 @@ void PwarClientSupervisor::readOutput(HANDLE pipe, bool standardError) noexcept 
             }
         }
     }
+    if (standardError) { if (!line.empty()) log(false, "Client: " + line); return; }
     if (!line.empty() && !oversized) processLine(std::move(line), false);
 }
 
 void PwarClientSupervisor::processLine(std::string line, bool standardError) noexcept {
     if (standardError) return;
+    std::string logged;
+    bool loggedError = false;
     try {
         const auto message = Json::parse(line);
         if (!message.is_object()) throw std::runtime_error("Protocol line is not an object");
+        if (message.contains("event") && message["event"].is_string()) {
+            const auto status = message.value("status", Json::object());
+            logged = "Event " + message["event"].get<std::string>();
+            if (status.is_object() && status.contains("state")) try {
+                logged += ": state " + status.value("state", std::string{}) +
+                    ", " + std::to_string(status.value("tx_packets", 0ull)) + " packets sent, " +
+                    std::to_string(status.value("rx_blocks", 0ull)) + " received, " +
+                    std::to_string(status.value("tx_send_failures", 0ull)) + " send failures (last WSA error " +
+                    std::to_string(status.value("last_send_error", 0)) + "), " +
+                    std::to_string(status.value("invalid_packets", 0ull)) + " invalid packets, " +
+                    std::to_string(status.value("callbacks", 0ull)) + " ASIO callbacks";
+            } catch (const Json::exception&) { logged += ": " + status.dump(); }
+            if (message.contains("error")) { logged += ": " + message["error"].dump(); loggedError = true; }
+        }
         std::lock_guard<std::mutex> state(stateMutex_);
         if (message.contains("status") && message["status"].is_object()) {
             clientStatus_ = message["status"];
@@ -465,9 +511,11 @@ void PwarClientSupervisor::processLine(std::string line, bool standardError) noe
         std::lock_guard<std::mutex> state(stateMutex_);
         state_ = "error";
         error_ = std::string("Invalid PWAR client JSON: ") + exception.what();
+        logged = error_; loggedError = true;
         Changed();
     }
     stateChanged_.notify_all();
+    if (!logged.empty()) log(loggedError, logged);
 }
 
 void PwarClientSupervisor::waitForExit() noexcept {
@@ -476,6 +524,7 @@ void PwarClientSupervisor::waitForExit() noexcept {
     if (!process || WaitForSingleObject(process, INFINITE) != WAIT_OBJECT_0) return;
     DWORD code = 0;
     GetExitCodeProcess(process, &code);
+    bool unexpected = false;
     {
         std::lock_guard<std::mutex> state(stateMutex_);
         processExited_ = true;
@@ -484,10 +533,12 @@ void PwarClientSupervisor::waitForExit() noexcept {
         else {
             state_ = "error";
             if (error_.empty()) error_ = "PWAR client exited unexpectedly with code " + std::to_string(code);
+            unexpected = true;
         }
         Changed();
     }
     stateChanged_.notify_all();
+    log(unexpected, "Client process exited with code " + std::to_string(code));
 }
 
 void PwarClientSupervisor::closeChild() noexcept {

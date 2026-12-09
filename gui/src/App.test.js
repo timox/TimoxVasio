@@ -488,7 +488,7 @@ test('PWAR settings open from the graph menu without changing audio configuratio
         await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         await chooseContextAction(getByRole(container, 'region', { name: 'Graphical connections' }), 'Manage PWAR client…');
         expect(document.querySelector('[aria-label="PWAR / PipeWire"]')).not.toBeNull();
-        expect(window.vasio.getPwarSettings).toHaveBeenCalledWith();
+        expect(window.vasio.getPwarClient).toHaveBeenCalledWith();
         expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
         expect(window.vasio.startTestSignal).not.toHaveBeenCalled();
     });
@@ -677,9 +677,13 @@ test('profiled virtual ports can be routed before their applications open channe
         virtualDrivers: [{ ...state.virtualDrivers[0], clients: [], inputEndpoints: [], outputEndpoints: [] }],
         routes: []
     };
-    const applyConfiguration = jest.fn().mockResolvedValue({ accepted: true });
+    let configuredRoutes = [];
+    const applyConfiguration = jest.fn(async configuration => {
+        configuredRoutes = configuration.routes;
+        return { accepted: true };
+    });
     window.vasio = {
-        getState: jest.fn().mockResolvedValue(idleState),
+        getState: jest.fn(async () => ({ ...idleState, configuredRoutes })),
         getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [
             { processName: 'mixxx.exe', inputChannels: 0, outputChannels: 2 },
             { processName: 'scsynth.exe', inputChannels: 2, outputChannels: 0 }

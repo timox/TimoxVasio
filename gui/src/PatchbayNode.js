@@ -6,7 +6,7 @@ import { PatchbayPorts } from './PatchbayPort';
 import { describeEndpoint } from './audio-capabilities';
 import { processName } from './patchbay-rules';
 
-export default function PatchbayNode({ node, fullNode, layout, palette, routes, focusedRoutes, profiles,
+export default function PatchbayNode({ node, fullNode, layout, palette, routes, focusedRoutes, profiles, pwarClient,
     collapsed, filtering, unusedCount, showPortDisclosure, onToggleCollapsed, onToggleUnused, onShowClientPerformance,
     testSignal, testSignalStatus, onStartTestSignal, onStopTestSignal,
     renaming, renameDraft, onRename, onRenameChange, onCancelRename, portActions }) {
@@ -44,8 +44,10 @@ export default function PatchbayNode({ node, fullNode, layout, palette, routes, 
     const observed = activity?.available && activity.stable;
     const receivingCallbacks = observed && activity.state === 'running' && activity.callbackCount > 0 &&
         Number.isFinite(activity.lastCallbackAgeMs) && activity.lastCallbackAgeMs <= 500;
+    // The supervisor PID, not the process name, identifies the PWAR client.
+    const pwar = pwarClient?.available && client && pwarClient.pid === client.clientPid ? pwarClient : null;
     const activityLabel = receivingCallbacks ? 'ASIO callbacks active' : observed ? 'No recent ASIO callback' : 'ASIO activity unavailable';
-    return <section className={`patchbay-interface ${node.type}`} data-node-key={nodeKey} aria-label={layout.label || node.label}
+    return <section className={`patchbay-interface ${node.type}${pwar ? ` pwar-client pwar-${pwar.state}` : ''}`} data-node-key={nodeKey} aria-label={layout.label || node.label}
             data-block-palette={palette?.accent ? palette.id : undefined}
             style={palette?.accent ? { '--block-accent': palette.accent, '--block-header': palette.header } : undefined}>
         <div className="patchbay-interface-title"><div className="patchbay-group-toggle">
@@ -65,6 +67,10 @@ export default function PatchbayNode({ node, fullNode, layout, palette, routes, 
             <span>{linkCount} {linkCount === 1 ? 'link' : 'links'}</span>
         </div>
         </div>
+        {pwar && <div className={`patchbay-pwar-status ${pwar.state}`} role="status">
+            <strong>PWAR {pwar.state === 'running' ? 'active' : pwar.state.replace('_', ' ')}</strong>
+            <span>UDP {pwar.localAddress}:{pwar.localPort} ⇄ {pwar.peerAddress}:{pwar.peerPort}</span>
+        </div>}
         {node.type === 'testSignal' && testSignal && <div className={`patchbay-test-controls nodrag${testSignal.active ? ' running' : ''}`} role="group" aria-label="Signal generator controls">
             <span role="status">{testSignalStatus}</span>
             <button type="button" onClick={testSignal.active ? onStopTestSignal : onStartTestSignal}>

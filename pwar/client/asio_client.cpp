@@ -20,15 +20,20 @@
 
 namespace {
 constexpr unsigned maxFrames=4096, wireFrames=128, wireRate=48000;
-struct Options { CLSID driver{}; sockaddr_in peer{}; unsigned seconds=0,maxQueueMs=100; bool stdio=false; };
+struct Options { CLSID driver{}; sockaddr_in peer{},local{}; unsigned seconds=0,maxQueueMs=100; bool stdio=false; };
 bool number(const char* text,unsigned& result) {
     const auto end=text+std::strlen(text);
     const auto parsed=std::from_chars(text,end,result);
     return parsed.ec==std::errc{} && parsed.ptr==end;
 }
 bool parse(int argc,char** argv,Options& options) {
-    bool driver=false,peer=false,queueLimit=false;
+    bool driver=false,peer=false,queueLimit=false,peerPort=false,localAddress=false,localPort=false;
     options.peer.sin_family=AF_INET; options.peer.sin_port=htons(8321);
+    options.local.sin_family=AF_INET; options.local.sin_port=htons(8321); options.local.sin_addr.s_addr=htonl(INADDR_ANY);
+    auto port=[](const char* text,u_short& result) {
+        unsigned value=0; if(!number(text,value) || !value || value>65535) return false;
+        result=htons(static_cast<u_short>(value)); return true;
+    };
     for(int i=1;i<argc;++i) {
         if(std::strcmp(argv[i],"--stdio")==0) {
             if(options.stdio) return false;
@@ -43,6 +48,15 @@ bool parse(int argc,char** argv,Options& options) {
         } else if(key=="--peer" && !peer) {
             if(InetPtonA(AF_INET,value,&options.peer.sin_addr)!=1) return false;
             peer=true;
+        } else if(key=="--peer-port" && !peerPort) {
+            if(!port(value,options.peer.sin_port)) return false;
+            peerPort=true;
+        } else if(key=="--local-address" && !localAddress) {
+            if(InetPtonA(AF_INET,value,&options.local.sin_addr)!=1) return false;
+            localAddress=true;
+        } else if(key=="--local-port" && !localPort) {
+            if(!port(value,options.local.sin_port)) return false;
+            localPort=true;
         } else if(key=="--seconds" && !options.seconds) {
             if(!number(value,options.seconds) || !options.seconds || options.seconds>86400) return false;
         } else if(key=="--max-queue-ms" && !queueLimit) {
@@ -56,7 +70,7 @@ struct Client {
     static_assert(std::atomic<unsigned long long>::is_always_lock_free);
     IASIO* driver=nullptr;
     SOCKET socket=INVALID_SOCKET;
-    sockaddr_in peer{};
+    sockaddr_in peer{},local{};
     CLSID requestedDriver{};
     ASIOBufferInfo buffers[4]{};
     ASIOCallbacks asioCallbacks{};
@@ -111,17 +125,22 @@ struct Client {
     }
     bool open(const Options& options) {
         peer=options.peer;
+        local=options.local;
         requestedDriver=options.driver;
         maxQueueMs=options.maxQueueMs;
         if(FAILED(CoCreateInstance(options.driver,nullptr,CLSCTX_INPROC_SERVER,options.driver,reinterpret_cast<void**>(&driver))) || !driver) {
             std::fputs("Cannot activate selected ASIO driver\n",stderr); return false;
         }
-        if(!driver->init(GetDesktopWindow())) return false;
+        if(!driver->init(GetDesktopWindow())) {
+            char message[256]{}; driver->getErrorMessage(message);
+            std::fprintf(stderr,"ASIO driver init failed: %s\n",message); return false;
+        }
         double rate=0; long inputs=0,outputs=0,min=0,max=0,granularity=0;
         if(driver->getSampleRate(&rate)!=ASE_OK || rate!=wireRate ||
            driver->getChannels(&inputs,&outputs)!=ASE_OK || inputs<2 || outputs<2 ||
            driver->getBufferSize(&min,&max,&frames,&granularity)!=ASE_OK || frames<1 || frames>maxFrames) {
-            std::fputs("Requires 48 kHz, two inputs/outputs and preferred block 1..4096; driver settings unchanged\n",stderr); return false;
+            std::fprintf(stderr,"Requires 48 kHz, two inputs/outputs and preferred block 1..4096; driver reports %.0f Hz, %ld inputs, %ld outputs, block %ld\n",
+                rate,inputs,outputs,frames); return false;
         }
         if(maxQueueMs<(static_cast<unsigned>(frames)*1000u+wireRate-1)/wireRate) {
             std::fputs("Local queue age limit must cover at least one ASIO block\n",stderr);return false;
@@ -133,25 +152,32 @@ struct Client {
             }
             buffers[i].channelNum=info.channel; buffers[i].isInput=info.isInput;
         }
+        char localText[INET_ADDRSTRLEN]{},peerText[INET_ADDRSTRLEN]{};
+        InetNtopA(AF_INET,&local.sin_addr,localText,sizeof(localText));
+        InetNtopA(AF_INET,&peer.sin_addr,peerText,sizeof(peerText));
         socket=::socket(AF_INET,SOCK_DGRAM,IPPROTO_UDP);
-        if(socket==INVALID_SOCKET) return false;
+        if(socket==INVALID_SOCKET) {std::fprintf(stderr,"Cannot create UDP socket (WSA error %d)\n",WSAGetLastError());return false;}
         const BOOL exclusive=TRUE;
         const int receiveBytes=1024*1024;
         if(setsockopt(socket,SOL_SOCKET,SO_EXCLUSIVEADDRUSE,reinterpret_cast<const char*>(&exclusive),sizeof(exclusive)) ||
-           setsockopt(socket,SOL_SOCKET,SO_RCVBUF,reinterpret_cast<const char*>(&receiveBytes),sizeof(receiveBytes))) return false;
-        sockaddr_in local{};local.sin_family=AF_INET;local.sin_port=htons(8321);
-        if(bind(socket,reinterpret_cast<sockaddr*>(&local),sizeof(local))) {
-            std::fputs("Cannot bind PWAR UDP port 8321\n",stderr);return false;
+           setsockopt(socket,SOL_SOCKET,SO_RCVBUF,reinterpret_cast<const char*>(&receiveBytes),sizeof(receiveBytes))) {
+            std::fprintf(stderr,"Cannot configure UDP socket (WSA error %d)\n",WSAGetLastError());return false;
         }
-        u_long nonblocking=1;if(ioctlsocket(socket,FIONBIO,&nonblocking)) return false;
+        if(bind(socket,reinterpret_cast<sockaddr*>(&local),sizeof(local))) {
+            std::fprintf(stderr,"Cannot listen on UDP %s:%u (WSA error %d)\n",localText,ntohs(local.sin_port),WSAGetLastError());return false;
+        }
+        u_long nonblocking=1;
+        if(ioctlsocket(socket,FIONBIO,&nonblocking)) {std::fprintf(stderr,"Cannot make UDP socket non-blocking (WSA error %d)\n",WSAGetLastError());return false;}
+        std::fprintf(stderr,"Listening on UDP %s:%u, sending to UDP %s:%u\n",localText,ntohs(local.sin_port),peerText,ntohs(peer.sin_port));
+        std::fflush(stderr);
         asioCallbacks={process,rateChanged,message,timed};
         active=this;
-        if(driver->createBuffers(buffers,4,frames,&asioCallbacks)!=ASE_OK) return false;
+        if(driver->createBuffers(buffers,4,frames,&asioCallbacks)!=ASE_OK) {std::fputs("ASIO createBuffers failed\n",stderr);return false;}
         buffersCreated=true;
         for(const auto& buffer:buffers) if(!buffer.buffers[0] || !buffer.buffers[1]) return false;
         for(unsigned c=2;c<4;++c) for(unsigned b=0;b<2;++b) std::memset(buffers[c].buffers[b],0,frames*sizeof(float));
         worker=std::thread([this]{network();});
-        if(driver->start()!=ASE_OK) return false;
+        if(driver->start()!=ASE_OK) {std::fputs("ASIO start failed\n",stderr);return false;}
         started=true;
         return true;
     }
@@ -175,7 +201,9 @@ struct Client {
                 }
             }
             fd_set readable;FD_ZERO(&readable);FD_SET(socket,&readable);timeval timeout{0,1000};
-            if(select(0,&readable,nullptr,nullptr,&timeout)==SOCKET_ERROR) {failed=true;break;}
+            if(select(0,&readable,nullptr,nullptr,&timeout)==SOCKET_ERROR) {
+                std::fprintf(stderr,"UDP select failed (WSA error %d)\n",WSAGetLastError());std::fflush(stderr);failed=true;break;
+            }
             for(unsigned burst=0;burst<64;++burst) {
                 pwar_packet_t packet{};sockaddr_in sender{};int length=sizeof(sender);
                 const auto bytes=recvfrom(socket,reinterpret_cast<char*>(&packet),sizeof(packet),0,reinterpret_cast<sockaddr*>(&sender),&length);
@@ -184,6 +212,7 @@ struct Client {
                     if(error==WSAEWOULDBLOCK) break;
                     if(error==WSAEMSGSIZE) {++invalid;continue;}
                     if(error==WSAECONNRESET) {++udpResetEvents;continue;}
+                    std::fprintf(stderr,"UDP receive failed (WSA error %d)\n",error);std::fflush(stderr);
                     failed=true;return;
                 }
                 if(sender.sin_family!=AF_INET || sender.sin_addr.s_addr!=peer.sin_addr.s_addr) {++invalid;continue;}
@@ -205,13 +234,14 @@ struct Client {
         const auto now=GetTickCount64(),callbackMs=lastCallbackMs.load(),rxMs=lastRxMs.load(),signalMs=lastSignalMs.load();
         const bool clockActive=callbackMs && now>=callbackMs && now-callbackMs<=1000;
         const char* state=failed || reset?"error":stop?"stopped":clockActive?"running":"waiting_clock";
-        char address[INET_ADDRSTRLEN]{};
+        char address[INET_ADDRSTRLEN]{},localAddress[INET_ADDRSTRLEN]{};
         InetNtopA(AF_INET,const_cast<IN_ADDR*>(&peer.sin_addr),address,sizeof(address));
+        InetNtopA(AF_INET,const_cast<IN_ADDR*>(&local.sin_addr),localAddress,sizeof(localAddress));
         wchar_t guid[40]{};StringFromGUID2(requestedDriver,guid,40);
         const std::wstring wideGuid(guid);
         return {{"state",state},{"pid",GetCurrentProcessId()},{"driver_clsid",std::string(wideGuid.begin(),wideGuid.end())},
             {"sample_rate",wireRate},{"channels",2},{"block_frames",frames},
-            {"peer_address",address},{"peer_port",ntohs(peer.sin_port)},{"local_port",8321},{"max_queue_ms",maxQueueMs},
+            {"peer_address",address},{"peer_port",ntohs(peer.sin_port)},{"local_address",localAddress},{"local_port",ntohs(local.sin_port)},{"max_queue_ms",maxQueueMs},
             {"callbacks",callbacks.load()},{"tx_packets",txPackets.load()},{"rx_blocks",rxPackets.load()},
             {"tx_dropped_frames",txFramesLost.load()},{"rx_dropped_frames",rxFramesLost.load()},
             {"silenced_frames",silenced.load()},{"invalid_packets",invalid.load()},
@@ -285,7 +315,7 @@ int main(int argc,char** argv) {
         return 0;
     }
     if(argc==2 && std::strcmp(argv[1],"--help")==0) {
-        std::puts("PWAR ASIO client (qualification): --driver-clsid GUID --peer IPv4 (--seconds 1..86400 | --stdio) [--max-queue-ms 1..2000]\nSupervised mode requires inherited stdin/stdout pipes; JSON v1 status/stop, one object per line. Uses existing ASIO rate/block, channels 1/2 in both directions. Currently 48 kHz float32 only. UDP 8321. Local queue age limit defaults to 100 ms; not an end-to-end latency guarantee. No routing changes. Drift compensation and automatic restart are not yet qualified.");return 0;
+        std::puts("PWAR ASIO client (qualification): --driver-clsid GUID --peer IPv4 [--peer-port 1..65535] [--local-address IPv4] [--local-port 1..65535] (--seconds 1..86400 | --stdio) [--max-queue-ms 1..2000]\nSupervised mode requires inherited stdin/stdout pipes; JSON v1 status/stop, one object per line. Uses existing ASIO rate/block, channels 1/2 in both directions. Currently 48 kHz float32 only. UDP ports default to 8321; local address defaults to all interfaces. Local queue age limit defaults to 100 ms; not an end-to-end latency guarantee. No routing changes. Drift compensation and automatic restart are not yet qualified.");return 0;
     }
     Options options;
     if(!parse(argc,argv,options)) {std::fputs("Invalid arguments; use --help\n",stderr);return 2;}

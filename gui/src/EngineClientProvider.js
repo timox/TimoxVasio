@@ -13,6 +13,7 @@ export function EngineClientProvider({ applicationProductName, children }) {
     const stateReadSequence = useRef(0);
     const lastStateRead = useRef(null);
     const [configuration, setConfiguration] = useState(null);
+    const [pwarClient, setPwarClient] = useState(null);
     const [engine, setEngine] = useState(null);
     const [applicationProfiles, setApplicationProfiles] = useState(null);
     const [confirmedProfiles, setConfirmedProfiles] = useState([]);
@@ -195,6 +196,7 @@ export function EngineClientProvider({ applicationProductName, children }) {
                 setApiState(merge);
                 if (merged && Date.now() - lastPerformanceSample.current >= 5000) recordPerformanceState(merged);
             }
+            if (message.event === 'pwar.client.status') setPwarClient(message.payload);
             if (message.event === 'audio.performance')
                 setApiState(current => current && ({ ...current, ...message.payload }));
             if (message.event === 'devices.changed') {
@@ -249,6 +251,9 @@ export function EngineClientProvider({ applicationProductName, children }) {
             try {
                 await Promise.all([refreshState(), refreshApplicationProfiles()]);
                 if (disposed) return;
+                if (engineClient.pwarModuleInstalled) engineClient.getPwarClient().then(response => {
+                    if (!disposed && response.status >= 200 && response.status < 300) setPwarClient(response.body.client);
+                }).catch(() => {});
                 setConnectionError('');
                 disconnectListener = engineClient.onEngineConnection(status => {
                     const generation = ++connectionGeneration.current;
@@ -334,7 +339,7 @@ export function EngineClientProvider({ applicationProductName, children }) {
                     if (JSON.stringify(next) === JSON.stringify(latest)) {
                         await refreshState();
                         setRoutingStatus({ state: 'applied', message: 'Routing unchanged. Changes apply immediately.' });
-                        return null;
+                        return { time, message: 'Routing Control: command left the routing unchanged.' };
                     }
                     try {
                         // Routing uses the confirmed device settings, never a pending device edit.
@@ -349,6 +354,13 @@ export function EngineClientProvider({ applicationProductName, children }) {
                     if (!confirmed) throw new Error('Engine disconnected before routing was confirmed.');
                     const before = new Map(latest.routes.map(route => [route.id, route]));
                     const after = new Map(routes.map(route => [route.id, route]));
+                    // The requester checks the links it touched: requested routes present as sent, removed routes absent.
+                    const applied = new Map(configurationFromState(confirmed).routes.map(route => [route.id, route]));
+                    const sameRoute = (a, b) => !!a && !!b && ['sourceEndpointId', 'destinationEndpointId', 'gainDb', 'mute']
+                        .every(field => a[field] === b[field]);
+                    if (routes.some(route => !sameRoute(route, before.get(route.id)) && !sameRoute(route, applied.get(route.id))) ||
+                        latest.routes.some(route => !after.has(route.id) && applied.has(route.id)))
+                        throw new Error('the engine did not execute the requested routing change.');
                     const added = routes.filter(route => !before.has(route.id)).length;
                     const removed = latest.routes.filter(route => !after.has(route.id)).length;
                     const modified = routes.filter(route => before.has(route.id) &&
@@ -411,7 +423,7 @@ export function EngineClientProvider({ applicationProductName, children }) {
     };
 
     return <EngineSessionContext.Provider value={{
-        connectionError, apiState, setApiState, engine, configuration, setConfiguration, resetDraft, mergeDraftWith,
+        connectionError, apiState, setApiState, engine, pwarClient, configuration, setConfiguration, resetDraft, mergeDraftWith,
         configurationDirty, pendingChangeCount, configurationLocked, applyConfiguration, applyRouting, routingStatus, applying, setApplying, notice, setNotice,
         applicationProfiles, setApplicationProfiles, confirmedProfiles, setConfirmedProfiles,
         profilesLoading, profilesError, setProfilesError, refreshState,

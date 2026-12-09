@@ -3,45 +3,49 @@ import { createRoot } from 'react-dom/client';
 import { Simulate } from 'react-dom/test-utils';
 import PwarDialog from './PwarDialog';
 
-test('PWAR settings show HTTP failures and saving never reopens audio', async () => {
+let root, host;
+beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    const host = document.createElement('div'); document.body.append(host);
-    const root = createRoot(host);
-    const reopen = jest.fn();
-    window.vasio = { getPwarSettings: jest.fn().mockResolvedValue({ status: 200, body: { address: '192.168.66.2', port: 8321 } }),
+    host = document.createElement('div'); document.body.append(host);
+    root = createRoot(host);
+});
+afterEach(async () => {
+    await act(async () => root.unmount()); host.remove(); delete window.vasio;
+});
+const button = text => [...document.querySelectorAll('button')].find(item => item.textContent === text);
+const input = label => [...document.querySelectorAll('label')].find(item => item.textContent.startsWith(label)).querySelector('input');
+
+test('start sends the four UDP settings and the log shows PWAR entries only', async () => {
+    window.vasio = {
         getPwarClient: jest.fn().mockResolvedValue({ status: 200, body: { client: { state: 'stopped' } } }),
-        setPwarSettings: jest.fn().mockResolvedValueOnce({ status: 500, body: { message: 'Access denied' } })
-        .mockResolvedValueOnce({ status: 200, body: { reopenRequired: true } }) };
-    try {
-        await act(async () => root.render(<PwarDialog onClose={() => {}} onReopen={reopen} />));
-        expect(document.body.textContent).toContain('stopped');
-        await act(async () => Simulate.click([...document.querySelectorAll('[role="tab"]')].find(button => button.textContent === 'Legacy driver settings')));
-        const save = [...document.querySelectorAll('button')].find(button => button.textContent === 'Save network settings');
-        await act(async () => Simulate.click(save));
-        expect(document.querySelector('[role="alert"]').textContent).toBe('Access denied');
-        await act(async () => Simulate.click(save));
-        expect(document.body.textContent).toContain('Saved. Restart the PWAR Windows client');
-        expect(reopen).not.toHaveBeenCalled();
-        expect(window.vasio.setPwarSettings).toHaveBeenLastCalledWith({ address: '192.168.66.2', port: 8321 });
-    } finally { await act(async () => root.unmount()); host.remove(); delete window.vasio; }
+        startPwarClient: jest.fn().mockResolvedValue({ client: { available: true, state: 'running', pid: 7 } }),
+        getDiagnostics: jest.fn().mockResolvedValue({ entries: [
+            { timestamp: 't1', level: 'info', component: 'audio', message: 'Audio configuration applied with 2 routes' },
+            { timestamp: 't2', level: 'error', component: 'pwar-client', message: 'Client: Cannot listen on UDP 0.0.0.0:9000 (WSA error 10048)' }
+        ] })
+    };
+    await act(async () => root.render(<PwarDialog onClose={() => {}} />));
+    await act(async () => Simulate.change(input('Local UDP port'), { target: { value: '9000' } }));
+    await act(async () => Simulate.change(input('Remote IPv4'), { target: { value: '192.168.1.20' } }));
+    await act(async () => Simulate.change(input('Remote UDP port'), { target: { value: '9001' } }));
+    await act(async () => Simulate.click(button('Start client')));
+    expect(window.vasio.startPwarClient).toHaveBeenCalledWith({ localAddress: '0.0.0.0', localPort: 9000,
+        peerAddress: '192.168.1.20', peerPort: 9001, maxQueueMs: 100 });
+    const log = document.querySelector('.pwar-log').textContent;
+    expect(log).toContain('WSA error 10048');
+    expect(log).not.toContain('Audio configuration applied');
 });
 
-test('PWAR client control reflects running state and reports command failures', async () => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    const host = document.createElement('div'); document.body.append(host);
-    const root = createRoot(host);
+test('stop failures are reported', async () => {
     window.vasio = {
-        getPwarSettings: jest.fn().mockResolvedValue({ status: 200, body: { address: '192.168.66.2', port: 8321 } }),
         getPwarClient: jest.fn().mockResolvedValue({ status: 200, body: { client: { available: true, state: 'running', pid: 42,
-                peerAddress: '192.168.66.2', maxQueueMs: 100 } } }),
+            peerAddress: '192.168.66.2', maxQueueMs: 100 } } }),
         stopPwarClient: jest.fn().mockRejectedValue(new Error('Client could not stop'))
     };
-    try {
-        await act(async () => root.render(<PwarDialog onClose={() => {}} />));
-        const button = [...document.querySelectorAll('button')].find(item => item.textContent === 'Stop client');
-        expect(button.disabled).toBe(false);
-        await act(async () => Simulate.click(button));
-        expect(window.vasio.stopPwarClient).toHaveBeenCalledWith();
-        expect(document.querySelector('[role="alert"]').textContent).toBe('Client could not stop');
-    } finally { await act(async () => root.unmount()); host.remove(); delete window.vasio; }
+    await act(async () => root.render(<PwarDialog onClose={() => {}} />));
+    expect(button('Stop client').disabled).toBe(false);
+    expect(input('Remote IPv4').value).toBe('192.168.66.2');
+    await act(async () => Simulate.click(button('Stop client')));
+    expect(window.vasio.stopPwarClient).toHaveBeenCalledWith();
+    expect(document.querySelector('[role="alert"]').textContent).toBe('Client could not stop');
 });

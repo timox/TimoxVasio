@@ -18,7 +18,9 @@ public:
     PwarClientSupervisor(const PwarClientSupervisor&) = delete;
     PwarClientSupervisor& operator=(const PwarClientSupervisor&) = delete;
 
-    bool Start(const std::string& peerAddress, std::uint32_t maxQueueMs, std::string& error);
+    struct Network { std::string localAddress = "0.0.0.0"; std::uint16_t localPort = 8321;
+        std::string peerAddress; std::uint16_t peerPort = 8321; };
+    bool Start(const Network& network, std::uint32_t maxQueueMs, std::string& error);
     bool Stop(std::string& error) noexcept;
     bool RequestStatus(std::string& error);
     nlohmann::json Snapshot() const;
@@ -28,11 +30,18 @@ public:
         std::lock_guard<std::mutex> lock(stateMutex_);
         changed_ = std::move(listener);
     }
+    // Receives each launch, client message, event and exit; called without the state lock.
+    void SetLogger(std::function<void(bool error, const std::string& message)> logger) {
+        std::lock_guard<std::mutex> lock(stateMutex_);
+        logger_ = std::move(logger);
+    }
 
 private:
     void Changed() noexcept { ++revision_; if (changed_) changed_(); }
     std::function<void()> changed_;
-    bool startLocked(const std::string& peerAddress, std::uint32_t maxQueueMs, std::string& error);
+    std::function<void(bool, const std::string&)> logger_;
+    void log(bool error, const std::string& message) noexcept;
+    bool startLocked(const Network& network, std::uint32_t maxQueueMs, std::string& error);
     bool stopLocked(std::string& error) noexcept;
     bool sendCommandLocked(const std::string& command, std::string& error);
     void readOutput(HANDLE pipe, bool standardError) noexcept;
@@ -52,7 +61,7 @@ private:
     bool processExited_ = true;
     bool startAccepted_ = false;
     bool stopRequested_ = false;
-    std::string peerAddress_;
+    Network network_;
     std::uint32_t maxQueueMs_ = 100;
     std::string state_ = "stopped";
     std::string error_;

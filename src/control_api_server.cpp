@@ -825,11 +825,15 @@ struct ControlApiServer::Impl {
         controller.SetStatusListener([this] { Trigger(); });
         clients.SetChangeListener([this] { Trigger(); });
         pwarClient.SetChangeListener([this] { Trigger(); });
+        pwarClient.SetLogger([this](bool error, const std::string& message) {
+            diagnostics.Write(error ? EngineDiagnostics::Level::Error : EngineDiagnostics::Level::Info, "pwar-client", message);
+        });
     }
     void StopDispatcher() noexcept {
         controller.SetStatusListener({});
         clients.SetChangeListener({});
         pwarClient.SetChangeListener({});
+        pwarClient.SetLogger({});
         { std::lock_guard<std::mutex> lock(triggerMutex); dispatcherStopping = true; }
         triggerChanged.notify_one();
         if (dispatcher.joinable()) dispatcher.join();
@@ -1339,23 +1343,31 @@ struct ControlApiServer::Impl {
             return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
         }
         if (request["command"] == "pwar.client.start") {
+            const auto unsignedField = [&](const char* name, std::uint64_t minimum, std::uint64_t maximum) {
+                const auto& payload = request["payload"];
+                return payload.contains(name) && payload[name].is_number_unsigned() &&
+                    payload[name].get<std::uint64_t>() >= minimum && payload[name].get<std::uint64_t>() <= maximum;
+            };
             if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object() ||
-                request["payload"].size() != 2 || !request["payload"].contains("peerAddress") ||
-                !request["payload"]["peerAddress"].is_string() || !request["payload"].contains("maxQueueMs") ||
-                !(request["payload"]["maxQueueMs"].is_number_integer() ||
-                  request["payload"]["maxQueueMs"].is_number_unsigned()) ||
-                request["payload"]["maxQueueMs"].get<std::uint64_t>() < 1 ||
-                request["payload"]["maxQueueMs"].get<std::uint64_t>() > 2000)
+                request["payload"].size() != 5 ||
+                !request["payload"].contains("localAddress") || !request["payload"]["localAddress"].is_string() ||
+                !request["payload"].contains("peerAddress") || !request["payload"]["peerAddress"].is_string() ||
+                !unsignedField("localPort", 1, 65535) || !unsignedField("peerPort", 1, 65535) ||
+                !unsignedField("maxQueueMs", 1, 2000))
                 return errorEnvelope(id, "INVALID_PWAR_CLIENT_CONFIGURATION",
-                    "Expected payload.peerAddress and payload.maxQueueMs", "validate");
-            if (controller.Snapshot().state != "running")
+                    "Expected payload.localAddress, localPort, peerAddress, peerPort and maxQueueMs", "validate");
+            if (controller.Snapshot().state != "running") {
+                diagnostics.Write(EngineDiagnostics::Level::Error, "pwar-client", "Start refused: the Timox audio engine is not running");
                 return errorEnvelope(id, "AUDIO_ENGINE_NOT_RUNNING",
                     "Start the Timox audio engine before starting the PWAR ASIO client", "start");
+            }
+            const auto& payload = request["payload"];
+            const PwarClientSupervisor::Network network{payload["localAddress"].get<std::string>(),
+                payload["localPort"].get<std::uint16_t>(), payload["peerAddress"].get<std::string>(),
+                payload["peerPort"].get<std::uint16_t>()};
             std::string error;
-            if (!pwarClient.Start(request["payload"]["peerAddress"].get<std::string>(),
-                    request["payload"]["maxQueueMs"].get<std::uint32_t>(), error))
+            if (!pwarClient.Start(network, payload["maxQueueMs"].get<std::uint32_t>(), error))
                 return errorEnvelope(id, "PWAR_CLIENT_START_FAILED", error, "start");
-            diagnostics.Write(EngineDiagnostics::Level::Info, "pwar-client", "Supervised PWAR ASIO client started");
             return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}, {"client", pwarClient.Snapshot()}}}};
         }
         if (request["command"] == "pwar.client.stop") {
@@ -1794,6 +1806,9 @@ struct ControlApiServer::Impl {
         });
         server.Get("/api/v1/pwar/client", [this](const httplib::Request& request, httplib::Response& response) {
             setCors(request, response);
+            // A read asks the running client for fresh counters; a stopped client keeps its last snapshot.
+            std::string ignored;
+            if (pwarClient.Snapshot().value("available", false)) pwarClient.RequestStatus(ignored);
             response.set_content(Json{{"client", pwarClient.Snapshot()}}.dump(), "application/json; charset=utf-8");
         });
         const auto recoveryResponse = [](httplib::Response& response, int status, const Json& value) {
@@ -2006,8 +2021,14 @@ struct ControlApiServer::Impl {
                     catch (const Json::exception&) {
                         reply = errorEnvelope("", "INVALID_CONFIGURATION", "Malformed JSON command", "parse");
                     }
-                    if (!websocket.send(reply.dump())) break;
                     const auto command = request.is_object() ? request.value("command", std::string{}) : std::string{};
+                    // Every configuration command leaves a line: success and apply failures are written by applyCommand,
+                    // rejections before apply are written here.
+                    if (command == "configuration.apply" && reply.is_object() && !reply.value("success", false) &&
+                        reply["error"].value("operation", std::string{}) != "apply")
+                        diagnostics.Write(EngineDiagnostics::Level::Error, "audio", "Audio configuration rejected: " +
+                            reply["error"].value("message", std::string{}));
+                    if (!websocket.send(reply.dump())) break;
                     if (reply.is_object() && reply.value("success", false)) {
                         if (command == "configuration.apply") {
                             if (connection->Wants("routes.changed"))
