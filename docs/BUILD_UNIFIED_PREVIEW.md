@@ -13,3 +13,13 @@ The script builds PWAR, the audio engine, the separate SSL 12 control module and
 The installer is built and verified but not installed or launched. Run the script without `-Package` to build and stage the native components only; commit the refreshed artifact lock before packaging in a separate command.
 
 The installer is written to `gui/dist/TimoxVasio-<version>-Setup.exe`. The separate driver archive contains the same DLL as Setup. Verify both before publication and upload their SHA-256 checksums with the release.
+
+## Build on GitHub Actions
+
+The **Installeur Windows (manuel)** workflow (`.github/workflows/release-installer.yml`) runs the same script with `-Package` on a `windows-2025-vs2026` runner. Start it from the Actions tab with **Run workflow** and pick the branch or revision to build.
+
+- `use_pinned_driver` (default on) passes `-UsePinnedDriver` and reuses the committed driver. Turn it off to rebuild the driver.
+- The run uploads an artifact with `TimoxVasio-<version>-Setup.exe`, `TimoxVasio-Driver-<driver version>.zip`, `release-manifest.json` and `SHA256SUMS.txt`.
+- `draft_release` also creates a draft GitHub release tagged `v<version>` from `gui/package.json`, with the same files. It stops if the tag already exists on another commit or the release already exists, so raise the version first.
+
+The artifact lock refreshed by the run is not committed back. The release manifest in the artifact records the exact revisions and hashes.
