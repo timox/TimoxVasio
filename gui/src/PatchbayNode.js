@@ -6,6 +6,9 @@ import { PatchbayPorts } from './PatchbayPort';
 import { describeEndpoint } from './audio-capabilities';
 import { processName } from './patchbay-rules';
 
+export const networkClientTitle = client => `${client.protocol === 'rtp' ? 'RTP' : 'PWAR'} ${
+    client.state === 'running' ? 'active' : client.state.replace('_', ' ')}`;
+
 export default function PatchbayNode({ node, fullNode, layout, palette, routes, focusedRoutes, profiles, pwarClient,
     collapsed, filtering, unusedCount, showPortDisclosure, onToggleCollapsed, onToggleUnused, onShowClientPerformance,
     testSignal, testSignalStatus, onStartTestSignal, onStopTestSignal,
@@ -68,8 +71,8 @@ export default function PatchbayNode({ node, fullNode, layout, palette, routes, 
         </div>
         </div>
         {pwar && <div className={`patchbay-pwar-status ${pwar.state}`} role="status">
-            <strong>PWAR {pwar.state === 'running' ? 'active' : pwar.state.replace('_', ' ')}</strong>
-            <span>{pwar.protocol === 'rtp' ? 'RTP' : 'PWAR'} UDP {pwar.localAddress}:{pwar.localPort} ⇄ {pwar.peerAddress}:{pwar.peerPort}</span>
+            <strong>{networkClientTitle(pwar)}</strong>
+            <span>UDP {pwar.localAddress}:{pwar.localPort} ⇄ {pwar.peerAddress}:{pwar.peerPort}</span>
         </div>}
         {node.type === 'testSignal' && testSignal && <div className={`patchbay-test-controls nodrag${testSignal.active ? ' running' : ''}`} role="group" aria-label="Signal generator controls">
             <span role="status">{testSignalStatus}</span>
