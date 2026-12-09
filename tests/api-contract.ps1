@@ -60,6 +60,8 @@ foreach ($method in 'get', 'put') {
     }
 }
 if (-not $openApi.paths['/api/v1/ws']['get'].ContainsKey('x-websocket')) { throw 'WebSocket operation is not declared in OpenAPI' }
+$engineSchema = (Get-Content -LiteralPath $schemaPath -Raw | ConvertFrom-Json -AsHashtable).definitions.engine.properties.state
+if ($engineSchema.enum -notcontains 'idle') { throw 'Engine state idle is not declared in the JSON Schema' }
 foreach ($command in 'pwar.client.start', 'pwar.client.stop') {
     if ($openApi.paths['/api/v1/ws']['get']['x-websocket'].commands -notcontains $command) { throw "WebSocket command $command is not declared in OpenAPI" }
 }

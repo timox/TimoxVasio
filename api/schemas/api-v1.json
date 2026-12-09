@@ -1112,7 +1112,7 @@
       "type": "object",
       "required": ["state", "version", "revision", "physicalDriverId", "sampleRate", "bufferFrames", "lastError"],
       "properties": {
-        "state": { "enum": ["stopped", "running", "reconfiguring", "error"] },
+        "state": { "enum": ["idle", "stopped", "running", "reconfiguring", "error"], "description": "idle: nothing to run yet; the engine starts on demand when a TimoxVasio client attaches or a route, bridge or native source becomes active. stopped: only after engine.stop, until engine.start. error: see lastError; engine.reset reopens the saved configuration, skipping clients detached by another process." },
         "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$" },
         "revision": { "type": "string", "pattern": "^[a-f0-9]{40}$" },
         "clockSource": { "$ref": "#/definitions/clockSource" },
