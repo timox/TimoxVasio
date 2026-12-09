@@ -2,7 +2,7 @@
 
 **Français** | [English](FONCTIONS.en.md)
 
-Cette page décrit l'interface de [TimoxVasio 1.3.3](https://github.com/timox/TimoxVasio/releases/tag/v1.3.3) et les changements de `main` qui ne sont pas encore publiés (voir le [changelog](../CHANGELOG.md)). L'interface est en anglais. Le rail d'icônes à gauche donne accès aux vues :
+Cette page décrit l'interface de [TimoxVasio 1.3.4](https://github.com/timox/TimoxVasio/releases/tag/v1.3.4) (voir le [changelog](../CHANGELOG.md)). L'interface est en anglais. Le rail d'icônes à gauche donne accès aux vues :
 
 | Vue | Usage principal |
 | --- | --- |
@@ -42,7 +42,7 @@ Les actions partent du menu contextuel :
 
 Les formulaires s'ouvrent dans des boîtes de dialogue. Sélectionner un câble seul n'ouvre aucun panneau.
 
-**Les changements de routage s'appliquent immédiatement** (version de `main`, après la 1.3.3) : créer, modifier, reconnecter ou supprimer une connexion, ajouter un pont WASAPI ou transférer les connexions d'un processus envoie la modification au moteur sans étape de validation. La barre d'outils indique l'état (en cours, appliqué, échec) ; après chaque commande, l'interface vérifie dans l'état du moteur que les liens touchés sont bien présents et signale un échec sinon. La vue **Logs** garde le **Routing journal**, y compris les commandes qui ne changent rien. Les réglages de périphérique et d'horloge restent dans **Audio setup**. Dans la 1.3.3 publiée, les changements restent en brouillon jusqu'à **Apply configuration**.
+**Les changements de routage s'appliquent immédiatement** (depuis la 1.3.4) : créer, modifier, reconnecter ou supprimer une connexion, ajouter un pont WASAPI ou transférer les connexions d'un processus envoie la modification au moteur sans étape de validation. La barre d'outils indique l'état (en cours, appliqué, échec) ; après chaque commande, l'interface vérifie dans l'état du moteur que les liens touchés sont bien présents et signale un échec sinon. La vue **Logs** garde le **Routing journal**, y compris les commandes qui ne changent rien. Les réglages de périphérique et d'horloge restent dans **Audio setup**. Jusqu'à la 1.3.3, les changements restaient en brouillon jusqu'à **Apply configuration**.
 
 Un profil s'applique à l'exécutable au prochain démarrage ASIO ; 256 est une limite interne, pas un nombre de ports affichés. Seuls les canaux ouverts par l'application avec `createBuffers` deviennent des extrémités actives, et un canal ouvert n'est pas connecté automatiquement. Une connexion ne devient active que lorsque ses deux canaux sont ouverts.
 
@@ -58,7 +58,7 @@ Un plug-in inséré dans une application hôte (par exemple les effets [SC-VST](
 
 ### Modules optionnels
 
-Le Setup propose [SSL 12 Direct Control et PWAR](MODULES.md). **Manage PWAR client…** ouvre une seule boîte de dialogue avec l'adresse IPv4 et le port locaux, l'adresse et le port distants (UDP, 8321 par défaut), l'état, les compteurs et le journal PWAR. Le bloc du client supervisé affiche son état et ses points de terminaison UDP. Ces réglages et ce journal sont dans `main`, pas encore dans la 1.3.3.
+Le Setup propose [SSL 12 Direct Control et PWAR](MODULES.md). **Manage PWAR client…** ouvre une seule boîte de dialogue avec l'adresse IPv4 et le port locaux, l'adresse et le port distants (UDP, 8321 par défaut), l'état, les compteurs et le journal PWAR. Le bloc du client supervisé affiche son état et ses points de terminaison UDP. Ces réglages et ce journal existent depuis la 1.3.4.
 
 ```mermaid
 flowchart LR

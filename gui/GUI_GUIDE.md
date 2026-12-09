@@ -22,7 +22,7 @@ Dans un hôte ASIO, choisir l’API son ASIO puis le périphérique `TimoxVasio`
 
 ## Routage
 
-Dans **Routing**, les blocs et les ports du graphe représentent les canaux publiés par le moteur. Relier une sortie à une entrée ou utiliser **Create a new connection** dans le menu contextuel du fond. Les recherches **Sources** et **Destinations** proposent les canaux disponibles. Une connexion est envoyée au moteur dès sa création ou sa modification ; la barre d'outils indique si elle est appliquée ou en échec, et **Logs** garde le journal du routage. Dans la 1.3.3 publiée, cliquer sur **Apply configuration**.
+Dans **Routing**, les blocs et les ports du graphe représentent les canaux publiés par le moteur. Relier une sortie à une entrée ou utiliser **Create a new connection** dans le menu contextuel du fond. Les recherches **Sources** et **Destinations** proposent les canaux disponibles. Une connexion est envoyée au moteur dès sa création ou sa modification ; la barre d'outils indique si elle est appliquée ou en échec, et **Logs** garde le journal du routage. Jusqu'à la 1.3.3, cliquer sur **Apply configuration**.
 
 Un clic droit sur un câble ouvre **Modify connection…** (gain, mute), **Channel matrix…** et **Appearance…** (libellé, couleur, style). Un clic droit sur un bloc ouvre **Appearance…** pour choisir sa palette et le style de ses câbles sortants. Un câble peut adopter une des douze nuances de cette palette. Sa nuance suit les changements de palette. Les pastilles **VU meter** indiquent le niveau LUFS estimé après gain et montrent un libellé court. Le libellé complet reste accessible dans l’éditeur de connexion.
 

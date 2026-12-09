@@ -2,7 +2,7 @@
 
 [Français](FONCTIONS.md) | **English**
 
-This guide describes the interface of [TimoxVasio 1.3.3](https://github.com/timox/TimoxVasio/releases/tag/v1.3.3) and the unreleased changes on `main` (see the [changelog](../CHANGELOG.md)). The interface is in English. The icon rail on the left opens the views:
+This guide describes the interface of [TimoxVasio 1.3.4](https://github.com/timox/TimoxVasio/releases/tag/v1.3.4) (see the [changelog](../CHANGELOG.md)). The interface is in English. The icon rail on the left opens the views:
 
 | View | Main use |
 | --- | --- |
@@ -42,7 +42,7 @@ Actions start from the context menu:
 
 Forms open in dialogs. Selecting a cable alone opens no panel.
 
-**Routing changes apply immediately** (on `main`, after 1.3.3): creating, editing, reconnecting or removing a connection, adding a WASAPI bridge or moving a process's connections sends the change to the engine with no validation step. The toolbar reports the state (applying, applied, failed); after each command the interface checks the engine state for the links it touched and reports a failure otherwise. The **Logs** view keeps the **Routing journal**, including commands that change nothing. Device and clock settings stay in **Audio setup**. In the published 1.3.3, changes remain pending until **Apply configuration**.
+**Routing changes apply immediately** (since 1.3.4): creating, editing, reconnecting or removing a connection, adding a WASAPI bridge or moving a process's connections sends the change to the engine with no validation step. The toolbar reports the state (applying, applied, failed); after each command the interface checks the engine state for the links it touched and reports a failure otherwise. The **Logs** view keeps the **Routing journal**, including commands that change nothing. Device and clock settings stay in **Audio setup**. Up to 1.3.3, changes remained pending until **Apply configuration**.
 
 A profile applies to the executable the next time it opens ASIO; 256 is an internal limit, not a number of displayed ports. Only channels the application opens with `createBuffers` become active endpoints, and an open channel is not connected automatically. A connection becomes active only when both channels are open.
 
@@ -58,7 +58,7 @@ A plug-in inserted in a host application (for example the [SC-VST](https://githu
 
 ### Optional modules
 
-Setup offers [SSL 12 Direct Control and PWAR](MODULES.md). **Manage PWAR client…** opens a single dialog with the local IPv4 address and port, the remote address and port (UDP, 8321 by default), state, counters and the PWAR log. The supervised client's block shows its state and UDP endpoints. These settings and this log are on `main`, not yet in 1.3.3.
+Setup offers [SSL 12 Direct Control and PWAR](MODULES.md). **Manage PWAR client…** opens a single dialog with the local IPv4 address and port, the remote address and port (UDP, 8321 by default), state, counters and the PWAR log. The supervised client's block shows its state and UDP endpoints. These settings and this log exist since 1.3.4.
 
 ```mermaid
 flowchart LR

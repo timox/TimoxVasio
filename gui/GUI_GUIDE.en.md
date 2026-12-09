@@ -22,7 +22,7 @@ In an ASIO host, choose the ASIO sound API and then the `TimoxVasio` device. Aft
 
 ## Routing
 
-In **Routing**, the graph shows blocks and ports for the channels published by the engine. Connect an output to an input or choose **Create a new connection** from the background menu. The **Sources** and **Destinations** search fields suggest available channels. A connection is sent to the engine as soon as it is created or edited; the toolbar shows whether it applied or failed, and **Logs** keeps the routing journal. In the published 1.3.3, click **Apply configuration**.
+In **Routing**, the graph shows blocks and ports for the channels published by the engine. Connect an output to an input or choose **Create a new connection** from the background menu. The **Sources** and **Destinations** search fields suggest available channels. A connection is sent to the engine as soon as it is created or edited; the toolbar shows whether it applied or failed, and **Logs** keeps the routing journal. Up to 1.3.3, click **Apply configuration**.
 
 Right-click a cable and to open **Modify connection…** (gain, mute), **Channel matrix…** and **Appearance…** (label, color, style). Right-click a block and choose **Appearance…** to set its palette and the style of its outgoing cables. An individual cable can use one of twelve shades of that palette. Its shade follows palette changes. **VU meter** badges show estimated loudness after gain and display a short label. Edit the connection to see its full label.
 
