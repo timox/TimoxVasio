@@ -7,7 +7,7 @@ const audio = 'audio.format = "S24BE" audio.rate = 48000 audio.channels = 2 audi
 // PipeWire side of the RTP link: receive what Windows sends, send back to the Windows listen port.
 export const pipewireRtpConfig = (windowsIp, form) => `context.modules = [
   { name = libpipewire-module-rtp-source
-    args = { source.ip = "${windowsIp}" source.port = ${form.peerPort} sess.ignore-ssrc = true
+    args = { source.ip = "0.0.0.0" source.port = ${form.peerPort} sess.ignore-ssrc = true
              ${audio}
              stream.props = { node.name = "timoxvasio-rtp-in" node.description = "TimoxVasio (RTP)" } } }
   { name = libpipewire-module-rtp-sink
