@@ -3,7 +3,9 @@
 Le parent lance `PwarAsioClient.exe` sans shell, avec stdin/stdout/stderr
 redirigés et `--stdio` à la place de `--seconds`. Il lit stdout et stderr en
 continu. Options actuelles : `--driver-clsid`, `--peer`, `--max-queue-ms`
-(100 par défaut). Ports local/pair : 8321 ; canaux : 1/2 ; format : float32,
+(100 par défaut), `--protocol pwar|rtp` (`pwar` par défaut ; `rtp` : RTP L24
+big-endian stéréo, PT 127, 48 trames par paquet, pour PipeWire
+`module-rtp-source`/`module-rtp-sink`). `status.protocol` indique le protocole. Ports local/pair : 8321 ; canaux : 1/2 ; format : float32,
 48 kHz ; bloc : celui annoncé par ASIO. Ports et canaux ne sont pas encore
 configurables. Reconfigurer signifie arrêter puis relancer, sans changer les
 réglages matériels Timox. Aucun endpoint HTTP supplémentaire n'est ouvert.

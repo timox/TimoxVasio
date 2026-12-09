@@ -6,6 +6,7 @@
 #include "pwar_packet.h"
 #include "pwar_router.h"
 #include "frame_ring.h"
+#include "rtp_codec.h"
 #include "control_protocol.h"
 #include "pwar_version.h"
 #include <algorithm>
@@ -15,19 +16,21 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <random>
 #include <string>
 #include <thread>
 
 namespace {
 constexpr unsigned maxFrames=4096, wireFrames=128, wireRate=48000;
-struct Options { CLSID driver{}; sockaddr_in peer{},local{}; unsigned seconds=0,maxQueueMs=100; bool stdio=false; };
+enum class Protocol { Pwar, Rtp };
+struct Options { CLSID driver{}; sockaddr_in peer{},local{}; unsigned seconds=0,maxQueueMs=100; bool stdio=false; Protocol protocol=Protocol::Pwar; };
 bool number(const char* text,unsigned& result) {
     const auto end=text+std::strlen(text);
     const auto parsed=std::from_chars(text,end,result);
     return parsed.ec==std::errc{} && parsed.ptr==end;
 }
 bool parse(int argc,char** argv,Options& options) {
-    bool driver=false,peer=false,queueLimit=false,peerPort=false,localAddress=false,localPort=false;
+    bool driver=false,peer=false,queueLimit=false,peerPort=false,localAddress=false,localPort=false,protocol=false;
     options.peer.sin_family=AF_INET; options.peer.sin_port=htons(8321);
     options.local.sin_family=AF_INET; options.local.sin_port=htons(8321); options.local.sin_addr.s_addr=htonl(INADDR_ANY);
     auto port=[](const char* text,u_short& result) {
@@ -57,6 +60,11 @@ bool parse(int argc,char** argv,Options& options) {
         } else if(key=="--local-port" && !localPort) {
             if(!port(value,options.local.sin_port)) return false;
             localPort=true;
+        } else if(key=="--protocol" && !protocol) {
+            if(std::strcmp(value,"pwar")==0) options.protocol=Protocol::Pwar;
+            else if(std::strcmp(value,"rtp")==0) options.protocol=Protocol::Rtp;
+            else return false;
+            protocol=true;
         } else if(key=="--seconds" && !options.seconds) {
             if(!number(value,options.seconds) || !options.seconds || options.seconds>86400) return false;
         } else if(key=="--max-queue-ms" && !queueLimit) {
@@ -76,6 +84,7 @@ struct Client {
     ASIOCallbacks asioCallbacks{};
     long frames=0;
     unsigned maxQueueMs=100;
+    Protocol protocol=Protocol::Pwar;
     bool buffersCreated=false,started=false;
     std::atomic<bool> stop{false},reset{false},failed{false};
     std::atomic<unsigned long long> callbacks{0},txFramesLost{0},rxFramesLost{0},silenced{0},txPackets{0},rxPackets{0},invalid{0};
@@ -128,6 +137,7 @@ struct Client {
         local=options.local;
         requestedDriver=options.driver;
         maxQueueMs=options.maxQueueMs;
+        protocol=options.protocol;
         if(FAILED(CoCreateInstance(options.driver,nullptr,CLSCTX_INPROC_SERVER,options.driver,reinterpret_cast<void**>(&driver))) || !driver) {
             std::fputs("Cannot activate selected ASIO driver\n",stderr); return false;
         }
@@ -169,6 +179,7 @@ struct Client {
         u_long nonblocking=1;
         if(ioctlsocket(socket,FIONBIO,&nonblocking)) {std::fprintf(stderr,"Cannot make UDP socket non-blocking (WSA error %d)\n",WSAGetLastError());return false;}
         std::fprintf(stderr,"Listening on UDP %s:%u, sending to UDP %s:%u\n",localText,ntohs(local.sin_port),peerText,ntohs(peer.sin_port));
+        std::fputs(protocol==Protocol::Rtp?"Protocol RTP L24 48 kHz stereo, 48 frames/packet\n":"Protocol PWAR\n",stderr);
         std::fflush(stderr);
         asioCallbacks={process,rateChanged,message,timed};
         active=this;
@@ -181,7 +192,65 @@ struct Client {
         started=true;
         return true;
     }
+    bool sendDatagram(const void* data,int bytes,unsigned frames) noexcept {
+        const auto sent=sendto(socket,static_cast<const char*>(data),bytes,0,reinterpret_cast<const sockaddr*>(&peer),sizeof(peer));
+        if(sent==bytes) {++txPackets;return true;}
+        const auto error=sent==SOCKET_ERROR?WSAGetLastError():0;
+        lastSendError=error;++txSendFailures;txFramesLost+=frames;
+        if(error==WSAEWOULDBLOCK) ++txWouldBlockEvents;
+        return false;
+    }
+    // Returns false after a fatal socket error; true when no datagram is left.
+    template<class Handle> bool receiveDatagrams(char* buffer,int capacity,Handle handle) noexcept {
+        for(unsigned burst=0;burst<64;++burst) {
+            sockaddr_in sender{};int length=sizeof(sender);
+            const auto bytes=recvfrom(socket,buffer,capacity,0,reinterpret_cast<sockaddr*>(&sender),&length);
+            if(bytes==SOCKET_ERROR) {
+                const auto error=WSAGetLastError();
+                if(error==WSAEWOULDBLOCK) return true;
+                if(error==WSAEMSGSIZE) {++invalid;continue;}
+                if(error==WSAECONNRESET) {++udpResetEvents;continue;}
+                std::fprintf(stderr,"UDP receive failed (WSA error %d)\n",error);std::fflush(stderr);
+                failed=true;return false;
+            }
+            if(sender.sin_family!=AF_INET || sender.sin_addr.s_addr!=peer.sin_addr.s_addr) {++invalid;continue;}
+            handle(bytes);
+        }
+        return true;
+    }
+    void deliver(const float* interleaved,unsigned count) noexcept {
+        ++rxPackets;lastRxMs=GetTickCount64();
+        if(rx.write(interleaved,count,GetTickCount64())!=count) rxFramesLost+=count;
+    }
+    bool waitReadable() noexcept {
+        fd_set readable;FD_ZERO(&readable);FD_SET(socket,&readable);timeval timeout{0,1000};
+        if(select(0,&readable,nullptr,nullptr,&timeout)!=SOCKET_ERROR) return true;
+        std::fprintf(stderr,"UDP select failed (WSA error %d)\n",WSAGetLastError());std::fflush(stderr);failed=true;return false;
+    }
+    void networkRtp() noexcept {
+        std::random_device random;
+        pwar::rtp::Sender sender{static_cast<std::uint16_t>(random()),random(),random()|1u};
+        std::array<float,pwar::rtp::kFrames*2> stereo{};
+        std::array<std::uint8_t,pwar::rtp::kPacketBytes> outgoing{};
+        std::array<char,2048> incoming{};
+        std::array<float,maxFrames*2> decoded{};
+        while(!stop.load()) {
+            txExpired+=tx.discardExpired(GetTickCount64(),maxQueueMs);
+            for(unsigned burst=0;burst<64 && tx.available()>=pwar::rtp::kFrames;++burst) {
+                if(tx.read(stereo.data(),pwar::rtp::kFrames)!=pwar::rtp::kFrames) break;
+                const auto bytes=pwar::rtp::encode(sender,stereo.data(),pwar::rtp::kFrames,outgoing.data(),outgoing.size());
+                sendDatagram(outgoing.data(),static_cast<int>(bytes),pwar::rtp::kFrames);
+            }
+            if(!waitReadable()) break;
+            if(!receiveDatagrams(incoming.data(),static_cast<int>(incoming.size()),[&](int bytes) {
+                const auto count=pwar::rtp::decode(reinterpret_cast<const std::uint8_t*>(incoming.data()),static_cast<std::size_t>(bytes),decoded.data(),maxFrames);
+                if(count<0) {++invalid;return;}
+                if(count) deliver(decoded.data(),static_cast<unsigned>(count));
+            })) return;
+        }
+    }
     void network() noexcept {
+        if(protocol==Protocol::Rtp) {networkRtp();return;}
         pwar_router_t router{};pwar_router_init(&router,2);
         std::array<float,PWAR_ROUTER_MAX_BUFFER_SIZE*2> planar{},stereo{};
         std::uint64_t sequence=0;
@@ -239,7 +308,7 @@ struct Client {
         InetNtopA(AF_INET,const_cast<IN_ADDR*>(&local.sin_addr),localAddress,sizeof(localAddress));
         wchar_t guid[40]{};StringFromGUID2(requestedDriver,guid,40);
         const std::wstring wideGuid(guid);
-        return {{"state",state},{"pid",GetCurrentProcessId()},{"driver_clsid",std::string(wideGuid.begin(),wideGuid.end())},
+        return {{"state",state},{"protocol",protocol==Protocol::Rtp?"rtp":"pwar"},{"pid",GetCurrentProcessId()},{"driver_clsid",std::string(wideGuid.begin(),wideGuid.end())},
             {"sample_rate",wireRate},{"channels",2},{"block_frames",frames},
             {"peer_address",address},{"peer_port",ntohs(peer.sin_port)},{"local_address",localAddress},{"local_port",ntohs(local.sin_port)},{"max_queue_ms",maxQueueMs},
             {"callbacks",callbacks.load()},{"tx_packets",txPackets.load()},{"rx_blocks",rxPackets.load()},
@@ -315,7 +384,7 @@ int main(int argc,char** argv) {
         return 0;
     }
     if(argc==2 && std::strcmp(argv[1],"--help")==0) {
-        std::puts("PWAR ASIO client (qualification): --driver-clsid GUID --peer IPv4 [--peer-port 1..65535] [--local-address IPv4] [--local-port 1..65535] (--seconds 1..86400 | --stdio) [--max-queue-ms 1..2000]\nSupervised mode requires inherited stdin/stdout pipes; JSON v1 status/stop, one object per line. Uses existing ASIO rate/block, channels 1/2 in both directions. Currently 48 kHz float32 only. UDP ports default to 8321; local address defaults to all interfaces. Local queue age limit defaults to 100 ms; not an end-to-end latency guarantee. No routing changes. Drift compensation and automatic restart are not yet qualified.");return 0;
+        std::puts("PWAR ASIO client (qualification): --driver-clsid GUID --peer IPv4 [--peer-port 1..65535] [--local-address IPv4] [--local-port 1..65535] (--seconds 1..86400 | --stdio) [--max-queue-ms 1..2000] [--protocol pwar|rtp]\nSupervised mode requires inherited stdin/stdout pipes; JSON v1 status/stop, one object per line. Uses existing ASIO rate/block, channels 1/2 in both directions. Currently 48 kHz float32 only. Protocol pwar (default) uses PWAR packets; rtp uses RTP L24 big-endian stereo, payload type 127, 48 frames per packet, for PipeWire module-rtp-source/rtp-sink. UDP ports default to 8321; local address defaults to all interfaces. Local queue age limit defaults to 100 ms; not an end-to-end latency guarantee. No routing changes. Drift compensation and automatic restart are not yet qualified.");return 0;
     }
     Options options;
     if(!parse(argc,argv,options)) {std::fputs("Invalid arguments; use --help\n",stderr);return 2;}
