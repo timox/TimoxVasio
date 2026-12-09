@@ -168,9 +168,10 @@ struct Client {
         socket=::socket(AF_INET,SOCK_DGRAM,IPPROTO_UDP);
         if(socket==INVALID_SOCKET) {std::fprintf(stderr,"Cannot create UDP socket (WSA error %d)\n",WSAGetLastError());return false;}
         const BOOL exclusive=TRUE;
-        const int receiveBytes=1024*1024;
+        const int receiveBytes=1024*1024,sendBytes=1024*1024; // the default send buffer overflows (WSAEWOULDBLOCK)
         if(setsockopt(socket,SOL_SOCKET,SO_EXCLUSIVEADDRUSE,reinterpret_cast<const char*>(&exclusive),sizeof(exclusive)) ||
-           setsockopt(socket,SOL_SOCKET,SO_RCVBUF,reinterpret_cast<const char*>(&receiveBytes),sizeof(receiveBytes))) {
+           setsockopt(socket,SOL_SOCKET,SO_RCVBUF,reinterpret_cast<const char*>(&receiveBytes),sizeof(receiveBytes)) ||
+           setsockopt(socket,SOL_SOCKET,SO_SNDBUF,reinterpret_cast<const char*>(&sendBytes),sizeof(sendBytes))) {
             std::fprintf(stderr,"Cannot configure UDP socket (WSA error %d)\n",WSAGetLastError());return false;
         }
         if(bind(socket,reinterpret_cast<sockaddr*>(&local),sizeof(local))) {
@@ -192,13 +193,16 @@ struct Client {
         started=true;
         return true;
     }
+    // Returns false only when the send buffer is full: the caller keeps the datagram and sends it
+    // again on its next pass instead of dropping it. Any other failure drops the datagram.
     bool sendDatagram(const void* data,int bytes,unsigned frames) noexcept {
         const auto sent=sendto(socket,static_cast<const char*>(data),bytes,0,reinterpret_cast<const sockaddr*>(&peer),sizeof(peer));
         if(sent==bytes) {++txPackets;return true;}
         const auto error=sent==SOCKET_ERROR?WSAGetLastError():0;
-        lastSendError=error;++txSendFailures;txFramesLost+=frames;
-        if(error==WSAEWOULDBLOCK) ++txWouldBlockEvents;
-        return false;
+        lastSendError=error;
+        if(error==WSAEWOULDBLOCK) {++txWouldBlockEvents;return false;}
+        ++txSendFailures;txFramesLost+=frames;
+        return true;
     }
     // Returns false after a fatal socket error; true when no datagram is left.
     template<class Handle> bool receiveDatagrams(char* buffer,int capacity,Handle handle) noexcept {
@@ -236,12 +240,14 @@ struct Client {
         std::array<float,maxFrames*2> decoded{};
         static const std::array<float,maxFrames*2> silence{};
         pwar::rtp::Receiver receiver;
+        std::size_t pendingBytes=0; // datagram refused by a full send buffer, sent again first
         while(!stop.load()) {
             txExpired+=tx.discardExpired(GetTickCount64(),maxQueueMs);
-            for(unsigned burst=0;burst<64 && tx.available()>=pwar::rtp::kFrames;++burst) {
+            if(pendingBytes && sendDatagram(outgoing.data(),static_cast<int>(pendingBytes),pwar::rtp::kFrames)) pendingBytes=0;
+            for(unsigned burst=0;burst<64 && !pendingBytes && tx.available()>=pwar::rtp::kFrames;++burst) {
                 if(tx.read(stereo.data(),pwar::rtp::kFrames)!=pwar::rtp::kFrames) break;
                 const auto bytes=pwar::rtp::encode(sender,stereo.data(),pwar::rtp::kFrames,outgoing.data(),outgoing.size());
-                sendDatagram(outgoing.data(),static_cast<int>(bytes),pwar::rtp::kFrames);
+                if(!sendDatagram(outgoing.data(),static_cast<int>(bytes),pwar::rtp::kFrames)) pendingBytes=bytes;
             }
             if(!waitReadable()) break;
             if(!receiveDatagrams(incoming.data(),static_cast<int>(incoming.size()),[&](int bytes) {
@@ -263,14 +269,16 @@ struct Client {
         pwar_router_t router{};pwar_router_init(&router,2);
         std::array<float,PWAR_ROUTER_MAX_BUFFER_SIZE*2> planar{},stereo{};
         std::uint64_t sequence=0;
+        pwar_packet_t outgoing{};bool pending=false; // refused by a full send buffer, sent again first
         while(!stop.load()) {
             txExpired+=tx.discardExpired(GetTickCount64(),maxQueueMs);
-            for(unsigned burst=0;burst<64 && tx.available()>=wireFrames;++burst) {
+            if(pending && sendDatagram(&outgoing,static_cast<int>(sizeof(outgoing)),wireFrames)) pending=false;
+            for(unsigned burst=0;burst<64 && !pending && tx.available()>=wireFrames;++burst) {
                 if(tx.read(stereo.data(),wireFrames)!=wireFrames) break;
-                pwar_packet_t packet{};packet.seq=sequence++;packet.n_samples=wireFrames;packet.num_packets=1;
-                packet.timestamp=packet.seq_timestamp=GetTickCount64()*1000000ull;
-                for(unsigned f=0;f<wireFrames;++f) for(unsigned c=0;c<2;++c) packet.samples[c][f]=stereo[f*2+c];
-                sendDatagram(&packet,static_cast<int>(sizeof(packet)),wireFrames);
+                outgoing={};outgoing.seq=sequence++;outgoing.n_samples=wireFrames;outgoing.num_packets=1;
+                outgoing.timestamp=outgoing.seq_timestamp=GetTickCount64()*1000000ull;
+                for(unsigned f=0;f<wireFrames;++f) for(unsigned c=0;c<2;++c) outgoing.samples[c][f]=stereo[f*2+c];
+                pending=!sendDatagram(&outgoing,static_cast<int>(sizeof(outgoing)),wireFrames);
             }
             if(!waitReadable()) break;
             pwar_packet_t packet{};
