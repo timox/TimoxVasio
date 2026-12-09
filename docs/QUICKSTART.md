@@ -41,6 +41,6 @@ Voir [INSTALL.md](INSTALL.md) pour l’installation et [BUILD_DRIVERS.md](BUILD_
 
 ## Démarrer et router
 
-Lancer TimoxVasio pour démarrer le moteur. Dans **Audio setup → ASIO**, choisir le pilote physique, la fréquence et la taille de bloc. Dans **Routing**, relier les ports : la connexion s'applique aussitôt (dans la 1.3.3 publiée, cliquer ensuite sur **Apply configuration**). Pour piloter le routage depuis la console, voir le [démarrage rapide de l’API](API_QUICKSTART.md).
+Lancer TimoxVasio pour démarrer le moteur. Dans **Audio setup → ASIO**, choisir le pilote physique, la fréquence et la taille de bloc. Dans **Routing**, relier les ports : la connexion s'applique aussitôt (jusqu'à la 1.3.3, cliquer ensuite sur **Apply configuration**). Pour piloter le routage depuis la console, voir le [démarrage rapide de l’API](API_QUICKSTART.md).
 
 La validation complète doit être effectuée avec un hôte ASIO réel et un signal observé sur le matériel. Voir [TEST_VERIFICATION.md](TEST_VERIFICATION.md).

@@ -1,6 +1,6 @@
 # Changelog
 
-## Non publié (`main`)
+## 1.3.4
 
 - Routage appliqué immédiatement : créer, modifier, reconnecter ou supprimer une connexion, ajouter un pont WASAPI ou transférer les connexions d'un processus envoie le changement au moteur, sans brouillon ni bouton **Apply configuration** (les réglages de périphérique et d'horloge restent dans **Audio setup**). La barre d'outils indique en cours, appliqué ou échec ; les changements concurrents sont conservés.
 - Après chaque commande de routage, l'interface vérifie dans l'état du moteur que les liens touchés existent et signale un échec sinon. Le **Routing journal** (vue **Logs**) remplace l'historique des migrations et note aussi les commandes sans effet. Le moteur journalise les configurations refusées avant application.
@@ -8,6 +8,8 @@
 - `vasio-probe cadence` relève le `systemTime` du pilote (callbacks `TimeInfo` et relevés `ASIOGetSamplePosition`) et signale `systemtime-backwards` dès qu'il recule (seuil `cadence.maxSystemTimeBackwardSteps`, 0 par défaut). Un hôte qui cumule ces écarts dans sa propre horloge prend un recul pour un rebouclage du minuteur : cpal 0.18.2 horodatait alors chaque buffer des siècles en avance au bout d'une dizaine de minutes avec le pilote Focusrite USB ASIO (RustAudio/cpal#1396, relevé dans SIDbase). Le pilote TimoxVasio tire son `systemTime` de QueryPerformanceCounter et doit passer ; sur un pilote physique, le constat indique quels hôtes il peut casser. Pas encore exécuté sur matériel.
 - CI : workflow GitHub Actions manuel **Installeur Windows (manuel)** qui construit le Setup, l'archive du pilote et `SHA256SUMS.txt`, avec numéro de version saisi au lancement (`scripts/set-version.cjs`) et release brouillon en option ([build](docs/BUILD_UNIFIED_PREVIEW.md#build-on-github-actions)).
 - Dépôt : suppression de l'instantané autonome `engine/` (ses scripts CMake, sources MIDI et tests utilisés par le build sont déplacés dans `cmake/`, `src/`, `include/` et `tests/`), de `patches/pwar` (déjà appliqué dans `pwar/`), des manifestes d'import, des plans d'agents et des documents obsolètes. README, guide des fonctions et descriptions des threads mis à jour.
+
+[Notes 1.3.4 en français](docs/RELEASE_NOTES_v1.3.4.md) · [English release notes](docs/RELEASE_NOTES_v1.3.4.en.md) · [Comparaison v1.3.3…v1.3.4](https://github.com/timox/TimoxVasio/compare/v1.3.3...v1.3.4)
 
 ## 1.3.3
 

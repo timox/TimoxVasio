@@ -52,7 +52,7 @@ Quand un pilote ASIO physique sert d’horloge maître, le moteur utilise sa fr�
 - Deux modules sont proposés en option : **SSL 12 Direct Control** et **PWAR**, un relais vers PipeWire sous Linux, en version alpha.
 - Applications testées : **Ableton Live, Renoise et Mixxx**.
 
-Dans `main`, pas encore publié : les changements de routage s’appliquent immédiatement, sans bouton **Apply configuration**, et le client PWAR est paramétrable. Voir le [changelog](CHANGELOG.md) et le [guide des fonctions](docs/FONCTIONS.md).
+Depuis la 1.3.4, les changements de routage s’appliquent immédiatement, sans bouton **Apply configuration**, et le client PWAR est paramétrable. Voir le [changelog](CHANGELOG.md) et le [guide des fonctions](docs/FONCTIONS.md).
 
 ## Limites connues
 
@@ -74,7 +74,7 @@ Dans `main`, pas encore publié : les changements de routage s’appliquent imm�
 
 Téléchargez l’installateur Windows x64 et le fichier `SHA256SUMS.txt` depuis la [page de la dernière version](https://github.com/timox/TimoxVasio/releases/latest). L’installateur comprend l’interface, le moteur et le pilote ASIO. Le pilote est également disponible dans une archive séparée.
 
-[Guide d’installation](docs/INSTALL.md) · [Notes de version 1.3.3](docs/RELEASE_NOTES_v1.3.3.md) · [Changelog](CHANGELOG.md)
+[Guide d’installation](docs/INSTALL.md) · [Notes de version 1.3.4](docs/RELEASE_NOTES_v1.3.4.md) · [Changelog](CHANGELOG.md)
 
 1. Fermez toutes les applications ASIO.
 2. Si **Timox VASIO Control 1.2.7** est installé, désinstallez-le d’abord.
