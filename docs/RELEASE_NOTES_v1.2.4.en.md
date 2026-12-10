@@ -11,4 +11,4 @@ The engine and driver are both distributed at version 1.2.4. Existing routes are
 
 ## Installation
 
-Download all four files from [release 1.2.4](https://github.com/timox/TimoxVasio/releases/tag/v1.2.4). Install the 1.2.4 driver and Control, then restart audio applications still using the older DLL. See the [Windows downloads guide](RELEASE_WINDOWS_1.2.4.en.md) and [installation guide](INSTALL.en.md).
+Download all four files from [release 1.2.4](https://github.com/timox/TimoxVasio/releases/tag/v1.2.4). Install the 1.2.4 driver and Control, then restart audio applications still using the older DLL. See the Windows downloads guide and [installation guide](INSTALL.en.md).

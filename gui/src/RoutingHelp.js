@@ -7,9 +7,7 @@ const blockTypes = {
     wasapiApp: { label: 'Process copy', description: 'Timox copies shared Windows audio from this process tree into a separate graph source; original playback continues and the process does not become an ASIO client', path: <><rect x="4" y="2" width="12" height="12" rx="1" /><rect x="2" y="6" width="12" height="12" rx="1" /><path d="M10 10h6m-2-2 2 2-2 2" /></> },
     process: { label: 'Timox ASIO', description: 'Direct ASIO client: this application opened the TimoxVasio driver', path: <><rect x="2" y="3" width="16" height="14" rx="2" /><path d="m8 7 5 3-5 3Z" /></> },
     testSignal: { label: 'Generator', description: 'Internal TimoxVasio test signal generator', path: <path d="M2 10c3-10 5-10 8 0s5 10 8 0" /> },
-    scmixer: { label: 'SCMixer bus', description: 'Internal routing reported by the connected audio client', path: <><path d="M3 5h14M3 10h14M3 15h14" /><circle cx="8" cy="5" r="1.7" fill="currentColor" /><circle cx="13" cy="10" r="1.7" fill="currentColor" /><circle cx="6" cy="15" r="1.7" fill="currentColor" /></> },
-    profile: { label: 'Profile', description: 'Application channel profile', path: <><path d="M5 2h10v16H5Z" /><path d="M8 6h4M8 10h4M8 14h4" /></> },
-    saved: { label: 'Saved', description: 'Application is not open', path: <><rect x="2" y="3" width="16" height="14" rx="2" strokeDasharray="3 2" /><path d="M7 10h6" /></> }
+    scmixer: { label: 'SCMixer bus', description: 'Internal routing reported by the connected audio client', path: <><path d="M3 5h14M3 10h14M3 15h14" /><circle cx="8" cy="5" r="1.7" fill="currentColor" /><circle cx="13" cy="10" r="1.7" fill="currentColor" /><circle cx="6" cy="15" r="1.7" fill="currentColor" /></> }
 };
 
 export function RoutingTypeBadge({ type, direction }) {
@@ -44,8 +42,6 @@ export default function RoutingHelp() {
                 <dt><RoutingTypeBadge type="wasapi" /></dt><dd>A bridge to a Windows endpoint. Render sends graph audio to that output; capture imports that recording input; an output mix copy creates a separate source from all shared audio playing on one output. Configure the endpoint and operation in Audio setup → WASAPI.</dd>
                 <dt><RoutingTypeBadge type="wasapiApp" /></dt><dd>A new graph source made by copying shared Windows audio from the selected process and its children. The original playback continues independently; Timox controls this copy. Windows playback activity helps identify the process, while the low-level API may remain unknown. The same process can also appear separately as a Timox ASIO client.</dd>
                 <dt><RoutingTypeBadge type="process" /></dt><dd>An application using TimoxVasio’s virtual ASIO driver. A Windows network bridge such as PWAR also appears here when its process opens <code>TimoxVasio.dll</code>. Route audio into the client’s inputs to send it across the bridge; route its outputs onward to bring received audio into Windows. The physical ASIO interface remains selected independently.</dd>
-                <dt><RoutingTypeBadge type="profile" /></dt><dd>Saved channel capacity for an application. The matching application must open ASIO before those channels can carry audio.</dd>
-                <dt><RoutingTypeBadge type="saved" /></dt><dd>Saved connections for an application that is not currently open. They are retained for when its matching channels become available.</dd>
             </dl>
         </section>
         <section><h4>Inputs, outputs and channel counts</h4>

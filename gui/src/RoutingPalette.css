@@ -28,8 +28,6 @@
 .patchbay .patchbay-object-icon.process, .patchbay .patchbay-legend b.process { color: var(--routing-process); }
 .patchbay .patchbay-object-icon.wasapi { color: var(--routing-wasapi); }
 .patchbay .patchbay-object-icon.wasapiApp { color: var(--routing-copy); }
-.patchbay .patchbay-object-icon.profile, .patchbay .patchbay-legend b.profile { color: var(--routing-profile); }
-.patchbay .patchbay-object-icon.saved, .patchbay .patchbay-legend b.saved { color: var(--routing-saved); }
 .patchbay .patchbay-capacity { color: var(--routing-muted-text); background: var(--patchbay-capacity-fill); border-bottom-color: var(--patchbay-capacity-border-bottom-color); }
 .patchbay .patchbay-port-heading, .patchbay .patchbay-level { color: var(--routing-muted-text); }
 .patchbay .patchbay-node-inputs { border-right-color: var(--patchbay-node-inputs-border-right-color); }
@@ -76,8 +74,6 @@
 .patchbay .routing-type-badge.physical { color: var(--routing-asio); }
 .patchbay .routing-type-badge.wasapi { color: var(--routing-wasapi); }
 .patchbay .routing-type-badge.wasapiApp { color: var(--routing-copy); }
-.patchbay .routing-type-badge.profile { color: var(--routing-profile); }
-.patchbay .routing-type-badge.saved { color: var(--routing-saved); }
 .routing-view-tabs { display: flex; gap: 0; margin-bottom: var(--space-3); border-bottom: var(--length-1) solid var(--border-subtle); }
 .routing-view-tabs > button { min-width: var(--length-84); border: 0; border-bottom: var(--length-2) solid transparent; border-radius: 0; background: transparent; }
 .routing-view-tabs > button[aria-selected="true"] { background: var(--routing-view-tabs-fill); border-bottom-color: var(--accent); color: var(--text-primary); font-weight: var(--weight-title); }

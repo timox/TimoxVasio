@@ -1,6 +1,6 @@
 # Audio natif Windows : pilote, transport et contrat PCM
 
-Ce dossier regroupe le contrat PCM, le prototype de pilote PortCls/WaveRT et les composants du broker du [lot pilote natif](../docs/superpowers/specs/2026-10-22-native-windows-audio-driver.md). Le pilote natif reste distinct de `TimoxVasio.dll`, qui conserve son fonctionnement ASIO autonome. Les endpoints natifs ne sont pas encore disponibles dans l'installation utilisateur : compilation et tests de composants ne prouvent ni le chargement du pilote, ni un échange audio réel.
+Ce dossier regroupe le contrat PCM, le prototype de pilote PortCls/WaveRT et les composants du broker du lot pilote natif. Le pilote natif reste distinct de `TimoxVasio.dll`, qui conserve son fonctionnement ASIO autonome. Les endpoints natifs ne sont pas encore disponibles dans l'installation utilisateur : compilation et tests de composants ne prouvent ni le chargement du pilote, ni un échange audio réel.
 
 ## État des composants
 
@@ -16,7 +16,7 @@ Ce dossier regroupe le contrat PCM, le prototype de pilote PortCls/WaveRT et les
 
 Le moteur possède maintenant un fournisseur de transport socket de production : à chaque tentative d'ouverture native, il relit la découverte protégée sous `ProgramData\TimoxNativeAudioBroker\Runtime`, vérifie le descripteur et l'ACL, puis épingle le serveur avec le SHA-256 publié. Il lit l'empreinte SHA-256 du certificat client dans `HKLM\SOFTWARE\Timox\NativeAudioBroker\Runtime\ClientCertificateSha256` (valeur `REG_BINARY`, 32 octets) et exige un certificat correspondant dans `CurrentUser\My`, valide, avec EKU Client Authentication et clé privée accessible. La connexion AF_UNIX utilise le chemin UTF-8 canonique du répertoire validé ; le chemin trop long ou non découvrable échoue fermé. L'engine injecte ce fournisseur au contrôleur ; l'absence de provisioning est signalée comme indisponibilité, et un certificat/enrôlement invalide comme refus d'accès.
 
-Le contrat de provisioning décrit la sélection du certificat, mais le service, l'installateur qui écrit cette valeur, l'enrôlement effectif du certificat et le pilote chargé ne sont pas encore raccordés. Le build moteur ne prouve donc pas une connexion broker réelle ni un flux audio. La suite et les conditions d'activation sont décrites dans le [plan de production](../docs/superpowers/plans/2026-10-22-native-audio-production.md). Il reste notamment à établir l'isolation audio entre logons, l'authentification de l'API et de ses clients, le service déployé, l'installation/retrait du pilote et les performances audio réelles. La GUI affiche actuellement l'état natif, sans rendre ces conditions facultatives.
+Le contrat de provisioning décrit la sélection du certificat, mais le service, l'installateur qui écrit cette valeur, l'enrôlement effectif du certificat et le pilote chargé ne sont pas encore raccordés. Le build moteur ne prouve donc pas une connexion broker réelle ni un flux audio. La suite et les conditions d'activation sont décrites dans le plan de production. Il reste notamment à établir l'isolation audio entre logons, l'authentification de l'API et de ses clients, le service déployé, l'installation/retrait du pilote et les performances audio réelles. La GUI affiche actuellement l'état natif, sans rendre ces conditions facultatives.
 
 ## Validation des paquets
 

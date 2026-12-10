@@ -4,7 +4,7 @@
 
 ## Architecture active
 
-`TimoxVasio.dll` est l’unique pilote ASIO virtuel. Il annonce 256 entrées et 256 sorties; chaque client choisit ses canaux avec `createBuffers`. Le moteur identifie les clients par PID et maintient un mapping partagé versionné par client.
+`TimoxVasio.dll` est l’unique pilote ASIO virtuel. Sa capacité est de 256 entrées et 256 sorties ; il annonce à chaque client le nombre de canaux que le moteur lui fixe (valeur globale `defaultClientChannels` ou nœud d’un profil appliqué), et chaque client choisit ses canaux avec `createBuffers`. Le moteur identifie les clients par PID et heure de création du processus (`processStart`), jamais par nom d’exécutable, et maintient un mapping partagé versionné par client.
 
 ```mermaid
 flowchart LR
@@ -41,7 +41,7 @@ pilote de la carte, fichier), les acteurs qui l'écrivent et la lisent, et sa
 dimension ; les numéros renvoient aux détails qui suivent. Les exemples
 chiffrés correspondent à une application stéréo avec des blocs de 256 frames.
 
-![Espaces mémoire de TimoxVasio, numérotés de 1 à 16 : tampons ASIO, bloc de transport et profil dans le processus de l'application ; mapping de contrôle, événement et mapping audio en mémoire partagée Windows ; état du contrôleur, tampons de travail, plans, plans de conversion, tampons ASIO de la carte, graphe compilé et mesures dans le processus moteur ; configuration, profils et journal sur disque. Chaque boîte porte son type, ses acteurs et sa dimension.](images/memory-spaces-fr.svg)
+![Espaces mémoire de TimoxVasio, numérotés de 1 à 16 : tampons ASIO, bloc de transport et voies annoncées dans le processus de l'application ; mapping de contrôle, événement et mapping audio en mémoire partagée Windows ; état du contrôleur, tampons de travail, plans, plans de conversion, tampons ASIO de la carte, graphe compilé et mesures dans le processus moteur ; configuration, profils-graphes et journal sur disque. Chaque boîte porte son type, ses acteurs et sa dimension.](images/memory-spaces-fr.svg)
 
 Cinq acteurs touchent ces espaces :
 
@@ -75,14 +75,17 @@ Processus de l'application (hôte ASIO et `TimoxVasio.dll`) :
    se fait la transposition (voir « Entrelacé ou planaire » plus bas). P seul.
    Dimension : frames × max(voies d'entrée, voies de sortie) × 4 o, soit
    2 Kio pour deux voies.
-3. **Profil d'application.** Nombre de voies annoncé à l'hôte, lu une fois
-   par P à l'initialisation de la DLL dans `application-profiles.json` (15).
+3. **Voies annoncées.** Nombres d'entrées et de sorties annoncés à l'hôte,
+   lus par P dans le mapping de contrôle (4) à l'initialisation de la DLL,
+   puis comparés pendant le flux : un changement arrête le thread du pilote
+   et demande un reset à l'hôte. Deux entiers.
 
-Mémoire partagée Windows (sections nommées `Local\VASIO-<type>-v9-<pid>-<pilote>-<création>`) :
+Mémoire partagée Windows (sections nommées `Local\VASIO-<type>-v10-<pid>-<pilote>-<création>`) :
 
 4. **Mapping de contrôle « Map ».** Une section par application, pour toute
-   sa session : état du client, format demandé et confirmé, masques de voies
-   actives, compteurs d'underrun et d'overrun, mesures d'étape. P et W y
+   sa session : état du client, format demandé et confirmé, nombres de voies
+   annoncés (écrits par W avant l'attachement), masques de voies actives,
+   compteurs d'underrun et d'overrun, mesures d'étape. P et W y
    écrivent des champs disjoints par opérations atomiques ; C lit l'époque
    et l'attachement à chaque bloc, A et les outils en lecture seule
    (`vasio-status`) lisent l'état. Environ 2,6 Kio, soit une page.
@@ -103,8 +106,8 @@ Processus moteur (`TimoxVirtualAsioEngine.exe`) :
 7. **État du contrôleur et file de commandes.** Snapshot d'état, historique
    d'événements et file des commandes vers le worker. Sous mutex : W écrit,
    A lit ; la file a n producteurs (A) et un consommateur (W). Borné par
-   l'historique conservé. La configuration (14) et les profils (15) passent
-   par ici.
+   l'historique conservé. La configuration (14) et les profils-graphes (15)
+   passent par ici.
 8. **Tampons de travail.** Par client, `clientOutput` et `clientInput` :
    copies entrelacées du bloc lu dans l'anneau et du bloc à y écrire. C seul ;
    alloués hors callback, jamais réalloués. Dimension : voies × frames × 4 o
@@ -133,12 +136,16 @@ Processus moteur (`TimoxVirtualAsioEngine.exe`) :
 
 Disque (`%LOCALAPPDATA%\TimoxVasio`) :
 
-14. **`configuration.json`.** Pilote physique, fréquence, taille de bloc et
-    routes. W l'écrit par remplacement atomique du fichier et le lit au
+14. **`configuration.json`.** Pilote physique, fréquence, taille de bloc,
+    `defaultClientChannels` et routes (ports virtuels sous
+    `<pid>@<processStart>`). W l'écrit par remplacement atomique du fichier et le lit au
     démarrage du moteur. Quelques Kio.
-15. **`application-profiles.json`.** Voies annoncées par exécutable. W
-    l'écrit sur `PUT /api/v1/application-profiles` ; W le lit au démarrage et
-    P à l'initialisation de chaque DLL (3). Quelques centaines d'octets.
+15. **`profile-graphs.json`.** Catalogue des profils-graphes. W l'écrit sur
+    `PUT` / `DELETE /api/v1/profiles/{id}` en gardant la version précédente
+    dans `profile-graphs.json.previous`, et le lit pour le catalogue et
+    l'application d'un profil. La DLL ne le lit jamais. Quelques Kio. Les
+    fichiers d'une version précédente (`application-profiles.json`, routes
+    sans identité de processus) sont mis de côté en `.pre-profile-graphs.bak`.
 16. **`logs\engine.log`.** Journal du moteur et quatre archives par rotation.
     W et A écrivent, jamais C ni P ; A le lit pour `GET /api/v1/diagnostics`.
 
@@ -185,9 +192,9 @@ Threads dans chaque application (`TimoxVasio.dll`) :
 
 - **T1, thread de l'hôte.** Le thread sur lequel l'application appelle les
   méthodes COM du pilote : `init`, `createBuffers`, `start`, `stop`. Il ne
-  bloque jamais sur une primitive du moteur : `init` scrute l'attachement du
-  moteur dans le mapping de contrôle (S3) toutes les 10 ms pendant 2,5 s au
-  plus, et `start` scrute de la même façon l'acquittement de la génération
+  bloque jamais indéfiniment sur une primitive du moteur : `init` attend
+  l'événement S1, que le moteur signale en l'attachant (S3), pendant 2,5 s au
+  plus, et `start` attend de la même façon l'acquittement de la génération
   audio. `stop` positionne `running_`, signale l'événement S1 pour réveiller
   T2 et le rejoint (S11).
 - **T2, thread du pilote.** Créé par `start`. À chaque tour il attend S1 avec
@@ -208,17 +215,22 @@ Threads du moteur (`TimoxVirtualAsioEngine.exe`) :
   trois composants dans l'ordre inverse.
 - **E2, worker du contrôleur.** Seul thread autorisé à ouvrir la carte,
   compiler le graphe, écrire les fichiers et publier l'état. Sa boucle
-  attend 20 ms au plus sur `MsgWaitForMultipleObjectsEx` : soit la file S4
-  contient des tâches, soit la fenêtre de messages ASIO a reçu un message
-  (certains pilotes en ont besoin), soit le délai expire. À chaque tour il
-  vérifie le changement de fréquence signalé par E4, réconcilie les routes
-  avec les clients présents (permutation à chaud au plus toutes les 250 ms,
-  2 s après un échec), et consomme toutes les 5 s les compteurs de santé de
-  buffer et de mesure d'étape.
-- **E3, découverte des clients.** Toutes les 250 ms, énumère les processus,
-  ouvre le mapping de contrôle des nouveaux clients, les marque attachés
-  (S3) et détache ceux dont le processus a disparu ou dont le PID a été
-  recyclé. La liste est protégée par le mutex des clients (S8).
+  attend sans délai sur `MsgWaitForMultipleObjectsEx`, jamais sur une
+  minuterie : tâches dans la file S4, changement de client signalé par E3,
+  événement de pont WASAPI, de processus ou de session, changement de
+  périphérique Windows, modification des pilotes ASIO dans le registre, ou
+  message de la fenêtre ASIO (certains pilotes en ont besoin). Il réconcilie
+  alors les routes avec les clients présents par permutation à chaud. Les
+  fenêtres de santé de buffer et de mesure d'étape sont prises à la lecture :
+  la première lecture ouvre la fenêtre, une lecture au moins 5 s plus tard la
+  ferme.
+- **E3, découverte des clients.** Lit les clients au démarrage, puis
+  seulement quand un client signale un changement (événement
+  `Local\VASIO-EngineChange-v9`, signalé par le pilote à chaque changement
+  d'état ASIO) ou quand Windows signale la fin de son processus. Il ouvre
+  alors le mapping de contrôle des nouveaux clients, les marque attachés
+  (S3) et détache ceux dont le processus a disparu, dont le PID a été
+  recyclé ou qui ont libéré le pilote. La liste est protégée par le mutex des clients (S8).
 - **E4, callback de la carte.** Thread créé et cadencé par le pilote ASIO
   physique. Il n'attend jamais : il lit les anneaux disponibles (S2),
   applique le graphe, écrit les anneaux, signale S1 pour chaque client,
@@ -301,4 +313,3 @@ sur le futur d'une commande qu'ils ont eux-mêmes soumise.
 - DLL pilote : `TimoxVasio.dll` ; cible CMake : `TimoxVasio`.
 - Moteur : `TimoxVirtualAsioEngine.exe` ; cible CMake : `TimoxVirtualAsioEngine`.
 - Contrat API : [API.md](API.md), [openapi-v1.json](../api/openapi-v1.json) et [schemas/api-v1.json](../api/schemas/api-v1.json).
-- Conception et critères d’acceptation : [spécification 256 canaux](superpowers/specs/2026-10-03-vasio-single-driver-256-channel-design.md).

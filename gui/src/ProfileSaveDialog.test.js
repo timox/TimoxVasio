@@ -26,6 +26,13 @@ test('the current graph becomes profile nodes per process and connections on cha
         { sourceNodeId: 'asio-22', sourceChannel: 1, destinationNodeId: 'asio-21', destinationChannel: 1, gainDb: 0, mute: true }]);
 });
 
+test('a process whose counts the engine has not announced yet gets at least one channel per direction', () => {
+    const fresh = [{ pid: 23, processStart: '333', processName: 'host.exe', inputChannels: [], outputChannels: [],
+        announcedInputChannels: 0, announcedOutputChannels: 0 }];
+    const [node] = graphProfileCandidates({ clients: fresh, routes: [] }).nodes;
+    expect([node.inputChannels, node.outputChannels]).toEqual([1, 1]);
+});
+
 test('saving keeps the chosen nodes, their targeted application and the connections between them', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const saveProfile = jest.fn(async profile => profile);
@@ -62,4 +69,13 @@ test('a node keeps the counts the engine announces to its process, whatever chan
     const { nodes } = graphProfileCandidates({ clients: [output, unidentified], routes: [] });
     // Saved counts equal the announced ones: applying back to the same process needs no adaptation.
     expect(nodes).toEqual([expect.objectContaining({ id: 'asio-30', inputChannels: 8, outputChannels: 16 })]);
+});
+
+test('saving a test generator cable preserves its node, channel and settings', () => {
+    const { nodes, connections } = graphProfileCandidates({ physicalDriver, routes: [
+        { sourceEndpointId: 'test-signal:source', destinationEndpointId: 'physical:card:output:2', gainDb: -6, mute: true }
+    ] });
+    expect(nodes).toContainEqual({ id: 'test-signal', type: 'test-signal', targetApplication: '', inputChannels: 0, outputChannels: 1 });
+    expect(connections).toEqual([{ sourceNodeId: 'test-signal', sourceChannel: 1,
+        destinationNodeId: 'physical-output', destinationChannel: 2, gainDb: -6, mute: true }]);
 });

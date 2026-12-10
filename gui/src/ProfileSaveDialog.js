@@ -5,17 +5,20 @@ const processPort = /^virtual:TimoxVasio:(\d+)@(\d+):(input|output):(\d+)$/;
 const physicalPort = /^physical:([^:]+):(input|output):(\d+)$/;
 
 // The current graph as profile nodes: one per live process (pid@processStart) with the channel counts the
-// engine announces to it (what applying compares), the physical inputs and outputs of the driver;
+// engine announces to it (what applying compares; at least 1, as a profile node requires), the physical inputs and outputs of the driver;
 // connections on node ids and channel numbers. Routes of other processes are left out.
 export function graphProfileCandidates({ clients = [], physicalDriver, routes = [] }) {
     const nodes = clients.filter(client => client.processStart).map(client => ({ id: `asio-${client.pid}`, type: 'asio-client',
-        targetApplication: client.processName, inputChannels: client.announcedInputChannels,
-        outputChannels: client.announcedOutputChannels, pid: client.pid, processStart: client.processStart }));
+        targetApplication: client.processName, inputChannels: Math.max(1, client.announcedInputChannels || 0),
+        outputChannels: Math.max(1, client.announcedOutputChannels || 0), pid: client.pid, processStart: client.processStart }));
     if (physicalDriver?.inputEndpoints?.length) nodes.push({ id: 'physical-input', type: 'physical-input', targetApplication: '',
         inputChannels: physicalDriver.inputEndpoints.length, outputChannels: 0 });
     if (physicalDriver?.outputEndpoints?.length) nodes.push({ id: 'physical-output', type: 'physical-output', targetApplication: '',
         inputChannels: 0, outputChannels: physicalDriver.outputEndpoints.length });
+    if (routes.some(route => route.sourceEndpointId === 'test-signal:source')) nodes.push({
+        id: 'test-signal', type: 'test-signal', targetApplication: '', inputChannels: 0, outputChannels: 1 });
     const endpoint = id => {
+        if (id === 'test-signal:source') return { nodeId: 'test-signal', channel: 1 };
         const process = processPort.exec(id);
         if (process) {
             const node = nodes.find(item => item.pid === Number(process[1]) && item.processStart === process[2]);

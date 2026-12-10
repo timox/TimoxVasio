@@ -231,7 +231,8 @@ function App() {
         const physical = softwareClock ? [] : apiState.physicalDrivers || [];
         const virtual = apiState.virtualDrivers || [];
         // One block per live process: pid and process start, never the executable name.
-        const virtualGroups = direction => virtual.flatMap(driver => (driver.clients || []).map(client => {
+        const virtualGroups = direction => {
+            const groups = virtual.flatMap(driver => (driver.clients || []).map(client => {
             return {
                 id: `${driver.id}:${client.pid}${client.processStart ? `@${client.processStart}` : ''}:${direction}`,
                 label: `${client.processName} · PID ${client.pid}`,
@@ -245,6 +246,25 @@ function App() {
                     .filter(endpoint => describeEndpoint(endpoint, endpointIndex).processId === client.pid)
             };
         }));
+            for (const route of configuration?.routes || []) {
+                for (const id of [route.sourceEndpointId, route.destinationEndpointId]) {
+                    const port = /^virtual:([^:]+):(\d+)@(\d+):(input|output):(\d+)$/.exec(id);
+                    if (!port || port[4] !== direction) continue;
+                    const groupId = `${port[1]}:${port[2]}@${port[3]}:${direction}`;
+                    let group = groups.find(item => item.id === groupId);
+                    if (!group) {
+                        group = { id: groupId, label: `PID ${port[2]} · unavailable`, clientPid: Number(port[2]),
+                            clientProcessStart: port[3], clientDriverId: port[1],
+                            kind: `virtual-${direction}`, endpoints: [] };
+                        groups.push(group);
+                    }
+                    if (!group.endpoints.some(endpoint => endpoint.id === id || endpoint.channel === Number(port[5])))
+                        group.endpoints.push({ id, name: `${direction} ${port[5]} · unavailable`, direction,
+                            channel: Number(port[5]), kind: `virtual-${direction}`, driverId: port[1], processId: Number(port[2]) });
+                }
+            }
+            return groups;
+        };
         return {
             sources: [
                 ...bridgeGroups.filter(group => group.kind === 'wasapi-capture'),

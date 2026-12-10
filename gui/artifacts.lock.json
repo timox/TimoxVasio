@@ -6,35 +6,35 @@
       "path": "artifacts/driver/TimoxVasio.dll",
       "repository": "timox/TimoxVasio",
       "component": "driver",
-      "revision": "0f3a06a88ad834a35de387833abbd5c8a527d2e5",
-      "sha256": "72ca626aab2b9d4feeaee281dcb90d876f09dd2abec2a06cd9a4d07496ad547a",
+      "revision": "7609ba72769d673e29c6d849741b87261e5d1801",
+      "sha256": "a7de19f3a51a40cfed3d8b42c8e5046a3f30712d3347bd1c4a81ce6a9b04b830",
       "sourcePath": "build_driver_110/Release/TimoxVasio.dll",
-      "sizeBytes": 163840
+      "sizeBytes": 52736
     },
     {
       "path": "artifacts/backend/TimoxVirtualAsioEngine.exe",
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "revision": "dae0eb44dae78f1ac4f18f154629711ba7b31c7c",
-      "sha256": "d68c42ef34cc3e97fab5df70ea43cf71c45b39b3bbcfa4501ed049d06c07563d",
+      "revision": "db15c9df69361f775d12ef37633046d5691d0946",
+      "sha256": "92a55d04707bf917b6df3a181f2f240b787e84650da588c4a2718aef02f48f39",
       "sourcePath": "build_codex_110/Release/TimoxVirtualAsioEngine.exe",
-      "sizeBytes": 1669632
+      "sizeBytes": 1943552
     },
     {
       "path": "artifacts/backend/PwarAsioClient.exe",
       "repository": "timox/TimoxVasio",
       "component": "pwar",
-      "revision": "dae0eb44dae78f1ac4f18f154629711ba7b31c7c",
-      "sha256": "aa899e627f7f9cfde8849e2cbd6593e9d052e0468e5bf26a159c2fa9f03a81c9",
-      "sourcePath": "build/unified-preview/dae0eb44dae78f1ac4f18f154629711ba7b31c7c/pwar/Release/PwarAsioClient.exe",
+      "revision": "7609ba72769d673e29c6d849741b87261e5d1801",
+      "sha256": "0f74dc3a31328d01a116e6d0663a4301dd3f0948c1ad9222c2acd51a4da534f4",
+      "sourcePath": "build/unified-preview/7609ba72769d673e29c6d849741b87261e5d1801/pwar/Release/PwarAsioClient.exe",
       "sizeBytes": 193024
     },
     {
       "path": "artifacts/backend/TimoxSsl12Module.exe",
       "repository": "timox/TimoxVasio",
       "component": "ssl12",
-      "revision": "dae0eb44dae78f1ac4f18f154629711ba7b31c7c",
-      "sha256": "512d7d31924a14651eecd10555349fe19c3a145b90391bad13272e5d51c6cdca",
+      "revision": "7609ba72769d673e29c6d849741b87261e5d1801",
+      "sha256": "88ed5d4cd65e60d794a1a392e768119016c0a6dae109151de2060023e1295899",
       "sourcePath": "build_codex_110/Release/TimoxSsl12Module.exe",
       "sizeBytes": 611328
     },
@@ -60,37 +60,37 @@
   "schemas": [
     {
       "path": "api/openapi-v1.json",
-      "sha256": "057fba58610f9498ed3359880728c8b12c2f37f1f2e96bff9b3c13bcc694ddd5"
+      "sha256": "b363c447bc24b1534ce8f13464428d6653e3c386416c63d5c9d247fefc7d7031"
     },
     {
       "path": "api/schemas/api-v1.json",
-      "sha256": "86f1d5671849f6425d43dbefcb1379fe3ecca7be9f6a32018ab8af305a95dd5c"
+      "sha256": "08fe8b42ccd166d2beb46707b50edddef89ecb07c7f7746c3b4900a3a6bde5a9"
     }
   ],
   "release": {
     "channel": "stable",
-    "productVersion": "1.3.3",
-    "guiVersion": "1.3.3",
-    "status": "1.3.3-release",
+    "productVersion": "1.3.4",
+    "guiVersion": "1.3.4",
+    "status": "1.3.4-release",
     "driver": {
       "repository": "timox/TimoxVasio",
       "version": "1.2.8",
-      "revision": "0f3a06a88ad834a35de387833abbd5c8a527d2e5",
+      "revision": "7609ba72769d673e29c6d849741b87261e5d1801",
       "bundled": true,
-      "sha256": "72ca626aab2b9d4feeaee281dcb90d876f09dd2abec2a06cd9a4d07496ad547a"
+      "sha256": "a7de19f3a51a40cfed3d8b42c8e5046a3f30712d3347bd1c4a81ce6a9b04b830"
     },
     "engine": {
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "version": "1.3.3",
-      "revision": "dae0eb44dae78f1ac4f18f154629711ba7b31c7c",
+      "version": "1.3.4",
+      "revision": "db15c9df69361f775d12ef37633046d5691d0946",
       "apiVersion": "2.0",
       "windowsMidiServices": false
     },
     "pwar": {
       "repository": "timox/TimoxVasio",
       "component": "pwar",
-      "revision": "dae0eb44dae78f1ac4f18f154629711ba7b31c7c",
+      "revision": "7609ba72769d673e29c6d849741b87261e5d1801",
       "controlProtocolVersion": 1,
       "optional": true,
       "defaultSelected": false,

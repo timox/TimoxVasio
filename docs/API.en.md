@@ -14,7 +14,7 @@ The engine listens only on loopback `127.0.0.1`. A startup port can be specified
 
 Control from Linux is not available: no remote API access is open. Certificate
 pairing and the TLS gateway described in the
-[remote-control proposal](superpowers/specs/2026-10-24-remote-timox-api-pairing.md)
+remote-control proposal
 is not implemented.
 
 | Request | Response |
@@ -45,6 +45,8 @@ physical ASIO device remains selected independently.
 
 HTTP requests use `http://127.0.0.1:<port>`. Responses conform to `definitions.state` or `definitions.drivers`. A physical driver reports input/output ports, reported sample rates, and buffer capabilities after opening. TimoxVasio reports processes directly attached through ASIO and the channels each allocated through `createBuffers`. A client remains listed if its `inputChannels` and `outputChannels` arrays are empty: it opened the driver but has not created routable ports yet. Direct membership alone does not prove that its buffers contain audible signal.
 
+A client is identified by `pid` and `processStart` (process creation time in FILETIME ticks, decimal string); `processName` is display text only, never an identity. `announcedInputChannels` and `announcedOutputChannels` give the channel counts the engine announces to that process: those of an applied profile while the process lives, otherwise `defaultClientChannels` (0 only before the first announcement). The announced-count sequence (global value, applied profile, host reset) is drawn in [driver sequences](DRIVER_SEQUENCES.en.md#2-channel-count-announced-by-the-engine).
+
 Endpoint ID forms:
 
 ```text
@@ -54,7 +56,23 @@ virtual:TimoxVasio:<client-pid>:input:<channel>
 virtual:TimoxVasio:<client-pid>:output:<channel>
 ```
 
-The channel suffix is a decimal number starting at 1. Reuse IDs returned by the engine verbatim. `GET /api/v1/state` distinguishes active `routes` from all saved `configuredRoutes`. A virtual port is saved as `virtual:TimoxVasio:<pid>@<processStart>:<input|output>:<channel>`: it is never given to another process, even one with the same executable name or a reused PID.
+The channel suffix is a decimal number starting at 1. Reuse IDs returned by the engine verbatim. `GET /api/v1/state` distinguishes active `routes` from all saved `configuredRoutes`. A virtual port is saved as `virtual:TimoxVasio:<pid>@<processStart>:<input|output>:<channel>`: it is never given to another process, even one with the same executable name or a reused PID. `configuration.apply` accepts both forms, but a virtual port is valid only while its process has it open now.
+
+When Windows confirms that a process has ended (PID absent or a different creation time), the engine destroys the connections that name it, both live and when loading the configuration: without name matching, they could never become valid again. Each destruction is logged and increments `configurationRevision`. A process still running keeps its connections, even after closing the driver; if Windows denies access to the process, nothing is destroyed.
+
+### Graph health
+
+The state describes the graph without blocking or destroying anything:
+
+- `connectionPoints[]`: every point a connection can use, with its owner (`pid` + `processStart`, `physicalDriverId` or `bridgeId`), direction, channel, `state` (`available`, or `unavailable` with `reason`) and `routeIds`. Several connections can share one point: there is no "occupied" state. A channel a route names but that is not open or present is `unavailable`; other closed channels are not listed.
+- `routeHealth[]`: one entry per `configuredRoutes` item, in this order: `duplicate` (same source and destination as an earlier route), `dead` (process `pid@processStart` no longer attached), `orphan` (an end absent or unreadable), `unusable` (process alive, channel not open), otherwise `active`, always with `reason`.
+- `nodeHealth[]`: `alive` or `dead` with `reason` for each process (`process:<pid>@<processStart>`), physical driver (`physical:<driverId>`) and bridge (`bridge:<bridgeId>`). A configured bridge that is not running is `dead` and its routes are `unusable`.
+- `graphLoops[]`: circuits of the configured graph (`nodeIds`, `routeIds`) and `hasExit`, true when a node of the circuit reaches a physical output, a render bridge or the Windows output. A process passes its inputs to its outputs; a driver, a bridge or Windows audio has a source side and a sink side that do not loop back.
+- `contestedConnections[]`: pairs of points created then destroyed at least 3 times in 10 s by at least two origins (`origins`: WebSocket connection or engine). The `routes.contested` event reports them and the log records them.
+
+### Files from earlier versions
+
+Associations by executable name are no longer read. At the first start, `application-profiles.json` is renamed `application-profiles.json.pre-profile-graphs.bak`. If `configuration.json` holds routes without process identity (former `app:<exe>` IDs or a bare PID), the engine ignores them, first copies the file to `configuration.json.pre-profile-graphs.bak` and logs it. An existing copy is never replaced. These routes are neither applied nor converted.
 
 ## Profile graphs
 
@@ -214,9 +232,22 @@ The engine does not bind external network interfaces. It accepts local WebSocket
 
 `engine.start`, `engine.stop` and `engine.reset` also apply to the software clock. A clock worker failure stops audio and publishes an error; recovery is explicit. `engine.status` events expose the same source and capabilities as HTTP state.
 
-## WASAPI bridges — contract 1.1
+## Contract 2.0
 
-The `/api/v1` paths and `vasio.api.v1` WebSocket subprotocol remain unchanged. State announces `apiVersion: "1.1"`. `GET /api/v1/wasapi-devices` refreshes endpoint inventory; state reads use cached inventory. Each endpoint may also publish its optional Windows `containerId`, which groups capture and render endpoints belonging to the same hardware device.
+The `/api/v1` paths and `vasio.api.v1` WebSocket subprotocol remain unchanged. State announces `apiVersion: "2.0"` and the OpenAPI document `info.version: "2.0.0"`. Compared with 1.1:
+
+- removed: `PUT /api/v1/application-instances` and instance numbers, `GET`/`PUT /api/v1/application-profiles`, `virtualDrivers[].clients[].routingInstance`, `virtual:TimoxVasio:app:<exe>…` IDs;
+- renamed: `virtualDrivers[].clients[].routingProcessStart` becomes `processStart`;
+- changed: saved form `<pid>@<processStart>` of virtual ports, open-port check and `DUPLICATE_CONNECTION` / `ENDPOINT_UNAVAILABLE` errors in `configuration.apply`, optional `processStart` in `client.routing.publish`;
+- added: `/api/v1/profiles…`, `defaultClientChannels`, `announcedInputChannels`/`announcedOutputChannels`, `connectionPoints`, `routeHealth`, `nodeHealth`, `graphLoops`, `contestedConnections`, `pendingProfileApplications`, the `routes.contested` event, `cables[]` in `client.routing.publish`, the `PROFILE_*` and `PROPOSAL_STALE` errors.
+
+The `processName` selector of `processLoopback` bridges is still present in this version; it will be replaced by an explicit binding to a process (`processId` + `processCreationTime`).
+
+`configuration.apply.payload.defaultClientChannels` (`{ "inputs": 1..256, "outputs": 1..256 }`, 8/8 by default) sets the channel count announced to every ASIO client without its own setting. It is saved in the engine configuration and exposed by `GET /api/v1/state` as `defaultClientChannels`. Omitted, it is kept; an out-of-range value is refused (`INVALID_CONFIGURATION`). An already open client receives a reset request for its host when its channel count changes.
+
+## WASAPI bridges
+
+WASAPI bridges arrived with contract 1.1. `GET /api/v1/wasapi-devices` refreshes endpoint inventory; state reads use cached inventory. Each endpoint may also publish its optional Windows `containerId`, which groups capture and render endpoints belonging to the same hardware device.
 
 Engines that support per-process app audio copies expose `capabilities.wasapiProcessLoopback: true` in `/api/v1/state`. This optional field lets clients distinguish that feature from other WASAPI functions; if absent, the connected engine does not advertise it.
 
@@ -228,7 +259,7 @@ In the graph, a Timox ASIO client is direct membership: the application opened `
 
 Each direct ASIO client also exposes `activity`: driver state, callbacks received since the last start, complete block exchanges, exchanged frames and age of the last callback. `available` says whether the driver's shared status could be read; `stable` says whether the counters came from one coherent snapshot. These counters prove callback or block-exchange delivery, not audible signal. In `bufferHealth`, `callbackCount: 0` with state `insufficient` means the selected physical ASIO master sent no callbacks during that window; ASIO clients cannot receive timed blocks then, even if the overall engine state is `running`.
 
-`configuration.apply.payload.wasapiBridges` contains desired configuration: `id`, `kind` (`capture`, `render`, `endpointLoopback`, `processLoopback`), exactly one selector `endpointId` or `defaultRole` (`console`, `multimedia`, `communications`) for endpoint kinds, and optional `enabled` and `bufferDuration100ns`. `processLoopback` instead requires `processId`, decimal-string `processCreationTime` and `processImagePath`; it is capture-only. The configured process is kept while its PID, creation time and path match; after it exits, the engine reattaches to a process with the same executable name, preferring the original path and then the newest instance. One bridge captures one instance; multiple instances are not summed. The active PID appears in `wasapiBridges[].effectiveInfo.endpointId` (`process:<pid>:<creationTime>`). The bridge adds an independent graph source from a copy of shared-mode audio produced by the target process **and its child processes**. Original playback continues independently. Windows capture covers their shared audio outputs and is not limited to one endpoint. Routing the copy back to the same output as the original can play it twice. ASIO and WASAPI-exclusive streams are not captured. Omitting the array preserves existing bridges; `[]` removes them. Associated routes must be explicitly removed when deleting a bridge.
+`configuration.apply.payload.wasapiBridges` contains desired configuration: `id`, `kind` (`capture`, `render`, `endpointLoopback`, `processLoopback`), exactly one selector `endpointId` or `defaultRole` (`console`, `multimedia`, `communications`) for endpoint kinds, and optional `enabled` and `bufferDuration100ns`. `processLoopback` accepts `processName` (executable name, the newer persistent selector) or the earlier triplet `processId`, `processCreationTime` and `processImagePath`. Earlier PID configurations remain readable. A name bridge stays saved without a live process and groups the matching process-tree roots under one graph ID; Timox sums their streams into the shared source and re-evaluates the group as processes start and stop. `wasapiBridges[].matchedProcessIds` lists the captured PIDs. The bridge adds an independent graph source from a copy of shared-mode audio produced by the target processes **and their child processes**; original playback continues independently. Routing the copy back to the same output as the original can play it twice. ASIO and WASAPI-exclusive streams are not captured. Omitting the array preserves existing bridges; `[]` removes them. Associated routes must be explicitly removed when deleting a bridge.
 
 State separates `configuredWasapiBridges` from `wasapiBridges`: the latter reports effective format, generation, retry and `health` counters (loss, silence, drift and errors). Graph ports use `wasapi:<id>:input:<channel>` or `wasapi:<id>:output:<channel>`, with channels starting at 1. Configure a bridge before discovering its ports.
 
@@ -236,11 +267,17 @@ State separates `configuredWasapiBridges` from `wasapiBridges`: the latter repor
 
 This stage supports shared mode, endpoint loopback and per-process loopback of shared playback. It does not provide a native Windows virtual driver or capture exclusive-mode and ASIO streams. See the [ASIO/WASAPI guide](ASIO_WASAPI_GUIDE.en.md) and JSON schema for exact fields and limits.
 
+## Client routing publication
+
+A client that can describe its routing publishes a complete snapshot over the WebSocket with `client.routing.publish` (`clientId`, `processId`, `processName`, `revision`, `sources`, `outputs`, `routes`). The engine accepts it only while that process is attached to TimoxVasio. `processStart` is optional: when present, the `processId` + `processStart` pair must match the attached client; when absent, the engine takes the client attached under that PID. `processName` is display text only and is never checked. `GET /api/v1/state` exposes the snapshots in `clientRoutings`; `client.routing.changed` broadcasts them. Closing the connection removes its snapshot.
+
+A client may also declare cables in `cables[]` (`sourceEndpointId`, `destinationEndpointId`, `gainDb`, `mute`). Each becomes an ordinary connection, without owner, in one new configuration revision. A cable already present is ignored; publishing again without a cable does not destroy it (destruction goes through `configuration.apply` or the ended-process rule). If an end is not available now, the whole publication is refused with `ENDPOINT_UNAVAILABLE`: no cable is added and the published routing is not applied.
+
 ## Plug-in insert attachment
 
 A client may publish a `displayName` and an `attachment` in `client.routing.publish`. For an insert, it sends only what it alone knows: `kind: "pluginInsert"`, the track (`label`) and `transport: "sharedMemory"`. The publisher must be an attached client.
 
-The engine derives, once at publication, the process that loaded the plug-in (`pluginProcess`, the client's parent) and the host application (`hostApplication`, that process's parent). Each parent must have been created before its child; otherwise its PID was reused. A client not started directly by the plug-in process may name it: `pluginProcess: {processId, processStart}`, with its creation time in FILETIME ticks like `routingProcessStart`. That process must be an ancestor of the client. The engine rejects a client without a running parent, a named process that is absent, reused or not an ancestor, and an absent host (`ATTACHMENT_PROCESS_NOT_RUNNING`). It adds `processName` to both processes.
+The engine derives, once at publication, the process that loaded the plug-in (`pluginProcess`, the client's parent) and the host application (`hostApplication`, that process's parent). Each parent must have been created before its child; otherwise its PID was reused. A client not started directly by the plug-in process may name it: `pluginProcess: {processId, processStart}`, with its creation time in FILETIME ticks like `virtualDrivers[].clients[].processStart`. That process must be an ancestor of the client. The engine rejects a client without a running parent, a named process that is absent, reused or not an ancestor, and an absent host (`ATTACHMENT_PROCESS_NOT_RUNNING`). It adds `processName` to both processes.
 
 The engine keeps the client, the plug-in process and the host open, and Windows reports their exit. As soon as one exits, the report is removed, `clientRoutingsRevision` increases and `client.routing.changed` is broadcast. Nothing is rechecked on read. If Windows denies waiting for one of them, for example a host started as administrator, the attachment is accepted with `verified: false`. `pluginFormat` (`vst3`, `au`, `clap`) and `latency` are optional display metadata.
 

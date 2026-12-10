@@ -753,7 +753,7 @@ AudioControllerResult AudioController::AddConnections(const std::vector<AudioRou
     try {
         return InvokeDriver([this, routes, origin] {
             if (!blockingError_.empty()) return AudioControllerResult{false, blockingError_};
-            return AddConnectionsOnWorker(routes, origin);
+            return AddConnectionsOnWorker(routes, origin, true);
         });
     } catch (const std::exception& exception) {
         return {false, exception.what()};
@@ -1561,6 +1561,14 @@ void AudioController::RestoreConfigurationOnWorker() {
             line += ", copying to " + name + " failed (error " + std::to_string(code) + ")";
         }
         Log(failed, line);
+        if (failed) {
+            blockingError_ = line;
+            AudioControllerSnapshot blocked;
+            blocked.state = "error";
+            blocked.lastError = line;
+            SetStatus(blocked);
+            return;
+        }
     }
     desiredConfiguration_ = configuration;
     // Connections of a process the OS confirms gone; one still running keeps them, attached or not.

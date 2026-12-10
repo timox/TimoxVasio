@@ -1389,7 +1389,7 @@ test('performance measurements report rejected command and retain API state', as
     }
 });
 
-test('routing shows live processes only: no phantom profile port and no process-not-open group', async () => {
+test('routing retains configured process ports for cable actions without name-based profile groups', async () => {
     const deadRoute = { id: 'dead', sourceEndpointId: 'virtual:TimoxVasio:77@555:output:1',
         destinationEndpointId: 'physical:interface-1:output:1', gainDb: 0, mute: false };
     await withClockApp({ ...state, apiVersion: '2.0', configuredRoutes: [deadRoute], routes: [],
@@ -1398,7 +1398,7 @@ test('routing shows live processes only: no phantom profile port and no process-
         expect(container.textContent).not.toContain('(profile)');
         expect(container.textContent).not.toContain('Process not open');
         expect(container.textContent).not.toContain('Saved profile');
-        expect(container.querySelector('[data-port-id="virtual:TimoxVasio:77@555:output:1"]')).toBeNull();
+        expect(container.querySelector('[data-port-id="virtual:TimoxVasio:77@555:output:1"]')).not.toBeNull();
         expect(getByRole(container, 'group', { name: 'Graph health' }).textContent).toContain('Process 77 ended');
         expect(window.vasio.getApplicationProfiles).not.toHaveBeenCalled();
     }, { getApplicationProfiles: jest.fn() });

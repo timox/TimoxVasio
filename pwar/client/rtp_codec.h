@@ -64,12 +64,19 @@ inline int decode(const std::uint8_t* data,std::size_t bytes,float* interleaved,
 
 inline std::uint16_t sequence(const std::uint8_t* data) {return static_cast<std::uint16_t>(data[2]<<8|data[3]);}
 
-struct Receiver { bool started=false; std::uint16_t next=0; };
+inline std::uint32_t ssrc(const std::uint8_t* data) {
+    return std::uint32_t(data[8])<<24|std::uint32_t(data[9])<<16|std::uint32_t(data[10])<<8|data[11];
+}
+struct Receiver { bool started=false; std::uint16_t next=0; std::uint32_t ssrc=0; std::uint64_t lastAcceptedMs=0; };
 // Packets lost before seq (to fill with silence), or -1 for a late or duplicate packet.
-inline int missing(Receiver& r,std::uint16_t seq) {
+inline int missing(Receiver& r,std::uint16_t seq,std::uint32_t stream=0,std::uint64_t nowMs=0) {
+    // A changed SSRC or one second without accepted audio starts a new stream.
+    if(r.started && (stream!=r.ssrc || nowMs-r.lastAcceptedMs>=1000)) r.started=false;
+    if(!r.started) {r.ssrc=stream;r.lastAcceptedMs=nowMs;}
     if(!r.started) {r.started=true;r.next=static_cast<std::uint16_t>(seq+1);return 0;}
     const auto gap=static_cast<std::uint16_t>(seq-r.next);
     if(gap>=0x8000) return -1;
+    r.lastAcceptedMs=nowMs;
     r.next=static_cast<std::uint16_t>(seq+1);
     return gap<=kMaxGapPackets?gap:0;
 }

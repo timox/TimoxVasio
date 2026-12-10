@@ -1,0 +1,118 @@
+name: Installeur Windows (manuel)
+
+# Lancement manuel uniquement : onglet Actions > « Installeur Windows (manuel) » > Run workflow.
+# Construit PWAR, le moteur, le module SSL 12 et le pilote ASIO depuis la révision choisie,
+# puis le Setup NSIS via scripts/build-unified-preview.ps1 -Package (même chaîne qu'en local).
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Nouvelle version (X.Y.Z ou X.Y.Z-alpha.N). Vide = garder celle de gui/package.json"
+        type: string
+        default: ""
+      use_pinned_driver:
+        description: "Réutiliser le pilote ASIO figé (gui/artifacts/driver) au lieu de le recompiler"
+        type: boolean
+        default: false
+      draft_release:
+        description: "Créer une release GitHub en brouillon (tag v<version de gui/package.json>)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-installer-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  installer:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: gui/package-lock.json
+
+      - name: Fixer la version
+        if: inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ('${{ github.ref_type }}' -ne 'branch') { throw "Choisir une branche pour fixer la version (ref actuelle : ${{ github.ref_name }})." }
+          $tag = "v$env:VERSION"
+          if (git ls-remote --tags origin "refs/tags/$tag") { throw "Le tag $tag existe déjà : choisis une version plus récente." }
+          node scripts/set-version.cjs $env:VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git diff --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -am "Version $env:VERSION"
+            git push origin "HEAD:${{ github.ref_name }}"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $global:LASTEXITCODE = 0
+
+      - name: Construire les composants et l'installeur
+        run: |
+          $buildArgs = @('-NoProfile', '-File', './scripts/build-unified-preview.ps1', '-Package')
+          if ('${{ inputs.use_pinned_driver }}' -eq 'true') { $buildArgs += '-UsePinnedDriver' }
+          pwsh @buildArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Rassembler les livrables
+        id: assets
+        run: |
+          $version = (Get-Content gui/package.json -Raw | ConvertFrom-Json).version
+          $lock = Get-Content gui/artifacts.lock.json -Raw | ConvertFrom-Json
+          $driverVersion = $lock.release.driver.version
+          $out = New-Item -ItemType Directory -Force -Path release-assets
+          Copy-Item "gui/dist/TimoxVasio-$version-Setup.exe" $out
+          Copy-Item "gui/dist/TimoxVasio Driver $driverVersion.zip" (Join-Path $out "TimoxVasio-Driver-$driverVersion.zip")
+          Copy-Item gui/build/release-manifest.json $out
+          Push-Location $out
+          $sums = Get-ChildItem -File | Sort-Object Name | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
+          }
+          [IO.File]::WriteAllText((Join-Path $PWD 'SHA256SUMS.txt'), ($sums -join "`n") + "`n")
+          Pop-Location
+          Get-Content release-assets/SHA256SUMS.txt
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "sha=$(git rev-parse HEAD)" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TimoxVasio-${{ steps.assets.outputs.version }}-${{ steps.assets.outputs.sha }}
+          path: release-assets/
+          if-no-files-found: error
+
+      - name: Créer la release en brouillon
+        if: inputs.draft_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v${{ steps.assets.outputs.version }}"
+          $existing = git ls-remote --tags origin | Where-Object { $_ -match "`trefs/tags/$([regex]::Escape($tag))(\^\{\})?$" }
+          if ($existing) {
+            $tagCommit = ($existing | Sort-Object { $_ -like '*^{}' } | Select-Object -Last 1).Split("`t")[0]
+            if ($tagCommit -ne '${{ steps.assets.outputs.sha }}') {
+              throw "Le tag $tag existe déjà sur $tagCommit, pas sur ${{ steps.assets.outputs.sha }}. Indique une version plus récente dans le champ version."
+            }
+          }
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) { throw "La release $tag existe déjà." }
+          $prerelease = if ('${{ steps.assets.outputs.version }}' -match '-') { @('--prerelease') } else { @() }
+          gh release create $tag --draft --target '${{ steps.assets.outputs.sha }}' --title "TimoxVasio ${{ steps.assets.outputs.version }}" `
+            --notes "Binaires Windows non signés construits par la CI depuis ${{ steps.assets.outputs.sha }}. Vérifier SHA256SUMS.txt." `
+            @prerelease (Get-ChildItem release-assets -File).FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

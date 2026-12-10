@@ -347,14 +347,14 @@ int wmain() {
         passed = require(controller.Start(), "controller starts for declared cables") && passed;
         const auto before = controller.Snapshot();
         const auto result = controller.AddConnections({
-            {"new1", "physical:absent:input:2", "physical:absent:output:2", -3.0, true},
+            {"old", "physical:absent:input:2", "physical:absent:output:2", -3.0, true},
             {"dup", "physical:absent:input:1", "physical:absent:output:1", 0.0, false},
             {"new2", "physical:absent:input:3", "physical:absent:output:3", 0.0, false}});
         passed = require(result.success, "adding connections succeeds") && passed;
         const auto after = controller.Snapshot();
         std::vector<std::string> ids;
         for (const auto& route : after.configuredRoutes) ids.push_back(route.id);
-        passed = require(ids == std::vector<std::string>{"old", "new1", "new2"},
+        passed = require(ids.size() == 3 && ids[0] == "old" && ids[1] != "old" && ids[2] != "old" && ids[1] != ids[2],
             "only the absent connections are appended") && passed;
         passed = require(after.configurationRevision == before.configurationRevision + 1,
             "all added connections are one revision") && passed;
