@@ -42,7 +42,8 @@ async function createApiFixture() {
             request.on('end', () => {
                 const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined;
                 profileRequests.push({ method: request.method, url: request.url, body });
-                if (request.method === 'DELETE') { response.statusCode = 204; response.end(); }
+                if (request.method === 'DELETE' && request.url.endsWith('/missing')) { response.statusCode = 404; response.end('Not found'); }
+                else if (request.method === 'DELETE') { response.statusCode = 204; response.end(); }
                 else if (request.url.endsWith('/apply')) {
                     response.statusCode = 409;
                     response.end(JSON.stringify({ code: 'PROFILE_ADAPTATION_REQUIRED', message: 'Channel counts differ', proposalId: 'p1', nodes: [] }));
@@ -164,6 +165,8 @@ test('profiles use the documented catalogue, save, delete and apply routes and k
             { method: 'DELETE', url: '/api/v1/profiles/live', body: undefined },
             { method: 'POST', url: '/api/v1/profiles/live/apply', body: request }]);
         assert.equal(typeof fixture.client.getApplicationProfiles, 'undefined');
+        // A plain-text error keeps its HTTP status.
+        assert.deepEqual(await fixture.client.deleteProfile('missing'), { status: 404, body: { message: 'Not found' } });
     } finally { await fixture.close(); }
 });
 

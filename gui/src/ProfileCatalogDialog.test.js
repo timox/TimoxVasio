@@ -51,3 +51,22 @@ test('the catalog loads the chosen profile and deletes after confirmation', asyn
         expect(dialog.queryAllByRole('listitem')).toHaveLength(0);
     } finally { await view.unmount(); }
 });
+
+test('a late answer for an earlier text never replaces the answer for the current text', async () => {
+    const live = profile('live', 'Live set', 'scsynth.exe');
+    const studio = profile('studio', 'Studio', 'renoise.exe');
+    let releaseEarlier;
+    const listProfiles = jest.fn(query => query === 's'
+        ? new Promise(resolve => { releaseEarlier = () => resolve({ profiles: [live, studio] }); })
+        : Promise.resolve({ profiles: query === 'st' ? [studio] : [] }));
+    const view = await render(<ProfileCatalogDialog listProfiles={listProfiles} deleteProfile={jest.fn()}
+        onLoad={jest.fn()} onClose={jest.fn()} />);
+    try {
+        const dialog = within(getByRole(document.body, 'dialog', { name: 'Profile catalog' }));
+        const search = dialog.getByRole('searchbox', { name: 'Search profiles' });
+        await act(async () => Simulate.change(search, { target: { value: 's' } }));
+        await act(async () => Simulate.change(search, { target: { value: 'st' } }));
+        await act(async () => releaseEarlier());
+        expect(dialog.getAllByRole('listitem').map(item => item.textContent)).toEqual([expect.stringContaining('Studio')]);
+    } finally { await view.unmount(); }
+});

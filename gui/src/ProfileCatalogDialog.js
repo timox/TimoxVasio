@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ProfileDialogFrame from './ProfileDialogFrame';
 
 // The engine filters the catalogue by the typed text; the list is its answer, unfiltered here.
@@ -7,10 +7,15 @@ export default function ProfileCatalogDialog({ listProfiles, deleteProfile, onLo
     const [profiles, setProfiles] = useState(null);
     const [confirming, setConfirming] = useState(null);
     const [error, setError] = useState('');
+    // Only the answer for the text typed last is shown: an earlier, slower answer is dropped.
+    const latest = useRef(0);
     const load = useCallback(async text => {
+        const request = ++latest.current;
         setError('');
-        try { setProfiles((await listProfiles(text)).profiles); }
-        catch (failure) { setError(failure.message); }
+        try {
+            const answer = await listProfiles(text);
+            if (request === latest.current) setProfiles(answer.profiles);
+        } catch (failure) { if (request === latest.current) setError(failure.message); }
     }, [listProfiles]);
     useEffect(() => { load(query); }, [load, query]);
     const remove = async profile => {

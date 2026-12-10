@@ -52,7 +52,10 @@ class ApiClient extends EventEmitter {
             body: body === undefined ? undefined : JSON.stringify(body)
         });
         const text = await response.text();
-        return { status: response.status, body: text ? JSON.parse(text) : null };
+        if (!text) return { status: response.status, body: null };
+        // A plain-text error body keeps its HTTP status.
+        try { return { status: response.status, body: JSON.parse(text) }; }
+        catch { return { status: response.status, body: { message: text } }; }
     }
 
     getMidi(observe = false, monitoredPorts) {

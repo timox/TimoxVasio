@@ -2,8 +2,6 @@
 .patchbay :is(.patchbay-interface, .patchbay-attachment-zone, .plugin-card).process { --block-tint: var(--routing-process); }
 .patchbay :is(.patchbay-interface, .patchbay-attachment-zone, .plugin-card).wasapi { --block-tint: var(--routing-wasapi); }
 .patchbay :is(.patchbay-interface, .patchbay-attachment-zone, .plugin-card).wasapiApp { --block-tint: var(--routing-copy); }
-.patchbay :is(.patchbay-interface, .patchbay-attachment-zone, .plugin-card).profile { --block-tint: var(--routing-profile); }
-.patchbay :is(.patchbay-interface, .patchbay-attachment-zone, .plugin-card).saved { --block-tint: var(--routing-saved); }
 .patchbay :is(.patchbay-interface, .patchbay-attachment-zone, .plugin-card).scmixer { --block-tint: var(--routing-scmixer); }
 .patchbay :is(.patchbay-interface, .patchbay-attachment-zone, .plugin-card).testSignal { --block-tint: var(--routing-test-signal); }
 
@@ -14,7 +12,6 @@
     box-shadow: var(--shadow-node);
 }
 
-.patchbay .patchbay-flow .patchbay-interface:is(.profile, .saved) { border-style: dashed; }
 .patchbay-flow .patchbay-interface .patchbay-interface-title {
     min-height: var(--routing-node-header-height);
     background: var(--block-header, color-mix(in srgb, var(--block-tint, var(--routing-outline)) var(--routing-node-header-tint), var(--surface-card)));

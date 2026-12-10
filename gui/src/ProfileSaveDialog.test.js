@@ -4,8 +4,10 @@ import { Simulate } from 'react-dom/test-utils';
 import { getByRole, within } from '@testing-library/dom';
 import ProfileSaveDialog, { graphProfileCandidates } from './ProfileSaveDialog';
 
-const clients = [{ pid: 21, processStart: '111', processName: 'scsynth.exe', inputChannels: [1, 2], outputChannels: [1, 2] },
-    { pid: 22, processStart: '222', processName: 'scsynth.exe', inputChannels: [1, 2], outputChannels: [1, 2] }];
+const clients = [{ pid: 21, processStart: '111', processName: 'scsynth.exe', inputChannels: [1, 2], outputChannels: [1, 2],
+    announcedInputChannels: 2, announcedOutputChannels: 2 },
+    { pid: 22, processStart: '222', processName: 'scsynth.exe', inputChannels: [1, 2], outputChannels: [1, 2],
+        announcedInputChannels: 2, announcedOutputChannels: 2 }];
 const physicalDriver = { id: 'card', name: 'Card', inputEndpoints: [{ id: 'physical:card:input:1' }],
     outputEndpoints: [{ id: 'physical:card:output:1' }, { id: 'physical:card:output:2' }] };
 const routes = [
@@ -50,4 +52,14 @@ test('saving keeps the chosen nodes, their targeted application and the connecti
             destinationNodeId: 'physical-output', destinationChannel: 1, gainDb: -3, mute: false }]);
         expect(dialog.getByRole('status').textContent).toContain('Live set saved');
     } finally { await act(async () => root.unmount()); container.remove(); }
+});
+
+test('a node keeps the counts the engine announces to its process, whatever channels are open', () => {
+    const output = { pid: 30, processStart: '333', processName: 'host.exe', inputChannels: [], outputChannels: [1],
+        announcedInputChannels: 8, announcedOutputChannels: 16 };
+    const unidentified = { pid: 31, processName: 'old.exe', inputChannels: [1], outputChannels: [1],
+        announcedInputChannels: 2, announcedOutputChannels: 2 };
+    const { nodes } = graphProfileCandidates({ clients: [output, unidentified], routes: [] });
+    // Saved counts equal the announced ones: applying back to the same process needs no adaptation.
+    expect(nodes).toEqual([expect.objectContaining({ id: 'asio-30', inputChannels: 8, outputChannels: 16 })]);
 });

@@ -157,14 +157,7 @@
 .application-channel-directions > div { display: flex; flex-direction: column; gap: var(--spacing-5px); padding: var(--space-10); border-radius: var(--radius-surface); background: var(--application-channel-directions-fill); }
 .application-channel-directions strong { color: var(--application-channel-directions-text); }
 .application-channel-directions span { color: var(--application-channel-directions-text-2); font-size: var(--text-control); }
-.profile-table-scroll { max-width: 100%; overflow-x: auto; margin: var(--space-14) 0; }
-.application-profile-table { width: 100%; border-collapse: collapse; text-align: left; }
-.application-profile-table th, .application-profile-table td { padding: var(--space-9); border-bottom: var(--length-1) solid var(--application-profile-table-border-bottom); }
-.application-profile-table th { color: var(--application-profile-table-text); font-weight: var(--weight-title); }
-.application-profile-table input, .profile-add-row input { box-sizing: border-box; width: 100%; min-width: var(--length-110); min-height: var(--length-38); padding: var(--space-2) var(--space-10); border: var(--length-1) solid var(--application-profile-table-outline); border-radius: var(--radius-surface); background: var(--application-profile-table-fill); color: var(--application-profile-table-text-2); font: inherit; }
-.profile-add-row { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); margin: var(--space-14) 0; }
-.profile-add-row .field { flex: var(--length-1-2) var(--length-1-2) var(--length-150); }
-.profile-add-row button, .save-profiles { min-height: var(--length-38); }
+.save-profiles { min-height: var(--length-38); }
 .save-profiles { background: var(--save-profiles-fill); font-weight: var(--weight-title); }
 .driver-setting > label:not(.field), .configured-routes label { display: flex; align-items: center; gap: var(--space-2); }
 .hint { margin-top: var(--space-3); color: var(--hint-text); font-size: var(--text-control); line-height: var(--leading-1point-5); }
@@ -238,12 +231,12 @@ body { margin: 0; }
 .section h3, .application-channel-card h3 { color: var(--section-text-2); }
 .driver-setting, .application-channel-card, .routing-matrix { background: var(--surface-card); border-color: var(--line-subtle); border-radius: var(--radius-card); }
 .field, .matrix-search-row label { color: var(--text-secondary); }
-.field select, .field input, .configured-routes input[type="number"], .application-profile-table input, .profile-add-row input,
+.field select, .field input, .configured-routes input[type="number"],
 .matrix-search-row input { min-height: var(--length-40); border-color: var(--line-strong); border-radius: var(--radius-control); background: var(--surface-control); }
 .hint, .matrix-empty p { color: var(--hint-text-2); font-size: var(--text-card-title); }
 .application-channel-directions span, .matrix-empty { color: var(--application-channel-directions-text-3); font-size: var(--text-card-title); }
 .application-channel-directions { color: var(--text-secondary); }
-.application-channel-directions strong, .application-profile-table th { color: var(--accent-strong); }
+.application-channel-directions strong { color: var(--accent-strong); }
 .application-channel-directions span { font-size: var(--text-card-title); }
 .route-editor > span { color: var(--accent-strong); }
 button { min-height: var(--length-40); border-color: var(--button-outline-2); border-radius: var(--radius-control); background: var(--button-fill-3); }

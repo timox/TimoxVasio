@@ -1443,3 +1443,19 @@ test('the console configuration.apply template holds the current configuration a
             routes: [route] }));
     });
 });
+
+test('Add a connection proposes only points the engine reports available', async () => {
+    const point = (endpointId, direction, state, owner) => ({ owner, endpointId, direction, channel: 1, state,
+        ...(state === 'unavailable' ? { reason: 'Channel closed' } : {}), routeIds: [] });
+    await withClockApp({ ...state, apiVersion: '2.0', connectionPoints: [
+        point('virtual:TimoxVasio:42:output:1', 'output', 'available', { pid: 42, processStart: '4200' }),
+        point('virtual:TimoxVasio:42:input:1', 'input', 'available', { pid: 42, processStart: '4200' }),
+        point('physical:interface-1:input:1', 'input', 'available', { physicalDriverId: 'interface-1' }),
+        point('physical:interface-1:output:1', 'output', 'unavailable', { physicalDriverId: 'interface-1' })] }, async container => {
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
+        await chooseContextAction(getByRole(container, 'region', { name: 'Graphical connections' }), 'Create a new connection');
+        const field = name => document.querySelector(`[aria-label="${name}"]`);
+        await act(async () => Simulate.change(field('Quick route source'), { target: { value: 'TimoxVasio:42@4200:output' } }));
+        expect([...field('Quick route destination').options].map(option => option.value)).not.toContain('interface-1:output');
+    });
+});

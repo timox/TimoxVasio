@@ -39,9 +39,9 @@
 }
 
 :is(.field select, .field input, .configured-routes input[type="number"],
-    .application-profile-table input, .profile-add-row input, .matrix-search-row input, .patchbay-search input,
+    .matrix-search-row input, .patchbay-search input,
     .driver-change-target select, .api-console-panel textarea, .inspector-route-picker select,
-    .process-connection-transfer select, .bulk-route-search input, .bulk-label-input, .swagger-panel .swagger-ui input,
+    .bulk-route-search input, .bulk-label-input, .swagger-panel .swagger-ui input,
     .swagger-panel .swagger-ui textarea, .swagger-panel .swagger-ui select, .field textarea) {
     background-color: var(--surface-control);
 }
@@ -87,26 +87,19 @@ button:disabled {
     color: var(--warning);
 }
 
-:is(.driver-change-blocker, .process-remove-confirm,
+:is(.driver-change-blocker,
     .error-panel, .log-level.error) {
     background: var(--danger-surface);
     color: var(--danger);
 }
 
 .driver-change-recovery button { color: var(--warning); }
-.process-remove-confirm button:first-of-type {
-    background: var(--surface-control);
-    color: var(--danger);
-}
 
 :is(.setup-state:not(.pending), .endpoint-status.active) {
     background: var(--success-surface);
     color: var(--success);
 }
 
-.profile-catalog-status.connected { color: var(--success); }
-.profile-catalog-state.connected { background: var(--success); border-color: var(--success); }
-.profile-catalog-state.inactive { background: var(--surface-inset); }
 
 :is(.wasapi-scope-option, .wasapi-mode-option) .audio-flow-icon {
     background: var(--surface-inset);

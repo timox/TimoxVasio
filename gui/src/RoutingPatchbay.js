@@ -10,7 +10,7 @@ import { arrangePatchbayNodes, patchbayNodeWidth } from './patchbay-layout';
 import RoutingEdge from './RoutingEdge';
 import PatchbayNode from './PatchbayNode';
 import PatchbayContextMenu from './PatchbayContextMenu';
-import { meterPeakDbfs } from './patchbay-rules';
+import { connectionPointAvailability, meterPeakDbfs } from './patchbay-rules';
 import { describeEndpoint, isWasapiEndpoint, meterFraction, routeAllowed, signalPresent, stereoPair } from './audio-capabilities';
 import { usePatchbayLayout } from './patchbay-layout-preferences';
 import { useCableLabelLayout } from './patchbay-label-layout';
@@ -254,11 +254,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         document.addEventListener('keydown', closeOnEscape);
         return () => document.removeEventListener('keydown', closeOnEscape);
     }, [connectionDialogOpen, bulkOpen, matrixOpen]);
-    // Only points the engine reports available can be connected; kinds it does not list (native audio, the
-    // test source) keep their own rules. Without connectionPoints the engine reports nothing to restrict.
-    const points = connectionPoints && new Map(connectionPoints.map(point => [point.endpointId, point]));
-    const reportedKind = id => /^(virtual|physical|wasapi):/.test(id);
-    const pointAvailable = id => !points || (points.has(id) ? points.get(id).state === 'available' : !reportedKind(id));
+    const pointAvailable = connectionPointAvailability(connectionPoints);
     const isConnectionAllowed = (sourceId, destinationId) =>
         pointAvailable(sourceId) && pointAvailable(destinationId) && allowedByCaller(sourceId, destinationId);
     const selectedSourceRef = useRef(null);
@@ -746,7 +742,8 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
             className: `connection ${routeType}-link ${state}${unhealthy ? ` health-${health.state}` : ''}${route.mute ? ' muted' : ''}${selected ? ' selected' : selectedRouteId && !testSignalFlowing ? ' subdued' : ''}`,
             style: { stroke: color,
                 strokeWidth: `var(${baseWidth})`,
-                strokeDasharray: routeType === 'wasapi' ? 'none' : route.mute ? 'var(--cable-dash-muted)' : state === 'pending' ? 'var(--cable-dash-pending)' : undefined },
+                // An engine-reported broken cable is drawn broken, whatever its type, mute or pending state.
+                strokeDasharray: unhealthy ? 'var(--cable-dash-muted)' : routeType === 'wasapi' ? 'none' : route.mute ? 'var(--cable-dash-muted)' : state === 'pending' ? 'var(--cable-dash-pending)' : undefined },
             data: { routeType, testSignalFlowing, outgoingStyle: outgoing.id, levelFraction, showFlow: outgoing.id === 'flow' && signalFlowing,
                 meterCode: customLabel ? Array.from(customLabel).slice(0, 2).join('') : stereoSide || (routeType === 'wasapi' ? 'WA' : 'AS'),
                 // A card's cables carry no default label: only one given in Appearance.

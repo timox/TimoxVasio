@@ -83,3 +83,24 @@ test('an adaptation proposal is shown and Validate sends its proposal id', async
         expect(dialog.getByRole('status').textContent).toContain('waiting for the application to reset');
     } finally { await unmount(); }
 });
+
+test('nodes the engine cannot bind yet are said so, and every refusal is shown on its node', async () => {
+    const withBridge = { ...profile, nodes: [...profile.nodes,
+        { id: 'mic', type: 'wasapi-capture', targetApplication: '', inputChannels: 2, outputChannels: 0 }] };
+    const refusal = Object.assign(new Error('The profile cannot be bound'), { code: 'PROFILE_MISMATCH', nodes: [
+        { nodeId: 'mic', kind: 'type-not-bindable', message: 'WASAPI nodes cannot be bound yet' },
+        { nodeId: 'ghost', kind: 'unknown-node', message: 'No node ghost in this profile' }] });
+    const applyProfile = jest.fn().mockRejectedValue(refusal);
+    const { dialog, unmount } = await render({ profile: withBridge, applyProfile,
+        clients: [...clients, { pid: 23, processName: 'scsynth.exe' }] });
+    try {
+        expect(dialog.getByRole('group', { name: 'Node mic' }).textContent).toContain('not bindable yet');
+        expect([...dialog.getByRole('combobox', { name: 'Process for synth' }).options].map(option => option.value))
+            .toEqual(['', '21@111', '22@222']);
+        await choose(dialog, 'Physical driver for card', 'interface-1');
+        await choose(dialog, 'Process for synth', '22@222');
+        await act(async () => Simulate.click(dialog.getByRole('button', { name: 'Apply profile' })));
+        expect(dialog.getByRole('group', { name: 'Node mic' }).textContent).toContain('WASAPI nodes cannot be bound yet');
+        expect(dialog.getByRole('group', { name: 'Node ghost' }).textContent).toContain('No node ghost in this profile');
+    } finally { await unmount(); }
+});

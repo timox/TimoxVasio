@@ -28,6 +28,7 @@ import AnalysisTimeline, { LineChart } from './AnalysisTimeline';
 import { clientCounterRates } from './client-counter-rates';
 import AudioRecordingPanel from './AudioRecordingPanel';
 import { routesForOtherDrivers, transferRoutesToDriver } from './hardware-transfer';
+import { connectionPointAvailability } from './patchbay-rules';
 import { useConnectionRecovery } from './connection-recovery';
 import { readRouteVisuals, routeVisualKey, saveRouteVisuals } from './route-visuals';
 import releaseInfo from './release-info';
@@ -232,7 +233,7 @@ function App() {
         // One block per live process: pid and process start, never the executable name.
         const virtualGroups = direction => virtual.flatMap(driver => (driver.clients || []).map(client => {
             return {
-                id: `${driver.id}:${client.pid}@${client.processStart}:${direction}`,
+                id: `${driver.id}:${client.pid}${client.processStart ? `@${client.processStart}` : ''}:${direction}`,
                 label: `${client.processName} · PID ${client.pid}`,
                 clientPid: client.pid,
                 clientProcessStart: client.processStart,
@@ -286,6 +287,7 @@ function App() {
     };
     const liveRoutes = routes => routes.map(route => ({ ...route, sourceEndpointId: liveEndpointId(route.sourceEndpointId),
         destinationEndpointId: liveEndpointId(route.destinationEndpointId) }));
+    const pointAvailable = connectionPointAvailability(apiState?.connectionPoints);
     const confirmedRoutes = apiState ? liveRoutes(configurationFromState(apiState).routes) : [];
     const updateDraft = (update) => setConfiguration(current =>
         configurationLocked || !current ? current : update(current));
@@ -1067,7 +1069,8 @@ function App() {
                     {routingDialog.kind === 'add' ? <QuickRouting routingCapabilities={routingCapabilities} sourceGroups={patchbayGroups.sources}
                         destinationGroups={patchbayGroups.destinations} routes={configuration?.routes || []}
                         onAddRoutes={addRoutes} resolveEndpointId={savedEndpointId}
-                        isConnectionAllowed={bridgeConnectionAllowed}
+                        isConnectionAllowed={(sourceId, destinationId) => pointAvailable(sourceId) && pointAvailable(destinationId) &&
+                            bridgeConnectionAllowed(sourceId, destinationId)}
                         preferredGroupIds={routingDialog.groupIds || []}
                         disabled={configurationLocked} /> : <>
                     <p className="hint">“Open” shows channels advertised by the application. “Routed” shows channels connected in the displayed configuration. Open channels are not routed automatically.</p>

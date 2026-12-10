@@ -3,14 +3,14 @@ import ProfileDialogFrame from './ProfileDialogFrame';
 
 const processPort = /^virtual:TimoxVasio:(\d+)@(\d+):(input|output):(\d+)$/;
 const physicalPort = /^physical:([^:]+):(input|output):(\d+)$/;
-const channelCount = channels => Math.max(0, ...(channels || []));
 
-// The current graph as profile nodes: one per live process (pid@processStart), the physical inputs and
-// outputs of the driver; connections on node ids and channel numbers. Routes of other processes are left out.
+// The current graph as profile nodes: one per live process (pid@processStart) with the channel counts the
+// engine announces to it (what applying compares), the physical inputs and outputs of the driver;
+// connections on node ids and channel numbers. Routes of other processes are left out.
 export function graphProfileCandidates({ clients = [], physicalDriver, routes = [] }) {
-    const nodes = clients.map(client => ({ id: `asio-${client.pid}`, type: 'asio-client', targetApplication: client.processName,
-        inputChannels: channelCount(client.inputChannels), outputChannels: channelCount(client.outputChannels),
-        pid: client.pid, processStart: client.processStart }));
+    const nodes = clients.filter(client => client.processStart).map(client => ({ id: `asio-${client.pid}`, type: 'asio-client',
+        targetApplication: client.processName, inputChannels: client.announcedInputChannels,
+        outputChannels: client.announcedOutputChannels, pid: client.pid, processStart: client.processStart }));
     if (physicalDriver?.inputEndpoints?.length) nodes.push({ id: 'physical-input', type: 'physical-input', targetApplication: '',
         inputChannels: physicalDriver.inputEndpoints.length, outputChannels: 0 });
     if (physicalDriver?.outputEndpoints?.length) nodes.push({ id: 'physical-output', type: 'physical-output', targetApplication: '',
