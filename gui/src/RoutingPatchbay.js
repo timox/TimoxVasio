@@ -6,20 +6,18 @@ import '@xyflow/react/dist/style.css';
 import { readThemeNumber } from './theme/read-theme-token';
 import { routeVisualKey } from './route-visuals';
 import { OUTGOING_LINK_STYLES, blockPalette, cableColor, cableVariant, cableVariants, readBlockAppearance, saveBlockAppearance } from './routing-appearance';
-import { transferProcessConnections } from './process-connection-transfer';
 import { arrangePatchbayNodes, patchbayNodeWidth } from './patchbay-layout';
 import RoutingEdge from './RoutingEdge';
 import PatchbayNode from './PatchbayNode';
 import PatchbayContextMenu from './PatchbayContextMenu';
-import { meterPeakDbfs, processName } from './patchbay-rules';
-import { belongsToApplication, describeEndpoint, isWasapiEndpoint, meterFraction, routeAllowed, signalPresent, stereoPair } from './audio-capabilities';
+import { connectionPointAvailability, meterPeakDbfs } from './patchbay-rules';
+import { describeEndpoint, isWasapiEndpoint, meterFraction, routeAllowed, signalPresent, stereoPair } from './audio-capabilities';
 import { usePatchbayLayout } from './patchbay-layout-preferences';
 import { useCableLabelLayout } from './patchbay-label-layout';
 import PatchbayGraphToolbar from './PatchbayGraphToolbar';
 import AttachmentZone, { attachmentZoneHeight, clearAttachmentZones, placeAttachmentZones } from './AttachmentZone';
 import PluginCard from './PluginCard';
 
-const emptyProfiles = [];
 export const TEST_SIGNAL_SOURCE_ID = 'test-signal:source';
 const channelSearchName = (group, endpoint) => `${group.label} ${endpoint.name}`;
 
@@ -85,7 +83,7 @@ const PatchbayAutoFit = ({ visibleKey }) => {
     return null;
 };
 const PatchbayCanvas = ({ modelNodes, edges, visibleKey, layoutResetVersion, onSavePosition,
-    disabled, validConnection, onConnect, onReconnect, onEdgeClick, onPaneContextMenu,
+    disabled, validConnection, onConnect, onConnectStart, onConnectEnd, onReconnect, onEdgeClick, onPaneContextMenu,
     onNodeContextMenu, onEdgeContextMenu }) => {
     const [nodes, setNodes, applyNodeChanges] = useNodesState(modelNodes);
     // Zones follow the measured size of their block: placed again whenever it changes.
@@ -122,7 +120,7 @@ const PatchbayCanvas = ({ modelNodes, edges, visibleKey, layoutResetVersion, onS
         edgesReconnectable={!disabled} isValidConnection={validConnection}
         onNodesChange={onNodesChange}
         onNodeDragStop={(event, node) => onSavePosition(node.id, node.position)}
-        onConnect={onConnect} onReconnect={onReconnect}
+        onConnect={onConnect} onConnectStart={onConnectStart} onConnectEnd={onConnectEnd} onReconnect={onReconnect}
         onEdgeClick={(event, edge) => onEdgeClick(edge.id)}
         onPaneContextMenu={event => { event.preventDefault(); onPaneContextMenu(event); }}
         onNodeContextMenu={(event, node) => { event.preventDefault(); if (!node.data.hostOnly) onNodeContextMenu(event, node.id); }}
@@ -140,41 +138,27 @@ const PatchbayCanvas = ({ modelNodes, edges, visibleKey, layoutResetVersion, onS
 
 const runtimeKey = group => group.id.endsWith(':input') || group.id.endsWith(':output')
     ? group.id.replace(/:(input|output)$/, '') : group.id;
-const graphNodes = (sources, destinations, sourceGroups, destinationGroups) => {
-    const all = [...sourceGroups, ...destinationGroups];
-    const runtimesByName = new Map();
-    all.filter(group => group.kind.startsWith('virtual') &&
-        !group.id.startsWith('profile:') && !group.id.startsWith('saved:')).forEach(group => {
-        const name = processName(group);
-        if (!runtimesByName.has(name)) runtimesByName.set(name, new Set());
-        runtimesByName.get(name).add(runtimeKey(group));
-    });
+// A node per live process (pid@processStart), bridge, physical driver or the test source; never per executable name.
+const graphNodes = (sources, destinations) => {
     const nodeKey = group => {
         if (group.clientRoutingNodeKey) return group.clientRoutingNodeKey;
         if (group.clientRoutingProcessKey) return `process:${group.clientRoutingProcessKey}`;
         if (group.bridgeId) return `wasapi:${group.bridgeId}`;
         if (group.physicalDriverId) return `physical:${group.physicalDriverId}`;
-        if (group.id.startsWith('profile:') || group.id.startsWith('saved:')) {
-            const name = processName(group);
-            const runtimes = runtimesByName.get(name);
-            return runtimes?.size === 1 ? `process:${[...runtimes][0]}` :
-                `${group.id.startsWith('profile:') ? 'profile' : 'saved'}:${name}`;
-        }
         return group.kind.startsWith('virtual') ? `process:${runtimeKey(group)}` : `physical:${group.id}`;
     };
+    // The engine's nodeHealth id of the object a group belongs to.
+    const healthId = group => group.clientPid != null ? `process:${group.clientPid}@${group.clientProcessStart}` :
+        group.bridgeId ? `bridge:${group.bridgeId}` : group.physicalDriverId ? `physical:${group.physicalDriverId}` : null;
     const nodes = new Map();
     const add = (group, side) => {
         const key = nodeKey(group);
-        if (!nodes.has(key)) nodes.set(key, { key, label: group.physicalDriverName || group.label, type: group.clientRoutingNodeKey ? 'scmixer' : group.id.startsWith('profile:') ? 'profile' :
-            group.id.startsWith('saved:') ? 'saved' :
+        if (!nodes.has(key)) nodes.set(key, { key, label: group.physicalDriverName || group.label, type: group.clientRoutingNodeKey ? 'scmixer' :
             group.badgeType || (group.bridgeId ? 'wasapi' : group.kind.startsWith('physical') ? 'physical' : 'process'),
-            bridgeId: group.bridgeId, bridgeKind: group.bridgeKind, physicalDriverId: group.physicalDriverId,
+            bridgeId: group.bridgeId, bridgeKind: group.bridgeKind, physicalDriverId: group.physicalDriverId, healthId: healthId(group),
             readOnly: !!group.readOnly, inputs: [], outputs: [] });
         const node = nodes.get(key);
         node.readOnly ||= !!group.readOnly && !group.clientRoutingProcessKey;
-        if ((node.type === 'profile' || node.type === 'saved') && !group.id.startsWith('profile:') && !group.id.startsWith('saved:')) {
-            node.type = 'process'; node.label = group.label;
-        }
         node[side === 'source' ? 'outputs' : 'inputs'].push(group);
     };
     sources.forEach(group => add(group, 'source'));
@@ -216,11 +200,11 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     onReconnectRoute = () => {},
     selectedRouteId = null, onSelectRoute = () => {}, routeVisuals = {}, onChangeRouteVisual = () => {},
     onBulkChangeRouteVisuals = () => {}, onEditRoute = () => {}, confirmedRoutes = [], activeRoutes = [],
-    meters = {}, disabled = false, profiles = emptyProfiles, onAssignProfile = async () => {},
-    onShowProfiles = () => {}, configurationActions, configurationNotice,
-    onRemoveProcessConfiguration = async () => {}, onTransferProcessConnections = () => {},
+    meters = {}, disabled = false, configurationActions, configurationNotice,
+    connectionPoints, routeHealth = [], nodeHealth = [], graphLoops = [], contestedConnections = [],
+    onSaveProfile, onLoadProfile,
     onCreateConnection = () => {}, onShowProcessDetail = () => {}, onShowClientPerformance,
-    onCreateBridge, onShowNativeAudio, onConfigurePwar, onEditBridge = () => {}, onRemoveBridge = () => {}, isConnectionAllowed = () => true }) {
+    onCreateBridge, onShowNativeAudio, onConfigurePwar, onEditBridge = () => {}, onRemoveBridge = () => {}, isConnectionAllowed: allowedByCaller = () => true }) {
     const { getNodes, updateNode, zoomIn, zoomOut, fitView } = useReactFlow();
     const [contextMenu, setContextMenu] = useState(null);
     const contextMenuRef = useRef(null);
@@ -246,15 +230,11 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     const [blockAppearance, setBlockAppearance] = useState(readBlockAppearance);
     const [layoutResetVersion, setLayoutResetVersion] = useState(0);
     const [editingNodeKey, setEditingNodeKey] = useState(null);
+    // Source handle of the cable being drawn: destination rows become drop zones meanwhile.
+    const [draggedSource, setDraggedSource] = useState(null);
     const [renameDraft, setRenameDraft] = useState('');
-    const [selectedNodeKey, setSelectedNodeKey] = useState(null);
     const [connectionDialogOpen, setConnectionDialogOpen] = useState(false);
     React.useEffect(() => { if (!selectedRouteId) setConnectionDialogOpen(false); }, [selectedRouteId]);
-    const [profileDraft, setProfileDraft] = useState({ inputChannels: 2, outputChannels: 2 });
-    const [processBusy, setProcessBusy] = useState(false);
-    const [processNotice, setProcessNotice] = useState('');
-    const [confirmProcessRemoval, setConfirmProcessRemoval] = useState(false);
-    const [transferTargetName, setTransferTargetName] = useState('');
     const [sourceSearch, setSourceSearch] = useState('');
     const [destinationSearch, setDestinationSearch] = useState('');
     const [collapsedGroups, setCollapsedGroups] = useState({});
@@ -266,18 +246,20 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     const [bulkUseColor, setBulkUseColor] = useState(false);
     const [bulkNotice, setBulkNotice] = useState('');
     React.useEffect(() => {
-        if (!selectedNodeKey && !connectionDialogOpen && !bulkOpen) return undefined;
+        if (!connectionDialogOpen && !bulkOpen) return undefined;
         const closeOnEscape = event => {
             if (event.key !== 'Escape' || matrixOpen) return;
-            setSelectedNodeKey(null); setConnectionDialogOpen(false); setBulkOpen(false);
+            setConnectionDialogOpen(false); setBulkOpen(false);
         };
         document.addEventListener('keydown', closeOnEscape);
         return () => document.removeEventListener('keydown', closeOnEscape);
-    }, [selectedNodeKey, connectionDialogOpen, bulkOpen, matrixOpen]);
+    }, [connectionDialogOpen, bulkOpen, matrixOpen]);
+    const pointAvailable = connectionPointAvailability(connectionPoints);
+    const isConnectionAllowed = (sourceId, destinationId) =>
+        pointAvailable(sourceId) && pointAvailable(destinationId) && allowedByCaller(sourceId, destinationId);
     const selectedSourceRef = useRef(null);
     const selectSource = id => { selectedSourceRef.current = id; setSelectedSourceId(id); };
-    const layoutKey = (group, side) => group.kind.startsWith('virtual')
-        ? `${side}:app:${processName(group)}` : `${side}:${group.id}`;
+    const layoutKey = (group, side) => `${side}:${group.id}`;
     React.useEffect(() => { saveBlockAppearance(blockAppearance); }, [blockAppearance]);
     const internalRouting = clientRoutingGraph(clientRoutings, sourceGroups, destinationGroups);
     const graphSourceGroups = internalRouting.sources;
@@ -317,6 +299,10 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     const confirmedByPair = new Map(confirmedRoutes.map(route => [`${route.sourceEndpointId}|${route.destinationEndpointId}`, route]));
     const activePairs = new Set(activeRoutes.map(route => `${route.sourceEndpointId}|${route.destinationEndpointId}`));
     const activeRouteById = new Map(activeRoutes.map(route => [route.id, route]));
+    // Health is the engine's: displayed as reported, never computed here.
+    const routeHealthById = new Map(routeHealth.map(report => [report.routeId, report]));
+    const nodeHealthById = new Map(nodeHealth.map(report => [report.nodeId, report]));
+    const healthLabel = state => state.charAt(0).toUpperCase() + state.slice(1);
     const routeState = route => {
         const key = `${route.sourceEndpointId}|${route.destinationEndpointId}`;
         const saved = confirmedByPair.get(key);
@@ -332,13 +318,14 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     const linkedDestinations = new Set(focusedRoutes.map(route => route.destinationEndpointId));
     const allLinkedSources = new Set(routes.map(route => route.sourceEndpointId));
     const allLinkedDestinations = new Set(routes.map(route => route.destinationEndpointId));
-    const allNodes = graphNodes(graphSourceGroups, graphDestinationGroups, graphSourceGroups, graphDestinationGroups);
+    const allNodes = graphNodes(graphSourceGroups, graphDestinationGroups);
     const allNodesByKey = new Map(allNodes.map(node => [node.key, node]));
     const layoutFor = (key, saved = nodeLayout) => {
         const node = allNodesByKey.get(key);
         if (!node) return saved[key] || {};
         const source = node.outputs[0];
         const destination = node.inputs[0];
+        if (node.type === 'process') return saved[key] || {};
         if (!node.physicalDriverId) return saved[key] || saved[layoutKey(source || destination, source ? 'source' : 'destination')] || {};
         return {
             ...saved[`source:${node.physicalDriverId}:input`],
@@ -353,21 +340,9 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         ...node.inputs.map(group => [`destination:${group.id}`, node.key])
     ]));
     const groupKey = (side, group) => nodeKeyByGroup.get(`${side}:${group.id}`) || `${side}:${group.id}`;
-    const appearanceKeyCounts = new Map();
-    const applicationAppearanceKeys = new Map();
-    for (const node of allNodes) {
-        if (!['process', 'profile', 'saved'].includes(node.type)) continue;
-        const key = `application:${processName(node)}`;
-        applicationAppearanceKeys.set(node.key, key);
-        appearanceKeyCounts.set(key, (appearanceKeyCounts.get(key) || 0) + 1);
-    }
-    const appearanceFor = nodeKey => {
-        const applicationKey = applicationAppearanceKeys.get(nodeKey);
-        return appearanceKeyCounts.get(applicationKey) === 1 ? applicationKey : nodeKey;
-    };
     const blockAppearanceFor = (key, saved = blockAppearance) => {
         const driverId = allNodesByKey.get(key)?.physicalDriverId;
-        if (!driverId) return saved[appearanceFor(key)];
+        if (!driverId) return saved[key];
         return { ...saved[`physical:${driverId}:output`], ...saved[`physical:${driverId}:input`], ...saved[key] };
     };
     const portPresentation = new Map(allNodes.map(node => {
@@ -389,7 +364,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         ? graphDestinationGroups : focusGroups(graphDestinationGroups, linkedDestinations, 'destination');
     const sources = withSearch(searchableSources, sourceSearch, testSignal?.active ? TEST_SIGNAL_SOURCE_ID : undefined);
     const destinations = withSearch(searchableDestinations, destinationSearch);
-    const nodes = graphNodes(sources, destinations, graphSourceGroups, graphDestinationGroups);
+    const nodes = graphNodes(sources, destinations);
     const showPortDisclosure = !sourceSearch.trim() && !destinationSearch.trim() && !effectiveFocusPairId &&
         selectedSourceId !== TEST_SIGNAL_SOURCE_ID;
     const sourceAppearance = route => {
@@ -401,27 +376,6 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         const side = stereoRouteSides.get(route.id);
         return `${routeTypeFor(route).toUpperCase()}${side ? ` ${side}` : ''}`;
     };
-    const selectedNode = allNodes.find(node => node.key === selectedNodeKey);
-    const selectedProcessName = selectedNode?.label.split(' · ')[0].trim();
-    const assignedProfile = profiles.find(profile => profile.processName.toLocaleLowerCase() === selectedProcessName?.toLocaleLowerCase());
-    const includesProfile = !!assignedProfile;
-    const selectedGroups = selectedNode?.type === 'process' ? [...selectedNode.inputs, ...selectedNode.outputs] : [];
-    const liveClientGroup = selectedGroups.find(group => group.clientPid != null);
-    const selectedClient = liveClientGroup ? { processId: liveClientGroup.clientPid, driverId: liveClientGroup.clientDriverId, routingInstance: liveClientGroup.routingInstance } :
-        selectedGroups.flatMap(group => group.endpoints).map(port => describeEndpoint(port, endpointIndex))
-            .find(port => port.processId != null);
-    const processRoutes = selectedNode ? routes.filter(route => [route.sourceEndpointId, route.destinationEndpointId]
-        .some(id => belongsToApplication(describeEndpoint(id, endpointIndex), selectedProcessName, selectedClient))) : [];
-    const transferTargets = selectedNode?.type === 'saved' ? allNodes.filter(node => node.type === 'process' &&
-        processName({ label: node.label }) !== selectedProcessName?.toLocaleLowerCase()) : [];
-    const transferPreview = transferTargetName && selectedProcessName
-        ? transferProcessConnections(routes, selectedProcessName, transferTargetName, endpointIndex) : null;
-    React.useEffect(() => {
-        if (!selectedNodeKey) return;
-        setTransferTargetName('');
-        const profile = profiles.find(item => item.processName.toLocaleLowerCase() === selectedProcessName?.toLocaleLowerCase());
-        setProfileDraft({ inputChannels: profile?.inputChannels || 2, outputChannels: profile?.outputChannels || 2 });
-    }, [selectedNodeKey, selectedProcessName, profiles]);
     const isCollapsed = (group, side) => {
         const node = allNodesByKey.get(groupKey(side, group));
         return !sourceSearch.trim() && !destinationSearch.trim() &&
@@ -434,6 +388,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         .flatMap(group => group.endpoints.map(endpoint => endpoint.id)));
     const sourceMap = new Map(sourceGroups.flatMap(group => group.endpoints.map(endpoint => [endpoint.id, group.kind])));
     const selectedKind = sourceMap.get(selectedSourceId);
+    const sourceKindOf = sourceId => sourceMap.get(sourceId);
     const selectedRoute = routes.find(route => route.id === selectedRouteId);
     const matrixSource = selectedRoute ? sourceGroupByEndpoint.get(selectedRoute.sourceEndpointId) : null;
     const matrixDestination = selectedRoute ? destinationGroupByEndpoint.get(selectedRoute.destinationEndpointId) : null;
@@ -495,12 +450,10 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     }, [contextMenu]);
     const contextNode = contextMenu?.kind === 'node' ? allNodes.find(node => node.key === contextMenu.id) : null;
     const contextRoute = contextMenu?.kind === 'edge' ? routes.find(route => route.id === contextMenu.id) : null;
-    const routesForNode = node => routes.filter(route => {
-        const ids = [...node.inputs, ...node.outputs].flatMap(group => group.endpoints.map(endpoint => endpoint.id));
-        const name = processName(node);
-        return [route.sourceEndpointId, route.destinationEndpointId].some(id =>
-            ids.includes(id) || (node.type !== 'physical' && node.type !== 'process' && belongsToApplication(describeEndpoint(id, endpointIndex), name)));
-    });
+    const routesForNode = node => {
+        const ids = new Set([...node.inputs, ...node.outputs].flatMap(group => group.endpoints.map(endpoint => endpoint.id)));
+        return routes.filter(route => ids.has(route.sourceEndpointId) || ids.has(route.destinationEndpointId));
+    };
     const contextNodeRoutes = contextNode ? routesForNode(contextNode) : [];
     const processDialogNode = allNodes.find(node => node.key === processDialogKey);
     const processDialogRoutes = processDialogNode ? routesForNode(processDialogNode) : [];
@@ -518,8 +471,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         setBlockAppearance(current => {
             const next = { ...current };
             for (const nodeKey of nodeKeys) {
-                const key = appearanceFor(nodeKey);
-                next[key] = { palette: 'default', outgoing: 'default', ...blockAppearanceFor(nodeKey, next), [field]: value };
+                next[nodeKey] = { palette: 'default', outgoing: 'default', ...blockAppearanceFor(nodeKey, next), [field]: value };
             }
             return next;
         });
@@ -575,7 +527,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         const fullNode = allNodesByKey.get(nodeKey) || node;
         return <PatchbayNode node={node} fullNode={fullNode} layout={layout} collapsed={collapsed} pwarClient={pwarClient}
             palette={blockPalette(blockAppearanceFor(nodeKey)?.palette)}
-            routes={routes} focusedRoutes={focusedRoutes} profiles={profiles}
+            routes={routes} focusedRoutes={focusedRoutes} health={nodeHealthById.get(fullNode.healthId)}
             filtering={!!(sourceSearch.trim() || destinationSearch.trim())}
             unusedCount={portPresentation.get(nodeKey).unusedCount} showPortDisclosure={showPortDisclosure}
             onToggleCollapsed={endpointIds => {
@@ -595,7 +547,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                 setNodeLayout(current => ({ ...current, [nodeKey]: { ...layoutFor(nodeKey, current), label } }));
                 setEditingNodeKey(null);
             }}
-            portActions={{ allLinkedDestinations, selectedSourceId, selectedKind, isConnectionAllowed, selectedRoute, disabled, selectSource, connect, meters, routingCapabilities }} />;
+            portActions={{ allLinkedDestinations, selectedSourceId, selectedKind, sourceKindOf, draggedSource, isConnectionAllowed, selectedRoute, disabled, selectSource, connect, meters, routingCapabilities }} />;
     };
 
     const contextMenuSections = [];
@@ -608,8 +560,10 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         onConfigurePwar && { label: 'Manage PWAR client…', action: onConfigurePwar },
         onShowNativeAudio && { label: 'Native Windows audio status…', action: onShowNativeAudio },
         { label: 'Process and channel detail', action: () => onShowProcessDetail(null) },
+        onSaveProfile && { label: 'Save graph as profile…', action: onSaveProfile },
+        onLoadProfile && { label: 'Load a profile…', action: onLoadProfile },
         routes.length > 0 && { label: 'Edit appearance of several connections…', action: () => {
-            setBulkSelectedKeys([]); setSelectedNodeKey(null);
+            setBulkSelectedKeys([]);
             setConnectionDialogOpen(false); setBulkOpen(true);
         } }
     ] });
@@ -623,31 +577,20 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                 setRenameDraft(layoutFor(key).label || label);
             } });
             if (!['physical', 'wasapi', 'wasapiApp', 'testSignal'].includes(type)) {
-                const name = label.split(' · ')[0].trim();
+                const groups = [...contextNode.inputs, ...contextNode.outputs];
+                const pid = groups.find(group => group.clientPid != null)?.clientPid ?? null;
                 const hasRoutes = contextNodeRoutes.length > 0;
                 items.push(
-                    { label: 'Configure process…', action: () => {
-                        setSelectedNodeKey(key); setConnectionDialogOpen(false);
-                        setBulkOpen(false); setConfirmProcessRemoval(false); setProcessNotice('');
-                        onSelectRoute(null);
-                    } },
-                    { label: 'Add a connection…', action: () => onCreateConnection(name) },
+                    { label: 'Add a connection…', action: () => onCreateConnection(groups.map(group => group.id)) },
                     { label: 'Remove a connection…', disabled: !hasRoutes, action: () => setProcessDialogKey(key) },
                     { label: 'Modify a connection…', disabled: !hasRoutes, action: () => setProcessDialogKey(key) },
                     { label: 'Edit appearance of process connections…', disabled: !hasRoutes, action: () => {
                         setBulkSelectedKeys(contextNodeRoutes.map(routeVisualKey));
-                        setBulkOpen(true); setSelectedNodeKey(null);
+                        setBulkOpen(true);
                     } },
-                    { label: 'Process and channel detail', action: () => onShowProcessDetail(name) }
+                    { label: 'Process and channel detail', action: () => onShowProcessDetail(pid) }
                 );
             }
-            // Inactive blocks ("Process not open", "Saved profile") exist only through their saved
-            // connections or profile: removing them removes the block.
-            if (['saved', 'profile'].includes(type)) items.push({ label: 'Remove this block…', critical: true, disabled,
-                action: () => {
-                    setSelectedNodeKey(key); setConnectionDialogOpen(false); setBulkOpen(false);
-                    setProcessNotice(''); onSelectRoute(null); setConfirmProcessRemoval(true);
-                } });
             if (type === 'physical') items.push({ label: 'Add a connection…', action: onCreateConnection });
             if (type === 'testSignal') items.push({ label: 'Select as source', action: () => selectSource(TEST_SIGNAL_SOURCE_ID) });
             if (['wasapi', 'wasapiApp'].includes(type)) items.push(
@@ -662,16 +605,16 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         const { id, sourceEndpointId, destinationEndpointId, mute } = contextRoute;
         contextMenuSections.push({ heading: describeRoute(contextRoute), items: [
             { label: 'Modify connection…', key: 'Enter', shortcut: 'Enter', action: () => {
-                setSelectedNodeKey(null); setBulkOpen(false); onSelectRoute(id);
+                setBulkOpen(false); onSelectRoute(id);
                 setConnectionDialogOpen(true);
             } },
             { label: mute ? 'Unmute' : 'Mute', key: 'm', shortcut: 'M', disabled, action: () => onEditRoute(id, 'mute', !mute) },
             { label: 'Appearance…', action: () => {
-                setSelectedNodeKey(null); setBulkOpen(false); onSelectRoute(id);
+                setBulkOpen(false); onSelectRoute(id);
                 setConnectionDialogOpen('appearance');
             } },
             { label: 'Channel matrix…', action: () => {
-                setSelectedNodeKey(null); setBulkOpen(false); setConnectionDialogOpen(false);
+                setBulkOpen(false); setConnectionDialogOpen(false);
                 onSelectRoute(id); setMatrixOpen(true);
             } }
         ] }, { separator: true, items: [
@@ -768,6 +711,8 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         const target = destinationGroup && groupKey('destination', destinationGroup);
         if (!visibleNodeKeys.has(source) || !visibleNodeKeys.has(target)) return null;
         const state = routeState(route);
+        const health = routeHealthById.get(route.id);
+        const unhealthy = health && health.state !== 'active';
         const selected = route.id === selectedRouteId;
         const routeType = routeTypeFor(route);
         const stereoSide = stereoRouteSides.get(route.id);
@@ -794,16 +739,17 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
             reconnectable: !disabled, selected, animated: outgoing.id === 'default' && routeType === 'asio' && signalFlowing && !testSignalFlowing,
             markerEnd: outgoing.arrow ? { type: MarkerType.ArrowClosed, color,
                 width: cableArrowSize, height: cableArrowSize, markerUnits: 'userSpaceOnUse' } : undefined,
-            className: `connection ${routeType}-link ${state}${route.mute ? ' muted' : ''}${selected ? ' selected' : selectedRouteId && !testSignalFlowing ? ' subdued' : ''}`,
+            className: `connection ${routeType}-link ${state}${unhealthy ? ` health-${health.state}` : ''}${route.mute ? ' muted' : ''}${selected ? ' selected' : selectedRouteId && !testSignalFlowing ? ' subdued' : ''}`,
             style: { stroke: color,
                 strokeWidth: `var(${baseWidth})`,
-                strokeDasharray: routeType === 'wasapi' ? 'none' : route.mute ? 'var(--cable-dash-muted)' : state === 'pending' ? 'var(--cable-dash-pending)' : undefined },
+                // An engine-reported broken cable is drawn broken, whatever its type, mute or pending state.
+                strokeDasharray: unhealthy ? 'var(--cable-dash-muted)' : routeType === 'wasapi' ? 'none' : route.mute ? 'var(--cable-dash-muted)' : state === 'pending' ? 'var(--cable-dash-pending)' : undefined },
             data: { routeType, testSignalFlowing, outgoingStyle: outgoing.id, levelFraction, showFlow: outgoing.id === 'flow' && signalFlowing,
                 meterCode: customLabel ? Array.from(customLabel).slice(0, 2).join('') : stereoSide || (routeType === 'wasapi' ? 'WA' : 'AS'),
                 // A card's cables carry no default label: only one given in Appearance.
                 label: customLabel || !(cardHost.has(source) || cardHost.has(target))
                     ? `${customLabel || defaultRouteLabel(route)}${route.gainDb > 0 ? ' ▲' : ''}` : '' },
-            ariaLabel: `${routeType === 'wasapi' ? 'WASAPI bridge' : 'ASIO'}${stereoSide ? ` ${stereoSide} channel` : ''}: ${describeRoute(route)}${testSignalFlowing ? ' · test signal flowing' : signalFlowing ? ' · estimated signal from source level and gain' : ''}` };
+            ariaLabel: `${routeType === 'wasapi' ? 'WASAPI bridge' : 'ASIO'}${stereoSide ? ` ${stereoSide} channel` : ''}: ${describeRoute(route)}${unhealthy ? ` · ${healthLabel(health.state)}: ${health.reason}` : ''}${testSignalFlowing ? ' · test signal flowing' : signalFlowing ? ' · estimated signal from source level and gain' : ''}` };
     }).filter(Boolean);
     const meterBundles = new Map(), circuitBundles = new Map();
     for (const edge of flowEdges) {
@@ -824,6 +770,15 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
             edge.data.meterPosition = edge.source < edge.target ? position : 100 - position;
         });
     }
+    const routeIssues = routeHealth.filter(report => report.state !== 'active').map(report => {
+        const route = routes.find(item => item.id === report.routeId);
+        return `${route ? describeRoute(route) : report.routeId} · ${healthLabel(report.state)}: ${report.reason}`;
+    });
+    const graphIssues = [...routeIssues,
+        ...nodeHealth.filter(report => report.state !== 'alive').map(report => `${report.nodeId} · ${healthLabel(report.state)}: ${report.reason}`),
+        ...graphLoops.map(loop => `Loop ${loop.nodeIds.join(' → ')} · ${loop.hasExit ? 'reaches an output' : 'closed, no exit'}`),
+        ...contestedConnections.map(item => `Contested ${item.sourceEndpointId} → ${item.destinationEndpointId} · ${item.alternations} alternations in ${item.windowMs / 1000} s by ${item.origins.map(origin =>
+            [origin.kind, origin.connectionId, origin.clientId, origin.pid != null ? `PID ${origin.pid}` : null].filter(value => value != null).join(' ')).join(', ')}`)];
     const hasTestRoute = routes.some(route => route.sourceEndpointId === TEST_SIGNAL_SOURCE_ID);
     const testSignalStatus = !hasTestRoute ? 'Select Fixed sine and choose an output; the connection applies immediately.' :
         !testSignal?.active ? '1 kHz · −30 dBFS' : flowEdges.some(edge => edge.data.testSignalFlowing)
@@ -889,8 +844,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
             hasSelection={Boolean(selectedSourceId)} onCancelSelection={() => selectSource(null)}
             onResetLayout={Object.keys(nodeLayout).length ? () => { setNodeLayout({}); setLayoutResetVersion(current => current + 1); } : undefined}
             onZoomOut={() => zoomOut()} onZoomIn={() => zoomIn()} onRecenter={() => fitView(graphFitOptions)}
-            onAutoArrange={autoArrange} hasNodes={flowNodes.length > 0}
-            profileCount={profiles.length} onShowProfiles={onShowProfiles}>
+            onAutoArrange={autoArrange} hasNodes={flowNodes.length > 0}>
             <ChannelSearch label="Search sources" groups={searchableSources} value={sourceSearch} onChange={setSourceSearch} />
             <ChannelSearch label="Search destinations" groups={searchableDestinations} value={destinationSearch} onChange={setDestinationSearch} />
             {connectedOnly && connectionPairs.length > 0 && <label className="patchbay-focus">Connection pair
@@ -946,6 +900,8 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                 visibleKey={flowNodes.length ? visibleKey : ''} layoutResetVersion={layoutResetVersion}
                 disabled={disabled} validConnection={validFlowConnection}
                 onSavePosition={saveNodePosition}
+                onConnectStart={(event, { handleId, handleType }) => setDraggedSource(handleType === 'source' ? handleId : null)}
+                onConnectEnd={() => setDraggedSource(null)}
                 onConnect={connection => {
                     if (!disabled && validFlowConnection(connection))
                         onToggleRoute(connection.sourceHandle, connection.targetHandle);
@@ -955,7 +911,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                     if (!disabled && validFlowConnection(connection))
                         onReconnectRoute(edge.id, connection.sourceHandle, connection.targetHandle);
                 }}
-                onEdgeClick={routeId => { setSelectedNodeKey(null); onSelectRoute(routeId); }}
+                onEdgeClick={routeId => onSelectRoute(routeId)}
                 onPaneContextMenu={event => openContextMenu(event, 'pane')}
                 onNodeContextMenu={(event, nodeId) => openContextMenu(event, 'node', nodeId)}
                 onEdgeContextMenu={(event, routeId) => openContextMenu(event, 'edge', routeId)} />
@@ -980,75 +936,20 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                     <span><svg viewBox="0 0 22 8" aria-hidden="true"><path className="legend-muted" d="M0 4h22" /></svg>Muted cable</span>
                 </div>
             </details>
+            {graphIssues.length > 0 && <details className="patchbay-legend patchbay-health" aria-label="Graph health"
+                onContextMenu={event => event.stopPropagation()}>
+                <summary>{graphIssues.length} reported by the engine</summary>
+                <ul>{graphIssues.map((issue, index) => <li key={index}>{issue}</li>)}</ul>
+            </details>}
         </div>
-        {(selectedNode || (selectedRoute && connectionDialogOpen) || bulkOpen) && createPortal(<div className="routing-dialog-backdrop" onMouseDown={event => {
+        {((selectedRoute && connectionDialogOpen) || bulkOpen) && createPortal(<div className="routing-dialog-backdrop" onMouseDown={event => {
             if (event.target === event.currentTarget) {
-                setSelectedNodeKey(null); setConnectionDialogOpen(false); setBulkOpen(false);
+                setConnectionDialogOpen(false); setBulkOpen(false);
             }
         }}><aside className="patchbay-inspector patchbay-inspector-dialog" role="dialog" aria-modal="true"
-            aria-label={selectedNode ? 'Process configuration' : bulkOpen ? 'Group connection appearance' : connectionDialogOpen === 'appearance' ? 'Connection appearance' : 'Connection properties'}>
-            <div className="routing-dialog-heading"><h2>{selectedNode ? 'Process configuration' : bulkOpen ? 'Group connection appearance' : connectionDialogOpen === 'appearance' ? 'Connection appearance' : 'Connection properties'}</h2>
-                <button type="button" onClick={() => { setSelectedNodeKey(null); setConnectionDialogOpen(false); setBulkOpen(false); }}>Close</button></div>
-            {selectedNode ? <div className="patchbay-process-editor">
-                <h3>{selectedNode.type === 'profile' ? 'Channel profile' :
-                    selectedNode.type === 'saved' ? 'Process not open' : 'Process configuration'}</h3>
-                <strong>{selectedNode.label}</strong>
-                <p className="hint">{selectedNode.type === 'profile' ? 'This channel profile is waiting for the application to open.' :
-                    selectedNode.type === 'saved' ? 'These connections belong to this executable name. They will activate when that process opens the matching ASIO channels.' :
-                    'Assign channel capacity to this process. The profile applies to this executable when it next opens ASIO.'}</p>
-                {selectedNode.type === 'process' && <>
-                    <label>Input channels<input aria-label="Process profile input channels" type="number" min="1" max="256"
-                        value={profileDraft.inputChannels} onChange={event => setProfileDraft(current => ({ ...current,
-                            inputChannels: Number(event.target.value) }))} /></label>
-                    <label>Output channels<input aria-label="Process profile output channels" type="number" min="1" max="256"
-                        value={profileDraft.outputChannels} onChange={event => setProfileDraft(current => ({ ...current,
-                            outputChannels: Number(event.target.value) }))} /></label>
-                    <button type="button" disabled={disabled || processBusy || !Number.isInteger(profileDraft.inputChannels) ||
-                        !Number.isInteger(profileDraft.outputChannels) || profileDraft.inputChannels < 1 ||
-                        profileDraft.outputChannels < 1 || profileDraft.inputChannels > 256 || profileDraft.outputChannels > 256}
-                        onClick={async () => {
-                            setProcessBusy(true); setProcessNotice('');
-                            try { await onAssignProfile(selectedProcessName, profileDraft);
-                                setProcessNotice('Profile saved. Restart the application to use the new channel capacity.'); }
-                            catch (error) { setProcessNotice(error.message); }
-                            finally { setProcessBusy(false); }
-                        }}>{assignedProfile ? 'Update assigned profile' : 'Assign profile to this process'}</button>
-                </>}
-                <p className="hint">{processRoutes.length} saved {processRoutes.length === 1 ? 'connection' : 'connections'} belong to this executable.</p>
-                {selectedNode.type === 'saved' && processRoutes.length > 0 && transferTargets.length > 0 &&
-                    <div className="process-connection-transfer">
-                        <label>Move saved connections to an open process
-                            <select value={transferTargetName} onChange={event => setTransferTargetName(event.target.value)}>
-                                <option value="">Choose a process</option>
-                                {transferTargets.map(node => <option key={node.key} value={node.label.split(' · ')[0].trim()}>{node.label}</option>)}
-                            </select>
-                        </label>
-                        <button type="button" disabled={disabled || !transferTargetName}
-                            onClick={() => {
-                                onTransferProcessConnections(selectedProcessName, transferTargetName);
-                                setSelectedNodeKey(null);
-                            }}>Move {processRoutes.length} connections</button>
-                        {transferPreview && <p className="hint">{transferPreview.moved - transferPreview.duplicates} new links; {transferPreview.duplicates} already exist on the target and keep their current settings.</p>}
-                        <p className="hint">The old executable name is replaced in these connections immediately.</p>
-                    </div>}
-                {(processRoutes.length > 0 || (includesProfile && assignedProfile)) && <>
-                    <button type="button" className="remove-process-configuration" disabled={disabled || processBusy}
-                        onClick={() => setConfirmProcessRemoval(true)}>Remove this configuration…</button>
-                    {confirmProcessRemoval && <div className="process-remove-confirm" role="alert">
-                        <p>Remove {processRoutes.length} saved {processRoutes.length === 1 ? 'connection' : 'connections'}{includesProfile && assignedProfile ? ' and the assigned profile' : ''}? Audio routing will briefly pause. The Windows process stays open.</p>
-                        <button type="button" disabled={processBusy} onClick={async () => {
-                            setProcessBusy(true); setProcessNotice('');
-                            try { await onRemoveProcessConfiguration({ processName: selectedProcessName,
-                                client: selectedClient, includeProfile: includesProfile });
-                                setConfirmProcessRemoval(false); setSelectedNodeKey(null); }
-                            catch (error) { setProcessNotice(error.message); }
-                            finally { setProcessBusy(false); }
-                        }}>{includesProfile && assignedProfile ? 'Remove connections and profile' : 'Remove process connections'}</button>
-                        <button type="button" onClick={() => setConfirmProcessRemoval(false)}>Cancel</button>
-                    </div>}
-                </>}
-                {processNotice && <p className="patchbay-status" role="status">{processNotice}</p>}
-            </div> : <>
+            aria-label={bulkOpen ? 'Group connection appearance' : connectionDialogOpen === 'appearance' ? 'Connection appearance' : 'Connection properties'}>
+            <div className="routing-dialog-heading"><h2>{bulkOpen ? 'Group connection appearance' : connectionDialogOpen === 'appearance' ? 'Connection appearance' : 'Connection properties'}</h2>
+                <button type="button" onClick={() => { setConnectionDialogOpen(false); setBulkOpen(false); }}>Close</button></div>
             {bulkOpen ? <div className="bulk-route-editor">
                 <label className="bulk-route-search">Find connections
                     <input value={bulkSearch} onChange={event => setBulkSearch(event.target.value)} placeholder="Label or channel" />
@@ -1171,7 +1072,6 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                 }}>Remove selected connection</button></>}
             </div> : <p className="patchbay-inspector-empty">Select a cable or choose a connection above to edit it.</p>}
             </>}
-            </>}
         </aside></div>, document.body)}
         </div>
         {matrixOpen && matrixSource && matrixDestination && createPortal(<div className="connection-matrix-backdrop" onMouseDown={event => {
@@ -1203,7 +1103,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
             <p className="hint">Choose one connection to edit or remove. Changes apply immediately.</p>
             <div className="process-dialog-routes">{processDialogRoutes.map(route => <div key={route.id}>
                 <span>{describeRoute(route)}</span>
-                <button type="button" onClick={() => { setSelectedNodeKey(null); setBulkOpen(false);
+                <button type="button" onClick={() => { setBulkOpen(false);
                     onSelectRoute(route.id); setConnectionDialogOpen(true); setProcessDialogKey(null); }}>Edit…</button>
                 <button type="button" disabled={disabled} onClick={() =>
                     onToggleRoute(route.sourceEndpointId, route.destinationEndpointId)}>Remove</button>

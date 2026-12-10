@@ -357,8 +357,8 @@ set(SOURCES
     ${SRC_DIR}/routing_graph.cpp
     ${SRC_DIR}/audio_controller.cpp
     ${SRC_DIR}/audio_configuration_store.cpp
-    ${SRC_DIR}/application_profile_store.cpp
-    ${SRC_DIR}/application_profile_store_write.cpp
+    ${SRC_DIR}/profile_graph_store.cpp
+    ${SRC_DIR}/profile_graph_apply.cpp
     ${SRC_DIR}/engine_diagnostics.cpp
     ${SRC_DIR}/engine_version.rc
 )
@@ -457,6 +457,9 @@ if(WIN32)
     add_executable(AsioErrorTests tests/asio_error_tests.cpp)
     target_include_directories(AsioErrorTests PRIVATE ${SRC_DIR})
     target_include_directories(PwarConfigurationStoreTests PRIVATE ${SRC_DIR})
+    add_executable(PwarStartRequestTests tests/pwar_start_request_tests.cpp)
+    target_include_directories(PwarStartRequestTests PRIVATE ${SRC_DIR} ${INCLUDE_DIR} ${CMAKE_SOURCE_DIR}/vendor)
+    add_test(NAME PwarStartRequestTests COMMAND PwarStartRequestTests)
 
     add_executable(SoftwareClockHostTests
         tests/software_clock_host_tests.cpp
@@ -743,6 +746,38 @@ if(WIN32)
     target_include_directories(PersistentRoutesTests PRIVATE ${INCLUDE_DIR} ${SRC_DIR})
     target_link_libraries(PersistentRoutesTests PRIVATE ole32)
 
+    add_executable(GraphHealthTests
+        ${CMAKE_SOURCE_DIR}/tests/graph_health_tests.cpp
+        ${SRC_DIR}/audio_transport.cpp
+    )
+    target_include_directories(GraphHealthTests PRIVATE ${INCLUDE_DIR} ${SRC_DIR})
+    target_link_libraries(GraphHealthTests PRIVATE ole32)
+    add_test(NAME GraphHealthTests COMMAND GraphHealthTests)
+
+    add_executable(DeclaredCablesTests
+        ${CMAKE_SOURCE_DIR}/tests/declared_cables_tests.cpp
+        ${SRC_DIR}/audio_transport.cpp
+    )
+    target_include_directories(DeclaredCablesTests PRIVATE ${INCLUDE_DIR} ${SRC_DIR})
+    target_link_libraries(DeclaredCablesTests PRIVATE ole32)
+    add_test(NAME DeclaredCablesTests COMMAND DeclaredCablesTests)
+
+    add_executable(GraphLoopsTests
+        ${CMAKE_SOURCE_DIR}/tests/graph_loops_tests.cpp
+        ${SRC_DIR}/audio_transport.cpp
+    )
+    target_include_directories(GraphLoopsTests PRIVATE ${INCLUDE_DIR} ${SRC_DIR})
+    target_link_libraries(GraphLoopsTests PRIVATE ole32)
+    add_test(NAME GraphLoopsTests COMMAND GraphLoopsTests)
+
+    add_executable(ConnectionChurnTests
+        ${CMAKE_SOURCE_DIR}/tests/connection_churn_tests.cpp
+        ${SRC_DIR}/audio_transport.cpp
+    )
+    target_include_directories(ConnectionChurnTests PRIVATE ${INCLUDE_DIR} ${SRC_DIR})
+    target_link_libraries(ConnectionChurnTests PRIVATE ole32)
+    add_test(NAME ConnectionChurnTests COMMAND ConnectionChurnTests)
+
     add_executable(EngineDiagnosticsTests
         ${CMAKE_SOURCE_DIR}/tests/engine_diagnostics_tests.cpp
         ${SRC_DIR}/engine_diagnostics.cpp
@@ -753,23 +788,23 @@ if(WIN32)
         ${CMAKE_SOURCE_DIR}/vendor
     )
 
-    add_executable(ApplicationProfileStoreTests
-        ${CMAKE_SOURCE_DIR}/tests/application_profile_store_tests.cpp
-        ${SRC_DIR}/application_profile_store.cpp
-        ${SRC_DIR}/application_profile_store_write.cpp
+    add_executable(ProfileGraphStoreTests
+        ${CMAKE_SOURCE_DIR}/tests/profile_graph_store_tests.cpp
+        ${SRC_DIR}/profile_graph_store.cpp
     )
-    target_include_directories(ApplicationProfileStoreTests PRIVATE
+    target_include_directories(ProfileGraphStoreTests PRIVATE
         ${INCLUDE_DIR}
         ${SRC_DIR}
         ${CMAKE_SOURCE_DIR}/vendor
     )
+    add_test(NAME ProfileGraphStoreTests COMMAND ProfileGraphStoreTests)
 
     add_executable(AudioControllerPersistenceTests
         ${CMAKE_SOURCE_DIR}/tests/audio_controller_persistence_tests.cpp
         ${SRC_DIR}/audio_controller.cpp
         ${SRC_DIR}/audio_configuration_store.cpp
-        ${SRC_DIR}/application_profile_store.cpp
-        ${SRC_DIR}/application_profile_store_write.cpp
+        ${SRC_DIR}/profile_graph_store.cpp
+        ${SRC_DIR}/profile_graph_apply.cpp
         ${SRC_DIR}/physical_asio_host.cpp
         ${SRC_DIR}/asio_sample_conversion.cpp
         ${SRC_DIR}/audio_routing_runtime.cpp
@@ -790,12 +825,39 @@ if(WIN32)
         ole32 oleaut32 winmm user32
     )
 
+    add_executable(LegacyProfileBackupsTests
+        ${CMAKE_SOURCE_DIR}/tests/legacy_profile_backups_tests.cpp
+        ${SRC_DIR}/audio_controller.cpp
+        ${SRC_DIR}/audio_configuration_store.cpp
+        ${SRC_DIR}/profile_graph_store.cpp
+        ${SRC_DIR}/profile_graph_apply.cpp
+        ${SRC_DIR}/physical_asio_host.cpp
+        ${SRC_DIR}/asio_sample_conversion.cpp
+        ${SRC_DIR}/audio_routing_runtime.cpp
+        ${SRC_DIR}/routing_graph.cpp
+        ${SRC_DIR}/audio_transport.cpp
+        ${SRC_DIR}/vasio_client_manager.cpp
+        ${ASIO_SDK_PATH}/host/pc/asiolist.cpp
+    )
+    target_include_directories(LegacyProfileBackupsTests PRIVATE
+        ${INCLUDE_DIR}
+        ${SRC_DIR}
+        ${ASIO_SDK_PATH}/common
+        ${ASIO_SDK_PATH}/host
+        ${ASIO_SDK_PATH}/host/pc
+        ${CMAKE_SOURCE_DIR}/vendor
+    )
+    target_link_libraries(LegacyProfileBackupsTests PRIVATE
+        ole32 oleaut32 winmm user32
+    )
+    add_test(NAME LegacyProfileBackupsTests COMMAND LegacyProfileBackupsTests)
+
     add_executable(AudioControllerClockTests
         ${CMAKE_SOURCE_DIR}/tests/audio_controller_clock_tests.cpp
         ${SRC_DIR}/audio_controller.cpp
         ${SRC_DIR}/audio_configuration_store.cpp
-        ${SRC_DIR}/application_profile_store.cpp
-        ${SRC_DIR}/application_profile_store_write.cpp
+        ${SRC_DIR}/profile_graph_store.cpp
+        ${SRC_DIR}/profile_graph_apply.cpp
         ${SRC_DIR}/physical_asio_host.cpp
         ${SRC_DIR}/asio_sample_conversion.cpp
         ${SRC_DIR}/audio_routing_runtime.cpp
@@ -816,14 +878,21 @@ if(WIN32)
         ole32 oleaut32 winmm user32
     )
 
+    add_executable(AudioChangeDescriptionTests ${CMAKE_SOURCE_DIR}/tests/audio_change_description_tests.cpp)
+    target_include_directories(AudioChangeDescriptionTests PRIVATE ${INCLUDE_DIR} ${SRC_DIR}
+        ${ASIO_SDK_PATH}/common ${ASIO_SDK_PATH}/host ${ASIO_SDK_PATH}/host/pc ${CMAKE_SOURCE_DIR}/vendor
+        ${CMAKE_SOURCE_DIR}/native-windows-audio/include)
+    target_compile_definitions(AudioChangeDescriptionTests PRIVATE NOMINMAX)
+    add_test(NAME AudioChangeDescriptionTests COMMAND AudioChangeDescriptionTests)
+
     add_executable(ApplicationProfilesApiTests
         ${CMAKE_SOURCE_DIR}/tests/application_profiles_api_tests.cpp
         ${SRC_DIR}/control_api_server.cpp
         ${SRC_DIR}/engine_diagnostics.cpp
         ${SRC_DIR}/audio_controller.cpp
         ${SRC_DIR}/audio_configuration_store.cpp
-        ${SRC_DIR}/application_profile_store.cpp
-        ${SRC_DIR}/application_profile_store_write.cpp
+        ${SRC_DIR}/profile_graph_store.cpp
+        ${SRC_DIR}/profile_graph_apply.cpp
         ${SRC_DIR}/physical_asio_host.cpp
         ${SRC_DIR}/asio_sample_conversion.cpp
         ${SRC_DIR}/audio_routing_runtime.cpp
@@ -858,6 +927,10 @@ if(WIN32)
     add_executable(AudioControllerNativeTests tests/audio_controller_native_tests.cpp ${controller_test_sources})
     target_include_directories(AudioControllerNativeTests PRIVATE ${INCLUDE_DIR} ${SRC_DIR} ${CMAKE_SOURCE_DIR}/vendor)
     target_link_libraries(AudioControllerNativeTests PRIVATE ole32 oleaut32 winmm user32)
+    add_executable(ProfileGraphApplyTests tests/profile_graph_apply_tests.cpp ${controller_test_sources})
+    target_include_directories(ProfileGraphApplyTests PRIVATE ${INCLUDE_DIR} ${SRC_DIR} ${CMAKE_SOURCE_DIR}/vendor)
+    target_link_libraries(ProfileGraphApplyTests PRIVATE ole32 oleaut32 winmm user32)
+    add_test(NAME ProfileGraphApplyTests COMMAND ProfileGraphApplyTests)
 
     get_target_property(api_test_sources ApplicationProfilesApiTests SOURCES)
     list(REMOVE_ITEM api_test_sources "${CMAKE_SOURCE_DIR}/tests/application_profiles_api_tests.cpp")
@@ -898,7 +971,8 @@ if(WIN32)
     target_compile_definitions(JsonRuntimeProbe PRIVATE _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
     target_link_libraries(JsonRuntimeProbe PRIVATE windowsapp)
     foreach(clock_consumer TimoxVirtualAsioEngine AudioControllerClockTests
-            AudioControllerPersistenceTests ApplicationProfilesApiTests AudioControllerWasapiTests WasapiBridgeApiTests AudioControllerNativeTests)
+            AudioControllerPersistenceTests ApplicationProfilesApiTests AudioControllerWasapiTests WasapiBridgeApiTests AudioControllerNativeTests
+            ProfileGraphApplyTests LegacyProfileBackupsTests)
         target_sources(${clock_consumer} PRIVATE src/software_clock_host.cpp
             src/wasapi_bridge_manager.cpp src/wasapi_bridge.cpp src/wasapi_backend.cpp
             src/wasapi_device_enumerator.cpp src/wasapi_sample_conversion.cpp src/drift_resampler.cpp
@@ -910,12 +984,13 @@ if(WIN32)
     endforeach()
     foreach(store_consumer TimoxVirtualAsioEngine AudioConfigurationStoreTests
             AudioControllerClockTests AudioControllerPersistenceTests ApplicationProfilesApiTests
-            AudioControllerWasapiTests WasapiBridgeApiTests AudioControllerNativeTests)
+            AudioControllerWasapiTests WasapiBridgeApiTests AudioControllerNativeTests ProfileGraphApplyTests
+            LegacyProfileBackupsTests)
         target_sources(${store_consumer} PRIVATE src/wasapi_bridge_configuration.cpp)
         target_include_directories(${store_consumer} PRIVATE ${SRC_DIR})
     endforeach()
     foreach(runtime_consumer TimoxVirtualAsioEngine AudioControllerClockTests
-            AudioControllerPersistenceTests ApplicationProfilesApiTests
+            AudioControllerPersistenceTests ApplicationProfilesApiTests LegacyProfileBackupsTests
             AudioRoutingRuntimeTests AudioRoutingHotSwapTests AudioPathBenchmark
             SoftwareClockRoutingTests)
         target_include_directories(${runtime_consumer} PRIVATE ${SRC_DIR})

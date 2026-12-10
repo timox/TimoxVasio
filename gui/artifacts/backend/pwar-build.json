@@ -1,0 +1,12 @@
+{
+  "formatVersion": 1,
+  "repository": "timox/TimoxVasio",
+  "component": "pwar",
+  "version": "0.1.0-alpha.1",
+  "controlProtocolVersion": 1,
+  "revision": "7609ba72769d673e29c6d849741b87261e5d1801",
+  "dirty": false,
+  "platform": "windows-x64",
+  "binaryName": "PwarAsioClient.exe",
+  "binarySha256": "0f74dc3a31328d01a116e6d0663a4301dd3f0948c1ad9222c2acd51a4da534f4"
+}

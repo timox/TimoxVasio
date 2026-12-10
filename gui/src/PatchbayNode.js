@@ -4,9 +4,11 @@ import { createPortal } from 'react-dom';
 import { RoutingTypeBadge } from './RoutingHelp';
 import { PatchbayPorts } from './PatchbayPort';
 import { describeEndpoint } from './audio-capabilities';
-import { processName } from './patchbay-rules';
 
-export default function PatchbayNode({ node, fullNode, layout, palette, routes, focusedRoutes, profiles, pwarClient,
+export const networkClientTitle = client => `${client.protocol === 'rtp' ? 'RTP' : 'PWAR'} ${
+    client.state === 'running' ? 'active' : client.state.replace('_', ' ')}`;
+
+export default function PatchbayNode({ node, fullNode, layout, palette, routes, focusedRoutes, health, pwarClient,
     collapsed, filtering, unusedCount, showPortDisclosure, onToggleCollapsed, onToggleUnused, onShowClientPerformance,
     testSignal, testSignalStatus, onStartTestSignal, onStopTestSignal,
     renaming, renameDraft, onRename, onRenameChange, onCancelRename, portActions }) {
@@ -18,20 +20,19 @@ export default function PatchbayNode({ node, fullNode, layout, palette, routes, 
     const showUnused = groups.reduce((count, group) => count + group.endpoints.length, 0) ===
         [...fullNode.inputs, ...fullNode.outputs].reduce((count, group) => count + group.endpoints.length, 0);
     const hasAllocatedAsioChannels = [...fullNode.inputs, ...fullNode.outputs].some(group =>
-        group.kind.startsWith('virtual') && !group.id.startsWith('profile:') && !group.id.startsWith('saved:') && group.endpoints.length > 0);
-    const profile = profiles.find(item => item.processName.toLocaleLowerCase() === processName(fullNode));
-    const capacity = (side, field, routeField) => {
+        group.kind.startsWith('virtual') && group.endpoints.length > 0);
+    const capacity = (side, routeField) => {
         const endpoints = fullNode[side].flatMap(group => group.endpoints);
         const channelKey = endpoint => describeEndpoint(endpoint).channel || endpoint.id;
         const linked = new Set(routes.map(route => route[routeField]));
         const used = new Set(endpoints.filter(endpoint => linked.has(endpoint.id)).map(channelKey)).size;
-        const available = Math.max(profile?.[field] || 0,
+        const available = Math.max(0,
             ...endpoints.map(endpoint => describeEndpoint(endpoint).channel || 0),
             new Set(endpoints.map(channelKey)).size);
         return { used, available };
     };
-    const inputs = capacity('inputs', 'inputChannels', 'destinationEndpointId');
-    const outputs = capacity('outputs', 'outputChannels', 'sourceEndpointId');
+    const inputs = capacity('inputs', 'destinationEndpointId');
+    const outputs = capacity('outputs', 'sourceEndpointId');
     const isPhysicalDriver = !!node.physicalDriverId;
     const singleColumn = isPhysicalDriver || !node.inputs.length || !node.outputs.length;
     const report = [...fullNode.inputs, ...fullNode.outputs].find(group => group.report)?.report;
@@ -67,8 +68,10 @@ export default function PatchbayNode({ node, fullNode, layout, palette, routes, 
             <span>{linkCount} {linkCount === 1 ? 'link' : 'links'}</span>
         </div>
         </div>
+        {health && health.state !== 'alive' && <div className={`patchbay-node-health ${health.state}`} role="status">
+            {health.state.charAt(0).toUpperCase() + health.state.slice(1)}: {health.reason}</div>}
         {pwar && <div className={`patchbay-pwar-status ${pwar.state}`} role="status">
-            <strong>PWAR {pwar.state === 'running' ? 'active' : pwar.state.replace('_', ' ')}</strong>
+            <strong>{networkClientTitle(pwar)}</strong>
             <span>UDP {pwar.localAddress}:{pwar.localPort} ⇄ {pwar.peerAddress}:{pwar.peerPort}</span>
         </div>}
         {node.type === 'testSignal' && testSignal && <div className={`patchbay-test-controls nodrag${testSignal.active ? ' running' : ''}`} role="group" aria-label="Signal generator controls">

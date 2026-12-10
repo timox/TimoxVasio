@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 
 // Private data plane shared by a VASIO client and its routing engine.
 class AudioClientMapping final {
@@ -82,6 +83,9 @@ public:
     bool SetSampleRate(std::uint32_t sampleRate) noexcept;
     bool SetBlockFrames(std::uint32_t blockFrames) noexcept;
     bool SetPreferredBufferFrames(std::uint32_t frames) noexcept;
+    // Channel counts the driver announces to its host (1..kChannelCount each). Engine only.
+    bool SetAnnouncedChannels(long inputs, long outputs) noexcept;
+    std::pair<long, long> AnnouncedChannels() const noexcept;
     bool SetActiveChannels(const ChannelMask& inputs, const ChannelMask& outputs) noexcept;
     bool RetireAudioGeneration() noexcept;
     bool GetActiveChannels(ChannelMask& inputs, ChannelMask& outputs) const noexcept;

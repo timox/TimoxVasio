@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "TimoxVasio Local Control API",
-    "version": "1.1.0",
-    "description": "Control contract for the local TimoxVasio audio engine. API 1.1 retains /api/v1 paths and vasio.api.v1 WebSocket subprotocol. The API binds only to 127.0.0.1. HTTP exposes confirmed state, clockSource (asio or software), clockCapabilities and cached ASIO/WASAPI inventory. Direct TimoxVasio ASIO clients include read-only callback and block-exchange activity; this proves driver callback delivery, not non-silent audio. configuration.apply accepts optional clockSource and wasapiBridges; omission preserves each inside the revision transaction, while wasapiBridges:[] removes all bridges. Bridge arrays replace the complete bridge configuration, with at most 32 unique ASCII IDs of 1..128 letters, digits, underscore or hyphen. Capture, render and endpointLoopback use exactly one explicit endpointId or defaultRole selector. A processLoopback bridge accepts a persistent processName selector that groups matching live process-tree roots under one stable graph source; the legacy processId, processCreationTime and processImagePath selector remains readable. It creates a separate Timox-owned graph source by copying shared audio from that process tree; it does not redirect the app's playback or make it a direct Timox ASIO client. If the same app opens TimoxVasio.dll, its ASIO buffers and the copied source remain separate graph objects. Software mode requires physicalDriverId null, integer sampleRate 8000..384000 and bufferFrames 16..8192. configuredWasapiBridges records intent; wasapiBridges reports one status per configured bridge, including disabled or unavailable bridges. generationId is a decimal string; formats and graph ports are available only for allocated generations. Health counters ending in Frames use frames, duration fields use 100 ns, HRESULT errors are signed integers (0 means success), and correctionPpm=(ratio/nominalRatio-1)*1000000. GET state reads cached inventory; GET wasapi-devices explicitly refreshes it. The WebSocket controls audio, routes, measurements and diagnostics. Audio samples use shared memory and never travel through this API. The state may also publish software clock limits, route compatibility, meter ranges, structured routing endpoints and callback block fractions."
+    "version": "2.0.0",
+    "description": "Control contract for the local TimoxVasio audio engine. configuration.apply refuses two connections with the same source and destination with DUPLICATE_CONNECTION, and a port that does not exist now or a virtual port not open by its process with ENDPOINT_UNAVAILABLE and its reason. API 2.0 retains /api/v1 paths and vasio.api.v1 WebSocket subprotocol. The API binds only to 127.0.0.1. HTTP exposes confirmed state, clockSource (asio or software), clockCapabilities and cached ASIO/WASAPI inventory. Direct TimoxVasio ASIO clients include read-only callback and block-exchange activity; this proves driver callback delivery, not non-silent audio. Each client also reports processStart and announcedInputChannels/announcedOutputChannels, the channel counts the engine announces to that process, which profile application compares. configuration.apply accepts optional clockSource, wasapiBridges and defaultClientChannels {inputs, outputs, each 1..256, default 8/8, the channel count announced to every ASIO client without its own override; state exposes the saved value as defaultClientChannels}; omission preserves each inside the revision transaction, while wasapiBridges:[] removes all bridges. Bridge arrays replace the complete bridge configuration, with at most 32 unique ASCII IDs of 1..128 letters, digits, underscore or hyphen. Capture, render and endpointLoopback use exactly one explicit endpointId or defaultRole selector. A processLoopback bridge accepts a persistent processName selector that groups matching live process-tree roots under one stable graph source; the legacy processId, processCreationTime and processImagePath selector remains readable. It creates a separate Timox-owned graph source by copying shared audio from that process tree; it does not redirect the app's playback or make it a direct Timox ASIO client. If the same app opens TimoxVasio.dll, its ASIO buffers and the copied source remain separate graph objects. Software mode requires physicalDriverId null, integer sampleRate 8000..384000 and bufferFrames 16..8192. configuredWasapiBridges records intent; wasapiBridges reports one status per configured bridge, including disabled or unavailable bridges. generationId is a decimal string; formats and graph ports are available only for allocated generations. Health counters ending in Frames use frames, duration fields use 100 ns, HRESULT errors are signed integers (0 means success), and correctionPpm=(ratio/nominalRatio-1)*1000000. GET state reads cached inventory; GET wasapi-devices explicitly refreshes it. The WebSocket controls audio, routes, measurements and diagnostics. Audio samples use shared memory and never travel through this API. The state may also publish software clock limits, route compatibility, meter ranges, structured routing endpoints and callback block fractions. A TimoxVasio port belongs to one process: configuration.apply accepts virtual:TimoxVasio:<pid>:<input|output>:<channel> (or the saved form <pid>@<processStart>) only while that process has the channel open, and saves it as <pid>@<processStart>; executable names are never used."
   },
   "servers": [
     {
@@ -310,6 +310,21 @@
         }
       }
     },
+    "/api/v1/pwar/client": {
+      "get": {
+        "operationId": "getPwarClient",
+        "summary": "Read the supervised network audio client (PWAR or RTP)",
+        "description": "Supervisor snapshot: state, pid, protocol (pwar or rtp), localAddress, localPort, peerAddress, peerPort, maxQueueMs, the client's own status counters, error and stderrTail. Also pushed as the pwar.client.status WebSocket event. Start and stop with the pwar.client.start and pwar.client.stop WebSocket commands.",
+        "responses": {
+          "200": {"description": "Current snapshot", "content": {"application/json": {"schema": {
+            "type": "object", "required": ["client"],
+            "properties": {"client": {"type": "object", "required": ["state", "protocol", "localAddress", "localPort", "peerAddress", "peerPort"],
+              "properties": {"state": {"type": "string"}, "protocol": {"enum": ["pwar", "rtp"]}, "localAddress": {"type": "string"},
+                "localPort": {"type": "integer"}, "peerAddress": {"type": "string"}, "peerPort": {"type": "integer"}}}}
+          }}}}
+        }
+      }
+    },
     "/api/v1/pwar": {
       "get": {
         "operationId": "getPwarSettings",
@@ -371,7 +386,7 @@
         "summary": "Read the confirmed engine state and complete routing configuration",
         "responses": {
           "200": {
-            "description": "Current engine state, inventory, routes, read-only nativeAudio status and the latest physical ASIO buffer observation window (null until observed). nativeAudio distinguishes fixed native PCM32 stereo 48000 Hz from graphFormat (null unless running); epoch and wireGeneration are decimal strings. Native activation is not accepted by configuration.apply pending authenticated API integration.",
+            "description": "Current engine state, inventory, routes, read-only nativeAudio status and the latest physical ASIO buffer observation window (null until observed). nativeAudio distinguishes fixed native PCM32 stereo 48000 Hz from graphFormat (null unless running); epoch and wireGeneration are decimal strings. Native activation is not accepted by configuration.apply pending authenticated API integration. connectionPoints lists each connection point as available (open or present, even when it already carries connections) or unavailable with its reason; routeHealth reports each configured route as active, dead, orphan, duplicate or unusable with its reason; nodeHealth reports each process, physical driver and bridge as alive or dead. graphLoops lists the circuits of the configured graph with whether each reaches an output; contestedConnections lists the pairs created and destroyed at least 3 times in 10 s by at least two origins (routes.contested is sent once with state started and once with state ended). They are reported only; the engine destroys nothing and blocks no command.",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/State" } } }
           },
           "500": { "$ref": "#/components/responses/ServerError" }
@@ -391,45 +406,53 @@
         }
       }
     },
-    "/api/v1/application-instances": {
-      "put": {
-        "summary": "Associate a connected client with a launcher-owned routing index",
-        "operationId": "claimApplicationInstance",
-        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["pid","processStart","index"],"properties":{"pid":{"type":"integer","minimum":1,"maximum":4294967295},"processStart":{"type":"string","pattern":"^[0-9]+$"},"index":{"type":"integer","minimum":1,"maximum":65535}}}}}},
-        "responses":{"200":{"description":"Claim accepted, including an identical retry"},"400":{"description":"Invalid request"},"409":{"description":"Client changed or index is occupied"}}
+    "/api/v1/profiles": {
+      "get": {
+        "operationId": "listProfiles",
+        "summary": "Profile catalogue, with an optional text search",
+        "description": "Profiles are graphs saved and loaded by hand (%LOCALAPPDATA%\\TimoxVasio\\profile-graphs.json; each save keeps the previous version as profile-graphs.json.previous). query filters, case ignored, on the name and the targeted applications of the nodes, as one text; profiles keep their saved order. No ranking, no suggestion, no automatic filter.",
+        "parameters": [{ "name": "query", "in": "query", "required": false, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "Matching profiles", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProfileCatalogue" } } } },
+          "500": { "description": "PROFILE_STORE_FAILED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
       }
     },
-    "/api/v1/application-profiles": {
-      "get": {
-        "operationId": "getApplicationProfiles",
-        "summary": "Read per-application ASIO channel compatibility profiles",
-        "description": "Unlisted processes receive 256 input and output channels. The built-in Mixxx profile advertises 255 in both directions. Profiles match the executable basename case-insensitively. A running client must be restarted after its effective profile changes.",
+    "/api/v1/profiles/{id}": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,128}$" } }],
+      "put": {
+        "operationId": "putProfile",
+        "summary": "Create or replace a profile (the complete graph)",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProfileGraph" } } } },
         "responses": {
-          "200": {
-            "description": "Current application profiles",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApplicationProfiles" } } }
-          },
-          "500": { "$ref": "#/components/responses/ServerError" }
+          "200": { "description": "Saved profile", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProfileGraph" } } } },
+          "400": { "description": "INVALID_PROFILE: shape, ids, channels or connections invalid, or id differs from the path", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "500": { "description": "PROFILE_STORE_FAILED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       },
-      "put": {
-        "operationId": "replaceApplicationProfiles",
-        "summary": "Replace all per-application ASIO channel profiles",
-        "description": "Replaces the complete profile list. An empty list restores the 256-channel default for every application. Existing clients whose effective channel counts changed are returned in restartRequiredClients; their current ASIO instances retain their original getChannels result until restarted.",
-        "requestBody": {
-          "required": true,
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReplaceApplicationProfiles" } } }
-        },
+      "delete": {
+        "operationId": "deleteProfile",
+        "summary": "Delete a profile",
         "responses": {
-          "200": {
-            "description": "Profiles saved and clients requiring restart identified",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApplicationProfilesUpdate" } } }
-          },
-          "400": {
-            "description": "Invalid profile list",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
-          },
-          "500": { "$ref": "#/components/responses/ServerError" }
+          "204": { "description": "Deleted" },
+          "404": { "description": "PROFILE_NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "500": { "description": "PROFILE_STORE_FAILED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/profiles/{id}/apply": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,128}$" } }],
+      "post": {
+        "operationId": "applyProfile",
+        "summary": "Apply a profile to the objects the user binds to its nodes",
+        "description": "Only the explicit bindings are used; nothing is looked up by name. In order: every node that needs one is bound to an object of its kind and each bound process is attached (else PROFILE_MISMATCH); each bound process's executable name equals its node's targetApplication, case ignored (else PROFILE_PROCESS_MISMATCH, a check of the user's binding); each bound process announces its node's channel counts (else PROFILE_ADAPTATION_REQUIRED with a proposal); each connection end is available now: a channel the process has open, a present physical channel (else PROFILE_MISMATCH, endpoint-unavailable). Then each bound client keeps its node's counts (for as long as that process lives) and the absent connections are created in one configuration revision, on the same channel numbers. With acceptProposalId, the proposal's counts are announced (the driver asks its host for a reset) and the connections are created only once each client has really opened them (waitingForClientReset). Nothing is changed by any error.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProfileApplyRequest" } } } },
+        "responses": {
+          "200": { "description": "Applied, or accepted and waiting for the client reset", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProfileApplyResult" } } } },
+          "400": { "description": "INVALID_PROFILE_APPLICATION", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProfileApplyError" } } } },
+          "404": { "description": "PROFILE_NOT_FOUND", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProfileApplyError" } } } },
+          "409": { "description": "PROFILE_MISMATCH, PROFILE_PROCESS_MISMATCH, PROFILE_ADAPTATION_REQUIRED, PROPOSAL_STALE or CONFIGURATION_CONFLICT (expectedConfigurationRevision differs)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProfileApplyError" } } } },
+          "500": { "description": "PROFILE_STORE_FAILED or AUDIO_CONFIGURATION_FAILED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProfileApplyError" } } } }
         }
       }
     },
@@ -465,7 +488,7 @@
       "get": {
         "operationId": "controlEngineWebSocket",
         "summary": "Upgrade to the TimoxVasio control WebSocket",
-        "description": "Connect with the vasio.api.v1 subprotocol. engine.start and engine.stop control audio while leaving the local API available; stopping is refused while a TimoxVasio ASIO client is attached. audio.testSignal.start and audio.testSignal.stop control a fixed 1 kHz, -30 dBFS graph source which follows configured routes. audio.meter events are sent only for routed endpoints at approximately 10 updates per second per endpoint and include peakDbfs plus BS.1770 K-weighted shortTermLufs over a rolling 3-second window (null during initial fill, then refreshed as signal data arrives). This API publication cadence is independent of display refresh and the LUFS window. audio.correlation reports a rolling wide-band L/R correlation for one active routed stereo pair. Audio sample transport remains on the ASIO/shared-memory path. Events are pushed when the state changes, never re-sent unchanged. The query parameter events (comma-separated names) subscribes to those events only; events= with no name subscribes to none (command replies are always sent); without it every event is sent. Replies carry the command id and may be interleaved with events. Measurement events (audio.meter, clients.activity, audio.performance, audio.correlation) are streamed only while subscribed. See x-websocket for message schemas.",
+        "description": "Connect with the vasio.api.v1 subprotocol. The engine runs on demand: it is idle until a TimoxVasio client attaches or a route, bridge or native source is active. engine.stop forces the stopped state (refused while a TimoxVasio ASIO client is attached) until engine.start; engine.reset recovers from error. audio.testSignal.start and audio.testSignal.stop control a fixed 1 kHz, -30 dBFS graph source which follows configured routes. audio.meter events are sent only for routed endpoints at approximately 10 updates per second per endpoint and include peakDbfs plus BS.1770 K-weighted shortTermLufs over a rolling 3-second window (null during initial fill, then refreshed as signal data arrives). This API publication cadence is independent of display refresh and the LUFS window. audio.correlation reports a rolling wide-band L/R correlation for one active routed stereo pair. Audio sample transport remains on the ASIO/shared-memory path. Events are pushed when the state changes, never re-sent unchanged. The query parameter events (comma-separated names) subscribes to those events only; events= with no name subscribes to none (command replies are always sent); without it every event is sent. Replies carry the command id and may be interleaved with events. Measurement events (audio.meter, clients.activity, audio.performance, audio.correlation) are streamed only while subscribed. See x-websocket for message schemas.",
         "parameters": [
           { "name": "events", "in": "query", "required": false, "schema": { "type": "string" },
             "description": "Comma-separated event names to receive. Absent: every event. Empty: none." }
@@ -480,8 +503,8 @@
               { "$ref": "#/components/schemas/Event" }
             ]
           },
-          "commands": ["engine.start", "engine.stop", "configuration.apply", "audio.correlation.start", "audio.correlation.stop", "audio.testSignal.start", "audio.testSignal.stop", "audio.recording.start", "audio.recording.stop", "client.routing.publish", "performance.measurements.set"],
-          "events": ["engine.status", "devices.changed", "clients.activity", "audio.performance", "routes.changed", "audio.meter", "audio.stereoPairs.changed", "audio.correlation", "audio.testSignal.changed", "audio.recording.changed", "client.routing.changed", "pwar.client.status", "connection.recovery.changed", "engine.error"]
+          "commands": ["engine.start", "engine.stop", "configuration.apply", "audio.correlation.start", "audio.correlation.stop", "audio.testSignal.start", "audio.testSignal.stop", "audio.recording.start", "audio.recording.stop", "client.routing.publish", "performance.measurements.set", "pwar.client.start", "pwar.client.stop"],
+          "events": ["engine.status", "devices.changed", "clients.activity", "audio.performance", "routes.changed", "routes.contested", "audio.meter", "audio.stereoPairs.changed", "audio.correlation", "audio.testSignal.changed", "audio.recording.changed", "client.routing.changed", "pwar.client.status", "connection.recovery.changed", "engine.error"]
         }
       }
     }
@@ -491,14 +514,16 @@
       "MidiPatchbay": { "$ref": "./schemas/api-v1.json#/definitions/midiPatchbay" },
       "MidiConfiguration": { "$ref": "./schemas/api-v1.json#/definitions/midiConfiguration" },
       "State": { "$ref": "./schemas/api-v1.json#/definitions/state" },
-      "ClientRoutingReport": { "description": "Payload of the client.routing.publish WebSocket command and item of state.clientRoutings. Errors: INVALID_CLIENT_ROUTING, CLIENT_NOT_ATTACHED, STALE_CLIENT_ROUTING, ATTACHMENT_PROCESS_NOT_RUNNING (no running parent, declared plug-in process absent, reused or not an ancestor of the client, or host absent).", "allOf": [{ "$ref": "./schemas/api-v1.json#/definitions/clientRoutingReport" }] },
+      "ClientRoutingReport": { "description": "Payload of the client.routing.publish WebSocket command and item of state.clientRoutings. Errors: INVALID_CLIENT_ROUTING, CLIENT_NOT_ATTACHED, STALE_CLIENT_ROUTING, ENDPOINT_UNAVAILABLE and INVALID_ROUTE_DIRECTION (a declared cable), ATTACHMENT_PROCESS_NOT_RUNNING (no running parent, declared plug-in process absent, reused or not an ancestor of the client, or host absent).", "allOf": [{ "$ref": "./schemas/api-v1.json#/definitions/clientRoutingReport" }] },
       "AttachedProcess": { "$ref": "./schemas/api-v1.json#/definitions/attachedProcess" },
       "PerformanceMeasurements": { "$ref": "./schemas/api-v1.json#/definitions/performanceMeasurements" },
       "Drivers": { "$ref": "./schemas/api-v1.json#/definitions/drivers" },
       "StereoPair": { "$ref": "./schemas/api-v1.json#/definitions/stereoPair" },
-      "ApplicationProfiles": { "$ref": "./schemas/api-v1.json#/definitions/applicationProfiles" },
-      "ReplaceApplicationProfiles": { "$ref": "./schemas/api-v1.json#/definitions/replaceApplicationProfiles" },
-      "ApplicationProfilesUpdate": { "$ref": "./schemas/api-v1.json#/definitions/applicationProfilesUpdate" },
+      "ProfileGraph": { "$ref": "./schemas/api-v1.json#/definitions/profileGraph" },
+      "ProfileCatalogue": { "$ref": "./schemas/api-v1.json#/definitions/profileCatalogue" },
+      "ProfileApplyRequest": { "$ref": "./schemas/api-v1.json#/definitions/profileApplyRequest" },
+      "ProfileApplyResult": { "$ref": "./schemas/api-v1.json#/definitions/profileApplyResult" },
+      "ProfileApplyError": { "$ref": "./schemas/api-v1.json#/definitions/profileApplyError" },
       "Diagnostics": { "$ref": "./schemas/api-v1.json#/definitions/diagnostics" },
       "DiagnosticLevel": { "$ref": "./schemas/api-v1.json#/definitions/diagnosticLevel" },
       "ApplyCommand": { "$ref": "./schemas/api-v1.json#/definitions/applyCommand" },

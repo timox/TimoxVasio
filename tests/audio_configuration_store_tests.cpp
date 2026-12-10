@@ -82,6 +82,35 @@ int wmain() {
             "native desired configuration round trips both boolean values") && passed;
     }
 
+    restored.defaultClientChannels = {2, 2};
+    passed = require(writeConfiguration(path,
+        R"({"version":1,"physicalDriverId":null,"sampleRate":null,"bufferFrames":null,"routes":[]})") &&
+        store.Load(restored, error) == ConfigurationLoadStatus::Loaded &&
+        restored.defaultClientChannels.inputs == 8 && restored.defaultClientChannels.outputs == 8,
+        "legacy store without defaultClientChannels defaults to 8 in / 8 out") && passed;
+    {
+        AudioControllerConfiguration channels;
+        channels.defaultClientChannels = {3, 5};
+        passed = require(store.Save(channels, error) && store.Load(restored, error) == ConfigurationLoadStatus::Loaded &&
+            restored.defaultClientChannels.inputs == 3 && restored.defaultClientChannels.outputs == 5,
+            "defaultClientChannels round trips") && passed;
+        channels.defaultClientChannels = {1, 256};
+        passed = require(store.Save(channels, error) && store.Load(restored, error) == ConfigurationLoadStatus::Loaded &&
+            restored.defaultClientChannels.inputs == 1 && restored.defaultClientChannels.outputs == 256,
+            "defaultClientChannels accepts both bounds") && passed;
+    }
+    const std::string channelsPrefix = R"({"version":1,"physicalDriverId":null,"sampleRate":null,"bufferFrames":null,"routes":[],"defaultClientChannels":)";
+    for (const auto* invalid : {"null", "{}", R"({"inputs":0,"outputs":8})", R"({"inputs":8,"outputs":0})",
+            R"({"inputs":257,"outputs":8})", R"({"inputs":8,"outputs":257})", R"({"inputs":-1,"outputs":8})",
+            R"({"inputs":"8","outputs":8})", R"({"inputs":8.5,"outputs":8})", R"({"inputs":8})",
+            R"({"inputs":8,"outputs":8,"extra":1})"}) {
+        restored.defaultClientChannels = {7, 7};
+        passed = require(writeConfiguration(path, channelsPrefix + invalid + "}") &&
+            store.Load(restored, error) == ConfigurationLoadStatus::Error &&
+            restored.defaultClientChannels.inputs == 7 && restored.defaultClientChannels.outputs == 7,
+            "invalid defaultClientChannels rejected without mutating output") && passed;
+    }
+
     AudioControllerConfiguration expected;
     expected.physicalDriverId = "{physical-driver}";
     expected.sampleRate = 48000;
@@ -107,12 +136,12 @@ int wmain() {
             "complete route data is preserved") && passed;
     }
 
-    expected.routes[0].sourceEndpointId = "virtual:TimoxVasio:app:renoise.exe:output:1";
-    passed = require(store.Save(expected, error), "an executable-bound route is saved") && passed;
+    expected.routes[0].sourceEndpointId = "virtual:TimoxVasio:1234@133800000000000000:output:1";
+    passed = require(store.Save(expected, error), "a process-bound route is saved") && passed;
     passed = require(store.Load(restored, error) == ConfigurationLoadStatus::Loaded &&
         restored.routes.size() == 1 &&
         restored.routes[0].sourceEndpointId == expected.routes[0].sourceEndpointId,
-        "an executable-bound route survives a configuration reload") && passed;
+        "a process-bound route survives a configuration reload") && passed;
 
     expected.clockSource = AudioClockSource::Software;
     expected.physicalDriverId.reset();

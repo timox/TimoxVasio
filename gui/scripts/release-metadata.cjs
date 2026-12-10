@@ -12,7 +12,7 @@ function checkSource(root, lock) {
         release.channel !== (stable ? 'stable' : 'alpha') || release.testOnly !== !stable ||
         release.status !== `${productVersion}-${stable ? 'release' : 'preview-not-released'}`)
         throw new Error('Release metadata must match the GUI candidate version/channel');
-    if (lock.requiredApiVersion !== '1.1' || release.engine.apiVersion !== lock.requiredApiVersion)
+    if (lock.requiredApiVersion !== '2.0' || release.engine.apiVersion !== lock.requiredApiVersion)
         throw new Error('Release API version mismatch');
     if (release.driver.version !== '1.2.8' || release.driver.bundled !== true)
         throw new Error('The preview candidate requires the bundled 1.2.8 driver');

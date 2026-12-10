@@ -2,8 +2,25 @@ import { engineClient } from './engine-client';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-const defaults = { localAddress: '0.0.0.0', localPort: 8321, peerAddress: '', peerPort: 8321, maxQueueMs: 100 };
+const defaults = { localAddress: '0.0.0.0', localPort: 8321, peerAddress: '', peerPort: 8321, maxQueueMs: 100, protocol: 'pwar' };
+const audio = 'audio.format = "S24BE" audio.rate = 48000 audio.channels = 2 audio.position = [ FL FR ]';
+// PipeWire side of the RTP link: receive what Windows sends, send back to the Windows listen port.
+export const pipewireRtpConfig = (windowsIp, form) => `context.modules = [
+  { name = libpipewire-module-rtp-source
+    args = { source.ip = "0.0.0.0" source.port = ${form.peerPort} sess.ignore-ssrc = true
+             ${audio}
+             stream.props = { node.name = "timoxvasio-rtp-in" node.description = "TimoxVasio (RTP)" } } }
+  { name = libpipewire-module-rtp-sink
+    args = { destination.ip = "${windowsIp}" destination.port = ${form.localPort} rtp.framecount = 48 sess.min-ptime = 1
+             ${audio}
+             stream.props = { node.name = "timoxvasio-rtp-out" node.description = "TimoxVasio (RTP)" } } }
+]`;
 const fields = Object.keys(defaults);
+// Windows address on the same /24 as the Linux peer; a VPN or virtual adapter elsewhere is never guessed.
+export const windowsAddressFor = (peerAddress, addresses) => {
+    const prefix = peerAddress.trim().split('.').slice(0, 3).join('.') + '.';
+    return addresses.find(({ address }) => address?.startsWith(prefix))?.address;
+};
 const validPort = value => Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= 65535;
 
 export default function PwarDialog({ connected = true, locked, onClose }) {
@@ -87,7 +104,9 @@ export default function PwarDialog({ connected = true, locked, onClose }) {
     const start = () => perform(async () => {
         const result = await engineClient.startPwarClient({
             localAddress: form.localAddress.trim(), localPort: Number(form.localPort),
-            peerAddress: form.peerAddress.trim(), peerPort: Number(form.peerPort), maxQueueMs: Number(form.maxQueueMs) });
+            peerAddress: form.peerAddress.trim(), peerPort: Number(form.peerPort), maxQueueMs: Number(form.maxQueueMs),
+            // PWAR requests keep the original five fields, so an older engine still accepts them.
+            ...(form.protocol === 'rtp' ? { protocol: 'rtp' } : {}) });
         edited.current = false;
         if (result?.client) showStatus(result.client);
         setMessage('PWAR client started.');
@@ -100,6 +119,14 @@ export default function PwarDialog({ connected = true, locked, onClose }) {
     const field = (label, name, props = {}) => <label className="field">{label}<input autoComplete="off" value={form[name]}
         disabled={disabled || clientRunning} onChange={edit(name)} {...props} /></label>;
 
+    const windowsIp = form.localAddress.trim() && form.localAddress.trim() !== '0.0.0.0' ? form.localAddress.trim()
+        : windowsAddressFor(form.peerAddress, windowsAddresses) || '<WINDOWS_IP>';
+    const rtpConfig = form.protocol === 'rtp' && validPort(form.localPort) && validPort(form.peerPort)
+        ? pipewireRtpConfig(windowsIp, form) : '';
+    const copyConfig = () => navigator.clipboard.writeText(rtpConfig)
+        .then(() => { setError(''); setMessage('PipeWire configuration copied.'); })
+        .catch(reason => { setMessage(''); setError(`Copy failed: ${reason.message}`); });
+
     return createPortal(<div className="routing-dialog-backdrop"><div ref={dialog}
         className="routing-dialog" role="dialog" aria-modal="true" aria-label="PWAR / PipeWire">
         <div className="routing-dialog-heading"><h2>PWAR / PipeWire</h2><button onClick={onClose}>Close</button></div>
@@ -109,6 +136,8 @@ export default function PwarDialog({ connected = true, locked, onClose }) {
         </div>
         <section className="pwar-direction" aria-label="UDP network">
             <h3>UDP network</h3>
+            <label className="field">Protocol<select value={form.protocol} disabled={disabled || clientRunning} onChange={edit('protocol')}>
+                <option value="pwar">PWAR</option><option value="rtp">RTP (PipeWire)</option></select></label>
             <div className="pwar-network-grid">
                 {field('Local IPv4 address', 'localAddress', { inputMode: 'decimal', list: 'pwar-local-addresses' })}
                 {field('Local UDP port (listen)', 'localPort', { type: 'number', min: 1, max: 65535 })}
@@ -119,6 +148,10 @@ export default function PwarDialog({ connected = true, locked, onClose }) {
                 {windowsAddresses.map(({ name, address }) => <option key={`${name}-${address}`} value={address}>{name}</option>)}</datalist>
             {field('Maximum queued audio age (ms)', 'maxQueueMs', { type: 'number', min: 1, max: 2000 })}
             <p className="hint">On Linux, send to this PC on the local port and listen on the remote port. The ASIO stream must run at 48 kHz in float32.</p>
+            {rtpConfig && <div className="pwar-pipewire-config"><h3>PipeWire configuration (Linux)</h3><pre>{rtpConfig}</pre>
+                {windowsIp === '<WINDOWS_IP>' && <p role="alert">Replace &lt;WINDOWS_IP&gt; with this PC's address on the Linux network, or enter it as the local address.</p>}
+                <button disabled={!navigator.clipboard} onClick={copyConfig}>Copy</button>
+                <p className="hint">Save as ~/.config/pipewire/pipewire.conf.d/timoxvasio-rtp.conf, then restart PipeWire.</p></div>}
         </section>
         <div className="pwar-client-actions">
             <button disabled={disabled || clientRunning || !formValid} onClick={start}>Start client</button>

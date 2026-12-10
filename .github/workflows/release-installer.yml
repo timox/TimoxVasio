@@ -14,7 +14,7 @@ on:
       use_pinned_driver:
         description: "Réutiliser le pilote ASIO figé (gui/artifacts/driver) au lieu de le recompiler"
         type: boolean
-        default: true
+        default: false
       draft_release:
         description: "Créer une release GitHub en brouillon (tag v<version de gui/package.json>)"
         type: boolean

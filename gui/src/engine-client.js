@@ -1,3 +1,10 @@
+// Profile routes answer { status, body } through IPC so that engine errors keep their code and per-node details.
+const profileAnswer = async request => {
+    const { status, body } = await request;
+    if (status >= 200 && status < 300) return body;
+    throw Object.assign(new Error(body?.message || `Profile request failed: HTTP ${status}`), body, { status });
+};
+
 export const engineClient = {
     supports: method => typeof window.vasio?.[method] === 'function',
     get ssl12ModuleInstalled() { return window.vasio?.ssl12ModuleInstalled; },
@@ -9,8 +16,10 @@ export const engineClient = {
     onDisconnect: listener => window.vasio.onDisconnect(listener),
     onEngineConnection: listener => window.electronAPI.onEngineConnection(listener),
     onEngineDiagnostic: listener => window.electronAPI.onEngineDiagnostic(listener),
-    getApplicationProfiles: () => window.vasio.getApplicationProfiles(),
-    replaceApplicationProfiles: profiles => window.vasio.replaceApplicationProfiles(profiles),
+    listProfiles: query => profileAnswer(window.vasio.listProfiles(query)),
+    saveProfile: profile => profileAnswer(window.vasio.saveProfile(profile)),
+    deleteProfile: id => profileAnswer(window.vasio.deleteProfile(id)),
+    applyProfile: (id, request) => profileAnswer(window.vasio.applyProfile(id, request)),
     applyConfiguration: configuration => window.vasio.applyConfiguration(configuration),
     saveDriverBackup: plan => window.vasio.saveDriverBackup(plan),
     getDiagnostics: limit => window.vasio.getDiagnostics(limit),

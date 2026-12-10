@@ -52,7 +52,7 @@ const addFromMenu = async (container, sourceId, destinationId) => {
 };
 
 const state = {
-    apiVersion: '1.0',
+    apiVersion: '2.0',
     engine: { state: 'stopped', physicalDriverId: 'interface-1', sampleRate: 48000, bufferFrames: 512, lastError: null },
     physicalDrivers: [{
         id: 'interface-1', name: 'Interface réelle',
@@ -62,7 +62,7 @@ const state = {
     }],
     virtualDrivers: [{
         id: 'TimoxVasio', channelsPerDirection: 256, sampleRate: null, bufferFrames: null,
-        clients: [{ pid: 42, processName: 'AudioApp.exe', inputChannels: [1], outputChannels: [1] }],
+        clients: [{ pid: 42, processStart: '4200', processName: 'AudioApp.exe', inputChannels: [1], outputChannels: [1] }],
         inputEndpoints: [{ id: 'virtual:TimoxVasio:42:input:1', name: 'TimoxVasio AudioApp.exe In 1', direction: 'input', channel: 1 }],
         outputEndpoints: [{ id: 'virtual:TimoxVasio:42:output:1', name: 'TimoxVasio AudioApp.exe Out 1', direction: 'output', channel: 1 }]
     }],
@@ -74,7 +74,6 @@ const withClockApp = async (initialState, check, bridge = {}) => {
     window.localStorage.clear();
     let currentState = initialState;
     window.vasio = { getState: jest.fn().mockImplementation(async () => currentState),
-        getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         getDiagnostics: jest.fn().mockResolvedValue({ level: 'info', entries: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}),
         applyConfiguration: jest.fn().mockImplementation(async config => {
@@ -108,7 +107,7 @@ test('MIDI navigation is shown only when the engine advertises the patchbay', as
         expect(applicationSections(container).queryByRole('button', { name: 'MIDI' })).toBeNull();
         expect(getMidi).not.toHaveBeenCalled();
     }, { getMidi });
-    await withClockApp({ ...state, apiVersion: '1.1', capabilities: { midiPatchbay: true } }, async container => {
+    await withClockApp({ ...state, apiVersion: '2.0', capabilities: { midiPatchbay: true } }, async container => {
         expect(getMidi).not.toHaveBeenCalled();
         await act(async () => sectionButton(container, 'MIDI').click());
         expect(getByRole(container, 'region', { name: 'MIDI patchbay' })).toBeTruthy();
@@ -139,7 +138,7 @@ test('SSL 12 keeps its process check and direct control when switching sections'
 test('removing a cable keyed by a legacy client PID applies the removal immediately', async () => {
     const route = { id: 'legacy-pid-route', sourceEndpointId: state.virtualDrivers[0].outputEndpoints[0].id,
         destinationEndpointId: state.physicalDrivers[0].outputEndpoints[0].id, gainDb: 0, mute: false };
-    await withClockApp({ ...state, apiVersion: '1.1', routes: [route] }, async container => {
+    await withClockApp({ ...state, apiVersion: '2.0', routes: [route] }, async container => {
         await act(async () => sectionButton(container, 'Routing').click());
         const cable = getByRole(graph(container), 'group', { name: /^ASIO: .*Sortie 1/ });
         await chooseContextAction(cable, 'Remove connection');
@@ -151,7 +150,7 @@ test('removing a cable keyed by a legacy client PID applies the removal immediat
 test('the signal generator is added from the graph menu and started from its block', async () => {
     const sourceEndpointId = 'test-signal:source';
     const destinationEndpointId = 'physical:interface-1:output:1';
-    await withClockApp({ ...state, apiVersion: '1.1', testSignal: { active: false, frequencyHz: 1000, levelDbfs: -30 } }, async container => {
+    await withClockApp({ ...state, apiVersion: '2.0', testSignal: { active: false, frequencyHz: 1000, levelDbfs: -30 } }, async container => {
         await act(async () => sectionButton(container, 'Routing').click());
         expect(container.querySelector(`[data-port-id="${sourceEndpointId}"]`)).toBeNull();
         await chooseContextAction(getByRole(container, 'region', { name: 'Graphical connections' }), 'Add signal generator');
@@ -175,7 +174,7 @@ test('the signal generator is added from the graph menu and started from its blo
 test('a saved test route reveals the generator when opening the graph', async () => {
     const route = { id: 'test-route', sourceEndpointId: 'test-signal:source',
         destinationEndpointId: 'physical:interface-1:output:1', gainDb: 0, mute: false };
-    await withClockApp({ ...state, apiVersion: '1.1', routes: [], configuredRoutes: [route], testSignal: { active: false } }, async container => {
+    await withClockApp({ ...state, apiVersion: '2.0', routes: [], configuredRoutes: [route], testSignal: { active: false } }, async container => {
         await act(async () => sectionButton(container, 'Routing').click());
         expect(container.querySelector('[data-port-id="test-signal:source"]')).not.toBeNull();
     });
@@ -205,7 +204,7 @@ test('subject tabs isolate API and analysis while keeping the console draft', as
 
 test('WASAPI field help preserves the bridge draft and live counters stay outside device setup', async () => {
     const bridge = { id: 'mic', kind: 'capture', endpointId: 'input-1', enabled: false, bufferDuration100ns: 0 };
-    await withClockApp({ ...state, apiVersion: '1.1', configuredWasapiBridges: [bridge], wasapiDevices: [],
+    await withClockApp({ ...state, apiVersion: '2.0', configuredWasapiBridges: [bridge], wasapiDevices: [],
         wasapiBridges: [{ id: 'mic', state: 'stopped', health: { bufferedFrames: 12, rejectedFrames: 4, silencedFrames: 8 } }] }, async container => {
         await act(async () => Simulate.click(container.querySelector('#setup-tab-wasapi')));
         expect(container.querySelector('#wasapi-panel-devices').textContent).not.toContain('Frames currently queued');
@@ -228,23 +227,11 @@ test('WASAPI field help preserves the bridge draft and live counters stay outsid
     });
 });
 
-test('legacy engine explains unavailable WASAPI features without restarting audio', async () => {
-    await withClockApp(state, async container => {
-        expect(container.querySelector('[aria-label="Engine compatibility"]').textContent).toContain('API 1.0');
-        expect(container.textContent).toContain('Closing this window does not stop the background engine');
-        expect(window.vasio.startTestSignal).not.toHaveBeenCalled();
-        expect(window.vasio.stopAudio).not.toHaveBeenCalled();
-    });
-    await withClockApp({ ...state, apiVersion: '1.1' }, async container => {
-        expect(container.querySelector('[aria-label="Engine compatibility"]')).toBeNull();
-    });
-});
-
 test('native audio status opens only from graph menu and never sends configuration', async () => {
     const nativeAudio = { enabled: true, state: 'denied', attached: false, masterRunning: true,
         nativeFormat: { sampleRate: 48000, channels: 2, sampleType: 'pcm32' }, graphFormat: null,
         systemError: 5, health: {} };
-    await withClockApp({ ...state, apiVersion: '1.1', nativeAudio }, async container => {
+    await withClockApp({ ...state, apiVersion: '2.0', nativeAudio }, async container => {
         expect(document.querySelector('[aria-label="Native Windows audio"]')).toBeNull();
         await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         await chooseContextAction(getByRole(container, 'region', { name: 'Graphical connections' }), 'Native Windows audio status…');
@@ -288,7 +275,7 @@ test('native status waits for a fresh snapshot after reconnection', async () => 
 });
 
 test('API 1.1 bridges create, edit, disable and remove through context actions and preserve routes', async () => {
-    const initial = { ...state, apiVersion: '1.1', configurationRevision: 7, configuredWasapiBridges: [],
+    const initial = { ...state, apiVersion: '2.0', configurationRevision: 7, configuredWasapiBridges: [],
         wasapiBridges: [], wasapiDevices: [{ id: 'mic-device', name: 'Desk microphone', flow: 'capture', state: 1,
             mixFormat: null, error: 'Unsupported device format' }], wasapiInventoryError: null };
     await withClockApp(initial, async container => {
@@ -311,7 +298,7 @@ test('API 1.1 bridges create, edit, disable and remove through context actions a
             wasapiBridges: [{ id: 'desk', kind: 'capture', enabled: false, defaultRole: 'communications', bufferDuration100ns: 0 }] }));
     });
     const bridge = { id: 'desk', kind: 'capture', endpointId: 'mic-device', enabled: false, bufferDuration100ns: 0 };
-    const route = { id: 'saved', sourceEndpointId: 'wasapi:desk:input:1', destinationEndpointId: 'virtual:TimoxVasio:app:audioapp.exe:input:1', gainDb: 0, mute: false };
+    const route = { id: 'saved', sourceEndpointId: 'wasapi:desk:input:1', destinationEndpointId: 'virtual:TimoxVasio:42@4200:input:1', gainDb: 0, mute: false };
     await withClockApp({ ...initial, configuredWasapiBridges: [bridge], configuredRoutes: [route] }, async container => {
         await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         await chooseContextAction(container.querySelector('[data-node-key="wasapi:desk"]'), 'Remove Windows audio bridge…');
@@ -322,7 +309,7 @@ test('API 1.1 bridges create, edit, disable and remove through context actions a
 });
 
 test('Audio Setup separates ASIO, Clock and WASAPI and keeps pending clock edits between tabs', async () => {
-    await withClockApp({ ...state, apiVersion: '1.1', configuredWasapiBridges: [], wasapiBridges: [], wasapiDevices: [] }, async container => {
+    await withClockApp({ ...state, apiVersion: '2.0', configuredWasapiBridges: [], wasapiBridges: [], wasapiDevices: [] }, async container => {
         const tabs = () => [...container.querySelectorAll('[role="tablist"][aria-label="Audio setup categories"] [role="tab"]')];
         expect(tabs().map(tab => tab.textContent)).toEqual(['ASIO', 'Clock', 'WASAPI']);
         expect(container.querySelector('#setup-asio').hidden).toBe(false);
@@ -348,7 +335,7 @@ test('Audio Setup separates ASIO, Clock and WASAPI and keeps pending clock edits
 });
 
 test('Audio Setup saves an unavailable endpoint offline without trying to enable audio', async () => {
-    await withClockApp({ ...state, apiVersion: '1.1', configuredWasapiBridges: [], wasapiBridges: [],
+    await withClockApp({ ...state, apiVersion: '2.0', configuredWasapiBridges: [], wasapiBridges: [],
         wasapiDevices: [{ id: 'offline-output', name: 'Output 3/4 (Interface)', flow: 'render', state: 4, mixFormat: null }] }, async container => {
         await activateTab(container, 'WASAPI');
         await act(async () => Simulate.change(getByRole(container, 'checkbox', { name: /^Show unavailable endpoints/ }), { target: { checked: true } }));
@@ -371,7 +358,7 @@ test('Audio Setup saves an unavailable endpoint offline without trying to enable
 });
 
 test.each(['render', 'endpointLoopback'])('Windows bridge %s selects render endpoints and supports default roles', async kind => {
-    await withClockApp({ ...state, apiVersion: '1.1', configuredWasapiBridges: [], wasapiBridges: [],
+    await withClockApp({ ...state, apiVersion: '2.0', configuredWasapiBridges: [], wasapiBridges: [],
         wasapiDevices: [{ id: 'speaker', name: 'Speakers', flow: 'render', state: 1 }, { id: 'mic', name: 'Microphone', flow: 'capture', state: 1 }] }, async container => {
         await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         await chooseContextAction(getByRole(container, 'region', { name: 'Graphical connections' }), 'Add Windows audio bridge…');
@@ -390,7 +377,7 @@ test.each(['render', 'endpointLoopback'])('Windows bridge %s selects render endp
 
 test.each([0, 1, 123456, 10000000])('Windows bridge duration shows milliseconds and preserves API precision (%i)', async duration => {
     const bridge = { id: 'speakers', kind: 'render', enabled: true, defaultRole: 'multimedia', bufferDuration100ns: duration };
-    await withClockApp({ ...state, apiVersion: '1.1', configuredWasapiBridges: [bridge], wasapiBridges: [], wasapiDevices: [] }, async container => {
+    await withClockApp({ ...state, apiVersion: '2.0', configuredWasapiBridges: [bridge], wasapiBridges: [], wasapiDevices: [] }, async container => {
         await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         const open = () => chooseContextAction(container.querySelector('[data-node-key="wasapi:speakers"]'), 'Configure Windows audio bridge…');
         const save = () => Simulate.click(button(document.body, 'Save bridge'));
@@ -419,7 +406,7 @@ test('WASAPI capture and render routes apply stable ports while loopback self-re
         return { id: bridge.id, state: bridge.enabled ? 'running' : 'disabled', effectiveInfo: { endpointId: bridge.endpointId },
             [capture ? 'inputEndpoints' : 'outputEndpoints']: [{ id: `wasapi:${bridge.id}:${direction}:1`, name: bridge.id, direction, channel: 1 }] };
     });
-    await withClockApp({ ...state, apiVersion: '1.1', configuredWasapiBridges: desired, wasapiBridges: runtime, wasapiDevices: [] }, async container => {
+    await withClockApp({ ...state, apiVersion: '2.0', configuredWasapiBridges: desired, wasapiBridges: runtime, wasapiDevices: [] }, async container => {
         await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         await addFromMenu(container, 'wasapi:mic:input:1', 'virtual:TimoxVasio:42:input:1');
         await addFromMenu(container, 'virtual:TimoxVasio:42:output:1', 'wasapi:speakers:output:1');
@@ -431,51 +418,8 @@ test('WASAPI capture and render routes apply stable ports while loopback self-re
         expect(addConnectionDialog().getByRole('button', { name: /Add routes?/ }).disabled).toBe(true);
         await act(async () => Simulate.click([...document.querySelector('[role="dialog"]').querySelectorAll('button')].find(button => button.textContent === 'Close')));
         expect(window.vasio.applyConfiguration.mock.calls.at(-1)[0]).toEqual(expect.objectContaining({ wasapiBridges: desired,
-            routes: [expect.objectContaining({ sourceEndpointId: 'wasapi:mic:input:1', destinationEndpointId: 'virtual:TimoxVasio:app:audioapp.exe:input:1' }),
-                expect.objectContaining({ sourceEndpointId: 'virtual:TimoxVasio:app:audioapp.exe:output:1', destinationEndpointId: 'wasapi:speakers:output:1' })] }));
-    });
-});
-
-test.each(['open', 'ambiguous', 'missing-channel'])('saved ASIO ports identify an open client only when unambiguous (%s)', async scenario => {
-    const ambiguous = scenario === 'ambiguous';
-    const route = { id: 'saved-live', sourceEndpointId: 'virtual:TimoxVasio:app:audioapp.exe:output:1',
-        destinationEndpointId: 'physical:interface-1:output:1', gainDb: 0, mute: false };
-    const driver = state.virtualDrivers[0];
-    await withClockApp({ ...state, configuredRoutes: [route], routes: [{ ...route,
-        sourceEndpointId: 'virtual:TimoxVasio:42:output:1' }], virtualDrivers: [{ ...driver,
-        clients: ambiguous ? [...driver.clients, { ...driver.clients[0], pid: 43 }] : driver.clients,
-        outputEndpoints: scenario === 'missing-channel' ? [] : ambiguous ? [...driver.outputEndpoints, { ...driver.outputEndpoints[0], id: 'virtual:TimoxVasio:43:output:1' }] : driver.outputEndpoints }] }, async container => {
-        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
-        const savedPort = [...graphPorts(graph(container))].find(port =>
-            port.getAttribute('aria-label')?.includes('select as source'));
-        expect(savedPort).toBeDefined();
-        expect(savedPort.getAttribute('aria-label').includes('Process not open')).toBe(scenario !== 'open');
-        if (scenario === 'open') expect(savedPort.getAttribute('aria-label')).toContain('PID 42');
-    });
-});
-
-test('editing a durable route preserves its app ID alongside an existing PID route', async () => {
-    const routes = [
-        { id: 'durable', sourceEndpointId: 'virtual:TimoxVasio:app:audioapp.exe:output:1', destinationEndpointId: 'physical:interface-1:output:1', gainDb: 0, mute: false },
-        { id: 'pid-route', sourceEndpointId: 'virtual:TimoxVasio:42:output:1', destinationEndpointId: 'physical:interface-1:output:2', gainDb: 0, mute: false }
-    ];
-    await withClockApp({ ...state, configuredRoutes: routes,
-        routes: routes.map(route => ({ ...route, sourceEndpointId: 'virtual:TimoxVasio:42:output:1' })),
-        physicalDrivers: [{ ...state.physicalDrivers[0], outputEndpoints: [...state.physicalDrivers[0].outputEndpoints,
-            { id: 'physical:interface-1:output:2', name: 'Output 2', direction: 'output', channel: 2 }] }] }, async container => {
-        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
-        const process = container.querySelector('[data-node-key="process:TimoxVasio:42"]');
-        expect(graphPorts(process)).toHaveLength(2);
-        expect(process.textContent).not.toContain('Process not open');
-        await chooseContextAction(process, 'Modify a connection…');
-        const choices = processConnections().getAllByRole('button', { name: 'Edit…' });
-        expect(choices).toHaveLength(2);
-        await act(async () => Simulate.click(choices[0]));
-        await act(async () => Simulate.change(getByRole(document.body, 'spinbutton', { name: 'Gain (dB)' }), { target: { value: '-3' } }));
-        expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({
-            routes: expect.arrayContaining([{ ...routes[0], gainDb: -3 }, routes[1]])
-        }));
-        expect(window.vasio.applyConfiguration.mock.calls[0][0].routes).toHaveLength(2);
+            routes: [expect.objectContaining({ sourceEndpointId: 'wasapi:mic:input:1', destinationEndpointId: 'virtual:TimoxVasio:42@4200:input:1' }),
+                expect.objectContaining({ sourceEndpointId: 'virtual:TimoxVasio:42@4200:output:1', destinationEndpointId: 'wasapi:speakers:output:1' })] }));
     });
 });
 
@@ -553,9 +497,7 @@ test('running software clock exposes reset and stop and excludes hardware from r
         expect(getByText(container, /^Live observations/).parentElement.textContent).toContain('Software clock');
         expect(within(tabPanel(container, 'Audio callback')).getByRole('heading', { level: 2 }).textContent).toBe('Software clock callback');
         await act(async () => Simulate.click(sectionButton(container, 'Logs')));
-        expect(getByRole(container, 'button', { name: 'Stop audio engine' })).not.toBeNull();
-        await act(async () => { Simulate.click(getByRole(container, 'button', { name: 'Stop audio engine' })); await new Promise(resolve => setTimeout(resolve, 170)); });
-        expect(window.vasio.stopAudio).toHaveBeenCalledTimes(1);
+        expect(queryByRole(container, 'button', { name: 'Stop audio engine' })).toBeNull();
     });
 });
 
@@ -588,32 +530,6 @@ test('routing applies immediately, has no validation step and records the result
     });
 });
 
-test('routing graph retains saved application ports outside the live channel inventory', async () => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    const sourceId = 'virtual:TimoxVasio:app:traktor4.exe:output:9';
-    const route = { id: 'saved-traktor', sourceEndpointId: sourceId,
-        destinationEndpointId: 'physical:interface-1:output:1', gainDb: 0, mute: false };
-    const savedState = { ...state, configuredRoutes: [route], routes: [],
-        virtualDrivers: [{ ...state.virtualDrivers[0], clients: [] }] };
-    window.vasio = { getState: jest.fn().mockResolvedValue(savedState),
-        getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
-        subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}) };
-    window.electronAPI = { onEngineConnection: jest.fn(() => () => {}),
-        onEngineDiagnostic: jest.fn(() => () => {}) };
-    const container = document.createElement('div'); document.body.appendChild(container);
-    const root = createRoot(container);
-    try {
-        await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
-        expect(container.querySelector(`[data-port-id="${sourceId}"]`)).not.toBeNull();
-        expect(container.textContent).toContain('traktor4.exe · Process not open');
-        expect(container.textContent).not.toContain('Out 9 (saved)');
-    } finally {
-        await act(async () => root.unmount()); container.remove();
-        delete window.vasio; delete window.electronAPI;
-    }
-});
-
 test('quick routing suggests the next free stereo pair and applies each stereo pair immediately', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const channels = [1, 2, 3, 4];
@@ -621,7 +537,7 @@ test('quick routing suggests the next free stereo pair and applies each stereo p
         outputEndpoints: channels.map(channel => ({ id: `physical:interface-1:output:${channel}`,
             name: `Sortie ${channel}`, direction: 'output', channel })) }],
     virtualDrivers: [{ ...state.virtualDrivers[0],
-        clients: [{ pid: 42, processName: 'AudioApp.exe', inputChannels: [], outputChannels: channels }],
+        clients: [{ pid: 42, processStart: '4200', processName: 'AudioApp.exe', inputChannels: [], outputChannels: channels }],
         inputEndpoints: [],
         outputEndpoints: channels.map(channel => ({ id: `virtual:TimoxVasio:42:output:${channel}`,
             name: `AudioApp Out ${channel}`, direction: 'output', channel })) }] };
@@ -631,7 +547,6 @@ test('quick routing suggests the next free stereo pair and applies each stereo p
         return { accepted: true };
     });
     window.vasio = { getState: jest.fn().mockImplementation(async () => currentState),
-        getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}),
         applyConfiguration };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}),
@@ -654,10 +569,10 @@ test('quick routing suggests the next free stereo pair and applies each stereo p
         expect(applyConfiguration.mock.calls[1][0].routes.map(route => [
             route.sourceEndpointId, route.destinationEndpointId
         ])).toEqual([
-            ['virtual:TimoxVasio:app:audioapp.exe:output:1', 'physical:interface-1:output:1'],
-            ['virtual:TimoxVasio:app:audioapp.exe:output:2', 'physical:interface-1:output:2'],
-            ['virtual:TimoxVasio:app:audioapp.exe:output:3', 'physical:interface-1:output:3'],
-            ['virtual:TimoxVasio:app:audioapp.exe:output:4', 'physical:interface-1:output:4']
+            ['virtual:TimoxVasio:42@4200:output:1', 'physical:interface-1:output:1'],
+            ['virtual:TimoxVasio:42@4200:output:2', 'physical:interface-1:output:2'],
+            ['virtual:TimoxVasio:42@4200:output:3', 'physical:interface-1:output:3'],
+            ['virtual:TimoxVasio:42@4200:output:4', 'physical:interface-1:output:4']
         ]);
     } finally {
         await act(async () => root.unmount());
@@ -669,27 +584,16 @@ test('quick routing suggests the next free stereo pair and applies each stereo p
 
 
 
-test('profiled virtual ports can be routed before their applications open channels', async () => {
+test('the header shows the on-demand engine state and offers a restart only on error', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    const idleState = {
-        ...state,
-        engine: { ...state.engine, sampleRate: 44100, state: 'stopped' },
-        virtualDrivers: [{ ...state.virtualDrivers[0], clients: [], inputEndpoints: [], outputEndpoints: [] }],
-        routes: []
-    };
-    let configuredRoutes = [];
-    const applyConfiguration = jest.fn(async configuration => {
-        configuredRoutes = configuration.routes;
-        return { accepted: true };
-    });
+    const resetAudio = jest.fn().mockResolvedValue({ accepted: true });
+    let emit = () => {};
+    const getState = jest.fn().mockResolvedValue({ ...state, engine: { ...state.engine, state: 'idle' },
+        virtualDrivers: [{ ...state.virtualDrivers[0], clients: [] }] });
     window.vasio = {
-        getState: jest.fn(async () => ({ ...idleState, configuredRoutes })),
-        getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [
-            { processName: 'mixxx.exe', inputChannels: 0, outputChannels: 2 },
-            { processName: 'scsynth.exe', inputChannels: 2, outputChannels: 0 }
-        ] }),
-        subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}),
-        applyConfiguration
+        getState,
+        subscribeEvents: jest.fn(handler => { emit = handler; return () => {}; }), onDisconnect: jest.fn(() => () => {}),
+        startAudio: jest.fn(), stopAudio: jest.fn(), resetAudio
     };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}),
         onEngineDiagnostic: jest.fn(() => () => {}) };
@@ -698,55 +602,20 @@ test('profiled virtual ports can be routed before their applications open channe
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
-        await act(async () => Simulate.click(button(container, /^Profiles/)));
-        for (const name of ['mixxx.exe', 'scsynth.exe']) {
-            const profile = within(getByRole(document.body, 'dialog', { name: 'Saved profiles' })).getAllByRole('listitem').find(item => item.textContent.includes(name));
-            await act(async () => Simulate.click([...profile.querySelectorAll('button')].find(button => button.textContent === 'Add to routing')));
-        }
-        await act(async () => Simulate.click([...document.querySelectorAll('[role="dialog"] button')].find(button => button.textContent === 'Close')));
-        await act(async () => Simulate.click(within(getByRole(container, 'group', { name: 'Routing graph controls' })).getByRole('button', { name: 'Expand all' })));
-        const sourceId = 'virtual:TimoxVasio:app:mixxx.exe:output:1';
-        const destinationId = 'virtual:TimoxVasio:app:scsynth.exe:input:1';
-        await addFromMenu(container, sourceId, destinationId);
-        expect(applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({
-            sampleRate: 44100,
-            routes: [expect.objectContaining({ sourceEndpointId: sourceId, destinationEndpointId: destinationId })]
-        }));
-        expect(container.textContent).toContain('applied immediately');
-    } finally {
-        await act(async () => root.unmount());
-        container.remove(); delete window.vasio; delete window.electronAPI;
-    }
-});
-
-test('engine controls are available from the header outside the logs view', async () => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    const startAudio = jest.fn().mockResolvedValue({ accepted: true });
-    const stopAudio = jest.fn().mockResolvedValue({ accepted: true });
-    window.vasio = {
-        getState: jest.fn().mockResolvedValue({ ...state, virtualDrivers: [{ ...state.virtualDrivers[0], clients: [] }] }),
-        getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
-        subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}),
-        startAudio, stopAudio
-    };
-    window.electronAPI = { onEngineConnection: jest.fn(() => () => {}),
-        onEngineDiagnostic: jest.fn(() => () => {}) };
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    try {
-        await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
-        const header = within(getByRole(container, 'banner'));
-        const startButton = header.getByRole('button', { name: 'Start audio engine' });
-        expect(startButton).not.toBeNull();
-        await act(async () => { Simulate.click(startButton); await new Promise(resolve => setTimeout(resolve, 200)); });
-        expect(startAudio).toHaveBeenCalledTimes(1);
-        const stopButton = header.getByRole('button', { name: 'Stop audio engine' });
-        expect(stopButton).not.toBeNull();
-        await act(async () => { await Simulate.click(stopButton); });
-        expect(stopAudio).toHaveBeenCalledTimes(1);
+        const header = () => within(getByRole(container, 'banner'));
+        expect(header().queryByRole('button', { name: 'Start audio engine' })).toBeNull();
+        expect(header().queryByRole('button', { name: 'Stop audio engine' })).toBeNull();
+        expect(header().queryByRole('button', { name: 'Restart engine' })).toBeNull();
+        expect(getByRole(container, 'banner').textContent).toContain('Engine idle · starts when an application or PWAR uses TimoxVasio');
+        const failed = { ...state.engine, state: 'error',
+            lastError: { code: 'AUDIO_CONFIGURATION_FAILED', message: 'VASIO client is no longer attached to this engine', operation: 'apply' } };
+        getState.mockResolvedValue({ ...state, engine: failed });
+        await act(async () => { emit({ event: 'engine.status', payload: failed }); await new Promise(resolve => setTimeout(resolve, 50)); });
+        expect(getByRole(container, 'banner').textContent).toContain('Engine error');
+        const restart = header().getByRole('button', { name: 'Restart engine' });
+        expect(restart.title).toContain('VASIO client is no longer attached to this engine');
+        await act(async () => { Simulate.click(restart); await new Promise(resolve => setTimeout(resolve, 50)); });
+        expect(resetAudio).toHaveBeenCalledTimes(1);
     } finally {
         await act(async () => root.unmount());
         container.remove(); delete window.vasio; delete window.electronAPI;
@@ -759,7 +628,6 @@ test('resetting the physical driver keeps the saved configuration and does not a
     const getState = jest.fn().mockResolvedValue({ ...state,
         engine: { ...state.engine, state: 'running', physicalDriverId: 'interface-1' } });
     window.vasio = { getState, resetAudio,
-        getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}) };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}),
         onEngineDiagnostic: jest.fn(() => () => {}) };
@@ -787,7 +655,6 @@ test('performance view distinguishes measured ASIO buffer pressure from missing 
         delayedStartCount: 7, processingOverrunCount: 6, blockPeriodNs: 11609977,
         worstProcessingNs: 12500000, worstMarginNs: -890023 } };
     window.vasio = { getState: jest.fn().mockResolvedValue(measured),
-        getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}) };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}),
         onEngineDiagnostic: jest.fn(() => () => {}) };
@@ -837,7 +704,6 @@ test('performance view explains physical buffer measurements without suggesting 
                 ringWrite: null, ringWait: null, ringWaitDiscardedBlocks: 0 }],
             physical: { clientRead: null, routing: null, outputCopy: null } } } };
     window.vasio = { getState: jest.fn().mockResolvedValue(measured),
-        getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         subscribeEvents: jest.fn(handler => { onEvent = handler; return () => {}; }), onDisconnect: jest.fn(() => () => {}) };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}),
         onEngineDiagnostic: jest.fn(() => () => {}) };
@@ -905,7 +771,6 @@ test('performance view refreshes callback timing from audio.performance', async 
         worstProcessingNs: 43800, worstMarginNs: 21289533 };
     const listeners = [];
     window.vasio = { getState: jest.fn().mockResolvedValue(first),
-        getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         subscribeEvents: jest.fn(listener => { listeners.push(listener); return () => {}; }),
         onDisconnect: jest.fn(() => () => {}) };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}),
@@ -951,7 +816,6 @@ test('switching physical drivers migrates existing hardware connections by chann
         return { accepted: true };
     });
     window.vasio = { getState: jest.fn().mockImplementation(async () => currentState),
-        getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}),
         applyConfiguration, saveDriverBackup: jest.fn().mockResolvedValue('driver-backup.json') };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}),
@@ -1022,7 +886,6 @@ test.each(['switch', 'backup failure', 'existing recovery'])(
         return { accepted: true };
     });
     window.vasio = { getState: jest.fn().mockImplementation(async () => currentState),
-        getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}),
         applyConfiguration, saveDriverBackup };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}),
@@ -1060,13 +923,13 @@ test.each(['switch', 'backup failure', 'existing recovery'])(
     }
 });
 
-test.each(['1.0', '1.1'])('failed hardware transfer restores software clock, dormant connections and bridges on API %s', async apiVersion => {
+test.each([false, true])('failed hardware transfer restores software clock, dormant connections and bridges (bridges configured: %s)', async withBridges => {
     const bridges = [{ id: 'keep', kind: 'capture', defaultRole: 'console', enabled: false, bufferDuration100ns: 0 }];
     const route = { id: 'dormant-right', sourceEndpointId: 'virtual:TimoxVasio:42:output:1',
         destinationEndpointId: 'physical:interface-1:output:2', gainDb: -3, mute: false };
     const target = { id: 'new-card', name: 'New card', inputEndpoints: [], outputEndpoints: [],
         sampleRates: [], bufferSizes: null, capabilitiesKnown: false };
-    let current = { ...state, apiVersion, ...(apiVersion === '1.1' ? { configuredWasapiBridges: bridges, wasapiBridges: [], wasapiDevices: [] } : {}),
+    let current = { ...state, ...(withBridges ? { configuredWasapiBridges: bridges, wasapiBridges: [], wasapiDevices: [] } : {}),
         engine: { ...state.engine, state: 'running', physicalDriverId: null,
         clockSource: { kind: 'software' }, sampleRate: 96000, bufferFrames: 128 },
         configuredRoutes: [route], routes: [], physicalDrivers: [target] };
@@ -1074,7 +937,7 @@ test.each(['1.0', '1.1'])('failed hardware transfer restores software clock, dor
         window.vasio.getState.mockImplementation(async () => current);
         window.vasio.saveDriverBackup = jest.fn().mockResolvedValue('driver-backup.json');
         window.vasio.applyConfiguration.mockImplementation(async draft => {
-            if (apiVersion === '1.1') expect(draft.wasapiBridges).toEqual(bridges);
+            if (withBridges) expect(draft.wasapiBridges).toEqual(bridges);
             else expect(draft).not.toHaveProperty('wasapiBridges');
             if (draft.physicalDriverId === target.id && !draft.routes.length)
                 throw new Error('Could not clear incompatible hardware routes');
@@ -1112,7 +975,7 @@ test('a connection label and color persist locally without applying audio config
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     window.localStorage.clear();
     window.localStorage.setItem('timoxvasio.patchbay.appearance.v1', JSON.stringify({
-        'application:audioapp.exe': { outgoing: 'level-meter' }
+        'process:TimoxVasio:42@4200': { outgoing: 'level-meter' }
     }));
     const route = { id: 'saved-route', sourceEndpointId: 'virtual:TimoxVasio:42:output:1',
         destinationEndpointId: 'wasapi:speakers:output:1', gainDb: 0, mute: false };
@@ -1120,7 +983,7 @@ test('a connection label and color persist locally without applying audio config
         destinationEndpointId: 'wasapi:speakers:output:2' };
     const driver = state.virtualDrivers[0];
     const bridge = { id: 'speakers', kind: 'render', endpointId: 'speaker', enabled: true, bufferDuration100ns: 0 };
-    const savedState = { ...state, apiVersion: '1.1', routes: [route, right], configuredWasapiBridges: [bridge],
+    const savedState = { ...state, apiVersion: '2.0', routes: [route, right], configuredWasapiBridges: [bridge],
         wasapiBridges: [{ id: bridge.id, state: 'running', effectiveInfo: { endpointId: bridge.endpointId },
             outputEndpoints: [1, 2].map(channel => ({ id: `wasapi:speakers:output:${channel}`, name: `Speaker ${channel}`, direction: 'output', channel })) }],
         virtualDrivers: [{ ...driver, outputEndpoints: [...driver.outputEndpoints,
@@ -1138,7 +1001,6 @@ test('a connection label and color persist locally without applying audio config
     };
     window.vasio = {
         getState: jest.fn().mockResolvedValue(savedState),
-        getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}),
         applyConfiguration
     };
@@ -1212,7 +1074,6 @@ test('bulk appearance edits update several connections without applying audio co
     const applyConfiguration = jest.fn().mockResolvedValue({ accepted: true });
     window.vasio = {
         getState: jest.fn().mockResolvedValue({ ...state, routes }),
-        getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}),
         applyConfiguration
     };
@@ -1251,11 +1112,8 @@ test('bulk appearance edits update several connections without applying audio co
 test('the GUI waits for API inventory and renders only the returned drivers and endpoints', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     let resolveState;
-    let resolveProfiles;
     window.vasio = {
         getState: jest.fn(() => new Promise(resolve => { resolveState = resolve; })),
-        getApplicationProfiles: jest.fn(() => new Promise(resolve => { resolveProfiles = resolve; })),
-        replaceApplicationProfiles: jest.fn(),
         subscribeEvents: jest.fn(() => () => {}),
         onDisconnect: jest.fn(() => () => {}),
         applyConfiguration: jest.fn()
@@ -1274,20 +1132,16 @@ test('the GUI waits for API inventory and renders only the returned drivers and 
 
         await act(async () => {
             resolveState(state);
-            resolveProfiles({ profiles: [{ processName: 'mixxx.exe', inputChannels: 255, outputChannels: 255 }] });
             await Promise.resolve();
         });
         expect(container.textContent).toContain('Interface réelle');
-        expect(container.textContent).toContain('Application channel profiles');
         expect(tabPanel(container, 'Clock').compareDocumentPosition(tabPanel(container, 'ASIO'))
             & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-        expect(tabPanel(container, 'ASIO').textContent).toContain('mixxx.exe');
-        expect(tabPanel(container, 'ASIO').textContent).toContain('255');
         await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         expect(container.textContent).not.toContain('Process and channel detail');
         expect(graph(container)).not.toBeNull();
         expect(graphPorts(graph(container))).toHaveLength(0);
-        const appNode = container.querySelector('[data-node-key="process:TimoxVasio:42"]');
+        const appNode = container.querySelector('[data-node-key="process:TimoxVasio:42@4200"]');
         expect(graphPorts(appNode)).toHaveLength(0);
         expect(getByText(appNode, /channels allocated, no linked ports shown/).textContent).toContain('channels allocated, no linked ports shown');
         await act(async () => Simulate.click(within(getByRole(container, 'group', { name: 'Routing graph controls' })).getByRole('button', { name: 'Expand all' })));
@@ -1300,136 +1154,10 @@ test('the GUI waits for API inventory and renders only the returned drivers and 
     }
 });
 
-test('Routing assigns a profile to an existing process and preserves other profiles', async () => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    const profiles = [{ processName: 'mixxx.exe', inputChannels: 255, outputChannels: 255 },
-        { processName: 'AudioApp.exe', inputChannels: 2, outputChannels: 192 }];
-    window.vasio = {
-        getState: jest.fn().mockResolvedValue(state),
-        getApplicationProfiles: jest.fn().mockResolvedValue({
-            profiles: [{ processName: 'mixxx.exe', inputChannels: 255, outputChannels: 255 }]
-        }),
-        replaceApplicationProfiles: jest.fn().mockResolvedValue({
-            profiles,
-            restartRequiredClients: [{ pid: 42, processName: 'AudioApp.exe' }]
-        }),
-        subscribeEvents: jest.fn(() => () => {}),
-        onDisconnect: jest.fn(() => () => {}),
-        applyConfiguration: jest.fn()
-    };
-    window.electronAPI = {
-        onEngineConnection: jest.fn(() => () => {}),
-        onEngineDiagnostic: jest.fn(() => () => {})
-    };
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    try {
-        await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
-        await act(async () => Simulate.click(within(getByRole(container, 'group', { name: 'Routing graph controls' })).getByRole('button', { name: 'Expand all' })));
-        await chooseContextAction(container.querySelector('[data-node-key="process:TimoxVasio:42"]'), 'Configure process…');
-        const outputChannels = document.querySelector('[aria-label="Process profile output channels"]');
-        expect(document.querySelector('[aria-label="Process profile input channels"]').value).toBe('2');
-        await act(async () => {
-            Simulate.change(outputChannels, { target: { value: '192' } });
-        });
-        await act(async () => {
-            Simulate.click(processDialog().getByRole('button', { name: 'Assign profile to this process' }));
-            await Promise.resolve();
-        });
-        expect(window.vasio.replaceApplicationProfiles).toHaveBeenCalledWith(profiles);
-        expect(document.body.textContent).toContain('Restart the application');
-    } finally {
-        await act(async () => { root.unmount(); });
-        container.remove();
-        delete window.vasio;
-        delete window.electronAPI;
-    }
-});
-
-test('a process profile cannot hide a channel used by a saved connection', async () => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    const source = { id: 'virtual:TimoxVasio:42:output:3', name: 'AudioApp Out 3', direction: 'output', channel: 3 };
-    const route = { id: 'third', sourceEndpointId: source.id,
-        destinationEndpointId: 'physical:interface-1:output:1', gainDb: 0, mute: false };
-    const routedState = { ...state, routes: [route], virtualDrivers: [{ ...state.virtualDrivers[0],
-        clients: [{ ...state.virtualDrivers[0].clients[0], outputChannels: [1, 2, 3] }],
-        outputEndpoints: [...state.virtualDrivers[0].outputEndpoints, source] }] };
-    const replaceApplicationProfiles = jest.fn();
-    window.vasio = { getState: jest.fn().mockResolvedValue(routedState),
-        getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
-        replaceApplicationProfiles, subscribeEvents: jest.fn(() => () => {}),
-        onDisconnect: jest.fn(() => () => {}) };
-    window.electronAPI = { onEngineConnection: jest.fn(() => () => {}),
-        onEngineDiagnostic: jest.fn(() => () => {}) };
-    const container = document.createElement('div'); document.body.appendChild(container);
-    const root = createRoot(container);
-    try {
-        await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
-        await chooseContextAction(container.querySelector('[data-node-key="process:TimoxVasio:42"]'), 'Configure process…');
-        await act(async () => { Simulate.click(processDialog().getByRole('button', { name: 'Assign profile to this process' }));
-            await Promise.resolve(); });
-        expect(replaceApplicationProfiles).not.toHaveBeenCalled();
-        expect(getByRole(document.body, 'dialog', { name: 'Process configuration' }).textContent).toContain('Saved connection uses output channel 3');
-    } finally {
-        await act(async () => root.unmount()); container.remove();
-        delete window.vasio; delete window.electronAPI;
-    }
-});
-
-test('removing a process configuration removes its routes and profile while preserving other routes', async () => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    const profile = { processName: 'AudioApp.exe', inputChannels: 2, outputChannels: 2 };
-    const processRoute = { id: 'process-out', sourceEndpointId: 'virtual:TimoxVasio:42:output:1',
-        destinationEndpointId: 'physical:interface-1:output:1', gainDb: 0, mute: false };
-    const profileRoute = { id: 'profile-in', sourceEndpointId: 'physical:interface-1:input:1',
-        destinationEndpointId: 'virtual:TimoxVasio:app:audioapp.exe:input:1', gainDb: 0, mute: false };
-    const otherRoute = { id: 'other', sourceEndpointId: 'physical:interface-1:input:1',
-        destinationEndpointId: 'virtual:TimoxVasio:99:input:1', gainDb: 0, mute: false };
-    let currentState = { ...state, routes: [processRoute, profileRoute, otherRoute],
-        virtualDrivers: [{ ...state.virtualDrivers[0],
-            clients: [...state.virtualDrivers[0].clients,
-                { pid: 99, processName: 'Other.exe', inputChannels: [1], outputChannels: [] }],
-            inputEndpoints: [...state.virtualDrivers[0].inputEndpoints,
-                { id: 'virtual:TimoxVasio:99:input:1', name: 'Other In 1', direction: 'input', channel: 1 }] }] };
-    const applyConfiguration = jest.fn().mockImplementation(async draft => {
-        currentState = { ...currentState, routes: draft.routes, configuredRoutes: draft.routes };
-        return { accepted: true };
-    });
-    const replaceApplicationProfiles = jest.fn().mockResolvedValue({ profiles: [], restartRequiredClients: [] });
-    window.vasio = { getState: jest.fn().mockImplementation(async () => currentState),
-        getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [profile] }),
-        replaceApplicationProfiles, applyConfiguration,
-        subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}) };
-    window.electronAPI = { onEngineConnection: jest.fn(() => () => {}),
-        onEngineDiagnostic: jest.fn(() => () => {}) };
-    const container = document.createElement('div'); document.body.appendChild(container);
-    const root = createRoot(container);
-    try {
-        await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
-        await chooseContextAction(container.querySelector('[data-node-key="process:TimoxVasio:42"]'), 'Configure process…');
-        expect(getByRole(document.body, 'dialog', { name: 'Process configuration' }).textContent).toContain('2 saved connections');
-        await act(async () => Simulate.click(button(document.body, 'Remove this configuration…')));
-        expect(processDialog().getByRole('alert').textContent).toContain('Windows process stays open');
-        await act(async () => { Simulate.click(within(processDialog().getByRole('alert')).getAllByRole('button')[0]);
-            await new Promise(resolve => setTimeout(resolve, 0)); });
-        expect(applyConfiguration.mock.calls[0][0].routes).toEqual([otherRoute]);
-        expect(replaceApplicationProfiles).toHaveBeenCalledWith([]);
-        expect(container.textContent).toContain('2 saved connections removed and profile removed');
-    } finally {
-        await act(async () => root.unmount()); container.remove();
-        delete window.vasio; delete window.electronAPI;
-    }
-});
-
 test('the API and diagnostics views use local Swagger assets and the diagnostics API', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     window.vasio = {
         getState: jest.fn().mockResolvedValue(state),
-        getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         getDiagnostics: jest.fn().mockResolvedValue({ level: 'debug', entries: [
             { timestamp: '2026-10-04T12:00:00.000Z', level: 'info', component: 'engine', message: 'Engine ready' }
         ] }),
@@ -1456,7 +1184,7 @@ test('the API and diagnostics views use local Swagger assets and the diagnostics
         await act(async () => Promise.resolve());
         expect(window.vasio.getDiagnostics).toHaveBeenCalledWith(300);
         expect(container.textContent).toContain('Engine ready');
-        expect(container.textContent).toContain('Start audio engine');
+        expect(container.textContent).not.toContain('Start audio engine');
     } finally {
         await act(async () => { root.unmount(); });
         container.remove();
@@ -1490,7 +1218,6 @@ test('active channels show meters and the Analyse and API views call documented 
     let publishEvent;
     window.vasio = {
         getState: jest.fn().mockResolvedValue(activeState),
-        getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         subscribeEvents: jest.fn(callback => { publishEvent = callback; return () => {}; }),
         onDisconnect: jest.fn(() => () => {}),
         applyConfiguration: jest.fn(),
@@ -1563,7 +1290,6 @@ test.each([
 ])('performance measurements %s state', async (_name, measurements, message) => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     window.vasio = { getState: jest.fn().mockResolvedValue({ ...state, performanceMeasurements: measurements }),
-        getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}) };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}), onEngineDiagnostic: jest.fn(() => () => {}) };
     const container = document.createElement('div');
@@ -1586,7 +1312,6 @@ test('performance measurements show stages and send documented toggle command', 
     const setPerformanceMeasurements = jest.fn().mockResolvedValue({ accepted: true });
     window.vasio = { getState: jest.fn().mockResolvedValue({ ...state, performanceMeasurements:
             { enabled: true, sampleEveryCallbacks: 16, window: measurementWindow } }),
-        getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}),
         setPerformanceMeasurements };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}), onEngineDiagnostic: jest.fn(() => () => {}) };
@@ -1620,7 +1345,6 @@ test('performance measurements keep separate client observations', async () => {
     window.vasio = { getState: jest.fn().mockResolvedValue({ ...state, performanceMeasurements:
             { enabled: true, sampleEveryCallbacks: 16, window: { ...measurementWindow,
                 clients: [...measurementWindow.clients, second] } } }),
-        getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}) };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}), onEngineDiagnostic: jest.fn(() => () => {}) };
     const container = document.createElement('div');
@@ -1643,7 +1367,6 @@ test('performance measurements report rejected command and retain API state', as
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     window.vasio = { getState: jest.fn().mockResolvedValue({ ...state, performanceMeasurements:
             { enabled: false, sampleEveryCallbacks: 16, window: null } }),
-        getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}),
         setPerformanceMeasurements: jest.fn().mockRejectedValue(new Error('Measurement command rejected')) };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}), onEngineDiagnostic: jest.fn(() => () => {}) };
@@ -1664,4 +1387,75 @@ test('performance measurements report rejected command and retain API state', as
         await act(async () => root.unmount());
         container.remove(); delete window.vasio; delete window.electronAPI;
     }
+});
+
+test('routing retains configured process ports for cable actions without name-based profile groups', async () => {
+    const deadRoute = { id: 'dead', sourceEndpointId: 'virtual:TimoxVasio:77@555:output:1',
+        destinationEndpointId: 'physical:interface-1:output:1', gainDb: 0, mute: false };
+    await withClockApp({ ...state, apiVersion: '2.0', configuredRoutes: [deadRoute], routes: [],
+        routeHealth: [{ routeId: 'dead', state: 'dead', reason: 'Process 77 ended' }] }, async container => {
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
+        expect(container.textContent).not.toContain('(profile)');
+        expect(container.textContent).not.toContain('Process not open');
+        expect(container.textContent).not.toContain('Saved profile');
+        expect(container.querySelector('[data-port-id="virtual:TimoxVasio:77@555:output:1"]')).not.toBeNull();
+        expect(getByRole(container, 'group', { name: 'Graph health' }).textContent).toContain('Process 77 ended');
+        expect(window.vasio.getApplicationProfiles).not.toHaveBeenCalled();
+    }, { getApplicationProfiles: jest.fn() });
+});
+
+test('the routing background menu saves the graph as a profile and loads one from the catalog', async () => {
+    const listProfiles = jest.fn().mockResolvedValue({ status: 200, body: { profiles: [] } });
+    const saveProfile = jest.fn(async profile => ({ status: 200, body: profile }));
+    await withClockApp({ ...state, apiVersion: '2.0' }, async container => {
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
+        expect(applicationSections(container).queryByRole('button', { name: /profile/i })).toBeNull();
+        await chooseContextAction(graph(container), 'Save graph as profile…');
+        const save = within(getByRole(document.body, 'dialog', { name: 'Save graph as profile' }));
+        await act(async () => Simulate.change(save.getByRole('textbox', { name: 'Profile name' }), { target: { value: 'Set' } }));
+        await act(async () => Simulate.click(save.getByRole('button', { name: 'Save profile' })));
+        expect(saveProfile).toHaveBeenCalledWith(expect.objectContaining({ name: 'Set',
+            nodes: expect.arrayContaining([expect.objectContaining({ id: 'asio-42', type: 'asio-client', targetApplication: 'AudioApp.exe' })]) }));
+        await act(async () => Simulate.click(save.getByRole('button', { name: 'Close' })));
+        await chooseContextAction(graph(container), 'Load a profile…');
+        expect(getByRole(document.body, 'dialog', { name: 'Profile catalog' })).toBeTruthy();
+        expect(listProfiles).toHaveBeenCalledWith('');
+    }, { listProfiles, saveProfile });
+});
+
+test('the default ASIO client channel count is set in Audio setup and sent by configuration.apply', async () => {
+    await withClockApp({ ...state, apiVersion: '2.0', configurationRevision: 4, defaultClientChannels: { inputs: 8, outputs: 8 } }, async container => {
+        await act(async () => Simulate.change(getByLabelText(container, 'Default ASIO client inputs'), { target: { value: '16' } }));
+        await act(async () => Simulate.click(applyButton(container)));
+        expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({
+            defaultClientChannels: { inputs: 16, outputs: 8 }, expectedConfigurationRevision: 4 }));
+    });
+});
+
+test('the console configuration.apply template holds the current configuration and its revision', async () => {
+    const route = { id: 'r', sourceEndpointId: 'physical:interface-1:input:1', destinationEndpointId: 'physical:interface-1:output:1', gainDb: 0, mute: false };
+    await withClockApp({ ...state, apiVersion: '2.0', configurationRevision: 9, configuredRoutes: [route], routes: [route] }, async container => {
+        await act(async () => Simulate.click(sectionButton(container, 'API and Swagger')));
+        await activateTab(container, 'API console');
+        await act(async () => Simulate.change(getByLabelText(container, 'Preset command'), { target: { value: 'configuration.apply' } }));
+        const request = JSON.parse(getByLabelText(container, 'Message JSON').value);
+        expect(request.payload).toEqual(expect.objectContaining({ physicalDriverId: 'interface-1', expectedConfigurationRevision: 9,
+            routes: [route] }));
+    });
+});
+
+test('Add a connection proposes only points the engine reports available', async () => {
+    const point = (endpointId, direction, state, owner) => ({ owner, endpointId, direction, channel: 1, state,
+        ...(state === 'unavailable' ? { reason: 'Channel closed' } : {}), routeIds: [] });
+    await withClockApp({ ...state, apiVersion: '2.0', connectionPoints: [
+        point('virtual:TimoxVasio:42:output:1', 'output', 'available', { pid: 42, processStart: '4200' }),
+        point('virtual:TimoxVasio:42:input:1', 'input', 'available', { pid: 42, processStart: '4200' }),
+        point('physical:interface-1:input:1', 'input', 'available', { physicalDriverId: 'interface-1' }),
+        point('physical:interface-1:output:1', 'output', 'unavailable', { physicalDriverId: 'interface-1' })] }, async container => {
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
+        await chooseContextAction(getByRole(container, 'region', { name: 'Graphical connections' }), 'Create a new connection');
+        const field = name => document.querySelector(`[aria-label="${name}"]`);
+        await act(async () => Simulate.change(field('Quick route source'), { target: { value: 'TimoxVasio:42@4200:output' } }));
+        expect([...field('Quick route destination').options].map(option => option.value)).not.toContain('interface-1:output');
+    });
 });

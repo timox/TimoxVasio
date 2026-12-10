@@ -2,9 +2,8 @@
 
 #include "audio_meter.h"
 #include "asio_buffer_health.h"
-#include "application_profile.h"
-#include "application_profile_store.h"
 #include "audio_configuration_store.h"
+#include "connection_churn.h"
 #include "audio_clock_host.h"
 #include "realtime_callback_slot.h"
 #include "routing_graph.h"
@@ -12,6 +11,7 @@
 #include "wasapi_bridge_manager.h"
 #include "native_audio_configuration.h"
 #include "native_audio_manager.h"
+#include "profile_graph.h"
 
 #include <windows.h>
 
@@ -35,8 +35,17 @@ class AudioRoutingRuntime;
 class VasioClientManager;
 class AudioFileRecording;
 struct VasioClientSnapshot;
+struct ClientIdentity;
 
 enum class AudioClockSource { Asio, Software };
+
+// Channel count announced to every ASIO client that has no override of its own.
+struct DefaultClientChannels {
+    static constexpr std::uint32_t kMinimum = 1, kMaximum = 256;
+    std::uint32_t inputs = 8;
+    std::uint32_t outputs = 8;
+    static bool Valid(std::uint32_t count) { return count >= kMinimum && count <= kMaximum; }
+};
 
 struct AudioControllerConfiguration {
     AudioClockSource clockSource = AudioClockSource::Asio;
@@ -46,6 +55,7 @@ struct AudioControllerConfiguration {
     std::vector<AudioRoute> routes;
     std::vector<WasapiBridgeConfiguration> wasapiBridges;
     NativeAudioConfiguration nativeAudio;
+    DefaultClientChannels defaultClientChannels;
 };
 
 struct AudioControllerResult {
@@ -61,7 +71,8 @@ struct AudioControllerSnapshot {
     AudioClockCapabilities clockCapabilities;
     std::uint64_t revision = 0;
     std::uint64_t configurationRevision = 0;
-    std::string state = "stopped";
+    // idle: nothing to run yet (starts on demand); stopped: only after StopAudio (engine.stop).
+    std::string state = "idle";
     std::optional<std::string> physicalDriverId;
     std::optional<std::uint32_t> sampleRate;
     std::optional<std::uint32_t> bufferFrames;
@@ -70,6 +81,7 @@ struct AudioControllerSnapshot {
     std::vector<AudioRoute> configuredRoutes;
     std::vector<WasapiBridgeConfiguration> configuredWasapiBridges;
     NativeAudioConfiguration configuredNativeAudio;
+    DefaultClientChannels configuredDefaultClientChannels;
     NativeAudioManagerSnapshot nativeAudio;
     std::vector<WasapiBridgeSnapshot> wasapiBridges;
     std::vector<WasapiDeviceInfo> wasapiDevices;
@@ -77,6 +89,44 @@ struct AudioControllerSnapshot {
     std::vector<WasapiProcessInfo> wasapiProcesses;
     std::string wasapiProcessInventoryError;
     PhysicalAsioCapabilities physicalCapabilities;
+    // Accepted profile applications waiting for their clients to reopen with the imposed channels.
+    std::vector<PendingProfileApplication> pendingProfileApplications;
+};
+
+struct ProfileApplyRequest {
+    std::string profileId;
+    std::vector<ProfileBinding> bindings;
+    std::optional<std::uint64_t> expectedConfigurationRevision;
+    std::optional<std::string> acceptProposalId;
+    ConnectionChurn::Origin origin;
+};
+
+struct ProfileApplyResult {
+    enum class Code { Applied, WaitingForClientReset, NotFound, Conflict, Mismatch, ProcessMismatch,
+        AdaptationRequired, ProposalStale, Failed };
+    Code code = Code::Failed;
+    std::string error;
+    std::vector<ProfileNodeMismatch> mismatches;
+    std::vector<ProfileNodeAdaptation> adaptations; // every bound asio-client node: process and imposed ports
+    std::string proposalId;
+    std::size_t connections = 0;
+};
+
+// The server's endpoint check of one planned connection (the shared configuration.apply check).
+// virtualEndsAssumedOpen: the bound clients will open their virtual ends after their reset.
+using ProfileRouteCheck = std::function<std::optional<std::string>(const AudioRoute&,
+    const std::vector<VasioClientSnapshot>&, bool virtualEndsAssumedOpen)>;
+
+struct ProfileCatalogResult {
+    bool success = false;
+    std::string error;
+    std::vector<ProfileGraph> profiles;
+};
+
+struct ProfileDeleteResult {
+    bool success = false;
+    bool found = false;
+    std::string error;
 };
 
 struct AudioBufferHealthSnapshot {
@@ -123,7 +173,7 @@ public:
     using ClockHostFactory = std::function<std::unique_ptr<AudioClockHost>()>;
     explicit AudioController(VasioClientManager& clients,
         std::wstring configurationPath = AudioConfigurationStore::DefaultPath(),
-        std::wstring applicationProfilesPath = ApplicationProfileStore::DefaultPath(),
+        std::wstring profileGraphsPath = ProfileGraphStore::DefaultPath(),
         ClockHostFactory clockHostFactory = {},
         WasapiBridge::BackendFactory wasapiBackendFactory = {},
         WasapiBridgeManager::EndpointResolver wasapiEndpointResolver = {},
@@ -142,7 +192,22 @@ public:
     AudioControllerResult ApplyConfiguration(const AudioControllerConfiguration& configuration,
         std::optional<std::uint64_t> expectedConfigurationRevision = std::nullopt,
         bool preserveClockSource = false, bool preserveWasapiBridges = false,
-        bool preserveNativeAudio = true);
+        bool preserveNativeAudio = true, bool preserveDefaultClientChannels = true,
+        const ConnectionChurn::Origin& origin = {});
+    // Appends the connections absent from the saved configuration (compared canonically) in one new
+    // revision; none absent, no revision. The caller has validated their ends.
+    AudioControllerResult AddConnections(const std::vector<AudioRoute>& routes,
+        const ConnectionChurn::Origin& origin = {});
+    // Connections created and destroyed again and again by several origins (reported, never blocked).
+    std::vector<ConnectionChurn::Contested> ContestedConnections() const;
+    // Each start and end of a dispute, numbered from 1; ContestedSequence is the latest number.
+    struct ContestedEvent { std::uint64_t sequence = 0; bool started = true; ConnectionChurn::Contested contested; };
+    std::vector<ContestedEvent> ContestedSince(std::uint64_t sequence) const;
+    std::uint64_t ContestedSequence() const;
+    // The instant the next dispute ends if nothing else happens (none while no pair is contested).
+    std::optional<ConnectionChurn::Clock::time_point> NextContestedEnd() const;
+    // Numbers and logs the disputes that have ended by now. Any thread.
+    void ExpireContested();
     AudioControllerResult StartAudio();
     AudioControllerResult ResetAudio();
     AudioControllerResult StopAudio();
@@ -156,9 +221,13 @@ public:
     AudioControllerResult StartTestSignal();
     AudioControllerResult StopTestSignal();
     AudioCorrelationSnapshot ReadCorrelation();
-    ApplicationProfilesSnapshot GetApplicationProfiles();
-    ApplicationProfilesUpdateResult ReplaceApplicationProfiles(
-        std::vector<ApplicationProfile> profiles);
+    // Profile graphs: catalogue saved and loaded by hand (any thread; file access serialized).
+    ProfileCatalogResult ListProfiles(const std::string& query);
+    AudioControllerResult PutProfile(const ProfileGraph& profile);
+    ProfileDeleteResult DeleteProfile(const std::string& id);
+    // Applies a profile with the user's explicit bindings only (see ProfileGraphs::Plan). Nothing is
+    // changed unless the result is Applied or WaitingForClientReset.
+    ProfileApplyResult ApplyProfile(const ProfileApplyRequest& request, const ProfileRouteCheck& check);
     AudioControllerSnapshot Snapshot() const;
     std::vector<AudioControllerSnapshot> EventsSince(std::uint64_t revision) const;
     std::vector<AudioMeterSnapshot> ReadMeters();
@@ -206,6 +275,26 @@ private:
         driverNotResponding_.store(true);
         return {false, "The ASIO driver is not responding (no reply within 5 s)"};
     }
+    // InvokeDriver for any result; timedOut is returned when the driver does not answer.
+    template<class Result, class Function>
+    Result InvokeDriverFor(Function&& function, Result timedOut) {
+        auto task = std::make_shared<std::packaged_task<Result()>>(
+            [this, function = std::forward<Function>(function)]() mutable {
+                auto result = function();
+                driverNotResponding_.store(false);
+                return result;
+            });
+        auto future = task->get_future();
+        {
+            std::lock_guard<std::mutex> lock(queueMutex_);
+            if (!accepting_) throw std::runtime_error("Audio controller is not running");
+            queue_.emplace_back([task] { (*task)(); });
+        }
+        SetEvent(queueEvent_);
+        if (future.wait_for(kDriverCallLimit) == std::future_status::ready) return future.get();
+        driverNotResponding_.store(true);
+        return timedOut;
+    }
     template<class Function>
     auto Invoke(Function&& function) -> decltype(function()) {
         using Result = decltype(function());
@@ -222,19 +311,45 @@ private:
 
     void Run() noexcept;
     AudioControllerResult ApplyOnWorker(const AudioControllerConfiguration& configuration,
-                                        bool persist = true);
+                                        bool persist = true, const ConnectionChurn::Origin& origin = {});
+    // Records the creations and destructions from `before` to the saved routes; logs and numbers the
+    // pairs that became contested. Call before SetStatus so the status listener sees them.
+    void RecordChurnOnWorker(const std::vector<AudioRoute>& before, const ConnectionChurn::Origin& origin);
     void RestoreConfigurationOnWorker();
-    void RestoreApplicationProfilesOnWorker();
+    // Removes every connection with an end on a process that endedName names (it returns the
+    // process's display name), in one new saved revision, one log line per connection.
+    void DestroyConnectionsOnWorker(
+        const std::function<std::optional<std::string>(const ClientIdentity&)>& endedName);
+    void PushDefaultClientChannels(const DefaultClientChannels& channels);
+    // Appends the absent connections (DeclaredCables::NewRoutes) in one revision; none absent, none.
+    AudioControllerResult AddConnectionsOnWorker(const std::vector<AudioRoute>& routes,
+        const ConnectionChurn::Origin& origin, bool generateIds = false);
+    // Drops pending profile applications of ended processes or a changed configuration; completes
+    // those whose clients have opened the imposed channels. Logs each.
+    void ProgressPendingProfilesOnWorker(const std::vector<EndedVasioClient>& ended = {});
+    // Called where configurationRevision_ changes, before the status is published: the waits of
+    // another revision leave the state at once (logged). Not while a profile creates its own connections.
+    void DropStalePendingProfilesOnWorker();
+    bool profileOwnRevision_ = false;               // Controller worker only.
     void SetStatus(const AudioControllerSnapshot& snapshot);
 
     VasioClientManager& clients_;
     AudioConfigurationStore configurationStore_;
-    ApplicationProfileStore applicationProfileStore_;
+    ProfileGraphStore profileGraphs_;
+    std::mutex profileGraphsMutex_;
+    struct PendingProfile { PendingProfileApplication application; ConnectionChurn::Origin origin; };
+    std::vector<PendingProfile> pendingProfiles_;   // Controller worker only.
+    std::deque<std::string> profileProposals_;      // Controller worker only: the last issued, bounded.
     AudioControllerConfiguration desiredConfiguration_;
     std::uint64_t configurationRevision_ = 0; // Controller worker only.
+    mutable std::mutex churnMutex_;
+    ConnectionChurn::Tracker churn_;
+    std::deque<ContestedEvent> contestedEvents_; // the last 64
+    // Under churnMutex_: numbers the starts and ends; returns the journal lines to write.
+    std::vector<std::string> PublishContestedLocked(const std::vector<ConnectionChurn::Contested>& ended,
+        const std::vector<ConnectionChurn::Contested>& started);
+    std::uint64_t contestedSequence_ = 0;
     bool audioStoppedByCommand_ = false;
-    std::vector<ApplicationProfile> applicationProfiles_ = ApplicationProfileStore::DefaultProfiles();
-    std::string applicationProfilesError_;
     std::atomic<bool> started_{false};
     std::thread worker_;
     mutable std::mutex queueMutex_;

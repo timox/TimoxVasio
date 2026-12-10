@@ -13,10 +13,19 @@
       "$ref": "#/definitions/wasapiInventory"
     },
     {
-      "$ref": "#/definitions/applicationProfiles"
+      "$ref": "#/definitions/profileCatalogue"
     },
     {
-      "$ref": "#/definitions/applicationProfilesUpdate"
+      "$ref": "#/definitions/profileGraph"
+    },
+    {
+      "$ref": "#/definitions/profileApplyRequest"
+    },
+    {
+      "$ref": "#/definitions/profileApplyResult"
+    },
+    {
+      "$ref": "#/definitions/profileApplyError"
     },
     {
       "$ref": "#/definitions/applyCommand"
@@ -118,6 +127,11 @@
         "processId": {
           "type": "integer",
           "minimum": 1
+        },
+        "processStart": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*$",
+          "description": "Creation time of the owning process in FILETIME ticks, as virtualDrivers[].clients[].processStart. With processId it identifies the process; a saved virtual port ID carries both as <pid>@<processStart>."
         },
         "processName": {
           "type": "string"
@@ -1168,6 +1182,11 @@
           "type": "integer",
           "minimum": 1
         },
+        "processStart": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*$",
+          "description": "Creation time of the owning process in FILETIME ticks, as virtualDrivers[].clients[].processStart. With processId it identifies the process; a saved virtual port ID carries both as <pid>@<processStart>."
+        },
         "processName": {
           "type": "string"
         },
@@ -1307,8 +1326,11 @@
             "required": [
               "pid",
               "processName",
+              "processStart",
               "inputChannels",
-              "outputChannels"
+              "outputChannels",
+              "announcedInputChannels",
+              "announcedOutputChannels"
             ],
             "properties": {
               "pid": {
@@ -1320,14 +1342,10 @@
                 "type": "string",
                 "description": "Executable name of the direct ASIO client process."
               },
-              "routingInstance": {
-                "type": "string",
-                "description": "Internal route selector; empty for the primary client."
-              },
-              "routingProcessStart": {
+              "processStart": {
                 "type": "string",
                 "pattern": "^[0-9]+$",
-                "description": "Process creation time for a PID-specific instance claim."
+                "description": "Process creation time in FILETIME ticks. With pid it identifies the client process."
               },
               "processCpuPercent": {
                 "type": [
@@ -1365,6 +1383,18 @@
                   "minimum": 1,
                   "maximum": 256
                 }
+              },
+              "announcedInputChannels": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 256,
+                "description": "ASIO input channel count the engine announces to this process: its own count (kept from an applied profile) or defaultClientChannels. Profiles compare node counts with it, so a profile saved from the graph uses it as the node's inputChannels. 0 only before the engine has announced counts."
+              },
+              "announcedOutputChannels": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 256,
+                "description": "ASIO output channel count the engine announces to this process: its own count (kept from an applied profile) or defaultClientChannels. Profiles compare node counts with it, so a profile saved from the graph uses it as the node's outputChannels. 0 only before the engine has announced counts."
               },
               "activity": {
                 "type": "object",
@@ -1576,11 +1606,13 @@
       "properties": {
         "state": {
           "enum": [
+            "idle",
             "stopped",
             "running",
             "reconfiguring",
             "error"
-          ]
+          ],
+          "description": "idle: nothing to run yet; the engine starts on demand when a TimoxVasio client attaches or a route, bridge or native source becomes active. stopped: only after engine.stop, until engine.start. error: see lastError; engine.reset reopens the saved configuration, skipping clients detached by another process."
         },
         "version": {
           "type": "string",
@@ -1632,6 +1664,27 @@
               "type": "null"
             }
           ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "defaultClientChannels": {
+      "type": "object",
+      "description": "Channel counts announced to every ASIO client without its own override. Saved in the engine configuration; default 8 inputs and 8 outputs.",
+      "required": [
+        "inputs",
+        "outputs"
+      ],
+      "properties": {
+        "inputs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        },
+        "outputs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
         }
       },
       "additionalProperties": false
@@ -1799,6 +1852,296 @@
       },
       "additionalProperties": false
     },
+    "connectionPoint": {
+      "type": "object",
+      "required": [
+        "owner",
+        "endpointId",
+        "direction",
+        "channel",
+        "state",
+        "routeIds"
+      ],
+      "properties": {
+        "owner": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "pid",
+                "processStart"
+              ],
+              "properties": {
+                "pid": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "processStart": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]*$"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "physicalDriverId"
+              ],
+              "properties": {
+                "physicalDriverId": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "bridgeId"
+              ],
+              "properties": {
+                "bridgeId": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "endpointId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "API ID of the point; a process port carries the pid only."
+        },
+        "direction": {
+          "enum": [
+            "input",
+            "output"
+          ]
+        },
+        "channel": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "state": {
+          "enum": [
+            "available",
+            "unavailable"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "description": "Present when the state is unavailable."
+        },
+        "routeIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Configured routes that use this point."
+        }
+      },
+      "additionalProperties": false
+    },
+    "routeHealth": {
+      "type": "object",
+      "required": [
+        "routeId",
+        "state",
+        "reason"
+      ],
+      "properties": {
+        "routeId": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "active",
+            "dead",
+            "orphan",
+            "duplicate",
+            "unusable"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "nodeHealth": {
+      "type": "object",
+      "required": [
+        "nodeId",
+        "state",
+        "reason"
+      ],
+      "properties": {
+        "nodeId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "state": {
+          "enum": [
+            "alive",
+            "dead"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "graphLoop": {
+      "type": "object",
+      "required": [
+        "nodeIds",
+        "routeIds",
+        "hasExit"
+      ],
+      "properties": {
+        "nodeIds": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The nodes of the circuit, with the nodeHealth ids, sorted."
+        },
+        "routeIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Configured routes whose two ends are in the circuit, in configuredRoutes order."
+        },
+        "hasExit": {
+          "type": "boolean",
+          "description": "Whether a node of the circuit reaches an exit: a physical output, a render bridge or the Windows output."
+        }
+      },
+      "additionalProperties": false
+    },
+    "connectionOrigin": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "description": "Who created or destroyed a connection. Used only to detect disputes, never as ownership. Origins are told apart by kind and connectionId only; clientId and pid are display data.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "websocket",
+            "http",
+            "engine"
+          ],
+          "description": "engine: the engine destroyed the connection itself (its process ended)."
+        },
+        "connectionId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The WebSocket connection, for kind websocket."
+        },
+        "clientId": {
+          "type": "string",
+          "description": "clientId of the client routing this connection published, if any."
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "processId of the client routing this connection published, if any."
+        }
+      },
+      "additionalProperties": false
+    },
+    "contestedConnection": {
+      "type": "object",
+      "required": [
+        "sourceEndpointId",
+        "destinationEndpointId",
+        "alternations",
+        "windowMs",
+        "origins"
+      ],
+      "properties": {
+        "sourceEndpointId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stored form of the source."
+        },
+        "destinationEndpointId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stored form of the destination."
+        },
+        "alternations": {
+          "type": "integer",
+          "minimum": 3,
+          "description": "Creations followed by a destruction, or the reverse, within the window."
+        },
+        "windowMs": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "origins": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "#/definitions/connectionOrigin"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "contestedConnectionEvent": {
+      "type": "object",
+      "required": [
+        "state",
+        "sourceEndpointId",
+        "destinationEndpointId",
+        "alternations",
+        "windowMs",
+        "origins"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "started",
+            "ended"
+          ],
+          "description": "started: the pair just became contested. ended: it no longer is (fewer than 3 alternations by two origins remain in the window); the other fields give its last contested state."
+        },
+        "sourceEndpointId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "destinationEndpointId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "alternations": {
+          "type": "integer",
+          "minimum": 3
+        },
+        "windowMs": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "origins": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "#/definitions/connectionOrigin"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "state": {
       "type": "object",
       "required": [
@@ -1817,8 +2160,7 @@
       "properties": {
         "apiVersion": {
           "enum": [
-            "1.0",
-            "1.1"
+            "2.0"
           ]
         },
         "configurationRevision": {
@@ -1888,6 +2230,9 @@
         "nativeAudio": {
           "$ref": "#/definitions/nativeAudio"
         },
+        "defaultClientChannels": {
+          "$ref": "#/definitions/defaultClientChannels"
+        },
         "routes": {
           "type": "array",
           "items": {
@@ -1896,7 +2241,7 @@
         },
         "configuredRoutes": {
           "type": "array",
-          "description": "All saved routes, including application routes waiting for a client with an active channel.",
+          "description": "All saved routes. A virtual port is saved as virtual:TimoxVasio:<pid>@<processStart>:<input|output>:<channel> and is active only while that process has the channel open; another process, even with the same executable name or a reused pid, never receives it.",
           "items": {
             "$ref": "#/definitions/route"
           }
@@ -1926,6 +2271,41 @@
         "recording": {
           "$ref": "#/definitions/recordingState"
         },
+        "connectionPoints": {
+          "type": "array",
+          "description": "Every point a connection can use. A point is available while it exists now (a channel its process has open, a present physical or bridge channel), even when it already carries connections (connections accumulate; there is no occupied state). A channel or port that a configured route names but that is not open or present is unavailable, with its reason; other closed channels are not listed.",
+          "items": {
+            "$ref": "#/definitions/connectionPoint"
+          }
+        },
+        "routeHealth": {
+          "type": "array",
+          "description": "One entry per configuredRoutes item, evaluated in this order, first match wins: duplicate (same source and destination as an earlier route; the first one keeps its own health), dead (its virtual port's process pid@processStart is no longer attached), orphan (an end is neither a virtual port nor present now, or cannot be parsed), unusable (the process is alive but the channel is not open now), otherwise active. Reported only: the engine destroys nothing.",
+          "items": {
+            "$ref": "#/definitions/routeHealth"
+          }
+        },
+        "nodeHealth": {
+          "type": "array",
+          "description": "One entry per TimoxVasio process attached or named by a configured route, per physical driver and per bridge. nodeId carries its kind so ids never collide: process:<pid>@<processStart> (process:<pid> if a route names a process without its start), physical:<driverId> or bridge:<bridgeId>. A configured bridge that is not running is dead with its state as reason, and its routes are unusable, never orphan; the same holds for the fixed native:windows ports.",
+          "items": {
+            "$ref": "#/definitions/nodeHealth"
+          }
+        },
+        "graphLoops": {
+          "type": "array",
+          "description": "Circuits of the configured graph: strongly connected nodes (two or more, or one node routed to itself). A TimoxVasio process transmits its inputs to its outputs; a physical driver, a bridge and native Windows audio have a source side and a sink side, and the sink does not feed the source. Detected and reported only: no command is blocked.",
+          "items": {
+            "$ref": "#/definitions/graphLoop"
+          }
+        },
+        "contestedConnections": {
+          "type": "array",
+          "description": "Pairs of points created and destroyed at least 3 times (alternations) within the last 10 s by at least two different origins. A pair leaves the list once fewer than 3 alternations remain in the window. Detected and reported only: no command is blocked.",
+          "items": {
+            "$ref": "#/definitions/contestedConnection"
+          }
+        },
         "clientRoutingsRevision": {
           "type": "integer",
           "minimum": 0,
@@ -1936,6 +2316,13 @@
           "items": {
             "$ref": "#/definitions/clientRoutingReport"
           }
+        },
+        "pendingProfileApplications": {
+          "type": "array",
+          "description": "Accepted profile applications waiting for their bound clients to reopen with the imposed channels, kept in memory only. One leaves the list when its connections are created, when a bound process ends, when a new application binds one of its processes, or when the configuration changes (configurationRevision) by anything else.",
+          "items": {
+            "$ref": "#/definitions/pendingProfileApplication"
+          }
         }
       },
       "additionalProperties": false,
@@ -1944,7 +2331,7 @@
           "if": {
             "properties": {
               "apiVersion": {
-                "const": "1.1"
+                "const": "2.0"
               }
             }
           },
@@ -1953,7 +2340,8 @@
               "wasapiDevices",
               "wasapiInventoryError",
               "configuredWasapiBridges",
-              "wasapiBridges"
+              "wasapiBridges",
+              "defaultClientChannels"
             ]
           }
         }
@@ -2262,34 +2650,129 @@
       },
       "additionalProperties": false
     },
-    "applicationProfile": {
+    "profileNode": {
       "type": "object",
       "required": [
-        "processName",
+        "id",
+        "type",
+        "targetApplication",
         "inputChannels",
         "outputChannels"
       ],
+      "description": "A node of a profile graph. asio-client: an ASIO client process; outputChannels are its sources, inputChannels its destinations; both 1 to 256, and targetApplication (executable name) is required: it only verifies the process the user binds, it never finds one. physical-input: sources (inputChannels); physical-output: destinations (outputChannels). test-signal: the engine's test source, one source channel, no binding. wasapi-capture, wasapi-endpoint-loopback, wasapi-process-loopback (sources, inputChannels) and wasapi-render (destinations, outputChannels) can be saved and listed but are not bindable yet: applying a profile that holds one is refused with PROFILE_MISMATCH, kind type-not-bindable.",
       "properties": {
-        "processName": {
+        "id": {
           "type": "string",
-          "minLength": 5,
-          "maxLength": 260,
-          "pattern": "^[^\\\\/:*?\"<>|]+\\.exe$"
+          "pattern": "^[A-Za-z0-9._-]{1,128}$"
+        },
+        "type": {
+          "enum": [
+            "asio-client",
+            "physical-input",
+            "physical-output",
+            "test-signal",
+            "wasapi-capture",
+            "wasapi-render",
+            "wasapi-endpoint-loopback",
+            "wasapi-process-loopback"
+          ]
+        },
+        "targetApplication": {
+          "type": "string",
+          "maxLength": 260
         },
         "inputChannels": {
           "type": "integer",
-          "minimum": 1,
+          "minimum": 0,
           "maximum": 256
         },
         "outputChannels": {
           "type": "integer",
-          "minimum": 1,
+          "minimum": 0,
           "maximum": 256
         }
       },
       "additionalProperties": false
     },
-    "applicationProfiles": {
+    "profileConnection": {
+      "type": "object",
+      "required": [
+        "sourceNodeId",
+        "sourceChannel",
+        "destinationNodeId",
+        "destinationChannel",
+        "gainDb",
+        "mute"
+      ],
+      "description": "A connection between two nodes of the profile, on 1-based channels within each node's counts. No connection is repeated.",
+      "properties": {
+        "sourceNodeId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sourceChannel": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        },
+        "destinationNodeId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "destinationChannel": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        },
+        "gainDb": {
+          "type": "number",
+          "minimum": -120,
+          "maximum": 24
+        },
+        "mute": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "profileGraph": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "nodes",
+        "connections"
+      ],
+      "description": "A profile: a free name, nodes and the connections between them. Saved and loaded by hand; never created, matched or applied automatically.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,128}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "nodes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "items": {
+            "$ref": "#/definitions/profileNode"
+          }
+        },
+        "connections": {
+          "type": "array",
+          "maxItems": 4096,
+          "items": {
+            "$ref": "#/definitions/profileConnection"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "profileCatalogue": {
       "type": "object",
       "required": [
         "profiles"
@@ -2298,53 +2781,258 @@
         "profiles": {
           "type": "array",
           "items": {
-            "$ref": "#/definitions/applicationProfile"
-          },
-          "uniqueItems": true
+            "$ref": "#/definitions/profileGraph"
+          }
         }
       },
       "additionalProperties": false
     },
-    "replaceApplicationProfiles": {
-      "$ref": "#/definitions/applicationProfiles"
+    "profileBinding": {
+      "description": "The user's explicit choice of what carries a node: a process (pid + processStart) for an asio-client node, a physical driver for a physical-input or physical-output node. A test-signal node takes none. Every other node must be bound: nothing is ever bound without a binding.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "nodeId",
+            "pid",
+            "processStart"
+          ],
+          "properties": {
+            "nodeId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "pid": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "processStart": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "nodeId",
+            "physicalDriverId"
+          ],
+          "properties": {
+            "nodeId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "physicalDriverId": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
     },
-    "profileRestartClient": {
+    "profileApplyRequest": {
       "type": "object",
       "required": [
-        "pid",
-        "processName"
+        "bindings"
       ],
       "properties": {
-        "pid": {
+        "bindings": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "$ref": "#/definitions/profileBinding"
+          }
+        },
+        "expectedConfigurationRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "acceptProposalId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The proposalId of a PROFILE_ADAPTATION_REQUIRED answer: applies exactly that proposal, refused with PROPOSAL_STALE when the profile, the bindings or a bound process's channel counts changed since, or when the proposal is unknown or already used."
+        }
+      },
+      "additionalProperties": false
+    },
+    "profileApplyResult": {
+      "type": "object",
+      "required": [
+        "waitingForClientReset",
+        "connectionCount"
+      ],
+      "description": "waitingForClientReset false: every absent connection was created in one configuration revision. true: the imposed channels were announced to the bound clients; the connections are created (one revision) only once each client has really opened them, and the wait is listed in state.pendingProfileApplications until then.",
+      "properties": {
+        "waitingForClientReset": {
+          "type": "boolean"
+        },
+        "connectionCount": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "profileChannelChange": {
+      "type": "object",
+      "required": [
+        "process",
+        "imposed"
+      ],
+      "properties": {
+        "process": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "imposed": {
           "type": "integer",
           "minimum": 1
-        },
-        "processName": {
-          "type": "string",
-          "minLength": 1
         }
       },
       "additionalProperties": false
     },
-    "applicationProfilesUpdate": {
+    "profileApplyError": {
       "type": "object",
       "required": [
-        "profiles",
-        "restartRequiredClients"
+        "code",
+        "message"
+      ],
+      "description": "PROFILE_MISMATCH and PROFILE_PROCESS_MISMATCH (only executable names differ) list the differences per node in nodes (kind: not-bound, node-type, type-not-bindable, unknown-node, bound-twice, process-absent, process-name, endpoint-unavailable). PROFILE_ADAPTATION_REQUIRED gives proposalId and, for each bound asio-client node, its current (process) and imposed channel counts; nothing is moved or dropped. Nothing is applied with any of these errors.",
+      "properties": {
+        "code": {
+          "enum": [
+            "PROFILE_MISMATCH",
+            "PROFILE_PROCESS_MISMATCH",
+            "PROFILE_ADAPTATION_REQUIRED",
+            "PROPOSAL_STALE",
+            "PROFILE_NOT_FOUND",
+            "CONFIGURATION_CONFLICT",
+            "INVALID_PROFILE_APPLICATION",
+            "PROFILE_STORE_FAILED",
+            "AUDIO_CONFIGURATION_FAILED"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "proposalId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "nodeId",
+                  "kind",
+                  "message"
+                ],
+                "properties": {
+                  "nodeId": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "not-bound",
+                      "node-type",
+                      "type-not-bindable",
+                      "unknown-node",
+                      "bound-twice",
+                      "process-absent",
+                      "process-name",
+                      "endpoint-unavailable"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "nodeId",
+                  "inputChannels",
+                  "outputChannels"
+                ],
+                "properties": {
+                  "nodeId": {
+                    "type": "string"
+                  },
+                  "inputChannels": {
+                    "$ref": "#/definitions/profileChannelChange"
+                  },
+                  "outputChannels": {
+                    "$ref": "#/definitions/profileChannelChange"
+                  }
+                },
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "pendingProfileApplication": {
+      "type": "object",
+      "required": [
+        "profileId",
+        "nodes",
+        "connectionCount"
       ],
       "properties": {
-        "profiles": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/applicationProfile"
-          },
-          "uniqueItems": true
+        "profileId": {
+          "type": "string"
         },
-        "restartRequiredClients": {
+        "nodes": {
           "type": "array",
           "items": {
-            "$ref": "#/definitions/profileRestartClient"
+            "type": "object",
+            "required": [
+              "nodeId",
+              "pid",
+              "processStart",
+              "inputChannels",
+              "outputChannels"
+            ],
+            "properties": {
+              "nodeId": {
+                "type": "string"
+              },
+              "pid": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "processStart": {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              },
+              "inputChannels": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 256
+              },
+              "outputChannels": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 256
+              }
+            },
+            "additionalProperties": false
           }
+        },
+        "connectionCount": {
+          "type": "integer",
+          "minimum": 0
         }
       },
       "additionalProperties": false
@@ -2447,6 +3135,9 @@
             },
             "wasapiBridges": {
               "$ref": "#/definitions/wasapiBridgeConfigurations"
+            },
+            "defaultClientChannels": {
+              "$ref": "#/definitions/defaultClientChannels"
             },
             "physicalDriverId": {
               "type": [
@@ -2755,7 +3446,7 @@
         "processStart": {
           "type": "string",
           "pattern": "^[1-9][0-9]*$",
-          "description": "Process creation time in FILETIME ticks, as routingProcessStart."
+          "description": "Process creation time in FILETIME ticks, as virtualDrivers[].clients[].processStart."
         },
         "processName": {
           "type": "string",
@@ -2786,15 +3477,56 @@
           "minimum": 1,
           "maximum": 4294967295
         },
+        "processStart": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*$",
+          "description": "Process creation time in FILETIME ticks, as virtualDrivers[].clients[].processStart. Optional: when present, with processId it is the client identity and the engine rejects a report whose pair does not match an attached client; when absent, the client attached under processId is used."
+        },
         "processName": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 260
+          "maxLength": 260,
+          "description": "Display text only; never checked against the attached client."
         },
         "displayName": {
           "type": "string",
           "minLength": 1,
           "maxLength": 260
+        },
+        "cables": {
+          "type": "array",
+          "maxItems": 64,
+          "description": "Optional cables the client declares. Each becomes an ordinary connection (no owner is recorded) in one new configuration revision; a cable already present (same source and destination, either ID form) is silently not added, and publishing without a cable never removes it. A cable end that is not available now (a virtual port its process has not open, an absent device) refuses the whole publication with ENDPOINT_UNAVAILABLE: nothing is added and the routing is not applied. The engine generates connection IDs.",
+          "items": {
+            "type": "object",
+            "required": [
+              "sourceEndpointId",
+              "destinationEndpointId",
+              "gainDb",
+              "mute"
+            ],
+            "properties": {
+              "sourceEndpointId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "destinationEndpointId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "gainDb": {
+                "type": "number",
+                "minimum": -120,
+                "maximum": 24
+              },
+              "mute": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
         },
         "attachment": {
           "description": "Plug-in insert attached to a host. The client sends kind, label and transport. The plug-in process is the client's parent, or the ancestor named by pluginProcess. The engine resolves it and hostApplication (the plug-in process's parent) once at publication, each parent created no later than its child, and adds processName to both. Reports carry hostApplication and verified, which the engine sets: true while Windows reports the exit of the client, the plug-in process and the host, false when it denies waiting for one of them. The report is removed as soon as a followed process exits.",
@@ -3048,6 +3780,88 @@
       },
       "additionalProperties": false
     },
+    "pwarClientStartCommand": {
+      "description": "Start the supervised network audio client (PwarAsioClient.exe) on the TimoxVasio ASIO endpoint. protocol pwar (default) uses PWAR packets for a PWAR Linux peer; rtp uses RTP L24 big-endian stereo 48 kHz, payload type 127, 48 frames per packet, for PipeWire libpipewire-module-rtp-source/rtp-sink. Errors: INVALID_PWAR_CLIENT_CONFIGURATION, AUDIO_ENGINE_NOT_RUNNING, PWAR_CLIENT_START_FAILED. The result carries accepted and client (same object as GET /api/v1/pwar/client).",
+      "type": "object",
+      "required": [
+        "id",
+        "command",
+        "payload"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "command": {
+          "const": "pwar.client.start"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "localAddress",
+            "localPort",
+            "peerAddress",
+            "peerPort",
+            "maxQueueMs"
+          ],
+          "properties": {
+            "localAddress": {
+              "type": "string",
+              "description": "IPv4 address to listen on; 0.0.0.0 for all interfaces"
+            },
+            "localPort": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "peerAddress": {
+              "type": "string",
+              "description": "IPv4 address of the Linux peer; only its datagrams are accepted"
+            },
+            "peerPort": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "maxQueueMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2000
+            },
+            "protocol": {
+              "enum": [
+                "pwar",
+                "rtp"
+              ],
+              "default": "pwar"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "pwarClientStopCommand": {
+      "description": "Stop the supervised network audio client. Errors: INVALID_PWAR_CLIENT_COMMAND, PWAR_CLIENT_STOP_FAILED.",
+      "type": "object",
+      "required": [
+        "id",
+        "command"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "command": {
+          "const": "pwar.client.stop"
+        }
+      },
+      "additionalProperties": false
+    },
     "clientCommand": {
       "oneOf": [
         {
@@ -3085,6 +3899,12 @@
         },
         {
           "$ref": "#/definitions/performanceMeasurementsSetCommand"
+        },
+        {
+          "$ref": "#/definitions/pwarClientStartCommand"
+        },
+        {
+          "$ref": "#/definitions/pwarClientStopCommand"
         }
       ]
     },
@@ -3113,6 +3933,10 @@
               "properties": {
                 "accepted": {
                   "const": true
+                },
+                "client": {
+                  "type": "object",
+                  "description": "pwar.client.start/stop: supervisor snapshot"
                 }
               },
               "additionalProperties": false
@@ -3297,6 +4121,23 @@
                 }
               },
               "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "event",
+            "payload"
+          ],
+          "description": "Sent once with state started when a pair of points becomes contested (see contestedConnections), not on each later alternation of the same episode, and once with state ended when it leaves contestedConnections, at the instant its window passes. The engine also writes the journal lines Connexion disputée : <source> → <destination> (...) and Connexion disputée terminée : <source> → <destination>. Nothing is blocked.",
+          "properties": {
+            "event": {
+              "const": "routes.contested"
+            },
+            "payload": {
+              "$ref": "#/definitions/contestedConnectionEvent"
             }
           },
           "additionalProperties": false

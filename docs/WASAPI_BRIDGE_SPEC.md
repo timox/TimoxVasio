@@ -605,7 +605,7 @@ Règles de validation, dans l'ordre :
 | Plusieurs ponts `master`, ou `master` avec `physicalDriverId` non nul, ou ni l'un ni l'autre alors que des routes existent | `INVALID_CONFIGURATION` |
 | `processLoopback` sur une version Windows non prise en charge | Le pont reste indisponible avec une erreur visible ; aucune capture ne démarre |
 | Endpoint `wasapi:<id>:...` dont le pont n'est pas dans `wasapiBridges` | `UNKNOWN_BRIDGE` |
-| Canal au-delà de `channels` du pont | `UNKNOWN_ENDPOINT` |
+| Canal au-delà de `channels` du pont | `ENDPOINT_UNAVAILABLE` |
 | Liaison hors du tableau 5.4 | `INVALID_ROUTE_DIRECTION` |
 | Périphérique explicite introuvable | accepté, pont en `deviceLost` |
 | Mode exclusif refusé par Windows ou format non pris en charge | `WASAPI_EXCLUSIVE_UNAVAILABLE`, `WASAPI_FORMAT_UNSUPPORTED` (uniquement en `master` ; en `slave`, le pont passe en `error` sans bloquer le moteur) |

@@ -597,7 +597,7 @@ Validation rules, in order:
 | Several `master` bridges, or `master` with a non-null `physicalDriverId`, or neither while routes exist | `INVALID_CONFIGURATION` |
 | `processLoopback` on an unsupported Windows version | The bridge remains unavailable with a visible error; capture never starts |
 | Endpoint `wasapi:<id>:...` whose bridge is not in `wasapiBridges` | `UNKNOWN_BRIDGE` |
-| Channel beyond the bridge's `channels` | `UNKNOWN_ENDPOINT` |
+| Channel beyond the bridge's `channels` | `ENDPOINT_UNAVAILABLE` |
 | Link outside table 5.4 | `INVALID_ROUTE_DIRECTION` |
 | Explicit device not found | accepted, bridge in `deviceLost` |
 | Exclusive mode refused by Windows or unsupported format | `WASAPI_EXCLUSIVE_UNAVAILABLE`, `WASAPI_FORMAT_UNSUPPORTED` (only for `master`; for `slave`, the bridge enters `error` without blocking the engine) |

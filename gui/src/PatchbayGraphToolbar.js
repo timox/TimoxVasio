@@ -11,7 +11,6 @@ const toolbarIcons = {
     search: 'M12 8a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0Zm-1.3 3.2L16 16.5',
     expand: 'm6 7 4-4 4 4M6 13l4 4 4-4M3 10h14',
     graph: 'M2.5 3.5h5v5h-5zM12.5 11.5h5v5h-5zM7.5 6H15v5.5',
-    profiles: 'M2.5 3.5h15v13h-15zM4.5 13c.4-1.5 1.3-2.5 2.5-2.5s2.1 1 2.5 2.5M12 7h3m-3 3h3m-3 3h2M8.5 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z',
     minus: 'M5 10h10',
     plus: 'M5 10h10M10 5v10',
     recenter: 'M3 7V3h4m6 0h4v4m0 6v4h-4m-6 0H3v-4m4-6h6v6H7z',
@@ -40,12 +39,11 @@ export function PatchbayViewportControls({ onZoomOut, onZoomIn, onRecenter, onAu
 
 export default function PatchbayGraphToolbar({
     filtersActive, onClearFilters, onExpandAll, onCollapseAll, onRevealConnection,
-    hasSelection, onCancelSelection, onResetLayout, profileCount, onShowProfiles, children,
+    hasSelection, onCancelSelection, onResetLayout, children,
     onZoomOut, onZoomIn, onRecenter, onAutoArrange, hasNodes, viewTabs, graphVisible = true,
     configurationActions, configurationNotice,
 }) {
     const engineSession = useEngineSession();
-    const confirmedProfileCount = engineSession?.confirmedProfiles.length ?? profileCount;
     const toolbarRef = useRef(null);
     const disclosureGroup = useId();
 
@@ -113,11 +111,6 @@ export default function PatchbayGraphToolbar({
                     </div>
                 </details>
             </div>
-            <button type="button" className="patchbay-toolbar-control patchbay-profile-button" onClick={onShowProfiles}
-                aria-haspopup="dialog" title="Manage saved application profiles">
-                <ToolbarIcon icon="profiles" />
-                <span>Profiles</span><span className="patchbay-profile-count">{confirmedProfileCount}</span>
-            </button>
         </div>
         <PatchbayViewportControls {...{ onZoomOut, onZoomIn, onRecenter, onAutoArrange, hasNodes }} /></>}
         {engineSession && <div className="patchbay-configuration-actions">

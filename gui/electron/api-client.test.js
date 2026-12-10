@@ -25,28 +25,30 @@ test('retries a dropped connection-recovery read once', async () => {
 });
 
 async function createApiFixture() {
-    const state = { apiVersion: '1.0', engine: { state: 'stopped' }, routes: [] };
+    const state = { apiVersion: '2.0', engine: { state: 'stopped' }, routes: [] };
     const drivers = { physicalDrivers: [], virtualDrivers: [] };
-    const applicationProfiles = { profiles: [{ processName: 'mixxx.exe', inputChannels: 255, outputChannels: 255 }] };
+    const profile = { id: 'live', name: 'Live set', nodes: [], connections: [] };
+    const profileRequests = [];
     const diagnostics = { level: 'info', entries: [] };
     let diagnosticLevel = 'info';
-    let submittedProfiles = null;
     const server = http.createServer((request, response) => {
         response.setHeader('content-type', 'application/json');
         if (request.url === '/api/v1/state') response.end(JSON.stringify(state));
         else if (request.url === '/api/v1/drivers') response.end(JSON.stringify(drivers));
         else if (request.url === '/api/v1/wasapi-devices') response.end(JSON.stringify({ wasapiDevices: [], wasapiInventoryError: 'Endpoint service unavailable' }));
-        else if (request.url === '/api/v1/application-profiles' && request.method === 'GET')
-            response.end(JSON.stringify(applicationProfiles));
-        else if (request.url === '/api/v1/application-profiles' && request.method === 'PUT') {
+        else if (request.url.startsWith('/api/v1/profiles')) {
             const chunks = [];
             request.on('data', chunk => chunks.push(chunk));
             request.on('end', () => {
-                submittedProfiles = JSON.parse(Buffer.concat(chunks).toString());
-                response.end(JSON.stringify({
-                    profiles: submittedProfiles.profiles,
-                    restartRequiredClients: [{ pid: 42, processName: 'AudioApp.exe' }]
-                }));
+                const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined;
+                profileRequests.push({ method: request.method, url: request.url, body });
+                if (request.method === 'DELETE' && request.url.endsWith('/missing')) { response.statusCode = 404; response.end('Not found'); }
+                else if (request.method === 'DELETE') { response.statusCode = 204; response.end(); }
+                else if (request.url.endsWith('/apply')) {
+                    response.statusCode = 409;
+                    response.end(JSON.stringify({ code: 'PROFILE_ADAPTATION_REQUIRED', message: 'Channel counts differ', proposalId: 'p1', nodes: [] }));
+                }
+                else response.end(JSON.stringify(request.method === 'PUT' ? body : { profiles: [profile] }));
             });
         }
         else if (request.url.startsWith('/api/v1/diagnostics') && request.method === 'GET')
@@ -85,8 +87,7 @@ async function createApiFixture() {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const port = server.address().port;
     return {
-        state, drivers, applicationProfiles,
-        getSubmittedProfiles: () => submittedProfiles,
+        state, drivers, profile, profileRequests,
         client: new ApiClient({ baseUrl: `http://127.0.0.1:${port}`, webSocketUrl: `ws://127.0.0.1:${port}/api/v1/ws`, WebSocket }),
         close: async () => {
             for (const socket of connections) socket.terminate();
@@ -149,17 +150,23 @@ test('WASAPI inventory refresh uses its documented route and retains discovery e
     } finally { await fixture.close(); }
 });
 
-test('application profiles use the documented GET and complete-replacement PUT routes', async () => {
+test('profiles use the documented catalogue, save, delete and apply routes and keep engine answers whole', async () => {
     const fixture = await createApiFixture();
-    const profiles = [{ processName: 'mixxx.exe', inputChannels: 255, outputChannels: 192 }];
     try {
-        assert.deepEqual(await fixture.client.getApplicationProfiles(), fixture.applicationProfiles);
-        const result = await fixture.client.replaceApplicationProfiles(profiles);
-        assert.deepEqual(fixture.getSubmittedProfiles(), { profiles });
-        assert.deepEqual(result, {
-            profiles,
-            restartRequiredClients: [{ pid: 42, processName: 'AudioApp.exe' }]
-        });
+        assert.deepEqual(await fixture.client.listProfiles('live set'), { status: 200, body: { profiles: [fixture.profile] } });
+        assert.deepEqual(await fixture.client.saveProfile(fixture.profile), { status: 200, body: fixture.profile });
+        assert.deepEqual(await fixture.client.deleteProfile('live'), { status: 204, body: null });
+        const request = { bindings: [{ nodeId: 'a', pid: 4, processStart: '9' }], expectedConfigurationRevision: 2 };
+        assert.deepEqual(await fixture.client.applyProfile('live', request), { status: 409,
+            body: { code: 'PROFILE_ADAPTATION_REQUIRED', message: 'Channel counts differ', proposalId: 'p1', nodes: [] } });
+        assert.deepEqual(fixture.profileRequests, [
+            { method: 'GET', url: '/api/v1/profiles?query=live+set', body: undefined },
+            { method: 'PUT', url: '/api/v1/profiles/live', body: fixture.profile },
+            { method: 'DELETE', url: '/api/v1/profiles/live', body: undefined },
+            { method: 'POST', url: '/api/v1/profiles/live/apply', body: request }]);
+        assert.equal(typeof fixture.client.getApplicationProfiles, 'undefined');
+        // A plain-text error keeps its HTTP status.
+        assert.deepEqual(await fixture.client.deleteProfile('missing'), { status: 404, body: { message: 'Not found' } });
     } finally { await fixture.close(); }
 });
 

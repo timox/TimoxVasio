@@ -53,7 +53,7 @@ async function launch(ownsLock, isPackaged = true, appData = '/app-data', pwarIn
                 async applyConfiguration() { if (configurationError) throw configurationError; return { accepted: true }; }
             } };
             if (name === './engine-discovery') return { discoverEngine: async (_fetch, options) => { calls.fetch++; calls.discoveryOptions = options;
-                assert.equal(options.requiredApiVersion, '1.1');
+                assert.equal(options.requiredApiVersion, '2.0');
                 assert.equal(options.requiredEngineVersion, require('../artifacts.lock.json').release.engine.version);
                 assert.match(options.requiredEngineRevision, /^[a-f0-9]{40}$/); return 52525; } };
             return require(name);

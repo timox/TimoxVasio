@@ -4,7 +4,7 @@ const { version } = packageInfo;
 
 const releaseInfo = {
     product: { name: 'TimoxVasio', version },
-    apiVersion: '1.1',
+    apiVersion: '2.0',
     components: [
         { id: 'gui', label: 'Interface GUI', version, revision: null, description: 'Interface Electron/React' },
         { id: 'engine', label: 'Moteur audio', version: '1.3.4', revision: null, description: 'Moteur et API' },

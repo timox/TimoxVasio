@@ -133,47 +133,51 @@ void testAnalysis() {
 nlohmann::json sampleState() {
     return nlohmann::json::parse(R"({
       "engine": {"physicalDriverId": "asio:Focusrite", "sampleRate": 48000, "bufferFrames": 128},
-      "virtualDrivers": [{"id": "TimoxVasio", "clients": [{"pid": 7, "processName": "Reaper.exe"}]}],
-      "configuredRoutes": [{"id": "r1", "sourceEndpointId": "virtual:TimoxVasio:app:Reaper.exe:output:1",
+      "virtualDrivers": [{"id": "TimoxVasio", "clients": [{"pid": 7, "processName": "Reaper.exe",
+        "inputChannels": [1, 2], "outputChannels": [1, 2]}]}],
+      "configuredRoutes": [{"id": "r1", "sourceEndpointId": "virtual:TimoxVasio:7@1000:output:1",
         "destinationEndpointId": "asio:Focusrite:output:1", "gainDb": 0, "mute": false}]
     })");
 }
 
+// The state once the bench (pid 9) has opened ASIO with channel 3 in both directions.
+nlohmann::json openedState() {
+    auto state = sampleState();
+    state["virtualDrivers"][0]["clients"].push_back({{"pid", 9}, {"processName", "vasio-bench.exe"},
+        {"inputChannels", nlohmann::json::array({3})}, {"outputChannels", nlohmann::json::array({3})}});
+    return state;
+}
+
 void testPlan() {
-    const auto profiles = nlohmann::json::parse(R"({"profiles": [
-        {"processName": "Reaper.exe", "inputChannels": 2, "outputChannels": 2}]})");
-    auto plan = planLoopbackRoute(sampleState(), profiles, "vasio-bench.exe", 3, "bench-1");
-    expect(plan.ok, "plan succeeds");
-    expect(plan.temporaryConfiguration["routes"].size() == 2, "temporary route appended");
+    // Before ASIO is opened: only the configuration to restore; no route, no profile.
+    auto plan = planLoopbackConfiguration(sampleState());
+    expect(plan.ok, "configuration plan succeeds");
     expect(plan.originalConfiguration["routes"].size() == 1, "original routes preserved");
-    expect(plan.route["sourceEndpointId"] == "virtual:TimoxVasio:app:vasio-bench.exe:output:3", "source endpoint");
-    expect(plan.route["destinationEndpointId"] == "virtual:TimoxVasio:app:vasio-bench.exe:input:3", "destination endpoint");
+    expect(plan.temporaryConfiguration == plan.originalConfiguration, "no route before ASIO is open");
     expect(!plan.temporaryConfiguration.contains("clockSource"), "clock source omitted to preserve it");
-    expect(plan.profilesChanged && plan.temporaryProfiles.size() == 2, "profile added");
-    expect(plan.originalProfiles.size() == 1, "original profiles preserved");
 
-    const auto existing = nlohmann::json::parse(R"({"profiles": [
-        {"processName": "VASIO-BENCH.EXE", "inputChannels": 8, "outputChannels": 8}]})");
-    plan = planLoopbackRoute(sampleState(), existing, "vasio-bench.exe", 3, "bench-1");
-    expect(plan.ok && !plan.profilesChanged, "sufficient profile left unchanged");
+    // After ASIO is opened: the route uses the pid the engine reports for this process.
+    expect(addLoopbackRoute(plan, openedState(), 9, 3, "bench-1"), "route planned once ASIO is open");
+    expect(plan.temporaryConfiguration["routes"].size() == 2, "temporary route appended");
+    expect(plan.originalConfiguration["routes"].size() == 1, "original routes still preserved");
+    expect(plan.route["sourceEndpointId"] == "virtual:TimoxVasio:9:output:3", "source endpoint by pid");
+    expect(plan.route["destinationEndpointId"] == "virtual:TimoxVasio:9:input:3", "destination endpoint by pid");
+    expect(plan.route.dump().find("app:") == std::string::npos, "never an executable-name endpoint");
 
-    auto busy = sampleState();
-    busy["virtualDrivers"][0]["clients"].push_back({{"pid", 9}, {"processName", "vasio-bench.exe"}});
-    expect(!planLoopbackRoute(busy, existing, "vasio-bench.exe", 1, "b").ok, "refuses when already attached");
-
-    auto routed = sampleState();
-    routed["configuredRoutes"].push_back({{"id", "x"},
-        {"sourceEndpointId", "virtual:TimoxVasio:app:vasio-bench.exe:output:1"},
-        {"destinationEndpointId", "asio:Focusrite:output:2"}, {"gainDb", 0}, {"mute", false}});
-    expect(!planLoopbackRoute(routed, existing, "vasio-bench.exe", 1, "b").ok, "refuses a routed channel");
+    auto notOpen = planLoopbackConfiguration(sampleState());
+    expect(!addLoopbackRoute(notOpen, sampleState(), 9, 3, "b"), "refuses before the process is attached");
+    auto otherChannel = planLoopbackConfiguration(sampleState());
+    expect(!addLoopbackRoute(otherChannel, openedState(), 9, 4, "b"), "refuses a channel the process has not opened");
+    auto sameId = planLoopbackConfiguration(sampleState());
+    expect(!addLoopbackRoute(sameId, openedState(), 9, 3, "r1"), "refuses an existing route id");
 
     auto stopped = sampleState();
     stopped["engine"]["sampleRate"] = nullptr;
-    expect(!planLoopbackRoute(stopped, existing, "vasio-bench.exe", 1, "b").ok, "refuses without a format");
+    expect(!planLoopbackConfiguration(stopped).ok, "refuses without a format");
 
     auto software = sampleState();
     software["engine"]["physicalDriverId"] = nullptr;
-    plan = planLoopbackRoute(software, existing, "vasio-bench.exe", 1, "b");
+    plan = planLoopbackConfiguration(software);
     expect(plan.ok && plan.temporaryConfiguration["physicalDriverId"].is_null(), "software clock preserved");
 }
 

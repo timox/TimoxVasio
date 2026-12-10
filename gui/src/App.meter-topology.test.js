@@ -9,7 +9,7 @@ jest.mock('./RoutingPatchbay', () => props =>
 
 const endpointId = 'virtual:TimoxVasio:42:output:1';
 const initialState = {
-    apiVersion: '1.1',
+    apiVersion: '2.0',
     engine: { state: 'running', clockSource: { kind: 'software' }, physicalDriverId: '', sampleRate: 48000, bufferFrames: 128 },
     physicalDrivers: [],
     virtualDrivers: [{ id: 'TimoxVasio', channelsPerDirection: 256,
@@ -25,7 +25,6 @@ async function withApp(check) {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     window.localStorage.clear();
     window.vasio = { getState: jest.fn().mockResolvedValue(initialState),
-        getApplicationProfiles: jest.fn().mockResolvedValue({ profiles: [] }),
         getDiagnostics: jest.fn().mockResolvedValue({ level: 'info', entries: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}) };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}), onEngineDiagnostic: jest.fn(() => () => {}) };

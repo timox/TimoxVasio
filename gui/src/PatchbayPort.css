@@ -7,6 +7,20 @@
 .patchbay .patchbay-flow .patchbay-port:is(:hover, .selected, .route-selected):not(:disabled) { background: var(--accent-surface); }
 .patchbay .patchbay-flow .patchbay-port:disabled { background: var(--surface-inset); }
 .patchbay .patchbay-flow .patchbay-port.linked { background: var(--accent-surface); }
+/* While a cable is drawn: the whole row of an allowed destination is the handle's drop area. */
+.patchbay .patchbay-flow .patchbay-port.drop-target .patchbay-flow-handle::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: var(--patchbay-node-width);
+    height: var(--port-height);
+    transform: translateY(-50%);
+    z-index: 1; /* above the positioned meter of the row */
+}
+.patchbay .patchbay-flow .patchbay-port.drop-target:hover {
+    background: color-mix(in srgb, var(--block-tint, var(--routing-process)) 18%, var(--surface-card));
+}
 .patchbay .patchbay-flow .patchbay-port-group li + li { border-top: var(--length-1) solid var(--border-subtle); }
 
 .patchbay .patchbay-flow .patchbay-flow-handle.react-flow__handle {
@@ -33,6 +47,15 @@
     width: var(--meter-port-width);
     height: var(--meter-port-height);
     background: var(--meter-track);
+    position: relative;
 }
-.patchbay .patchbay-flow .patchbay-signal-meter-track > span { background: var(--meter-idle); }
-.patchbay .patchbay-flow .patchbay-signal-meter.present .patchbay-signal-meter-track > span { background: var(--meter-present); }
+.patchbay .patchbay-flow .patchbay-signal-meter-track > .patchbay-signal-meter-level { background: var(--meter-idle); }
+.patchbay .patchbay-flow .patchbay-signal-meter.present .patchbay-signal-meter-track > .patchbay-signal-meter-level { background: var(--meter-present); }
+.patchbay .patchbay-flow .patchbay-signal-meter-track > .patchbay-signal-meter-hold {
+    position: absolute;
+    top: 50%;
+    width: var(--meter-hold-width);
+    height: var(--meter-hold-height);
+    transform: translate(-50%, -50%);
+    background: var(--meter-hold);
+}

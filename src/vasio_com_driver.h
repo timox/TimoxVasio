@@ -10,7 +10,6 @@
 #include <atomic>
 #include <thread>
 #include "audio_transport.h"
-#include "vasio_compatibility_profile.h"
 #include "combase.h"
 #include "iasiodrv.h"
 
@@ -56,11 +55,14 @@ private:
     };
 
     void callbackLoop() noexcept;
+    void readAnnouncedChannels() noexcept;
+    bool announcedChannelsChanged() const noexcept;
     bool joinCallbackWorker(bool onlyIfStopped = false) noexcept;
     static DWORD WINAPI reapCallbackWorker(void* context) noexcept;
     static DWORD WINAPI deliverResetRequest(void* context) noexcept;
 
     int driverId_;
+    // The engine's counts once it attached this client; kChannelCount until then.
     long announcedInputChannels_ = static_cast<long>(AudioClientMapping::kChannelCount);
     long announcedOutputChannels_ = static_cast<long>(AudioClientMapping::kChannelCount);
     char name_[32]{};

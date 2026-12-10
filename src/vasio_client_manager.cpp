@@ -10,7 +10,7 @@
 #include <vector>
 
 namespace {
-// "renoise.exe pid 1234 instance 2" for the engine log.
+// "renoise.exe pid 1234" for the engine log.
 std::string describeClient(const VasioClientInfo& info) {
     std::string name;
     const int size = WideCharToMultiByte(CP_UTF8, 0, info.processName.c_str(), -1, nullptr, 0, nullptr, nullptr);
@@ -18,13 +18,18 @@ std::string describeClient(const VasioClientInfo& info) {
         name.resize(static_cast<size_t>(size - 1));
         WideCharToMultiByte(CP_UTF8, 0, info.processName.c_str(), -1, name.data(), size, nullptr, nullptr);
     }
-    return (name.empty() ? std::string("?") : name) + " pid " + std::to_string(info.processId) +
-        " instance " + std::to_string(info.instanceIndex);
+    return (name.empty() ? std::string("?") : name) + " pid " + std::to_string(info.processId);
 }
 }
 
 namespace {
 void CALLBACK wakeOnExit(PVOID changeEvent, BOOLEAN) { SetEvent(static_cast<HANDLE>(changeEvent)); }
+
+void unwatch(HANDLE& process, HANDLE& exitWait) noexcept {
+    if (exitWait) UnregisterWaitEx(exitWait, INVALID_HANDLE_VALUE);
+    if (process) CloseHandle(process);
+    exitWait = process = nullptr;
+}
 
 std::uint64_t processCreationTime(std::uint32_t pid) noexcept {
     HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
@@ -37,6 +42,26 @@ std::uint64_t processCreationTime(std::uint32_t pid) noexcept {
     time.HighPart = created.dwHighDateTime;
     return valid ? time.QuadPart : 0;
 }
+}
+
+bool VasioClientManager::ProcessEnded(const ClientIdentity& identity) noexcept {
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, identity.pid);
+    if (!process) return GetLastError() == ERROR_INVALID_PARAMETER;   // no process has this pid
+    FILETIME created{}, exited{}, kernel{}, user{};
+    DWORD exitCode = 0;
+    const bool timed = GetProcessTimes(process, &created, &exited, &kernel, &user) != FALSE;
+    const bool coded = GetExitCodeProcess(process, &exitCode) != FALSE;
+    CloseHandle(process);
+    if (!timed) return false;
+    ULARGE_INTEGER time{};
+    time.LowPart = created.dwLowDateTime;
+    time.HighPart = created.dwHighDateTime;
+    return time.QuadPart != identity.processStart || (coded && exitCode != STILL_ACTIVE);
+}
+
+std::vector<EndedVasioClient> VasioClientManager::TakeEndedClients() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return std::exchange(ended_, {});
 }
 
 VasioClientManager::~VasioClientManager() {
@@ -72,6 +97,8 @@ void VasioClientManager::Stop() {
         Release(client);
     }
     clients_.clear();
+    for (auto& entry : released_) unwatch(entry.process, entry.exitWait);
+    released_.clear();
     if (stopEvent_) CloseHandle(stopEvent_);
     if (changeEvent_) CloseHandle(changeEvent_);
     stopEvent_ = changeEvent_ = nullptr;
@@ -85,9 +112,7 @@ void VasioClientManager::WatchExit(Client& client) noexcept {
 }
 
 void VasioClientManager::Release(Client& client) noexcept {
-    if (client.exitWait) UnregisterWaitEx(client.exitWait, INVALID_HANDLE_VALUE);
-    if (client.process) CloseHandle(client.process);
-    client.exitWait = client.process = nullptr;
+    unwatch(client.process, client.exitWait);
 }
 
 std::vector<VasioClientSnapshot> VasioClientManager::GetClientSnapshots() const {
@@ -117,37 +142,73 @@ void VasioClientManager::SetDriverConfiguration(
     }
 }
 
+std::pair<std::uint32_t, std::uint32_t> VasioClientManager::DefaultChannels() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return {defaultInputChannels_, defaultOutputChannels_};
+}
+
+void VasioClientManager::SetDefaultChannels(std::uint32_t inputs, std::uint32_t outputs) {
+    constexpr std::uint32_t limit = AudioClientMapping::kChannelCount;
+    // An invalid value keeps the previous valid one.
+    if (inputs < 1 || inputs > limit || outputs < 1 || outputs > limit) return;
+    std::lock_guard<std::mutex> lock(mutex_);
+    defaultInputChannels_ = inputs;
+    defaultOutputChannels_ = outputs;
+    const std::pair<long, long> announced{static_cast<long>(inputs), static_cast<long>(outputs)};
+    for (auto& client : clients_) {
+        if (overrides_.count({client.info.processId, client.control->ProcessCreationTime()})) continue;
+        if (client.control->AnnouncedChannels() == announced) continue;
+        // A running driver sees the change and asks its host for a reset.
+        if (client.control->SetAnnouncedChannels(announced.first, announced.second))
+            client.control->SignalClient();
+    }
+}
+
+bool VasioClientManager::SetClientChannels(std::uint32_t pid, std::uint64_t processStart,
+    std::uint32_t inputs, std::uint32_t outputs) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto target = std::find_if(clients_.begin(), clients_.end(), [&](const Client& c) {
+        return c.info.processId == pid && c.control->ProcessCreationTime() == processStart &&
+            c.control->EngineAttached();
+    });
+    if (target == clients_.end() ||
+        !target->control->SetAnnouncedChannels(static_cast<long>(inputs), static_cast<long>(outputs)))
+        return false;
+    overrides_[{pid, processStart}] = {inputs, outputs};
+    target->control->SignalClient();
+    return true;
+}
+
+std::optional<std::pair<std::uint32_t, std::uint32_t>> VasioClientManager::ClientChannels(
+    const ClientIdentity& identity) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto found = overrides_.find({identity.pid, identity.processStart});
+    if (found == overrides_.end()) return std::nullopt;
+    return found->second;
+}
+
+void VasioClientManager::ClearClientChannels(const ClientIdentity& identity) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!overrides_.erase({identity.pid, identity.processStart})) return;
+    for (auto& client : clients_)
+        if (client.info.processId == identity.pid && client.control->ProcessCreationTime() == identity.processStart &&
+            client.control->SetAnnouncedChannels(static_cast<long>(defaultInputChannels_),
+                static_cast<long>(defaultOutputChannels_)))
+            client.control->SignalClient();
+}
+
+// Under mutex_: the process ended; its override goes with it.
+void VasioClientManager::EndLocked(const EndedVasioClient& client) {
+    overrides_.erase({client.identity.pid, client.identity.processStart});
+    ended_.push_back(client);
+}
+
 // Reads the clients once at start, then only when a client reports a change or one exits.
 void VasioClientManager::Run() noexcept {
     const HANDLE waits[] = {stopEvent_, changeEvent_};
     do {
         try { Scan(); } catch (...) { /* Read again on the next change. */ }
     } while (WaitForMultipleObjects(2, waits, FALSE, INFINITE) == WAIT_OBJECT_0 + 1);
-}
-
-unsigned VasioClientManager::NextIndex(const std::wstring& name) const {
-    unsigned index = 1;
-    while (std::any_of(clients_.begin(), clients_.end(), [&](const Client& c) {
-        return !c.info.claimed && c.info.instanceIndex == index &&
-            _wcsicmp(c.info.processName.c_str(), name.c_str()) == 0;
-    })) ++index;
-    return index;
-}
-
-bool VasioClientManager::ClaimInstance(std::uint32_t pid, const std::string& creationTime, unsigned index) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    const auto target = std::find_if(clients_.begin(), clients_.end(), [&](const Client& c) {
-        return c.info.processId == pid && std::to_string(c.control->ProcessCreationTime()) == creationTime;
-    });
-    if (target == clients_.end() || !index || index > 65535) return false;
-    if (target->info.claimed) return target->info.instanceIndex == index;
-    for (const auto& c : clients_) {
-        if (c.info.claimed && c.info.instanceIndex == index &&
-            _wcsicmp(c.info.processName.c_str(), target->info.processName.c_str()) == 0) return false;
-    }
-    target->info.instanceIndex = index;
-    target->info.claimed = true;
-    return true;
 }
 
 void VasioClientManager::Scan() {
@@ -191,6 +252,7 @@ void VasioClientManager::Scan() {
             existingClients.erase(key);
             events.lines.push_back("Client removed: " + describeClient(client.info) +
                 " (PID reused: process creation time differs)");
+            EndLocked({{client.info.processId, client.control->ProcessCreationTime()}, client.info.processName});
             client.control->SetEngineAttached(false);
             client.control->SignalClient();
             Release(client);
@@ -223,6 +285,11 @@ void VasioClientManager::Scan() {
             mapping->SetPreferredBufferFrames(preferredBufferFrames_);
             mapping->SetBlockFrames(preferredBufferFrames_);
             if (sampleRate_) mapping->SetSampleRate(sampleRate_);
+            // A process with an override (e.g. a host recreating the driver after a reset) keeps it.
+            const auto own = overrides_.find({key.second, mapping->ProcessCreationTime()});
+            const auto counts = own != overrides_.end() ? own->second :
+                std::make_pair(defaultInputChannels_, defaultOutputChannels_);
+            mapping->SetAnnouncedChannels(static_cast<long>(counts.first), static_cast<long>(counts.second));
             mapping->SetEngineAttached(true);
             mapping->SignalClient();   // wakes the driver's init(), which waits for this attachment
             std::wstring processName;
@@ -231,8 +298,7 @@ void VasioClientManager::Scan() {
             });
             if (processEntry != processes.end()) processName = processEntry->szExeFile;
             auto control = std::shared_ptr<AudioClientMapping>(std::move(mapping));
-            const auto index = NextIndex(processName);
-            clients_.push_back({{key.first, key.second, std::move(processName), index},
+            clients_.push_back({{key.first, key.second, std::move(processName)},
                 control, control});
             WatchExit(clients_.back());
             events.lines.push_back("Client added: " + describeClient(clients_.back().info) + " (client mapping found)");
@@ -249,6 +315,21 @@ void VasioClientManager::Scan() {
                 client.info.driverId, client.info.processId, 0);
             if (!next || next->AudioEpoch() != published) continue;
             client.mapping = std::shared_ptr<AudioClientMapping>(std::move(next));
+        }
+        // Only this engine attaches its clients, and it detaches one only when removing it. A tracked,
+        // running client found detached was cleared by another process (another engine instance):
+        // attach it again, or its driver waits forever in init() and the host cannot reset it.
+        for (auto& client : clients_) {
+            if (client.control->EngineAttached() ||
+                client.control->PublishedClientState() == AudioClientMapping::ClientState::Detached) continue;
+            const bool running = std::any_of(processes.begin(), processes.end(), [&](const auto& entry) {
+                return entry.th32ProcessID == client.info.processId;
+            });
+            if (!running) continue;
+            client.control->SetEngineAttached(true);
+            client.control->SignalClient();
+            events.lines.push_back("Client re-attached: " + describeClient(client.info) +
+                " (its attachment was cleared by another process)");
         }
     }
 
@@ -267,9 +348,26 @@ void VasioClientManager::Scan() {
             (running ? " (driver released)" : " (process exited)"));
         client.control->SetEngineAttached(false);
         client.control->SignalClient();
-        Release(client);
+        const EndedVasioClient identity{{client.info.processId, client.control->ProcessCreationTime()},
+            client.info.processName};
+        if (!running) {
+            EndLocked(identity);
+            Release(client);
+        } else if (client.process && client.exitWait) {
+            // The process may open the driver again; only its exit ends it. Keep watching.
+            released_.push_back({identity, std::exchange(client.process, nullptr),
+                std::exchange(client.exitWait, nullptr)});
+        } else {
+            Release(client);
+        }
         return true;
     }), clients_.end());
+    released_.erase(std::remove_if(released_.begin(), released_.end(), [&](Released& entry) {
+        if (WaitForSingleObject(entry.process, 0) != WAIT_OBJECT_0) return false;
+        EndLocked(entry.client);
+        unwatch(entry.process, entry.exitWait);
+        return true;
+    }), released_.end());
     ++revision_;
     if (changedEvent_) SetEvent(changedEvent_);
     std::lock_guard<std::mutex> listenerLock(listenerMutex_);

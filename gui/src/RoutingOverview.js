@@ -19,11 +19,11 @@ function Availability({ title, className, endpoints, routedIds }) {
 }
 
 const clientEndpoints = (routes, client, direction) => {
-    const pidPrefix = `virtual:TimoxVasio:${client.pid}:${direction}:`;
-    const appPrefix = `virtual:timoxvasio:app:${client.processName.toLowerCase()}${client.routingInstance ? ':' + client.routingInstance : ''}:${direction}:`;
+    // A saved port names its process as <pid>@<processStart>; the pid alone is the live form.
+    const prefixes = [`virtual:TimoxVasio:${client.pid}:${direction}:`,
+        `virtual:TimoxVasio:${client.pid}@${client.processStart}:${direction}:`];
     const key = direction === 'output' ? 'sourceEndpointId' : 'destinationEndpointId';
-    return new Set(routes.map(route => route[key]).filter(id =>
-        id.startsWith(pidPrefix) || id.toLowerCase().startsWith(appPrefix)));
+    return new Set(routes.map(route => route[key]).filter(id => prefixes.some(prefix => id.startsWith(prefix))));
 };
 
 export default function RoutingOverview({ physicalDriver, virtualClients = [], routes = [], routeGroups = [] }) {

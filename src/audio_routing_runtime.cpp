@@ -140,10 +140,9 @@ std::unique_ptr<AudioRoutingRuntime> AudioRoutingRuntime::Create(AudioRoutingLay
             error = "VASIO client sample rate differs from the selected physical clock";
             return {};
         }
-        if (!client.mapping->EngineAttached()) {
-            error = "VASIO client is no longer attached to this engine";
-            return {};
-        }
+        // Detached (for instance by another engine process): skip it so other routes keep running;
+        // the client manager re-attaches it and the next reconcile includes it again.
+        if (!client.mapping->EngineAttached()) continue;
         AudioClientMapping::ChannelMask activeInputs{};
         AudioClientMapping::ChannelMask activeOutputs{};
         if (!client.mapping->GetActiveChannels(activeInputs, activeOutputs)) {

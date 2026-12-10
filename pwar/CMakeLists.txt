@@ -29,6 +29,13 @@ if(PWAR_BUILD_WINDOWS_CLIENT)
     set_tests_properties(PwarAsioClientVersion PROPERTIES PASS_REGULAR_EXPRESSION "Timox PWAR ${PWAR_VERSION}")
     add_test(NAME PwarAsioClientInvalidArguments COMMAND PwarAsioClient --seconds nope)
     set_tests_properties(PwarAsioClientInvalidArguments PROPERTIES WILL_FAIL TRUE)
+    set(PWAR_TEST_ARGS --driver-clsid {00000000-0000-0000-0000-000000000000} --peer 192.0.2.1 --seconds 1)
+    add_test(NAME PwarAsioClientHelpMentionsProtocol COMMAND PwarAsioClient --help)
+    set_tests_properties(PwarAsioClientHelpMentionsProtocol PROPERTIES PASS_REGULAR_EXPRESSION "--protocol pwar\\|rtp")
+    add_test(NAME PwarAsioClientInvalidProtocol COMMAND PwarAsioClient ${PWAR_TEST_ARGS} --protocol udp)
+    set_tests_properties(PwarAsioClientInvalidProtocol PROPERTIES PASS_REGULAR_EXPRESSION "Invalid arguments")
+    add_test(NAME PwarAsioClientAcceptsRtp COMMAND PwarAsioClient ${PWAR_TEST_ARGS} --protocol rtp)
+    set_tests_properties(PwarAsioClientAcceptsRtp PROPERTIES PASS_REGULAR_EXPRESSION "Cannot activate selected ASIO driver")
     add_custom_target(PwarBuildInfo ALL
         COMMAND ${CMAKE_COMMAND} "-DSOURCE_ROOT=${CMAKE_SOURCE_DIR}"
             "-DBINARY_FILE=$<TARGET_FILE:PwarAsioClient>" "-DOUTPUT_FILE=$<TARGET_FILE_DIR:PwarAsioClient>/pwar-build.json"

@@ -28,8 +28,34 @@ class ApiClient extends EventEmitter {
         return this.getJson('/api/v1/windows-audio-applications');
     }
 
-    async getApplicationProfiles() {
-        return this.getJson('/api/v1/application-profiles');
+    listProfiles(query = '') {
+        return this.exchange('GET', `/api/v1/profiles?${new URLSearchParams({ query })}`);
+    }
+
+    saveProfile(profile) {
+        return this.exchange('PUT', `/api/v1/profiles/${encodeURIComponent(profile.id)}`, profile);
+    }
+
+    deleteProfile(id) {
+        return this.exchange('DELETE', `/api/v1/profiles/${encodeURIComponent(id)}`);
+    }
+
+    applyProfile(id, request) {
+        return this.exchange('POST', `/api/v1/profiles/${encodeURIComponent(id)}/apply`, request);
+    }
+
+    // The engine's answer as it is, error codes and details included: Electron IPC would drop them from an Error.
+    async exchange(method, path, body) {
+        const response = await fetch(`${this.baseUrl}${path}`, {
+            method,
+            headers: body === undefined ? {} : { 'content-type': 'application/json' },
+            body: body === undefined ? undefined : JSON.stringify(body)
+        });
+        const text = await response.text();
+        if (!text) return { status: response.status, body: null };
+        // A plain-text error body keeps its HTTP status.
+        try { return { status: response.status, body: JSON.parse(text) }; }
+        catch { return { status: response.status, body: { message: text } }; }
     }
 
     getMidi(observe = false, monitoredPorts) {
@@ -58,14 +84,6 @@ class ApiClient extends EventEmitter {
             method: 'PUT',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ level })
-        });
-    }
-
-    async replaceApplicationProfiles(profiles) {
-        return this.requestJson('/api/v1/application-profiles', {
-            method: 'PUT',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ profiles })
         });
     }
 
@@ -124,7 +142,7 @@ class ApiClient extends EventEmitter {
 
     async httpRequest(method, path, body) {
         const routes = ['/api/v1/state', '/api/v1/drivers', '/api/v1/wasapi-devices', '/api/v1/windows-audio-applications', '/api/v1/openapi.json',
-            '/api/v1/schemas/api-v1.json', '/api/v1/diagnostics', '/api/v1/application-profiles', '/api/v1/pwar', '/api/v1/pwar/client',
+            '/api/v1/schemas/api-v1.json', '/api/v1/diagnostics', '/api/v1/profiles', '/api/v1/pwar', '/api/v1/pwar/client',
             '/api/v1/connection-recovery'];
         const documented = routes.includes(path) ||
             (typeof path === 'string' && /^\/api\/v1\/diagnostics\?limit=\d+$/.test(path));

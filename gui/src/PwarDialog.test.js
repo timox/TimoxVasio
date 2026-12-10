@@ -49,3 +49,78 @@ test('stop failures are reported', async () => {
     expect(window.vasio.stopPwarClient).toHaveBeenCalledWith();
     expect(document.querySelector('[role="alert"]').textContent).toBe('Client could not stop');
 });
+
+const protocol = () => [...document.querySelectorAll('label')].find(item => item.textContent.startsWith('Protocol')).querySelector('select');
+
+test('RTP is selectable, sent on start, and shows the PipeWire configuration', async () => {
+    window.vasio = {
+        getPwarClient: jest.fn().mockResolvedValue({ status: 200, body: { client: { state: 'stopped' } } }),
+        startPwarClient: jest.fn().mockResolvedValue({ client: { available: true, state: 'running', protocol: 'rtp' } })
+    };
+    await act(async () => root.render(<PwarDialog onClose={() => {}} />));
+    expect(protocol().value).toBe('pwar');
+    expect(document.querySelector('.pwar-pipewire-config')).toBeNull();
+    await act(async () => Simulate.change(protocol(), { target: { value: 'rtp' } }));
+    await act(async () => Simulate.change(input('Local IPv4'), { target: { value: '192.168.1.10' } }));
+    await act(async () => Simulate.change(input('Remote IPv4'), { target: { value: '192.168.1.20' } }));
+    const config = document.querySelector('.pwar-pipewire-config pre').textContent;
+    expect(config).toContain('libpipewire-module-rtp-source');
+    expect(config).toContain('source.ip = "0.0.0.0" source.port = 8321');
+    expect(config).toContain('destination.ip = "192.168.1.10" destination.port = 8321');
+    expect(config).toContain('audio.format = "S24BE"');
+    expect(config).toContain('rtp.framecount = 48 sess.min-ptime = 1');
+    await act(async () => Simulate.click(button('Start client')));
+    expect(window.vasio.startPwarClient).toHaveBeenCalledWith(expect.objectContaining({ protocol: 'rtp' }));
+    expect(protocol().disabled).toBe(true);
+});
+
+test('a running RTP client preselects RTP', async () => {
+    window.vasio = { getPwarClient: jest.fn().mockResolvedValue({ status: 200, body: { client: { available: true,
+        state: 'running', protocol: 'rtp', peerAddress: '192.168.1.20' } } }) };
+    await act(async () => root.render(<PwarDialog onClose={() => {}} />));
+    expect(protocol().value).toBe('rtp');
+    expect(protocol().disabled).toBe(true);
+});
+
+test('with all interfaces, the snippet uses the Windows address on the Linux subnet and warns when none is known', async () => {
+    window.vasio = {
+        getPwarClient: jest.fn().mockResolvedValue({ status: 200, body: { client: { state: 'stopped' } } }),
+        getNetworkAddresses: jest.fn().mockResolvedValue([{ name: 'VPN', address: '10.8.0.2' }, { name: 'Ethernet', address: '192.168.1.10' }])
+    };
+    await act(async () => root.render(<PwarDialog onClose={() => {}} />));
+    await act(async () => Simulate.change(protocol(), { target: { value: 'rtp' } }));
+    await act(async () => Simulate.change(input('Remote IPv4'), { target: { value: '192.168.1.20' } }));
+    expect(document.querySelector('.pwar-pipewire-config pre').textContent).toContain('destination.ip = "192.168.1.10"');
+    await act(async () => Simulate.change(input('Remote IPv4'), { target: { value: '172.16.0.5' } }));
+    expect(document.querySelector('.pwar-pipewire-config pre').textContent).toContain('<WINDOWS_IP>');
+    expect(document.querySelector('.pwar-pipewire-config [role="alert"]').textContent).toMatch(/Replace <WINDOWS_IP>/);
+});
+
+test('the snippet waits for valid ports and Copy reports its result', async () => {
+    const writeText = jest.fn().mockResolvedValueOnce().mockRejectedValueOnce(new Error('denied'));
+    Object.assign(navigator, { clipboard: { writeText } });
+    window.vasio = { getPwarClient: jest.fn().mockResolvedValue({ status: 200, body: { client: { state: 'stopped' } } }) };
+    await act(async () => root.render(<PwarDialog onClose={() => {}} />));
+    await act(async () => Simulate.change(protocol(), { target: { value: 'rtp' } }));
+    await act(async () => Simulate.change(input('Local IPv4'), { target: { value: '192.168.1.10' } }));
+    await act(async () => Simulate.change(input('Remote UDP port'), { target: { value: '0' } }));
+    expect(document.querySelector('.pwar-pipewire-config pre')).toBeNull();
+    await act(async () => Simulate.change(input('Remote UDP port'), { target: { value: '9001' } }));
+    await act(async () => Simulate.click(button('Copy')));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('source.port = 9001'));
+    expect(document.body.textContent).toContain('PipeWire configuration copied.');
+    await act(async () => Simulate.click(button('Copy')));
+    expect(document.body.textContent).toContain('Copy failed: denied');
+});
+
+test('RTP requests carry the protocol', async () => {
+    window.vasio = {
+        getPwarClient: jest.fn().mockResolvedValue({ status: 200, body: { client: { state: 'stopped' } } }),
+        startPwarClient: jest.fn().mockResolvedValue({})
+    };
+    await act(async () => root.render(<PwarDialog onClose={() => {}} />));
+    await act(async () => Simulate.change(protocol(), { target: { value: 'rtp' } }));
+    await act(async () => Simulate.change(input('Remote IPv4'), { target: { value: '192.168.1.20' } }));
+    await act(async () => Simulate.click(button('Start client')));
+    expect(window.vasio.startPwarClient.mock.calls[0][0].protocol).toBe('rtp');
+});

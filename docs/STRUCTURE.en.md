@@ -4,7 +4,7 @@
 
 ## Current architecture
 
-`TimoxVasio.dll` is the only virtual ASIO driver. It advertises 256 inputs and 256 outputs; each client selects its channels with `createBuffers`. The engine identifies clients by PID and maintains a versioned shared mapping for each client.
+`TimoxVasio.dll` is the only virtual ASIO driver. Its capacity is 256 inputs and 256 outputs; it announces to each client the channel count the engine sets for it (global value `defaultClientChannels` or the node of an applied profile), and each client selects its channels with `createBuffers`. The engine identifies clients by PID and process creation time (`processStart`), never by executable name, and maintains a versioned shared mapping for each client.
 
 ```mermaid
 flowchart LR
@@ -38,7 +38,7 @@ buffers, file), the actors that write and read it, and its dimension; the
 numbers refer to the details that follow. The numeric examples correspond to
 a stereo application with 256-frame blocks.
 
-![TimoxVasio memory spaces, numbered 1 to 16: ASIO buffers, transport block and profile in the application process; control mapping, event and audio mapping in Windows shared memory; controller state, working buffers, planes, conversion planes, card ASIO buffers, compiled graph and meters in the engine process; configuration, profiles and log on disk. Each box carries its type, its actors and its dimension.](images/memory-spaces-en.svg)
+![TimoxVasio memory spaces, numbered 1 to 16: ASIO buffers, transport block and announced channels in the application process; control mapping, event and audio mapping in Windows shared memory; controller state, working buffers, planes, conversion planes, card ASIO buffers, compiled graph and meters in the engine process; configuration, profile graphs and log on disk. Each box carries its type, its actors and its dimension.](images/memory-spaces-en.svg)
 
 Five actors touch these spaces:
 
@@ -70,14 +70,16 @@ Application process (ASIO host and `TimoxVasio.dll`):
    transposition happens (see "Interleaved or planar" below). P only.
    Dimension: frames × max(input channels, output channels) × 4 B, that is
    2 KiB for two channels.
-3. **Application profile.** Channel count announced to the host, read once by
-   P at DLL initialisation from `application-profiles.json` (15).
+3. **Announced channels.** Input and output counts announced to the host,
+   read by P from the control mapping (4) at DLL initialisation, then
+   compared while streaming: a change stops the driver thread and asks the
+   host for a reset. Two integers.
 
-Windows shared memory (named sections `Local\VASIO-<kind>-v9-<pid>-<driver>-<creation>`):
+Windows shared memory (named sections `Local\VASIO-<kind>-v10-<pid>-<driver>-<creation>`):
 
 4. **Control mapping "Map".** One section per application, for its whole
-   session: client state, requested and confirmed format, active channel
-   masks, underrun and overrun counters, stage measurements. P and W write
+   session: client state, requested and confirmed format, announced channel
+   counts (written by W before attachment), active channel masks, underrun and overrun counters, stage measurements. P and W write
    disjoint fields with atomic operations; C reads the epoch and the
    attachment on every block, A and read-only tools (`vasio-status`) read
    the state. About 2.6 KiB, one page.
@@ -98,7 +100,7 @@ Engine process (`TimoxVirtualAsioEngine.exe`):
 7. **Controller state and command queue.** State snapshot, event history and
    the command queue to the worker. Under a mutex: W writes, A reads; the
    queue has n producers (A) and one consumer (W). Bounded by the kept
-   history. Configuration (14) and profiles (15) go through here.
+   history. Configuration (14) and profile graphs (15) go through here.
 8. **Working buffers.** Per client, `clientOutput` and `clientInput`:
    interleaved copies of the block read from the ring and of the block to
    write into it. C only; allocated off the callback, never reallocated.
@@ -127,12 +129,17 @@ Engine process (`TimoxVirtualAsioEngine.exe`):
 
 Disk (`%LOCALAPPDATA%\TimoxVasio`):
 
-14. **`configuration.json`.** Physical driver, rate, block size and routes. W
+14. **`configuration.json`.** Physical driver, rate, block size,
+    `defaultClientChannels` and routes (virtual ports as
+    `<pid>@<processStart>`). W
     writes it through atomic file replacement and reads it at engine start.
     A few KiB.
-15. **`application-profiles.json`.** Channels announced per executable. W
-    writes it on `PUT /api/v1/application-profiles`; W reads it at start and
-    P at each DLL's initialisation (3). A few hundred bytes.
+15. **`profile-graphs.json`.** Profile-graph catalogue. W writes it on
+    `PUT` / `DELETE /api/v1/profiles/{id}`, keeping the previous version in
+    `profile-graphs.json.previous`, and reads it for the catalogue and when
+    applying a profile. The DLL never reads it. A few KiB. Files from an
+    earlier version (`application-profiles.json`, routes without process
+    identity) are set aside as `.pre-profile-graphs.bak`.
 16. **`logs\engine.log`.** Engine log and four rotated archives. W and A
     write, never C or P; A reads it for `GET /api/v1/diagnostics`.
 

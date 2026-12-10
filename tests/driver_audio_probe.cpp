@@ -11,7 +11,6 @@
 #include <string>
 #include <vector>
 
-#include "vasio_compatibility_profile.h"
 
 namespace {
 constexpr long kFrames = 256;
@@ -105,7 +104,10 @@ std::future<std::unique_ptr<AudioClientMapping>> acknowledgeNextGeneration(
 }
 
 bool verifyBufferLimits(IASIO* driver, ASIOCallbacks* callbacks) {
-    const auto announcedChannels = VasioCompatibilityProfile::ChannelCountsForCurrentProcess();
+    // This probe's engine never changes the counts: the driver keeps kChannelCount.
+    struct { long inputs, outputs; } const announcedChannels{
+        static_cast<long>(AudioClientMapping::kChannelCount),
+        static_cast<long>(AudioClientMapping::kChannelCount)};
     std::array<ASIOBufferInfo, 513> requests{};
     for (long channel = 0; channel < announcedChannels.inputs; ++channel) {
         requests[channel].isInput = ASIOTrue;
@@ -176,7 +178,10 @@ int wmain(int argc, wchar_t** argv) {
 
     long inputChannels = 0;
     long outputChannels = 0;
-    const auto announcedChannels = VasioCompatibilityProfile::ChannelCountsForCurrentProcess();
+    // This probe's engine never changes the counts: the driver keeps kChannelCount.
+    struct { long inputs, outputs; } const announcedChannels{
+        static_cast<long>(AudioClientMapping::kChannelCount),
+        static_cast<long>(AudioClientMapping::kChannelCount)};
     if (driver->getChannels(&inputChannels, &outputChannels) != ASE_OK ||
         inputChannels != announcedChannels.inputs || outputChannels != announcedChannels.outputs) {
         std::fprintf(stderr, "expected %ld/%ld ASIO channels, got %ld/%ld\n",

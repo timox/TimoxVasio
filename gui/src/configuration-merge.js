@@ -37,6 +37,12 @@ function mergeConfigurationDraft(base, draft, latest) {
             throw new Error(`The ${field} setting changed in another application. Refresh before applying.`);
         merged[field] = draft[field];
     }
+    const channels = config => JSON.stringify(config.defaultClientChannels ?? null);
+    if (channels(draft) !== channels(base)) {
+        if (channels(latest) !== channels(base) && channels(latest) !== channels(draft))
+            throw new Error('The default client channels changed in another application. Refresh before applying.');
+        merged.defaultClientChannels = { ...draft.defaultClientChannels };
+    }
     const baseById = new Map(base.routes.map(route => [route.id, route]));
     const draftById = new Map(draft.routes.map(route => [route.id, route]));
     const latestById = new Map(latest.routes.map(route => [route.id, route]));

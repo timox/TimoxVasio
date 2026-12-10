@@ -103,7 +103,7 @@ int main() {
         config.bufferFrames = 64;
         require(controller.ApplyConfiguration(config).success, "device-only configuration applies");
         auto snapshot = controller.Snapshot();
-        require(snapshot.state == "stopped" && snapshot.sampleRate == 96000 &&
+        require(snapshot.state == "idle" && snapshot.sampleRate == 96000 &&
             snapshot.bufferFrames == 64, "discovery keeps confirmed format without starting callbacks");
         const auto stops = state.stops;
         const auto closes = state.closes;
@@ -185,7 +185,7 @@ int main() {
             settings.clockSource = AudioClockSource::Software;
             settings.physicalDriverId.reset();
             settings.routes.push_back({"saved-hardware", "physical:fake:input:1",
-                "virtual:TimoxVasio:app:absent.exe:input:1", 0.0, false});
+                "virtual:TimoxVasio:4294967295@1:input:1", 0.0, false});
             require(software.ApplyConfiguration(settings).success && !catalogState.opened,
                 "ASIO closes before software clock starts");
             require(software.Snapshot().routes.empty() && software.Snapshot().configuredRoutes.size() == 1,

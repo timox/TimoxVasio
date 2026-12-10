@@ -5,6 +5,7 @@
 #include "control_api_server.h"
 #include "vasio_client_manager.h"
 #include "engine_diagnostics.h"
+#include "live_engine_guard.h"
 
 #include <windows.h>
 
@@ -20,8 +21,7 @@ struct IsolatedAsioClients {
     static void attach(VasioClientManager& clients, std::uint32_t pid,
             const std::shared_ptr<AudioClientMapping>& mapping) {
         std::lock_guard<std::mutex> lock(clients.mutex_);
-        const auto index = clients.NextIndex(L"scsynth.exe");
-        clients.clients_.push_back({{1, pid, L"scsynth.exe", index}, mapping, mapping});
+        clients.clients_.push_back({{1, pid, L"scsynth.exe"}, mapping, mapping});
     }
     static void detach(VasioClientManager& clients, std::uint32_t pid) {
         std::lock_guard<std::mutex> lock(clients.mutex_);
@@ -95,6 +95,10 @@ bool checkDormantMetadata(httplib::Client& client) {
 }
 
 int wmain(int argc, wchar_t** argv) {
+    if (LiveTimoxEngineRunning()) {
+        std::fputs("SKIP: a TimoxVasio engine is running; this test would detach its live clients.\n", stderr);
+        return kSkipLiveEngine;
+    }
     // Idle child: a live process standing for an ASIO client or a plug-in process in the fixtures.
     if (argc == 2 && std::wstring(argv[1]) == L"--idle-child") { Sleep(60000); return 0; }
     // Plug-in process: starts an idle child (the relay) and writes its PID to standard output.
@@ -139,36 +143,6 @@ int wmain(int argc, wchar_t** argv) {
 
     httplib::Client client("127.0.0.1", port);
     bool passed = true;
-    const auto missingClaim = client.Put("/api/v1/application-instances",
-        R"({"pid":42,"processStart":"1","index":2})", "application/json");
-    const auto invalidClaim = client.Put("/api/v1/application-instances",
-        R"({"pid":42,"processStart":"1","index":0})", "application/json");
-    passed = require(missingClaim && missingClaim->status == 409 &&
-        invalidClaim && invalidClaim->status == 400, "instance claims validate PID lifetime and index") && passed;
-    if (argc == 2 && std::wstring(argv[1]) == L"--instance-routing-only") {
-        std::shared_ptr<AudioClientMapping> mapping(AudioClientMapping::CreateClient(42, GetCurrentProcessId(), 48000, 256));
-        if (!mapping) return 2;
-        const auto start = std::to_string(mapping->ProcessCreationTime());
-        const auto claim = [&](unsigned pid, std::string stamp) {
-            auto reply = client.Put("/api/v1/application-instances",
-                nlohmann::json{{"pid", pid}, {"processStart", stamp}, {"index", 2}}.dump(), "application/json");
-            return reply ? reply->status : 0;
-        };
-        IsolatedAsioClients::attach(clients, 10, mapping);
-        IsolatedAsioClients::attach(clients, 11, mapping);
-        passed = require(claim(11, "0") == 409 && claim(11, start) == 200 &&
-            claim(11, start) == 200 && claim(10, start) == 409, "exclusive retryable claim") && passed;
-        IsolatedAsioClients::detach(clients, 11);
-        IsolatedAsioClients::attach(clients, 12, mapping);
-        passed = require(claim(12, start) == 200, "new PID reclaims released slot") && passed;
-        const auto registered = clients.GetClientSnapshots();
-        passed = require(registered.size() == 2 && registered[0].info.instanceIndex == 1 &&
-            !registered[0].info.claimed && registered[1].info.claimed &&
-            registered[1].info.instanceIndex == 2, "ordinary and claimed instances remain separate") && passed;
-        api.Stop();
-        controller.Stop();
-        return passed ? 0 : 1;
-    }
     const auto initialState = client.Get("/api/v1/state");
     passed = require(initialState && initialState->status == 200 &&
         nlohmann::json::parse(initialState->body).contains("configuredRoutes"),
@@ -177,11 +151,11 @@ int wmain(int argc, wchar_t** argv) {
         const auto state = nlohmann::json::parse(initialState->body);
         const auto& routing = state.at("capabilities").at("routing");
         const auto& destinations = routing.at("routeCompatibility").at("physical-input");
-        passed = require(state.at("apiVersion") == "1.1" &&
+        passed = require(state.at("apiVersion") == "2.0" &&
             routing.at("softwareClock").at("sampleRate").at("minimum") == 8000 &&
             std::find(destinations.begin(), destinations.end(), "virtual-input") != destinations.end() &&
             std::find(destinations.begin(), destinations.end(), "physical-output") == destinations.end(),
-            "GET state advertises software limits and supported route directions under API 1.1") && passed;
+            "GET state advertises software limits and supported route directions under API 2.0") && passed;
     }
     // This mode exercises the HTTP contract without attaching the shared ASIO client manager.
     if (argc == 2 && std::wstring(argv[1]) == L"--routing-metadata-only") {
@@ -229,49 +203,6 @@ int wmain(int argc, wchar_t** argv) {
     const auto invalidLimit = client.Get("/api/v1/diagnostics?limit=501");
     passed = require(invalidLimit && invalidLimit->status == 400,
         "GET diagnostics rejects an out of range limit") && passed;
-    const auto initial = client.Get("/api/v1/application-profiles");
-    passed = require(initial && initial->status == 200,
-        "GET application profiles returns the configured profile list") && passed;
-    if (initial && initial->status == 200) {
-        const auto body = nlohmann::json::parse(initial->body);
-        passed = require(body["profiles"].size() == 1 &&
-            body["profiles"][0]["processName"] == "mixxx.exe" &&
-            body["profiles"][0]["inputChannels"] == 255 &&
-            body["profiles"][0]["outputChannels"] == 255,
-            "GET exposes the default Mixxx compatibility profile") && passed;
-    }
-
-    const auto update = client.Put("/api/v1/application-profiles", R"({"profiles":[{"processName":"Mixxx.exe","inputChannels":256,"outputChannels":192}]})",
-        "application/json");
-    passed = require(update && update->status == 200,
-        "PUT replaces application profiles") && passed;
-    if (update && update->status == 200) {
-        const auto body = nlohmann::json::parse(update->body);
-        passed = require(body["profiles"].size() == 1 &&
-            body["profiles"][0]["processName"] == "mixxx.exe" &&
-            body["profiles"][0]["inputChannels"] == 256 &&
-            body["profiles"][0]["outputChannels"] == 192 &&
-            body["restartRequiredClients"].empty(),
-            "PUT returns normalized profiles and clients requiring restart") && passed;
-    }
-
-    const auto invalid = client.Put("/api/v1/application-profiles", R"({"profiles":[{"processName":"mixxx.exe","inputChannels":257,"outputChannels":255}]})",
-        "application/json");
-    passed = require(invalid && invalid->status == 400,
-        "PUT rejects channel counts above 256") && passed;
-
-    const auto reset = client.Put("/api/v1/application-profiles", R"({"profiles":[]})",
-        "application/json");
-    passed = require(reset && reset->status == 200,
-        "PUT with an empty list resets all application overrides") && passed;
-    const auto afterReset = client.Get("/api/v1/application-profiles");
-    if (!afterReset || afterReset->status != 200) passed = false;
-    else {
-        const auto body = nlohmann::json::parse(afterReset->body);
-        passed = require(body["profiles"].empty(),
-            "an explicitly empty profile list survives API readback") && passed;
-    }
-
     httplib::Headers websocketHeaders{{"Sec-WebSocket-Protocol", "vasio.api.v1"}};
     httplib::ws::WebSocketClient websocket("ws://127.0.0.1:" + std::to_string(port) + "/api/v1/ws", websocketHeaders);
     websocket.set_read_timeout(2);
@@ -334,6 +265,33 @@ int wmain(int argc, wchar_t** argv) {
         passed = require(websocket.send(R"({"id":"measure-off","command":"performance.measurements.set","payload":{"enabled":false}})"),
             "WebSocket accepts stage measurement disable") && passed;
         passed = require(acknowledged("measure-off"), "stage measurement disable is acknowledged") && passed;
+        // PWAR/RTP network client: payload validation goes through the API before any launch.
+        const auto errorCode = [&](const std::string& id) {
+            for (int message = 0; message < 32; ++message) {
+                if (websocket.read(websocketMessage) != httplib::ws::Text) return std::string{};
+                const auto response = nlohmann::json::parse(websocketMessage);
+                if (response.value("id", std::string{}) == id)
+                    return response.value("success", true) ? std::string("success") : response["error"].value("code", std::string{});
+            }
+            return std::string{};
+        };
+        const std::string pwarPayload = R"("localAddress":"0.0.0.0","localPort":8321,"peerAddress":"192.0.2.1","peerPort":8321,"maxQueueMs":100)";
+        passed = require(websocket.send(R"({"id":"pwar-udp","command":"pwar.client.start","payload":{)" + pwarPayload +
+            R"(,"protocol":"udp"}})"), "WebSocket accepts a PWAR client start request") && passed;
+        passed = require(errorCode("pwar-udp") == "INVALID_PWAR_CLIENT_CONFIGURATION", "an unknown network protocol is refused") && passed;
+        // A non-IPv4 peer passes payload validation but is refused by the supervisor before any launch,
+        // so no real client starts; an idle engine must not block the start either.
+        const std::string unlaunchable = R"("localAddress":"0.0.0.0","localPort":8321,"peerAddress":"not-an-address","peerPort":8321,"maxQueueMs":100)";
+        for (const std::string protocol : {std::string(), std::string(R"(,"protocol":"pwar")"), std::string(R"(,"protocol":"rtp")")}) {
+            passed = require(websocket.send(R"({"id":"pwar-ok","command":"pwar.client.start","payload":{)" + unlaunchable +
+                protocol + "}}"), "WebSocket accepts a valid PWAR client start request") && passed;
+            passed = require(errorCode("pwar-ok") == "PWAR_CLIENT_START_FAILED",
+                "pwar, rtp and an absent protocol pass API validation without waiting for a running engine") && passed;
+        }
+        const auto pwarClient = client.Get("/api/v1/pwar/client");
+        passed = require(pwarClient && pwarClient->status == 200 &&
+            nlohmann::json::parse(pwarClient->body)["client"].contains("protocol"),
+            "GET /api/v1/pwar/client reports the network protocol") && passed;
         passed = require(websocket.send(R"({"id":"reset-test","command":"engine.reset"})"),
             "WebSocket accepts a driver reset request") && passed;
         bool resetAcknowledged = false;
@@ -722,11 +680,6 @@ int wmain(int argc, wchar_t** argv) {
         passed = require(clockState["engine"].value("clockSource", nlohmann::json{}) ==
             nlohmann::json{{"kind", "software"}} && clockState["engine"]["state"] == "running" &&
             clockState["engine"]["physicalDriverId"].is_null(), "state identifies a running software clock") && passed;
-        const auto routeProfile = client.Put("/api/v1/application-profiles",
-            R"({"profiles":[{"processName":"mixxx.exe","inputChannels":255,"outputChannels":255}]})",
-            "application/json");
-        passed = require(routeProfile && routeProfile->status == 200,
-            "route fixture restores the Mixxx endpoint profile") && passed;
         const auto testRoute = nlohmann::json{{"id", "test-source-route"},
             {"sourceEndpointId", "test-signal:source"},
             {"destinationEndpointId", "virtual:TimoxVasio:app:mixxx.exe:input:1"},

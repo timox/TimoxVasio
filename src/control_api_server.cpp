@@ -12,10 +12,16 @@
 #include "routing_graph.h"
 #include "software_clock_limits.h"
 #include "persistent_routes.h"
+#include "graph_health.h"
+#include "graph_loops.h"
+#include "connection_churn.h"
+#include "declared_cables.h"
+#include "profile_graph_json.h"
 #include "vasio_client_manager.h"
 #include "engine_diagnostics.h"
 #include "pwar_configuration_store.h"
 #include "pwar_client_supervisor.h"
+#include "pwar_start_request.h"
 
 #include <windows.h>
 #include <winternl.h>
@@ -115,14 +121,11 @@ Json endpointMetadata(const std::string& id) {
         if (clientSeparator == std::string::npos) return nullptr;
         result["kind"] = input ? "virtual-input" : "virtual-output";
         result["driverId"] = owner.substr(8, clientSeparator - 8);
-        const auto client = owner.substr(clientSeparator + 1);
-        if (client.rfind("app:", 0) == 0) result["processName"] = client.substr(4, client.find(':', 4) - 4);
-        else {
-            std::uint32_t pid = 0;
-            const auto pidEnd = client.data() + client.size();
-            const auto pidParser = std::from_chars(client.data(), pidEnd, pid);
-            if (pidParser.ec == std::errc{} && pidParser.ptr == pidEnd) result["processId"] = pid;
-        }
+        // <pid> in API IDs, <pid>@<processStart> in stored IDs; anything else is not a port.
+        const auto port = PersistentRoutes::Detail::parseVirtual(id);
+        if (!port) return nullptr;
+        result["processId"] = port->pid;
+        if (port->processStart) result["processStart"] = std::to_string(*port->processStart);
     } else if (owner == "native:windows") {
         result["kind"] = input ? "native-source" : "native-destination";
         result["direction"] = input ? "output" : "input";
@@ -424,15 +427,27 @@ Json wasapiBridgesJson(const AudioControllerSnapshot& state) {
     return result;
 }
 
-Json applicationProfileJson(const ApplicationProfile& profile) {
-    return Json{{"processName", utf8(profile.processName)},
-        {"inputChannels", profile.inputChannels}, {"outputChannels", profile.outputChannels}};
+Json pendingProfileApplicationsJson(const AudioControllerSnapshot& state) {
+    Json result = Json::array();
+    for (const auto& pending : state.pendingProfileApplications) {
+        Json nodes = Json::array();
+        for (const auto& node : pending.nodes)
+            nodes.push_back({{"nodeId", node.nodeId}, {"pid", node.identity.pid},
+                {"processStart", std::to_string(node.identity.processStart)},
+                {"inputChannels", node.inputChannels}, {"outputChannels", node.outputChannels}});
+        result.push_back({{"profileId", pending.profileId}, {"nodes", std::move(nodes)},
+            {"connectionCount", pending.routes.size()}});
+    }
+    return result;
 }
 
-Json applicationProfilesJson(const std::vector<ApplicationProfile>& profiles) {
-    Json result = Json::array();
-    for (const auto& profile : profiles) result.push_back(applicationProfileJson(profile));
-    return Json{{"profiles", std::move(result)}};
+bool parseUnsigned(const std::string& text, std::uint64_t& value) {
+    const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
+    return parsed.ec == std::errc{} && parsed.ptr == text.data() + text.size() && !text.empty();
+}
+
+Json profileErrorJson(const char* code, const std::string& message) {
+    return Json{{"code", code}, {"message", message}};
 }
 
 Json endpoint(const std::string& id, const std::string& name,
@@ -627,6 +642,9 @@ struct ControlApiServer::Impl {
         std::unique_ptr<AttachmentWatch> watch;
     };
     mutable std::mutex clientRoutingMutex;
+    // Serialises publications from the stale check to the store, so a publication accepted by the
+    // check cannot become stale before it is stored, whatever AddConnections takes in between.
+    std::mutex publishMutex;
     std::unordered_map<std::string, ClientRouting> clientRoutings;
     std::atomic<std::uint64_t> clientRoutingsRevision{0};
     std::atomic<std::uint64_t> nextWebSocketId{1};
@@ -724,12 +742,34 @@ struct ControlApiServer::Impl {
                 broadcast("audio.correlation", correlationEvent(std::nullopt));
             }
         }
+        // Each saved configuration revision (an apply from any client, connections destroyed with
+        // their process) reaches every connection as routes.changed.
+        const auto configurationRevision = std::to_string(controller.Snapshot().configurationRevision);
+        std::optional<Json> routesChanged;
+        // Each start and end of a dispute reaches every connection once as routes.contested.
+        const auto contestedSequence = controller.ContestedSequence();
         std::lock_guard<std::mutex> lock(connectionsMutex);
         for (const auto& connection : connections) {
             const auto changes = controller.EventsSince(connection->revision);
             for (const auto& change : changes) {
                 if (connection->Wants("engine.status")) connection->Send(statusEvent(change));
                 connection->revision = change.revision;
+            }
+            if (connection->Wants("routes.changed") && connection->sent["routes.changed"] != configurationRevision) {
+                connection->sent["routes.changed"] = configurationRevision;
+                if (!routesChanged)
+                    routesChanged = Json{{"event", "routes.changed"}, {"payload", {{"routes", stateJson()["routes"]}}}};
+                connection->Send(*routesChanged);
+            }
+            if (connection->Wants("routes.contested") && connection->sent["routes.contested"] != std::to_string(contestedSequence)) {
+                const auto& sent = connection->sent["routes.contested"];
+                for (const auto& event : controller.ContestedSince(sent.empty() ? 0 : std::stoull(sent)))
+                    if (event.sequence <= contestedSequence) {
+                        auto payload = contestedJson(event.contested);
+                        payload["state"] = event.started ? "started" : "ended";
+                        connection->Send(Json{{"event", "routes.contested"}, {"payload", std::move(payload)}});
+                    }
+                connection->sent["routes.contested"] = std::to_string(contestedSequence);
             }
             for (const auto& event : derived) {
                 if (!connection->Wants(event.name)) continue;
@@ -793,20 +833,28 @@ struct ControlApiServer::Impl {
             bool correlating = false;
             { std::lock_guard<std::mutex> selectionLock(correlationMutex); correlating = correlationSelection.has_value(); }
             const bool correlation = correlating && anyWants({"audio.correlation"});
+            // One-shot deadline: the instant the next dispute ends if nothing changes before. Each
+            // change triggers the loop, which computes it again.
+            const auto contestedEnd = controller.NextContestedEnd();
             lock.lock();
             const auto woken = [this] { return triggered || dispatcherStopping; };
-            if (meters || correlation) {
-                const auto deadline = meters && correlation ? (std::min)(nextMeters, nextCorrelation)
-                    : meters ? nextMeters : nextCorrelation;
-                triggerChanged.wait_until(lock, deadline, woken);
+            if (meters || correlation || contestedEnd) {
+                std::optional<Clock::time_point> deadline = contestedEnd;
+                if (meters) deadline = deadline ? (std::min)(*deadline, nextMeters) : nextMeters;
+                if (correlation) deadline = deadline ? (std::min)(*deadline, nextCorrelation) : nextCorrelation;
+                triggerChanged.wait_until(lock, *deadline, woken);
             } else {
                 triggerChanged.wait(lock, woken);
             }
             if (dispatcherStopping) return;
-            const bool changed = triggered;
+            bool changed = triggered;
             triggered = false;
             lock.unlock();
             try {
+                if (contestedEnd && Clock::now() >= *contestedEnd) {
+                    controller.ExpireContested();
+                    changed = true;
+                }
                 if (changed) sendChanges();
                 const auto now = Clock::now();
                 const bool metersDue = meters && now >= nextMeters;
@@ -909,6 +957,8 @@ struct ControlApiServer::Impl {
             Json inputChannels = Json::array();
             Json outputChannels = Json::array();
             const auto prefix = "virtual:TimoxVasio:" + std::to_string(client.info.processId) + ":";
+            const auto processStart = std::to_string(client.mapping->ProcessCreationTime());
+            const auto announced = client.mapping->AnnouncedChannels();
             for (std::uint32_t channel = 0; channel < AudioClientMapping::kChannelCount; ++channel) {
                 const auto apiChannel = static_cast<long>(channel + 1);
                 const auto mask = std::uint64_t{1} << (channel % 64);
@@ -917,12 +967,14 @@ struct ControlApiServer::Impl {
                     inputs.push_back(endpoint(prefix + "input:" + std::to_string(apiChannel),
                         "TimoxVasio " + utf8(client.info.processName) + " In " + std::to_string(apiChannel),
                         "input", apiChannel));
+                    inputs.back()["processStart"] = processStart;
                 }
                 if (activeOutputs[channel / 64] & mask) {
                     outputChannels.push_back(apiChannel);
                     outputs.push_back(endpoint(prefix + "output:" + std::to_string(apiChannel),
                         "TimoxVasio " + utf8(client.info.processName) + " Out " + std::to_string(apiChannel),
                         "output", apiChannel));
+                    outputs.back()["processStart"] = processStart;
                 }
             }
             AudioClientMapping::StatusSnapshot clientStatus;
@@ -954,12 +1006,14 @@ struct ControlApiServer::Impl {
             };
             clientArray.push_back({{"pid", client.info.processId},
                 {"processName", utf8(client.info.processName)},
-                {"routingInstance", PersistentRoutes::Detail::instanceKey(client.info)},
-                {"routingProcessStart", std::to_string(client.mapping->ProcessCreationTime())},
+                {"processStart", std::to_string(client.mapping->ProcessCreationTime())},
                 {"processCpuPercent", cpu.percent ? Json(*cpu.percent) : Json(nullptr)},
                 {"processCpuWindowMs", cpu.windowMs ? Json(*cpu.windowMs) : Json(nullptr)},
                 {"inputChannels", std::move(inputChannels)},
                 {"outputChannels", std::move(outputChannels)},
+                // What the engine announces to this process (its own counts or the default): what profiles compare.
+                {"announcedInputChannels", announced.first},
+                {"announcedOutputChannels", announced.second},
                 {"activity", std::move(activity)}});
         }
         processCpu.Retain(activePids);
@@ -1095,6 +1149,83 @@ struct ControlApiServer::Impl {
                 {"sampleEveryCallbacks", 16}, {"window", std::move(measurementWindow)}}}};
     }
 
+    // Connection points and health of the configured graph. Reported only: nothing is destroyed here.
+    void addGraphHealth(Json& state, const AudioControllerSnapshot& audio,
+                        const std::vector<VasioClientSnapshot>& attachedClients) const {
+        GraphHealth::Snapshot snapshot;
+        snapshot.clients = attachedClients;
+        snapshot.routes = audio.configuredRoutes;
+        snapshot.present.insert("test-signal:source");
+        const auto addEndpoints = [&snapshot](const Json& list) {
+            for (const auto& item : list) snapshot.present.insert(item["id"].get<std::string>());
+        };
+        const auto inventory = driversJson();
+        for (const auto& driver : inventory["physicalDrivers"]) {
+            addEndpoints(driver["inputEndpoints"]);
+            addEndpoints(driver["outputEndpoints"]);
+        }
+        for (const auto& bridge : wasapiBridgesJson(audio)) {
+            addEndpoints(bridge["inputEndpoints"]);
+            addEndpoints(bridge["outputEndpoints"]);
+        }
+        for (const auto& configured : audio.configuredWasapiBridges) {
+            const auto effective = std::find_if(audio.wasapiBridges.begin(), audio.wasapiBridges.end(),
+                [&](const auto& b) { return b.id == configured.id; });
+            // Running = its graph is allocated, so its ports are listed above.
+            const bool running = effective != audio.wasapiBridges.end() && effective->state == "running";
+            snapshot.bridges[configured.id] = {running,
+                effective != audio.wasapiBridges.end() ? std::string(effective->state) : std::string("not started")};
+        }
+        for (const auto& route : audio.routes) {
+            snapshot.present.insert(route.sourceEndpointId);
+            snapshot.present.insert(route.destinationEndpointId);
+        }
+        const auto pointJson = [](const GraphHealth::ConnectionPoint& point, Json owner) {
+            Json result{{"owner", std::move(owner)}, {"endpointId", point.endpointId}, {"direction", point.direction},
+                {"channel", point.channel}, {"state", GraphHealth::PointStateName(point.state)},
+                {"routeIds", point.routeIds}};
+            if (point.reason) result["reason"] = *point.reason;
+            return result;
+        };
+        Json points = Json::array();
+        std::set<std::pair<std::uint32_t, std::uint64_t>> processes;
+        for (const auto& client : attachedClients) {
+            const auto identity = IdentityOf(client);
+            processes.emplace(identity.pid, identity.processStart);
+        }
+        for (const auto& route : audio.configuredRoutes)
+            for (const auto& id : {route.sourceEndpointId, route.destinationEndpointId})
+                if (const auto port = PersistentRoutes::Detail::parseVirtual(id); port && port->processStart)
+                    processes.emplace(port->pid, *port->processStart);
+        for (const auto& [pid, processStart] : processes)
+            for (const auto& point : GraphHealth::ConnectionPointsFor({pid, processStart}, snapshot))
+                points.push_back(pointJson(point, {{"pid", pid}, {"processStart", std::to_string(processStart)}}));
+        for (const auto& point : GraphHealth::ConnectionPointsForDevices(snapshot)) {
+            const auto owner = point.endpointId.substr(0, point.endpointId.rfind(':', point.endpointId.rfind(':') - 1));
+            points.push_back(pointJson(point, owner.rfind("physical:", 0) == 0 ?
+                Json{{"physicalDriverId", owner.substr(9)}} : Json{{"bridgeId", owner.substr(7)}}));
+        }
+        Json routeHealth = Json::array();
+        for (const auto& report : GraphHealth::AssessRoutes(audio.configuredRoutes, snapshot))
+            routeHealth.push_back({{"routeId", report.routeId}, {"state", GraphHealth::RouteHealthName(report.health)},
+                {"reason", report.reason}});
+        Json nodeHealth = Json::array();
+        for (const auto& node : GraphHealth::AssessNodes(snapshot))
+            nodeHealth.push_back({{"nodeId", node.nodeId}, {"state", node.alive ? "alive" : "dead"},
+                {"reason", node.reason}});
+        state["connectionPoints"] = std::move(points);
+        state["routeHealth"] = std::move(routeHealth);
+        state["nodeHealth"] = std::move(nodeHealth);
+        // Circuits and contested connections: detected and reported only, no command is blocked.
+        Json loops = Json::array();
+        for (const auto& loop : GraphLoops::Find(audio.configuredRoutes))
+            loops.push_back({{"nodeIds", loop.nodeIds}, {"routeIds", loop.routeIds}, {"hasExit", loop.hasExit}});
+        state["graphLoops"] = std::move(loops);
+        Json contested = Json::array();
+        for (const auto& entry : controller.ContestedConnections()) contested.push_back(contestedJson(entry));
+        state["contestedConnections"] = std::move(contested);
+    }
+
     Json stateJson() const {
         auto performance = performanceJson();
         const auto state = controller.Snapshot();
@@ -1114,11 +1245,17 @@ struct ControlApiServer::Impl {
         for (const auto& route : state.configuredRoutes)
             configuredRoutes.push_back(routeJson(route));
         Json routeEndpoints = Json::object();
-        const auto describeRoutePorts = [&routeEndpoints](const auto& routesToDescribe) {
+        const auto routeClients = clients.GetClientSnapshots();
+        const auto describeRoutePorts = [&routeEndpoints, &routeClients](const auto& routesToDescribe) {
             for (const auto& route : routesToDescribe) {
                 for (const auto& id : {route.sourceEndpointId, route.destinationEndpointId}) {
                     if (routeEndpoints.contains(id)) continue;
                     auto metadata = endpointMetadata(id);
+                    // An API ID carries only the pid: add the start of the process attached under it.
+                    if (!metadata.is_null() && metadata.contains("processId") && !metadata.contains("processStart"))
+                        if (const auto client = ResolveClient(routeClients, kVasioId,
+                                metadata["processId"].get<std::uint32_t>(), std::nullopt))
+                            metadata["processStart"] = std::to_string(IdentityOf(*client).processStart);
                     if (!metadata.is_null()) routeEndpoints[id] = std::move(metadata);
                 }
             }
@@ -1129,7 +1266,7 @@ struct ControlApiServer::Impl {
 #if defined(TIMOX_ENGINE_MIDI)
         capabilities["midiPatchbay"] = midi != nullptr;
 #endif
-        return Json{{"apiVersion", "1.1"}, {"configurationRevision", state.configurationRevision},
+        Json result{{"apiVersion", "2.0"}, {"configurationRevision", state.configurationRevision},
             {"capabilities", std::move(capabilities)},
             {"routeEndpoints", std::move(routeEndpoints)},
             {"engine", {{"state", driverNotResponding ? std::string("error") : state.state}, {"version", TIMOX_ENGINE_VERSION},
@@ -1143,13 +1280,18 @@ struct ControlApiServer::Impl {
             {"configuredWasapiBridges", wasapiConfigurationsJson(state.configuredWasapiBridges)},
             {"wasapiBridges", wasapiBridgesJson(state)},
             {"nativeAudio", NativeAudioApiJson(state.nativeAudio)},
+            {"defaultClientChannels", {{"inputs", state.configuredDefaultClientChannels.inputs},
+                                       {"outputs", state.configuredDefaultClientChannels.outputs}}},
             {"bufferHealth", std::move(performance["bufferHealth"])},
             {"performanceMeasurements", std::move(performance["performanceMeasurements"])},
             {"routes", std::move(routes)}, {"configuredRoutes", std::move(configuredRoutes)},
             {"stereoPairs", stereoPairsJson()}, {"testSignal", testSignalStateJson()},
             {"recording", recordingJson()},
             {"clientRoutingsRevision", clientRoutingsRevision.load()},
-            {"clientRoutings", clientRoutingsJson()}};
+            {"clientRoutings", clientRoutingsJson()},
+            {"pendingProfileApplications", pendingProfileApplicationsJson(state)}};
+        addGraphHealth(result, state, routeClients);
+        return result;
     }
 
     Json recordingJson() const {
@@ -1159,6 +1301,135 @@ struct ControlApiServer::Impl {
         result["active"] = status.active;
         result["overrunCount"] = status.overrunCount;
         return result;
+    }
+
+    // The shared check of configuration.apply, declared cables and profile applications: every end of
+    // every route is an endpoint that exists now (a virtual port only while its process has the channel
+    // open), and the direction is supported. Returns the error envelope, or nothing.
+    // virtualEndsAssumedOpen (accepted profile adaptation only): a virtual port counts as open; the
+    // connection waits until its process really opens it.
+    std::optional<Json> routeEndpointsError(const std::string& id, const std::vector<AudioRoute>& routes,
+            const std::vector<WasapiBridgeConfiguration>& declaredBridges,
+            const std::vector<VasioClientSnapshot>& attachedClients, bool virtualEndsAssumedOpen = false) {
+        std::unordered_map<std::string, RoutingEndpointType> endpointTypes;
+        endpointTypes.emplace("test-signal:source", RoutingEndpointType::VirtualOutput);
+        const auto inventory = driversJson();
+        for (const auto& driver : inventory["physicalDrivers"]) {
+            for (const auto& item : driver["inputEndpoints"])
+                endpointTypes.emplace(item["id"].get<std::string>(), RoutingEndpointType::PhysicalInput);
+            for (const auto& item : driver["outputEndpoints"])
+                endpointTypes.emplace(item["id"].get<std::string>(), RoutingEndpointType::PhysicalOutput);
+        }
+        for (const auto& driver : inventory["virtualDrivers"]) {
+            for (const auto& item : driver["inputEndpoints"])
+                endpointTypes.emplace(item["id"].get<std::string>(), RoutingEndpointType::VirtualInput);
+            for (const auto& item : driver["outputEndpoints"])
+                endpointTypes.emplace(item["id"].get<std::string>(), RoutingEndpointType::VirtualOutput);
+        }
+        // Saved WASAPI and hardware routes remain editable while their device is absent.
+        const auto bridgeState = controller.Snapshot();
+        const auto& savedRoutes = bridgeState.configuredRoutes;
+        for (const auto& bridge : declaredBridges) {
+            std::size_t channels = 0;
+            const auto effective = std::find_if(bridgeState.wasapiBridges.begin(), bridgeState.wasapiBridges.end(),
+                [&](const auto& b) { return b.id == bridge.id; });
+            const auto saved = std::find_if(bridgeState.configuredWasapiBridges.begin(), bridgeState.configuredWasapiBridges.end(),
+                [&](const auto& b) { return b.id == bridge.id; });
+            if (saved != bridgeState.configuredWasapiBridges.end() && effective != bridgeState.wasapiBridges.end() &&
+                effective->effectiveInfo && saved->open.kind == bridge.open.kind &&
+                saved->open.endpointId == bridge.open.endpointId && saved->open.defaultRole == bridge.open.defaultRole)
+                channels = effective->effectiveInfo->format.channels;
+            if (!bridge.open.endpointId.empty()) {
+                for (const auto& device : bridgeState.wasapiDevices)
+                    if (device.id == bridge.open.endpointId && device.mixFormat &&
+                        device.flow == (bridge.open.kind == WasapiStreamKind::Capture ? WasapiDataFlow::Capture : WasapiDataFlow::Render))
+                        channels = device.mixFormat->channels;
+            }
+            if (channels == 0 && bridge.open.kind == WasapiStreamKind::ProcessLoopback) channels = 2;
+            const bool render = bridge.open.kind == WasapiStreamKind::Render;
+            for (std::size_t channel = 1; channel <= channels && channel <= 256; ++channel)
+                endpointTypes.emplace("wasapi:" + bridge.id + (render ? ":output:" : ":input:") + std::to_string(channel),
+                    render ? RoutingEndpointType::WasapiRender : RoutingEndpointType::WasapiCapture);
+        }
+        for (const auto& saved : savedRoutes) {
+            for (const auto& endpoint : {saved.sourceEndpointId, saved.destinationEndpointId}) {
+                for (const auto& bridge : declaredBridges) {
+                    const bool render = bridge.open.kind == WasapiStreamKind::Render;
+                    const auto prefix = "wasapi:" + bridge.id + (render ? ":output:" : ":input:");
+                    if (endpoint.rfind(prefix, 0) == 0)
+                        endpointTypes.emplace(endpoint, render ? RoutingEndpointType::WasapiRender : RoutingEndpointType::WasapiCapture);
+                }
+                // Previously validated hardware routes remain editable when the
+                // device is absent or the graph uses the software clock.
+                if (endpoint.rfind("physical:", 0) == 0) {
+                    if (endpoint.find(":input:") != std::string::npos)
+                        endpointTypes.emplace(endpoint, RoutingEndpointType::PhysicalInput);
+                    else if (endpoint.find(":output:") != std::string::npos)
+                        endpointTypes.emplace(endpoint, RoutingEndpointType::PhysicalOutput);
+                    continue;
+                }
+            }
+        }
+        // A virtual port is valid only while its process has that channel open, in either ID form.
+        for (const auto& route : routes) {
+            for (const auto& endpoint : {route.sourceEndpointId, route.destinationEndpointId}) {
+                if (endpointTypes.find(endpoint) != endpointTypes.end()) continue;
+                const auto type = PersistentRoutes::OpenVirtualEndpointType(endpoint, attachedClients);
+                if (type) endpointTypes.emplace(endpoint, *type);
+                else if (const auto port = PersistentRoutes::Detail::parseVirtual(endpoint); port && virtualEndsAssumedOpen)
+                    endpointTypes.emplace(endpoint, port->direction == "output" ?
+                        RoutingEndpointType::VirtualOutput : RoutingEndpointType::VirtualInput);
+            }
+            const auto source = endpointTypes.find(route.sourceEndpointId);
+            const auto destination = endpointTypes.find(route.destinationEndpointId);
+            if (source == endpointTypes.end() || destination == endpointTypes.end()) {
+                const auto& missing = source == endpointTypes.end()
+                    ? route.sourceEndpointId : route.destinationEndpointId;
+                return errorEnvelope(id, "ENDPOINT_UNAVAILABLE",
+                    PersistentRoutes::UnavailablePortError(route.id, missing) +
+                    [&missing, &attachedClients]() -> std::string {
+                        const auto port = PersistentRoutes::Detail::parseVirtual(missing);
+                        if (!port) return " (the endpoint does not exist now)";
+                        return ResolveClient(attachedClients, kVasioId, port->pid, port->processStart)
+                            ? " (the channel is not open by its process)" : " (the process is not attached)";
+                    }(),
+                    "validate");
+            }
+            if (!RoutingGraph::SupportsLink(source->second, destination->second))
+                return errorEnvelope(id, "INVALID_ROUTE_DIRECTION",
+                    "The route direction is not supported", "validate");
+        }
+        return std::nullopt;
+    }
+
+    // Origin of a command, for contested-connection detection only: the connection, with the clientId
+    // and pid of the client routing it published, if any.
+    ConnectionChurn::Origin originOf(std::uint64_t websocketId) const {
+        ConnectionChurn::Origin origin{"websocket", websocketId, std::nullopt, std::nullopt};
+        std::lock_guard<std::mutex> lock(clientRoutingMutex);
+        for (const auto& [clientId, routing] : clientRoutings)
+            if (routing.connectionId == websocketId) {
+                origin.clientId = clientId;
+                if (routing.payload.contains("processId")) origin.pid = routing.payload["processId"].get<std::uint32_t>();
+                break;
+            }
+        return origin;
+    }
+
+    static Json originJson(const ConnectionChurn::Origin& origin) {
+        Json result{{"kind", origin.kind}};
+        if (origin.connectionId) result["connectionId"] = *origin.connectionId;
+        if (origin.clientId) result["clientId"] = *origin.clientId;
+        if (origin.pid) result["pid"] = *origin.pid;
+        return result;
+    }
+
+    static Json contestedJson(const ConnectionChurn::Contested& contested) {
+        Json origins = Json::array();
+        for (const auto& origin : contested.origins) origins.push_back(originJson(origin));
+        return Json{{"sourceEndpointId", contested.sourceEndpointId},
+            {"destinationEndpointId", contested.destinationEndpointId},
+            {"alternations", contested.alternations}, {"windowMs", contested.windowMs}, {"origins", std::move(origins)}};
     }
 
     Json applyCommand(const Json& request, std::uint64_t websocketId) {
@@ -1221,21 +1492,31 @@ struct ControlApiServer::Impl {
                 if (!shape)
                     return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid host attachment", "validate");
             }
-            if (payload.size() != 7u + payload.contains("attachment") + payload.contains("displayName") ||
+            if (payload.size() != 7u + payload.contains("processStart") + payload.contains("attachment") + payload.contains("displayName") +
+                    payload.contains("cables") ||
                 (payload.contains("displayName") && !stringField(payload, "displayName", 260)) || !stringField(payload, "clientId", 128) ||
                 !unsignedField(payload, "processId") || payload["processId"].get<std::uint64_t>() == 0 ||
-                payload["processId"].get<std::uint64_t>() > UINT32_MAX || !stringField(payload, "processName", 260) ||
+                payload["processId"].get<std::uint64_t>() > UINT32_MAX || !stringField(payload, "processName", 260) || (payload.contains("processStart") && !stringField(payload, "processStart", 32)) ||
                 !unsignedField(payload, "revision") || !payload.contains("sources") || !payload["sources"].is_array() ||
                 payload["sources"].empty() || payload["sources"].size() > 64 || !payload.contains("outputs") ||
                 !payload["outputs"].is_array() || payload["outputs"].empty() || payload["outputs"].size() > 64 ||
                 !payload.contains("routes") || !payload["routes"].is_array() || payload["routes"].size() > 4096)
                 return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid client routing envelope", "validate");
+            // Identity is the process ID and process start only; processName is display text.
+            // An absent processStart means the client currently attached under that PID.
             const auto processId = payload["processId"].get<std::uint32_t>();
+            std::optional<std::uint64_t> processStart;
+            if (payload.contains("processStart")) {
+                const auto& startText = payload["processStart"].get_ref<const std::string&>();
+                std::uint64_t parsedStart = 0;
+                const auto startParsed = std::from_chars(startText.data(), startText.data() + startText.size(), parsedStart);
+                if (startParsed.ec != std::errc{} || startParsed.ptr != startText.data() + startText.size() || !parsedStart)
+                    return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid client routing envelope", "validate");
+                processStart = parsedStart;
+            }
             const auto attached = clients.GetClientSnapshots();
-            const auto process = std::find_if(attached.begin(), attached.end(), [processId](const auto& client) {
-                return client.info.processId == processId && client.info.driverId == kVasioId;
-            });
-            if (process == attached.end() || utf8(process->info.processName) != payload["processName"].get<std::string>())
+            const auto* process = ResolveClient(attached, kVasioId, processId, processStart);
+            if (!process)
                 return errorEnvelope(id, "CLIENT_NOT_ATTACHED", "The published process must be an attached TimoxVasio client", "validate");
             const auto validChannels = [](const Json& channels) {
                 if (!channels.is_array() || channels.empty() || channels.size() > AudioClientMapping::kChannelCount) return false;
@@ -1278,7 +1559,41 @@ struct ControlApiServer::Impl {
                     !routes.emplace(route["sourceId"].get<std::string>(), route["outputId"].get<std::string>()).second)
                     return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid or duplicate route", "validate");
             }
+            // Optional cables become ordinary connections (no owner). They are validated here, before
+            // anything is stored or attached: one unavailable end refuses the whole publication.
+            std::vector<AudioRoute> declaredRoutes;
+            if (payload.contains("cables")) {
+                const auto& list = payload["cables"];
+                std::vector<DeclaredCables::Cable> cables;
+                bool shape = list.is_array() && list.size() <= DeclaredCables::kMaximum;
+                if (shape) for (const auto& item : list) {
+                    shape = shape && item.is_object() && item.size() == 4 && stringField(item, "sourceEndpointId", 256) &&
+                        stringField(item, "destinationEndpointId", 256) && item.contains("gainDb") && item["gainDb"].is_number() &&
+                        DeclaredCables::ValidGainDb(item["gainDb"].get<double>()) && item.contains("mute") && item["mute"].is_boolean();
+                    if (!shape) break;
+                    cables.push_back({item["sourceEndpointId"].get<std::string>(), item["destinationEndpointId"].get<std::string>(),
+                        item["gainDb"].get<double>(), item["mute"].get<bool>()});
+                }
+                if (!shape)
+                    return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid cables", "validate");
+                const auto state = controller.Snapshot();
+                declaredRoutes = DeclaredCables::NewRoutes(state.configuredRoutes, cables, attached,
+                    static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::system_clock::now().time_since_epoch()).count()));
+                if (!declaredRoutes.empty())
+                    if (const auto error = routeEndpointsError(id, declaredRoutes, state.configuredWasapiBridges, attached))
+                        return *error;
+            }
             const auto clientId = payload["clientId"].get<std::string>();
+            std::lock_guard<std::mutex> publication(publishMutex);
+            {
+                std::lock_guard<std::mutex> lock(clientRoutingMutex);
+                const auto existing = clientRoutings.find(clientId);
+                if (existing != clientRoutings.end() &&
+                    DeclaredCables::RevisionIsStale(existing->second.connectionId == websocketId,
+                        existing->second.payload.value("revision", std::uint64_t{0}), payload["revision"].get<std::uint64_t>()))
+                    return errorEnvelope(id, "STALE_CLIENT_ROUTING", "Routing revision must increase", "validate");
+            }
             Json stored = payload;
             std::unique_ptr<AttachmentWatch> watch;
             if (payload.contains("attachment")) {
@@ -1331,42 +1646,39 @@ struct ControlApiServer::Impl {
                 }
                 stored["attachment"]["verified"] = verified;
             }
+            if (!declaredRoutes.empty()) {
+                { std::lock_guard<std::mutex> lock(correlationMutex); correlationSelection.reset(); }
+                controller.StopCorrelation();
+                const auto added = controller.AddConnections(declaredRoutes,
+                    {"websocket", websocketId, clientId, processId});
+                if (!added.success)
+                    return errorEnvelope(id, "AUDIO_CONFIGURATION_FAILED", added.error, "apply");
+                controller.StopTestSignal();
+                testSignalActive.store(false, std::memory_order_release);
+            }
             {
                 std::lock_guard<std::mutex> lock(clientRoutingMutex);
-                const auto existing = clientRoutings.find(clientId);
-                if (existing != clientRoutings.end() && existing->second.connectionId == websocketId &&
-                    existing->second.payload.value("revision", std::uint64_t{0}) >= payload["revision"].get<std::uint64_t>())
-                    return errorEnvelope(id, "STALE_CLIENT_ROUTING", "Routing revision must increase", "validate");
                 clientRoutings[clientId] = ClientRouting{websocketId, std::move(stored), std::move(watch)};
                 ++clientRoutingsRevision;
             }
             return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
         }
         if (request["command"] == "pwar.client.start") {
-            const auto unsignedField = [&](const char* name, std::uint64_t minimum, std::uint64_t maximum) {
-                const auto& payload = request["payload"];
-                return payload.contains(name) && payload[name].is_number_unsigned() &&
-                    payload[name].get<std::uint64_t>() >= minimum && payload[name].get<std::uint64_t>() <= maximum;
-            };
-            if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object() ||
-                request["payload"].size() != 5 ||
-                !request["payload"].contains("localAddress") || !request["payload"]["localAddress"].is_string() ||
-                !request["payload"].contains("peerAddress") || !request["payload"]["peerAddress"].is_string() ||
-                !unsignedField("localPort", 1, 65535) || !unsignedField("peerPort", 1, 65535) ||
-                !unsignedField("maxQueueMs", 1, 2000))
+            PwarClientSupervisor::Network network;
+            std::uint32_t maxQueueMs = 0;
+            if (request.size() != 3 || !request.contains("payload") ||
+                !ParsePwarStartPayload(request["payload"], network, maxQueueMs))
                 return errorEnvelope(id, "INVALID_PWAR_CLIENT_CONFIGURATION",
-                    "Expected payload.localAddress, localPort, peerAddress, peerPort and maxQueueMs", "validate");
-            if (controller.Snapshot().state != "running") {
-                diagnostics.Write(EngineDiagnostics::Level::Error, "pwar-client", "Start refused: the Timox audio engine is not running");
+                    "Expected payload.localAddress, localPort, peerAddress, peerPort, maxQueueMs and optional protocol (pwar or rtp)", "validate");
+            // The client is itself a TimoxVasio ASIO client: its attachment starts an idle engine.
+            // Only an explicit engine.stop keeps the engine (and so the client) from running.
+            if (controller.Snapshot().state == "stopped") {
+                diagnostics.Write(EngineDiagnostics::Level::Error, "pwar-client", "Start refused: the audio engine was stopped with engine.stop");
                 return errorEnvelope(id, "AUDIO_ENGINE_NOT_RUNNING",
-                    "Start the Timox audio engine before starting the PWAR ASIO client", "start");
+                    "The audio engine was stopped with engine.stop; send engine.start before starting the network client", "start");
             }
-            const auto& payload = request["payload"];
-            const PwarClientSupervisor::Network network{payload["localAddress"].get<std::string>(),
-                payload["localPort"].get<std::uint16_t>(), payload["peerAddress"].get<std::string>(),
-                payload["peerPort"].get<std::uint16_t>()};
             std::string error;
-            if (!pwarClient.Start(network, payload["maxQueueMs"].get<std::uint32_t>(), error))
+            if (!pwarClient.Start(network, maxQueueMs, error))
                 return errorEnvelope(id, "PWAR_CLIENT_START_FAILED", error, "start");
             return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}, {"client", pwarClient.Snapshot()}}}};
         }
@@ -1397,6 +1709,7 @@ struct ControlApiServer::Impl {
                 return errorEnvelope(id, "INVALID_ENGINE_COMMAND", "Engine lifecycle commands accept only id and command", "validate");
             if (request["command"] == "engine.stop" && !clients.GetClientSnapshots().empty())
                 return errorEnvelope(id, "ENGINE_CLIENTS_CONNECTED", "Stop TimoxVasio clients before stopping audio", "stop");
+            if (request["command"] == "engine.reset") clients.RequestScan();
             if (request["command"] == "engine.stop") {
                 { std::lock_guard<std::mutex> lock(correlationMutex); correlationSelection.reset(); }
                 controller.StopCorrelation();
@@ -1498,7 +1811,8 @@ struct ControlApiServer::Impl {
         for (auto field = payload.begin(); field != payload.end(); ++field) {
             if (field.key() != "physicalDriverId" && field.key() != "sampleRate" &&
                 field.key() != "bufferFrames" && field.key() != "routes" &&
-                field.key() != "expectedConfigurationRevision" && field.key() != "clockSource" && field.key() != "wasapiBridges")
+                field.key() != "expectedConfigurationRevision" && field.key() != "clockSource" && field.key() != "wasapiBridges" &&
+                field.key() != "defaultClientChannels")
                 return errorEnvelope(id, "INVALID_CONFIGURATION", "Unexpected configuration field", "validate");
         }
         std::optional<std::uint64_t> expectedConfigurationRevision;
@@ -1511,6 +1825,19 @@ struct ControlApiServer::Impl {
         AudioControllerConfiguration configuration;
         if (payload.contains("wasapiBridges") && !parseWasapiConfigurations(payload["wasapiBridges"], configuration.wasapiBridges))
             return errorEnvelope(id, "INVALID_CONFIGURATION", "Invalid WASAPI bridge configuration", "validate");
+        if (payload.contains("defaultClientChannels")) {
+            const auto& channels = payload["defaultClientChannels"];
+            const auto valid = [](const Json& value) {
+                return value.is_number_integer() && value.get<std::int64_t>() >= DefaultClientChannels::kMinimum &&
+                    value.get<std::int64_t>() <= DefaultClientChannels::kMaximum;
+            };
+            if (!channels.is_object() || channels.size() != 2 || !channels.contains("inputs") ||
+                !channels.contains("outputs") || !valid(channels["inputs"]) || !valid(channels["outputs"]))
+                return errorEnvelope(id, "INVALID_CONFIGURATION",
+                    "defaultClientChannels must hold inputs and outputs between 1 and 256", "validate");
+            configuration.defaultClientChannels = {channels["inputs"].get<std::uint32_t>(),
+                channels["outputs"].get<std::uint32_t>()};
+        }
         if (payload.contains("clockSource")) {
             const auto& source = payload["clockSource"];
             if (!source.is_object() || source.size() != 1 || !source.contains("kind") ||
@@ -1547,100 +1874,22 @@ struct ControlApiServer::Impl {
                 item["gainDb"].get<double>(), item["mute"].get<bool>()});
         }
 
-        std::unordered_map<std::string, RoutingEndpointType> endpointTypes;
-        endpointTypes.emplace("test-signal:source", RoutingEndpointType::VirtualOutput);
-        const auto inventory = driversJson();
-        for (const auto& driver : inventory["physicalDrivers"]) {
-            for (const auto& item : driver["inputEndpoints"])
-                endpointTypes.emplace(item["id"].get<std::string>(), RoutingEndpointType::PhysicalInput);
-            for (const auto& item : driver["outputEndpoints"])
-                endpointTypes.emplace(item["id"].get<std::string>(), RoutingEndpointType::PhysicalOutput);
-        }
-        for (const auto& driver : inventory["virtualDrivers"]) {
-            for (const auto& item : driver["inputEndpoints"])
-                endpointTypes.emplace(item["id"].get<std::string>(), RoutingEndpointType::VirtualInput);
-            for (const auto& item : driver["outputEndpoints"])
-                endpointTypes.emplace(item["id"].get<std::string>(), RoutingEndpointType::VirtualOutput);
-        }
-        // An existing saved application route remains editable while that client
-        // is disconnected. Only IDs already present in the confirmed configuration
-        // are accepted outside the current endpoint inventory.
-        const auto bridgeState = controller.Snapshot();
-        const auto& savedRoutes = bridgeState.configuredRoutes;
-        const auto& declaredBridges = payload.contains("wasapiBridges") ? configuration.wasapiBridges : bridgeState.configuredWasapiBridges;
-        for (const auto& bridge : declaredBridges) {
-            std::size_t channels = 0;
-            const auto effective = std::find_if(bridgeState.wasapiBridges.begin(), bridgeState.wasapiBridges.end(),
-                [&](const auto& b) { return b.id == bridge.id; });
-            const auto saved = std::find_if(bridgeState.configuredWasapiBridges.begin(), bridgeState.configuredWasapiBridges.end(),
-                [&](const auto& b) { return b.id == bridge.id; });
-            if (saved != bridgeState.configuredWasapiBridges.end() && effective != bridgeState.wasapiBridges.end() &&
-                effective->effectiveInfo && saved->open.kind == bridge.open.kind &&
-                saved->open.endpointId == bridge.open.endpointId && saved->open.defaultRole == bridge.open.defaultRole)
-                channels = effective->effectiveInfo->format.channels;
-            if (!bridge.open.endpointId.empty()) {
-                for (const auto& device : bridgeState.wasapiDevices)
-                    if (device.id == bridge.open.endpointId && device.mixFormat &&
-                        device.flow == (bridge.open.kind == WasapiStreamKind::Capture ? WasapiDataFlow::Capture : WasapiDataFlow::Render))
-                        channels = device.mixFormat->channels;
-            }
-            if (channels == 0 && bridge.open.kind == WasapiStreamKind::ProcessLoopback) channels = 2;
-            const bool render = bridge.open.kind == WasapiStreamKind::Render;
-            for (std::size_t channel = 1; channel <= channels && channel <= 256; ++channel)
-                endpointTypes.emplace("wasapi:" + bridge.id + (render ? ":output:" : ":input:") + std::to_string(channel),
-                    render ? RoutingEndpointType::WasapiRender : RoutingEndpointType::WasapiCapture);
-        }
-        for (const auto& saved : savedRoutes) {
-            for (const auto& endpoint : {saved.sourceEndpointId, saved.destinationEndpointId}) {
-                for (const auto& bridge : declaredBridges) {
-                    const bool render = bridge.open.kind == WasapiStreamKind::Render;
-                    const auto prefix = "wasapi:" + bridge.id + (render ? ":output:" : ":input:");
-                    if (endpoint.rfind(prefix, 0) == 0)
-                        endpointTypes.emplace(endpoint, render ? RoutingEndpointType::WasapiRender : RoutingEndpointType::WasapiCapture);
-                }
-                // Previously validated hardware routes remain editable when the
-                // device is absent or the graph uses the software clock.
-                if (endpoint.rfind("physical:", 0) == 0) {
-                    if (endpoint.find(":input:") != std::string::npos)
-                        endpointTypes.emplace(endpoint, RoutingEndpointType::PhysicalInput);
-                    else if (endpoint.find(":output:") != std::string::npos)
-                        endpointTypes.emplace(endpoint, RoutingEndpointType::PhysicalOutput);
-                    continue;
-                }
-                if (endpoint.rfind("virtual:TimoxVasio:app:", 0) != 0) continue;
-                if (endpoint.find(":input:") != std::string::npos)
-                    endpointTypes.emplace(endpoint, RoutingEndpointType::VirtualInput);
-                else if (endpoint.find(":output:") != std::string::npos)
-                    endpointTypes.emplace(endpoint, RoutingEndpointType::VirtualOutput);
-            }
-        }
-        const auto profiles = controller.GetApplicationProfiles().profiles;
         const auto attachedClients = clients.GetClientSnapshots();
-        for (const auto& route : configuration.routes) {
-            for (const auto& endpoint : {route.sourceEndpointId, route.destinationEndpointId}) {
-                if (endpointTypes.find(endpoint) != endpointTypes.end()) continue;
-                const auto type = PersistentRoutes::KnownApplicationEndpointType(
-                    endpoint, profiles, attachedClients, savedRoutes);
-                if (type) endpointTypes.emplace(endpoint, *type);
-            }
-            const auto source = endpointTypes.find(route.sourceEndpointId);
-            const auto destination = endpointTypes.find(route.destinationEndpointId);
-            if (source == endpointTypes.end() || destination == endpointTypes.end()) {
-                const auto& missing = source == endpointTypes.end()
-                    ? route.sourceEndpointId : route.destinationEndpointId;
-                return errorEnvelope(id, "UNKNOWN_ENDPOINT",
-                    "Connection " + route.id + " references an unavailable port: " + missing,
-                    "validate");
-            }
-            if (!RoutingGraph::SupportsLink(source->second, destination->second))
-                return errorEnvelope(id, "INVALID_ROUTE_DIRECTION",
-                    "The route direction is not supported", "validate");
-        }
+        if (const auto duplicate = GraphHealth::FirstDuplicateCanonical(configuration.routes, attachedClients); duplicate >= 0)
+            return errorEnvelope(id, "DUPLICATE_CONNECTION",
+                "Connection " + configuration.routes[duplicate].id + " has the same source and destination as an earlier connection",
+                "validate");
+
+        if (const auto error = routeEndpointsError(id, configuration.routes,
+                payload.contains("wasapiBridges") ? configuration.wasapiBridges : controller.Snapshot().configuredWasapiBridges,
+                attachedClients))
+            return *error;
 
         { std::lock_guard<std::mutex> lock(correlationMutex); correlationSelection.reset(); }
         controller.StopCorrelation();
         const auto applied = controller.ApplyConfiguration(configuration, expectedConfigurationRevision,
-            !payload.contains("clockSource"), !payload.contains("wasapiBridges"));
+            !payload.contains("clockSource"), !payload.contains("wasapiBridges"),
+            true, !payload.contains("defaultClientChannels"), originOf(websocketId));
         if (!applied.success) {
             diagnostics.Write(applied.conflict ? EngineDiagnostics::Level::Info :
                 EngineDiagnostics::Level::Error, "audio", applied.error);
@@ -1659,108 +1908,138 @@ struct ControlApiServer::Impl {
         return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
     }
 
-    void configureApplicationProfileRoutes() {
-        server.Put("/api/v1/application-instances", [this](const httplib::Request& request, httplib::Response& response) {
+    void configureProfileRoutes() {
+        const auto send = [](httplib::Response& response, int status, const Json& body) {
+            response.status = status;
+            response.set_content(body.dump(), "application/json; charset=utf-8");
+        };
+        server.Get("/api/v1/profiles", [this, send](const httplib::Request& request, httplib::Response& response) {
             setCors(request, response);
-            const auto body = Json::parse(request.body, nullptr, false);
-            if (!body.is_object() || body.size() != 3 || !body.contains("pid") ||
-                !body["pid"].is_number_unsigned() || body["pid"] == 0 || body["pid"] > UINT32_MAX ||
-                !body.contains("processStart") || !body["processStart"].is_string() ||
-                !body.contains("index") || !body["index"].is_number_unsigned() ||
-                body["index"] == 0 || body["index"] > 65535) {
-                response.status = 400;
-                response.set_content(R"({"error":"Expected pid, processStart and index from 1 to 65535"})", "application/json");
-                return;
-            }
-            if (!clients.ClaimInstance(body["pid"].get<std::uint32_t>(), body["processStart"].get<std::string>(),
-                    body["index"].get<unsigned>())) {
-                response.status = 409;
-                response.set_content(R"({"error":"Client changed or instance index already claimed"})", "application/json");
-                return;
-            }
-            response.set_content(R"({"accepted":true})", "application/json");
+            const auto catalogue = controller.ListProfiles(request.get_param_value("query"));
+            if (!catalogue.success) return send(response, 500, profileErrorJson("PROFILE_STORE_FAILED", catalogue.error));
+            Json profiles = Json::array();
+            for (const auto& profile : catalogue.profiles) profiles.push_back(ProfileGraphs::ToJson(profile));
+            send(response, 200, Json{{"profiles", std::move(profiles)}});
         });
-        server.Get("/api/v1/application-profiles", [this](const httplib::Request& request,
-                                                           httplib::Response& response) {
+        server.Put("/api/v1/profiles/:id", [this, send](const httplib::Request& request, httplib::Response& response) {
             setCors(request, response);
-            const auto snapshot = controller.GetApplicationProfiles();
-            if (!snapshot.error.empty()) {
-                response.status = 500;
-                response.set_content(Json{{"code", "APPLICATION_PROFILE_STORE_FAILED"},
-                    {"message", snapshot.error}}.dump(), "application/json; charset=utf-8");
-                return;
-            }
-            response.set_content(applicationProfilesJson(snapshot.profiles).dump(),
-                "application/json; charset=utf-8");
-        });
-        server.Put("/api/v1/application-profiles", [this](const httplib::Request& request,
-                                                           httplib::Response& response) {
-            setCors(request, response);
+            ProfileGraph profile;
+            std::string error;
             try {
                 const auto body = Json::parse(request.body);
-                if (!body.is_object() || body.size() != 1 || !body.contains("profiles") ||
-                    !body["profiles"].is_array() || body["profiles"].size() > 1024) {
-                    response.status = 400;
-                    response.set_content(Json{{"code", "INVALID_APPLICATION_PROFILES"},
-                        {"message", "Expected an object containing at most 1024 application profiles"}}.dump(),
-                        "application/json; charset=utf-8");
-                    return;
-                }
-                std::vector<ApplicationProfile> profiles;
-                profiles.reserve(body["profiles"].size());
-                for (const auto& item : body["profiles"]) {
-                    if (!item.is_object() || item.size() != 3 || !item.contains("processName") ||
-                        !item["processName"].is_string() || !item.contains("inputChannels") ||
-                        !item["inputChannels"].is_number_integer() || !item.contains("outputChannels") ||
-                        !item["outputChannels"].is_number_integer()) {
-                        response.status = 400;
-                        response.set_content(Json{{"code", "INVALID_APPLICATION_PROFILES"},
-                            {"message", "Each profile requires processName, inputChannels and outputChannels"}}.dump(),
-                            "application/json; charset=utf-8");
-                        return;
-                    }
-                    const auto inputChannels = item["inputChannels"].get<std::int64_t>();
-                    const auto outputChannels = item["outputChannels"].get<std::int64_t>();
-                    std::wstring processName;
-                    if (inputChannels < 1 || inputChannels > 256 || outputChannels < 1 ||
-                        outputChannels > 256 || !wide(item["processName"].get<std::string>(), processName)) {
-                        response.status = 400;
-                        response.set_content(Json{{"code", "INVALID_APPLICATION_PROFILES"},
-                            {"message", "Profile names must be UTF-8 executable basenames and channel counts must be 1 to 256"}}.dump(),
-                            "application/json; charset=utf-8");
-                        return;
-                    }
-                    profiles.push_back({std::move(processName),
-                        static_cast<std::uint32_t>(inputChannels),
-                        static_cast<std::uint32_t>(outputChannels)});
-                }
-                std::string validationError;
-                if (!ApplicationProfileStore::NormalizeAndValidate(profiles, validationError)) {
-                    response.status = 400;
-                    response.set_content(Json{{"code", "INVALID_APPLICATION_PROFILES"},
-                        {"message", validationError}}.dump(), "application/json; charset=utf-8");
-                    return;
-                }
-                const auto updated = controller.ReplaceApplicationProfiles(std::move(profiles));
-                if (!updated.success) {
-                    response.status = 500;
-                    response.set_content(Json{{"code", "APPLICATION_PROFILE_STORE_FAILED"},
-                        {"message", updated.error}}.dump(), "application/json; charset=utf-8");
-                    return;
-                }
-                Json clientsRequiringRestart = Json::array();
-                for (const auto& client : updated.restartRequiredClients) {
-                    clientsRequiringRestart.push_back({{"pid", client.processId},
-                        {"processName", utf8(client.processName)}});
-                }
-                Json result = applicationProfilesJson(updated.profiles);
-                result["restartRequiredClients"] = std::move(clientsRequiringRestart);
-                response.set_content(result.dump(), "application/json; charset=utf-8");
+                if (!ProfileGraphs::FromJson(body, profile, error) || !ProfileGraphs::Validate(profile, error))
+                    return send(response, 400, profileErrorJson("INVALID_PROFILE", error));
             } catch (const Json::exception&) {
-                response.status = 400;
-                response.set_content(Json{{"code", "INVALID_APPLICATION_PROFILES"},
-                    {"message", "Request body is not valid JSON"}}.dump(), "application/json; charset=utf-8");
+                return send(response, 400, profileErrorJson("INVALID_PROFILE", "Request body is not valid JSON"));
             }
+            if (profile.id != request.path_params.at("id"))
+                return send(response, 400, profileErrorJson("INVALID_PROFILE", "The profile id must equal the id in the path"));
+            const auto saved = controller.PutProfile(profile);
+            if (!saved.success) return send(response, 500, profileErrorJson("PROFILE_STORE_FAILED", saved.error));
+            diagnostics.Write(EngineDiagnostics::Level::Info, "profiles", "Profile " + profile.id + " saved");
+            send(response, 200, ProfileGraphs::ToJson(profile));
+        });
+        server.Delete("/api/v1/profiles/:id", [this, send](const httplib::Request& request, httplib::Response& response) {
+            setCors(request, response);
+            const auto& id = request.path_params.at("id");
+            const auto removed = controller.DeleteProfile(id);
+            if (!removed.success) return send(response, 500, profileErrorJson("PROFILE_STORE_FAILED", removed.error));
+            if (!removed.found) return send(response, 404, profileErrorJson("PROFILE_NOT_FOUND", "No profile has the id " + id));
+            diagnostics.Write(EngineDiagnostics::Level::Info, "profiles", "Profile " + id + " deleted");
+            response.status = 204;
+        });
+        server.Post("/api/v1/profiles/:id/apply", [this, send](const httplib::Request& request, httplib::Response& response) {
+            setCors(request, response);
+            ProfileApplyRequest apply;
+            apply.profileId = request.path_params.at("id");
+            apply.origin = {"http", std::nullopt, std::nullopt, std::nullopt};
+            const auto invalid = [&](const std::string& message) {
+                send(response, 400, profileErrorJson("INVALID_PROFILE_APPLICATION", message));
+            };
+            try {
+                const auto body = Json::parse(request.body);
+                if (!body.is_object() || !body.contains("bindings") || !body["bindings"].is_array() ||
+                    body["bindings"].size() > ProfileGraphs::kMaximumNodes ||
+                    body.size() != 1u + body.contains("expectedConfigurationRevision") + body.contains("acceptProposalId"))
+                    return invalid("Expected bindings, and optionally expectedConfigurationRevision and acceptProposalId");
+                if (body.contains("expectedConfigurationRevision")) {
+                    if (!body["expectedConfigurationRevision"].is_number_unsigned())
+                        return invalid("expectedConfigurationRevision must be a non-negative integer");
+                    apply.expectedConfigurationRevision = body["expectedConfigurationRevision"].get<std::uint64_t>();
+                }
+                if (body.contains("acceptProposalId")) {
+                    if (!body["acceptProposalId"].is_string() || body["acceptProposalId"].get_ref<const std::string&>().empty())
+                        return invalid("acceptProposalId must be a non-empty string");
+                    apply.acceptProposalId = body["acceptProposalId"].get<std::string>();
+                }
+                for (const auto& item : body["bindings"]) {
+                    ProfileBinding binding;
+                    const bool process = item.is_object() && item.size() == 3 && item.contains("nodeId") &&
+                        item.contains("pid") && item.contains("processStart");
+                    const bool driver = item.is_object() && item.size() == 2 && item.contains("nodeId") &&
+                        item.contains("physicalDriverId");
+                    if ((!process && !driver) || !item["nodeId"].is_string())
+                        return invalid("Each binding is { nodeId, pid, processStart } or { nodeId, physicalDriverId }");
+                    binding.nodeId = item["nodeId"].get<std::string>();
+                    if (process) {
+                        std::uint64_t start = 0;
+                        if (!item["pid"].is_number_unsigned() || item["pid"].get<std::uint64_t>() > UINT32_MAX ||
+                            !item["processStart"].is_string() || !parseUnsigned(item["processStart"].get<std::string>(), start))
+                            return invalid("pid is an integer and processStart a decimal string");
+                        binding.process = ClientIdentity{item["pid"].get<std::uint32_t>(), start};
+                    } else {
+                        if (!item["physicalDriverId"].is_string() || item["physicalDriverId"].get_ref<const std::string&>().empty())
+                            return invalid("physicalDriverId must be a non-empty string");
+                        binding.physicalDriverId = item["physicalDriverId"].get<std::string>();
+                    }
+                    apply.bindings.push_back(std::move(binding));
+                }
+            } catch (const Json::exception&) {
+                return invalid("Request body is not valid JSON");
+            }
+            const auto bridges = controller.Snapshot().configuredWasapiBridges;
+            const ProfileRouteCheck check = [this, bridges](const AudioRoute& route,
+                    const std::vector<VasioClientSnapshot>& attached, bool assumed) -> std::optional<std::string> {
+                const auto error = routeEndpointsError({}, {route}, bridges, attached, assumed);
+                if (!error) return std::nullopt;
+                return (*error)["error"]["message"].get<std::string>();
+            };
+            const auto result = controller.ApplyProfile(apply, check);
+            using Code = ProfileApplyResult::Code;
+            Json nodes = Json::array();
+            for (const auto& mismatch : result.mismatches)
+                nodes.push_back({{"nodeId", mismatch.nodeId}, {"kind", mismatch.kind}, {"message", mismatch.message}});
+            switch (result.code) {
+            case Code::Applied:
+            case Code::WaitingForClientReset:
+                diagnostics.Write(EngineDiagnostics::Level::Info, "profiles", "Profile " + apply.profileId +
+                    (result.code == Code::Applied ? " applied" : " applied, waiting for the client reset"));
+                return send(response, 200, Json{{"waitingForClientReset", result.code == Code::WaitingForClientReset},
+                    {"connectionCount", result.connections}});
+            case Code::NotFound: return send(response, 404, profileErrorJson("PROFILE_NOT_FOUND", result.error));
+            case Code::Conflict: return send(response, 409, profileErrorJson("CONFIGURATION_CONFLICT", result.error));
+            case Code::ProposalStale: return send(response, 409, profileErrorJson("PROPOSAL_STALE", result.error));
+            case Code::Mismatch:
+            case Code::ProcessMismatch: {
+                auto body = profileErrorJson(result.code == Code::Mismatch ? "PROFILE_MISMATCH" : "PROFILE_PROCESS_MISMATCH", result.error);
+                body["nodes"] = std::move(nodes);
+                return send(response, 409, body);
+            }
+            case Code::AdaptationRequired: {
+                Json adaptations = Json::array();
+                for (const auto& node : result.adaptations)
+                    adaptations.push_back({{"nodeId", node.nodeId},
+                        {"inputChannels", {{"process", node.processInputs}, {"imposed", node.imposedInputs}}},
+                        {"outputChannels", {{"process", node.processOutputs}, {"imposed", node.imposedOutputs}}}});
+                auto body = profileErrorJson("PROFILE_ADAPTATION_REQUIRED", result.error);
+                body["proposalId"] = result.proposalId;
+                body["nodes"] = std::move(adaptations);
+                return send(response, 409, body);
+            }
+            case Code::Failed: break;
+            }
+            diagnostics.Write(EngineDiagnostics::Level::Error, "profiles", result.error);
+            send(response, 500, profileErrorJson("AUDIO_CONFIGURATION_FAILED", result.error));
         });
     }
 
@@ -1940,7 +2219,7 @@ struct ControlApiServer::Impl {
                 response.set_content(Json{{"code", "INVALID_DIAGNOSTIC_LEVEL"}, {"message", "Request body is not valid JSON"}}.dump(), "application/json; charset=utf-8");
             }
         });
-        configureApplicationProfileRoutes();
+        configureProfileRoutes();
 #if defined(TIMOX_ENGINE_MIDI)
         configureMidiRoutes();
 #endif
@@ -1954,9 +2233,16 @@ struct ControlApiServer::Impl {
         server.Options("/api/v1/drivers", optionsHandler);
         server.Options("/api/v1/openapi.json", optionsHandler);
         server.Options("/api/v1/schemas/api-v1.json", optionsHandler);
-        server.Options("/api/v1/application-profiles", optionsHandler);
+        server.Options("/api/v1/profiles", optionsHandler);
+        const auto profileOptions = [](const httplib::Request& request, httplib::Response& response) {
+            setCors(request, response);
+            response.set_header("Access-Control-Allow-Methods", "PUT, DELETE, POST, OPTIONS");
+            response.set_header("Access-Control-Allow-Headers", "Content-Type");
+            response.status = 204;
+        };
+        server.Options("/api/v1/profiles/:id", profileOptions);
+        server.Options("/api/v1/profiles/:id/apply", profileOptions);
         server.Options("/api/v1/windows-audio-applications/original-output", optionsHandler);
-        server.Options("/api/v1/application-instances", optionsHandler);
         server.Options("/api/v1/connection-recovery", optionsHandler);
         server.Options("/api/v1/pwar", optionsHandler);
         server.Options("/api/v1/diagnostics", optionsHandler);
@@ -1998,6 +2284,8 @@ struct ControlApiServer::Impl {
                     std::lock_guard<std::mutex> lock(connectionsMutex);
                     const auto state = controller.Snapshot();
                     connection->revision = state.revision;
+                    connection->sent["routes.changed"] = std::to_string(state.configurationRevision);
+                    connection->sent["routes.contested"] = std::to_string(controller.ContestedSequence());
                     if (connection->Wants("engine.status")) connection->Send(statusEvent(state));
                     for (const auto& event : derivedEvents()) {
                         if (!connection->Wants(event.name)) continue;
@@ -2031,8 +2319,11 @@ struct ControlApiServer::Impl {
                     if (!websocket.send(reply.dump())) break;
                     if (reply.is_object() && reply.value("success", false)) {
                         if (command == "configuration.apply") {
-                            if (connection->Wants("routes.changed"))
+                            if (connection->Wants("routes.changed")) {
+                                const auto revision = std::to_string(controller.Snapshot().configurationRevision);
+                                { std::lock_guard<std::mutex> lock(connectionsMutex); connection->sent["routes.changed"] = revision; }
                                 connection->Send(Json{{"event", "routes.changed"}, {"payload", {{"routes", stateJson()["routes"]}}}});
+                            }
                             if (connection->Wants("audio.correlation")) connection->Send(correlationEvent(std::nullopt));
                         } else if (command == "audio.correlation.start" || command == "audio.correlation.stop" || command == "engine.stop") {
                             std::optional<CorrelationSelection> selection;
