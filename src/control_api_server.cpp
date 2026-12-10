@@ -1115,6 +1115,14 @@ struct ControlApiServer::Impl {
             addEndpoints(bridge["inputEndpoints"]);
             addEndpoints(bridge["outputEndpoints"]);
         }
+        for (const auto& configured : audio.configuredWasapiBridges) {
+            const auto effective = std::find_if(audio.wasapiBridges.begin(), audio.wasapiBridges.end(),
+                [&](const auto& b) { return b.id == configured.id; });
+            // Running = its graph is allocated, so its ports are listed above.
+            const bool running = effective != audio.wasapiBridges.end() && effective->state == "running";
+            snapshot.bridges[configured.id] = {running,
+                effective != audio.wasapiBridges.end() ? std::string(effective->state) : std::string("not started")};
+        }
         for (const auto& route : audio.routes) {
             snapshot.present.insert(route.sourceEndpointId);
             snapshot.present.insert(route.destinationEndpointId);
@@ -1634,7 +1642,8 @@ struct ControlApiServer::Impl {
                 item["gainDb"].get<double>(), item["mute"].get<bool>()});
         }
 
-        if (const auto duplicate = GraphHealth::FirstDuplicate(configuration.routes); duplicate >= 0)
+        const auto attachedClients = clients.GetClientSnapshots();
+        if (const auto duplicate = GraphHealth::FirstDuplicateCanonical(configuration.routes, attachedClients); duplicate >= 0)
             return errorEnvelope(id, "DUPLICATE_CONNECTION",
                 "Connection " + configuration.routes[duplicate].id + " has the same source and destination as an earlier connection",
                 "validate");
@@ -1700,7 +1709,6 @@ struct ControlApiServer::Impl {
             }
         }
         // A virtual port is valid only while its process has that channel open, in either ID form.
-        const auto attachedClients = clients.GetClientSnapshots();
         for (const auto& route : configuration.routes) {
             for (const auto& endpoint : {route.sourceEndpointId, route.destinationEndpointId}) {
                 if (endpointTypes.find(endpoint) != endpointTypes.end()) continue;
@@ -1714,8 +1722,12 @@ struct ControlApiServer::Impl {
                     ? route.sourceEndpointId : route.destinationEndpointId;
                 return errorEnvelope(id, "ENDPOINT_UNAVAILABLE",
                     PersistentRoutes::UnavailablePortError(route.id, missing) +
-                    (PersistentRoutes::Detail::parseVirtual(missing)
-                        ? " (the channel is not open by its process)" : " (the endpoint does not exist now)"),
+                    [&missing, &attachedClients]() -> std::string {
+                        const auto port = PersistentRoutes::Detail::parseVirtual(missing);
+                        if (!port) return " (the endpoint does not exist now)";
+                        return ResolveClient(attachedClients, kVasioId, port->pid, port->processStart)
+                            ? " (the channel is not open by its process)" : " (the process is not attached)";
+                    }(),
                     "validate");
             }
             if (!RoutingGraph::SupportsLink(source->second, destination->second))

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -19,8 +20,12 @@ enum class RouteHealth { Active, Dead, Orphan, Duplicate, Unusable };
 
 // What the engine knows now. `present` holds the non-virtual endpoint ids that exist now
 // (physical device, bridges, native, test signal); virtual ports come from `clients`.
+// A configured WASAPI bridge: `running` when its graph is allocated; `status` is its state text.
+struct BridgeStatus { bool running = false; std::string status; };
+
 struct Snapshot {
     std::vector<VasioClientSnapshot> clients;
+    std::map<std::string, BridgeStatus> bridges; // configured bridges by id
     std::set<std::string> present;
     std::vector<AudioRoute> routes; // configured routes
 };
@@ -40,8 +45,8 @@ struct RouteHealthReport {
     std::string reason;
 };
 
-// nodeId: <pid>@<processStart> (bare <pid> when a route names a process without its start),
-// the physical driver id, or the bridge id.
+// nodeId carries its kind so ids never collide: process:<pid>@<processStart> (process:<pid> when a
+// route names a process without its start), physical:<driverId>, bridge:<bridgeId>.
 struct NodeHealthReport {
     std::string nodeId;
     bool alive = false;
@@ -64,7 +69,7 @@ inline const char* RouteHealthName(RouteHealth health) {
 }
 
 inline std::string NodeIdOf(const ClientIdentity& identity) {
-    return std::to_string(identity.pid) + "@" + std::to_string(identity.processStart);
+    return "process:" + std::to_string(identity.pid) + "@" + std::to_string(identity.processStart);
 }
 
 namespace Detail {
@@ -95,6 +100,12 @@ inline std::optional<Split> split(const std::string& id) {
     if ((result.direction != "input" && result.direction != "output") ||
         !PersistentRoutes::Detail::parseChannel(id.substr(last + 1), result.channel)) return {};
     return result;
+}
+
+// Bridge id of a wasapi: endpoint, or empty.
+inline std::string bridgeOf(const std::string& id) {
+    const auto parts = split(id);
+    return parts && parts->owner.rfind("wasapi:", 0) == 0 ? parts->owner.substr(7) : std::string();
 }
 
 inline std::vector<std::string> routeIdsOn(const Snapshot& snapshot,
@@ -157,7 +168,12 @@ inline std::vector<ConnectionPoint> ConnectionPointsForDevices(const Snapshot& s
         const bool present = snapshot.present.count(id) != 0;
         points.push_back({id, parts->direction, parts->channel,
             present ? PointState::Available : PointState::Unavailable,
-            present ? std::optional<std::string>{} : std::optional<std::string>{"Endpoint " + id + " is absent"},
+            present ? std::optional<std::string>{} : std::optional<std::string>{[&] {
+                const auto bridge = snapshot.bridges.find(Detail::bridgeOf(id));
+                return bridge != snapshot.bridges.end()
+                    ? "Bridge " + bridge->first + " is " + bridge->second.status
+                    : "Endpoint " + id + " is absent";
+            }()},
             Detail::routeIdsOn(snapshot, [&](const std::string& other) { return other == id; })});
     };
     for (const auto& id : snapshot.present) add(id);
@@ -173,6 +189,16 @@ inline int FirstDuplicate(const std::vector<AudioRoute>& routes) {
                 routes[earlier].destinationEndpointId == routes[later].destinationEndpointId)
                 return static_cast<int>(later);
     return -1;
+}
+
+// FirstDuplicate on the stored form of the routes, so a runtime <pid> ID and the stored
+// <pid>@<processStart> ID of the same port are the same connection. Without a live process for a
+// bare pid the raw IDs are compared.
+inline int FirstDuplicateCanonical(const std::vector<AudioRoute>& routes,
+        const std::vector<VasioClientSnapshot>& clients) {
+    std::string error;
+    const auto durable = PersistentRoutes::ToDurable(routes, clients, error);
+    return FirstDuplicate(error.empty() ? durable : routes);
 }
 
 inline std::vector<RouteHealthReport> AssessRoutes(const std::vector<AudioRoute>& routes, const Snapshot& snapshot) {
@@ -199,9 +225,22 @@ inline std::vector<RouteHealthReport> AssessRoutes(const std::vector<AudioRoute>
                     if (port && !ResolveClient(snapshot.clients, 1, port->pid, port->processStart))
                         fail(RouteHealth::Dead, "Process " + std::to_string(port->pid) + " is no longer attached");
                 }
+            // A port of a configured bridge or of the fixed native device is known while it is
+            // not running: the route waits (unusable), it is not orphan.
+            const auto known = [&](const std::string& end) {
+                return snapshot.bridges.count(Detail::bridgeOf(end)) != 0 || PersistentRoutes::NativeEndpointType(end);
+            };
             for (const auto& end : ends)
-                if (Detail::isVirtual(end) ? !Detail::parseVirtual(end) : snapshot.present.count(end) == 0)
+                if (Detail::isVirtual(end) ? !Detail::parseVirtual(end)
+                        : snapshot.present.count(end) == 0 && !known(end))
                     fail(RouteHealth::Orphan, "Endpoint " + end + " does not exist");
+            for (const auto& end : ends)
+                if (!Detail::isVirtual(end) && snapshot.present.count(end) == 0 && known(end)) {
+                    const auto bridge = snapshot.bridges.find(Detail::bridgeOf(end));
+                    fail(RouteHealth::Unusable, bridge != snapshot.bridges.end()
+                        ? "Port " + end + " is unavailable: bridge " + bridge->first + " is " + bridge->second.status
+                        : "Port " + end + " is unavailable: native audio is not running");
+                }
             for (const auto& end : ends)
                 if (const auto port = Detail::parseVirtual(end);
                         port && !PersistentRoutes::Detail::openBy(*port, snapshot.clients))
@@ -225,7 +264,7 @@ inline std::vector<NodeHealthReport> AssessNodes(const Snapshot& snapshot) {
             const auto port = Detail::parseVirtual(id);
             if (!port) return;
             const auto client = ResolveClient(snapshot.clients, 1, port->pid, port->processStart);
-            const auto nodeId = client ? NodeIdOf(IdentityOf(*client)) : std::to_string(port->pid) +
+            const auto nodeId = client ? NodeIdOf(IdentityOf(*client)) : "process:" + std::to_string(port->pid) +
                 (port->processStart ? "@" + std::to_string(*port->processStart) : "");
             add(nodeId, client != nullptr, client ? "Attached" : "Process is no longer attached");
             return;
@@ -234,11 +273,17 @@ inline std::vector<NodeHealthReport> AssessNodes(const Snapshot& snapshot) {
         if (!parts) return;
         const bool physical = parts->owner.rfind("physical:", 0) == 0;
         if (!physical && parts->owner.rfind("wasapi:", 0) != 0) return;
-        const auto nodeId = parts->owner.substr(physical ? 9 : 7);
+        const auto nodeId = (physical ? "physical:" : "bridge:") + parts->owner.substr(physical ? 9 : 7);
+        const auto bridge = snapshot.bridges.find(parts->owner.substr(7));
+        if (!physical && bridge != snapshot.bridges.end()) {
+            add(nodeId, bridge->second.running, "Bridge is " + bridge->second.status);
+            return;
+        }
         bool alive = false;
         for (const auto& present : snapshot.present) alive = alive || present.rfind(parts->owner + ":", 0) == 0;
         add(nodeId, alive, alive ? "Present" : (physical ? "Physical driver is absent" : "Bridge is absent"));
     };
+    for (const auto& [id, bridge] : snapshot.bridges) add("bridge:" + id, bridge.running, "Bridge is " + bridge.status);
     for (const auto& id : snapshot.present) device(id);
     for (const auto& route : snapshot.routes) { device(route.sourceEndpointId); device(route.destinationEndpointId); }
     return nodes;

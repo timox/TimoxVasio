@@ -96,8 +96,32 @@ int main() {
         return -1;
     };
     check(alive(NodeIdOf(identity)) == 1, "attached process node is alive");
-    check(alive("4242@777") == 0, "ended process node is dead");
-    check(alive("{drv}") == 1, "present physical driver is alive");
+    check(alive("process:4242@777") == 0, "ended process node is dead");
+    check(alive("physical:{drv}") == 1, "present physical driver is alive");
+
+    // Runtime and stored forms of one port are one connection.
+    check(FirstDuplicateCanonical({{"a", runtime("output:1"), device, 0.0, false},
+        {"b", stored("output:1"), device, 0.0, false}}, {client}) == 1, "mixed runtime/stored forms are a duplicate");
+    check(FirstDuplicateCanonical({{"a", runtime("output:1"), device, 0.0, false},
+        {"b", stored("output:1"), "physical:{drv}:output:2", 0.0, false}}, {client}) == -1, "distinct pairs are not duplicates");
+
+    // A configured bridge that is not running waits: unusable, never orphan; its node follows its status.
+    Snapshot waiting;
+    waiting.bridges["b1"] = {false, "deviceLost"};
+    waiting.routes = {{"w", "wasapi:b1:input:1", device, 0.0, false}, {"x", "wasapi:other:input:1", device, 0.0, false},
+        {"n", "native:windows:input:1", device, 0.0, false}};
+    waiting.present = {device};
+    const auto waitHealth = AssessRoutes(waiting.routes, waiting);
+    check(waitHealth[0].health == RouteHealth::Unusable && waitHealth[0].reason.find("deviceLost") != std::string::npos,
+        "route to a stopped configured bridge is unusable with its status");
+    check(waitHealth[1].health == RouteHealth::Orphan, "route to an unconfigured bridge is orphan");
+    check(waitHealth[2].health == RouteHealth::Unusable, "route to a known native port that is not running is unusable");
+    const auto waitPoints = ConnectionPointsForDevices(waiting);
+    check(find(waitPoints, "wasapi:b1:input:1") && find(waitPoints, "wasapi:b1:input:1")->reason->find("deviceLost") != std::string::npos,
+        "stopped bridge point is unavailable with the bridge status");
+    bool bridgeDead = false;
+    for (const auto& node : AssessNodes(waiting)) bridgeDead = bridgeDead || (node.nodeId == "bridge:b1" && !node.alive);
+    check(bridgeDead, "stopped configured bridge node is dead");
 
     if (failures) return 1;
     std::puts("GraphHealthTests passed");
