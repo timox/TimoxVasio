@@ -2008,7 +2008,7 @@
       "required": [
         "kind"
       ],
-      "description": "Who created or destroyed a connection. Used only to detect disputes, never as ownership.",
+      "description": "Who created or destroyed a connection. Used only to detect disputes, never as ownership. Origins are told apart by kind and connectionId only; clientId and pid are display data.",
       "properties": {
         "kind": {
           "enum": [
@@ -2059,6 +2059,50 @@
           "type": "integer",
           "minimum": 3,
           "description": "Creations followed by a destruction, or the reverse, within the window."
+        },
+        "windowMs": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "origins": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "#/definitions/connectionOrigin"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "contestedConnectionEvent": {
+      "type": "object",
+      "required": [
+        "state",
+        "sourceEndpointId",
+        "destinationEndpointId",
+        "alternations",
+        "windowMs",
+        "origins"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "started",
+            "ended"
+          ],
+          "description": "started: the pair just became contested. ended: it no longer is (fewer than 3 alternations by two origins remain in the window); the other fields give its last contested state."
+        },
+        "sourceEndpointId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "destinationEndpointId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "alternations": {
+          "type": "integer",
+          "minimum": 3
         },
         "windowMs": {
           "type": "integer",
@@ -3757,13 +3801,13 @@
             "event",
             "payload"
           ],
-          "description": "Sent once when a pair of points becomes contested (see contestedConnections), not on each later alternation of the same episode. The engine also writes the journal line Connexion disputée : <source> → <destination> (...). Nothing is blocked.",
+          "description": "Sent once with state started when a pair of points becomes contested (see contestedConnections), not on each later alternation of the same episode, and once with state ended when it leaves contestedConnections, at the instant its window passes. The engine also writes the journal lines Connexion disputée : <source> → <destination> (...) and Connexion disputée terminée : <source> → <destination>. Nothing is blocked.",
           "properties": {
             "event": {
               "const": "routes.contested"
             },
             "payload": {
-              "$ref": "#/definitions/contestedConnection"
+              "$ref": "#/definitions/contestedConnectionEvent"
             }
           },
           "additionalProperties": false

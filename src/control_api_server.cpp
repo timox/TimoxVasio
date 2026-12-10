@@ -733,7 +733,7 @@ struct ControlApiServer::Impl {
         // their process) reaches every connection as routes.changed.
         const auto configurationRevision = std::to_string(controller.Snapshot().configurationRevision);
         std::optional<Json> routesChanged;
-        // A pair that became contested reaches every connection once as routes.contested.
+        // Each start and end of a dispute reaches every connection once as routes.contested.
         const auto contestedSequence = controller.ContestedSequence();
         std::lock_guard<std::mutex> lock(connectionsMutex);
         for (const auto& connection : connections) {
@@ -750,9 +750,12 @@ struct ControlApiServer::Impl {
             }
             if (connection->Wants("routes.contested") && connection->sent["routes.contested"] != std::to_string(contestedSequence)) {
                 const auto& sent = connection->sent["routes.contested"];
-                for (const auto& [sequence, contested] : controller.ContestedSince(sent.empty() ? 0 : std::stoull(sent)))
-                    if (sequence <= contestedSequence)
-                        connection->Send(Json{{"event", "routes.contested"}, {"payload", contestedJson(contested)}});
+                for (const auto& event : controller.ContestedSince(sent.empty() ? 0 : std::stoull(sent)))
+                    if (event.sequence <= contestedSequence) {
+                        auto payload = contestedJson(event.contested);
+                        payload["state"] = event.started ? "started" : "ended";
+                        connection->Send(Json{{"event", "routes.contested"}, {"payload", std::move(payload)}});
+                    }
                 connection->sent["routes.contested"] = std::to_string(contestedSequence);
             }
             for (const auto& event : derived) {
@@ -817,20 +820,28 @@ struct ControlApiServer::Impl {
             bool correlating = false;
             { std::lock_guard<std::mutex> selectionLock(correlationMutex); correlating = correlationSelection.has_value(); }
             const bool correlation = correlating && anyWants({"audio.correlation"});
+            // One-shot deadline: the instant the next dispute ends if nothing changes before. Each
+            // change triggers the loop, which computes it again.
+            const auto contestedEnd = controller.NextContestedEnd();
             lock.lock();
             const auto woken = [this] { return triggered || dispatcherStopping; };
-            if (meters || correlation) {
-                const auto deadline = meters && correlation ? (std::min)(nextMeters, nextCorrelation)
-                    : meters ? nextMeters : nextCorrelation;
-                triggerChanged.wait_until(lock, deadline, woken);
+            if (meters || correlation || contestedEnd) {
+                std::optional<Clock::time_point> deadline = contestedEnd;
+                if (meters) deadline = deadline ? (std::min)(*deadline, nextMeters) : nextMeters;
+                if (correlation) deadline = deadline ? (std::min)(*deadline, nextCorrelation) : nextCorrelation;
+                triggerChanged.wait_until(lock, *deadline, woken);
             } else {
                 triggerChanged.wait(lock, woken);
             }
             if (dispatcherStopping) return;
-            const bool changed = triggered;
+            bool changed = triggered;
             triggered = false;
             lock.unlock();
             try {
+                if (contestedEnd && Clock::now() >= *contestedEnd) {
+                    controller.ExpireContested();
+                    changed = true;
+                }
                 if (changed) sendChanges();
                 const auto now = Clock::now();
                 const bool metersDue = meters && now >= nextMeters;
@@ -1376,7 +1387,7 @@ struct ControlApiServer::Impl {
         for (const auto& [clientId, routing] : clientRoutings)
             if (routing.connectionId == websocketId) {
                 origin.clientId = clientId;
-                origin.pid = routing.payload.value("processId", std::uint32_t{0});
+                if (routing.payload.contains("processId")) origin.pid = routing.payload["processId"].get<std::uint32_t>();
                 break;
             }
         return origin;

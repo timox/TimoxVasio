@@ -163,9 +163,14 @@ public:
         const ConnectionChurn::Origin& origin = {});
     // Connections created and destroyed again and again by several origins (reported, never blocked).
     std::vector<ConnectionChurn::Contested> ContestedConnections() const;
-    // Each pair that became contested, numbered from 1; ContestedSequence is the latest number.
-    std::vector<std::pair<std::uint64_t, ConnectionChurn::Contested>> ContestedSince(std::uint64_t sequence) const;
+    // Each start and end of a dispute, numbered from 1; ContestedSequence is the latest number.
+    struct ContestedEvent { std::uint64_t sequence = 0; bool started = true; ConnectionChurn::Contested contested; };
+    std::vector<ContestedEvent> ContestedSince(std::uint64_t sequence) const;
     std::uint64_t ContestedSequence() const;
+    // The instant the next dispute ends if nothing else happens (none while no pair is contested).
+    std::optional<ConnectionChurn::Clock::time_point> NextContestedEnd() const;
+    // Numbers and logs the disputes that have ended by now. Any thread.
+    void ExpireContested();
     AudioControllerResult StartAudio();
     AudioControllerResult ResetAudio();
     AudioControllerResult StopAudio();
@@ -265,7 +270,10 @@ private:
     std::uint64_t configurationRevision_ = 0; // Controller worker only.
     mutable std::mutex churnMutex_;
     ConnectionChurn::Tracker churn_;
-    std::deque<std::pair<std::uint64_t, ConnectionChurn::Contested>> contestedEvents_; // the last 64
+    std::deque<ContestedEvent> contestedEvents_; // the last 64
+    // Under churnMutex_: numbers the starts and ends; returns the journal lines to write.
+    std::vector<std::string> PublishContestedLocked(const std::vector<ConnectionChurn::Contested>& ended,
+        const std::vector<ConnectionChurn::Contested>& started);
     std::uint64_t contestedSequence_ = 0;
     bool audioStoppedByCommand_ = false;
     std::vector<ApplicationProfile> applicationProfiles_ = ApplicationProfileStore::DefaultProfiles();

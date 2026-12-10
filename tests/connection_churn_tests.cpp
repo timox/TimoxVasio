@@ -70,6 +70,43 @@ int main() {
     }
 
     {
+        // The end of a dispute: its instant is known in advance, and it is reported once.
+        Tracker tracker;
+        Clock::time_point now{};
+        check(!tracker.NextEnd(now), "no dispute, no end to wait for");
+        const auto start = now;
+        alternate(tracker, now, 4, {gui, relay}, seconds(1)); // events at 0, 1, 2, 3 s
+        now -= seconds(1);                                    // back to the last event
+        const auto end = tracker.NextEnd(now);
+        // Three alternations need the event at 0 s: the dispute ends once it leaves the window.
+        check(end && *end > start + kWindow && *end <= start + kWindow + milliseconds(1),
+            "the end is the instant the oldest counted event leaves the window");
+        check(tracker.Expire(now).empty(), "nothing ends before that instant");
+        if (end) {
+            check(tracker.Current(*end - Clock::duration(1)).size() == 1, "still contested just before the end");
+            check(tracker.Current(*end).empty(), "no longer contested at the end");
+            const auto ended = tracker.Expire(*end);
+            check(ended.size() == 1 && ended[0].sourceEndpointId == kSource && ended[0].origins.size() == 2,
+                "the end is reported with the pair and its origins");
+            if (ended.size() == 1)
+                check(EndLogLine(ended[0]).rfind("Connexion disput\xC3\xA9" "e termin\xC3\xA9" "e : " + kSource, 0) == 0,
+                    "journal line for the end");
+            check(tracker.Expire(*end + seconds(1)).empty() && !tracker.NextEnd(*end + seconds(1)),
+                "an end is reported once");
+        }
+    }
+
+    {
+        // One program before and after its first publication is one origin: only kind and connection count.
+        Tracker tracker;
+        Clock::time_point now{};
+        const Origin before{"websocket", 7, std::nullopt, std::nullopt};
+        const Origin after{"websocket", 7, std::string("relay-7"), 99u};
+        const auto became = alternate(tracker, now, 8, {before, after}, milliseconds(100));
+        check(became.empty() && tracker.Current(now).empty(), "clientId and pid do not make another origin");
+    }
+
+    {
         // One origin that hesitates is no dispute.
         Tracker tracker;
         Clock::time_point now{};

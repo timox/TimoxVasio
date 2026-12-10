@@ -1416,16 +1416,41 @@ void AudioController::DestroyConnectionsOnWorker(
 
 void AudioController::RecordChurnOnWorker(const std::vector<AudioRoute>& before,
         const ConnectionChurn::Origin& origin) {
-    std::vector<ConnectionChurn::Contested> became;
+    std::vector<std::string> lines;
     {
         std::lock_guard<std::mutex> lock(churnMutex_);
-        became = churn_.Record(before, desiredConfiguration_.routes, origin, ConnectionChurn::Clock::now());
-        for (const auto& contested : became) {
-            contestedEvents_.emplace_back(++contestedSequence_, contested);
-            if (contestedEvents_.size() > 64) contestedEvents_.pop_front();
-        }
+        const auto now = ConnectionChurn::Clock::now();
+        const auto ended = churn_.Expire(now);
+        lines = PublishContestedLocked(ended, churn_.Record(before, desiredConfiguration_.routes, origin, now));
     }
-    for (const auto& contested : became) Log(false, ConnectionChurn::LogLine(contested));
+    for (const auto& line : lines) Log(false, line);
+}
+
+std::vector<std::string> AudioController::PublishContestedLocked(
+        const std::vector<ConnectionChurn::Contested>& ended, const std::vector<ConnectionChurn::Contested>& started) {
+    std::vector<std::string> lines;
+    const auto publish = [&](const ConnectionChurn::Contested& contested, bool begins) {
+        contestedEvents_.push_back({++contestedSequence_, begins, contested});
+        if (contestedEvents_.size() > 64) contestedEvents_.pop_front();
+        lines.push_back(begins ? ConnectionChurn::LogLine(contested) : ConnectionChurn::EndLogLine(contested));
+    };
+    for (const auto& contested : ended) publish(contested, false);
+    for (const auto& contested : started) publish(contested, true);
+    return lines;
+}
+
+std::optional<ConnectionChurn::Clock::time_point> AudioController::NextContestedEnd() const {
+    std::lock_guard<std::mutex> lock(churnMutex_);
+    return churn_.NextEnd(ConnectionChurn::Clock::now());
+}
+
+void AudioController::ExpireContested() {
+    std::vector<std::string> lines;
+    {
+        std::lock_guard<std::mutex> lock(churnMutex_);
+        lines = PublishContestedLocked(churn_.Expire(ConnectionChurn::Clock::now()), {});
+    }
+    for (const auto& line : lines) Log(false, line);
 }
 
 std::vector<ConnectionChurn::Contested> AudioController::ContestedConnections() const {
@@ -1433,11 +1458,10 @@ std::vector<ConnectionChurn::Contested> AudioController::ContestedConnections() 
     return churn_.Current(ConnectionChurn::Clock::now());
 }
 
-std::vector<std::pair<std::uint64_t, ConnectionChurn::Contested>> AudioController::ContestedSince(
-        std::uint64_t sequence) const {
+std::vector<AudioController::ContestedEvent> AudioController::ContestedSince(std::uint64_t sequence) const {
     std::lock_guard<std::mutex> lock(churnMutex_);
-    std::vector<std::pair<std::uint64_t, ConnectionChurn::Contested>> result;
-    for (const auto& event : contestedEvents_) if (event.first > sequence) result.push_back(event);
+    std::vector<ContestedEvent> result;
+    for (const auto& event : contestedEvents_) if (event.sequence > sequence) result.push_back(event);
     return result;
 }
 

@@ -399,7 +399,7 @@ int wmain() {
             contested[0].alternations == 4 && contested[0].origins.size() == 2,
             "the connection is listed in contestedConnections") && passed;
         const auto events = controller.ContestedSince(0);
-        passed = require(events.size() == 1 && events[0].first == controller.ContestedSequence(),
+        passed = require(events.size() == 1 && events[0].sequence == controller.ContestedSequence() && events[0].started,
             "one routes.contested event when it becomes contested") && passed;
         std::size_t journal = 0;
         {

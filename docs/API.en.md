@@ -183,7 +183,7 @@ Events are pushed when the state changes, never resent unchanged. A reply carrie
 | `client.routing.changed` | `clientRoutingsRevision` and the complete `clientRoutings` list, once per change |
 | `connection.recovery.changed` | `connectionRecoveryRevision` after a saved `/api/v1/connection-recovery` update; read it again with GET |
 | `routes.changed` | Complete, confirmed `routes` list |
-| `routes.contested` | A pair of points was just created and destroyed at least 3 times in 10 s by at least two origins (a `contestedConnections` entry); sent once per episode, nothing is blocked |
+| `routes.contested` | A pair of points was just created and destroyed at least 3 times in 10 s by at least two origins (a `contestedConnections` entry) with `state: "started"`, then once with `state: "ended"` when the window passes; nothing is blocked |
 | `audio.meter` | `endpointId`, `peakDbfs`, `shortTermLufs` (null during its initial 3-second window), `lufsWindowSeconds`, cumulative `underruns` and `overruns` |
 | `engine.error` | Structured `code`, `message`, and optional operation, driver, ASIO code |
 | `audio.stereoPairs.changed` | `{ "stereoPairs": [...] }`, complete list of open and routed L/R pairs |
