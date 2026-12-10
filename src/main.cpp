@@ -6,7 +6,6 @@
 #include "engine_instance_guard.h"
 #include "native_audio_installed_transport_win32.h"
 #include "audio_configuration_store.h"
-#include "application_profile_store.h"
 #if defined(TIMOX_ENGINE_MIDI)
 #include "midi_patchbay.h"
 #include "windows_midi_services_backend.h"
@@ -121,7 +120,7 @@ int wmain(int argc, wchar_t** argv) {
         return 1;
     }
     AudioController controller(clients,
-        AudioConfigurationStore::DefaultPath(),ApplicationProfileStore::DefaultPath(),
+        AudioConfigurationStore::DefaultPath(),ProfileGraphStore::DefaultPath(),
         {},{},{},[] {return CreateInstalledNativeAudioTransport();});
     controller.SetEventSink([&diagnostics](bool error, const std::string& line) {
         diagnostics.Write(error ? EngineDiagnostics::Level::Error : EngineDiagnostics::Level::Info, "audio", line);

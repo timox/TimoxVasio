@@ -156,7 +156,7 @@ void VasioClientManager::SetDefaultChannels(std::uint32_t inputs, std::uint32_t 
     defaultOutputChannels_ = outputs;
     const std::pair<long, long> announced{static_cast<long>(inputs), static_cast<long>(outputs)};
     for (auto& client : clients_) {
-        if (client.ownChannels) continue;
+        if (overrides_.count({client.info.processId, client.control->ProcessCreationTime()})) continue;
         if (client.control->AnnouncedChannels() == announced) continue;
         // A running driver sees the change and asks its host for a reset.
         if (client.control->SetAnnouncedChannels(announced.first, announced.second))
@@ -174,9 +174,33 @@ bool VasioClientManager::SetClientChannels(std::uint32_t pid, std::uint64_t proc
     if (target == clients_.end() ||
         !target->control->SetAnnouncedChannels(static_cast<long>(inputs), static_cast<long>(outputs)))
         return false;
-    target->ownChannels = true;
+    overrides_[{pid, processStart}] = {inputs, outputs};
     target->control->SignalClient();
     return true;
+}
+
+std::optional<std::pair<std::uint32_t, std::uint32_t>> VasioClientManager::ClientChannels(
+    const ClientIdentity& identity) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto found = overrides_.find({identity.pid, identity.processStart});
+    if (found == overrides_.end()) return std::nullopt;
+    return found->second;
+}
+
+void VasioClientManager::ClearClientChannels(const ClientIdentity& identity) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!overrides_.erase({identity.pid, identity.processStart})) return;
+    for (auto& client : clients_)
+        if (client.info.processId == identity.pid && client.control->ProcessCreationTime() == identity.processStart &&
+            client.control->SetAnnouncedChannels(static_cast<long>(defaultInputChannels_),
+                static_cast<long>(defaultOutputChannels_)))
+            client.control->SignalClient();
+}
+
+// Under mutex_: the process ended; its override goes with it.
+void VasioClientManager::EndLocked(const EndedVasioClient& client) {
+    overrides_.erase({client.identity.pid, client.identity.processStart});
+    ended_.push_back(client);
 }
 
 // Reads the clients once at start, then only when a client reports a change or one exits.
@@ -228,7 +252,7 @@ void VasioClientManager::Scan() {
             existingClients.erase(key);
             events.lines.push_back("Client removed: " + describeClient(client.info) +
                 " (PID reused: process creation time differs)");
-            ended_.push_back({{client.info.processId, client.control->ProcessCreationTime()}, client.info.processName});
+            EndLocked({{client.info.processId, client.control->ProcessCreationTime()}, client.info.processName});
             client.control->SetEngineAttached(false);
             client.control->SignalClient();
             Release(client);
@@ -261,8 +285,11 @@ void VasioClientManager::Scan() {
             mapping->SetPreferredBufferFrames(preferredBufferFrames_);
             mapping->SetBlockFrames(preferredBufferFrames_);
             if (sampleRate_) mapping->SetSampleRate(sampleRate_);
-            mapping->SetAnnouncedChannels(static_cast<long>(defaultInputChannels_),
-                static_cast<long>(defaultOutputChannels_));
+            // A process with an override (e.g. a host recreating the driver after a reset) keeps it.
+            const auto own = overrides_.find({key.second, mapping->ProcessCreationTime()});
+            const auto counts = own != overrides_.end() ? own->second :
+                std::make_pair(defaultInputChannels_, defaultOutputChannels_);
+            mapping->SetAnnouncedChannels(static_cast<long>(counts.first), static_cast<long>(counts.second));
             mapping->SetEngineAttached(true);
             mapping->SignalClient();   // wakes the driver's init(), which waits for this attachment
             std::wstring processName;
@@ -324,7 +351,7 @@ void VasioClientManager::Scan() {
         const EndedVasioClient identity{{client.info.processId, client.control->ProcessCreationTime()},
             client.info.processName};
         if (!running) {
-            ended_.push_back(identity);
+            EndLocked(identity);
             Release(client);
         } else if (client.process && client.exitWait) {
             // The process may open the driver again; only its exit ends it. Keep watching.
@@ -337,7 +364,7 @@ void VasioClientManager::Scan() {
     }), clients_.end());
     released_.erase(std::remove_if(released_.begin(), released_.end(), [&](Released& entry) {
         if (WaitForSingleObject(entry.process, 0) != WAIT_OBJECT_0) return false;
-        ended_.push_back(entry.client);
+        EndLocked(entry.client);
         unwatch(entry.process, entry.exitWait);
         return true;
     }), released_.end());

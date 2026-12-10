@@ -84,37 +84,24 @@ identifiants `id` des pilotes et des extrémités sont opaques : réutilisez
 exactement ceux retournés par l’API. Les extrémités physiques peuvent ne pas
 avoir de capacités connues avant l’ouverture du pilote.
 
-## 2. Définir les profils de canaux
+## 2. Appliquer un profil-graphe
 
-La route `GET /api/v1/application-profiles` lit la liste complète :
-
-```powershell
-$current = Invoke-RestMethod "$base/api/v1/application-profiles"
-$current.profiles | Format-Table processName, inputChannels, outputChannels
-```
-
-`PUT` remplace toute la liste. Incluez les profils à conserver :
+Un profil s’applique à des processus que vous désignez (`pid` et `processStart`
+lus dans `virtualDrivers[].clients[]` de `/api/v1/state`) :
 
 ```powershell
-$body = @{
-    profiles = @(
-        @{ processName = 'mixxx.exe'; inputChannels = 255; outputChannels = 255 },
-        @{ processName = 'renoise.exe'; inputChannels = 64; outputChannels = 64 }
-    )
-} | ConvertTo-Json -Depth 5
-
-$updated = Invoke-RestMethod `
-    -Method Put `
-    -Uri "$base/api/v1/application-profiles" `
-    -ContentType 'application/json' `
-    -Body $body
-
-$updated.restartRequiredClients | Format-Table processName, pid
+$body = @{ bindings = @(
+    @{ nodeId = 'daw'; pid = 4242; processStart = '133000000000000000' },
+    @{ nodeId = 'out'; physicalDriverId = $drivers.physicalDrivers[0].id }
+) } | ConvertTo-Json -Depth 5
+Invoke-RestMethod -Method Post -Uri "$base/api/v1/profiles/renoise-live/apply" `
+    -ContentType 'application/json' -Body $body
 ```
 
-Les comptes vont de 1 à 256. Une liste vide rétablit le défaut 256/256. Fermez
-puis relancez les clients listés dans `restartRequiredClients` afin qu’ils
-réannoncent leur capacité. La requête ne redémarre pas les applications.
+Une réponse 409 `PROFILE_ADAPTATION_REQUIRED` donne `proposalId` et les canaux
+actuels et imposés par nœud ; renvoyez la même requête avec `acceptProposalId`
+pour les imposer. Les connexions sont créées une fois les canaux réellement
+ouverts par l’application (`state.pendingProfileApplications` en attendant).
 
 ## 3. Appliquer une configuration audio
 

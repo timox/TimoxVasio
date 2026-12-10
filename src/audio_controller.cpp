@@ -237,12 +237,12 @@ void acknowledgePublishedGenerations(const std::vector<VasioClientSnapshot>& cli
 }
 
 AudioController::AudioController(VasioClientManager& clients, std::wstring configurationPath,
-                                 std::wstring applicationProfilesPath,
+                                 std::wstring profileGraphsPath,
                                  ClockHostFactory clockHostFactory,
                                  WasapiBridge::BackendFactory wasapiBackendFactory,
                                  WasapiBridgeManager::EndpointResolver wasapiEndpointResolver, NativeAudioManager::TransportFactory nativeTransportFactory)
     : clients_(clients), configurationStore_(std::move(configurationPath)),
-      applicationProfileStore_(std::move(applicationProfilesPath)),
+      profileGraphs_(std::move(profileGraphsPath)),
       clockHostFactory_(std::move(clockHostFactory)),
       callbackSlot_(&AudioRoutingRuntime::PhysicalCallback),
       wasapiBackendFactory_(std::move(wasapiBackendFactory)),
@@ -570,51 +570,6 @@ std::optional<AudioControllerResult> AudioController::ApplyPreparedLive(
     return AudioControllerResult{true,{}};
 }
 
-ApplicationProfilesSnapshot AudioController::GetApplicationProfiles() {
-    return Invoke([this] {
-        return ApplicationProfilesSnapshot{applicationProfiles_, applicationProfilesError_};
-    });
-}
-
-ApplicationProfilesUpdateResult AudioController::ReplaceApplicationProfiles(
-    std::vector<ApplicationProfile> profiles) {
-    try {
-        return Invoke([this, profiles = std::move(profiles)]() mutable {
-            ApplicationProfilesUpdateResult result;
-            if (!ApplicationProfileStore::NormalizeAndValidate(profiles, result.error)) return result;
-
-            const auto previous = applicationProfiles_;
-            bool unchanged = previous.size() == profiles.size();
-            for (std::size_t index = 0; unchanged && index < profiles.size(); ++index) {
-                unchanged = previous[index].processName == profiles[index].processName &&
-                    previous[index].inputChannels == profiles[index].inputChannels &&
-                    previous[index].outputChannels == profiles[index].outputChannels;
-            }
-            if ((!unchanged || !applicationProfilesError_.empty()) &&
-                !applicationProfileStore_.Save(profiles, result.error)) return result;
-
-            for (const auto& client : clients_.GetClientSnapshots()) {
-                const auto oldProfile = ApplicationProfileStore::EffectiveProfileForExecutable(
-                    client.info.processName, previous);
-                const auto newProfile = ApplicationProfileStore::EffectiveProfileForExecutable(
-                    client.info.processName, profiles);
-                if (oldProfile.inputChannels != newProfile.inputChannels ||
-                    oldProfile.outputChannels != newProfile.outputChannels) {
-                    result.restartRequiredClients.push_back({client.info.processId,
-                        client.info.processName});
-                }
-            }
-            applicationProfiles_ = std::move(profiles);
-            applicationProfilesError_.clear();
-            result.profiles = applicationProfiles_;
-            result.success = true;
-            return result;
-        });
-    } catch (const std::exception& exception) {
-        return {false, exception.what(), {}, {}};
-    }
-}
-
 AudioControllerSnapshot AudioController::Snapshot() const {
     std::lock_guard<std::mutex> lock(stateMutex_);
     return state_;
@@ -798,26 +753,210 @@ AudioControllerResult AudioController::AddConnections(const std::vector<AudioRou
     try {
         return InvokeDriver([this, routes, origin] {
             if (!blockingError_.empty()) return AudioControllerResult{false, blockingError_};
-            std::vector<DeclaredCables::Cable> cables;
-            for (const auto& route : routes)
-                cables.push_back({route.sourceEndpointId, route.destinationEndpointId, route.gainDb, route.mute});
-            const auto clients = clients_.GetClientSnapshots();
-            const auto absent = DeclaredCables::NewRoutes(desiredConfiguration_.routes, cables, clients, 0);
-            if (absent.empty()) return AudioControllerResult{true, {}};
-            auto effective = desiredConfiguration_;
-            // The absent connections are an ordered subset of the given ones: keep the caller's IDs.
-            std::size_t next = 0;
-            for (const auto& route : routes)
-                if (next < absent.size() && absent[next].sourceEndpointId == route.sourceEndpointId &&
-                    absent[next].destinationEndpointId == route.destinationEndpointId) {
-                    effective.routes.push_back(route);
-                    ++next;
-                }
-            return ApplyOnWorker(effective, true, origin);
+            return AddConnectionsOnWorker(routes, origin);
         });
     } catch (const std::exception& exception) {
         return {false, exception.what()};
     }
+}
+
+AudioControllerResult AudioController::AddConnectionsOnWorker(const std::vector<AudioRoute>& routes,
+        const ConnectionChurn::Origin& origin, bool generateIds) {
+    std::vector<DeclaredCables::Cable> cables;
+    for (const auto& route : routes)
+        cables.push_back({route.sourceEndpointId, route.destinationEndpointId, route.gainDb, route.mute});
+    const auto clients = clients_.GetClientSnapshots();
+    const auto absent = DeclaredCables::NewRoutes(desiredConfiguration_.routes, cables, clients,
+        generateIds ? static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count()) : 0);
+    if (absent.empty()) return AudioControllerResult{true, {}};
+    auto effective = desiredConfiguration_;
+    if (generateIds) {
+        effective.routes.insert(effective.routes.end(), absent.begin(), absent.end());
+        return ApplyOnWorker(effective, true, origin);
+    }
+    // The absent connections are an ordered subset of the given ones: keep the caller's IDs.
+    std::size_t next = 0;
+    for (const auto& route : routes)
+        if (next < absent.size() && absent[next].sourceEndpointId == route.sourceEndpointId &&
+            absent[next].destinationEndpointId == route.destinationEndpointId) {
+            effective.routes.push_back(route);
+            ++next;
+        }
+    return ApplyOnWorker(effective, true, origin);
+}
+
+ProfileCatalogResult AudioController::ListProfiles(const std::string& query) {
+    std::lock_guard<std::mutex> lock(profileGraphsMutex_);
+    ProfileCatalogResult result;
+    std::vector<ProfileGraph> profiles;
+    if (!profileGraphs_.Load(profiles, result.error)) return result;
+    result.profiles = ProfileGraphs::Find(profiles, query);
+    result.success = true;
+    return result;
+}
+
+AudioControllerResult AudioController::PutProfile(const ProfileGraph& profile) {
+    std::lock_guard<std::mutex> lock(profileGraphsMutex_);
+    AudioControllerResult result;
+    result.success = profileGraphs_.Put(profile, result.error);
+    return result;
+}
+
+ProfileDeleteResult AudioController::DeleteProfile(const std::string& id) {
+    std::lock_guard<std::mutex> lock(profileGraphsMutex_);
+    ProfileDeleteResult result;
+    result.success = profileGraphs_.Remove(id, result.found, result.error);
+    return result;
+}
+
+ProfileApplyResult AudioController::ApplyProfile(const ProfileApplyRequest& request, const ProfileRouteCheck& check) {
+    using Code = ProfileApplyResult::Code;
+    ProfileGraph profile;
+    {
+        std::lock_guard<std::mutex> lock(profileGraphsMutex_);
+        std::vector<ProfileGraph> profiles;
+        ProfileApplyResult failed;
+        if (!profileGraphs_.Load(profiles, failed.error)) return failed;
+        const auto found = std::find_if(profiles.begin(), profiles.end(),
+            [&](const ProfileGraph& item) { return item.id == request.profileId; });
+        if (found == profiles.end()) return {Code::NotFound, "No profile has the id " + request.profileId};
+        profile = *found;
+    }
+    ProfileApplyResult timedOut{Code::Failed, "The ASIO driver is not responding (no reply within 5 s)"};
+    try {
+        return InvokeDriverFor([this, profile, request, check]() -> ProfileApplyResult {
+            if (!blockingError_.empty()) return {Code::Failed, blockingError_};
+            if (request.expectedConfigurationRevision && *request.expectedConfigurationRevision != configurationRevision_)
+                return {Code::Conflict, "Saved configuration changed in another application; refresh and retry"};
+            const bool accepting = request.acceptProposalId.has_value();
+            const auto issued = accepting && std::find(profileProposals_.begin(), profileProposals_.end(),
+                *request.acceptProposalId) != profileProposals_.end();
+            if (accepting && !issued) return {Code::ProposalStale, "This proposal is unknown or was already used"};
+            const auto clients = clients_.GetClientSnapshots();
+            auto plan = ProfileGraphs::Plan(profile, request.bindings, ProfileGraphs::ProcessViews(clients), accepting);
+            ProfileApplyResult result;
+            result.mismatches = plan.mismatches;
+            result.adaptations = plan.channels;
+            switch (plan.outcome) {
+            case ProfileApplyPlan::Outcome::Mismatch:
+                result.code = Code::Mismatch;
+                result.error = "The profile does not match the bound objects";
+                return result;
+            case ProfileApplyPlan::Outcome::ProcessMismatch:
+                result.code = Code::ProcessMismatch;
+                result.error = "A bound process is not the application its node targets";
+                return result;
+            case ProfileApplyPlan::Outcome::AdaptationRequired:
+                result.code = Code::AdaptationRequired;
+                result.error = "The bound processes have other channel counts; accept the proposal to impose the profile's";
+                result.proposalId = plan.proposalId;
+                profileProposals_.erase(std::remove(profileProposals_.begin(), profileProposals_.end(), plan.proposalId),
+                    profileProposals_.end());
+                profileProposals_.push_back(plan.proposalId);
+                while (profileProposals_.size() > 32) profileProposals_.pop_front();
+                return result;
+            case ProfileApplyPlan::Outcome::Ready:
+                break;
+            }
+            if (accepting && plan.proposalId != *request.acceptProposalId)
+                return {Code::ProposalStale, "The profile, the bindings or the channels changed since the proposal"};
+            // Physical and test-signal ends: the shared endpoint check of configuration.apply.
+            for (const auto& planned : plan.routes)
+                if (const auto error = check ? check(planned.route, clients, accepting) : std::nullopt) {
+                    const bool sourceVirtual = PersistentRoutes::Detail::parseVirtual(planned.route.sourceEndpointId).has_value();
+                    result.mismatches.push_back({sourceVirtual ? planned.destinationNodeId : planned.sourceNodeId,
+                        "endpoint-unavailable", *error});
+                }
+            if (!result.mismatches.empty()) {
+                result.code = Code::Mismatch;
+                result.error = "A connection point of the profile is unavailable";
+                return result;
+            }
+            // Impose the channels; any failure (the process has just gone) restores what was there.
+            std::vector<std::pair<ClientIdentity, std::optional<std::pair<std::uint32_t, std::uint32_t>>>> previous;
+            for (const auto& node : plan.channels) {
+                const auto before = clients_.ClientChannels(node.identity);
+                if (!clients_.SetClientChannels(node.identity.pid, node.identity.processStart,
+                        node.imposedInputs, node.imposedOutputs)) {
+                    for (const auto& [identity, counts] : previous) {
+                        if (counts) clients_.SetClientChannels(identity.pid, identity.processStart, counts->first, counts->second);
+                        else clients_.ClearClientChannels(identity);
+                    }
+                    result.code = Code::Mismatch;
+                    result.mismatches = {{node.nodeId, "process-absent", "Process " + std::to_string(node.identity.pid) +
+                        " is no longer attached to TimoxVasio"}};
+                    result.error = "A bound process has gone";
+                    return result;
+                }
+                previous.emplace_back(node.identity, before);
+            }
+            if (accepting)
+                profileProposals_.erase(std::remove(profileProposals_.begin(), profileProposals_.end(), plan.proposalId),
+                    profileProposals_.end());
+            // A new application replaces the waits of the same processes.
+            PendingProfile pending{{profile.id, {}, {}, configurationRevision_}, request.origin};
+            for (const auto& node : plan.channels)
+                pending.application.nodes.push_back({node.nodeId, node.identity, node.imposedInputs, node.imposedOutputs});
+            for (const auto& planned : plan.routes) pending.application.routes.push_back(planned.route);
+            const auto replaced = std::remove_if(pendingProfiles_.begin(), pendingProfiles_.end(), [&](const PendingProfile& item) {
+                for (const auto& a : item.application.nodes)
+                    for (const auto& b : pending.application.nodes) if (a.identity == b.identity) return true;
+                return false;
+            });
+            for (auto it = replaced; it != pendingProfiles_.end(); ++it)
+                Log(false, "Profile " + it->application.profileId + ": pending application replaced by profile " + profile.id);
+            const bool hadPending = replaced != pendingProfiles_.end();
+            pendingProfiles_.erase(replaced, pendingProfiles_.end());
+            result.connections = plan.routes.size();
+            if (accepting && !ProfileGraphs::PendingReady(pending.application, ProfileGraphs::ProcessViews(clients_.GetClientSnapshots()))) {
+                pendingProfiles_.push_back(std::move(pending));
+                Log(false, "Profile " + profile.id + ": channels imposed, waiting for the client reset");
+                SetStatus(Snapshot());
+                result.code = Code::WaitingForClientReset;
+                return result;
+            }
+            if (hadPending) SetStatus(Snapshot());
+            const auto added = AddConnectionsOnWorker(pending.application.routes, request.origin, true);
+            if (!added.success) return {Code::Failed, added.error};
+            Log(false, "Profile " + profile.id + " applied");
+            result.code = Code::Applied;
+            return result;
+        }, timedOut);
+    } catch (const std::exception& exception) {
+        return {Code::Failed, exception.what()};
+    }
+}
+
+void AudioController::ProgressPendingProfilesOnWorker(const std::vector<EndedVasioClient>& ended) {
+    if (pendingProfiles_.empty()) return;
+    bool changed = false;
+    for (auto it = pendingProfiles_.begin(); it != pendingProfiles_.end();) {
+        std::string reason;
+        for (const auto& node : it->application.nodes)
+            for (const auto& client : ended)
+                if (reason.empty() && client.identity == node.identity)
+                    reason = "process " + utf8(client.processName) + " pid " + std::to_string(node.identity.pid) + " ended";
+        if (reason.empty() && it->application.configurationRevision != configurationRevision_)
+            reason = "the configuration changed";
+        if (reason.empty()) { ++it; continue; }
+        Log(false, "Profile " + it->application.profileId + ": pending application abandoned (" + reason + ")");
+        it = pendingProfiles_.erase(it);
+        changed = true;
+    }
+    const auto views = ProfileGraphs::ProcessViews(clients_.GetClientSnapshots());
+    for (std::size_t index = 0; index < pendingProfiles_.size();) {
+        if (!ProfileGraphs::PendingReady(pendingProfiles_[index].application, views)) { ++index; continue; }
+        const auto ready = std::move(pendingProfiles_[index]);
+        pendingProfiles_.erase(pendingProfiles_.begin() + static_cast<std::ptrdiff_t>(index));
+        changed = true;
+        const auto added = AddConnectionsOnWorker(ready.application.routes, ready.origin, true);
+        Log(!added.success, "Profile " + ready.application.profileId + (added.success ?
+            ": channels open, connections created" : ": connections could not be created: " + added.error));
+        // That revision is the profile's own: the other waits stay valid.
+        for (auto& other : pendingProfiles_) other.application.configurationRevision = configurationRevision_;
+    }
+    if (changed) SetStatus(Snapshot());
 }
 
 AudioControllerResult AudioController::StartAudio() {
@@ -985,6 +1124,8 @@ void AudioController::SetStatus(const AudioControllerSnapshot& snapshot) {
         state_.wasapiProcessInventoryError=wasapiProcessInventoryError_;
         state_.revision = revision;
         state_.configurationRevision = configurationRevision_;
+        state_.pendingProfileApplications.clear();
+        for (const auto& pending : pendingProfiles_) state_.pendingProfileApplications.push_back(pending.application);
         events_.push_back(state_);
         if (events_.size() > 64) events_.pop_front();
     }
@@ -1038,7 +1179,6 @@ void AudioController::Run() noexcept {
         physicalHost_ = clockHostFactory_ ? clockHostFactory_() : std::make_unique<PhysicalAsioHost>();
         hostClockSource_ = AudioClockSource::Asio;
         if (!physicalHost_) throw std::runtime_error("Audio clock host factory returned null");
-        RestoreApplicationProfilesOnWorker();
         // Without the TimoxVasio driver the engine has nothing to do: blocking error, no audio.
         if (!clockHostFactory_ && !timoxVasioDriverRegistered()) {
             blockingError_ = "The TimoxVasio ASIO driver is not installed; reinstall TimoxVasio";
@@ -1127,7 +1267,9 @@ void AudioController::Run() noexcept {
                 }
             }
             // A client process ended: nothing can revive its connections.
-            if (const auto ended = clients_.TakeEndedClients(); !ended.empty())
+            const auto ended = clients_.TakeEndedClients();
+            if (!ended.empty()) ProgressPendingProfilesOnWorker(ended);
+            if (!ended.empty())
                 DestroyConnectionsOnWorker([&ended](const ClientIdentity& identity) -> std::optional<std::string> {
                     for (const auto& client : ended) if (client.identity == identity) return utf8(client.processName);
                     return std::nullopt;
@@ -1203,6 +1345,7 @@ void AudioController::Run() noexcept {
                     }
                 }
             }
+            ProgressPendingProfilesOnWorker();
             if (beforeEvent)
                 for (const auto& change : DescribeAudioChanges(*beforeEvent, Snapshot()))
                     Log(false, (devicesChanged ? "Windows device change: " : "Audio event: ") + change);
@@ -1235,18 +1378,6 @@ void AudioController::Run() noexcept {
         if (startupEvent_) SetEvent(startupEvent_);
     }
     started_.store(false);
-}
-
-void AudioController::RestoreApplicationProfilesOnWorker() {
-    std::vector<ApplicationProfile> storedProfiles;
-    std::string error;
-    if (!applicationProfileStore_.Load(storedProfiles, error)) {
-        applicationProfiles_ = ApplicationProfileStore::DefaultProfiles();
-        applicationProfilesError_ = std::move(error);
-    } else {
-        applicationProfiles_ = std::move(storedProfiles);
-        applicationProfilesError_.clear();
-    }
 }
 
 AudioControllerResult AudioController::ApplyOnWorker(

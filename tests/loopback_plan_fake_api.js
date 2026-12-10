@@ -20,8 +20,6 @@ http.createServer((request, response) => {
     response.writeHead(405).end(JSON.stringify({ error: 'read-only fixture' }));
   } else if (request.url === '/api/v1/state') {
     response.writeHead(200).end(JSON.stringify(state));
-  } else if (request.url === '/api/v1/application-profiles') {
-    response.writeHead(200).end(JSON.stringify({ profiles: [] }));
   } else {
     response.writeHead(404).end(JSON.stringify({ error: 'unknown endpoint' }));
   }

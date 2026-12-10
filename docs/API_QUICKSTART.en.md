@@ -62,35 +62,24 @@ $drivers.physicalDrivers | Select-Object name, id, capabilitiesKnown
 
 `configuredRoutes` lists all saved routes; `routes` lists those currently active. Reuse opaque driver and endpoint `id` values exactly as returned. Physical capabilities may be unknown until opening the driver.
 
-## 2. Set application channel profiles
+## 2. Apply a profile graph
 
-`GET /api/v1/application-profiles` reads the complete list:
-
-```powershell
-$current = Invoke-RestMethod "$base/api/v1/application-profiles"
-$current.profiles | Format-Table processName, inputChannels, outputChannels
-```
-
-`PUT` replaces it; include profiles you want to retain:
+A profile applies to processes you designate (`pid` and `processStart` read from
+`virtualDrivers[].clients[]` in `/api/v1/state`):
 
 ```powershell
-$body = @{
-    profiles = @(
-        @{ processName = 'mixxx.exe'; inputChannels = 255; outputChannels = 255 },
-        @{ processName = 'renoise.exe'; inputChannels = 64; outputChannels = 64 }
-    )
-} | ConvertTo-Json -Depth 5
-
-$updated = Invoke-RestMethod `
-    -Method Put `
-    -Uri "$base/api/v1/application-profiles" `
-    -ContentType 'application/json' `
-    -Body $body
-
-$updated.restartRequiredClients | Format-Table processName, pid
+$body = @{ bindings = @(
+    @{ nodeId = 'daw'; pid = 4242; processStart = '133000000000000000' },
+    @{ nodeId = 'out'; physicalDriverId = $drivers.physicalDrivers[0].id }
+) } | ConvertTo-Json -Depth 5
+Invoke-RestMethod -Method Post -Uri "$base/api/v1/profiles/renoise-live/apply" `
+    -ContentType 'application/json' -Body $body
 ```
 
-Counts range from 1 to 256. An empty list restores default 256/256. Close and reopen clients in `restartRequiredClients`; the API does not restart applications for you.
+A 409 `PROFILE_ADAPTATION_REQUIRED` answer gives `proposalId` and the current and
+imposed channels per node; send the same request with `acceptProposalId` to impose
+them. The connections are created once the application has really opened the
+channels (`state.pendingProfileApplications` meanwhile).
 
 ## 3. Apply audio configuration
 

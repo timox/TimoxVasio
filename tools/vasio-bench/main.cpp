@@ -1,10 +1,10 @@
 // vasio-bench: latency and performance benchmark of the TimoxVasio virtual ASIO
 // driver, designed to collect comparable measurements on different machines.
 //
-// The tool opens the driver as an ordinary ASIO host, asks the engine (through
-// its local control API) for a temporary unity-gain route from its own output
-// channel to its own input channel, writes a numbered sample stream and reads it
-// back. For each measured format it records:
+// The tool opens the driver as an ordinary ASIO host, then asks the engine
+// (through its local control API) for a temporary unity-gain route from its own
+// output channel to its own input channel, named by the pid the engine reports,
+// writes a numbered sample stream and reads it back. For each measured format it records:
 //   - the real round-trip latency through the virtual route, to the frame;
 //   - the latency declared by the driver (getLatencies) and the compensation error;
 //   - callback cadence, jitter, late or stalled callbacks and clock drift;
@@ -14,7 +14,7 @@
 // Each report also describes the machine and the audio setup. `--rates` and
 // `--buffers` sweep several formats in one run, and `vasio-bench summarize`
 // merges reports from several machines into one table or CSV file.
-// The previous routes, format and application profiles are restored afterwards.
+// The previous routes and format are restored afterwards.
 
 #include <winsock2.h>
 
@@ -38,6 +38,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -383,8 +384,11 @@ void printProgress(const Options& options, const AsioRun& run, const BenchContex
     std::fflush(stdout);
 }
 
+// afterStart runs once the driver has started (its channels are open), before any measurement;
+// returning false stops the run with that error.
 AsioRun runAsio(AsioDriverList& drivers, HWND hostWindow, const Options& options,
-    std::uint64_t frequency, const EngineClient* engine, std::uint32_t processId) {
+    std::uint64_t frequency, const EngineClient* engine, std::uint32_t processId,
+    const std::function<bool(std::string&)>& afterStart = {}) {
     AsioRun run{};
     int matches = 0;
     const int selected = findDriver(drivers, options.driver, matches);
@@ -494,6 +498,10 @@ AsioRun runAsio(AsioDriverList& drivers, HWND hostWindow, const Options& options
 
     run.started = driver->start() == ASE_OK;
     if (!run.started) run.error = "start() refusé par le pilote";
+    if (run.started && afterStart && !afterStart(run.error)) {
+        run.stopped = driver->stop() == ASE_OK;
+        run.started = false;
+    }
     run.startQpc = tick();
     run.measureStartQpc = run.startQpc + static_cast<std::uint64_t>(options.warmupSeconds) * frequency;
     const auto deadline = run.measureStartQpc + static_cast<std::uint64_t>(options.seconds) * frequency;
@@ -1047,7 +1055,7 @@ int main(int argc, char** argv) {
     EngineClient engine(options.apiPort);
     LoopbackRoutePlan plan;
     std::vector<BenchFormat> formats;
-    bool profilesTouched = false, configurationTouched = false, measurementsTouched = false;
+    bool configurationTouched = false, measurementsTouched = false;
     std::string setupError;
     if (!options.offline) {
         Json state;
@@ -1065,14 +1073,7 @@ int main(int argc, char** argv) {
             setup["physicalInterface"].is_object() ?
                 bench_summary::text(setup["physicalInterface"].value("name", Json())).c_str() : "");
         if (!options.noRoute) {
-            Json profiles;
-            if (!engine.get("/api/v1/application-profiles", profiles, error)) {
-                std::fprintf(stderr, "erreur : %s\n", error.c_str());
-                CoUninitialize();
-                return ExitEngine;
-            }
-            plan = planLoopbackRoute(state, profiles, processName, options.channel,
-                "vasio-bench-loopback-" + std::to_string(processId) + "-" + std::to_string(tick()));
+            plan = planLoopbackConfiguration(state);
             const auto formatPlan = planFormats(state, options.rates, options.buffers);
             if (!plan.ok || !formatPlan.ok) {
                 std::fprintf(stderr, "erreur : %s\n", (plan.ok ? formatPlan.error : plan.error).c_str());
@@ -1084,30 +1085,19 @@ int main(int argc, char** argv) {
                 std::printf("  Balayage : %zu formats, environ %u min\n", formats.size(),
                     static_cast<unsigned>((formats.size() * (options.seconds + options.warmupSeconds + 4) + 59) / 60));
             }
-            if (!writeFile(restorePath, {{"configuration", plan.originalConfiguration},
-                    {"profiles", plan.originalProfiles}}, error)) {
+            if (!writeFile(restorePath, {{"configuration", plan.originalConfiguration}}, error)) {
                 std::fprintf(stderr, "erreur : %s\n", error.c_str());
                 CoUninitialize();
                 return ExitOutput;
             }
             Json ignored;
-            if (plan.profilesChanged) {
-                profilesTouched = true;
-                if (!engine.put("/api/v1/application-profiles", {{"profiles", plan.temporaryProfiles}}, ignored, error))
-                    setupError = error;
-            }
-            if (setupError.empty() && !state.value("performanceMeasurements", Json::object()).value("enabled", false)) {
+            if (!state.value("performanceMeasurements", Json::object()).value("enabled", false)) {
                 measurementsTouched = true;
                 if (!engine.command("performance.measurements.set", {{"enabled", true}}, ignored, error)) {
                     report["engineMeasurementsError"] = error;
                     measurementsTouched = false;
                 }
             }
-            report["temporaryRoute"] = plan.route;
-            if (setupError.empty())
-                std::printf("  Route temporaire : %s -> %s\n",
-                    plan.route["sourceEndpointId"].get<std::string>().c_str(),
-                    plan.route["destinationEndpointId"].get<std::string>().c_str());
         }
     }
     if (formats.empty()) formats.push_back({});  // current format, engine left untouched
@@ -1133,7 +1123,9 @@ int main(int argc, char** argv) {
                 std::printf("\n[%zu/%zu] %u Hz, buffer %u trames : application du format...\n",
                     index + 1, formats.size(), format.sampleRate, format.bufferFrames);
                 configurationTouched = true;
-                if (!engine.applyConfiguration(configurationWithFormat(plan.temporaryConfiguration, format), error) ||
+                // The format first, without the route: the route names this process's pid and open
+                // channels, so it is applied once ASIO is open (routeAfterStart).
+                if (!engine.applyConfiguration(configurationWithFormat(plan.originalConfiguration, format), error) ||
                     !waitForFormat(engine, format, error)) {
                     std::printf("  Format ignoré : %s\n", error.c_str());
                     report["runs"].push_back({{"requestedFormat", {{"sampleRate", format.sampleRate},
@@ -1142,11 +1134,33 @@ int main(int argc, char** argv) {
                     continue;
                 }
             }
+            const auto routeAfterStart = [&](std::string& routeError) {
+                // The engine attaches the client and reads its open channels on its own events.
+                const auto until = GetTickCount64() + 5000;
+                auto routed = plan;
+                const auto routeId = "vasio-bench-loopback-" + std::to_string(processId) + "-" + std::to_string(tick());
+                for (;;) {
+                    Json current;
+                    if (engine.get("/api/v1/state", current, routeError) &&
+                        addLoopbackRoute(routed, current, processId, options.channel, routeId)) break;
+                    if (!routed.error.empty()) routeError = routed.error;
+                    if (GetTickCount64() > until || stopRequested.load()) return false;
+                    Sleep(50);
+                }
+                if (!engine.applyConfiguration(configurationWithFormat(routed.temporaryConfiguration, format), routeError))
+                    return false;
+                report["temporaryRoute"] = routed.route;
+                std::printf("  Route temporaire : %s -> %s\n",
+                    routed.route["sourceEndpointId"].get<std::string>().c_str(),
+                    routed.route["destinationEndpointId"].get<std::string>().c_str());
+                return true;
+            };
             AsioRun run;
             {
                 AsioDriverList drivers;
                 run = runAsio(drivers, hostWindow, options, frequency,
-                    options.offline ? nullptr : &engine, processId);
+                    options.offline ? nullptr : &engine, processId,
+                    changesFormat ? std::function<bool(std::string&)>(routeAfterStart) : std::function<bool(std::string&)>());
             }
             auto runReport = buildRunReport(run, options, requested, frequency, processName);
             printRunSummary(runReport);
@@ -1172,12 +1186,6 @@ int main(int argc, char** argv) {
             if (!restored) Sleep(300);
         }
         if (!restored) restoreErrors.push_back("configuration : " + restoreError);
-    }
-    if (profilesTouched) {
-        Json ignored;
-        std::string restoreError;
-        if (!engine.put("/api/v1/application-profiles", {{"profiles", plan.originalProfiles}}, ignored, restoreError))
-            restoreErrors.push_back("profils : " + restoreError);
     }
     if (!options.noRoute) {
         if (restoreErrors.empty()) {

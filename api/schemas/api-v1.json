@@ -6,8 +6,11 @@
     { "$ref": "#/definitions/state" },
     { "$ref": "#/definitions/drivers" },
     { "$ref": "#/definitions/wasapiInventory" },
-    { "$ref": "#/definitions/applicationProfiles" },
-    { "$ref": "#/definitions/applicationProfilesUpdate" },
+    { "$ref": "#/definitions/profileCatalogue" },
+    { "$ref": "#/definitions/profileGraph" },
+    { "$ref": "#/definitions/profileApplyRequest" },
+    { "$ref": "#/definitions/profileApplyResult" },
+    { "$ref": "#/definitions/profileApplyError" },
     { "$ref": "#/definitions/applyCommand" },
     { "$ref": "#/definitions/engineStartCommand" },
     { "$ref": "#/definitions/engineStopCommand" },
@@ -1277,7 +1280,8 @@
         "graphLoops": { "type": "array", "description": "Circuits of the configured graph: strongly connected nodes (two or more, or one node routed to itself). A TimoxVasio process transmits its inputs to its outputs; a physical driver, a bridge and native Windows audio have a source side and a sink side, and the sink does not feed the source. Detected and reported only: no command is blocked.", "items": { "$ref": "#/definitions/graphLoop" } },
         "contestedConnections": { "type": "array", "description": "Pairs of points created and destroyed at least 3 times (alternations) within the last 10 s by at least two different origins. A pair leaves the list once fewer than 3 alternations remain in the window. Detected and reported only: no command is blocked.", "items": { "$ref": "#/definitions/contestedConnection" } },
         "clientRoutingsRevision": { "type": "integer", "minimum": 0, "description": "Increases on each publication, closed publisher connection and exit of a followed attachment process." },
-        "clientRoutings": { "type": "array", "items": { "$ref": "#/definitions/clientRoutingReport" } }
+        "clientRoutings": { "type": "array", "items": { "$ref": "#/definitions/clientRoutingReport" } },
+        "pendingProfileApplications": { "type": "array", "description": "Accepted profile applications waiting for their bound clients to reopen with the imposed channels, kept in memory only. One leaves the list when its connections are created, when a bound process ends, when a new application binds one of its processes, or when the configuration changes (configurationRevision) by anything else.", "items": { "$ref": "#/definitions/pendingProfileApplication" } }
       },
       "additionalProperties": false,
       "allOf":[{"if":{"properties":{"apiVersion":{"const":"1.1"}}},"then":{"required":["wasapiDevices","wasapiInventoryError","configuredWasapiBridges","wasapiBridges","defaultClientChannels"]}}]
@@ -1377,56 +1381,111 @@
       },
       "additionalProperties": false
     },
-    "applicationProfile": {
+    "profileNode": {
       "type": "object",
-      "required": ["processName", "inputChannels", "outputChannels"],
+      "required": ["id", "type", "targetApplication", "inputChannels", "outputChannels"],
+      "description": "A node of a profile graph. asio-client: an ASIO client process; outputChannels are its sources, inputChannels its destinations; both 1 to 256, and targetApplication (executable name) is required: it only verifies the process the user binds, it never finds one. physical-input: sources (inputChannels); physical-output: destinations (outputChannels). test-signal: the engine's test source, one source channel, no binding. wasapi-capture, wasapi-endpoint-loopback, wasapi-process-loopback (sources, inputChannels) and wasapi-render (destinations, outputChannels) can be saved and listed but are not bindable yet: applying a profile that holds one is refused with PROFILE_MISMATCH, kind type-not-bindable.",
       "properties": {
-        "processName": {
-          "type": "string",
-          "minLength": 5,
-          "maxLength": 260,
-          "pattern": "^[^\\\\/:*?\"<>|]+\\.exe$"
-        },
-        "inputChannels": { "type": "integer", "minimum": 1, "maximum": 256 },
-        "outputChannels": { "type": "integer", "minimum": 1, "maximum": 256 }
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,128}$" },
+        "type": { "enum": ["asio-client", "physical-input", "physical-output", "test-signal", "wasapi-capture", "wasapi-render", "wasapi-endpoint-loopback", "wasapi-process-loopback"] },
+        "targetApplication": { "type": "string", "maxLength": 260 },
+        "inputChannels": { "type": "integer", "minimum": 0, "maximum": 256 },
+        "outputChannels": { "type": "integer", "minimum": 0, "maximum": 256 }
       },
       "additionalProperties": false
     },
-    "applicationProfiles": {
+    "profileConnection": {
+      "type": "object",
+      "required": ["sourceNodeId", "sourceChannel", "destinationNodeId", "destinationChannel", "gainDb", "mute"],
+      "description": "A connection between two nodes of the profile, on 1-based channels within each node's counts. No connection is repeated.",
+      "properties": {
+        "sourceNodeId": { "type": "string", "minLength": 1 },
+        "sourceChannel": { "type": "integer", "minimum": 1, "maximum": 256 },
+        "destinationNodeId": { "type": "string", "minLength": 1 },
+        "destinationChannel": { "type": "integer", "minimum": 1, "maximum": 256 },
+        "gainDb": { "type": "number", "minimum": -120, "maximum": 24 },
+        "mute": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "profileGraph": {
+      "type": "object",
+      "required": ["id", "name", "nodes", "connections"],
+      "description": "A profile: a free name, nodes and the connections between them. Saved and loaded by hand; never created, matched or applied automatically.",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,128}$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "nodes": { "type": "array", "minItems": 1, "maxItems": 256, "items": { "$ref": "#/definitions/profileNode" } },
+        "connections": { "type": "array", "maxItems": 4096, "items": { "$ref": "#/definitions/profileConnection" } }
+      },
+      "additionalProperties": false
+    },
+    "profileCatalogue": {
       "type": "object",
       "required": ["profiles"],
+      "properties": { "profiles": { "type": "array", "items": { "$ref": "#/definitions/profileGraph" } } },
+      "additionalProperties": false
+    },
+    "profileBinding": {
+      "description": "The user's explicit choice of what carries a node: a process (pid + processStart) for an asio-client node, a physical driver for a physical-input or physical-output node. A test-signal node takes none. Every other node must be bound: nothing is ever bound without a binding.",
+      "oneOf": [
+        { "type": "object", "required": ["nodeId", "pid", "processStart"], "properties": { "nodeId": { "type": "string", "minLength": 1 }, "pid": { "type": "integer", "minimum": 1 }, "processStart": { "type": "string", "pattern": "^[0-9]+$" } }, "additionalProperties": false },
+        { "type": "object", "required": ["nodeId", "physicalDriverId"], "properties": { "nodeId": { "type": "string", "minLength": 1 }, "physicalDriverId": { "type": "string", "minLength": 1 } }, "additionalProperties": false }
+      ]
+    },
+    "profileApplyRequest": {
+      "type": "object",
+      "required": ["bindings"],
       "properties": {
-        "profiles": {
+        "bindings": { "type": "array", "maxItems": 256, "items": { "$ref": "#/definitions/profileBinding" } },
+        "expectedConfigurationRevision": { "type": "integer", "minimum": 0 },
+        "acceptProposalId": { "type": "string", "minLength": 1, "description": "The proposalId of a PROFILE_ADAPTATION_REQUIRED answer: applies exactly that proposal, refused with PROPOSAL_STALE when the profile, the bindings or a bound process's channel counts changed since, or when the proposal is unknown or already used." }
+      },
+      "additionalProperties": false
+    },
+    "profileApplyResult": {
+      "type": "object",
+      "required": ["waitingForClientReset", "connectionCount"],
+      "description": "waitingForClientReset false: every absent connection was created in one configuration revision. true: the imposed channels were announced to the bound clients; the connections are created (one revision) only once each client has really opened them, and the wait is listed in state.pendingProfileApplications until then.",
+      "properties": {
+        "waitingForClientReset": { "type": "boolean" },
+        "connectionCount": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "profileChannelChange": {
+      "type": "object",
+      "required": ["process", "imposed"],
+      "properties": { "process": { "type": "integer", "minimum": 0 }, "imposed": { "type": "integer", "minimum": 1 } },
+      "additionalProperties": false
+    },
+    "profileApplyError": {
+      "type": "object",
+      "required": ["code", "message"],
+      "description": "PROFILE_MISMATCH and PROFILE_PROCESS_MISMATCH (only executable names differ) list the differences per node in nodes (kind: not-bound, node-type, type-not-bindable, unknown-node, bound-twice, process-absent, process-name, endpoint-unavailable). PROFILE_ADAPTATION_REQUIRED gives proposalId and, for each bound asio-client node, its current (process) and imposed channel counts; nothing is moved or dropped. Nothing is applied with any of these errors.",
+      "properties": {
+        "code": { "enum": ["PROFILE_MISMATCH", "PROFILE_PROCESS_MISMATCH", "PROFILE_ADAPTATION_REQUIRED", "PROPOSAL_STALE", "PROFILE_NOT_FOUND", "CONFIGURATION_CONFLICT", "INVALID_PROFILE_APPLICATION", "PROFILE_STORE_FAILED", "AUDIO_CONFIGURATION_FAILED"] },
+        "message": { "type": "string", "minLength": 1 },
+        "proposalId": { "type": "string", "minLength": 1 },
+        "nodes": {
           "type": "array",
-          "items": { "$ref": "#/definitions/applicationProfile" },
-          "uniqueItems": true
+          "items": {
+            "oneOf": [
+              { "type": "object", "required": ["nodeId", "kind", "message"], "properties": { "nodeId": { "type": "string" }, "kind": { "enum": ["not-bound", "node-type", "type-not-bindable", "unknown-node", "bound-twice", "process-absent", "process-name", "endpoint-unavailable"] }, "message": { "type": "string" } }, "additionalProperties": false },
+              { "type": "object", "required": ["nodeId", "inputChannels", "outputChannels"], "properties": { "nodeId": { "type": "string" }, "inputChannels": { "$ref": "#/definitions/profileChannelChange" }, "outputChannels": { "$ref": "#/definitions/profileChannelChange" } }, "additionalProperties": false }
+            ]
+          }
         }
       },
       "additionalProperties": false
     },
-    "replaceApplicationProfiles": { "$ref": "#/definitions/applicationProfiles" },
-    "profileRestartClient": {
+    "pendingProfileApplication": {
       "type": "object",
-      "required": ["pid", "processName"],
+      "required": ["profileId", "nodes", "connectionCount"],
       "properties": {
-        "pid": { "type": "integer", "minimum": 1 },
-        "processName": { "type": "string", "minLength": 1 }
-      },
-      "additionalProperties": false
-    },
-    "applicationProfilesUpdate": {
-      "type": "object",
-      "required": ["profiles", "restartRequiredClients"],
-      "properties": {
-        "profiles": {
-          "type": "array",
-          "items": { "$ref": "#/definitions/applicationProfile" },
-          "uniqueItems": true
-        },
-        "restartRequiredClients": {
-          "type": "array",
-          "items": { "$ref": "#/definitions/profileRestartClient" }
-        }
+        "profileId": { "type": "string" },
+        "nodes": { "type": "array", "items": { "type": "object", "required": ["nodeId", "pid", "processStart", "inputChannels", "outputChannels"], "properties": { "nodeId": { "type": "string" }, "pid": { "type": "integer", "minimum": 1 }, "processStart": { "type": "string", "pattern": "^[0-9]+$" }, "inputChannels": { "type": "integer", "minimum": 1, "maximum": 256 }, "outputChannels": { "type": "integer", "minimum": 1, "maximum": 256 } }, "additionalProperties": false } },
+        "connectionCount": { "type": "integer", "minimum": 0 }
       },
       "additionalProperties": false
     },

@@ -27,8 +27,9 @@ is not implemented.
 I/O Mode bypasses the SSL 12 mixer's routing matrix and fixes direct routing; it does not stop audio. Timox therefore does not block mixer commands solely because I/O Mode is reported active. The device's application of matrix commands in I/O Mode is not guaranteed: displayed fader and send values are the last values sent by Timox, not hardware readback. I/O Mode also allows outputs to run at 176.4/192 kHz without downsampling. Timox does not change I/O Mode automatically.
 | `GET /api/v1/openapi.json` | Locally served OpenAPI document for Swagger UI |
 | `GET /api/v1/schemas/api-v1.json` | Shared JSON schema referenced by OpenAPI |
-| `GET /api/v1/application-profiles` | ASIO channel-capacity profiles by executable name |
-| `PUT /api/v1/application-profiles` | Complete, persistent replacement of profiles |
+| `GET /api/v1/profiles?query=` | Profile-graph catalogue, text search |
+| `PUT` / `DELETE /api/v1/profiles/{id}` | Save or delete a profile graph |
+| `POST /api/v1/profiles/{id}/apply` | Apply a profile with explicit node → process or driver bindings |
 | `GET /api/v1/pwar` | PWAR network settings saved in `pwarASIO.cfg` |
 | `PUT /api/v1/pwar` | Saves the Windows PWAR destination address and port |
 | `ws://127.0.0.1:<port>/api/v1/ws` | Configuration commands and state/audio events |
@@ -53,34 +54,26 @@ virtual:TimoxVasio:<client-pid>:input:<channel>
 virtual:TimoxVasio:<client-pid>:output:<channel>
 ```
 
-The channel suffix is a decimal number starting at 1. Reuse IDs returned by the engine verbatim. `GET /api/v1/state` distinguishes active `routes` from all saved `configuredRoutes`. A route for an absent application stays configured with a stable ID such as `virtual:TimoxVasio:app:<executable>:output:<channel>` or its `input` form, and activates when that application opens its channels again, even with a different PID. A new stable ID is accepted when the executable has an `application-profiles` entry and the channel lies within its advertised capacity. If several running instances share an executable name, the route waits for an unambiguous match. Old PID-only routes cannot be attributed to another application after that process exits; they remain saved for explicit correction.
+The channel suffix is a decimal number starting at 1. Reuse IDs returned by the engine verbatim. `GET /api/v1/state` distinguishes active `routes` from all saved `configuredRoutes`. A virtual port is saved as `virtual:TimoxVasio:<pid>@<processStart>:<input|output>:<channel>`: it is never given to another process, even one with the same executable name or a reused PID.
 
-## Per-application capacity profiles
+## Profile graphs
 
-`GET /api/v1/application-profiles` returns the complete explicitly configured list:
+A profile is a graph saved and loaded by hand: a free name, nodes (type, targeted application, input and output counts) and the connections between them. The engine never creates, matches or applies a profile by itself. The catalogue is stored in `%LOCALAPPDATA%\TimoxVasio\profile-graphs.json`; each save keeps the previous version in `profile-graphs.json.previous`.
 
-```json
-{
-  "profiles": [
-    { "processName": "mixxx.exe", "inputChannels": 255, "outputChannels": 255 }
-  ]
-}
-```
+- `GET /api/v1/profiles?query=<text>`: catalogue; `query` filters, case ignored, on the name and the targeted applications, as one text. Saved order, no ranking, no suggestion.
+- `PUT /api/v1/profiles/{id}`: creates or replaces the profile (body = complete graph, `id` equal to the path's). Error `INVALID_PROFILE`.
+- `DELETE /api/v1/profiles/{id}`: 204, or 404 `PROFILE_NOT_FOUND`.
 
-`processName` must be a Windows executable filename without a path; matching is case-insensitive. An unlisted application receives 256 inputs and 256 outputs. The initial Mixxx profile is 255/255 because the target stable version interprets a capacity of 256 as zero. The limit applies to `getChannels`, `getChannelInfo`, and `createBuffers`, not to the 256-slot shared transport.
+Node types: `asio-client` (outputs are sources, inputs destinations, 1 to 256 each, `targetApplication` required), `physical-input`, `physical-output`, `test-signal` (one source, no binding). `wasapi-*` nodes can be saved but are not bindable yet: applying a profile holding one is refused (`PROFILE_MISMATCH`, `type-not-bindable`).
 
-`PUT /api/v1/application-profiles` replaces the entire list:
+`POST /api/v1/profiles/{id}/apply` with `{ "bindings": [ { "nodeId": "daw", "pid": 4242, "processStart": "133…" }, { "nodeId": "out", "physicalDriverId": "…" } ], "expectedConfigurationRevision": 12 }`. Only these explicit bindings count; nothing is looked up by name. Checks, in order:
 
-```json
-{
-  "profiles": [
-    { "processName": "mixxx.exe", "inputChannels": 255, "outputChannels": 255 },
-    { "processName": "another-host.exe", "inputChannels": 128, "outputChannels": 64 }
-  ]
-}
-```
+1. every node that needs one is bound to an object of its kind and every bound process is attached, else 409 `PROFILE_MISMATCH` listing the differences per node (`not-bound`, `node-type`, `type-not-bindable`, `unknown-node`, `bound-twice`, `process-absent`);
+2. the bound process's executable name equals `targetApplication` (case ignored), else 409 `PROFILE_PROCESS_MISMATCH` (`process-name`): a check of the user's binding;
+3. the process announces the node's channel counts, else 409 `PROFILE_ADAPTATION_REQUIRED` with `proposalId` and, per node, `inputChannels`/`outputChannels` `{ process, imposed }`; no connection is moved or dropped;
+4. every end is available now (channel open by its process, physical channel present), else 409 `PROFILE_MISMATCH` (`endpoint-unavailable`).
 
-Counts are inclusive from 1 to 256. An empty list clears overrides and restores the 256/256 default. The response confirms saved profiles and lists affected connected clients in `restartRequiredClients`. An initialized host retains its existing `getChannels` result until manually closed and restarted; the API does not restart it. An invalid request returns HTTP 400 with `INVALID_APPLICATION_PROFILES`. Storage is atomic; if saving fails, the previous active profiles remain.
+When everything matches, each bound client keeps its node's counts (as long as that process lives, also when it recreates the driver) and the absent connections are created on the same channel numbers in one revision: `{ "waitingForClientReset": false, "connectionCount": n }`. Sending the request again with `acceptProposalId` applies exactly the proposal: the imposed counts are announced (the driver asks its host for a reset), the answer is `{ "waitingForClientReset": true, … }`, and the connections are created only once the host has really opened the channels. The wait, in memory only, is listed in `state.pendingProfileApplications`; it is dropped (and logged) when a bound process ends, when a new application binds one of its processes, or when the configuration changes. 409 `PROPOSAL_STALE` when the profile, the bindings or a bound process's channels changed since the proposal; 409 `CONFIGURATION_CONFLICT` when `expectedConfigurationRevision` differs. No error leaves a partial state.
 
 After a physical driver is explicitly opened, endpoint `name` uses `IASIO::getChannelInfo` when usable, otherwise a fallback assembled from driver name, direction, and channel number. Before opening, physical endpoints and capabilities are empty.
 

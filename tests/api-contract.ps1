@@ -14,10 +14,10 @@ foreach ($obsolete in 'routes.add', 'std::getline(std::cin', 'routing.ini', 'Reg
 $required = @(
     'GET /api/v1/state',
     'GET /api/v1/drivers',
-    'GET /api/v1/application-profiles',
-    'PUT /api/v1/application-profiles',
-    'restartRequiredClients',
-    '255',
+    'GET /api/v1/profiles',
+    'POST /api/v1/profiles/{id}/apply',
+    'PROFILE_ADAPTATION_REQUIRED',
+    'pendingProfileApplications',
     'ws://127.0.0.1:<port>/api/v1/ws',
     'configuration.apply',
     'configurationRevision',
@@ -52,21 +52,22 @@ $openApi = Get-Content -LiteralPath $openApiPath -Raw | ConvertFrom-Json -AsHash
 if ($openApi.openapi -ne '3.1.0') { throw 'OpenAPI document must use OpenAPI 3.1.0' }
 if ($openApi.info.title -ne 'TimoxVasio Local Control API' -or $openApi.info.version -ne '1.1.0') { throw 'OpenAPI info metadata is missing or inconsistent' }
 if (-not $api.Contains('openapi-v1.json')) { throw 'API.md does not link to the Swagger/OpenAPI document' }
-foreach ($path in '/api/v1/state', '/api/v1/drivers', '/api/v1/wasapi-devices', '/api/v1/openapi.json', '/api/v1/schemas/api-v1.json', '/api/v1/application-profiles', '/api/v1/ws', '/api/v1/pwar/client') {
+foreach ($path in '/api/v1/state', '/api/v1/drivers', '/api/v1/wasapi-devices', '/api/v1/openapi.json', '/api/v1/schemas/api-v1.json', '/api/v1/profiles', '/api/v1/profiles/{id}', '/api/v1/profiles/{id}/apply', '/api/v1/ws', '/api/v1/pwar/client') {
     if (-not $openApi.paths.ContainsKey($path)) { throw "OpenAPI document lacks path $path" }
 }
-foreach ($method in 'get', 'put') {
-    if (-not $openApi.paths['/api/v1/application-profiles'].ContainsKey($method)) {
-        throw "OpenAPI application profile path lacks $method operation"
+foreach ($method in 'put', 'delete') {
+    if (-not $openApi.paths['/api/v1/profiles/{id}'].ContainsKey($method)) {
+        throw "OpenAPI profile path lacks $method operation"
     }
 }
+if ($openApi.paths.ContainsKey('/api/v1/application-profiles')) { throw 'The per-executable application profiles are removed' }
 if (-not $openApi.paths['/api/v1/ws']['get'].ContainsKey('x-websocket')) { throw 'WebSocket operation is not declared in OpenAPI' }
 $engineSchema = (Get-Content -LiteralPath $schemaPath -Raw | ConvertFrom-Json -AsHashtable).definitions.engine.properties.state
 if ($engineSchema.enum -notcontains 'idle') { throw 'Engine state idle is not declared in the JSON Schema' }
 foreach ($command in 'pwar.client.start', 'pwar.client.stop') {
     if ($openApi.paths['/api/v1/ws']['get']['x-websocket'].commands -notcontains $command) { throw "WebSocket command $command is not declared in OpenAPI" }
 }
-foreach ($schema in 'State', 'PerformanceMeasurements', 'Drivers', 'StereoPair', 'ApplicationProfiles', 'ReplaceApplicationProfiles', 'ApplicationProfilesUpdate', 'ApplyCommand', 'ClientCommand', 'CorrelationStartCommand', 'CorrelationStopCommand', 'PerformanceMeasurementsSetCommand', 'Response', 'Event') {
+foreach ($schema in 'State', 'PerformanceMeasurements', 'Drivers', 'StereoPair', 'ProfileGraph', 'ProfileCatalogue', 'ProfileApplyRequest', 'ProfileApplyResult', 'ProfileApplyError', 'ApplyCommand', 'ClientCommand', 'CorrelationStartCommand', 'CorrelationStopCommand', 'PerformanceMeasurementsSetCommand', 'Response', 'Event') {
     if (-not $openApi.components.schemas.ContainsKey($schema)) { throw "OpenAPI document lacks schema $schema" }
     if (-not $openApi.components.schemas[$schema]['$ref'].StartsWith('./schemas/api-v1.json#')) { throw "OpenAPI schema $schema does not reuse the normative JSON schema" }
 }

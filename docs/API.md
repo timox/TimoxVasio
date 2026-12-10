@@ -33,8 +33,9 @@ ne sont pas implémentés.
 | `PUT /api/v1/devices/ssl12` | `{ "enabled": true|false }` active ou désactive le module optionnel ; Timox ne contacte pas D2XX lorsqu’il est désactivé. Les autres demandes contrôlent I/O Mode, préampli et monitoring, une tranche du mixeur (`strip`, `faderDb`, `pan`, `mute`, `solo`), un send auxiliaire (`strip`, `bus`, `valueDb`), les bus maîtres, le loopback ou les boutons USER. Monitor est le mix principal, pas un send auxiliaire. Le loopback accepte 0=None, 1–4=Playback 1–2 à 7–8, 5=Monitor, 6=Line 3–4, 7=Headphones A et 8=Headphones B. Les écritures continues et autres commandes sans accusé restent des valeurs envoyées par Timox, pas un état lu. |
 | `GET /api/v1/openapi.json` | Document OpenAPI servi localement pour Swagger UI |
 | `GET /api/v1/schemas/api-v1.json` | Schéma JSON partagé référencé par le document OpenAPI |
-| `GET /api/v1/application-profiles` | Profils de capacité de canaux ASIO appliqués selon le nom de l’exécutable |
-| `PUT /api/v1/application-profiles` | Remplacement complet et persistant des profils de capacité |
+| `GET /api/v1/profiles?query=` | Catalogue des profils-graphes, recherche texte |
+| `PUT` / `DELETE /api/v1/profiles/{id}` | Enregistrement ou suppression d’un profil-graphe |
+| `POST /api/v1/profiles/{id}/apply` | Application d’un profil avec des liaisons explicites nœud → processus ou pilote |
 | `GET /api/v1/pwar` | Adresse réseau PWAR enregistrée dans `pwarASIO.cfg` |
 | `PUT /api/v1/pwar` | Enregistre l’adresse et le port de destination PWAR sous Windows |
 | `ws://127.0.0.1:<port>/api/v1/ws` | Commandes de configuration et événements d’état/audio |
@@ -97,47 +98,41 @@ virtual:TimoxVasio:<client-pid>:output:<channel>
 Le suffixe canal est un entier décimal à partir de 1. Les ID renvoyés par le moteur sont à réutiliser tels quels dans la configuration et les vues.
 
 `GET /api/v1/state` distingue `routes`, les routes actuellement actives, de
-`configuredRoutes`, toutes les routes enregistrées. Les routes d’une application
-absente restent dans `configuredRoutes` avec un identifiant stable de la forme
-`virtual:TimoxVasio:app:<executable>:output:<channel>` ou `:input:<channel>`.
-Le moteur les réactive lorsque cette application ouvre de nouveau les canaux,
-même si son PID a changé. L’API accepte ces identifiants stables déjà présents
-dans `configuredRoutes` lors d’une modification de configuration. Un nouvel
-identifiant stable peut aussi être soumis pour une application déclarée dans
-`application-profiles`, dans la limite de son nombre de canaux annoncé. Si plusieurs
-instances portent le même nom d’exécutable, la route attend une correspondance
-non ambiguë. Les anciennes routes enregistrées uniquement avec un PID ne
-peuvent pas être attribuées à une autre application après disparition du
-processus ; elles restent enregistrées pour correction explicite.
+`configuredRoutes`, toutes les routes enregistrées. Un port virtuel y est
+enregistré sous `virtual:TimoxVasio:<pid>@<processStart>:<input|output>:<canal>` :
+il n’est jamais attribué à un autre processus, même de même nom ou de même PID.
 
-## Profils de capacité par application
+## Profils-graphes
 
-`GET /api/v1/application-profiles` renvoie la liste complète des profils explicitement configurés :
+Un profil est un graphe enregistré et chargé à la main : un nom libre, des nœuds (type, application ciblée, nombres d’entrées et de sorties) et les connexions entre ces nœuds. Le moteur ne crée, ne rapproche et n’applique jamais un profil de lui-même. Le catalogue est stocké dans `%LOCALAPPDATA%\TimoxVasio\profile-graphs.json` ; chaque enregistrement garde la version précédente dans `profile-graphs.json.previous`.
+
+- `GET /api/v1/profiles?query=<texte>` : catalogue ; `query` filtre sans tenir compte des majuscules sur le nom et les applications ciblées, comme un seul texte. Ordre d’enregistrement, aucun classement, aucune suggestion.
+- `PUT /api/v1/profiles/{id}` : crée ou remplace le profil (corps = graphe complet, `id` égal à celui du chemin). Erreur `INVALID_PROFILE`.
+- `DELETE /api/v1/profiles/{id}` : 204, ou 404 `PROFILE_NOT_FOUND`.
 
 ```json
 {
-  "profiles": [
-    { "processName": "mixxx.exe", "inputChannels": 255, "outputChannels": 255 }
+  "id": "renoise-live", "name": "Renoise live",
+  "nodes": [
+    { "id": "daw", "type": "asio-client", "targetApplication": "Renoise.exe", "inputChannels": 2, "outputChannels": 4 },
+    { "id": "out", "type": "physical-output", "targetApplication": "", "inputChannels": 0, "outputChannels": 8 }
+  ],
+  "connections": [
+    { "sourceNodeId": "daw", "sourceChannel": 1, "destinationNodeId": "out", "destinationChannel": 1, "gainDb": 0, "mute": false }
   ]
 }
 ```
 
-Le nom doit être un nom de fichier exécutable Windows, sans chemin. La comparaison ne distingue pas les majuscules. Une application absente de la liste reçoit 256 entrées et 256 sorties. Le profil initial de Mixxx est fixé à 255 dans les deux directions pour éviter que sa version stable interprète la capacité 256 comme zéro. La limite s’applique à `getChannels`, `getChannelInfo` et `createBuffers`; elle ne change pas la capacité maximale de 256 voies par sens. Le transport privé échange uniquement les voies effectivement créées par l’hôte ASIO, indépendamment des routes. Les applications peuvent donc échanger par les canaux communs réellement alloués et les routes de l’API.
+Types de nœuds : `asio-client` (sorties = sources, entrées = destinations, 1 à 256 chacune, `targetApplication` obligatoire), `physical-input`, `physical-output`, `test-signal` (une source, sans liaison). Les nœuds `wasapi-*` s’enregistrent mais ne sont pas encore liables : l’application d’un profil qui en contient est refusée (`PROFILE_MISMATCH`, `type-not-bindable`).
 
-`PUT /api/v1/application-profiles` remplace la liste entière :
+`POST /api/v1/profiles/{id}/apply` avec `{ "bindings": [ { "nodeId": "daw", "pid": 4242, "processStart": "133…" }, { "nodeId": "out", "physicalDriverId": "…" } ], "expectedConfigurationRevision": 12 }`. Seules ces liaisons explicites comptent ; rien n’est cherché par nom. Contrôles, dans l’ordre :
 
-```json
-{
-  "profiles": [
-    { "processName": "mixxx.exe", "inputChannels": 255, "outputChannels": 255 },
-    { "processName": "autre-hote.exe", "inputChannels": 128, "outputChannels": 64 }
-  ]
-}
-```
+1. chaque nœud qui en a besoin est lié à un objet de son type, chaque processus lié est attaché, sinon 409 `PROFILE_MISMATCH` avec la liste des écarts par nœud (`not-bound`, `node-type`, `type-not-bindable`, `unknown-node`, `bound-twice`, `process-absent`) ;
+2. le nom d’exécutable du processus lié égale `targetApplication` (majuscules ignorées), sinon 409 `PROFILE_PROCESS_MISMATCH` (`process-name`) — c’est un contrôle de la liaison faite par l’utilisateur ;
+3. le processus annonce les nombres de canaux du nœud, sinon 409 `PROFILE_ADAPTATION_REQUIRED` avec `proposalId` et, par nœud, `inputChannels`/`outputChannels` `{ process, imposed }` ; aucune connexion n’est déplacée ni abandonnée ;
+4. chaque extrémité est disponible maintenant (canal ouvert par le processus, canal physique présent), sinon 409 `PROFILE_MISMATCH` (`endpoint-unavailable`).
 
-Les comptes doivent être compris entre 1 et 256 inclusivement. Une liste vide supprime les dérogations et rétablit la capacité par défaut de 256 pour chaque application. La réponse confirme les profils enregistrés et liste dans `restartRequiredClients` les clients déjà connectés dont le nombre annoncé change. Un hôte déjà initialisé conserve sa réponse `getChannels`; il faut le fermer puis le relancer pour prendre son nouveau profil. Les modifications ne redémarrent ni ne déconnectent les applications à la place de l’utilisateur.
-
-Une requête invalide renvoie le statut HTTP 400 et une erreur structurée `INVALID_APPLICATION_PROFILES`. Le stockage est atomique; si l’enregistrement échoue, le profil actif précédent est conservé.
+Si tout concorde, chaque client lié garde les canaux de son nœud (tant que ce processus vit, y compris s’il recrée le pilote) et les connexions absentes sont créées sur les mêmes numéros de canaux en une seule révision : réponse `{ "waitingForClientReset": false, "connectionCount": n }`. Renvoyer la requête avec `acceptProposalId` applique exactement la proposition : les canaux imposés sont annoncés (le pilote demande une réinitialisation à son hôte) et la réponse est `{ "waitingForClientReset": true, … }` ; les connexions ne sont créées qu’une fois les canaux réellement ouverts par l’hôte. L’attente, en mémoire seulement, est visible dans `state.pendingProfileApplications` ; elle est abandonnée (et journalisée) si un processus lié se termine, si une nouvelle application lie l’un de ses processus ou si la configuration change. 409 `PROPOSAL_STALE` si le profil, les liaisons ou les canaux d’un processus lié ont changé depuis la proposition ; 409 `CONFIGURATION_CONFLICT` si `expectedConfigurationRevision` diffère. Aucune erreur ne laisse d’état partiel.
 
 Après l’ouverture explicite d’un pilote physique, le champ `name` de ses endpoints reprend le nom de canal renvoyé par `IASIO::getChannelInfo`. Si le pilote ne fournit pas de nom exploitable, le moteur publie un nom de remplacement composé du nom du pilote, de la direction et du numéro de canal. Avant l’ouverture, les endpoints et capacités physiques sont vides.
 
@@ -413,8 +408,10 @@ Dans le graphe, un client ASIO Timox est une adhésion directe : l'application a
 
 Chaque client ASIO expose aussi `activity` : état du pilote, nombre de callbacks reçus depuis le dernier démarrage, échanges de blocs complets, frames échangées et âge du dernier callback. `available` indique si le statut partagé du pilote a pu être lu ; `stable` précise si les compteurs forment un instantané cohérent. Ces compteurs prouvent qu'un callback ou un échange de bloc a eu lieu, pas qu'il contenait un signal audible. Dans `bufferHealth`, `callbackCount: 0` avec un état `insufficient` signifie qu'aucun callback du pilote ASIO physique maître n'est arrivé pendant cette fenêtre : les clients ASIO ne peuvent alors pas recevoir de blocs cadencés, même si l'état général du moteur est `running`.
 
-`configuration.apply.payload.wasapiBridges` contient la configuration souhaitée : `id`, `kind` (`capture`, `render`, `endpointLoopback`, `processLoopback`), exactement un sélecteur `endpointId` ou `defaultRole` (`console`, `multimedia`, `communications`) pour les périphériques, et les options `enabled` et `bufferDuration100ns`. `processLoopback` accepte `processName` (nom de l’exécutable, nouveau sélecteur persistant) ou l’ancien triplet `processId`, `processCreationTime` et `processImagePath`. Les anciennes configurations PID restent lisibles. Le pont par nom reste sauvegardé sans instance active et regroupe sous un ID de graphe unique les racines de processus correspondantes ; Timox somme leurs flux dans la source commune et réévalue le groupe lors des démarrages et arrêts. `wasapiBridges[].matchedProcessIds` indique les PID capturés. Le pont crée dans le graphe une source indépendante à partir d’une copie du flux audio partagé des processus cibles **et de leurs processus enfants** ; la lecture d’origine continue séparément. Raccorder la copie à la même sortie que l’original peut produire un doublon. Les flux ASIO et WASAPI exclusifs ne sont pas capturés. Omettre le tableau conserve les ponts existants ; `[]` les supprime. Les routes associées doivent être retirées explicitement lors d'une suppression.
-
+`configuration.apply.payload.wasapiBridges` contient la configuration souhaitée : `id`, `kind` (`capture`, `render`, `endpointLoopback`, `processLoopback`), exactement un sélecteur `endpointId` ou `defaultRole` (`console`, `multimedia`, `communications`) pour les périphériques, et les options `enabled` et `bufferDuration100ns`. `processLoopback` accepte `processName` (nom de l’exécutable, nouveau sélecteur persistant) ou l’ancien triplet `processId`, `processCreationTime` et `processImagePath`. Les anciennes configurations PID restent lisibles. Le pont par nom reste sauvegardé sans instance active et regroupe sous un ID de graphe unique les racines de processus correspondantes ; Timox somme leurs flux dans la source commune et réévalue le groupe lors des démarrages et arrêts. `wasapiBridges[].matchedProcessIds` indique les PID capturés. Le pont crée dans le graphe une source indépendante à partir d’une copie du flux audio partagé des processus cibles **et de leurs processus enfants** ; la lecture d’origine continue séparément. Raccorder la copie à la même sortie que l’original peut produire un doublon. Les flux ASIO et WASAPI exclusifs ne sont pas capturés. Omettre le tableau conserve les ponts existants ; `[]` les supprime. Les routes associées doivent être retirées explicitement lors d'une suppression.
+
+
+
 `configuration.apply.payload.defaultClientChannels` (`{ "inputs": 1..256, "outputs": 1..256 }`, 8/8 par défaut) fixe le nombre de canaux annoncé à tout client ASIO sans réglage propre. Il est enregistré dans la configuration du moteur et exposé par `GET /api/v1/state` sous `defaultClientChannels`. Omis, il est conservé ; une valeur hors bornes est refusée (`INVALID_CONFIGURATION`). Un client déjà ouvert reçoit une demande de reset de son hôte lorsque son nombre de canaux change.
 
 L'état distingue `configuredWasapiBridges` de `wasapiBridges` : ce dernier expose le format effectif, la génération, la reprise et les compteurs `health` (pertes, silence, dérive et erreurs). Les ports du graphe utilisent `wasapi:<id>:input:<canal>` ou `wasapi:<id>:output:<canal>`, avec des canaux à partir de 1. La configuration d'un pont précède la découverte de ses ports.

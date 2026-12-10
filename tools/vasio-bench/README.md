@@ -44,20 +44,20 @@ vasio-bench.exe --help
 
 Déroulement :
 
-1. Lecture de `GET /api/v1/state` et `GET /api/v1/application-profiles`. L'outil refuse de démarrer si une autre instance est connectée ou si le canal choisi est déjà routé.
-2. Écriture d'un instantané `<rapport>.restore.json`, puis ajout d'un profil d'application pour `vasio-bench.exe` si nécessaire. Les mesures de performance du moteur sont activées si elles ne l'étaient pas.
-3. Pour chaque format à mesurer : application de la configuration d'origine augmentée d'une route à gain unité `sortie N → entrée N`, avec la fréquence et le buffer demandés, puis attente que le moteur tourne à ce format (20 s au plus). Les autres routes, la source d'horloge et les ponts WASAPI ne sont pas modifiés. Un format refusé par l'interface ou le moteur est noté `skipped` et le balayage continue.
-4. Ouverture du pilote, préchauffage (2 s par défaut, exclu des statistiques), puis mesure et résumé en console. Ctrl+C arrête proprement la mesure en cours et le balayage.
-5. Arrêt du pilote, restauration du format, des routes, des profils et de l'état des mesures moteur, puis suppression de l'instantané. En cas d'échec de restauration, l'instantané est conservé et son chemin est affiché.
+1. Lecture de `GET /api/v1/state`. L'outil refuse de démarrer si le moteur n'a pas de format configuré.
+2. Écriture d'un instantané `<rapport>.restore.json`. Les mesures de performance du moteur sont activées si elles ne l'étaient pas. Aucun profil n'est lu ni modifié.
+3. Pour chaque format à mesurer : application de la configuration d'origine avec la fréquence et le buffer demandés, puis attente que le moteur tourne à ce format (20 s au plus). Les autres routes, la source d'horloge et les ponts WASAPI ne sont pas modifiés. Un format refusé par l'interface ou le moteur est noté `skipped` et le balayage continue.
+4. Ouverture du pilote ; une fois ses canaux ouverts, l'outil lit dans `GET /api/v1/state` le PID que le moteur lui attribue et ajoute la route à gain unité `virtual:TimoxVasio:<pid>:output:N → virtual:TimoxVasio:<pid>:input:N`. Puis préchauffage (2 s par défaut, exclu des statistiques), mesure et résumé en console. Ctrl+C arrête proprement la mesure en cours et le balayage.
+5. Arrêt du pilote, restauration du format, des routes et de l'état des mesures moteur, puis suppression de l'instantané. En cas d'échec de restauration, l'instantané est conservé et son chemin est affiché.
 6. Tableau de synthèse si plusieurs formats ont été mesurés, et rapport JSON complet.
 
 Avec `--buffers auto`, l'outil mesure les tailles que l'horloge active déclare : les puissances de deux de 16 à 2048 trames comprises entre son minimum et son maximum, ou sa taille préférée si sa granularité n'en admet aucune. `--rates auto` retient 44,1, 48, 88,2 et 96 kHz si l'horloge les déclare. Comptez environ `formats × (durée + préchauffage + 4 s)`.
 
 Appliquer une configuration peut interrompre brièvement l'audio des autres applications : lancez la mesure dans une fenêtre de test. Les autres clients ASIO peuvent rester ouverts, tant qu'ils n'utilisent pas le canal choisi de `vasio-bench.exe`.
 
-`--no-route` ne modifie rien dans le moteur (il est donc incompatible avec `--buffers` et `--rates`) : créez vous-même la route `virtual:TimoxVasio:app:vasio-bench.exe:output:N → …:input:N`. Sans route, seules la cadence et la durée de callback sont mesurées et le verdict est « inconclusive ». `--offline` n'interroge pas l'API du tout.
+`--no-route` ne modifie rien dans le moteur (il est donc incompatible avec `--buffers` et `--rates`) : créez vous-même, une fois l'outil ouvert, la route `virtual:TimoxVasio:<pid>:output:N → …:input:N` avec le PID de `vasio-bench.exe`. Sans route, seules la cadence et la durée de callback sont mesurées et le verdict est « inconclusive ». `--offline` n'interroge pas l'API du tout.
 
-Si l'exécutable est renommé, le nom du processus utilisé pour les profils et les routes suit le nouveau nom.
+Le nom de l'exécutable ne sert à rien : seul le PID désigne le processus.
 
 ## Campagne de mesures sur plusieurs machines
 

@@ -1,8 +1,8 @@
 #pragma once
 
 // Pure planning of the temporary loopback route used by vasio-bench. It reads
-// the engine state and application profiles returned by the control API and
-// produces the configuration to apply and the configuration to restore. No I/O.
+// the engine state returned by the control API and produces the configuration
+// to apply and the configuration to restore. No I/O.
 
 #include "nlohmann/json.hpp"
 
@@ -17,37 +17,14 @@ struct LoopbackRoutePlan {
     std::string error;
     nlohmann::json originalConfiguration;
     nlohmann::json temporaryConfiguration;
-    nlohmann::json originalProfiles = nlohmann::json::array();
-    nlohmann::json temporaryProfiles = nlohmann::json::array();
-    bool profilesChanged = false;
     nlohmann::json route;
 };
 
-inline bool equalsIgnoreCase(const std::string& left, const std::string& right) {
-    return left.size() == right.size() && std::equal(left.begin(), left.end(), right.begin(),
-        [](char a, char b) {
-            return std::tolower(static_cast<unsigned char>(a)) ==
-                std::tolower(static_cast<unsigned char>(b));
-        });
-}
-
-inline std::string virtualEndpointId(const std::string& processName,
-    const char* direction, std::uint32_t oneBasedChannel) {
-    return "virtual:TimoxVasio:app:" + processName + ":" + direction + ":" +
-        std::to_string(oneBasedChannel);
-}
-
-// `state` is GET /api/v1/state, `profilesDocument` is GET
-// /api/v1/application-profiles, `channel` is one-based, `routeId` must be unique.
-inline LoopbackRoutePlan planLoopbackRoute(const nlohmann::json& state,
-    const nlohmann::json& profilesDocument, const std::string& processName,
-    std::uint32_t channel, const std::string& routeId) {
+// Before ASIO is opened. `state` is GET /api/v1/state. The configuration to restore afterwards; the
+// temporary one starts equal and receives the route once ASIO is open (addLoopbackRoute).
+inline LoopbackRoutePlan planLoopbackConfiguration(const nlohmann::json& state) {
     using Json = nlohmann::json;
     LoopbackRoutePlan plan{};
-    if (channel < 1 || channel > 256) {
-        plan.error = "le canal doit être compris entre 1 et 256";
-        return plan;
-    }
     if (!state.is_object() || !state.contains("engine") || !state["engine"].is_object()) {
         plan.error = "réponse /api/v1/state inattendue";
         return plan;
@@ -60,63 +37,49 @@ inline LoopbackRoutePlan planLoopbackRoute(const nlohmann::json& state,
             "choisissez une horloge (pilote physique ou logicielle) dans Timox VASIO Control";
         return plan;
     }
-    for (const auto& driver : state.value("virtualDrivers", Json::array())) {
-        for (const auto& client : driver.value("clients", Json::array())) {
-            if (equalsIgnoreCase(client.value("processName", std::string()), processName)) {
-                plan.error = processName + " est déjà connecté au pilote (pid " +
-                    std::to_string(client.value("pid", 0)) + ")";
-                return plan;
-            }
-        }
-    }
-
-    plan.route = {{"id", routeId},
-        {"sourceEndpointId", virtualEndpointId(processName, "output", channel)},
-        {"destinationEndpointId", virtualEndpointId(processName, "input", channel)},
-        {"gainDb", 0.0}, {"mute", false}};
-    const auto routes = state.value("configuredRoutes", Json::array());
-    for (const auto& existing : routes) {
-        if (existing.value("sourceEndpointId", std::string()) == plan.route["sourceEndpointId"] ||
-            existing.value("destinationEndpointId", std::string()) == plan.route["destinationEndpointId"] ||
-            existing.value("id", std::string()) == routeId) {
-            plan.error = "le canal " + std::to_string(channel) + " de " + processName +
-                " est déjà routé ; supprimez cette route ou choisissez un autre canal";
-            return plan;
-        }
-    }
-
     // Only the fields accepted by configuration.apply are sent; omitting
     // clockSource and wasapiBridges preserves them inside the engine.
     plan.originalConfiguration = {{"physicalDriverId", engine.value("physicalDriverId", Json())},
-        {"sampleRate", rate}, {"bufferFrames", frames}, {"routes", routes}};
+        {"sampleRate", rate}, {"bufferFrames", frames},
+        {"routes", state.value("configuredRoutes", Json::array())}};
     plan.temporaryConfiguration = plan.originalConfiguration;
-    plan.temporaryConfiguration["routes"].push_back(plan.route);
-
-    plan.originalProfiles = profilesDocument.value("profiles", Json::array());
-    plan.temporaryProfiles = plan.originalProfiles;
-    bool found = false;
-    for (auto& profile : plan.temporaryProfiles) {
-        if (!equalsIgnoreCase(profile.value("processName", std::string()), processName)) continue;
-        if (found) {
-            plan.error = "plusieurs profils d'application existent pour " + processName;
-            return plan;
-        }
-        found = true;
-        const auto inputs = profile.value("inputChannels", 0u);
-        const auto outputs = profile.value("outputChannels", 0u);
-        if (inputs < channel || outputs < channel) {
-            profile["inputChannels"] = (std::max)(inputs, channel);
-            profile["outputChannels"] = (std::max)(outputs, channel);
-            plan.profilesChanged = true;
-        }
-    }
-    if (!found) {
-        plan.temporaryProfiles.push_back({{"processName", processName},
-            {"inputChannels", channel}, {"outputChannels", channel}});
-        plan.profilesChanged = true;
-    }
     plan.ok = true;
     return plan;
+}
+
+// After ASIO is opened. `state` is GET /api/v1/state read once this process is attached; the route
+// goes from this process's output `channel` to its input `channel` (one-based), named by the pid the
+// engine reports, on channels the process has open. No executable name, no profile.
+inline bool addLoopbackRoute(LoopbackRoutePlan& plan, const nlohmann::json& state, std::uint32_t processId,
+    std::uint32_t channel, const std::string& routeId) {
+    using Json = nlohmann::json;
+    const auto opened = [channel](const Json& channels) {
+        return channels.is_array() && std::any_of(channels.begin(), channels.end(),
+            [channel](const Json& value) { return value.is_number_integer() && value.get<std::int64_t>() == channel; });
+    };
+    bool attached = false;
+    for (const auto& driver : state.value("virtualDrivers", Json::array()))
+        for (const auto& client : driver.value("clients", Json::array()))
+            if (client.value("pid", 0u) == processId)
+                attached = opened(client.value("inputChannels", Json())) && opened(client.value("outputChannels", Json()));
+    if (!attached) {
+        plan.error = "le moteur ne voit pas encore le canal " + std::to_string(channel) +
+            " ouvert par ce processus (pid " + std::to_string(processId) + ")";
+        return false;
+    }
+    for (const auto& existing : plan.originalConfiguration.value("routes", Json::array()))
+        if (existing.value("id", std::string()) == routeId) {
+            plan.error = "une route porte déjà l'identifiant " + routeId;
+            return false;
+        }
+    const auto prefix = "virtual:TimoxVasio:" + std::to_string(processId) + ":";
+    plan.route = {{"id", routeId},
+        {"sourceEndpointId", prefix + "output:" + std::to_string(channel)},
+        {"destinationEndpointId", prefix + "input:" + std::to_string(channel)},
+        {"gainDb", 0.0}, {"mute", false}};
+    plan.temporaryConfiguration = plan.originalConfiguration;
+    plan.temporaryConfiguration["routes"].push_back(plan.route);
+    return true;
 }
 
 // Finds this process in the engine's performance window (or null).

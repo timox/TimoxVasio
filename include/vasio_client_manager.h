@@ -10,6 +10,7 @@
 #include <string>
 #include <thread>
 #include <functional>
+#include <map>
 #include <vector>
 
 struct VasioClientInfo {
@@ -77,8 +78,15 @@ public:
     void SetDefaultChannels(std::uint32_t inputs, std::uint32_t outputs);
     std::pair<std::uint32_t, std::uint32_t> DefaultChannels() const;
     // Counts for the attached client with this PID and process creation time; false if none matches.
+    // The override lives as long as that process: it is announced again each time the process opens
+    // the driver (e.g. a host answering the reset by recreating the driver), replaced by the next
+    // call, and forgotten when the process ends.
     bool SetClientChannels(std::uint32_t pid, std::uint64_t processStart,
         std::uint32_t inputs, std::uint32_t outputs);
+    // The override of this process, if any.
+    std::optional<std::pair<std::uint32_t, std::uint32_t>> ClientChannels(const ClientIdentity& identity) const;
+    // Forgets the override; the process is announced the default counts again.
+    void ClearClientChannels(const ClientIdentity& identity);
     // Receives one line per client added or removed, with the reason. Set it before Start().
     void SetEventSink(std::function<void(const std::string&)> sink) { events_ = std::move(sink); }
     // Clients whose process ended since the last call; ChangedEvent() is signalled after each.
@@ -106,8 +114,6 @@ private:
         // Windows signals the client's exit through these; no periodic check.
         HANDLE process = nullptr;
         HANDLE exitWait = nullptr;
-        // Set by SetClientChannels; SetDefaultChannels then leaves this client alone.
-        bool ownChannels = false;
     };
 
     // A client whose host released the driver: its process exit is still watched.
@@ -132,6 +138,9 @@ private:
     std::vector<Client> clients_;
     std::vector<Released> released_;
     std::vector<EndedVasioClient> ended_;
+    // Per-process channel counts set by SetClientChannels, by (pid, processStart). Under mutex_.
+    std::map<std::pair<std::uint32_t, std::uint64_t>, std::pair<std::uint32_t, std::uint32_t>> overrides_;
+    void EndLocked(const EndedVasioClient& client);
     std::function<void(const std::string&)> events_;
     std::mutex listenerMutex_;
     std::function<void()> changed_;

@@ -16,6 +16,7 @@
 #include "graph_loops.h"
 #include "connection_churn.h"
 #include "declared_cables.h"
+#include "profile_graph_json.h"
 #include "vasio_client_manager.h"
 #include "engine_diagnostics.h"
 #include "pwar_configuration_store.h"
@@ -426,15 +427,27 @@ Json wasapiBridgesJson(const AudioControllerSnapshot& state) {
     return result;
 }
 
-Json applicationProfileJson(const ApplicationProfile& profile) {
-    return Json{{"processName", utf8(profile.processName)},
-        {"inputChannels", profile.inputChannels}, {"outputChannels", profile.outputChannels}};
+Json pendingProfileApplicationsJson(const AudioControllerSnapshot& state) {
+    Json result = Json::array();
+    for (const auto& pending : state.pendingProfileApplications) {
+        Json nodes = Json::array();
+        for (const auto& node : pending.nodes)
+            nodes.push_back({{"nodeId", node.nodeId}, {"pid", node.identity.pid},
+                {"processStart", std::to_string(node.identity.processStart)},
+                {"inputChannels", node.inputChannels}, {"outputChannels", node.outputChannels}});
+        result.push_back({{"profileId", pending.profileId}, {"nodes", std::move(nodes)},
+            {"connectionCount", pending.routes.size()}});
+    }
+    return result;
 }
 
-Json applicationProfilesJson(const std::vector<ApplicationProfile>& profiles) {
-    Json result = Json::array();
-    for (const auto& profile : profiles) result.push_back(applicationProfileJson(profile));
-    return Json{{"profiles", std::move(result)}};
+bool parseUnsigned(const std::string& text, std::uint64_t& value) {
+    const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
+    return parsed.ec == std::errc{} && parsed.ptr == text.data() + text.size() && !text.empty();
+}
+
+Json profileErrorJson(const char* code, const std::string& message) {
+    return Json{{"code", code}, {"message", message}};
 }
 
 Json endpoint(const std::string& id, const std::string& name,
@@ -1271,7 +1284,8 @@ struct ControlApiServer::Impl {
             {"stereoPairs", stereoPairsJson()}, {"testSignal", testSignalStateJson()},
             {"recording", recordingJson()},
             {"clientRoutingsRevision", clientRoutingsRevision.load()},
-            {"clientRoutings", clientRoutingsJson()}};
+            {"clientRoutings", clientRoutingsJson()},
+            {"pendingProfileApplications", pendingProfileApplicationsJson(state)}};
         addGraphHealth(result, state, routeClients);
         return result;
     }
@@ -1285,12 +1299,14 @@ struct ControlApiServer::Impl {
         return result;
     }
 
-    // The shared check of configuration.apply and declared cables: every end of every route is an
-    // endpoint that exists now (a virtual port only while its process has the channel open), and the
-    // direction is supported. Returns the error envelope, or nothing.
+    // The shared check of configuration.apply, declared cables and profile applications: every end of
+    // every route is an endpoint that exists now (a virtual port only while its process has the channel
+    // open), and the direction is supported. Returns the error envelope, or nothing.
+    // virtualEndsAssumedOpen (accepted profile adaptation only): a virtual port counts as open; the
+    // connection waits until its process really opens it.
     std::optional<Json> routeEndpointsError(const std::string& id, const std::vector<AudioRoute>& routes,
             const std::vector<WasapiBridgeConfiguration>& declaredBridges,
-            const std::vector<VasioClientSnapshot>& attachedClients) {
+            const std::vector<VasioClientSnapshot>& attachedClients, bool virtualEndsAssumedOpen = false) {
         std::unordered_map<std::string, RoutingEndpointType> endpointTypes;
         endpointTypes.emplace("test-signal:source", RoutingEndpointType::VirtualOutput);
         const auto inventory = driversJson();
@@ -1356,6 +1372,9 @@ struct ControlApiServer::Impl {
                 if (endpointTypes.find(endpoint) != endpointTypes.end()) continue;
                 const auto type = PersistentRoutes::OpenVirtualEndpointType(endpoint, attachedClients);
                 if (type) endpointTypes.emplace(endpoint, *type);
+                else if (const auto port = PersistentRoutes::Detail::parseVirtual(endpoint); port && virtualEndsAssumedOpen)
+                    endpointTypes.emplace(endpoint, port->direction == "output" ?
+                        RoutingEndpointType::VirtualOutput : RoutingEndpointType::VirtualInput);
             }
             const auto source = endpointTypes.find(route.sourceEndpointId);
             const auto destination = endpointTypes.find(route.destinationEndpointId);
@@ -1885,88 +1904,138 @@ struct ControlApiServer::Impl {
         return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
     }
 
-    void configureApplicationProfileRoutes() {
-        server.Get("/api/v1/application-profiles", [this](const httplib::Request& request,
-                                                           httplib::Response& response) {
+    void configureProfileRoutes() {
+        const auto send = [](httplib::Response& response, int status, const Json& body) {
+            response.status = status;
+            response.set_content(body.dump(), "application/json; charset=utf-8");
+        };
+        server.Get("/api/v1/profiles", [this, send](const httplib::Request& request, httplib::Response& response) {
             setCors(request, response);
-            const auto snapshot = controller.GetApplicationProfiles();
-            if (!snapshot.error.empty()) {
-                response.status = 500;
-                response.set_content(Json{{"code", "APPLICATION_PROFILE_STORE_FAILED"},
-                    {"message", snapshot.error}}.dump(), "application/json; charset=utf-8");
-                return;
-            }
-            response.set_content(applicationProfilesJson(snapshot.profiles).dump(),
-                "application/json; charset=utf-8");
+            const auto catalogue = controller.ListProfiles(request.get_param_value("query"));
+            if (!catalogue.success) return send(response, 500, profileErrorJson("PROFILE_STORE_FAILED", catalogue.error));
+            Json profiles = Json::array();
+            for (const auto& profile : catalogue.profiles) profiles.push_back(ProfileGraphs::ToJson(profile));
+            send(response, 200, Json{{"profiles", std::move(profiles)}});
         });
-        server.Put("/api/v1/application-profiles", [this](const httplib::Request& request,
-                                                           httplib::Response& response) {
+        server.Put("/api/v1/profiles/:id", [this, send](const httplib::Request& request, httplib::Response& response) {
             setCors(request, response);
+            ProfileGraph profile;
+            std::string error;
             try {
                 const auto body = Json::parse(request.body);
-                if (!body.is_object() || body.size() != 1 || !body.contains("profiles") ||
-                    !body["profiles"].is_array() || body["profiles"].size() > 1024) {
-                    response.status = 400;
-                    response.set_content(Json{{"code", "INVALID_APPLICATION_PROFILES"},
-                        {"message", "Expected an object containing at most 1024 application profiles"}}.dump(),
-                        "application/json; charset=utf-8");
-                    return;
-                }
-                std::vector<ApplicationProfile> profiles;
-                profiles.reserve(body["profiles"].size());
-                for (const auto& item : body["profiles"]) {
-                    if (!item.is_object() || item.size() != 3 || !item.contains("processName") ||
-                        !item["processName"].is_string() || !item.contains("inputChannels") ||
-                        !item["inputChannels"].is_number_integer() || !item.contains("outputChannels") ||
-                        !item["outputChannels"].is_number_integer()) {
-                        response.status = 400;
-                        response.set_content(Json{{"code", "INVALID_APPLICATION_PROFILES"},
-                            {"message", "Each profile requires processName, inputChannels and outputChannels"}}.dump(),
-                            "application/json; charset=utf-8");
-                        return;
-                    }
-                    const auto inputChannels = item["inputChannels"].get<std::int64_t>();
-                    const auto outputChannels = item["outputChannels"].get<std::int64_t>();
-                    std::wstring processName;
-                    if (inputChannels < 1 || inputChannels > 256 || outputChannels < 1 ||
-                        outputChannels > 256 || !wide(item["processName"].get<std::string>(), processName)) {
-                        response.status = 400;
-                        response.set_content(Json{{"code", "INVALID_APPLICATION_PROFILES"},
-                            {"message", "Profile names must be UTF-8 executable basenames and channel counts must be 1 to 256"}}.dump(),
-                            "application/json; charset=utf-8");
-                        return;
-                    }
-                    profiles.push_back({std::move(processName),
-                        static_cast<std::uint32_t>(inputChannels),
-                        static_cast<std::uint32_t>(outputChannels)});
-                }
-                std::string validationError;
-                if (!ApplicationProfileStore::NormalizeAndValidate(profiles, validationError)) {
-                    response.status = 400;
-                    response.set_content(Json{{"code", "INVALID_APPLICATION_PROFILES"},
-                        {"message", validationError}}.dump(), "application/json; charset=utf-8");
-                    return;
-                }
-                const auto updated = controller.ReplaceApplicationProfiles(std::move(profiles));
-                if (!updated.success) {
-                    response.status = 500;
-                    response.set_content(Json{{"code", "APPLICATION_PROFILE_STORE_FAILED"},
-                        {"message", updated.error}}.dump(), "application/json; charset=utf-8");
-                    return;
-                }
-                Json clientsRequiringRestart = Json::array();
-                for (const auto& client : updated.restartRequiredClients) {
-                    clientsRequiringRestart.push_back({{"pid", client.processId},
-                        {"processName", utf8(client.processName)}});
-                }
-                Json result = applicationProfilesJson(updated.profiles);
-                result["restartRequiredClients"] = std::move(clientsRequiringRestart);
-                response.set_content(result.dump(), "application/json; charset=utf-8");
+                if (!ProfileGraphs::FromJson(body, profile, error) || !ProfileGraphs::Validate(profile, error))
+                    return send(response, 400, profileErrorJson("INVALID_PROFILE", error));
             } catch (const Json::exception&) {
-                response.status = 400;
-                response.set_content(Json{{"code", "INVALID_APPLICATION_PROFILES"},
-                    {"message", "Request body is not valid JSON"}}.dump(), "application/json; charset=utf-8");
+                return send(response, 400, profileErrorJson("INVALID_PROFILE", "Request body is not valid JSON"));
             }
+            if (profile.id != request.path_params.at("id"))
+                return send(response, 400, profileErrorJson("INVALID_PROFILE", "The profile id must equal the id in the path"));
+            const auto saved = controller.PutProfile(profile);
+            if (!saved.success) return send(response, 500, profileErrorJson("PROFILE_STORE_FAILED", saved.error));
+            diagnostics.Write(EngineDiagnostics::Level::Info, "profiles", "Profile " + profile.id + " saved");
+            send(response, 200, ProfileGraphs::ToJson(profile));
+        });
+        server.Delete("/api/v1/profiles/:id", [this, send](const httplib::Request& request, httplib::Response& response) {
+            setCors(request, response);
+            const auto& id = request.path_params.at("id");
+            const auto removed = controller.DeleteProfile(id);
+            if (!removed.success) return send(response, 500, profileErrorJson("PROFILE_STORE_FAILED", removed.error));
+            if (!removed.found) return send(response, 404, profileErrorJson("PROFILE_NOT_FOUND", "No profile has the id " + id));
+            diagnostics.Write(EngineDiagnostics::Level::Info, "profiles", "Profile " + id + " deleted");
+            response.status = 204;
+        });
+        server.Post("/api/v1/profiles/:id/apply", [this, send](const httplib::Request& request, httplib::Response& response) {
+            setCors(request, response);
+            ProfileApplyRequest apply;
+            apply.profileId = request.path_params.at("id");
+            apply.origin = {"http", std::nullopt, std::nullopt, std::nullopt};
+            const auto invalid = [&](const std::string& message) {
+                send(response, 400, profileErrorJson("INVALID_PROFILE_APPLICATION", message));
+            };
+            try {
+                const auto body = Json::parse(request.body);
+                if (!body.is_object() || !body.contains("bindings") || !body["bindings"].is_array() ||
+                    body["bindings"].size() > ProfileGraphs::kMaximumNodes ||
+                    body.size() != 1u + body.contains("expectedConfigurationRevision") + body.contains("acceptProposalId"))
+                    return invalid("Expected bindings, and optionally expectedConfigurationRevision and acceptProposalId");
+                if (body.contains("expectedConfigurationRevision")) {
+                    if (!body["expectedConfigurationRevision"].is_number_unsigned())
+                        return invalid("expectedConfigurationRevision must be a non-negative integer");
+                    apply.expectedConfigurationRevision = body["expectedConfigurationRevision"].get<std::uint64_t>();
+                }
+                if (body.contains("acceptProposalId")) {
+                    if (!body["acceptProposalId"].is_string() || body["acceptProposalId"].get_ref<const std::string&>().empty())
+                        return invalid("acceptProposalId must be a non-empty string");
+                    apply.acceptProposalId = body["acceptProposalId"].get<std::string>();
+                }
+                for (const auto& item : body["bindings"]) {
+                    ProfileBinding binding;
+                    const bool process = item.is_object() && item.size() == 3 && item.contains("nodeId") &&
+                        item.contains("pid") && item.contains("processStart");
+                    const bool driver = item.is_object() && item.size() == 2 && item.contains("nodeId") &&
+                        item.contains("physicalDriverId");
+                    if ((!process && !driver) || !item["nodeId"].is_string())
+                        return invalid("Each binding is { nodeId, pid, processStart } or { nodeId, physicalDriverId }");
+                    binding.nodeId = item["nodeId"].get<std::string>();
+                    if (process) {
+                        std::uint64_t start = 0;
+                        if (!item["pid"].is_number_unsigned() || item["pid"].get<std::uint64_t>() > UINT32_MAX ||
+                            !item["processStart"].is_string() || !parseUnsigned(item["processStart"].get<std::string>(), start))
+                            return invalid("pid is an integer and processStart a decimal string");
+                        binding.process = ClientIdentity{item["pid"].get<std::uint32_t>(), start};
+                    } else {
+                        if (!item["physicalDriverId"].is_string() || item["physicalDriverId"].get_ref<const std::string&>().empty())
+                            return invalid("physicalDriverId must be a non-empty string");
+                        binding.physicalDriverId = item["physicalDriverId"].get<std::string>();
+                    }
+                    apply.bindings.push_back(std::move(binding));
+                }
+            } catch (const Json::exception&) {
+                return invalid("Request body is not valid JSON");
+            }
+            const auto bridges = controller.Snapshot().configuredWasapiBridges;
+            const ProfileRouteCheck check = [this, bridges](const AudioRoute& route,
+                    const std::vector<VasioClientSnapshot>& attached, bool assumed) -> std::optional<std::string> {
+                const auto error = routeEndpointsError({}, {route}, bridges, attached, assumed);
+                if (!error) return std::nullopt;
+                return (*error)["error"]["message"].get<std::string>();
+            };
+            const auto result = controller.ApplyProfile(apply, check);
+            using Code = ProfileApplyResult::Code;
+            Json nodes = Json::array();
+            for (const auto& mismatch : result.mismatches)
+                nodes.push_back({{"nodeId", mismatch.nodeId}, {"kind", mismatch.kind}, {"message", mismatch.message}});
+            switch (result.code) {
+            case Code::Applied:
+            case Code::WaitingForClientReset:
+                diagnostics.Write(EngineDiagnostics::Level::Info, "profiles", "Profile " + apply.profileId +
+                    (result.code == Code::Applied ? " applied" : " applied, waiting for the client reset"));
+                return send(response, 200, Json{{"waitingForClientReset", result.code == Code::WaitingForClientReset},
+                    {"connectionCount", result.connections}});
+            case Code::NotFound: return send(response, 404, profileErrorJson("PROFILE_NOT_FOUND", result.error));
+            case Code::Conflict: return send(response, 409, profileErrorJson("CONFIGURATION_CONFLICT", result.error));
+            case Code::ProposalStale: return send(response, 409, profileErrorJson("PROPOSAL_STALE", result.error));
+            case Code::Mismatch:
+            case Code::ProcessMismatch: {
+                auto body = profileErrorJson(result.code == Code::Mismatch ? "PROFILE_MISMATCH" : "PROFILE_PROCESS_MISMATCH", result.error);
+                body["nodes"] = std::move(nodes);
+                return send(response, 409, body);
+            }
+            case Code::AdaptationRequired: {
+                Json adaptations = Json::array();
+                for (const auto& node : result.adaptations)
+                    adaptations.push_back({{"nodeId", node.nodeId},
+                        {"inputChannels", {{"process", node.processInputs}, {"imposed", node.imposedInputs}}},
+                        {"outputChannels", {{"process", node.processOutputs}, {"imposed", node.imposedOutputs}}}});
+                auto body = profileErrorJson("PROFILE_ADAPTATION_REQUIRED", result.error);
+                body["proposalId"] = result.proposalId;
+                body["nodes"] = std::move(adaptations);
+                return send(response, 409, body);
+            }
+            case Code::Failed: break;
+            }
+            diagnostics.Write(EngineDiagnostics::Level::Error, "profiles", result.error);
+            send(response, 500, profileErrorJson("AUDIO_CONFIGURATION_FAILED", result.error));
         });
     }
 
@@ -2146,7 +2215,7 @@ struct ControlApiServer::Impl {
                 response.set_content(Json{{"code", "INVALID_DIAGNOSTIC_LEVEL"}, {"message", "Request body is not valid JSON"}}.dump(), "application/json; charset=utf-8");
             }
         });
-        configureApplicationProfileRoutes();
+        configureProfileRoutes();
 #if defined(TIMOX_ENGINE_MIDI)
         configureMidiRoutes();
 #endif
@@ -2160,7 +2229,15 @@ struct ControlApiServer::Impl {
         server.Options("/api/v1/drivers", optionsHandler);
         server.Options("/api/v1/openapi.json", optionsHandler);
         server.Options("/api/v1/schemas/api-v1.json", optionsHandler);
-        server.Options("/api/v1/application-profiles", optionsHandler);
+        server.Options("/api/v1/profiles", optionsHandler);
+        const auto profileOptions = [](const httplib::Request& request, httplib::Response& response) {
+            setCors(request, response);
+            response.set_header("Access-Control-Allow-Methods", "PUT, DELETE, POST, OPTIONS");
+            response.set_header("Access-Control-Allow-Headers", "Content-Type");
+            response.status = 204;
+        };
+        server.Options("/api/v1/profiles/:id", profileOptions);
+        server.Options("/api/v1/profiles/:id/apply", profileOptions);
         server.Options("/api/v1/windows-audio-applications/original-output", optionsHandler);
         server.Options("/api/v1/connection-recovery", optionsHandler);
         server.Options("/api/v1/pwar", optionsHandler);

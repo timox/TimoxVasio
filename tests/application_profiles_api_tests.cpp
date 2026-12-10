@@ -203,49 +203,6 @@ int wmain(int argc, wchar_t** argv) {
     const auto invalidLimit = client.Get("/api/v1/diagnostics?limit=501");
     passed = require(invalidLimit && invalidLimit->status == 400,
         "GET diagnostics rejects an out of range limit") && passed;
-    const auto initial = client.Get("/api/v1/application-profiles");
-    passed = require(initial && initial->status == 200,
-        "GET application profiles returns the configured profile list") && passed;
-    if (initial && initial->status == 200) {
-        const auto body = nlohmann::json::parse(initial->body);
-        passed = require(body["profiles"].size() == 1 &&
-            body["profiles"][0]["processName"] == "mixxx.exe" &&
-            body["profiles"][0]["inputChannels"] == 255 &&
-            body["profiles"][0]["outputChannels"] == 255,
-            "GET exposes the default Mixxx compatibility profile") && passed;
-    }
-
-    const auto update = client.Put("/api/v1/application-profiles", R"({"profiles":[{"processName":"Mixxx.exe","inputChannels":256,"outputChannels":192}]})",
-        "application/json");
-    passed = require(update && update->status == 200,
-        "PUT replaces application profiles") && passed;
-    if (update && update->status == 200) {
-        const auto body = nlohmann::json::parse(update->body);
-        passed = require(body["profiles"].size() == 1 &&
-            body["profiles"][0]["processName"] == "mixxx.exe" &&
-            body["profiles"][0]["inputChannels"] == 256 &&
-            body["profiles"][0]["outputChannels"] == 192 &&
-            body["restartRequiredClients"].empty(),
-            "PUT returns normalized profiles and clients requiring restart") && passed;
-    }
-
-    const auto invalid = client.Put("/api/v1/application-profiles", R"({"profiles":[{"processName":"mixxx.exe","inputChannels":257,"outputChannels":255}]})",
-        "application/json");
-    passed = require(invalid && invalid->status == 400,
-        "PUT rejects channel counts above 256") && passed;
-
-    const auto reset = client.Put("/api/v1/application-profiles", R"({"profiles":[]})",
-        "application/json");
-    passed = require(reset && reset->status == 200,
-        "PUT with an empty list resets all application overrides") && passed;
-    const auto afterReset = client.Get("/api/v1/application-profiles");
-    if (!afterReset || afterReset->status != 200) passed = false;
-    else {
-        const auto body = nlohmann::json::parse(afterReset->body);
-        passed = require(body["profiles"].empty(),
-            "an explicitly empty profile list survives API readback") && passed;
-    }
-
     httplib::Headers websocketHeaders{{"Sec-WebSocket-Protocol", "vasio.api.v1"}};
     httplib::ws::WebSocketClient websocket("ws://127.0.0.1:" + std::to_string(port) + "/api/v1/ws", websocketHeaders);
     websocket.set_read_timeout(2);
@@ -723,11 +680,6 @@ int wmain(int argc, wchar_t** argv) {
         passed = require(clockState["engine"].value("clockSource", nlohmann::json{}) ==
             nlohmann::json{{"kind", "software"}} && clockState["engine"]["state"] == "running" &&
             clockState["engine"]["physicalDriverId"].is_null(), "state identifies a running software clock") && passed;
-        const auto routeProfile = client.Put("/api/v1/application-profiles",
-            R"({"profiles":[{"processName":"mixxx.exe","inputChannels":255,"outputChannels":255}]})",
-            "application/json");
-        passed = require(routeProfile && routeProfile->status == 200,
-            "route fixture restores the Mixxx endpoint profile") && passed;
         const auto testRoute = nlohmann::json{{"id", "test-source-route"},
             {"sourceEndpointId", "test-signal:source"},
             {"destinationEndpointId", "virtual:TimoxVasio:app:mixxx.exe:input:1"},

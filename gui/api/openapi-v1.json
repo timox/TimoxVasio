@@ -417,54 +417,83 @@
         }
       }
     },
-    "/api/v1/application-profiles": {
+    "/api/v1/profiles": {
       "get": {
-        "operationId": "getApplicationProfiles",
-        "summary": "Read per-application ASIO channel compatibility profiles",
-        "description": "Unlisted processes receive 256 input and output channels. The built-in Mixxx profile advertises 255 in both directions. Profiles match the executable basename case-insensitively. A running client must be restarted after its effective profile changes.",
+        "operationId": "listProfiles",
+        "summary": "Profile catalogue, with an optional text search",
+        "description": "Profiles are graphs saved and loaded by hand (%LOCALAPPDATA%\\TimoxVasio\\profile-graphs.json; each save keeps the previous version as profile-graphs.json.previous). query filters, case ignored, on the name and the targeted applications of the nodes, as one text; profiles keep their saved order. No ranking, no suggestion, no automatic filter.",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Current application profiles",
+            "description": "Matching profiles",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApplicationProfiles"
+                  "$ref": "#/components/schemas/ProfileCatalogue"
                 }
               }
             }
           },
           "500": {
-            "$ref": "#/components/responses/ServerError"
+            "description": "PROFILE_STORE_FAILED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
-      },
+      }
+    },
+    "/api/v1/profiles/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,128}$"
+          }
+        }
+      ],
       "put": {
-        "operationId": "replaceApplicationProfiles",
-        "summary": "Replace all per-application ASIO channel profiles",
-        "description": "Replaces the complete profile list. An empty list restores the 256-channel default for every application. Existing clients whose effective channel counts changed are returned in restartRequiredClients; their current ASIO instances retain their original getChannels result until restarted.",
+        "operationId": "putProfile",
+        "summary": "Create or replace a profile (the complete graph)",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReplaceApplicationProfiles"
+                "$ref": "#/components/schemas/ProfileGraph"
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "Profiles saved and clients requiring restart identified",
+            "description": "Saved profile",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApplicationProfilesUpdate"
+                  "$ref": "#/components/schemas/ProfileGraph"
                 }
               }
             }
           },
           "400": {
-            "description": "Invalid profile list",
+            "description": "INVALID_PROFILE: shape, ids, channels or connections invalid, or id differs from the path",
             "content": {
               "application/json": {
                 "schema": {
@@ -474,7 +503,123 @@
             }
           },
           "500": {
-            "$ref": "#/components/responses/ServerError"
+            "description": "PROFILE_STORE_FAILED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteProfile",
+        "summary": "Delete a profile",
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "PROFILE_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "PROFILE_STORE_FAILED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/profiles/{id}/apply": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,128}$"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "applyProfile",
+        "summary": "Apply a profile to the objects the user binds to its nodes",
+        "description": "Only the explicit bindings are used; nothing is looked up by name. In order: every node that needs one is bound to an object of its kind and each bound process is attached (else PROFILE_MISMATCH); each bound process's executable name equals its node's targetApplication, case ignored (else PROFILE_PROCESS_MISMATCH, a check of the user's binding); each bound process announces its node's channel counts (else PROFILE_ADAPTATION_REQUIRED with a proposal); each connection end is available now: a channel the process has open, a present physical channel (else PROFILE_MISMATCH, endpoint-unavailable). Then each bound client keeps its node's counts (for as long as that process lives) and the absent connections are created in one configuration revision, on the same channel numbers. With acceptProposalId, the proposal's counts are announced (the driver asks its host for a reset) and the connections are created only once each client has really opened them (waitingForClientReset). Nothing is changed by any error.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileApplyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Applied, or accepted and waiting for the client reset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileApplyResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_PROFILE_APPLICATION",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileApplyError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "PROFILE_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileApplyError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PROFILE_MISMATCH, PROFILE_PROCESS_MISMATCH, PROFILE_ADAPTATION_REQUIRED, PROPOSAL_STALE or CONFIGURATION_CONFLICT (expectedConfigurationRevision differs)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileApplyError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "PROFILE_STORE_FAILED or AUDIO_CONFIGURATION_FAILED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileApplyError"
+                }
+              }
+            }
           }
         }
       }
@@ -695,14 +840,20 @@
       "StereoPair": {
         "$ref": "./schemas/api-v1.json#/definitions/stereoPair"
       },
-      "ApplicationProfiles": {
-        "$ref": "./schemas/api-v1.json#/definitions/applicationProfiles"
+      "ProfileGraph": {
+        "$ref": "./schemas/api-v1.json#/definitions/profileGraph"
       },
-      "ReplaceApplicationProfiles": {
-        "$ref": "./schemas/api-v1.json#/definitions/replaceApplicationProfiles"
+      "ProfileCatalogue": {
+        "$ref": "./schemas/api-v1.json#/definitions/profileCatalogue"
       },
-      "ApplicationProfilesUpdate": {
-        "$ref": "./schemas/api-v1.json#/definitions/applicationProfilesUpdate"
+      "ProfileApplyRequest": {
+        "$ref": "./schemas/api-v1.json#/definitions/profileApplyRequest"
+      },
+      "ProfileApplyResult": {
+        "$ref": "./schemas/api-v1.json#/definitions/profileApplyResult"
+      },
+      "ProfileApplyError": {
+        "$ref": "./schemas/api-v1.json#/definitions/profileApplyError"
       },
       "Diagnostics": {
         "$ref": "./schemas/api-v1.json#/definitions/diagnostics"
