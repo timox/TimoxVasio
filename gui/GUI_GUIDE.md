@@ -8,27 +8,29 @@ L’interface présente les pilotes ASIO physiques découverts par le moteur et 
 
 L’inventaire API présente les applications connectées avec leur PID, leur nom et les canaux réellement alloués par chacune. Les endpoints virtuels disponibles correspondent à ces canaux actifs. Les ports physiques sont ceux retournés par le pilote après application de la fréquence.
 
-## Profils de canaux par application
+## Canaux annoncés et profils-graphes
 
-Le panneau « Profils de canaux par application » lit et remplace la liste complète par les routes HTTP documentées `GET` et `PUT /api/v1/application-profiles`. Un profil associe un nom d’exécutable à des nombres distincts d’entrées et de sorties, chacun compris entre 1 et 256. La liste vide revient au défaut 256/256; le profil initial `mixxx.exe` est 255/255.
+**Audio setup → ASIO → ASIO client channels** règle le nombre d’entrées et de sorties que le pilote annonce à toute application ASIO sans profil appliqué (8/8 par défaut, 1 à 256). Il est enregistré par `configuration.apply` (`defaultClientChannels`). Une application déjà ouverte reçoit une demande de reset quand son nombre change. Aucun nombre n’est choisi d’après le nom d’exécutable.
 
-L’API retourne les clients dont la capacité annoncée va changer. Fermer puis relancer chaque application indiquée : une instance ASIO déjà initialisée conserve ses comptes jusqu’à son prochain démarrage. Les profils ne réduisent pas la capacité du transport partagé ni les routes entre applications.
+Un profil est un graphe enregistré à la main : nœuds (application ciblée, nombres de canaux, entrées et sorties physiques) et connexions. Dans **Routing**, le menu contextuel du fond propose **Save graph as profile…** et **Load a profile…**. Le catalogue cherche par texte dans les noms et les applications ciblées, et permet de supprimer un profil. Pour appliquer un profil, lier chaque nœud à un processus en cours (PID affiché) ou à un pilote physique. Le moteur vérifie que l’exécutable lié correspond à l’application ciblée, que les nombres de canaux concordent et que chaque extrémité est disponible ; il refuse sinon, avec la raison par nœud. Si seuls les nombres de canaux diffèrent, la boîte de dialogue montre les nombres actuels et imposés ; **Validate** les impose et les connexions sont créées après le reset de l’application. Les profils ne sont jamais créés ni appliqués automatiquement.
 
-Si le panneau signale que la route n’est pas disponible (HTTP 404), le moteur connecté doit être recompilé et redémarré avec une version qui inclut l’API des profils.
+Les profils par nom d’exécutable des versions précédentes ne sont plus lus ; le moteur conserve l’ancien fichier sous `application-profiles.json.pre-profile-graphs.bak`.
 
 ## Sélection dans une application audio
 
-Dans un hôte ASIO, choisir l’API son ASIO puis le périphérique `TimoxVasio`. Après l’installation du pilote, fermer puis relancer l’hôte pour renouveler sa liste. Mixxx 2.6 beta x64 retire actuellement ce pilote de sa liste parce qu’il annonce 256 entrées et sorties; voir [l’analyse de compatibilité Mixxx](../docs/mixxx-256-channel-compatibility.md). `TimoxVasio` reste visible pour la découverte même si le moteur n’est pas prêt; pour ouvrir un flux audio, lancer TimoxVasio et appliquer la configuration audio.
+Dans un hôte ASIO, choisir l’API son ASIO puis le périphérique `TimoxVasio`. Après l’installation du pilote, fermer puis relancer l’hôte pour renouveler sa liste. Mixxx 2.6 beta x64 retire ce pilote de sa liste s’il annonce 256 entrées ou sorties ; garder la valeur globale ou le profil appliqué à Mixxx à 255 au plus; voir [l’analyse de compatibilité Mixxx](../docs/mixxx-256-channel-compatibility.md). `TimoxVasio` reste visible pour la découverte même si le moteur n’est pas prêt; pour ouvrir un flux audio, lancer TimoxVasio et appliquer la configuration audio.
 
 ## Routage
 
 Dans **Routing**, les blocs et les ports du graphe représentent les canaux publiés par le moteur. Relier une sortie à une entrée ou utiliser **Create a new connection** dans le menu contextuel du fond. Les recherches **Sources** et **Destinations** proposent les canaux disponibles. **Apply configuration** envoie la configuration audio au moteur.
 
+Quand le moteur signale des problèmes, un encart repliable **Graph health** les liste dans le graphe : connexions mortes (processus terminé), orphelines, en doublon ou inutilisables, nœuds morts, boucles (avec ou sans sortie) et connexions disputées. Rien n’est bloqué. Les connexions d’un processus terminé sont détruites par le moteur.
+
 Un clic droit sur un câble ouvre **Edit this connection…** pour modifier son gain, son mute, son libellé et son apparence. Un clic droit sur un bloc ouvre **Appearance…** pour choisir sa palette et le style de ses câbles sortants. Un câble peut adopter une des douze nuances de cette palette. Sa nuance suit les changements de palette. Les pastilles **VU meter** indiquent le niveau LUFS estimé après gain et montrent un libellé court. Le libellé complet reste accessible dans l’éditeur de connexion.
 
 Le style **Circuit** utilise des angles arrondis pour contourner les blocs quand l’espace le permet. La flèche du titre replie le bloc ou le rouvre sur les ports connectés. **+N unused ports** affiche aussi les ports inutilisés du bloc. **Expand all** ouvre tous les blocs et affiche tous leurs ports.
 
-La barre d’outils au-dessus du graphe réunit la recherche, les profils, les commandes de zoom, de recentrage et de disposition automatique. Le menu **Graph view** regroupe les actions sur les blocs et les connexions. L’icône soleil ou lune dans l’en-tête change le thème de l’application. Chaque palette de bloc et ses variantes de câble s’adaptent au thème choisi.
+La barre d’outils au-dessus du graphe réunit la recherche, les commandes de zoom, de recentrage et de disposition automatique. Le menu **Graph view** regroupe les actions sur les blocs et les connexions. L’icône soleil ou lune dans l’en-tête change le thème de l’application. Chaque palette de bloc et ses variantes de câble s’adaptent au thème choisi.
 
 Le voyant d’un bloc ASIO s’allume lorsque des callbacks récents sont observés. Clique sur le voyant pour ouvrir **Performance → Applications** sur ce processus. Les compteurs cumulés et les débits de callbacks et de trames sur la dernière minute sont affichés ensemble. Un trait ambre plus fin relie les mesures connues de part et d’autre d’une absence de données.
 

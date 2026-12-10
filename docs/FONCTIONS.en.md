@@ -6,8 +6,8 @@ This guide describes [TimoxVasio 1.2.7](https://github.com/timox/TimoxVasio/rele
 
 | View | Main use |
 | --- | --- |
-| **Configuration** | Select the physical ASIO driver, sample rate, and buffer size; review assigned application channel profiles. |
-| **Routing** | Inspect patchbay connections, assign a profile to a present process, remove its configuration, then open the matrix for one connection. |
+| **Configuration** | Select the physical ASIO driver, sample rate, and buffer size; set the channel count announced by default to ASIO applications. |
+| **Routing** | Inspect patchbay connections, save the graph as a profile, apply a profile to chosen processes, then open the matrix for one connection. |
 | **Analysis** | Explore Performance history, transport incidents and stereo correlation; export session data. |
 | **Performance** | Check that the physical driver callback fits within one block and measure each stage of the audio path. |
 | **API and Swagger** | Read the embedded contract and send HTTP requests or WebSocket commands from the integrated console. |
@@ -28,13 +28,13 @@ Samples follow the audio path. Control, Swagger, and the console use the local A
 
 ## Open channels, routes, and meters
 
-**Routing** opens on the patchbay and shows saved connections. **Connection pair** focuses one source/destination pair. Right-click the background or a process and choose **Add a connection…** to add a mono/stereo connection. A process block holds its inputs on the left and outputs on the right, including ports from its saved profile. The −, + and **Recenter graph** controls adjust the view; drag the background to pan. The ✥ handle moves a block; **Rename block…** in its context menu assigns a local name without changing its ASIO name.
+**Routing** opens on the patchbay and shows saved connections. **Connection pair** focuses one source/destination pair. Right-click the background or a process and choose **Add a connection…** to add a mono/stereo connection. A process block holds its inputs on the left and outputs on the right. The −, + and **Recenter graph** controls adjust the view; drag the background to pan. The ✥ handle moves a block; **Rename block…** in its context menu assigns a local name without changing its ASIO name.
 
 **Auto-arrange**, next to the zoom controls, automatically arranges visible blocks: physical inputs on the left, applications in the middle, physical outputs on the right. Spacing follows block dimensions and the view is recentered. Positions are saved locally; names, connections and audio settings are preserved. No **Apply configuration** action is needed.
 
-The context menu of a present process in Routing opens a dialog to assign its ASIO input/output capacity profile, initially suggesting 2/2. The profile applies to the executable the next time it opens ASIO; 256 is an internal limit, not a set of ports shown by default. In that dialog, **Remove this configuration** removes the process connections and its profile after confirmation without closing the Windows process. Only channels opened by the application become active endpoints. An open channel is not automatically connected. Process and meter details remain collapsed below the graph.
+The channel count an ASIO application sees is set in **Audio setup → ASIO → ASIO client channels**: one global input and output value (8/8 by default), announced to every application without an applied profile. 256 is an internal limit, not a set of ports shown by default. The background context menu offers **Save graph as profile…**, which saves the present processes (with the channel counts the engine announces to them), the physical inputs and outputs and their connections under a free name; each application node keeps an editable targeted application name. **Load a profile…** opens the catalog, with a text search, to load or delete a profile. Loading a profile opens a dialog where each node is bound by hand to a running process or a physical driver; nothing is chosen from a name. The engine refuses a process whose executable does not match the targeted application, or an unavailable end, and Control shows the reason per node. When the channel counts differ, it proposes the counts to impose; **Validate** imposes them, the application is reset and the connections are created once its channels are open (a notice above the graph says so meanwhile). Only channels opened by the application become active endpoints. An open channel is not automatically connected. Process and meter details remain collapsed below the graph.
 
-Graph blocks distinguish physical hardware, a running process, and a saved profile. Physical and virtual ports use different colors and shapes. A solid cable is saved, a dashed cable has pending changes, and a dotted cable is muted; ▲ indicates positive gain. Right-clicking a cable opens its properties in a dialog: state, gain, mute, and a matrix restricted to linked channels between the two blocks. Selecting a cable alone does not open a panel. An applied connection becomes active only when both ASIO channels are open. Audio changes remain pending until **Apply configuration**. Custom labels and colors are local to Control and do not affect audio processing.
+Graph blocks distinguish physical hardware, ASIO processes, Windows bridges and the test generator. When the engine reports problems (dead, orphan, duplicate or unusable connection, dead node, loop, contested connection), a collapsible **Graph health** box lists them in the graph. Physical and virtual ports use different colors and shapes. A solid cable is saved, a dashed cable has pending changes, and a dotted cable is muted; ▲ indicates positive gain. Right-clicking a cable opens its properties in a dialog: state, gain, mute, and a matrix restricted to linked channels between the two blocks. Selecting a cable alone does not open a panel. An applied connection becomes active only when both ASIO channels are open. Audio changes remain pending until **Apply configuration**. Custom labels and colors are local to Control and do not affect audio processing.
 
 ```mermaid
 flowchart LR
@@ -90,16 +90,19 @@ sequenceDiagram
 
 ## Persistent routes across reconnections
 
-`GET /api/v1/state` contains `configuredRoutes` (all saved routes) and `routes` (those currently active with open channels). A virtual route saved under an executable name, such as `virtual:TimoxVasio:app:renoise.exe:output:1`, waits for that application to reconnect. Once its channel opens, the API reports the active route with the current PID in `endpointId`.
+`GET /api/v1/state` contains `configuredRoutes` (all saved routes) and `routes` (those currently active with open channels). A virtual route is saved for one process, `virtual:TimoxVasio:<pid>@<processStart>:output:1`: it is never given to another process, even one with the same name. If the application closes and reopens the driver without ending, the route becomes active again. If the process ends, the engine destroys its connections and logs it; a new instance of the application is another process, to be connected again, for example by applying a profile.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Waiting: Route saved by executable name
-    Waiting --> Active: Application connects and opens channel
-    Active --> Waiting: Application closes or removes channel
+    [*] --> Active: Route created, process present and channel open
+    Active --> Waiting: Driver closed or channel removed, process alive
+    Waiting --> Active: Channel reopened by the same process
+    Active --> Destroyed: Process ended
+    Waiting --> Destroyed: Process ended
+    Destroyed --> [*]
 ```
 
-For example, with no application connected, state may show eight `configuredRoutes` and zero `routes`. The engine retains the eight routes and does not start a physical audio stream until a route becomes active. To create a new waiting route, the application must have a profile in `GET /api/v1/application-profiles`, and the channel number must fit that profile. `configuration.apply` replaces the entire list: send **all** routes you want to keep. Reconfiguration may briefly interrupt audio.
+A new virtual route requires the process to have that channel open now; otherwise `configuration.apply` refuses it with `ENDPOINT_UNAVAILABLE`. `configuration.apply` replaces the entire list: send **all** routes you want to keep. Reconfiguration may briefly interrupt audio. Routes saved by an earlier version under an executable name are not carried over; see [API.en.md](API.en.md#files-from-earlier-versions).
 
 ## Performance: callback budget and stage timing
 

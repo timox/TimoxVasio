@@ -4,7 +4,7 @@ This repository owns the Electron/React control interface. Engine, driver and PW
 
 Before builds, inspect `git rev-parse --show-toplevel` and `git status`. Use the pinned package lock and `artifacts.lock.json`. Packaging must stop on missing or changed engine/PWAR/schema/driver inputs. The preview uses a real per-machine NSIS install and installs/registers its pinned ASIO driver.
 
-Preserve the explicit API 1.1 requirement, loopback discovery safety, API authentication, and existing `%APPDATA%/timox-vsounddealer` user data and single-instance lock. No automatic preference or secret migration from other profiles.
+Preserve the explicit API 2.0 requirement, loopback discovery safety, API authentication, and existing `%APPDATA%/timox-vsounddealer` user data and single-instance lock. No automatic preference or secret migration from other profiles.
 
 The left navigation contains sections and global state/actions only. Object actions originate in background/process/cable context menus; detail forms are modal. Cable selection alone must not open details. Never add a permanent connection-properties panel beside the graph.
 

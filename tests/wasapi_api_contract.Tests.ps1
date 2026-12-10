@@ -44,12 +44,13 @@ $effective = @{id='speakers';state='running';generationId='18446744073709551615'
     effectiveInfo=@{endpointId='opaque';kind='render';format=$format;bufferFrames=480;streamLatency100ns=100000;defaultPeriod100ns=100000;minimumPeriod100ns=30000};
     graphFormat=@{sampleRate=48000;channels=2;maxQuantum=256;capacityFrames=2048};
     inputEndpoints=@();outputEndpoints=@(@{id='wasapi:speakers:output:1';name='speakers 1';direction='output';channel=1});health=$health}
-$state = @{apiVersion='1.1';configurationRevision=2;engine=@{state='running';clockSource=@{kind='software'};physicalDriverId=$null;sampleRate=48000;bufferFrames=256;lastError=$null};
+$state = @{apiVersion='2.0';configurationRevision=2;engine=@{state='running';version='1.3.3';revision=('0'*40);clockSource=@{kind='software'};physicalDriverId=$null;sampleRate=48000;bufferFrames=256;lastError=$null};
     physicalDrivers=@();virtualDrivers=@();routes=@();configuredRoutes=@();stereoPairs=@();bufferHealth=$null;
     performanceMeasurements=@{enabled=$false;sampleEveryCallbacks=16;window=$null};
+    testSignal=@{active=$false;frequencyHz=1000;levelDbfs=-30};clientRoutings=@();defaultClientChannels=@{inputs=2;outputs=2};
     wasapiDevices=@(@{id='opaque';name='Speakers';flow='render';state=1;mixFormat=$format;error=$null});
     wasapiInventoryError=$null;configuredWasapiBridges=@($bridge);wasapiBridges=@($effective)}
-Assert-Contract $state $true 'complete 1.1 state with exact generation string'
+Assert-Contract $state $true 'complete 2.0 state with exact generation string'
 $health.controlBacklogUpdates=3
 Assert-Contract $state $true 'optional cumulative control backlog diagnostic'
 $health.controlBacklogUpdates=-1
@@ -63,11 +64,11 @@ $effective.generationId='0';$effective.state='disabled';$effective.effectiveInfo
 $effective.inputEndpoints=@();$effective.outputEndpoints=@();$health.nominalRatio=$null;$health.correctionPpm=$null
 Assert-Contract $state $true 'disabled bridge retained without invented capabilities'
 $state.Remove('wasapiInventoryError')
-Assert-Contract $state $false '1.1 requires explicit inventory failure status'
-$state.apiVersion='1.0';$state.Remove('wasapiDevices');$state.Remove('configuredWasapiBridges');$state.Remove('wasapiBridges')
-Assert-Contract $state $true 'complete legacy state still accepted'
+Assert-Contract $state $false '2.0 requires explicit inventory failure status'
+$state.wasapiInventoryError=$null;$state.apiVersion='1.1'
+Assert-Contract $state $false 'state before API 2.0 is refused'
 Assert-Contract @{wasapiDevices=@();wasapiInventoryError='Enumeration unavailable'} $true 'inventory error is distinct from empty success'
-'WASAPI API 1.1 schema fixtures passed.'
+'WASAPI API 2.0 schema fixtures passed.'
 if ($NativeMessages) {
     $actual = Get-Content -LiteralPath $NativeMessages -Raw | ConvertFrom-Json
     if ($actual.Count -lt 4) { throw 'Expected initial, configured, cleared and inventory HTTP messages.' }

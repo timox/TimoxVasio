@@ -8,27 +8,29 @@ The interface shows physical ASIO drivers discovered by the engine and the singl
 
 The API inventory shows connected applications with their PID, name, and channels actually allocated by each one. Available virtual endpoints correspond to these active channels. Physical ports are those returned by the driver after the sample rate is applied.
 
-## Per-application channel profiles
+## Announced channels and profile graphs
 
-The “Per-application channel profiles” panel reads and replaces the complete list through the documented `GET` and `PUT /api/v1/application-profiles` HTTP routes. A profile associates an executable name with separate input and output counts, each from 1 to 256. An empty list restores the 256/256 default; the initial `mixxx.exe` profile is 255/255.
+**Audio setup → ASIO → ASIO client channels** sets the number of inputs and outputs the driver announces to every ASIO application without an applied profile (8/8 by default, 1 to 256). It is saved through `configuration.apply` (`defaultClientChannels`). An application already open receives a reset request when its count changes. No count is chosen from the executable name.
 
-The API returns clients whose advertised capability will change. Close and restart each listed application: an already initialized ASIO instance retains its counts until its next startup. Profiles do not reduce shared transport capacity or routes between applications.
+A profile is a graph saved by hand: nodes (targeted application, channel counts, physical inputs and outputs) and connections. In **Routing**, the background context menu offers **Save graph as profile…** and **Load a profile…**. The catalog searches by text in names and targeted applications, and can delete a profile. To apply a profile, bind each node to a running process (PID shown) or a physical driver. The engine checks that the bound executable matches the targeted application, that the channel counts match and that every end is available; otherwise it refuses, with the reason per node. When only the channel counts differ, the dialog shows the current and imposed counts; **Validate** imposes them and the connections are created after the application resets. Profiles are never created or applied automatically.
 
-If the panel reports that the route is unavailable (HTTP 404), rebuild and restart the connected engine with a version that includes the profiles API.
+Per-executable profiles from earlier versions are no longer read; the engine keeps the former file as `application-profiles.json.pre-profile-graphs.bak`.
 
 ## Selection in an audio application
 
-In an ASIO host, choose the ASIO sound API and then the `TimoxVasio` device. After installing the driver, close and restart the host to refresh its list. Mixxx 2.6 beta x64 currently removes this driver from its list because it advertises 256 inputs and outputs; see the [Mixxx compatibility analysis](../docs/mixxx-256-channel-compatibility.en.md). `TimoxVasio` remains visible for discovery even if the engine is not ready. To open an audio stream, start TimoxVasio and apply the audio configuration.
+In an ASIO host, choose the ASIO sound API and then the `TimoxVasio` device. After installing the driver, close and restart the host to refresh its list. Mixxx 2.6 beta x64 removes this driver from its list when it announces 256 inputs or outputs; keep the global value or the profile applied to Mixxx at 255 or less; see the [Mixxx compatibility analysis](../docs/mixxx-256-channel-compatibility.en.md). `TimoxVasio` remains visible for discovery even if the engine is not ready. To open an audio stream, start TimoxVasio and apply the audio configuration.
 
 ## Routing
 
 In **Routing**, the graph shows blocks and ports for the channels published by the engine. Connect an output to an input or choose **Create a new connection** from the background menu. The **Sources** and **Destinations** search fields suggest available channels. **Apply configuration** sends the audio configuration to the engine.
 
+When the engine reports problems, a collapsible **Graph health** box lists them in the graph: dead (process ended), orphan, duplicate or unusable connections, dead nodes, loops (with or without an exit) and contested connections. Nothing is blocked. The engine destroys the connections of an ended process.
+
 Right-click a cable and choose **Edit this connection…** to change its gain, mute, label, and appearance. Right-click a block and choose **Appearance…** to set its palette and the style of its outgoing cables. An individual cable can use one of twelve shades of that palette. Its shade follows palette changes. **VU meter** badges show estimated loudness after gain and display a short label. Edit the connection to see its full label.
 
 The **Circuit** style uses rounded corners to route around blocks when space allows. The arrow in the header collapses the block or reopens it with its connected ports visible. **+N unused ports** also shows the unused ports. **Expand all** opens every block and shows all of its ports.
 
-The toolbar above the graph includes search, profiles, zoom, recentering, and automatic layout. **Graph view** groups block and connection actions. The sun or moon icon in the header changes the application theme. Each block palette and its cable variants adapt to the selected theme.
+The toolbar above the graph includes search, zoom, recentering, and automatic layout. **Graph view** groups block and connection actions. The sun or moon icon in the header changes the application theme. Each block palette and its cable variants adapt to the selected theme.
 
 The light on an ASIO client block turns on when recent callbacks are observed. Click it to open **Performance → Applications** for that process. The cumulative counters appear alongside callback and frame rates for the last minute. A thinner amber line connects the last known readings on either side of missing data.
 

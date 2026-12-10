@@ -6,8 +6,8 @@ Cette page décrit les fonctions de [TimoxVasio 1.2.7](https://github.com/timox/
 
 | Vue | Usage principal |
 | --- | --- |
-| **Configuration** | Choisir le pilote ASIO physique, sa fréquence et son tampon; consulter les profils de canaux attribués aux applications. |
-| **Routing** | Voir les connexions dans le patchbay, attribuer un profil à un processus présent, retirer sa configuration, puis ouvrir la matrice d'une connexion précise. |
+| **Configuration** | Choisir le pilote ASIO physique, sa fréquence et son tampon; régler le nombre de canaux annoncé par défaut aux applications ASIO. |
+| **Routing** | Voir les connexions dans le patchbay, enregistrer le graphe comme profil, appliquer un profil à des processus choisis, puis ouvrir la matrice d'une connexion précise. |
 | **Analysis** | Explorer l'historique des métriques Performance, les incidents du transport et la corrélation stéréo ; exporter les données. |
 | **Performance** | Vérifier que le callback du pilote physique tient dans le temps d’un bloc et mesurer la durée de chaque étape du trajet audio. |
 | **API and Swagger** | Lire le contrat embarqué et envoyer des requêtes HTTP ou commandes WebSocket depuis la console intégrée. |
@@ -28,13 +28,13 @@ Les échantillons suivent le chemin du haut. L’interface, Swagger et la consol
 
 ## Canaux ouverts, routes et vumètres
 
-**Routing** s'ouvre sur le patchbay et montre les connexions sauvegardées. Le sélecteur **Connection pair** isole un couple source/destination. Le menu contextuel du fond ou d'un processus propose **Add a connection…** pour ajouter une connexion mono/stéréo. Un bloc de processus réunit ses entrées à gauche et ses sorties à droite, y compris les ports issus de son profil enregistré. Les commandes −, + et **Recenter graph** règlent le cadrage ; on peut faire glisser le fond pour parcourir la carte. La poignée ✥ déplace un bloc ; **Rename block…**, dans son menu contextuel, lui donne un nom local sans changer le nom ASIO.
+**Routing** s'ouvre sur le patchbay et montre les connexions sauvegardées. Le sélecteur **Connection pair** isole un couple source/destination. Le menu contextuel du fond ou d'un processus propose **Add a connection…** pour ajouter une connexion mono/stéréo. Un bloc de processus réunit ses entrées à gauche et ses sorties à droite. Les commandes −, + et **Recenter graph** règlent le cadrage ; on peut faire glisser le fond pour parcourir la carte. La poignée ✥ déplace un bloc ; **Rename block…**, dans son menu contextuel, lui donne un nom local sans changer le nom ASIO.
 
 **Auto-arrange**, à côté du zoom, réorganise automatiquement les blocs visibles : entrées physiques à gauche, applications au centre, sorties physiques à droite. Leur taille détermine leur espacement, puis la vue est recentrée. Les positions sont mémorisées localement ; les noms, les connexions et les réglages audio sont conservés. Aucun clic sur **Apply configuration** n’est nécessaire.
 
-Le menu contextuel d'un processus présent dans Routing ouvre une boîte de dialogue pour lui attribuer un profil de capacité en entrées et sorties ASIO, avec 2/2 proposés au départ. Le profil s'applique à l'exécutable au prochain démarrage ASIO; 256 est une limite interne et non un ensemble de ports affichés par défaut. Dans cette boîte de dialogue, **Remove this configuration** retire les connexions de ce processus et son profil après confirmation, sans fermer le processus Windows. Seuls les canaux ouverts par l'application deviennent des extrémités actives. Un canal ouvert n'est pas automatiquement connecté. Le détail des processus et des vumètres reste replié sous le graphe.
+Le nombre de canaux qu'une application ASIO voit est réglé dans **Audio setup → ASIO → ASIO client channels** : une valeur globale d'entrées et de sorties (8/8 par défaut), annoncée à toute application sans profil appliqué. 256 est une limite interne et non un ensemble de ports affichés par défaut. Le menu contextuel du fond propose **Save graph as profile…**, qui enregistre les processus présents (avec le nombre de canaux que le moteur leur annonce), les entrées et sorties physiques et leurs connexions sous un nom libre ; chaque nœud d'application garde un nom d'application ciblée, modifiable. **Load a profile…** ouvre le catalogue, avec une recherche texte, pour charger ou supprimer un profil. Charger un profil ouvre une boîte de dialogue où chaque nœud est lié à la main à un processus en cours ou à un pilote physique ; rien n'est choisi d'après un nom. Le moteur refuse un processus dont l'exécutable ne correspond pas à l'application ciblée, ou une extrémité indisponible, et l'interface affiche la raison par nœud. Si les nombres de canaux diffèrent, il propose les nombres à imposer ; **Validate** les impose, l'application est réinitialisée et les connexions sont créées dès que ses canaux sont ouverts (un avis l'indique au-dessus du graphe en attendant). Seuls les canaux ouverts par l'application deviennent des extrémités actives. Un canal ouvert n'est pas automatiquement connecté. Le détail des processus et des vumètres reste replié sous le graphe.
 
-Dans le graphe, les blocs distinguent matériel physique, processus actif et profil sauvegardé. Les ports physiques et virtuels ont des couleurs et des formes distinctes. Un câble continu est sauvegardé, un câble en tirets attend l'application de la configuration et un câble pointillé est muet ; ▲ indique un gain positif. Le menu contextuel d'un câble ouvre ses propriétés dans une boîte de dialogue : état, gain, sourdine et matrice limitée aux canaux reliés entre les deux blocs. Sélectionner un câble seul n'ouvre aucun panneau. Une connexion appliquée ne devient active que lorsque ses deux canaux ASIO sont ouverts. Les modifications audio restent en brouillon jusqu'à **Apply configuration**. Les libellés et couleurs personnalisés sont locaux à Control et ne modifient pas le traitement audio.
+Dans le graphe, les blocs distinguent matériel physique, processus ASIO, ponts Windows et générateur de test. Quand le moteur signale des problèmes (connexion morte, orpheline, en doublon ou inutilisable, nœud mort, boucle, connexion disputée), un encart repliable **Graph health** les liste dans le graphe. Les ports physiques et virtuels ont des couleurs et des formes distinctes. Un câble continu est sauvegardé, un câble en tirets attend l'application de la configuration et un câble pointillé est muet ; ▲ indique un gain positif. Le menu contextuel d'un câble ouvre ses propriétés dans une boîte de dialogue : état, gain, sourdine et matrice limitée aux canaux reliés entre les deux blocs. Sélectionner un câble seul n'ouvre aucun panneau. Une connexion appliquée ne devient active que lorsque ses deux canaux ASIO sont ouverts. Les modifications audio restent en brouillon jusqu'à **Apply configuration**. Les libellés et couleurs personnalisés sont locaux à Control et ne modifient pas le traitement audio.
 
 ```mermaid
 flowchart LR
@@ -90,16 +90,19 @@ sequenceDiagram
 
 ## Routes persistantes quand une application se reconnecte
 
-`GET /api/v1/state` contient deux listes : `configuredRoutes` regroupe toutes les routes enregistrées; `routes` ne contient que celles qui peuvent être activées avec les canaux actuellement ouverts. Une route virtuelle enregistrée sous le nom de l’exécutable, par exemple `virtual:TimoxVasio:app:renoise.exe:output:1`, attend la reconnexion de l’application. Une fois le canal ouvert, l’API publie la route active avec le PID courant dans son `endpointId`.
+`GET /api/v1/state` contient deux listes : `configuredRoutes` regroupe toutes les routes enregistrées; `routes` ne contient que celles qui peuvent être activées avec les canaux actuellement ouverts. Une route virtuelle est enregistrée pour un processus précis, `virtual:TimoxVasio:<pid>@<processStart>:output:1` : elle n'est jamais attribuée à un autre processus, même du même nom. Si l'application ferme puis rouvre le pilote sans se terminer, la route redevient active. Si le processus se termine, le moteur détruit ses connexions et l'écrit au journal ; une nouvelle instance de l'application est un autre processus, à relier de nouveau, par exemple en appliquant un profil.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> EnAttente: Route enregistrée par nom d’exécutable
-    EnAttente --> Active: Application connectée et canal ouvert
-    Active --> EnAttente: Application fermée ou canal retiré
+    [*] --> Active: Route créée, processus présent et canal ouvert
+    Active --> EnAttente: Pilote fermé ou canal retiré, processus vivant
+    EnAttente --> Active: Canal rouvert par le même processus
+    Active --> Detruite: Processus terminé
+    EnAttente --> Detruite: Processus terminé
+    Detruite --> [*]
 ```
 
-Un exemple d’état sans application connectée est `configuredRoutes: 8`, `routes: 0`. Le moteur conserve les huit routes; il ne lance aucun flux physique tant qu’aucune route n’est active. Pour créer une nouvelle route en attente, l’application doit disposer d’un profil dans `GET /api/v1/application-profiles`, et le numéro de canal doit rester dans les limites de ce profil. Lors d’un `configuration.apply`, envoyez **toutes** les routes à conserver : la commande remplace la liste complète et peut interrompre brièvement le flux.
+Une nouvelle route virtuelle exige que le processus ait ouvert ce canal maintenant ; sinon `configuration.apply` la refuse avec `ENDPOINT_UNAVAILABLE`. Lors d'un `configuration.apply`, envoyez **toutes** les routes à conserver : la commande remplace la liste complète et peut interrompre brièvement le flux. Les routes enregistrées par une version précédente sous un nom d'exécutable ne sont pas reprises ; voir [API.md](API.md#fichiers-des-versions-précédentes).
 
 ## Performance : budget du callback et durées par étape
 

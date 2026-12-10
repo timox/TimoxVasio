@@ -33,7 +33,7 @@ flowchart LR
     end
 
     API[API locale<br/>HTTP + WebSocket<br/>127.0.0.1]
-    Profiles[(Profils applicatifs persistés)]
+    Profiles[(Profils-graphes enregistrés)]
     Logs[(Diagnostics et journaux)]
 
     H1 <-->|ASIO : buffers et callbacks| Driver
@@ -187,10 +187,12 @@ annoncées par le pilote. Les types de routes autorisés sont décrits dans la
 `configuration.apply` remplace le pilote, les paramètres et la liste entière
 des routes : incluez toutes celles à conserver. Une répétition ne duplique pas
 les routes, mais peut reconstruire le flux et provoquer une brève interruption.
-Une nouvelle route virtuelle en attente peut utiliser un identifiant stable
-`virtual:TimoxVasio:app:<executable>:output:<canal>` si l’exécutable possède
-un profil enregistré et que le canal respecte ce profil. La réponse avec le
-même `id` acquitte ou rejette la commande;
+Une route virtuelle n’est acceptée que si le processus a ouvert ce canal
+maintenant ; sinon la commande est refusée avec `ENDPOINT_UNAVAILABLE`. Deux
+routes de même source et même destination sont refusées avec
+`DUPLICATE_CONNECTION`. Le moteur enregistre le port sous
+`virtual:TimoxVasio:<pid>@<processStart>:…` et le retire quand le processus se
+termine. La réponse avec le même `id` acquitte ou rejette la commande;
 les événements suivants, dont `engine.status` et `routes.changed`, indiquent
 l’état confirmé. Les événements `audio.meter` donnent un niveau de crête et
 des compteurs de sous-débordement/sur-débordement; ils ne transportent pas

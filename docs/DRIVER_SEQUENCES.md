@@ -10,24 +10,26 @@ du nombre de canaux réellement alloués et transportés.
 ## 1. Découverte et allocation ASIO
 
 L'hôte charge le pilote enregistré sous le nom stable `TimoxVasio`, interroge
-les capacités, puis choisit les canaux qu'il souhaite ouvrir. La lecture du
-profil intervient dans l'instance du pilote avant l'annonce des capacités.
+les capacités, puis choisit les canaux qu'il souhaite ouvrir. Le nombre de
+canaux annoncé vient du moteur : il l'écrit dans le mapping de contrôle avant
+d'attacher le client, et la DLL le lit à l'attachement. Aucun nom d'exécutable
+n'intervient.
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant H as Hôte ASIO
     participant D as TimoxVasio.dll / IASIO
-    participant S as ApplicationProfileStore
     participant M as Moteur TimoxVasio
 
     H->>D: "Création de l'instance COM TimoxVasio"
-    D->>S: "Résoudre le profil du nom d'exécutable"
-    S-->>D: "Comptes d'entrée et de sortie effectifs"
     H->>D: "init(systemHandle)"
+    D->>M: "Mapping de contrôle créé, attente de l'attachement"
+    M->>D: "Comptes annoncés écrits, puis engineAttached = 1"
+    D->>D: "Lire les comptes annoncés"
     D-->>H: "ASIOTrue (métadonnées, pas de flux audio)"
     H->>D: "getChannels()"
-    D-->>H: "inputCount, outputCount du profil"
+    D-->>H: "inputCount, outputCount annoncés par le moteur"
     loop Pour chaque canal demandé par l'hôte
         H->>D: getChannelInfo(direction, channel 0-based)
     D-->>H: "Nom, direction, format et état du canal"
@@ -49,56 +51,46 @@ valides sont 0–254; l'index 255 est refusé pour cette direction. Les comptes
 de sortie sont vérifiés séparément. Les requêtes peuvent être clairsemées, mais
 un canal hors limite ou dupliqué dans la même direction est refusé.
 
-## 2. Profil par application via l'API et Swagger/OpenAPI
+## 2. Nombre de canaux annoncé par le moteur
 
-L'API propose une lecture de la liste complète et un remplacement atomique de
-cette liste. Le profil est indexé par le basename de l'exécutable, comparé sans
-distinction de casse. Une modification ne change pas une instance ASIO déjà
-ouverte : l'hôte doit redémarrer pour interroger le pilote à nouveau.
+Sans profil appliqué, le moteur annonce à chaque client la valeur globale
+`defaultClientChannels` (8/8 par défaut, 1 à 256), réglée par
+`configuration.apply` et enregistrée dans `configuration.json`. Un profil
+appliqué à la main impose à un processus lié, désigné par `pid` et
+`processStart`, les nombres de canaux de son nœud ; ce réglage dure tant que ce
+processus vit, même s'il recrée le pilote. Si un nombre annoncé change pendant
+que l'hôte joue, la DLL arrête son thread et demande une fois à l'hôte une
+réinitialisation (`kAsioResetRequest`) ; l'hôte rappelle alors `init` et
+`getChannels`. Sans moteur attaché, la DLL garde 256/256.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant U as Client API / Swagger UI
-    participant A as API HTTP locale
-    participant C as AudioController
-    participant S as ApplicationProfileStore
-    participant H as Hôte ASIO actif
-    participant D as Nouvelle instance TimoxVasio
+    participant U as Client API / Timox VASIO Control
+    participant A as API HTTP / WebSocket locale
+    participant C as AudioController / VasioClientManager
+    participant D as Instance TimoxVasio (dans l'hôte)
+    participant H as Hôte ASIO
 
-    U->>A: GET /api/v1/application-profiles
-    A->>C: Lire les profils
-    C->>S: Charger l'état persistant
-    S-->>C: Profils explicites
-    C-->>A: Profils
-    A-->>U: 200 + profiles
-    U->>A: PUT /api/v1/application-profiles {profiles: [...]}
-    A->>A: Valider noms et comptes 1..256
-    A->>C: Remplacer toute la liste
-    C->>S: Écriture atomique
-    S-->>C: Enregistré
-    C-->>A: Profils + restartRequiredClients
-    A-->>U: 200 ou erreur structurée
-    Note over H: L'instance existante conserve ses comptes annoncés
-    U->>H: Fermer puis relancer l'application
-    H->>D: Créer une nouvelle instance COM
-    D->>S: Résoudre le profil mis à jour
-    S-->>D: Nouveau compte effectif
+    U->>A: configuration.apply {defaultClientChannels}
+    A->>C: Valider 1..256, enregistrer
+    C->>D: Comptes annoncés des clients sans réglage propre
+    U->>A: POST /api/v1/profiles/{id}/apply {bindings}
+    A->>C: Contrôler liaisons, nom, canaux, extrémités
+    C-->>A: 409 PROFILE_ADAPTATION_REQUIRED + proposalId
+    A-->>U: Nombres actuels et imposés par nœud
+    U->>A: Même requête + acceptProposalId
+    A->>C: Imposer les comptes du nœud au processus lié
+    C->>D: Comptes annoncés du nœud
+    D->>H: kAsioResetRequest (si l'hôte joue)
+    H->>D: init, getChannels, createBuffers
+    C->>C: Canaux ouverts : créer les connexions du profil
 ```
 
-La route `PUT` remplace la liste complète; envoyer `profiles: []` retire les
-dérogations et applique le défaut 256/256. Le profil initial `mixxx.exe`
-255/255 est fourni par défaut lorsque le fichier de profils n'existe pas. Les
-modifications enregistrées sont partagées par l'API et la DLL via
-`%LOCALAPPDATA%\TimoxVasio\application-profiles.json`. L'API et ses schémas
-OpenAPI normatifs sont décrits dans [API.md](API.md) et
-[`openapi-v1.json`](../api/openapi-v1.json).
-
-Les comptes valides sont de 1 à 256 inclusivement. Chaque profil contient
-`processName`, `inputChannels` et `outputChannels`. L'API renvoie
-`restartRequiredClients` pour signaler les clients connectés dont la capacité
-effective change. Le redémarrage de l'hôte est manuel; l'API ne ferme aucun
-processus.
+L'API et ses schémas OpenAPI normatifs sont décrits dans [API.md](API.md) et
+[`openapi-v1.json`](../api/openapi-v1.json). Les anciens profils par nom
+d'exécutable (`application-profiles.json`) ne sont plus lus : le moteur les
+renomme en `application-profiles.json.pre-profile-graphs.bak` au démarrage.
 
 ## 3. Transport et routage audio
 
@@ -184,16 +176,18 @@ compteur de lecture dont la position est prise modulo la capacité. Il n'y a
 ni allocation ni verrou : chaque côté n'écrit que son compteur, et les
 compteurs d'underrun et d'overrun publiés par l'API mesurent les décalages.
 
-Les profils ne redimensionnent pas les anneaux : chaque client conserve un
-transport pouvant contenir jusqu'à 256 canaux par direction. Ils limitent
-uniquement ce que l'application est autorisée à découvrir et à allouer. Ainsi,
-deux applications ayant des profils différents peuvent communiquer sur les
-canaux communs rendus actifs et reliés par des routes API.
+Les nombres annoncés ne redimensionnent pas les anneaux : chaque client
+conserve un transport pouvant contenir jusqu'à 256 canaux par direction. Ils
+limitent uniquement ce que l'application est autorisée à découvrir et à
+allouer. Ainsi, deux applications avec des nombres annoncés différents peuvent
+communiquer sur les canaux communs rendus actifs et reliés par des routes API.
 
 ## 4. Séquence pertinente pour une PR Mixxx
 
-Le contournement TimoxVasio annonce 255 canaux à `mixxx.exe`; il ne prouve pas
-que 256 est représentable par Mixxx. La version stable étudiée reçoit un
+Annoncer 255 canaux à Mixxx (valeur globale ou profil appliqué à son
+processus) contourne le problème ; cela ne prouve pas que 256 est
+représentable par Mixxx. TimoxVasio n'applique plus de valeur particulière
+d'après le nom `mixxx.exe`. La version stable étudiée reçoit un
 compte depuis ASIO/PortAudio, le convertit dans son type `ChannelCount`, puis
 filtre les valeurs invalides lors de l'inventaire. À 256, le type 8 bits
 observé dans cette révision produit la valeur sentinelle invalide 0.
@@ -222,8 +216,8 @@ Mixxx, joindre le commit exact, les lignes/source du type et de la conversion,
 la trace PortAudio recevant 256, puis un test ciblé qui couvre 255, 256 et la
 capacité supérieure rejetée ou représentée. Une correction générique doit
 préserver 256 dans le type et les chemins de découverte/sélection/allocation;
-le profil 255 côté TimoxVasio est un contournement pour la version stable, pas
-une preuve de conformité Mixxx à 256 canaux.
+annoncer 255 canaux côté TimoxVasio est un contournement pour la version
+stable, pas une preuve de conformité Mixxx à 256 canaux.
 
 ## 5. Conventions d'index
 
@@ -243,8 +237,8 @@ flowchart LR
 
 ASIO `channelNum` est indexé à partir de zéro; les identifiants d'extrémité
 publiés par l'API utilisent des numéros à partir de un. Le mapping conserve
-l'identité du canal et ne signifie pas que l'index 255 existe dans un profil
-annonçant 255 canaux.
+l'identité du canal et ne signifie pas que l'index 255 existe pour un client
+auquel le moteur annonce 255 canaux.
 
 ## 6. Démarrage et arrêt
 
@@ -254,7 +248,7 @@ séquences de démarrage et d'arrêt. Les threads sont ceux du schéma
 dans le moteur, T1 et T2 dans l'application, Control à part. Les primitives
 S1 à S12 y sont décrites.
 
-![Séquence de démarrage : Control lance le moteur ; le thread principal démarre la découverte, le worker (fenêtre ASIO, profils, configuration, carte) et l'API, publie api.ready ; Control se connecte en WebSocket ; une application initialise la DLL, est attachée par la découverte, crée ses tampons, le worker réconcilie et acquitte, l'application démarre et le callback de la carte cadence le pilote.](images/startup-sequence-fr.svg)
+![Séquence de démarrage : Control lance le moteur ; le thread principal démarre la découverte, le worker (fenêtre ASIO, configuration, carte) et l'API, publie api.ready ; Control se connecte en WebSocket ; une application initialise la DLL, est attachée par la découverte, crée ses tampons, le worker réconcilie et acquitte, l'application démarre et le callback de la carte cadence le pilote.](images/startup-sequence-fr.svg)
 
 ### Démarrage
 
@@ -267,8 +261,12 @@ S1 à S12 y sont décrites.
    découverte, qui énumère les processus toutes les 250 ms.
 3. **Contrôleur.** `AudioController::Start` crée le thread worker et attend
    son événement de démarrage (S10). Le worker crée la fenêtre de messages
-   ASIO, instancie l'hôte physique, charge `application-profiles.json`, puis
-   `configuration.json` : si une configuration existe, il rouvre la carte
+   ASIO, instancie l'hôte physique, renomme un ancien
+   `application-profiles.json` en `.pre-profile-graphs.bak` sans le lire, puis
+   charge `configuration.json` : il écarte les routes sans identité de
+   processus (copie `.pre-profile-graphs.bak` d'abord), détruit celles d'un
+   processus terminé, annonce `defaultClientChannels` et, si une configuration
+   existe, rouvre la carte
    avec la même séquence qu'un `configuration.apply` (état `stopped` sans
    route, `running` avec routes). Une configuration illisible ou une carte
    absente laissent le moteur en `stopped` avec `lastError`.
@@ -290,9 +288,10 @@ S1 à S12 y sont décrites.
    de même `ASIOTrue` pour rester énumérable ; c'est `createBuffers` qui
    refusera.
 8. **Attachement.** Au scan suivant, la découverte ouvre le mapping du
-   nouveau processus, y écrit la fréquence et la taille de bloc préférées,
-   puis `engineAttached = 1`. `init` renvoie avec la fréquence du moteur.
-9. **Tampons.** L'hôte lit les voies annoncées (profil par exécutable) et
+   nouveau processus, y écrit la fréquence, la taille de bloc préférée et les
+   nombres de canaux annoncés, puis `engineAttached = 1`. `init` renvoie avec
+   la fréquence du moteur.
+9. **Tampons.** L'hôte lit les voies annoncées par le moteur et
    appelle `createBuffers` : la DLL alloue ses tampons, publie une nouvelle
    époque audio (section `Audio-…-<époque>`) et l'état `BuffersReady`.
 10. **Réconciliation.** Le worker, à son tour de 250 ms, voit la nouvelle
@@ -322,8 +321,10 @@ Les quatre arrêts sont indépendants ; aucun n'entraîne les autres.
 13. **Détachement.** Au scan suivant, la découverte ne trouve plus la DLL
     dans le processus (ou le processus a disparu) : elle écrit
     `engineAttached = 0`, signale S1 et retire le client. Le worker
-    réconcilie : les routes de l'application restent dans
-    `configuredRoutes` en attente, et le graphe est recompilé sans elles.
+    réconcilie et recompile le graphe sans ses routes. Si Windows confirme
+    la fin du processus, ses connexions sont détruites et journalisées ;
+    s'il vit encore (pilote seulement fermé), elles restent dans
+    `configuredRoutes` en attente.
 14. **Arrêt audio à la demande.** `engine.stop` est refusé avec
     `ENGINE_CLIENTS_CONNECTED` tant qu'un client est attaché. Sinon le worker
     passe en `reconfiguring`, retire le runtime du slot, arrête la carte,

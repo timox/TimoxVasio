@@ -25,7 +25,7 @@ flowchart LR
         Renderer --> Swagger
     end
     API[Local API<br/>HTTP + WebSocket<br/>127.0.0.1]
-    Profiles[(Persisted application profiles)]
+    Profiles[(Saved profile graphs)]
     Logs[(Diagnostics and logs)]
     H1 <-->|ASIO buffers and callbacks| Driver
     H2 <-->|ASIO buffers and callbacks| Driver
@@ -139,7 +139,7 @@ socket.on('open', () => {
 });
 ```
 
-`sampleRate: null` requests the selected driver's current rate; `bufferFrames: null` requests its preferred size. Explicit supported values are also accepted. See [routing rules](API.en.md#routing-rules). `configuration.apply` replaces the entire driver, parameter, and route configuration. Repeating it does not duplicate routes but may briefly rebuild the audio stream. A new waiting virtual route may use `virtual:TimoxVasio:app:<executable>:output:<channel>` if the executable has a registered profile and the channel is within it. A matching `id` response accepts or rejects the command; later events report confirmed state. `audio.meter` events carry peak and short-term loudness measurements plus transport counters, not samples.
+`sampleRate: null` requests the selected driver's current rate; `bufferFrames: null` requests its preferred size. Explicit supported values are also accepted. See [routing rules](API.en.md#routing-rules). `configuration.apply` replaces the entire driver, parameter, and route configuration. Repeating it does not duplicate routes but may briefly rebuild the audio stream. A virtual route is accepted only while its process has that channel open; otherwise the command is refused with `ENDPOINT_UNAVAILABLE`. Two routes with the same source and destination are refused with `DUPLICATE_CONNECTION`. The engine saves the port as `virtual:TimoxVasio:<pid>@<processStart>:…` and removes it when the process ends. A matching `id` response accepts or rejects the command; later events report confirmed state. `audio.meter` events carry peak and short-term loudness measurements plus transport counters, not samples.
 
 ## 4. Observe levels and correlation
 

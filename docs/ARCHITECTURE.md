@@ -22,8 +22,8 @@ flowchart LR
     E -->|callback et buffers ASIO| P[Pilote ASIO physique]
     C[Interface de contrôle] <-->|HTTP / WebSocket| API[API locale documentée]
     API <--> E
-    API -->|profils par exécutable| F[(application-profiles.json)]
-    D -->|lecture du profil au démarrage de l'instance| F
+    E -->|profils-graphes enregistrés à la main| F[(profile-graphs.json)]
+    E -->|nombre de canaux annoncé| D
 ```
 
 La DLL et le moteur sont des composants séparés. L'API est le contrat de
@@ -33,12 +33,14 @@ partagée ou les fichiers privés du moteur. Voir [API.md](API.md) et les
 
 ## Capacité et canaux actifs
 
-La capacité standard est de 256 entrées et 256 sorties. Les profils définis via
-l'API peuvent annoncer une capacité différente, indépendamment par direction
-et par nom d'exécutable. Le profil embarqué pour `mixxx.exe` annonce 255/255
-pour contourner le compteur 8 bits de la version stable visée. Cette limite
-concerne l'interface ASIO de l'application : le transport demeure dimensionné
-à 256 slots par direction.
+La capacité standard est de 256 entrées et 256 sorties. Le moteur annonce à
+chaque client une valeur globale réglée dans l'interface (`defaultClientChannels`,
+8/8 par défaut), ou les nombres d'un nœud de profil que l'utilisateur a
+appliqué à ce processus. Aucun nombre de canaux n'est choisi d'après le nom
+d'exécutable. Pour contourner le compteur 8 bits de la version stable de Mixxx
+visée, il faut annoncer 255 canaux au plus à Mixxx, par la valeur globale ou
+par un profil appliqué. Cette limite concerne l'interface ASIO de
+l'application : le transport demeure dimensionné à 256 slots par direction.
 
 Chaque hôte choisit ses canaux lors de `createBuffers`. L'inventaire ne
 présente ensuite que les canaux réellement alloués. Les canaux API sont
@@ -54,13 +56,19 @@ Le moteur applique les routes validées par l'API dans un graphe audio commun :
 2. sortie virtuelle vers sortie du pilote physique;
 3. entrée du pilote physique vers entrée virtuelle.
 
+Une connexion désigne un processus par son PID et son heure de création
+(`processStart`), jamais par son nom d'exécutable. Quand ce processus se
+termine, le moteur détruit ses connexions. Un profil-graphe enregistré
+s'applique à la main, nœud par nœud, à des processus que l'utilisateur
+désigne ; le moteur contrôle la concordance et refuse en disant pourquoi.
+
 La fréquence et la taille de bloc du moteur suivent le pilote physique choisi.
 Une application virtuelle qui demande d'autres valeurs est refusée; aucune
 conversion implicite de fréquence n'est effectuée.
 
 ## Mixxx et portée de la documentation
 
-La solution de compatibilité 255 canaux est un profil côté TimoxVasio; la
+La solution de compatibilité 255 canaux se règle côté TimoxVasio; la
 correction générique de la représentation de compte de canaux appartient à
 Mixxx. Les constats, le patch local et les limites de validation sont décrits
 dans [la note de compatibilité Mixxx](mixxx-256-channel-compatibility.md).

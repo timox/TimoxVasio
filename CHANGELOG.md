@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0 (en préparation)
+
+- Plus aucun rapprochement par nom d'exécutable. Un client ASIO est identifié par `pid` + `processStart` ; les connexions virtuelles sont enregistrées sous `virtual:TimoxVasio:<pid>@<processStart>:…` et détruites quand le processus se termine.
+- Le pilote reçoit son nombre de canaux du moteur : valeur globale `defaultClientChannels` (8/8 par défaut) ou nœud d'un profil appliqué. La mémoire partagée passe en v10 (`Local\VASIO-*-v10`) : un pilote ou un relais construit pour v9 n'est pas vu par ce moteur. Pilote 1.2.9 à venir.
+- Profils-graphes enregistrés et appliqués à la main (`/api/v1/profiles…`), avec liaison explicite nœud → processus et proposition d'adaptation des nombres de canaux.
+- État du graphe dans l'API : `connectionPoints`, `routeHealth`, `nodeHealth`, `graphLoops`, `contestedConnections` (événement `routes.contested`) ; câbles déclarés dans `client.routing.publish`.
+- Contrat API 2.0.0 : `application-profiles`, `application-instances`, `routingInstance` et les identifiants `app:<exe>` sont retirés ; `routingProcessStart` devient `processStart`. Les anciens fichiers sont mis de côté en `.pre-profile-graphs.bak`.
+- À venir : ponts « copie d'une application » liés à la main à un processus (le sélecteur `processName` existe encore), relais SC-VST porté sur le contrat 2.0.
+
 ## 1.3.3
 
 - Pilote ASIO 1.2.8, installé dans `C:\Program Files\Steinberg\VirtualASIO\1.2.8\TimoxVasio.dll`. Le pilote signale chaque changement d'état ASIO (init, createBuffers, start, stop, release) au moteur, qui ne balaie plus les clients toutes les 250 ms. Le Setup retire l'enregistrement et la DLL 1.2.7 d'une installation 1.3 précédente ; une application qui garde l'ancienne DLL ouverte doit être redémarrée.

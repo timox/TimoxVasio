@@ -54,12 +54,15 @@ indépendamment.
 
 Les deux routes HTTP sont appelées sous le même préfixe `http://127.0.0.1:<port>`.
 
-Le déroulé API puis redémarrage d'hôte est schématisé dans
-[Séquences du pilote](DRIVER_SEQUENCES.md#2-profil-par-application-via-lapi-et-swaggeropenapi).
+Le déroulé du nombre de canaux annoncé (valeur globale, profil appliqué, reset
+de l'hôte) est schématisé dans
+[Séquences du pilote](DRIVER_SEQUENCES.md#2-nombre-de-canaux-annoncé-par-le-moteur).
 Le document [OpenAPI](../api/openapi-v1.json) est la définition utilisée pour
 présenter ces routes dans Swagger UI.
 
 Les réponses HTTP sont des objets JSON conformes à `definitions.state` ou `definitions.drivers`. Un pilote matériel contient ses ports d’entrée et de sortie, les taux annoncés par son pilote ainsi que ses capacités de buffer. TimoxVasio expose les processus directement attachés via ASIO et leurs canaux alloués par `createBuffers`. Un client reste listé si ses tableaux `inputChannels` et `outputChannels` sont vides : il a ouvert le pilote, mais n’a pas encore créé de ports routables. Cette adhésion directe ne prouve pas à elle seule que des buffers contiennent un signal audible.
+
+Un client est identifié par `pid` et `processStart` (heure de création du processus en ticks FILETIME, chaîne décimale) ; `processName` n’est qu’un texte affiché, jamais une identité. `announcedInputChannels` et `announcedOutputChannels` donnent les nombres de canaux que le moteur annonce à ce processus : ceux d’un profil appliqué tant que le processus vit, sinon `defaultClientChannels` (0 seulement avant la première annonce).
 
 Le snapshot expose aussi `nativeAudio` en lecture seule. `enabled` décrit
 l'intention du contrôleur ; `state` vaut `disabled`, `starting`, `running`,
@@ -101,6 +104,29 @@ Le suffixe canal est un entier décimal à partir de 1. Les ID renvoyés par le 
 `configuredRoutes`, toutes les routes enregistrées. Un port virtuel y est
 enregistré sous `virtual:TimoxVasio:<pid>@<processStart>:<input|output>:<canal>` :
 il n’est jamais attribué à un autre processus, même de même nom ou de même PID.
+`configuration.apply` accepte les deux formes, mais un port virtuel n’est valide
+que s’il est ouvert maintenant par ce processus.
+
+Quand Windows confirme la fin d’un processus (PID absent ou heure de création
+différente), le moteur détruit les connexions qui le nomment, en direct comme au
+chargement de la configuration : sans rapprochement par nom, elles ne pourraient
+plus redevenir valides. Chaque destruction est journalisée et incrémente
+`configurationRevision`. Un processus encore vivant garde ses connexions, même
+s’il a fermé le pilote ; si Windows refuse l’accès au processus, rien n’est détruit.
+
+### Santé du graphe
+
+L’état décrit le graphe sans rien bloquer ni détruire :
+
+- `connectionPoints[]` : chaque point utilisable par une connexion, avec son propriétaire (`pid` + `processStart`, `physicalDriverId` ou `bridgeId`), sa direction, son canal, `state` (`available` ou `unavailable` avec `reason`) et `routeIds`. Plusieurs connexions peuvent se cumuler sur un même point : il n’y a pas d’état « occupé ». Un canal nommé par une route mais non ouvert ou absent est `unavailable` ; les autres canaux fermés ne sont pas listés.
+- `routeHealth[]` : une entrée par route de `configuredRoutes`, dans l’ordre `duplicate` (même source et même destination qu’une route précédente), `dead` (processus `pid@processStart` plus attaché), `orphan` (extrémité absente ou illisible), `unusable` (processus vivant, canal non ouvert), sinon `active`, toujours avec `reason`.
+- `nodeHealth[]` : `alive` ou `dead` avec `reason` pour chaque processus (`process:<pid>@<processStart>`), pilote physique (`physical:<driverId>`) et pont (`bridge:<bridgeId>`). Un pont configuré mais arrêté est `dead` et ses routes `unusable`.
+- `graphLoops[]` : circuits du graphe configuré (`nodeIds`, `routeIds`) et `hasExit`, vrai si un nœud du circuit atteint une sortie physique, un pont de rendu ou la sortie Windows. Un processus transmet ses entrées à ses sorties ; un pilote, un pont ou l’audio Windows a un côté source et un côté destination qui ne se rebouclent pas.
+- `contestedConnections[]` : paires de points créées puis détruites au moins 3 fois en 10 s par au moins deux origines (`origins` : connexion WebSocket ou moteur). L’événement `routes.contested` les signale et le journal les inscrit.
+
+### Fichiers des versions précédentes
+
+Les associations par nom d’exécutable ne sont plus lues. Au premier démarrage, `application-profiles.json` est renommé `application-profiles.json.pre-profile-graphs.bak`. Si `configuration.json` contient des routes sans identité de processus (anciens identifiants `app:<exe>` ou PID seul), le moteur les ignore, copie d’abord le fichier sous `configuration.json.pre-profile-graphs.bak` et l’écrit au journal. Une copie existante n’est jamais remplacée. Ces routes ne sont ni appliquées ni converties.
 
 ## Profils-graphes
 
@@ -301,7 +327,10 @@ Un client capable de décrire son mixeur publie son état complet sur le WebSock
 avec `client.routing.publish`. Pour SCMixer, `clientId` vaut `scmixer`; le PID et
 le nom désignent l’instance scsynth dont les canaux sont décrits. Le moteur
 accepte la publication seulement si ce processus est actuellement connecté à
-TimoxVasio. Les numéros de canaux commencent à 1 et les gains sont linéaires
+TimoxVasio. `processStart` est facultatif : présent, la paire `processId` +
+`processStart` doit correspondre au client attaché ; absent, le moteur prend le
+client attaché sous ce PID. `processName` n’est qu’un texte affiché, jamais
+vérifié. Les numéros de canaux commencent à 1 et les gains sont linéaires
 (entre 0 et 16). `revision` augmente à chaque instantané complet.
 
 ```json
@@ -346,6 +375,15 @@ Le client garde sa connexion WebSocket ouverte et republie un instantané
 complet à chaque changement. `GET /api/v1/state` expose les publications
 dans `clientRoutings`, et `client.routing.changed` les diffuse aux abonnés.
 La fermeture de la connexion retire son instantané.
+
+Un client peut aussi déclarer des câbles dans `cables[]`
+(`sourceEndpointId`, `destinationEndpointId`, `gainDb`, `mute`). Chacun devient
+une connexion ordinaire, sans propriétaire, dans une seule nouvelle révision de
+configuration. Un câble déjà présent est ignoré ; republier sans un câble ne le
+détruit pas (la destruction passe par `configuration.apply` ou par la règle des
+processus terminés). Si une extrémité n’est pas disponible maintenant, toute la
+publication est refusée avec `ENDPOINT_UNAVAILABLE` : aucun câble n’est ajouté et
+le routage publié n’est pas appliqué.
 
 ![Graphe de routage avec les noms des paires SCMixer sur les entrées de scsynth.exe](images/routing-scmixer-pairs.png)
 
@@ -394,9 +432,20 @@ Le moteur ne se lie pas aux interfaces réseau externes. Il accepte les connexio
 
 `engine.start`, `engine.stop` et `engine.reset` s'appliquent également à la cadence logicielle. Une panne du worker d'horloge arrête l'audio et publie un état d'erreur ; la reprise est explicite. Les événements `engine.status` exposent la même source et les mêmes capacités que l'état HTTP.
 
-## Ponts WASAPI — contrat 1.1
+## Contrat 2.0
 
-Les chemins `/api/v1` et le sous-protocole WebSocket `vasio.api.v1` restent inchangés. L'état annonce `apiVersion: "1.1"`. `GET /api/v1/wasapi-devices` rafraîchit l'inventaire des endpoints ; l'état courant utilise un inventaire en cache. Chaque endpoint peut aussi publier son `containerId` Windows (facultatif), qui permet de regrouper les entrées et sorties du même périphérique matériel.
+Les chemins `/api/v1` et le sous-protocole WebSocket `vasio.api.v1` restent inchangés. L'état annonce `apiVersion: "2.0"` et le document OpenAPI `info.version: "2.0.0"`. Par rapport à 1.1 :
+
+- retirés : `PUT /api/v1/application-instances` et les numéros d’instance, `GET`/`PUT /api/v1/application-profiles`, `virtualDrivers[].clients[].routingInstance`, les identifiants `virtual:TimoxVasio:app:<exe>…` ;
+- renommé : `virtualDrivers[].clients[].routingProcessStart` devient `processStart` ;
+- modifiés : forme enregistrée `<pid>@<processStart>` des ports virtuels, contrôle des ports ouverts et erreurs `DUPLICATE_CONNECTION` / `ENDPOINT_UNAVAILABLE` dans `configuration.apply`, `processStart` facultatif dans `client.routing.publish` ;
+- ajoutés : `/api/v1/profiles…`, `defaultClientChannels`, `announcedInputChannels`/`announcedOutputChannels`, `connectionPoints`, `routeHealth`, `nodeHealth`, `graphLoops`, `contestedConnections`, `pendingProfileApplications`, l’événement `routes.contested`, `cables[]` dans `client.routing.publish`, les erreurs `PROFILE_*` et `PROPOSAL_STALE`.
+
+Le sélecteur `processName` des ponts `processLoopback` est encore présent dans cette version ; il sera remplacé par une liaison explicite à un processus (`processId` + `processCreationTime`).
+
+## Ponts WASAPI
+
+Les ponts WASAPI sont apparus avec le contrat 1.1. `GET /api/v1/wasapi-devices` rafraîchit l'inventaire des endpoints ; l'état courant utilise un inventaire en cache. Chaque endpoint peut aussi publier son `containerId` Windows (facultatif), qui permet de regrouper les entrées et sorties du même périphérique matériel.
 
 Les moteurs qui prennent en charge la copie audio par processus exposent `capabilities.wasapiProcessLoopback: true` dans `/api/v1/state`. Ce champ facultatif permet aux clients de distinguer cette capacité des autres fonctions WASAPI ; son absence signifie qu'elle n'est pas annoncée par le moteur connecté.
 
@@ -424,7 +473,7 @@ Cette étape prend en charge le mode partagé, le loopback d'endpoint et le loop
 
 Un client peut publier un titre `displayName` et un objet `attachment` dans `client.routing.publish`. Pour un insert, il envoie seulement ce qu’il est seul à savoir : `kind: "pluginInsert"`, la piste (`label`) et `transport: "sharedMemory"`. Le client qui publie doit être un client attaché.
 
-Le moteur en déduit, une seule fois à la publication, le processus qui charge le plug-in (`pluginProcess`, le parent du client) et l’application hôte (`hostApplication`, le parent de ce processus). Chaque parent doit avoir été créé avant son enfant, sinon son PID a été réutilisé. Un client qui n’est pas lancé directement par le processus du plug-in peut le nommer : `pluginProcess: {processId, processStart}`, avec sa date de création en ticks FILETIME comme `routingProcessStart`. Ce processus doit être un ancêtre du client. Le moteur refuse un client sans parent en vie, un processus nommé absent, réutilisé ou qui n’est pas un ancêtre, et un hôte absent (`ATTACHMENT_PROCESS_NOT_RUNNING`). Il ajoute `processName` aux deux processus.
+Le moteur en déduit, une seule fois à la publication, le processus qui charge le plug-in (`pluginProcess`, le parent du client) et l’application hôte (`hostApplication`, le parent de ce processus). Chaque parent doit avoir été créé avant son enfant, sinon son PID a été réutilisé. Un client qui n’est pas lancé directement par le processus du plug-in peut le nommer : `pluginProcess: {processId, processStart}`, avec sa date de création en ticks FILETIME comme `virtualDrivers[].clients[].processStart`. Ce processus doit être un ancêtre du client. Le moteur refuse un client sans parent en vie, un processus nommé absent, réutilisé ou qui n’est pas un ancêtre, et un hôte absent (`ATTACHMENT_PROCESS_NOT_RUNNING`). Il ajoute `processName` aux deux processus.
 
 Le moteur garde ouverts le client, le processus du plug-in et l’hôte, et Windows le prévient de leur fin. Dès que l’un d’eux se termine, le rapport est retiré, `clientRoutingsRevision` augmente et `client.routing.changed` est diffusé. Rien n’est revérifié à la lecture. Si Windows refuse d’attendre la fin de l’un d’eux, par exemple un hôte lancé en administrateur, le rattachement est accepté avec `verified: false`. `pluginFormat` (`vst3`, `au`, `clap`) et `latency` sont des informations d’affichage facultatives.
 
