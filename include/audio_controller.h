@@ -327,6 +327,10 @@ private:
     // Drops pending profile applications of ended processes or a changed configuration; completes
     // those whose clients have opened the imposed channels. Logs each.
     void ProgressPendingProfilesOnWorker(const std::vector<EndedVasioClient>& ended = {});
+    // Called where configurationRevision_ changes, before the status is published: the waits of
+    // another revision leave the state at once (logged). Not while a profile creates its own connections.
+    void DropStalePendingProfilesOnWorker();
+    bool profileOwnRevision_ = false;               // Controller worker only.
     void SetStatus(const AudioControllerSnapshot& snapshot);
 
     VasioClientManager& clients_;

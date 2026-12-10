@@ -535,11 +535,11 @@ bool lifecycleTests() {
     passed = require(replaced.size() == 1 && replaced[0].profileId == "narrow" &&
         logged("Profile wide", "replaced by profile narrow"), "a newer application replaces the wait of the same process") && passed;
 
-    // (c) A configuration change drops the wait.
+    // (c) A configuration change drops the wait at once, with no client event: the state read after it
+    // no longer lists the wait.
     passed = require(controller.ApplyConfiguration(stored).success, "lifecycle: configuration changed") && passed;
-    IsolatedAsioClients::changed(clients);
-    passed = require(waitFor([&] { return controller.Snapshot().pendingProfileApplications.empty(); }) &&
-        logged("Profile narrow", "the configuration changed"), "a configuration change drops the wait") && passed;
+    passed = require(controller.Snapshot().pendingProfileApplications.empty() &&
+        logged("Profile narrow", "the configuration changed"), "a configuration change drops the wait immediately") && passed;
 
     // (b) Two bound clients, the second gone after planning: the first gets its previous counts back.
     PROCESS_INFORMATION child{};

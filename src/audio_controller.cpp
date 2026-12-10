@@ -926,13 +926,17 @@ ProfileApplyResult AudioController::ApplyProfile(const ProfileApplyRequest& requ
                 result.code = Code::WaitingForClientReset;
                 return result;
             }
+            profileOwnRevision_ = true;
             const auto added = AddConnectionsOnWorker(pending.application.routes, request.origin, true);
+            profileOwnRevision_ = false;
             if (!added.success) {
                 restore();
                 Log(true, "Profile " + profile.id + ": connections could not be created, channels restored: " + added.error);
                 return {Code::Failed, added.error};
             }
             commit();
+            // That revision is the profile's own: the other waits stay valid.
+            for (auto& other : pendingProfiles_) other.application.configurationRevision = configurationRevision_;
             if (hadPending) SetStatus(Snapshot());
             Log(false, "Profile " + profile.id + " applied");
             result.code = Code::Applied;
@@ -965,7 +969,9 @@ void AudioController::ProgressPendingProfilesOnWorker(const std::vector<EndedVas
         const auto ready = std::move(pendingProfiles_[index]);
         pendingProfiles_.erase(pendingProfiles_.begin() + static_cast<std::ptrdiff_t>(index));
         changed = true;
+        profileOwnRevision_ = true;
         const auto added = AddConnectionsOnWorker(ready.application.routes, ready.origin, true);
+        profileOwnRevision_ = false;
         if (added.success) Log(false, "Profile " + ready.application.profileId + ": channels open, connections created");
         else {
             // The host has already reset to the imposed channels: they stay; withdrawing them would reset it again.
@@ -979,6 +985,15 @@ void AudioController::ProgressPendingProfilesOnWorker(const std::vector<EndedVas
         for (auto& other : pendingProfiles_) other.application.configurationRevision = configurationRevision_;
     }
     if (changed) SetStatus(Snapshot());
+}
+
+void AudioController::DropStalePendingProfilesOnWorker() {
+    if (profileOwnRevision_) return;
+    for (auto it = pendingProfiles_.begin(); it != pendingProfiles_.end();) {
+        if (it->application.configurationRevision == configurationRevision_) { ++it; continue; }
+        Log(false, "Profile " + it->application.profileId + ": pending application abandoned (the configuration changed)");
+        it = pendingProfiles_.erase(it);
+    }
 }
 
 AudioControllerResult AudioController::StartAudio() {
@@ -1461,6 +1476,7 @@ AudioControllerResult AudioController::ApplyOnWorker(
         committed=true;
         desiredConfiguration_ = std::move(durable);
         ++configurationRevision_;
+        DropStalePendingProfilesOnWorker();
         // Only what drivers announce changes: clients pick it up through the reset signal, audio keeps running.
         PushDefaultClientChannels(desiredConfiguration_.defaultClientChannels);
         if(coreStarted && retainedNative) {
@@ -1560,6 +1576,7 @@ void AudioController::DestroyConnectionsOnWorker(
     const auto before = std::move(desiredConfiguration_.routes);
     desiredConfiguration_ = std::move(configuration);
     ++configurationRevision_;
+    DropStalePendingProfilesOnWorker();
     for (const auto& line : lines) Log(false, line);
     RecordChurnOnWorker(before, {});
     auto status = Snapshot();
