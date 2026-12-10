@@ -1223,28 +1223,30 @@ struct ControlApiServer::Impl {
                 if (!shape)
                     return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid host attachment", "validate");
             }
-            if (payload.size() != 8u + payload.contains("attachment") + payload.contains("displayName") ||
+            if (payload.size() != 7u + payload.contains("processStart") + payload.contains("attachment") + payload.contains("displayName") ||
                 (payload.contains("displayName") && !stringField(payload, "displayName", 260)) || !stringField(payload, "clientId", 128) ||
                 !unsignedField(payload, "processId") || payload["processId"].get<std::uint64_t>() == 0 ||
-                payload["processId"].get<std::uint64_t>() > UINT32_MAX || !stringField(payload, "processName", 260) || !stringField(payload, "processStart", 32) ||
+                payload["processId"].get<std::uint64_t>() > UINT32_MAX || !stringField(payload, "processName", 260) || (payload.contains("processStart") && !stringField(payload, "processStart", 32)) ||
                 !unsignedField(payload, "revision") || !payload.contains("sources") || !payload["sources"].is_array() ||
                 payload["sources"].empty() || payload["sources"].size() > 64 || !payload.contains("outputs") ||
                 !payload["outputs"].is_array() || payload["outputs"].empty() || payload["outputs"].size() > 64 ||
                 !payload.contains("routes") || !payload["routes"].is_array() || payload["routes"].size() > 4096)
                 return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid client routing envelope", "validate");
             // Identity is the process ID and process start only; processName is display text.
-            const auto& startText = payload["processStart"].get_ref<const std::string&>();
-            std::uint64_t processStart = 0;
-            const auto startParsed = std::from_chars(startText.data(), startText.data() + startText.size(), processStart);
-            if (startParsed.ec != std::errc{} || startParsed.ptr != startText.data() + startText.size() || !processStart)
-                return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid client routing envelope", "validate");
+            // An absent processStart means the client currently attached under that PID.
             const auto processId = payload["processId"].get<std::uint32_t>();
-            const ClientIdentity identity{processId, processStart};
+            std::optional<std::uint64_t> processStart;
+            if (payload.contains("processStart")) {
+                const auto& startText = payload["processStart"].get_ref<const std::string&>();
+                std::uint64_t parsedStart = 0;
+                const auto startParsed = std::from_chars(startText.data(), startText.data() + startText.size(), parsedStart);
+                if (startParsed.ec != std::errc{} || startParsed.ptr != startText.data() + startText.size() || !parsedStart)
+                    return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid client routing envelope", "validate");
+                processStart = parsedStart;
+            }
             const auto attached = clients.GetClientSnapshots();
-            const auto process = std::find_if(attached.begin(), attached.end(), [&identity](const auto& client) {
-                return client.info.driverId == kVasioId && IdentityOf(client) == identity;
-            });
-            if (process == attached.end())
+            const auto* process = ResolveClient(attached, kVasioId, processId, processStart);
+            if (!process)
                 return errorEnvelope(id, "CLIENT_NOT_ATTACHED", "The published process must be an attached TimoxVasio client", "validate");
             const auto validChannels = [](const Json& channels) {
                 if (!channels.is_array() || channels.empty() || channels.size() > AudioClientMapping::kChannelCount) return false;

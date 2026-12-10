@@ -110,5 +110,18 @@ int main() {
         std::fputs("FAIL: known application pending endpoint validation is incorrect\n", stderr);
         return 1;
     }
+    // Identity resolution for client.routing.publish: processName is never consulted.
+    {
+        const auto start = client.mapping->ProcessCreationTime();
+        const std::vector<VasioClientSnapshot> attached{client};
+        const auto present = ResolveClient(attached, 1, pid, start);
+        const auto mismatch = ResolveClient(attached, 1, pid, start + 1);
+        const auto absent = ResolveClient(attached, 1, pid, std::nullopt);
+        const auto otherPid = ResolveClient(attached, 1, pid + 7, std::nullopt);
+        if (present != &attached[0] || mismatch || absent != &attached[0] || otherPid) {
+            std::fputs("FAIL: client identity resolution\n", stderr);
+            return 1;
+        }
+    }
     return 0;
 }

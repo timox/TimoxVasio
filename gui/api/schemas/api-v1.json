@@ -2795,7 +2795,6 @@
       "required": [
         "clientId",
         "processId",
-        "processStart",
         "processName",
         "revision",
         "sources",
@@ -2816,7 +2815,7 @@
         "processStart": {
           "type": "string",
           "pattern": "^[1-9][0-9]*$",
-          "description": "Process creation time in FILETIME ticks, as routingProcessStart. With processId it is the client identity; the engine rejects a report whose pair does not match an attached client."
+          "description": "Process creation time in FILETIME ticks, as routingProcessStart. Optional: when present, with processId it is the client identity and the engine rejects a report whose pair does not match an attached client; when absent, the client attached under processId is used."
         },
         "processName": {
           "type": "string",

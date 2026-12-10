@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <utility>
 #include <string>
 #include <thread>
@@ -33,6 +34,19 @@ struct VasioClientSnapshot {
 
 inline ClientIdentity IdentityOf(const VasioClientSnapshot& client) {
     return {client.info.processId, client.mapping ? client.mapping->ProcessCreationTime() : 0};
+}
+
+// The attached client of this driver with this pid. With processStart it must also match that
+// creation time (a mismatch finds nothing); without it, the client attached under the pid is used.
+// processName is never consulted.
+inline const VasioClientSnapshot* ResolveClient(const std::vector<VasioClientSnapshot>& clients,
+    std::uint32_t driverId, std::uint32_t pid, std::optional<std::uint64_t> processStart) {
+    for (const auto& client : clients) {
+        if (client.info.driverId != driverId || client.info.processId != pid) continue;
+        if (processStart && !(IdentityOf(client) == ClientIdentity{pid, *processStart})) continue;
+        return &client;
+    }
+    return nullptr;
 }
 
 // Attaches only to processes with the unique TimoxVasio.dll module and

@@ -1467,11 +1467,11 @@
       }, "additionalProperties": false
     },
     "clientRoutingReport": {
-      "type": "object", "required": ["clientId", "processId", "processStart", "processName", "revision", "sources", "outputs", "routes"],
+      "type": "object", "required": ["clientId", "processId", "processName", "revision", "sources", "outputs", "routes"],
       "properties": {
         "clientId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "processId": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
-        "processStart": { "type": "string", "pattern": "^[1-9][0-9]*$", "description": "Process creation time in FILETIME ticks, as routingProcessStart. With processId it is the client identity; the engine rejects a report whose pair does not match an attached client." },
+        "processStart": { "type": "string", "pattern": "^[1-9][0-9]*$", "description": "Process creation time in FILETIME ticks, as routingProcessStart. Optional: when present, with processId it is the client identity and the engine rejects a report whose pair does not match an attached client; when absent, the client attached under processId is used." },
         "processName": { "type": "string", "minLength": 1, "maxLength": 260, "description": "Display text only; never checked against the attached client." },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 260 },
         "attachment": {
