@@ -131,7 +131,7 @@
         "processStart": {
           "type": "string",
           "pattern": "^[1-9][0-9]*$",
-          "description": "Creation time of the owning process in FILETIME ticks, as routingProcessStart. With processId it identifies the process; a saved virtual port ID carries both as <pid>@<processStart>."
+          "description": "Creation time of the owning process in FILETIME ticks, as virtualDrivers[].clients[].processStart. With processId it identifies the process; a saved virtual port ID carries both as <pid>@<processStart>."
         },
         "processName": {
           "type": "string"
@@ -1185,7 +1185,7 @@
         "processStart": {
           "type": "string",
           "pattern": "^[1-9][0-9]*$",
-          "description": "Creation time of the owning process in FILETIME ticks, as routingProcessStart. With processId it identifies the process; a saved virtual port ID carries both as <pid>@<processStart>."
+          "description": "Creation time of the owning process in FILETIME ticks, as virtualDrivers[].clients[].processStart. With processId it identifies the process; a saved virtual port ID carries both as <pid>@<processStart>."
         },
         "processName": {
           "type": "string"
@@ -1339,10 +1339,10 @@
                 "type": "string",
                 "description": "Executable name of the direct ASIO client process."
               },
-              "routingProcessStart": {
+              "processStart": {
                 "type": "string",
                 "pattern": "^[0-9]+$",
-                "description": "Process creation time for a PID-specific instance claim."
+                "description": "Process creation time in FILETIME ticks. With pid it identifies the client process."
               },
               "processCpuPercent": {
                 "type": [
@@ -2145,8 +2145,7 @@
       "properties": {
         "apiVersion": {
           "enum": [
-            "1.0",
-            "1.1"
+            "2.0"
           ]
         },
         "configurationRevision": {
@@ -2317,7 +2316,7 @@
           "if": {
             "properties": {
               "apiVersion": {
-                "const": "1.1"
+                "const": "2.0"
               }
             }
           },
@@ -3432,7 +3431,7 @@
         "processStart": {
           "type": "string",
           "pattern": "^[1-9][0-9]*$",
-          "description": "Process creation time in FILETIME ticks, as routingProcessStart."
+          "description": "Process creation time in FILETIME ticks, as virtualDrivers[].clients[].processStart."
         },
         "processName": {
           "type": "string",
@@ -3466,7 +3465,7 @@
         "processStart": {
           "type": "string",
           "pattern": "^[1-9][0-9]*$",
-          "description": "Process creation time in FILETIME ticks, as routingProcessStart. Optional: when present, with processId it is the client identity and the engine rejects a report whose pair does not match an attached client; when absent, the client attached under processId is used."
+          "description": "Process creation time in FILETIME ticks, as virtualDrivers[].clients[].processStart. Optional: when present, with processId it is the client identity and the engine rejects a report whose pair does not match an attached client; when absent, the client attached under processId is used."
         },
         "processName": {
           "type": "string",

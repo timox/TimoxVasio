@@ -75,13 +75,13 @@ int wmain(int argc, wchar_t** argv) {
         !initial["nativeAudio"].value("enabled", true) && !initial["nativeAudio"].value("attached", true) &&
         initial["nativeAudio"].value("graphFormat", Json{}) == nullptr,
         "state exposes disabled native backend without inventing an active graph format");
-    check(initial.value("apiVersion", "") == "1.1" && initial.contains("wasapiInventoryError") &&
-        initial.value("configuredWasapiBridges", Json{}) == Json::array(), "API 1.1 exposes empty bridge configuration and inventory status");
+    check(initial.value("apiVersion", "") == "2.0" && initial.contains("wasapiInventoryError") &&
+        initial.value("configuredWasapiBridges", Json{}) == Json::array(), "API 2.0 exposes empty bridge configuration and inventory status");
     httplib::Headers headers{{"Sec-WebSocket-Protocol", "vasio.api.v1"}};
     httplib::ws::WebSocketClient ws("ws://127.0.0.1:" + std::to_string(port) + "/api/v1/ws", headers);
     ws.set_read_timeout(2);
     const bool connected = static_cast<bool>(ws.connect());
-    check(connected, "API 1.1 retains v1 WebSocket subprotocol");
+    check(connected, "API 2.0 retains v1 WebSocket subprotocol");
     unsigned serial = 0;
     auto apply = [&](const Json& payload) {
         const auto id = "bridge-test-" + std::to_string(++serial);

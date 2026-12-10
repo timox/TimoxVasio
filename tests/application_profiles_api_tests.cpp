@@ -151,11 +151,11 @@ int wmain(int argc, wchar_t** argv) {
         const auto state = nlohmann::json::parse(initialState->body);
         const auto& routing = state.at("capabilities").at("routing");
         const auto& destinations = routing.at("routeCompatibility").at("physical-input");
-        passed = require(state.at("apiVersion") == "1.1" &&
+        passed = require(state.at("apiVersion") == "2.0" &&
             routing.at("softwareClock").at("sampleRate").at("minimum") == 8000 &&
             std::find(destinations.begin(), destinations.end(), "virtual-input") != destinations.end() &&
             std::find(destinations.begin(), destinations.end(), "physical-output") == destinations.end(),
-            "GET state advertises software limits and supported route directions under API 1.1") && passed;
+            "GET state advertises software limits and supported route directions under API 2.0") && passed;
     }
     // This mode exercises the HTTP contract without attaching the shared ASIO client manager.
     if (argc == 2 && std::wstring(argv[1]) == L"--routing-metadata-only") {

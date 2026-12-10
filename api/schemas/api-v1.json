@@ -28,7 +28,7 @@
   ],
   "definitions": {
     "routingEndpointKind": {"enum":["physical-input","physical-output","virtual-input","virtual-output","wasapi-capture","wasapi-render","native-source","native-destination"]},
-    "routingEndpointMetadata": {"type":"object","required":["id","kind","driverId","direction","channel","stereoPairId"],"properties":{"id":{"type":"string","minLength":1},"direction":{"enum":["input","output"]},"channel":{"type":"integer","minimum":1},"kind":{"$ref":"#/definitions/routingEndpointKind"},"driverId":{"type":["string","null"]},"stereoPairId":{"type":["string","null"],"description":"Identifier of the adjacent channel pair when applicable."},"processId":{"type":"integer","minimum":1},"processStart":{"type":"string","pattern":"^[1-9][0-9]*$","description":"Creation time of the owning process in FILETIME ticks, as routingProcessStart. With processId it identifies the process; a saved virtual port ID carries both as <pid>@<processStart>."},"processName":{"type":"string"},"bridgeId":{"type":"string"}},"additionalProperties":false},
+    "routingEndpointMetadata": {"type":"object","required":["id","kind","driverId","direction","channel","stereoPairId"],"properties":{"id":{"type":"string","minLength":1},"direction":{"enum":["input","output"]},"channel":{"type":"integer","minimum":1},"kind":{"$ref":"#/definitions/routingEndpointKind"},"driverId":{"type":["string","null"]},"stereoPairId":{"type":["string","null"],"description":"Identifier of the adjacent channel pair when applicable."},"processId":{"type":"integer","minimum":1},"processStart":{"type":"string","pattern":"^[1-9][0-9]*$","description":"Creation time of the owning process in FILETIME ticks, as virtualDrivers[].clients[].processStart. With processId it identifies the process; a saved virtual port ID carries both as <pid>@<processStart>."},"processName":{"type":"string"},"bridgeId":{"type":"string"}},"additionalProperties":false},
     "routingCapabilities": {"type":"object","required":["softwareClock","routeCompatibility","meter"],"properties":{"softwareClock":{"type":"object","required":["sampleRate","bufferFrames"],"properties":{"sampleRate":{"type":"object","required":["minimum","maximum"],"properties":{"minimum":{"type":"integer","minimum":1},"maximum":{"type":"integer","minimum":1}},"additionalProperties":false},"bufferFrames":{"type":"object","required":["minimum","maximum"],"properties":{"minimum":{"type":"integer","minimum":1},"maximum":{"type":"integer","minimum":1}},"additionalProperties":false}},"additionalProperties":false},"routeCompatibility":{"type":"object","propertyNames":{"$ref":"#/definitions/routingEndpointKind"},"additionalProperties":{"type":"array","items":{"$ref":"#/definitions/routingEndpointKind"}}},"meter":{"type":"object","required":["presenceDbfs","floorDbfs","ceilingDbfs","floorLufs","ceilingLufs"],"properties":{"presenceDbfs":{"type":"number"},"floorDbfs":{"type":"number"},"ceilingDbfs":{"type":"number"},"floorLufs":{"type":"number"},"ceilingLufs":{"type":"number"}},"additionalProperties":false}},"additionalProperties":false},
     "connectionRecoveryPlan": {
       "type": [
@@ -992,7 +992,7 @@
         "driverId": {"type":["string","null"]},
         "stereoPairId": {"type":["string","null"],"description":"Identifier of the adjacent channel pair when applicable."},
         "processId": {"type":"integer","minimum":1},
-        "processStart": {"type":"string","pattern":"^[1-9][0-9]*$","description":"Creation time of the owning process in FILETIME ticks, as routingProcessStart. With processId it identifies the process; a saved virtual port ID carries both as <pid>@<processStart>."},
+        "processStart": {"type":"string","pattern":"^[1-9][0-9]*$","description":"Creation time of the owning process in FILETIME ticks, as virtualDrivers[].clients[].processStart. With processId it identifies the process; a saved virtual port ID carries both as <pid>@<processStart>."},
         "processName": {"type":"string"},
         "bridgeId": {"type":"string"}
       },
@@ -1041,7 +1041,7 @@
             "properties": {
               "pid": { "type": "integer", "minimum": 1, "description": "Process ID of the application that opened the TimoxVasio ASIO driver." },
               "processName": { "type": "string", "description": "Executable name of the direct ASIO client process." },
-              "routingProcessStart": {"type":"string","pattern":"^[0-9]+$","description":"Process creation time for a PID-specific instance claim."},
+              "processStart": {"type":"string","pattern":"^[0-9]+$","description":"Process creation time in FILETIME ticks. With pid it identifies the client process."},
               "processCpuPercent": { "type": ["number", "null"], "minimum": 0, "maximum": 100, "description": "Windows process CPU averaged across all active logical processors. Null until two process-time samples are available." },
               "processCpuWindowMs": { "type": ["integer", "null"], "minimum": 1, "description": "Elapsed wall time between process CPU samples. Null until the first measurement." },
               "inputChannels": { "type": "array", "uniqueItems": true, "description": "ASIO input channels allocated by createBuffers; these are destinations for graph routes. May be empty while the ASIO client remains attached.", "items": { "type": "integer", "minimum": 1, "maximum": 256 } },
@@ -1254,7 +1254,7 @@
       "type": "object",
       "required": ["apiVersion", "engine", "physicalDrivers", "virtualDrivers", "routes", "configuredRoutes", "stereoPairs", "bufferHealth", "performanceMeasurements", "testSignal", "clientRoutings"],
       "properties": {
-        "apiVersion": { "enum": ["1.0", "1.1"] },
+        "apiVersion": { "enum": ["2.0"] },
         "configurationRevision": { "type": "integer", "minimum": 0 },
         "capabilities": { "type": "object", "properties": { "wasapiProcessLoopback": { "type": "boolean", "description": "Whether the engine can create a separate graph source from one Windows process tree's shared audio." }, "midiPatchbay": { "type": "boolean", "description": "Whether the engine exposes the optional MIDI patchbay API." }, "routing": { "$ref": "#/definitions/routingCapabilities" } }, "additionalProperties": false },
         "routeEndpoints": {"type":"object","description":"Metadata for active or saved route ports, including absent devices and clients.","additionalProperties":{"$ref":"#/definitions/routingEndpointMetadata"}},
@@ -1284,7 +1284,7 @@
         "pendingProfileApplications": { "type": "array", "description": "Accepted profile applications waiting for their bound clients to reopen with the imposed channels, kept in memory only. One leaves the list when its connections are created, when a bound process ends, when a new application binds one of its processes, or when the configuration changes (configurationRevision) by anything else.", "items": { "$ref": "#/definitions/pendingProfileApplication" } }
       },
       "additionalProperties": false,
-      "allOf":[{"if":{"properties":{"apiVersion":{"const":"1.1"}}},"then":{"required":["wasapiDevices","wasapiInventoryError","configuredWasapiBridges","wasapiBridges","defaultClientChannels"]}}]
+      "allOf":[{"if":{"properties":{"apiVersion":{"const":"2.0"}}},"then":{"required":["wasapiDevices","wasapiInventoryError","configuredWasapiBridges","wasapiBridges","defaultClientChannels"]}}]
     },
     "performanceDuration": {
       "type": "object",
@@ -1612,7 +1612,7 @@
       "type": "object", "required": ["processId", "processStart"],
       "properties": {
         "processId": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
-        "processStart": { "type": "string", "pattern": "^[1-9][0-9]*$", "description": "Process creation time in FILETIME ticks, as routingProcessStart." },
+        "processStart": { "type": "string", "pattern": "^[1-9][0-9]*$", "description": "Process creation time in FILETIME ticks, as virtualDrivers[].clients[].processStart." },
         "processName": { "type": "string", "description": "Set by the engine in reports; not accepted on publication." }
       }, "additionalProperties": false
     },
@@ -1621,7 +1621,7 @@
       "properties": {
         "clientId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "processId": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
-        "processStart": { "type": "string", "pattern": "^[1-9][0-9]*$", "description": "Process creation time in FILETIME ticks, as routingProcessStart. Optional: when present, with processId it is the client identity and the engine rejects a report whose pair does not match an attached client; when absent, the client attached under processId is used." },
+        "processStart": { "type": "string", "pattern": "^[1-9][0-9]*$", "description": "Process creation time in FILETIME ticks, as virtualDrivers[].clients[].processStart. Optional: when present, with processId it is the client identity and the engine rejects a report whose pair does not match an attached client; when absent, the client attached under processId is used." },
         "processName": { "type": "string", "minLength": 1, "maxLength": 260, "description": "Display text only; never checked against the attached client." },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 260 },
         "cables": {

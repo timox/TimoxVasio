@@ -1005,7 +1005,7 @@ struct ControlApiServer::Impl {
             };
             clientArray.push_back({{"pid", client.info.processId},
                 {"processName", utf8(client.info.processName)},
-                {"routingProcessStart", std::to_string(client.mapping->ProcessCreationTime())},
+                {"processStart", std::to_string(client.mapping->ProcessCreationTime())},
                 {"processCpuPercent", cpu.percent ? Json(*cpu.percent) : Json(nullptr)},
                 {"processCpuWindowMs", cpu.windowMs ? Json(*cpu.windowMs) : Json(nullptr)},
                 {"inputChannels", std::move(inputChannels)},
@@ -1262,7 +1262,7 @@ struct ControlApiServer::Impl {
 #if defined(TIMOX_ENGINE_MIDI)
         capabilities["midiPatchbay"] = midi != nullptr;
 #endif
-        Json result{{"apiVersion", "1.1"}, {"configurationRevision", state.configurationRevision},
+        Json result{{"apiVersion", "2.0"}, {"configurationRevision", state.configurationRevision},
             {"capabilities", std::move(capabilities)},
             {"routeEndpoints", std::move(routeEndpoints)},
             {"engine", {{"state", driverNotResponding ? std::string("error") : state.state}, {"version", TIMOX_ENGINE_VERSION},
