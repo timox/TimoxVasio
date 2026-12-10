@@ -45,10 +45,38 @@ test('builds a driver row and ranks followers by their share of the quantum', ()
     expect(followers.map(row => row.name)).toEqual(['Heavy.exe', 'Light.exe']);
     const [heavy, light] = followers;
     expect(heavy).toMatchObject({ quantum: 512, rate: 44100, quantumMismatch: true, rateMismatch: true,
-        waitPercent: 80, errors: 6, load: 'over' });
+        waitPercent: 80, errors: 3, discarded: 3, load: 'over' });
     expect(heavy.busyPercent).toBeCloseTo(110);
     expect(light).toMatchObject({ quantumMismatch: false, rateMismatch: false, busyPercent: 10,
-        waitPercent: 5, errors: null, cpuPercent: 3.5, load: 'ok' });
+        waitPercent: 5, errors: null, discarded: 0, cpuPercent: 3.5, load: 'ok' });
+});
+
+test('ring wait never counts as load nor ranks a client first', () => {
+    const window = { ...measurementWindow, clients: [
+        { processId: 10, driverId: 'TimoxVasio', hostCallback: duration(500000), ringWrite: null, ringWait: duration(4900000), ringWaitDiscardedBlocks: 0 },
+        { processId: 20, driverId: 'TimoxVasio', hostCallback: duration(2000000), ringWrite: null, ringWait: duration(100000), ringWaitDiscardedBlocks: 0 }
+    ] };
+    const { followers } = graphProfile({ engine, bufferHealth, virtualDrivers, measurementWindow: window });
+    expect(followers.map(row => row.name)).toEqual(['Heavy.exe', 'Light.exe']);
+    expect(followers[1]).toMatchObject({ waitPercent: 98, busyPercent: 10, load: 'ok' });
+});
+
+test('discarded measurements stay apart from cumulative transport losses', () => {
+    const window = { ...measurementWindow, clients: [
+        { processId: 10, driverId: 'TimoxVasio', hostCallback: duration(500000), ringWrite: null, ringWait: null, ringWaitDiscardedBlocks: 4 }] };
+    const light = graphProfile({ engine, bufferHealth, virtualDrivers, measurementWindow: window, meters: {} })
+        .followers.find(row => row.pid === 10);
+    expect(light).toMatchObject({ errors: null, discarded: 4 });
+    expect(graphProfile({ engine, bufferHealth, virtualDrivers, measurementWindow: null, meters })
+        .followers.find(row => row.pid === 20)).toMatchObject({ errors: 3, discarded: null });
+});
+
+test('format of a client that has not created buffers is not a mismatch', () => {
+    const drivers = [{ ...virtualDrivers[0], clients: [
+        { pid: 30, processName: 'Enum.exe', inputChannels: [], outputChannels: [],
+            activity: { ...activity(1024, 44100), state: 'initialized' } }] }];
+    const [row] = graphProfile({ engine, bufferHealth, virtualDrivers: drivers }).followers;
+    expect(row).toMatchObject({ quantum: null, rate: null, quantumMismatch: false, rateMismatch: false });
 });
 
 test('leaves timings empty when stage measurements are off', () => {

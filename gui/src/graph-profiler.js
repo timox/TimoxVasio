@@ -5,6 +5,7 @@
 import { belongsToApplication, blockPeriod, callbackBlockPercent, physicalBlockPercent } from './audio-capabilities';
 
 export const PROFILER_WARNING_PERCENT = 75;
+const NEGOTIATED_STATES = new Set(['buffers-ready', 'running', 'stopped']);
 
 export const profilerLoad = percent => percent == null ? 'unknown' :
     percent >= 100 ? 'over' : percent >= PROFILER_WARNING_PERCENT ? 'high' : 'ok';
@@ -53,14 +54,14 @@ export function graphProfile({ engine, bufferHealth, virtualDrivers = [], measur
             item.processId === client.pid && item.driverId === virtualDriver.id) || null;
         const busyPercent = callbackBlockPercent(stages?.hostCallback, periodNs, true);
         const waitPercent = percentOf(stages?.ringWait?.worstNs, periodNs);
-        const clientQuantum = activity?.requestedBufferFrames ?? null;
-        const clientRate = activity?.requestedSampleRate ?? null;
+        // Before createBuffers the driver publishes its own defaults, not a request of the host.
+        const negotiated = NEGOTIATED_STATES.has(activity?.state);
+        const clientQuantum = negotiated ? activity.requestedBufferFrames ?? null : null;
+        const clientRate = negotiated ? activity.requestedSampleRate ?? null : null;
         const owner = { processId: client.pid, driverId: virtualDriver.id, routingInstance: client.routingInstance };
         const endpoints = [...(virtualDriver.inputEndpoints || []), ...(virtualDriver.outputEndpoints || [])]
             .filter(endpoint => belongsToApplication(endpoint, client.processName, owner));
-        const discarded = stages?.ringWaitDiscardedBlocks || 0;
         const losses = transportErrors(endpoints, meters);
-        const worst = Math.max(busyPercent ?? -1, waitPercent ?? -1);
         return {
             id: `${virtualDriver.id}:${client.pid}:${client.routingInstance || ''}`,
             driverId: virtualDriver.id,
@@ -75,14 +76,17 @@ export function graphProfile({ engine, bufferHealth, virtualDrivers = [], measur
             busyNs: stages?.hostCallback?.worstNs ?? null,
             waitPercent,
             busyPercent,
-            errors: losses == null && !discarded ? null : (losses || 0) + discarded,
+            // Cumulative transport losses; discarded counts rejected timing samples of the window only.
+            errors: losses,
+            discarded: stages ? stages.ringWaitDiscardedBlocks || 0 : null,
             cpuPercent: typeof client.processCpuPercent === 'number' ? client.processCpuPercent : null,
-            load: profilerLoad(worst < 0 ? null : worst)
+            // Ring wait reflects buffering and phase, not callback cost: load is the callback share only.
+            load: profilerLoad(busyPercent)
         };
     }));
 
     // Busiest follower first, as a profiler would list the culprit on top.
-    const rank = row => Math.max(row.busyPercent ?? -1, row.waitPercent ?? -1);
+    const rank = row => row.busyPercent ?? -1;
     followers.sort((a, b) => rank(b) - rank(a) || a.name.localeCompare(b.name) || a.pid - b.pid);
     return { driver, followers };
 }

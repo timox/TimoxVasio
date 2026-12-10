@@ -23,6 +23,7 @@ function ProfilerRow({ row, driver }) {
         <td className="graph-profiler-load">{formatProfilerPercent(row.busyPercent)}
             {loadLabel[row.load] && <small>{loadLabel[row.load]}</small>}</td>
         <td>{row.errors ?? '—'}</td>
+        <td>{row === driver ? '' : row.discarded ?? '—'}</td>
         <td>{row.cpuPercent != null ? formatProfilerPercent(row.cpuPercent) : row === driver ? '' : '—'}</td>
     </tr>;
 }
@@ -42,7 +43,8 @@ export default function GraphProfiler(props) {
                     <th scope="col" title="Worst time spent in the callback">Busy</th>
                     <th scope="col" title="Wait relative to one block">W/Q</th>
                     <th scope="col" title="Busy relative to one block">B/Q</th>
-                    <th scope="col" title="Timing incidents for the driver; transport losses and discarded measurements for followers">Err</th>
+                    <th scope="col" title="Timing incidents of the window for the driver; cumulative transport underruns and overruns for followers">Err</th>
+                    <th scope="col" title="Timing samples rejected in the last measurement window (not audio losses)">Disc</th>
                     <th scope="col">CPU</th>
                 </tr></thead>
                 <tbody>
@@ -56,7 +58,7 @@ export default function GraphProfiler(props) {
             {mismatches.map(row => row.name).join(', ')} {mismatches.length === 1 ? 'requests' : 'request'} a buffer size or sample rate
             different from the graph. Align {mismatches.length === 1 ? 'it' : 'them'} to avoid resampling or rejected buffers.</p>}
         <p className="hint">{measuring
-            ? 'Worst values of the last complete 5 s window. W/Q and B/Q above 75% leave little headroom; 100% misses the deadline.'
+            ? 'Worst values of the last complete 5 s window. Load is B/Q: above 75% leaves little headroom, 100% misses the deadline. W/Q is buffering, not load.'
             : 'Wait and Busy need Measure stages, in the Stage measurements tab.'}</p>
     </div>;
 }
