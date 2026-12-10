@@ -422,6 +422,7 @@ int wmain() {
     }
 
     DeleteFileW(path.c_str());
+    DeleteFileW((path + L".pre-profile-graphs.bak").c_str());
     if (!passed) return 1;
     std::puts("PASS: successful configuration.apply survives controller restart; restore errors stay stopped and visible.");
     return 0;

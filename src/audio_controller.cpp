@@ -1505,7 +1505,32 @@ void AudioController::PushDefaultClientChannels(const DefaultClientChannels& cha
     clients_.SetDefaultChannels(channels.inputs, channels.outputs);
 }
 
+namespace {
+// Legacy name-based files are set aside under this suffix, never read nor applied, and never
+// overwritten: the first backup holds the state before profile graphs.
+constexpr wchar_t kLegacyBackupSuffix[] = L".pre-profile-graphs.bak";
+std::string LegacyBackupName(const std::filesystem::path& path) {
+    return path.filename().string() + ".pre-profile-graphs.bak";
+}
+}
+
 void AudioController::RestoreConfigurationOnWorker() {
+    // application-profiles.json lives beside configuration.json: renamed aside, never read.
+    const std::filesystem::path configurationPath(configurationStore_.Path());
+    if (!configurationPath.empty()) {
+        const auto profiles = configurationPath.parent_path() / L"application-profiles.json";
+        if (GetFileAttributesW(profiles.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            const auto name = LegacyBackupName(profiles);
+            const std::wstring backup = profiles.wstring() + kLegacyBackupSuffix;
+            if (MoveFileExW(profiles.c_str(), backup.c_str(), 0))
+                Log(false, "application-profiles.json renamed " + name + ", not applied");
+            else if (const auto code = GetLastError(); code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS)
+                Log(false, "application-profiles.json not applied, earlier backup " + name + " kept");
+            else
+                Log(true, "application-profiles.json not applied, renaming it " + name + " failed (error " +
+                    std::to_string(code) + ")");
+        }
+    }
     AudioControllerConfiguration configuration;
     std::string error;
     const auto status = configurationStore_.Load(configuration, error);
@@ -1521,8 +1546,22 @@ void AudioController::RestoreConfigurationOnWorker() {
         return;
     }
     // Stored routes without pid@processStart are neither applied nor converted.
-    if (const auto skipped = PersistentRoutes::DropLegacyVirtualRoutes(configuration.routes))
-        Log(false, std::to_string(skipped) + " stored TimoxVasio routes without process identity skipped");
+    // Copied (it holds the rest of the configuration) before any save rewrites it without them (R12).
+    if (const auto skipped = PersistentRoutes::DropLegacyVirtualRoutes(configuration.routes)) {
+        auto line = std::to_string(skipped) + " stored TimoxVasio routes without process identity skipped";
+        const auto name = LegacyBackupName(configurationPath);
+        const std::wstring backup = configurationPath.wstring() + kLegacyBackupSuffix;
+        bool failed = false;
+        if (CopyFileW(configurationPath.c_str(), backup.c_str(), TRUE))
+            line += ", copy kept in " + name;
+        else if (const auto code = GetLastError(); code == ERROR_FILE_EXISTS || code == ERROR_ALREADY_EXISTS)
+            line += ", earlier copy " + name + " kept";
+        else {
+            failed = true;
+            line += ", copying to " + name + " failed (error " + std::to_string(code) + ")";
+        }
+        Log(failed, line);
+    }
     desiredConfiguration_ = configuration;
     // Connections of a process the OS confirms gone; one still running keeps them, attached or not.
     DestroyConnectionsOnWorker([](const ClientIdentity& identity) -> std::optional<std::string> {

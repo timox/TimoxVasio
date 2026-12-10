@@ -19,6 +19,7 @@ public:
     ConfigurationLoadStatus Load(AudioControllerConfiguration& configuration,
                                  std::string& error) const;
     bool Save(const AudioControllerConfiguration& configuration, std::string& error) const;
+    const std::wstring& Path() const { return path_; }
 
 private:
     std::wstring path_;

@@ -825,6 +825,33 @@ if(WIN32)
         ole32 oleaut32 winmm user32
     )
 
+    add_executable(LegacyProfileBackupsTests
+        ${CMAKE_SOURCE_DIR}/tests/legacy_profile_backups_tests.cpp
+        ${SRC_DIR}/audio_controller.cpp
+        ${SRC_DIR}/audio_configuration_store.cpp
+        ${SRC_DIR}/profile_graph_store.cpp
+        ${SRC_DIR}/profile_graph_apply.cpp
+        ${SRC_DIR}/physical_asio_host.cpp
+        ${SRC_DIR}/asio_sample_conversion.cpp
+        ${SRC_DIR}/audio_routing_runtime.cpp
+        ${SRC_DIR}/routing_graph.cpp
+        ${SRC_DIR}/audio_transport.cpp
+        ${SRC_DIR}/vasio_client_manager.cpp
+        ${ASIO_SDK_PATH}/host/pc/asiolist.cpp
+    )
+    target_include_directories(LegacyProfileBackupsTests PRIVATE
+        ${INCLUDE_DIR}
+        ${SRC_DIR}
+        ${ASIO_SDK_PATH}/common
+        ${ASIO_SDK_PATH}/host
+        ${ASIO_SDK_PATH}/host/pc
+        ${CMAKE_SOURCE_DIR}/vendor
+    )
+    target_link_libraries(LegacyProfileBackupsTests PRIVATE
+        ole32 oleaut32 winmm user32
+    )
+    add_test(NAME LegacyProfileBackupsTests COMMAND LegacyProfileBackupsTests)
+
     add_executable(AudioControllerClockTests
         ${CMAKE_SOURCE_DIR}/tests/audio_controller_clock_tests.cpp
         ${SRC_DIR}/audio_controller.cpp
@@ -945,7 +972,7 @@ if(WIN32)
     target_link_libraries(JsonRuntimeProbe PRIVATE windowsapp)
     foreach(clock_consumer TimoxVirtualAsioEngine AudioControllerClockTests
             AudioControllerPersistenceTests ApplicationProfilesApiTests AudioControllerWasapiTests WasapiBridgeApiTests AudioControllerNativeTests
-            ProfileGraphApplyTests)
+            ProfileGraphApplyTests LegacyProfileBackupsTests)
         target_sources(${clock_consumer} PRIVATE src/software_clock_host.cpp
             src/wasapi_bridge_manager.cpp src/wasapi_bridge.cpp src/wasapi_backend.cpp
             src/wasapi_device_enumerator.cpp src/wasapi_sample_conversion.cpp src/drift_resampler.cpp
@@ -957,12 +984,13 @@ if(WIN32)
     endforeach()
     foreach(store_consumer TimoxVirtualAsioEngine AudioConfigurationStoreTests
             AudioControllerClockTests AudioControllerPersistenceTests ApplicationProfilesApiTests
-            AudioControllerWasapiTests WasapiBridgeApiTests AudioControllerNativeTests ProfileGraphApplyTests)
+            AudioControllerWasapiTests WasapiBridgeApiTests AudioControllerNativeTests ProfileGraphApplyTests
+            LegacyProfileBackupsTests)
         target_sources(${store_consumer} PRIVATE src/wasapi_bridge_configuration.cpp)
         target_include_directories(${store_consumer} PRIVATE ${SRC_DIR})
     endforeach()
     foreach(runtime_consumer TimoxVirtualAsioEngine AudioControllerClockTests
-            AudioControllerPersistenceTests ApplicationProfilesApiTests
+            AudioControllerPersistenceTests ApplicationProfilesApiTests LegacyProfileBackupsTests
             AudioRoutingRuntimeTests AudioRoutingHotSwapTests AudioPathBenchmark
             SoftwareClockRoutingTests)
         target_include_directories(${runtime_consumer} PRIVATE ${SRC_DIR})
