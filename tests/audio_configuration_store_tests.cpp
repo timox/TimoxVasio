@@ -136,12 +136,12 @@ int wmain() {
             "complete route data is preserved") && passed;
     }
 
-    expected.routes[0].sourceEndpointId = "virtual:TimoxVasio:app:renoise.exe:output:1";
-    passed = require(store.Save(expected, error), "an executable-bound route is saved") && passed;
+    expected.routes[0].sourceEndpointId = "virtual:TimoxVasio:1234@133800000000000000:output:1";
+    passed = require(store.Save(expected, error), "a process-bound route is saved") && passed;
     passed = require(store.Load(restored, error) == ConfigurationLoadStatus::Loaded &&
         restored.routes.size() == 1 &&
         restored.routes[0].sourceEndpointId == expected.routes[0].sourceEndpointId,
-        "an executable-bound route survives a configuration reload") && passed;
+        "a process-bound route survives a configuration reload") && passed;
 
     expected.clockSource = AudioClockSource::Software;
     expected.physicalDriverId.reset();

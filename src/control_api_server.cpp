@@ -116,13 +116,15 @@ Json endpointMetadata(const std::string& id) {
         if (clientSeparator == std::string::npos) return nullptr;
         result["kind"] = input ? "virtual-input" : "virtual-output";
         result["driverId"] = owner.substr(8, clientSeparator - 8);
+        // <pid> in API IDs, <pid>@<processStart> in stored IDs.
         const auto client = owner.substr(clientSeparator + 1);
-        if (client.rfind("app:", 0) == 0) result["processName"] = client.substr(4, client.find(':', 4) - 4);
-        else {
-            std::uint32_t pid = 0;
-            const auto pidEnd = client.data() + client.size();
-            const auto pidParser = std::from_chars(client.data(), pidEnd, pid);
-            if (pidParser.ec == std::errc{} && pidParser.ptr == pidEnd) result["processId"] = pid;
+        const auto at = client.find('@');
+        const auto pidText = client.substr(0, at);
+        std::uint32_t pid = 0;
+        const auto pidParser = std::from_chars(pidText.data(), pidText.data() + pidText.size(), pid);
+        if (pidParser.ec == std::errc{} && pidParser.ptr == pidText.data() + pidText.size()) {
+            result["processId"] = pid;
+            if (at != std::string::npos) result["processStart"] = client.substr(at + 1);
         }
     } else if (owner == "native:windows") {
         result["kind"] = input ? "native-source" : "native-destination";
@@ -910,6 +912,7 @@ struct ControlApiServer::Impl {
             Json inputChannels = Json::array();
             Json outputChannels = Json::array();
             const auto prefix = "virtual:TimoxVasio:" + std::to_string(client.info.processId) + ":";
+            const auto processStart = std::to_string(client.mapping->ProcessCreationTime());
             for (std::uint32_t channel = 0; channel < AudioClientMapping::kChannelCount; ++channel) {
                 const auto apiChannel = static_cast<long>(channel + 1);
                 const auto mask = std::uint64_t{1} << (channel % 64);
@@ -918,12 +921,14 @@ struct ControlApiServer::Impl {
                     inputs.push_back(endpoint(prefix + "input:" + std::to_string(apiChannel),
                         "TimoxVasio " + utf8(client.info.processName) + " In " + std::to_string(apiChannel),
                         "input", apiChannel));
+                    inputs.back()["processStart"] = processStart;
                 }
                 if (activeOutputs[channel / 64] & mask) {
                     outputChannels.push_back(apiChannel);
                     outputs.push_back(endpoint(prefix + "output:" + std::to_string(apiChannel),
                         "TimoxVasio " + utf8(client.info.processName) + " Out " + std::to_string(apiChannel),
                         "output", apiChannel));
+                    outputs.back()["processStart"] = processStart;
                 }
             }
             AudioClientMapping::StatusSnapshot clientStatus;
@@ -1114,11 +1119,17 @@ struct ControlApiServer::Impl {
         for (const auto& route : state.configuredRoutes)
             configuredRoutes.push_back(routeJson(route));
         Json routeEndpoints = Json::object();
-        const auto describeRoutePorts = [&routeEndpoints](const auto& routesToDescribe) {
+        const auto routeClients = clients.GetClientSnapshots();
+        const auto describeRoutePorts = [&routeEndpoints, &routeClients](const auto& routesToDescribe) {
             for (const auto& route : routesToDescribe) {
                 for (const auto& id : {route.sourceEndpointId, route.destinationEndpointId}) {
                     if (routeEndpoints.contains(id)) continue;
                     auto metadata = endpointMetadata(id);
+                    // An API ID carries only the pid: add the start of the process attached under it.
+                    if (!metadata.is_null() && metadata.contains("processId") && !metadata.contains("processStart"))
+                        if (const auto client = ResolveClient(routeClients, kVasioId,
+                                metadata["processId"].get<std::uint32_t>(), std::nullopt))
+                            metadata["processStart"] = std::to_string(IdentityOf(*client).processStart);
                     if (!metadata.is_null()) routeEndpoints[id] = std::move(metadata);
                 }
             }
@@ -1579,9 +1590,7 @@ struct ControlApiServer::Impl {
             for (const auto& item : driver["outputEndpoints"])
                 endpointTypes.emplace(item["id"].get<std::string>(), RoutingEndpointType::VirtualOutput);
         }
-        // An existing saved application route remains editable while that client
-        // is disconnected. Only IDs already present in the confirmed configuration
-        // are accepted outside the current endpoint inventory.
+        // Saved WASAPI and hardware routes remain editable while their device is absent.
         const auto bridgeState = controller.Snapshot();
         const auto& savedRoutes = bridgeState.configuredRoutes;
         const auto& declaredBridges = payload.contains("wasapiBridges") ? configuration.wasapiBridges : bridgeState.configuredWasapiBridges;
@@ -1624,20 +1633,14 @@ struct ControlApiServer::Impl {
                         endpointTypes.emplace(endpoint, RoutingEndpointType::PhysicalOutput);
                     continue;
                 }
-                if (endpoint.rfind("virtual:TimoxVasio:app:", 0) != 0) continue;
-                if (endpoint.find(":input:") != std::string::npos)
-                    endpointTypes.emplace(endpoint, RoutingEndpointType::VirtualInput);
-                else if (endpoint.find(":output:") != std::string::npos)
-                    endpointTypes.emplace(endpoint, RoutingEndpointType::VirtualOutput);
             }
         }
-        const auto profiles = controller.GetApplicationProfiles().profiles;
+        // A virtual port is valid only while its process has that channel open, in either ID form.
         const auto attachedClients = clients.GetClientSnapshots();
         for (const auto& route : configuration.routes) {
             for (const auto& endpoint : {route.sourceEndpointId, route.destinationEndpointId}) {
                 if (endpointTypes.find(endpoint) != endpointTypes.end()) continue;
-                const auto type = PersistentRoutes::KnownApplicationEndpointType(
-                    endpoint, profiles, attachedClients, savedRoutes);
+                const auto type = PersistentRoutes::OpenVirtualEndpointType(endpoint, attachedClients);
                 if (type) endpointTypes.emplace(endpoint, *type);
             }
             const auto source = endpointTypes.find(route.sourceEndpointId);
@@ -1646,8 +1649,7 @@ struct ControlApiServer::Impl {
                 const auto& missing = source == endpointTypes.end()
                     ? route.sourceEndpointId : route.destinationEndpointId;
                 return errorEnvelope(id, "UNKNOWN_ENDPOINT",
-                    "Connection " + route.id + " references an unavailable port: " + missing,
-                    "validate");
+                    PersistentRoutes::UnavailablePortError(route.id, missing), "validate");
             }
             if (!RoutingGraph::SupportsLink(source->second, destination->second))
                 return errorEnvelope(id, "INVALID_ROUTE_DIRECTION",

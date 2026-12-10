@@ -1,4 +1,5 @@
 #include "audio_controller.h"
+#include "audio_configuration_store.h"
 #include "vasio_client_manager.h"
 
 #include <windows.h>
@@ -6,6 +7,7 @@
 #include <cstdio>
 #include <utility>
 #include <string>
+#include <vector>
 
 namespace {
 bool require(bool condition, const char* message) {
@@ -133,6 +135,33 @@ int wmain() {
         passed = require(clients.DefaultChannels() == std::make_pair(3u, 5u) &&
             restored.configuredDefaultClientChannels.inputs == 3,
             "startup pushes the saved default channel count to clients") && passed;
+        controller.Stop();
+    }
+
+    {
+        // Saved executable-name connections are neither applied nor converted: one log line counts them.
+        AudioControllerConfiguration legacy;
+        legacy.clockSource = AudioClockSource::Software;
+        legacy.sampleRate = 48000;
+        legacy.bufferFrames = 256;
+        legacy.routes = {
+            {"kept", "physical:absent:input:1", "virtual:TimoxVasio:4294967295@1:input:1", 0.0, false},
+            {"old-1", "virtual:TimoxVasio:app:renoise.exe:output:1", "physical:absent:output:1", 0.0, false},
+            {"old-2", "physical:absent:input:2", "virtual:TimoxVasio:app:reaper.exe:input:2", 0.0, false}};
+        std::string error;
+        passed = require(AudioConfigurationStore(path).Save(legacy, error), "legacy route fixture is written") && passed;
+        VasioClientManager clients;
+        AudioController controller(clients, path);
+        std::vector<std::string> lines;
+        controller.SetEventSink([&lines](bool, const std::string& line) {
+            if (line.find("executable name") != std::string::npos) lines.push_back(line);
+        });
+        passed = require(controller.Start(), "controller starts with legacy routes") && passed;
+        const auto restored = controller.Snapshot();
+        passed = require(restored.configuredRoutes.size() == 1 && restored.configuredRoutes[0].id == "kept",
+            "saved executable-name routes are skipped, the process route is kept") && passed;
+        passed = require(lines.size() == 1 && lines[0].find('2') != std::string::npos,
+            "one log line names how many saved routes were skipped") && passed;
         controller.Stop();
     }
 

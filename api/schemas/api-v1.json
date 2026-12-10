@@ -25,7 +25,7 @@
   ],
   "definitions": {
     "routingEndpointKind": {"enum":["physical-input","physical-output","virtual-input","virtual-output","wasapi-capture","wasapi-render","native-source","native-destination"]},
-    "routingEndpointMetadata": {"type":"object","required":["id","kind","driverId","direction","channel","stereoPairId"],"properties":{"id":{"type":"string","minLength":1},"direction":{"enum":["input","output"]},"channel":{"type":"integer","minimum":1},"kind":{"$ref":"#/definitions/routingEndpointKind"},"driverId":{"type":["string","null"]},"stereoPairId":{"type":["string","null"],"description":"Identifier of the adjacent channel pair when applicable."},"processId":{"type":"integer","minimum":1},"processName":{"type":"string"},"bridgeId":{"type":"string"}},"additionalProperties":false},
+    "routingEndpointMetadata": {"type":"object","required":["id","kind","driverId","direction","channel","stereoPairId"],"properties":{"id":{"type":"string","minLength":1},"direction":{"enum":["input","output"]},"channel":{"type":"integer","minimum":1},"kind":{"$ref":"#/definitions/routingEndpointKind"},"driverId":{"type":["string","null"]},"stereoPairId":{"type":["string","null"],"description":"Identifier of the adjacent channel pair when applicable."},"processId":{"type":"integer","minimum":1},"processStart":{"type":"string","pattern":"^[1-9][0-9]*$","description":"Creation time of the owning process in FILETIME ticks, as routingProcessStart. With processId it identifies the process; a saved virtual port ID carries both as <pid>@<processStart>."},"processName":{"type":"string"},"bridgeId":{"type":"string"}},"additionalProperties":false},
     "routingCapabilities": {"type":"object","required":["softwareClock","routeCompatibility","meter"],"properties":{"softwareClock":{"type":"object","required":["sampleRate","bufferFrames"],"properties":{"sampleRate":{"type":"object","required":["minimum","maximum"],"properties":{"minimum":{"type":"integer","minimum":1},"maximum":{"type":"integer","minimum":1}},"additionalProperties":false},"bufferFrames":{"type":"object","required":["minimum","maximum"],"properties":{"minimum":{"type":"integer","minimum":1},"maximum":{"type":"integer","minimum":1}},"additionalProperties":false}},"additionalProperties":false},"routeCompatibility":{"type":"object","propertyNames":{"$ref":"#/definitions/routingEndpointKind"},"additionalProperties":{"type":"array","items":{"$ref":"#/definitions/routingEndpointKind"}}},"meter":{"type":"object","required":["presenceDbfs","floorDbfs","ceilingDbfs","floorLufs","ceilingLufs"],"properties":{"presenceDbfs":{"type":"number"},"floorDbfs":{"type":"number"},"ceilingDbfs":{"type":"number"},"floorLufs":{"type":"number"},"ceilingLufs":{"type":"number"}},"additionalProperties":false}},"additionalProperties":false},
     "connectionRecoveryPlan": {
       "type": [
@@ -989,6 +989,7 @@
         "driverId": {"type":["string","null"]},
         "stereoPairId": {"type":["string","null"],"description":"Identifier of the adjacent channel pair when applicable."},
         "processId": {"type":"integer","minimum":1},
+        "processStart": {"type":"string","pattern":"^[1-9][0-9]*$","description":"Creation time of the owning process in FILETIME ticks, as routingProcessStart. With processId it identifies the process; a saved virtual port ID carries both as <pid>@<processStart>."},
         "processName": {"type":"string"},
         "bridgeId": {"type":"string"}
       },
@@ -1179,7 +1180,7 @@
         "nativeAudio": {"$ref":"#/definitions/nativeAudio"},
         "defaultClientChannels": {"$ref":"#/definitions/defaultClientChannels"},
         "routes": { "type": "array", "items": { "$ref": "#/definitions/route" } },
-        "configuredRoutes": { "type": "array", "description": "All saved routes, including application routes waiting for a client with an active channel.", "items": { "$ref": "#/definitions/route" } },
+        "configuredRoutes": { "type": "array", "description": "All saved routes. A virtual port is saved as virtual:TimoxVasio:<pid>@<processStart>:<input|output>:<channel> and is active only while that process has the channel open; another process, even with the same executable name or a reused pid, never receives it.", "items": { "$ref": "#/definitions/route" } },
         "bufferHealth": { "oneOf": [{ "$ref": "#/definitions/bufferHealth" }, { "type": "null" }] },
         "performanceMeasurements": { "$ref": "#/definitions/performanceMeasurements" },
         "stereoPairs": { "type": "array", "items": { "$ref": "#/definitions/stereoPair" } },

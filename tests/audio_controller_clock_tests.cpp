@@ -185,7 +185,7 @@ int main() {
             settings.clockSource = AudioClockSource::Software;
             settings.physicalDriverId.reset();
             settings.routes.push_back({"saved-hardware", "physical:fake:input:1",
-                "virtual:TimoxVasio:app:absent.exe:input:1", 0.0, false});
+                "virtual:TimoxVasio:4294967295@1:input:1", 0.0, false});
             require(software.ApplyConfiguration(settings).success && !catalogState.opened,
                 "ASIO closes before software clock starts");
             require(software.Snapshot().routes.empty() && software.Snapshot().configuredRoutes.size() == 1,

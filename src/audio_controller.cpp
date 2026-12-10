@@ -1156,22 +1156,6 @@ void AudioController::Run() noexcept {
                         if (failed.lastError != applied.error) { failed.lastError = applied.error; SetStatus(failed); }
                     }
                 }
-                if (resolved.size() == desiredConfiguration_.routes.size()) {
-                    std::string migrationError;
-                    auto durable = PersistentRoutes::Encode(desiredConfiguration_.routes,
-                        clients, migrationError);
-                    if (migrationError.empty() &&
-                        !sameRoutes(durable, desiredConfiguration_.routes)) {
-                        auto updated = desiredConfiguration_;
-                        updated.routes = std::move(durable);
-                        if (configurationStore_.Save(updated, migrationError)) {
-                            desiredConfiguration_ = std::move(updated);
-                            auto status = Snapshot();
-                            status.configuredRoutes = desiredConfiguration_.routes;
-                            SetStatus(status);
-                        }
-                    }
-                }
             }
             if (beforeEvent)
                 for (const auto& change : DescribeAudioChanges(*beforeEvent, Snapshot()))
@@ -1242,7 +1226,7 @@ AudioControllerResult AudioController::ApplyOnWorker(
     try {
         std::string routeError;
         AudioControllerConfiguration durable = configuration;
-        durable.routes = PersistentRoutes::Encode(configuration.routes,
+        durable.routes = PersistentRoutes::ToDurable(configuration.routes,
             clients_.GetClientSnapshots(), routeError);
         if (!routeError.empty()) return {false, routeError};
         const auto live=ApplyPreparedLive(configuration,persist?&durable:nullptr);
@@ -1320,6 +1304,10 @@ void AudioController::RestoreConfigurationOnWorker() {
         SetStatus(failed);
         return;
     }
+    // Executable-name connections of earlier versions are neither applied nor converted.
+    if (const auto skipped = PersistentRoutes::DropLegacyVirtualRoutes(configuration.routes))
+        Log(false, "Skipped " + std::to_string(skipped) +
+            " saved connection(s) identified by an executable name; connections now belong to a process");
     desiredConfiguration_ = configuration;
     PushDefaultClientChannels(configuration.defaultClientChannels);
     const auto restored = ApplyConfigurationCore(configuration,true);
