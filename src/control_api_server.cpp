@@ -13,6 +13,8 @@
 #include "software_clock_limits.h"
 #include "persistent_routes.h"
 #include "graph_health.h"
+#include "graph_loops.h"
+#include "connection_churn.h"
 #include "declared_cables.h"
 #include "vasio_client_manager.h"
 #include "engine_diagnostics.h"
@@ -731,6 +733,8 @@ struct ControlApiServer::Impl {
         // their process) reaches every connection as routes.changed.
         const auto configurationRevision = std::to_string(controller.Snapshot().configurationRevision);
         std::optional<Json> routesChanged;
+        // A pair that became contested reaches every connection once as routes.contested.
+        const auto contestedSequence = controller.ContestedSequence();
         std::lock_guard<std::mutex> lock(connectionsMutex);
         for (const auto& connection : connections) {
             const auto changes = controller.EventsSince(connection->revision);
@@ -743,6 +747,13 @@ struct ControlApiServer::Impl {
                 if (!routesChanged)
                     routesChanged = Json{{"event", "routes.changed"}, {"payload", {{"routes", stateJson()["routes"]}}}};
                 connection->Send(*routesChanged);
+            }
+            if (connection->Wants("routes.contested") && connection->sent["routes.contested"] != std::to_string(contestedSequence)) {
+                const auto& sent = connection->sent["routes.contested"];
+                for (const auto& [sequence, contested] : controller.ContestedSince(sent.empty() ? 0 : std::stoull(sent)))
+                    if (sequence <= contestedSequence)
+                        connection->Send(Json{{"event", "routes.contested"}, {"payload", contestedJson(contested)}});
+                connection->sent["routes.contested"] = std::to_string(contestedSequence);
             }
             for (const auto& event : derived) {
                 if (!connection->Wants(event.name)) continue;
@@ -1177,6 +1188,14 @@ struct ControlApiServer::Impl {
         state["connectionPoints"] = std::move(points);
         state["routeHealth"] = std::move(routeHealth);
         state["nodeHealth"] = std::move(nodeHealth);
+        // Circuits and contested connections: detected and reported only, no command is blocked.
+        Json loops = Json::array();
+        for (const auto& loop : GraphLoops::Find(audio.configuredRoutes))
+            loops.push_back({{"nodeIds", loop.nodeIds}, {"routeIds", loop.routeIds}, {"hasExit", loop.hasExit}});
+        state["graphLoops"] = std::move(loops);
+        Json contested = Json::array();
+        for (const auto& entry : controller.ContestedConnections()) contested.push_back(contestedJson(entry));
+        state["contestedConnections"] = std::move(contested);
     }
 
     Json stateJson() const {
@@ -1347,6 +1366,36 @@ struct ControlApiServer::Impl {
                     "The route direction is not supported", "validate");
         }
         return std::nullopt;
+    }
+
+    // Origin of a command, for contested-connection detection only: the connection, with the clientId
+    // and pid of the client routing it published, if any.
+    ConnectionChurn::Origin originOf(std::uint64_t websocketId) const {
+        ConnectionChurn::Origin origin{"websocket", websocketId, std::nullopt, std::nullopt};
+        std::lock_guard<std::mutex> lock(clientRoutingMutex);
+        for (const auto& [clientId, routing] : clientRoutings)
+            if (routing.connectionId == websocketId) {
+                origin.clientId = clientId;
+                origin.pid = routing.payload.value("processId", std::uint32_t{0});
+                break;
+            }
+        return origin;
+    }
+
+    static Json originJson(const ConnectionChurn::Origin& origin) {
+        Json result{{"kind", origin.kind}};
+        if (origin.connectionId) result["connectionId"] = *origin.connectionId;
+        if (origin.clientId) result["clientId"] = *origin.clientId;
+        if (origin.pid) result["pid"] = *origin.pid;
+        return result;
+    }
+
+    static Json contestedJson(const ConnectionChurn::Contested& contested) {
+        Json origins = Json::array();
+        for (const auto& origin : contested.origins) origins.push_back(originJson(origin));
+        return Json{{"sourceEndpointId", contested.sourceEndpointId},
+            {"destinationEndpointId", contested.destinationEndpointId},
+            {"alternations", contested.alternations}, {"windowMs", contested.windowMs}, {"origins", std::move(origins)}};
     }
 
     Json applyCommand(const Json& request, std::uint64_t websocketId) {
@@ -1566,7 +1615,8 @@ struct ControlApiServer::Impl {
             if (!declaredRoutes.empty()) {
                 { std::lock_guard<std::mutex> lock(correlationMutex); correlationSelection.reset(); }
                 controller.StopCorrelation();
-                const auto added = controller.AddConnections(declaredRoutes);
+                const auto added = controller.AddConnections(declaredRoutes,
+                    {"websocket", websocketId, clientId, processId});
                 if (!added.success)
                     return errorEnvelope(id, "AUDIO_CONFIGURATION_FAILED", added.error, "apply");
                 controller.StopTestSignal();
@@ -1805,7 +1855,7 @@ struct ControlApiServer::Impl {
         controller.StopCorrelation();
         const auto applied = controller.ApplyConfiguration(configuration, expectedConfigurationRevision,
             !payload.contains("clockSource"), !payload.contains("wasapiBridges"),
-            true, !payload.contains("defaultClientChannels"));
+            true, !payload.contains("defaultClientChannels"), originOf(websocketId));
         if (!applied.success) {
             diagnostics.Write(applied.conflict ? EngineDiagnostics::Level::Info :
                 EngineDiagnostics::Level::Error, "audio", applied.error);
@@ -2143,6 +2193,7 @@ struct ControlApiServer::Impl {
                     const auto state = controller.Snapshot();
                     connection->revision = state.revision;
                     connection->sent["routes.changed"] = std::to_string(state.configurationRevision);
+                    connection->sent["routes.contested"] = std::to_string(controller.ContestedSequence());
                     if (connection->Wants("engine.status")) connection->Send(statusEvent(state));
                     for (const auto& event : derivedEvents()) {
                         if (!connection->Wants(event.name)) continue;

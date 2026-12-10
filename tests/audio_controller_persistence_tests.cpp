@@ -368,6 +368,48 @@ int wmain() {
         controller.Stop();
     }
 
+    {
+        // Two API connections create and destroy the same connection: reported as contested, never blocked.
+        AudioControllerConfiguration without;
+        without.clockSource = AudioClockSource::Software;
+        without.sampleRate = 48000;
+        without.bufferFrames = 256;
+        std::string error;
+        passed = require(AudioConfigurationStore(path).Save(without, error), "contested fixture is written") && passed;
+        auto with = without;
+        with.routes = {{"r", "physical:absent:input:1", "physical:absent:output:1", 0.0, false}};
+        VasioClientManager clients;
+        AudioController controller(clients, path);
+        std::mutex linesMutex;
+        std::vector<std::string> lines;
+        controller.SetEventSink([&](bool, const std::string& line) {
+            std::lock_guard<std::mutex> lock(linesMutex);
+            lines.push_back(line);
+        });
+        passed = require(controller.Start(), "controller starts for contested connections") && passed;
+        const ConnectionChurn::Origin first{"websocket", 1, std::nullopt, std::nullopt};
+        const ConnectionChurn::Origin second{"websocket", 2, std::string("relay"), 77u};
+        bool allApplied = true;
+        for (int index = 0; index < 5; ++index)
+            allApplied = controller.ApplyConfiguration(index % 2 ? without : with, std::nullopt, false, false, true, true,
+                index % 2 ? second : first).success && allApplied;
+        passed = require(allApplied, "the detection blocks no command") && passed;
+        const auto contested = controller.ContestedConnections();
+        passed = require(contested.size() == 1 && contested[0].sourceEndpointId == "physical:absent:input:1" &&
+            contested[0].alternations == 4 && contested[0].origins.size() == 2,
+            "the connection is listed in contestedConnections") && passed;
+        const auto events = controller.ContestedSince(0);
+        passed = require(events.size() == 1 && events[0].first == controller.ContestedSequence(),
+            "one routes.contested event when it becomes contested") && passed;
+        std::size_t journal = 0;
+        {
+            std::lock_guard<std::mutex> lock(linesMutex);
+            for (const auto& line : lines) journal += line.rfind("Connexion disput\xC3\xA9" "e : ", 0) == 0;
+        }
+        passed = require(journal == 1, "one journal line when it becomes contested") && passed;
+        controller.Stop();
+    }
+
     passed = require(writeMalformedConfiguration(path), "malformed startup fixture is written") && passed;
     {
         VasioClientManager clients;

@@ -762,6 +762,22 @@ if(WIN32)
     target_link_libraries(DeclaredCablesTests PRIVATE ole32)
     add_test(NAME DeclaredCablesTests COMMAND DeclaredCablesTests)
 
+    add_executable(GraphLoopsTests
+        ${CMAKE_SOURCE_DIR}/tests/graph_loops_tests.cpp
+        ${SRC_DIR}/audio_transport.cpp
+    )
+    target_include_directories(GraphLoopsTests PRIVATE ${INCLUDE_DIR} ${SRC_DIR})
+    target_link_libraries(GraphLoopsTests PRIVATE ole32)
+    add_test(NAME GraphLoopsTests COMMAND GraphLoopsTests)
+
+    add_executable(ConnectionChurnTests
+        ${CMAKE_SOURCE_DIR}/tests/connection_churn_tests.cpp
+        ${SRC_DIR}/audio_transport.cpp
+    )
+    target_include_directories(ConnectionChurnTests PRIVATE ${INCLUDE_DIR} ${SRC_DIR})
+    target_link_libraries(ConnectionChurnTests PRIVATE ole32)
+    add_test(NAME ConnectionChurnTests COMMAND ConnectionChurnTests)
+
     add_executable(EngineDiagnosticsTests
         ${CMAKE_SOURCE_DIR}/tests/engine_diagnostics_tests.cpp
         ${SRC_DIR}/engine_diagnostics.cpp

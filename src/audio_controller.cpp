@@ -773,9 +773,9 @@ AudioControllerResult AudioController::SetPerformanceMeasurementsEnabled(bool en
 AudioControllerResult AudioController::ApplyConfiguration(
     const AudioControllerConfiguration& configuration,
     std::optional<std::uint64_t> expectedConfigurationRevision, bool preserveClockSource,bool preserveWasapiBridges,
-    bool preserveNativeAudio, bool preserveDefaultClientChannels) {
+    bool preserveNativeAudio, bool preserveDefaultClientChannels, const ConnectionChurn::Origin& origin) {
     try {
-        return InvokeDriver([this, configuration, expectedConfigurationRevision, preserveClockSource,preserveWasapiBridges,preserveNativeAudio,preserveDefaultClientChannels] {
+        return InvokeDriver([this, configuration, expectedConfigurationRevision, preserveClockSource,preserveWasapiBridges,preserveNativeAudio,preserveDefaultClientChannels,origin] {
             if (!blockingError_.empty()) return AudioControllerResult{false, blockingError_};
             if (expectedConfigurationRevision &&
                 *expectedConfigurationRevision != configurationRevision_)
@@ -786,16 +786,17 @@ AudioControllerResult AudioController::ApplyConfiguration(
             if (preserveWasapiBridges) effective.wasapiBridges=desiredConfiguration_.wasapiBridges;
             if (preserveNativeAudio) effective.nativeAudio=desiredConfiguration_.nativeAudio;
             if (preserveDefaultClientChannels) effective.defaultClientChannels=desiredConfiguration_.defaultClientChannels;
-            return ApplyOnWorker(effective);
+            return ApplyOnWorker(effective, true, origin);
         });
     } catch (const std::exception& exception) {
         return {false, exception.what()};
     }
 }
 
-AudioControllerResult AudioController::AddConnections(const std::vector<AudioRoute>& routes) {
+AudioControllerResult AudioController::AddConnections(const std::vector<AudioRoute>& routes,
+        const ConnectionChurn::Origin& origin) {
     try {
-        return InvokeDriver([this, routes] {
+        return InvokeDriver([this, routes, origin] {
             if (!blockingError_.empty()) return AudioControllerResult{false, blockingError_};
             std::vector<DeclaredCables::Cable> cables;
             for (const auto& route : routes)
@@ -812,7 +813,7 @@ AudioControllerResult AudioController::AddConnections(const std::vector<AudioRou
                     effective.routes.push_back(route);
                     ++next;
                 }
-            return ApplyOnWorker(effective);
+            return ApplyOnWorker(effective, true, origin);
         });
     } catch (const std::exception& exception) {
         return {false, exception.what()};
@@ -1249,7 +1250,7 @@ void AudioController::RestoreApplicationProfilesOnWorker() {
 }
 
 AudioControllerResult AudioController::ApplyOnWorker(
-    const AudioControllerConfiguration& configuration, bool persist) {
+    const AudioControllerConfiguration& configuration, bool persist, const ConnectionChurn::Origin& origin) {
     const auto previous=Snapshot();
     const auto oldConfiguration=desiredConfiguration_;
     // Keep the exclusive native owner alive across a master reconstruction.
@@ -1315,6 +1316,7 @@ AudioControllerResult AudioController::ApplyOnWorker(
             retainedNative->StopAfterQuiescence(NativeAudioManager::Clock::now());
             retainedNative.reset();
         }
+        RecordChurnOnWorker(oldConfiguration.routes, origin);
         auto status = Snapshot();
         status.configuredRoutes = desiredConfiguration_.routes;
         status.configuredWasapiBridges=desiredConfiguration_.wasapiBridges;
@@ -1402,12 +1404,46 @@ void AudioController::DestroyConnectionsOnWorker(
         Log(true, "Connections of an ended process could not be removed from the saved configuration: " + error);
         return;
     }
+    const auto before = std::move(desiredConfiguration_.routes);
     desiredConfiguration_ = std::move(configuration);
     ++configurationRevision_;
     for (const auto& line : lines) Log(false, line);
+    RecordChurnOnWorker(before, {});
     auto status = Snapshot();
     status.configuredRoutes = desiredConfiguration_.routes;
     SetStatus(status);
+}
+
+void AudioController::RecordChurnOnWorker(const std::vector<AudioRoute>& before,
+        const ConnectionChurn::Origin& origin) {
+    std::vector<ConnectionChurn::Contested> became;
+    {
+        std::lock_guard<std::mutex> lock(churnMutex_);
+        became = churn_.Record(before, desiredConfiguration_.routes, origin, ConnectionChurn::Clock::now());
+        for (const auto& contested : became) {
+            contestedEvents_.emplace_back(++contestedSequence_, contested);
+            if (contestedEvents_.size() > 64) contestedEvents_.pop_front();
+        }
+    }
+    for (const auto& contested : became) Log(false, ConnectionChurn::LogLine(contested));
+}
+
+std::vector<ConnectionChurn::Contested> AudioController::ContestedConnections() const {
+    std::lock_guard<std::mutex> lock(churnMutex_);
+    return churn_.Current(ConnectionChurn::Clock::now());
+}
+
+std::vector<std::pair<std::uint64_t, ConnectionChurn::Contested>> AudioController::ContestedSince(
+        std::uint64_t sequence) const {
+    std::lock_guard<std::mutex> lock(churnMutex_);
+    std::vector<std::pair<std::uint64_t, ConnectionChurn::Contested>> result;
+    for (const auto& event : contestedEvents_) if (event.first > sequence) result.push_back(event);
+    return result;
+}
+
+std::uint64_t AudioController::ContestedSequence() const {
+    std::lock_guard<std::mutex> lock(churnMutex_);
+    return contestedSequence_;
 }
 
 AudioControllerResult AudioController::ApplyConfigurationCore(

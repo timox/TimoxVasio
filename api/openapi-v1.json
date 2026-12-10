@@ -386,7 +386,7 @@
         "summary": "Read the confirmed engine state and complete routing configuration",
         "responses": {
           "200": {
-            "description": "Current engine state, inventory, routes, read-only nativeAudio status and the latest physical ASIO buffer observation window (null until observed). nativeAudio distinguishes fixed native PCM32 stereo 48000 Hz from graphFormat (null unless running); epoch and wireGeneration are decimal strings. Native activation is not accepted by configuration.apply pending authenticated API integration. connectionPoints lists each connection point as available (open or present, even when it already carries connections) or unavailable with its reason; routeHealth reports each configured route as active, dead, orphan, duplicate or unusable with its reason; nodeHealth reports each process, physical driver and bridge as alive or dead. They are reported only; the engine destroys nothing.",
+            "description": "Current engine state, inventory, routes, read-only nativeAudio status and the latest physical ASIO buffer observation window (null until observed). nativeAudio distinguishes fixed native PCM32 stereo 48000 Hz from graphFormat (null unless running); epoch and wireGeneration are decimal strings. Native activation is not accepted by configuration.apply pending authenticated API integration. connectionPoints lists each connection point as available (open or present, even when it already carries connections) or unavailable with its reason; routeHealth reports each configured route as active, dead, orphan, duplicate or unusable with its reason; nodeHealth reports each process, physical driver and bridge as alive or dead. graphLoops lists the circuits of the configured graph with whether each reaches an output; contestedConnections lists the pairs created and destroyed at least 3 times in 10 s by at least two origins (also sent once as the routes.contested event). They are reported only; the engine destroys nothing and blocks no command.",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/State" } } }
           },
           "500": { "$ref": "#/components/responses/ServerError" }
@@ -488,7 +488,7 @@
             ]
           },
           "commands": ["engine.start", "engine.stop", "configuration.apply", "audio.correlation.start", "audio.correlation.stop", "audio.testSignal.start", "audio.testSignal.stop", "audio.recording.start", "audio.recording.stop", "client.routing.publish", "performance.measurements.set", "pwar.client.start", "pwar.client.stop"],
-          "events": ["engine.status", "devices.changed", "clients.activity", "audio.performance", "routes.changed", "audio.meter", "audio.stereoPairs.changed", "audio.correlation", "audio.testSignal.changed", "audio.recording.changed", "client.routing.changed", "pwar.client.status", "connection.recovery.changed", "engine.error"]
+          "events": ["engine.status", "devices.changed", "clients.activity", "audio.performance", "routes.changed", "routes.contested", "audio.meter", "audio.stereoPairs.changed", "audio.correlation", "audio.testSignal.changed", "audio.recording.changed", "client.routing.changed", "pwar.client.status", "connection.recovery.changed", "engine.error"]
         }
       }
     }

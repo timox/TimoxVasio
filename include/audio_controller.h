@@ -5,6 +5,7 @@
 #include "application_profile.h"
 #include "application_profile_store.h"
 #include "audio_configuration_store.h"
+#include "connection_churn.h"
 #include "audio_clock_host.h"
 #include "realtime_callback_slot.h"
 #include "routing_graph.h"
@@ -154,10 +155,17 @@ public:
     AudioControllerResult ApplyConfiguration(const AudioControllerConfiguration& configuration,
         std::optional<std::uint64_t> expectedConfigurationRevision = std::nullopt,
         bool preserveClockSource = false, bool preserveWasapiBridges = false,
-        bool preserveNativeAudio = true, bool preserveDefaultClientChannels = true);
+        bool preserveNativeAudio = true, bool preserveDefaultClientChannels = true,
+        const ConnectionChurn::Origin& origin = {});
     // Appends the connections absent from the saved configuration (compared canonically) in one new
     // revision; none absent, no revision. The caller has validated their ends.
-    AudioControllerResult AddConnections(const std::vector<AudioRoute>& routes);
+    AudioControllerResult AddConnections(const std::vector<AudioRoute>& routes,
+        const ConnectionChurn::Origin& origin = {});
+    // Connections created and destroyed again and again by several origins (reported, never blocked).
+    std::vector<ConnectionChurn::Contested> ContestedConnections() const;
+    // Each pair that became contested, numbered from 1; ContestedSequence is the latest number.
+    std::vector<std::pair<std::uint64_t, ConnectionChurn::Contested>> ContestedSince(std::uint64_t sequence) const;
+    std::uint64_t ContestedSequence() const;
     AudioControllerResult StartAudio();
     AudioControllerResult ResetAudio();
     AudioControllerResult StopAudio();
@@ -237,7 +245,10 @@ private:
 
     void Run() noexcept;
     AudioControllerResult ApplyOnWorker(const AudioControllerConfiguration& configuration,
-                                        bool persist = true);
+                                        bool persist = true, const ConnectionChurn::Origin& origin = {});
+    // Records the creations and destructions from `before` to the saved routes; logs and numbers the
+    // pairs that became contested. Call before SetStatus so the status listener sees them.
+    void RecordChurnOnWorker(const std::vector<AudioRoute>& before, const ConnectionChurn::Origin& origin);
     void RestoreConfigurationOnWorker();
     // Removes every connection with an end on a process that endedName names (it returns the
     // process's display name), in one new saved revision, one log line per connection.
@@ -252,6 +263,10 @@ private:
     ApplicationProfileStore applicationProfileStore_;
     AudioControllerConfiguration desiredConfiguration_;
     std::uint64_t configurationRevision_ = 0; // Controller worker only.
+    mutable std::mutex churnMutex_;
+    ConnectionChurn::Tracker churn_;
+    std::deque<std::pair<std::uint64_t, ConnectionChurn::Contested>> contestedEvents_; // the last 64
+    std::uint64_t contestedSequence_ = 0;
     bool audioStoppedByCommand_ = false;
     std::vector<ApplicationProfile> applicationProfiles_ = ApplicationProfileStore::DefaultProfiles();
     std::string applicationProfilesError_;

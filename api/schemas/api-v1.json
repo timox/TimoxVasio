@@ -1200,6 +1200,40 @@
       },
       "additionalProperties": false
     },
+    "graphLoop": {
+      "type": "object",
+      "required": ["nodeIds", "routeIds", "hasExit"],
+      "properties": {
+        "nodeIds": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "The nodes of the circuit, with the nodeHealth ids, sorted." },
+        "routeIds": { "type": "array", "items": { "type": "string" }, "description": "Configured routes whose two ends are in the circuit, in configuredRoutes order." },
+        "hasExit": { "type": "boolean", "description": "Whether a node of the circuit reaches an exit: a physical output, a render bridge or the Windows output." }
+      },
+      "additionalProperties": false
+    },
+    "connectionOrigin": {
+      "type": "object",
+      "required": ["kind"],
+      "description": "Who created or destroyed a connection. Used only to detect disputes, never as ownership.",
+      "properties": {
+        "kind": { "enum": ["websocket", "http", "engine"], "description": "engine: the engine destroyed the connection itself (its process ended)." },
+        "connectionId": { "type": "integer", "minimum": 1, "description": "The WebSocket connection, for kind websocket." },
+        "clientId": { "type": "string", "description": "clientId of the client routing this connection published, if any." },
+        "pid": { "type": "integer", "minimum": 0, "description": "processId of the client routing this connection published, if any." }
+      },
+      "additionalProperties": false
+    },
+    "contestedConnection": {
+      "type": "object",
+      "required": ["sourceEndpointId", "destinationEndpointId", "alternations", "windowMs", "origins"],
+      "properties": {
+        "sourceEndpointId": { "type": "string", "minLength": 1, "description": "Stored form of the source." },
+        "destinationEndpointId": { "type": "string", "minLength": 1, "description": "Stored form of the destination." },
+        "alternations": { "type": "integer", "minimum": 3, "description": "Creations followed by a destruction, or the reverse, within the window." },
+        "windowMs": { "type": "integer", "minimum": 1 },
+        "origins": { "type": "array", "minItems": 2, "items": { "$ref": "#/definitions/connectionOrigin" } }
+      },
+      "additionalProperties": false
+    },
     "state": {
       "type": "object",
       "required": ["apiVersion", "engine", "physicalDrivers", "virtualDrivers", "routes", "configuredRoutes", "stereoPairs", "bufferHealth", "performanceMeasurements", "testSignal", "clientRoutings"],
@@ -1227,6 +1261,8 @@
         "connectionPoints": { "type": "array", "description": "Every point a connection can use. A point is available while it exists now (a channel its process has open, a present physical or bridge channel), even when it already carries connections (connections accumulate; there is no occupied state). A channel or port that a configured route names but that is not open or present is unavailable, with its reason; other closed channels are not listed.", "items": { "$ref": "#/definitions/connectionPoint" } },
         "routeHealth": { "type": "array", "description": "One entry per configuredRoutes item, evaluated in this order, first match wins: duplicate (same source and destination as an earlier route; the first one keeps its own health), dead (its virtual port's process pid@processStart is no longer attached), orphan (an end is neither a virtual port nor present now, or cannot be parsed), unusable (the process is alive but the channel is not open now), otherwise active. Reported only: the engine destroys nothing.", "items": { "$ref": "#/definitions/routeHealth" } },
         "nodeHealth": { "type": "array", "description": "One entry per TimoxVasio process attached or named by a configured route, per physical driver and per bridge. nodeId carries its kind so ids never collide: process:<pid>@<processStart> (process:<pid> if a route names a process without its start), physical:<driverId> or bridge:<bridgeId>. A configured bridge that is not running is dead with its state as reason, and its routes are unusable, never orphan; the same holds for the fixed native:windows ports.", "items": { "$ref": "#/definitions/nodeHealth" } },
+        "graphLoops": { "type": "array", "description": "Circuits of the configured graph: strongly connected nodes (two or more, or one node routed to itself). A TimoxVasio process transmits its inputs to its outputs; a physical driver, a bridge and native Windows audio have a source side and a sink side, and the sink does not feed the source. Detected and reported only: no command is blocked.", "items": { "$ref": "#/definitions/graphLoop" } },
+        "contestedConnections": { "type": "array", "description": "Pairs of points created and destroyed at least 3 times (alternations) within the last 10 s by at least two different origins. A pair leaves the list once fewer than 3 alternations remain in the window. Detected and reported only: no command is blocked.", "items": { "$ref": "#/definitions/contestedConnection" } },
         "clientRoutingsRevision": { "type": "integer", "minimum": 0, "description": "Increases on each publication, closed publisher connection and exit of a followed attachment process." },
         "clientRoutings": { "type": "array", "items": { "$ref": "#/definitions/clientRoutingReport" } }
       },
@@ -1712,6 +1748,16 @@
               "properties": { "connectionRecoveryRevision": { "type": "integer", "minimum": 0 } },
               "additionalProperties": false
             }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["event", "payload"],
+          "description": "Sent once when a pair of points becomes contested (see contestedConnections), not on each later alternation of the same episode. The engine also writes the journal line Connexion disput\u00e9e : <source> \u2192 <destination> (...). Nothing is blocked.",
+          "properties": {
+            "event": { "const": "routes.contested" },
+            "payload": { "$ref": "#/definitions/contestedConnection" }
           },
           "additionalProperties": false
         },
