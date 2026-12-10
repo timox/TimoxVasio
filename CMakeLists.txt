@@ -746,6 +746,14 @@ if(WIN32)
     target_include_directories(PersistentRoutesTests PRIVATE ${INCLUDE_DIR} ${SRC_DIR})
     target_link_libraries(PersistentRoutesTests PRIVATE ole32)
 
+    add_executable(GraphHealthTests
+        ${CMAKE_SOURCE_DIR}/tests/graph_health_tests.cpp
+        ${SRC_DIR}/audio_transport.cpp
+    )
+    target_include_directories(GraphHealthTests PRIVATE ${INCLUDE_DIR} ${SRC_DIR})
+    target_link_libraries(GraphHealthTests PRIVATE ole32)
+    add_test(NAME GraphHealthTests COMMAND GraphHealthTests)
+
     add_executable(EngineDiagnosticsTests
         ${CMAKE_SOURCE_DIR}/tests/engine_diagnostics_tests.cpp
         ${SRC_DIR}/engine_diagnostics.cpp

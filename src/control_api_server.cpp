@@ -12,6 +12,7 @@
 #include "routing_graph.h"
 #include "software_clock_limits.h"
 #include "persistent_routes.h"
+#include "graph_health.h"
 #include "vasio_client_manager.h"
 #include "engine_diagnostics.h"
 #include "pwar_configuration_store.h"
@@ -1095,6 +1096,67 @@ struct ControlApiServer::Impl {
                 {"sampleEveryCallbacks", 16}, {"window", std::move(measurementWindow)}}}};
     }
 
+    // Connection points and health of the configured graph. Reported only: nothing is destroyed here.
+    void addGraphHealth(Json& state, const AudioControllerSnapshot& audio,
+                        const std::vector<VasioClientSnapshot>& attachedClients) const {
+        GraphHealth::Snapshot snapshot;
+        snapshot.clients = attachedClients;
+        snapshot.routes = audio.configuredRoutes;
+        snapshot.present.insert("test-signal:source");
+        const auto addEndpoints = [&snapshot](const Json& list) {
+            for (const auto& item : list) snapshot.present.insert(item["id"].get<std::string>());
+        };
+        const auto inventory = driversJson();
+        for (const auto& driver : inventory["physicalDrivers"]) {
+            addEndpoints(driver["inputEndpoints"]);
+            addEndpoints(driver["outputEndpoints"]);
+        }
+        for (const auto& bridge : wasapiBridgesJson(audio)) {
+            addEndpoints(bridge["inputEndpoints"]);
+            addEndpoints(bridge["outputEndpoints"]);
+        }
+        for (const auto& route : audio.routes) {
+            snapshot.present.insert(route.sourceEndpointId);
+            snapshot.present.insert(route.destinationEndpointId);
+        }
+        const auto pointJson = [](const GraphHealth::ConnectionPoint& point, Json owner) {
+            Json result{{"owner", std::move(owner)}, {"endpointId", point.endpointId}, {"direction", point.direction},
+                {"channel", point.channel}, {"state", GraphHealth::PointStateName(point.state)},
+                {"routeIds", point.routeIds}};
+            if (point.reason) result["reason"] = *point.reason;
+            return result;
+        };
+        Json points = Json::array();
+        std::set<std::pair<std::uint32_t, std::uint64_t>> processes;
+        for (const auto& client : attachedClients) {
+            const auto identity = IdentityOf(client);
+            processes.emplace(identity.pid, identity.processStart);
+        }
+        for (const auto& route : audio.configuredRoutes)
+            for (const auto& id : {route.sourceEndpointId, route.destinationEndpointId})
+                if (const auto port = PersistentRoutes::Detail::parseVirtual(id); port && port->processStart)
+                    processes.emplace(port->pid, *port->processStart);
+        for (const auto& [pid, processStart] : processes)
+            for (const auto& point : GraphHealth::ConnectionPointsFor({pid, processStart}, snapshot))
+                points.push_back(pointJson(point, {{"pid", pid}, {"processStart", std::to_string(processStart)}}));
+        for (const auto& point : GraphHealth::ConnectionPointsForDevices(snapshot)) {
+            const auto owner = point.endpointId.substr(0, point.endpointId.rfind(':', point.endpointId.rfind(':') - 1));
+            points.push_back(pointJson(point, owner.rfind("physical:", 0) == 0 ?
+                Json{{"physicalDriverId", owner.substr(9)}} : Json{{"bridgeId", owner.substr(7)}}));
+        }
+        Json routeHealth = Json::array();
+        for (const auto& report : GraphHealth::AssessRoutes(audio.configuredRoutes, snapshot))
+            routeHealth.push_back({{"routeId", report.routeId}, {"state", GraphHealth::RouteHealthName(report.health)},
+                {"reason", report.reason}});
+        Json nodeHealth = Json::array();
+        for (const auto& node : GraphHealth::AssessNodes(snapshot))
+            nodeHealth.push_back({{"nodeId", node.nodeId}, {"state", node.alive ? "alive" : "dead"},
+                {"reason", node.reason}});
+        state["connectionPoints"] = std::move(points);
+        state["routeHealth"] = std::move(routeHealth);
+        state["nodeHealth"] = std::move(nodeHealth);
+    }
+
     Json stateJson() const {
         auto performance = performanceJson();
         const auto state = controller.Snapshot();
@@ -1135,7 +1197,7 @@ struct ControlApiServer::Impl {
 #if defined(TIMOX_ENGINE_MIDI)
         capabilities["midiPatchbay"] = midi != nullptr;
 #endif
-        return Json{{"apiVersion", "1.1"}, {"configurationRevision", state.configurationRevision},
+        Json result{{"apiVersion", "1.1"}, {"configurationRevision", state.configurationRevision},
             {"capabilities", std::move(capabilities)},
             {"routeEndpoints", std::move(routeEndpoints)},
             {"engine", {{"state", driverNotResponding ? std::string("error") : state.state}, {"version", TIMOX_ENGINE_VERSION},
@@ -1158,6 +1220,8 @@ struct ControlApiServer::Impl {
             {"recording", recordingJson()},
             {"clientRoutingsRevision", clientRoutingsRevision.load()},
             {"clientRoutings", clientRoutingsJson()}};
+        addGraphHealth(result, state, routeClients);
+        return result;
     }
 
     Json recordingJson() const {
@@ -1570,6 +1634,11 @@ struct ControlApiServer::Impl {
                 item["gainDb"].get<double>(), item["mute"].get<bool>()});
         }
 
+        if (const auto duplicate = GraphHealth::FirstDuplicate(configuration.routes); duplicate >= 0)
+            return errorEnvelope(id, "DUPLICATE_CONNECTION",
+                "Connection " + configuration.routes[duplicate].id + " has the same source and destination as an earlier connection",
+                "validate");
+
         std::unordered_map<std::string, RoutingEndpointType> endpointTypes;
         endpointTypes.emplace("test-signal:source", RoutingEndpointType::VirtualOutput);
         const auto inventory = driversJson();
@@ -1643,8 +1712,11 @@ struct ControlApiServer::Impl {
             if (source == endpointTypes.end() || destination == endpointTypes.end()) {
                 const auto& missing = source == endpointTypes.end()
                     ? route.sourceEndpointId : route.destinationEndpointId;
-                return errorEnvelope(id, "UNKNOWN_ENDPOINT",
-                    PersistentRoutes::UnavailablePortError(route.id, missing), "validate");
+                return errorEnvelope(id, "ENDPOINT_UNAVAILABLE",
+                    PersistentRoutes::UnavailablePortError(route.id, missing) +
+                    (PersistentRoutes::Detail::parseVirtual(missing)
+                        ? " (the channel is not open by its process)" : " (the endpoint does not exist now)"),
+                    "validate");
             }
             if (!RoutingGraph::SupportsLink(source->second, destination->second))
                 return errorEnvelope(id, "INVALID_ROUTE_DIRECTION",

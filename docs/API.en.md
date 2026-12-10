@@ -150,7 +150,8 @@ Codes are stable; messages can be localized:
 | Code | Meaning |
 | --- | --- |
 | `INVALID_CONFIGURATION` | Missing fields or malformed configuration |
-| `UNKNOWN_ENDPOINT` | Endpoint absent from the current inventory |
+| `ENDPOINT_UNAVAILABLE` | Endpoint absent from the current inventory, or a virtual port not open by its process (the reason is in the message) |
+| `DUPLICATE_CONNECTION` | Two connections have the same source and destination |
 | `INVALID_ROUTE_DIRECTION` | Route is not one of the three allowed types |
 | `UNSUPPORTED_SAMPLE_RATE` | Selected physical driver does not accept the rate |
 | `UNSUPPORTED_BUFFER_SIZE` | Driver refuses the requested frame count |

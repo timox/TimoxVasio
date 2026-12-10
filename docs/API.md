@@ -223,7 +223,8 @@ Les codes d’erreur sont stables et leur texte peut être localisé :
 | Code | Signification |
 |---|---|
 | `INVALID_CONFIGURATION` | Champs manquants ou configuration mal formée |
-| `UNKNOWN_ENDPOINT` | Une extrémité n’existe pas dans l’inventaire courant |
+| `ENDPOINT_UNAVAILABLE` | Une extrémité n’existe pas dans l’inventaire courant, ou un port virtuel n’est pas ouvert par son processus (raison dans le message) |
+| `DUPLICATE_CONNECTION` | Deux connexions ont la même source et la même destination |
 | `INVALID_ROUTE_DIRECTION` | Le lien n’est pas l’un des trois types autorisés |
 | `UNSUPPORTED_SAMPLE_RATE` | Le taux n’est pas accepté par le pilote ASIO physique choisi |
 | `UNSUPPORTED_BUFFER_SIZE` | Le pilote refuse le nombre de frames demandé |

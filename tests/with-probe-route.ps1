@@ -71,7 +71,7 @@ function Restore-Configuration($Configuration) {
     for ($attempt = 1; $attempt -le 10; $attempt++) {
         try { Invoke-ConfigurationApply $Configuration; return }
         catch {
-            if ($attempt -eq 10 -or $_.Exception.Message -notmatch 'UNKNOWN_ENDPOINT') { throw }
+            if ($attempt -eq 10 -or $_.Exception.Message -notmatch 'ENDPOINT_UNAVAILABLE') { throw }
             Start-Sleep -Milliseconds 300
         }
     }
