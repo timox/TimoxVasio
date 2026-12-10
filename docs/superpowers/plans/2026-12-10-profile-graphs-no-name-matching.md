@@ -37,7 +37,7 @@
 - Règle d'interface (AGENTS.md) : rien de contextuel dans la navigation gauche ; les actions viennent des menus contextuels (fond, processus, câble) ; les formulaires s'ouvrent en modale ; pas de panneau permanent.
 - Provenance : tout binaire livré vérifié par chemin, horodatage, SHA-256 ; build officiel `scripts/build-unified-preview.ps1 -UsePinnedDriver -Package`.
 - Ne pas lancer `ApplicationProfilesApiTests` ni aucun test qui démarre un second moteur pendant que `TimoxVirtualAsioEngine.exe` tourne (garde `tests/live_engine_guard.h`, code 77).
-- Le pilote change de disposition mémoire partagée : incrément de version de layout obligatoire, pilote et moteur livrés ensemble.
+- Le pilote change de disposition mémoire partagée : incrément de version de layout obligatoire, pilote et moteur livrés ensemble ; le pilote passe en 1.2.9 et est réépinglé (tâche 11).
 
 ## Points ouverts (à trancher par l'utilisateur avant la tâche concernée)
 
@@ -268,3 +268,17 @@
 ### Task 10: (dépôt séparé, accord explicite requis) relais SC-VST
 - [ ] `SC-VST/relay/routing.h` : identifiants `virtual:TimoxVasio:<pid>…` au lieu de `app:<exe>[:routingInstance]` (:79-87) ; `findClient` par `pid` + `processStart`, plus par nom (:70-77) ; retirer l'exclusivité « Input already routed » (:331-335, O5) ; créer ses connexions soit en les déclarant par `cables` dans sa publication, soit par les autres commandes de l'API (O4).
 
+
+### Task 11: pilote 1.2.9 — version, build depuis les sources, nouvel épinglage
+
+La tâche 1 change la disposition de la mémoire partagée : le pilote 1.2.8 épinglé est incompatible avec le nouveau moteur. Le Setup doit embarquer un pilote reconstruit.
+
+**Files:**
+- Modify: `src/driver_version.h` (1.2.9.0), `AGENTS.md`, `docs/INSTALL.md`, `docs/INSTALL.en.md`, `gui/assets/installer.nsh`, `gui/scripts/build-driver-archive.ps1`, `gui/scripts/release-metadata.cjs`, `gui/src/release-info.js`, `install/Installer TimoxVasio.bat`, `install/build_and_install.bat`, `install/driver-archive-README*.md`, `install/register_drivers.ps1`, `install/setup-driver.ps1` (chemin `C:\Program Files\Steinberg\VirtualASIO\1.2.9\TimoxVasio.dll`, archive `TimoxVasio Driver 1.2.9.zip`)
+- Modify: `gui/artifacts.lock.json` (artefact `driver` et `release.driver.sha256` = empreinte du pilote construit)
+- Build: `scripts/build-unified-preview.ps1 -Package` **sans** `-UsePinnedDriver` pour construire le pilote depuis les sources (`build_driver_110`), puis épingler son SHA-256 ; les builds suivants reprennent `-UsePinnedDriver`.
+
+- [ ] Vérifier qu'aucune référence 1.2.8 ne subsiste hors notes de version et CHANGELOG (`git grep -n "1\.2\.8"`).
+- [ ] Build officiel ; vérifier chemin, horodatage et SHA-256 du pilote dans `build_driver_110\Release`, dans le Setup et dans l'archive ZIP (règle de provenance d'AGENTS.md) ; `verify-artifacts --packaged` passe.
+- [ ] Test : le moteur refuse un client dont la version de disposition est l'ancienne (pilote 1.2.8 encore chargé dans une application) et l'inscrit au journal, sans planter ni bloquer `init()` de l'application.
+- [ ] Commit : `driver 1.2.9: engine-announced channel counts; pin the rebuilt driver`.
