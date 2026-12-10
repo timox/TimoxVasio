@@ -1144,6 +1144,8 @@ struct ControlApiServer::Impl {
             {"configuredWasapiBridges", wasapiConfigurationsJson(state.configuredWasapiBridges)},
             {"wasapiBridges", wasapiBridgesJson(state)},
             {"nativeAudio", NativeAudioApiJson(state.nativeAudio)},
+            {"defaultClientChannels", {{"inputs", state.configuredDefaultClientChannels.inputs},
+                                       {"outputs", state.configuredDefaultClientChannels.outputs}}},
             {"bufferHealth", std::move(performance["bufferHealth"])},
             {"performanceMeasurements", std::move(performance["performanceMeasurements"])},
             {"routes", std::move(routes)}, {"configuredRoutes", std::move(configuredRoutes)},
@@ -1491,7 +1493,8 @@ struct ControlApiServer::Impl {
         for (auto field = payload.begin(); field != payload.end(); ++field) {
             if (field.key() != "physicalDriverId" && field.key() != "sampleRate" &&
                 field.key() != "bufferFrames" && field.key() != "routes" &&
-                field.key() != "expectedConfigurationRevision" && field.key() != "clockSource" && field.key() != "wasapiBridges")
+                field.key() != "expectedConfigurationRevision" && field.key() != "clockSource" && field.key() != "wasapiBridges" &&
+                field.key() != "defaultClientChannels")
                 return errorEnvelope(id, "INVALID_CONFIGURATION", "Unexpected configuration field", "validate");
         }
         std::optional<std::uint64_t> expectedConfigurationRevision;
@@ -1504,6 +1507,19 @@ struct ControlApiServer::Impl {
         AudioControllerConfiguration configuration;
         if (payload.contains("wasapiBridges") && !parseWasapiConfigurations(payload["wasapiBridges"], configuration.wasapiBridges))
             return errorEnvelope(id, "INVALID_CONFIGURATION", "Invalid WASAPI bridge configuration", "validate");
+        if (payload.contains("defaultClientChannels")) {
+            const auto& channels = payload["defaultClientChannels"];
+            const auto valid = [](const Json& value) {
+                return value.is_number_integer() && value.get<std::int64_t>() >= DefaultClientChannels::kMinimum &&
+                    value.get<std::int64_t>() <= DefaultClientChannels::kMaximum;
+            };
+            if (!channels.is_object() || channels.size() != 2 || !channels.contains("inputs") ||
+                !channels.contains("outputs") || !valid(channels["inputs"]) || !valid(channels["outputs"]))
+                return errorEnvelope(id, "INVALID_CONFIGURATION",
+                    "defaultClientChannels must hold inputs and outputs between 1 and 256", "validate");
+            configuration.defaultClientChannels = {channels["inputs"].get<std::uint32_t>(),
+                channels["outputs"].get<std::uint32_t>()};
+        }
         if (payload.contains("clockSource")) {
             const auto& source = payload["clockSource"];
             if (!source.is_object() || source.size() != 1 || !source.contains("kind") ||
@@ -1633,7 +1649,8 @@ struct ControlApiServer::Impl {
         { std::lock_guard<std::mutex> lock(correlationMutex); correlationSelection.reset(); }
         controller.StopCorrelation();
         const auto applied = controller.ApplyConfiguration(configuration, expectedConfigurationRevision,
-            !payload.contains("clockSource"), !payload.contains("wasapiBridges"));
+            !payload.contains("clockSource"), !payload.contains("wasapiBridges"),
+            true, !payload.contains("defaultClientChannels"));
         if (!applied.success) {
             diagnostics.Write(applied.conflict ? EngineDiagnostics::Level::Info :
                 EngineDiagnostics::Level::Error, "audio", applied.error);

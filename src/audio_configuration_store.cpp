@@ -184,13 +184,16 @@ Json encodeConfiguration(const AudioControllerConfiguration& configuration) {
         {"bufferFrames", configuration.bufferFrames ? Json(*configuration.bufferFrames) : Json(nullptr)},
         {"routes", std::move(routes)},
         {"wasapiBridges", encodeBridges(configuration.wasapiBridges)},
-        {"nativeAudio", {{"enabled", configuration.nativeAudio.enabled}}}
+        {"nativeAudio", {{"enabled", configuration.nativeAudio.enabled}}},
+        {"defaultClientChannels", {{"inputs", configuration.defaultClientChannels.inputs},
+                                   {"outputs", configuration.defaultClientChannels.outputs}}}
     };
 }
 
 bool decodeConfiguration(const Json& value, AudioControllerConfiguration& configuration) {
     if (!value.is_object() || value.size() != 5 + (value.contains("clockSource") ? 1 : 0) +
-            (value.contains("wasapiBridges") ? 1 : 0) + (value.contains("nativeAudio") ? 1 : 0) ||
+            (value.contains("wasapiBridges") ? 1 : 0) + (value.contains("nativeAudio") ? 1 : 0) +
+            (value.contains("defaultClientChannels") ? 1 : 0) ||
         !value.contains("version") || !value["version"].is_number_unsigned() ||
         value["version"].get<std::uint32_t>() != kStoreVersion ||
         !value.contains("physicalDriverId") ||
@@ -204,6 +207,17 @@ bool decodeConfiguration(const Json& value, AudioControllerConfiguration& config
         if (!native.is_object() || native.size() != 1 || !native.contains("enabled") ||
             !native["enabled"].is_boolean()) return false;
         decoded.nativeAudio.enabled = native["enabled"].get<bool>();
+    }
+    if (value.contains("defaultClientChannels")) {
+        const auto& channels = value["defaultClientChannels"];
+        if (!channels.is_object() || channels.size() != 2 || !channels.contains("inputs") ||
+            !channels.contains("outputs") || !channels["inputs"].is_number_unsigned() ||
+            !channels["outputs"].is_number_unsigned()) return false;
+        const auto inputs = channels["inputs"].get<std::uint64_t>();
+        const auto outputs = channels["outputs"].get<std::uint64_t>();
+        if (inputs < DefaultClientChannels::kMinimum || inputs > DefaultClientChannels::kMaximum ||
+            outputs < DefaultClientChannels::kMinimum || outputs > DefaultClientChannels::kMaximum) return false;
+        decoded.defaultClientChannels = {static_cast<std::uint32_t>(inputs), static_cast<std::uint32_t>(outputs)};
     }
     if (value.contains("wasapiBridges") && !decodeBridges(value["wasapiBridges"], decoded.wasapiBridges)) return false;
     if (value.contains("clockSource")) {

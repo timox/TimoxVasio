@@ -118,13 +118,18 @@ void VasioClientManager::SetDriverConfiguration(
 }
 
 void VasioClientManager::SetDefaultChannels(std::uint32_t inputs, std::uint32_t outputs) {
+    constexpr std::uint32_t limit = AudioClientMapping::kChannelCount;
+    // An invalid value keeps the previous valid one.
+    if (inputs < 1 || inputs > limit || outputs < 1 || outputs > limit) return;
     std::lock_guard<std::mutex> lock(mutex_);
     defaultInputChannels_ = inputs;
     defaultOutputChannels_ = outputs;
+    const std::pair<long, long> announced{static_cast<long>(inputs), static_cast<long>(outputs)};
     for (auto& client : clients_) {
         if (client.ownChannels) continue;
+        if (client.control->AnnouncedChannels() == announced) continue;
         // A running driver sees the change and asks its host for a reset.
-        if (client.control->SetAnnouncedChannels(static_cast<long>(inputs), static_cast<long>(outputs)))
+        if (client.control->SetAnnouncedChannels(announced.first, announced.second))
             client.control->SignalClient();
     }
 }

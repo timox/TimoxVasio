@@ -544,6 +544,7 @@ std::optional<AudioControllerResult> AudioController::ApplyPreparedLive(
     auto updated=current;updated.routes=routes;updated.configuredRoutes=configuration.routes;
     updated.configuredWasapiBridges=configuration.wasapiBridges;
     updated.configuredNativeAudio=configuration.nativeAudio;
+    updated.configuredDefaultClientChannels=configuration.defaultClientChannels;
     replacement->SetStageMeasurementsEnabled(ReadPerformanceMeasurements().enabled);
     if(durable && !configurationStore_.Save(*durable,error))return AudioControllerResult{false,error};
     ResetPerformanceMeasurementsWindow();
@@ -759,9 +760,9 @@ AudioControllerResult AudioController::SetPerformanceMeasurementsEnabled(bool en
 AudioControllerResult AudioController::ApplyConfiguration(
     const AudioControllerConfiguration& configuration,
     std::optional<std::uint64_t> expectedConfigurationRevision, bool preserveClockSource,bool preserveWasapiBridges,
-    bool preserveNativeAudio) {
+    bool preserveNativeAudio, bool preserveDefaultClientChannels) {
     try {
-        return InvokeDriver([this, configuration, expectedConfigurationRevision, preserveClockSource,preserveWasapiBridges,preserveNativeAudio] {
+        return InvokeDriver([this, configuration, expectedConfigurationRevision, preserveClockSource,preserveWasapiBridges,preserveNativeAudio,preserveDefaultClientChannels] {
             if (!blockingError_.empty()) return AudioControllerResult{false, blockingError_};
             if (expectedConfigurationRevision &&
                 *expectedConfigurationRevision != configurationRevision_)
@@ -771,6 +772,7 @@ AudioControllerResult AudioController::ApplyConfiguration(
             if (preserveClockSource) effective.clockSource = desiredConfiguration_.clockSource;
             if (preserveWasapiBridges) effective.wasapiBridges=desiredConfiguration_.wasapiBridges;
             if (preserveNativeAudio) effective.nativeAudio=desiredConfiguration_.nativeAudio;
+            if (preserveDefaultClientChannels) effective.defaultClientChannels=desiredConfiguration_.defaultClientChannels;
             return ApplyOnWorker(effective);
         });
     } catch (const std::exception& exception) {
@@ -1243,7 +1245,10 @@ AudioControllerResult AudioController::ApplyOnWorker(
         durable.routes = PersistentRoutes::Encode(configuration.routes,
             clients_.GetClientSnapshots(), routeError);
         if (!routeError.empty()) return {false, routeError};
-        const auto live=ApplyPreparedLive(configuration,persist?&durable:nullptr);
+        // A new default channel count changes every client layout: always rebuild through Core.
+        const bool channelsChanged=configuration.defaultClientChannels.inputs!=oldConfiguration.defaultClientChannels.inputs ||
+            configuration.defaultClientChannels.outputs!=oldConfiguration.defaultClientChannels.outputs;
+        const auto live=channelsChanged?std::optional<AudioControllerResult>{}:ApplyPreparedLive(configuration,persist?&durable:nullptr);
         AudioControllerResult applied;
         if(live)applied=*live;
         else {
@@ -1286,6 +1291,7 @@ AudioControllerResult AudioController::ApplyOnWorker(
         status.configuredRoutes = desiredConfiguration_.routes;
         status.configuredWasapiBridges=desiredConfiguration_.wasapiBridges;
         status.configuredNativeAudio=desiredConfiguration_.nativeAudio;
+        status.configuredDefaultClientChannels=desiredConfiguration_.defaultClientChannels;
         SetStatus(status);
         audioStoppedByCommand_ = false;
         ReconcileNativeOnWorker();
@@ -1296,11 +1302,18 @@ AudioControllerResult AudioController::ApplyOnWorker(
         restore();return {false,"Unknown audio controller failure"};
     }
 }
+void AudioController::PushDefaultClientChannels(const DefaultClientChannels& channels) {
+    clients_.SetDefaultChannels(channels.inputs, channels.outputs);
+}
+
 void AudioController::RestoreConfigurationOnWorker() {
     AudioControllerConfiguration configuration;
     std::string error;
     const auto status = configurationStore_.Load(configuration, error);
-    if (status == ConfigurationLoadStatus::Missing) return;
+    if (status == ConfigurationLoadStatus::Missing) {
+        PushDefaultClientChannels(desiredConfiguration_.defaultClientChannels);
+        return;
+    }
     if (status == ConfigurationLoadStatus::Error) {
         AudioControllerSnapshot failed;
         failed.state = "error";
@@ -1309,6 +1322,7 @@ void AudioController::RestoreConfigurationOnWorker() {
         return;
     }
     desiredConfiguration_ = configuration;
+    PushDefaultClientChannels(configuration.defaultClientChannels);
     const auto restored = ApplyConfigurationCore(configuration,true);
     if (restored.success) {
         ++configurationRevision_;
@@ -1358,6 +1372,7 @@ AudioControllerResult AudioController::ApplyConfigurationCore(
     next.configuredRoutes = configuration.routes;
     next.configuredWasapiBridges=configuration.wasapiBridges;
     next.configuredNativeAudio=configuration.nativeAudio;
+    next.configuredDefaultClientChannels=configuration.defaultClientChannels;
     SetStatus(next);
     StopPhysicalRuntime();
     if (hostClockSource_ != configuration.clockSource) {
@@ -1423,6 +1438,7 @@ AudioControllerResult AudioController::ApplyConfigurationCore(
     const auto activeRoutes=PersistentRoutes::ResolveForClock(configuration.routes,
         clients_.GetClientSnapshots(),configuration.physicalDriverId,bindings,nativeBindings);
     configureVasioClients(clients_, physicalBufferFrames, sampleRate);
+    PushDefaultClientChannels(configuration.defaultClientChannels);
     AudioRoutingLayout layout;
     layout.physicalDriverId = configuration.physicalDriverId.value_or("");
     layout.sampleRate = sampleRate;

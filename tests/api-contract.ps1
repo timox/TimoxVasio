@@ -22,6 +22,7 @@ $required = @(
     'configuration.apply',
     'configurationRevision',
     'expectedConfigurationRevision',
+    'defaultClientChannels',
     'engine.start',
     'engine.stop',
     'engine.reset',
@@ -79,6 +80,7 @@ $fixtures = @(
     @{ name = 'replace application profiles'; value = @{ profiles = @(@{ processName = 'mixxx.exe'; inputChannels = 255; outputChannels = 255 }) } },
     @{ name = 'application profile update'; value = @{ profiles = @(@{ processName = 'mixxx.exe'; inputChannels = 255; outputChannels = 255 }); restartRequiredClients = @(@{ pid = 42; processName = 'mixxx.exe' }) } },
     @{ name = 'apply command'; value = @{ id = 'request-1'; command = 'configuration.apply'; payload = @{ physicalDriverId = 'driver-physical-1'; sampleRate = 48000; bufferFrames = 256; routes = @() } } },
+    @{ name = 'apply command with default client channels'; value = @{ id = 'request-channels'; command = 'configuration.apply'; payload = @{ physicalDriverId = $null; sampleRate = $null; bufferFrames = $null; routes = @(); defaultClientChannels = @{ inputs = 2; outputs = 256 } } } },
     @{ name = 'start engine command'; value = @{ id = 'request-start'; command = 'engine.start' } },
     @{ name = 'stop engine command'; value = @{ id = 'request-stop'; command = 'engine.stop' } },
     @{ name = 'reset engine command'; value = @{ id = 'request-reset'; command = 'engine.reset' } },
@@ -136,4 +138,12 @@ $missingMeasurement = @{ apiVersion = '1.0'; engine = @{ state = 'stopped'; phys
 $missingMeasurementAccepted = $false
 try { $missingMeasurementAccepted = $missingMeasurement | Test-Json -SchemaFile $schemaPath } catch { $missingMeasurementAccepted = $false }
 if ($missingMeasurementAccepted) { throw 'Schema accepts state without performanceMeasurements' }
+foreach ($badChannels in @(@{ inputs = 0; outputs = 8 }, @{ inputs = 8; outputs = 257 }, @{ inputs = 8 }, @{ inputs = 8; outputs = 8; extra = 1 })) {
+    $invalidChannels = @{ id = 'bad-channels'; command = 'configuration.apply'; payload = @{ physicalDriverId = $null; sampleRate = $null; bufferFrames = $null; routes = @(); defaultClientChannels = $badChannels } } | ConvertTo-Json -Depth 8 -Compress
+    $invalidChannelsAccepted = $false
+    try { $invalidChannelsAccepted = $invalidChannels | Test-Json -SchemaFile $schemaPath } catch { $invalidChannelsAccepted = $false }
+    if ($invalidChannelsAccepted) { throw "Schema accepts invalid defaultClientChannels: $invalidChannels" }
+}
+$stateProperties = (Get-Content -LiteralPath $schemaPath -Raw | ConvertFrom-Json -AsHashtable).definitions.state.properties
+if (-not $stateProperties.ContainsKey('defaultClientChannels')) { throw 'State schema lacks defaultClientChannels' }
 Write-Output 'PASS: documented HTTP/WebSocket contract and all schema fixtures.'

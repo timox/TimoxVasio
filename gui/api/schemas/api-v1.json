@@ -1638,6 +1638,27 @@
       },
       "additionalProperties": false
     },
+    "defaultClientChannels": {
+      "type": "object",
+      "description": "Channel counts announced to every ASIO client without its own override. Saved in the engine configuration; default 8 inputs and 8 outputs.",
+      "required": [
+        "inputs",
+        "outputs"
+      ],
+      "properties": {
+        "inputs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        },
+        "outputs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        }
+      },
+      "additionalProperties": false
+    },
     "nativeAudio": {
       "type": "object",
       "required": [
@@ -1889,6 +1910,9 @@
         },
         "nativeAudio": {
           "$ref": "#/definitions/nativeAudio"
+        },
+        "defaultClientChannels": {
+          "$ref": "#/definitions/defaultClientChannels"
         },
         "routes": {
           "type": "array",
@@ -2449,6 +2473,9 @@
             },
             "wasapiBridges": {
               "$ref": "#/definitions/wasapiBridgeConfigurations"
+            },
+            "defaultClientChannels": {
+              "$ref": "#/definitions/defaultClientChannels"
             },
             "physicalDriverId": {
               "type": [

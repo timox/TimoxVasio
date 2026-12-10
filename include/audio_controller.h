@@ -38,6 +38,14 @@ struct VasioClientSnapshot;
 
 enum class AudioClockSource { Asio, Software };
 
+// Channel count announced to every ASIO client that has no override of its own.
+struct DefaultClientChannels {
+    static constexpr std::uint32_t kMinimum = 1, kMaximum = 256;
+    std::uint32_t inputs = 8;
+    std::uint32_t outputs = 8;
+    static bool Valid(std::uint32_t count) { return count >= kMinimum && count <= kMaximum; }
+};
+
 struct AudioControllerConfiguration {
     AudioClockSource clockSource = AudioClockSource::Asio;
     std::optional<std::string> physicalDriverId;
@@ -46,6 +54,7 @@ struct AudioControllerConfiguration {
     std::vector<AudioRoute> routes;
     std::vector<WasapiBridgeConfiguration> wasapiBridges;
     NativeAudioConfiguration nativeAudio;
+    DefaultClientChannels defaultClientChannels;
 };
 
 struct AudioControllerResult {
@@ -71,6 +80,7 @@ struct AudioControllerSnapshot {
     std::vector<AudioRoute> configuredRoutes;
     std::vector<WasapiBridgeConfiguration> configuredWasapiBridges;
     NativeAudioConfiguration configuredNativeAudio;
+    DefaultClientChannels configuredDefaultClientChannels;
     NativeAudioManagerSnapshot nativeAudio;
     std::vector<WasapiBridgeSnapshot> wasapiBridges;
     std::vector<WasapiDeviceInfo> wasapiDevices;
@@ -143,7 +153,7 @@ public:
     AudioControllerResult ApplyConfiguration(const AudioControllerConfiguration& configuration,
         std::optional<std::uint64_t> expectedConfigurationRevision = std::nullopt,
         bool preserveClockSource = false, bool preserveWasapiBridges = false,
-        bool preserveNativeAudio = true);
+        bool preserveNativeAudio = true, bool preserveDefaultClientChannels = true);
     AudioControllerResult StartAudio();
     AudioControllerResult ResetAudio();
     AudioControllerResult StopAudio();
@@ -225,6 +235,7 @@ private:
     AudioControllerResult ApplyOnWorker(const AudioControllerConfiguration& configuration,
                                         bool persist = true);
     void RestoreConfigurationOnWorker();
+    void PushDefaultClientChannels(const DefaultClientChannels& channels);
     void RestoreApplicationProfilesOnWorker();
     void SetStatus(const AudioControllerSnapshot& snapshot);
 

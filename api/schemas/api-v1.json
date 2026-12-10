@@ -1124,6 +1124,16 @@
       },
       "additionalProperties": false
     },
+    "defaultClientChannels": {
+      "type": "object",
+      "description": "Channel counts announced to every ASIO client without its own override. Saved in the engine configuration; default 8 inputs and 8 outputs.",
+      "required": ["inputs", "outputs"],
+      "properties": {
+        "inputs": { "type": "integer", "minimum": 1, "maximum": 256 },
+        "outputs": { "type": "integer", "minimum": 1, "maximum": 256 }
+      },
+      "additionalProperties": false
+    },
     "nativeAudio": {
       "type": "object",
       "required": ["enabled", "state", "masterRunning", "attached", "epoch", "wireGeneration", "nativeFormat", "graphFormat", "systemError", "health"],
@@ -1168,6 +1178,7 @@
         "configuredWasapiBridges": {"$ref":"#/definitions/wasapiBridgeConfigurations"},
         "wasapiBridges": {"type":"array","items":{"$ref":"#/definitions/wasapiBridge"}},
         "nativeAudio": {"$ref":"#/definitions/nativeAudio"},
+        "defaultClientChannels": {"$ref":"#/definitions/defaultClientChannels"},
         "routes": { "type": "array", "items": { "$ref": "#/definitions/route" } },
         "configuredRoutes": { "type": "array", "description": "All saved routes, including application routes waiting for a client with an active channel.", "items": { "$ref": "#/definitions/route" } },
         "bufferHealth": { "oneOf": [{ "$ref": "#/definitions/bufferHealth" }, { "type": "null" }] },
@@ -1367,6 +1378,7 @@
           "properties": {
             "clockSource": { "$ref": "#/definitions/clockSource" },
             "wasapiBridges": { "$ref": "#/definitions/wasapiBridgeConfigurations" },
+            "defaultClientChannels": { "$ref": "#/definitions/defaultClientChannels" },
             "physicalDriverId": { "type": ["string", "null"] },
             "sampleRate": { "type": ["integer", "null"], "minimum": 1 },
             "bufferFrames": { "type": ["integer", "null"], "minimum": 1 },
