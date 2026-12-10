@@ -124,11 +124,15 @@ inline std::vector<AudioRoute> ToDurable(const std::vector<AudioRoute>& routes,
     return result;
 }
 
-// Removes stored routes whose virtual endpoint is not a process ID (executable-name IDs of
-// earlier versions). They are neither applied nor converted. Returns how many were removed.
+// Removes stored routes whose virtual endpoint lacks a process identity <pid>@<processStart>
+// (executable-name IDs of earlier versions, or a bare pid that a reused pid would capture).
+// They are neither applied nor converted. A bare pid is valid only as configuration.apply input.
+// Returns how many were removed.
 inline std::size_t DropLegacyVirtualRoutes(std::vector<AudioRoute>& routes) {
     const auto legacy = [](const std::string& id) {
-        return id.rfind(Detail::kPrefix, 0) == 0 && !Detail::parseVirtual(id);
+        if (id.rfind(Detail::kPrefix, 0) != 0) return false;
+        const auto port = Detail::parseVirtual(id);
+        return !port || !port->processStart;
     };
     const auto before = routes.size();
     routes.erase(std::remove_if(routes.begin(), routes.end(), [&](const AudioRoute& route) {

@@ -139,7 +139,7 @@ int wmain() {
     }
 
     {
-        // Saved executable-name connections are neither applied nor converted: one log line counts them.
+        // Saved routes without pid@processStart are neither applied nor converted: one log line counts them.
         AudioControllerConfiguration legacy;
         legacy.clockSource = AudioClockSource::Software;
         legacy.sampleRate = 48000;
@@ -147,20 +147,21 @@ int wmain() {
         legacy.routes = {
             {"kept", "physical:absent:input:1", "virtual:TimoxVasio:4294967295@1:input:1", 0.0, false},
             {"old-1", "virtual:TimoxVasio:app:renoise.exe:output:1", "physical:absent:output:1", 0.0, false},
-            {"old-2", "physical:absent:input:2", "virtual:TimoxVasio:app:reaper.exe:input:2", 0.0, false}};
+            {"old-2", "physical:absent:input:2", "virtual:TimoxVasio:app:reaper.exe:input:2", 0.0, false},
+            {"old-3", "physical:absent:input:3", "virtual:TimoxVasio:4242:input:3", 0.0, false}};
         std::string error;
         passed = require(AudioConfigurationStore(path).Save(legacy, error), "legacy route fixture is written") && passed;
         VasioClientManager clients;
         AudioController controller(clients, path);
         std::vector<std::string> lines;
         controller.SetEventSink([&lines](bool, const std::string& line) {
-            if (line.find("executable name") != std::string::npos) lines.push_back(line);
+            if (line.find("without process identity") != std::string::npos) lines.push_back(line);
         });
         passed = require(controller.Start(), "controller starts with legacy routes") && passed;
         const auto restored = controller.Snapshot();
         passed = require(restored.configuredRoutes.size() == 1 && restored.configuredRoutes[0].id == "kept",
-            "saved executable-name routes are skipped, the process route is kept") && passed;
-        passed = require(lines.size() == 1 && lines[0].find('2') != std::string::npos,
+            "saved routes without process identity are skipped, the process route is kept") && passed;
+        passed = require(lines.size() == 1 && lines[0].find("3 stored") != std::string::npos,
             "one log line names how many saved routes were skipped") && passed;
         controller.Stop();
     }

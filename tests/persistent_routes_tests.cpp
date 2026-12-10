@@ -128,8 +128,10 @@ int main() {
     // Saved executable-name routes are not applied and not converted: they are dropped and counted.
     std::vector<AudioRoute> legacy{saved[0],
         {"old", "virtual:TimoxVasio:app:renoise.exe:output:1", "physical:{driver}:output:1", 0.0, false},
-        {"old2", "physical:{driver}:input:1", "virtual:TimoxVasio:app:renoise.exe:slot2:input:1", 0.0, false}};
-    if (PersistentRoutes::DropLegacyVirtualRoutes(legacy) != 2 || legacy.size() != 1 || legacy[0].id != "route-1") {
+        {"old2", "physical:{driver}:input:1", "virtual:TimoxVasio:app:renoise.exe:slot2:input:1", 0.0, false},
+        // A stored pid without its process start would bind to whatever process reuses that pid.
+        {"pid-only", runtimeId(pid, "output:1"), "physical:{driver}:output:1", 0.0, false}};
+    if (PersistentRoutes::DropLegacyVirtualRoutes(legacy) != 3 || legacy.size() != 1 || legacy[0].id != "route-1") {
         std::fputs("FAIL: legacy executable-name routes were not dropped\n", stderr);
         return 1;
     }

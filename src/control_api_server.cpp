@@ -116,16 +116,11 @@ Json endpointMetadata(const std::string& id) {
         if (clientSeparator == std::string::npos) return nullptr;
         result["kind"] = input ? "virtual-input" : "virtual-output";
         result["driverId"] = owner.substr(8, clientSeparator - 8);
-        // <pid> in API IDs, <pid>@<processStart> in stored IDs.
-        const auto client = owner.substr(clientSeparator + 1);
-        const auto at = client.find('@');
-        const auto pidText = client.substr(0, at);
-        std::uint32_t pid = 0;
-        const auto pidParser = std::from_chars(pidText.data(), pidText.data() + pidText.size(), pid);
-        if (pidParser.ec == std::errc{} && pidParser.ptr == pidText.data() + pidText.size()) {
-            result["processId"] = pid;
-            if (at != std::string::npos) result["processStart"] = client.substr(at + 1);
-        }
+        // <pid> in API IDs, <pid>@<processStart> in stored IDs; anything else is not a port.
+        const auto port = PersistentRoutes::Detail::parseVirtual(id);
+        if (!port) return nullptr;
+        result["processId"] = port->pid;
+        if (port->processStart) result["processStart"] = std::to_string(*port->processStart);
     } else if (owner == "native:windows") {
         result["kind"] = input ? "native-source" : "native-destination";
         result["direction"] = input ? "output" : "input";

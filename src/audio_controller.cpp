@@ -1304,10 +1304,9 @@ void AudioController::RestoreConfigurationOnWorker() {
         SetStatus(failed);
         return;
     }
-    // Executable-name connections of earlier versions are neither applied nor converted.
+    // Stored routes without pid@processStart are neither applied nor converted.
     if (const auto skipped = PersistentRoutes::DropLegacyVirtualRoutes(configuration.routes))
-        Log(false, "Skipped " + std::to_string(skipped) +
-            " saved connection(s) identified by an executable name; connections now belong to a process");
+        Log(false, std::to_string(skipped) + " stored TimoxVasio routes without process identity skipped");
     desiredConfiguration_ = configuration;
     PushDefaultClientChannels(configuration.defaultClientChannels);
     const auto restored = ApplyConfigurationCore(configuration,true);
