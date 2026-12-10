@@ -70,3 +70,12 @@ test('a node keeps the counts the engine announces to its process, whatever chan
     // Saved counts equal the announced ones: applying back to the same process needs no adaptation.
     expect(nodes).toEqual([expect.objectContaining({ id: 'asio-30', inputChannels: 8, outputChannels: 16 })]);
 });
+
+test('saving a test generator cable preserves its node, channel and settings', () => {
+    const { nodes, connections } = graphProfileCandidates({ physicalDriver, routes: [
+        { sourceEndpointId: 'test-signal:source', destinationEndpointId: 'physical:card:output:2', gainDb: -6, mute: true }
+    ] });
+    expect(nodes).toContainEqual({ id: 'test-signal', type: 'test-signal', targetApplication: '', inputChannels: 0, outputChannels: 1 });
+    expect(connections).toEqual([{ sourceNodeId: 'test-signal', sourceChannel: 1,
+        destinationNodeId: 'physical-output', destinationChannel: 2, gainDb: -6, mute: true }]);
+});

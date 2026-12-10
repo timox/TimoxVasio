@@ -65,5 +65,13 @@ int main() {
     CHECK(missing(r,jump)==0);         // too large a jump: resynchronise without filling
     CHECK(missing(r,static_cast<std::uint16_t>(jump+1))==0);
     Receiver w{}; CHECK(missing(w,0xFFFF)==0 && missing(w,1)==1); // wraps around
+    Receiver restart{};
+    CHECK(missing(restart,30000,7,10)==0);
+    CHECK(missing(restart,0,8,11)==0); // new SSRC starts immediately
+    CHECK(missing(restart,0,8,12)==-1); // ordinary duplicates remain rejected
+    CHECK(missing(restart,30000,8,20)==0);
+    CHECK(missing(restart,0,8,21)==-1); // an ordinary late packet cannot reset tracking
+    CHECK(missing(restart,0,8,1020)==0); // same SSRC restarts after one second without accepted audio
+    CHECK(missing(restart,1,8,1021)==0);
     return 0;
 }

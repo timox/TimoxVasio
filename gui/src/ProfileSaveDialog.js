@@ -15,7 +15,10 @@ export function graphProfileCandidates({ clients = [], physicalDriver, routes = 
         inputChannels: physicalDriver.inputEndpoints.length, outputChannels: 0 });
     if (physicalDriver?.outputEndpoints?.length) nodes.push({ id: 'physical-output', type: 'physical-output', targetApplication: '',
         inputChannels: 0, outputChannels: physicalDriver.outputEndpoints.length });
+    if (routes.some(route => route.sourceEndpointId === 'test-signal:source')) nodes.push({
+        id: 'test-signal', type: 'test-signal', targetApplication: '', inputChannels: 0, outputChannels: 1 });
     const endpoint = id => {
+        if (id === 'test-signal:source') return { nodeId: 'test-signal', channel: 1 };
         const process = processPort.exec(id);
         if (process) {
             const node = nodes.find(item => item.pid === Number(process[1]) && item.processStart === process[2]);

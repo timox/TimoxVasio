@@ -253,7 +253,8 @@ struct Client {
             if(!receiveDatagrams(incoming.data(),static_cast<int>(incoming.size()),[&](int bytes) {
                 const auto count=pwar::rtp::decode(reinterpret_cast<const std::uint8_t*>(incoming.data()),static_cast<std::size_t>(bytes),decoded.data(),maxFrames);
                 if(count<0) {++invalid;return;}
-                const auto lost=pwar::rtp::missing(receiver,pwar::rtp::sequence(reinterpret_cast<const std::uint8_t*>(incoming.data())));
+                const auto* packet=reinterpret_cast<const std::uint8_t*>(incoming.data());
+                const auto lost=pwar::rtp::missing(receiver,pwar::rtp::sequence(packet),pwar::rtp::ssrc(packet),GetTickCount64());
                 if(lost<0) {++rxLatePackets;return;}
                 // Lost packets keep their duration as silence, so later audio is not pulled forward.
                 for(int packet=0;packet<lost;++packet) {
