@@ -25,6 +25,12 @@ std::string describeClient(const VasioClientInfo& info) {
 namespace {
 void CALLBACK wakeOnExit(PVOID changeEvent, BOOLEAN) { SetEvent(static_cast<HANDLE>(changeEvent)); }
 
+void unwatch(HANDLE& process, HANDLE& exitWait) noexcept {
+    if (exitWait) UnregisterWaitEx(exitWait, INVALID_HANDLE_VALUE);
+    if (process) CloseHandle(process);
+    exitWait = process = nullptr;
+}
+
 std::uint64_t processCreationTime(std::uint32_t pid) noexcept {
     HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
     if (!process) return 0;
@@ -36,6 +42,26 @@ std::uint64_t processCreationTime(std::uint32_t pid) noexcept {
     time.HighPart = created.dwHighDateTime;
     return valid ? time.QuadPart : 0;
 }
+}
+
+bool VasioClientManager::ProcessEnded(const ClientIdentity& identity) noexcept {
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, identity.pid);
+    if (!process) return GetLastError() == ERROR_INVALID_PARAMETER;   // no process has this pid
+    FILETIME created{}, exited{}, kernel{}, user{};
+    DWORD exitCode = 0;
+    const bool timed = GetProcessTimes(process, &created, &exited, &kernel, &user) != FALSE;
+    const bool coded = GetExitCodeProcess(process, &exitCode) != FALSE;
+    CloseHandle(process);
+    if (!timed) return false;
+    ULARGE_INTEGER time{};
+    time.LowPart = created.dwLowDateTime;
+    time.HighPart = created.dwHighDateTime;
+    return time.QuadPart != identity.processStart || (coded && exitCode != STILL_ACTIVE);
+}
+
+std::vector<EndedVasioClient> VasioClientManager::TakeEndedClients() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return std::exchange(ended_, {});
 }
 
 VasioClientManager::~VasioClientManager() {
@@ -71,6 +97,8 @@ void VasioClientManager::Stop() {
         Release(client);
     }
     clients_.clear();
+    for (auto& entry : released_) unwatch(entry.process, entry.exitWait);
+    released_.clear();
     if (stopEvent_) CloseHandle(stopEvent_);
     if (changeEvent_) CloseHandle(changeEvent_);
     stopEvent_ = changeEvent_ = nullptr;
@@ -84,9 +112,7 @@ void VasioClientManager::WatchExit(Client& client) noexcept {
 }
 
 void VasioClientManager::Release(Client& client) noexcept {
-    if (client.exitWait) UnregisterWaitEx(client.exitWait, INVALID_HANDLE_VALUE);
-    if (client.process) CloseHandle(client.process);
-    client.exitWait = client.process = nullptr;
+    unwatch(client.process, client.exitWait);
 }
 
 std::vector<VasioClientSnapshot> VasioClientManager::GetClientSnapshots() const {
@@ -202,6 +228,7 @@ void VasioClientManager::Scan() {
             existingClients.erase(key);
             events.lines.push_back("Client removed: " + describeClient(client.info) +
                 " (PID reused: process creation time differs)");
+            ended_.push_back({{client.info.processId, client.control->ProcessCreationTime()}, client.info.processName});
             client.control->SetEngineAttached(false);
             client.control->SignalClient();
             Release(client);
@@ -294,9 +321,26 @@ void VasioClientManager::Scan() {
             (running ? " (driver released)" : " (process exited)"));
         client.control->SetEngineAttached(false);
         client.control->SignalClient();
-        Release(client);
+        const EndedVasioClient identity{{client.info.processId, client.control->ProcessCreationTime()},
+            client.info.processName};
+        if (!running) {
+            ended_.push_back(identity);
+            Release(client);
+        } else if (client.process && client.exitWait) {
+            // The process may open the driver again; only its exit ends it. Keep watching.
+            released_.push_back({identity, std::exchange(client.process, nullptr),
+                std::exchange(client.exitWait, nullptr)});
+        } else {
+            Release(client);
+        }
         return true;
     }), clients_.end());
+    released_.erase(std::remove_if(released_.begin(), released_.end(), [&](Released& entry) {
+        if (WaitForSingleObject(entry.process, 0) != WAIT_OBJECT_0) return false;
+        ended_.push_back(entry.client);
+        unwatch(entry.process, entry.exitWait);
+        return true;
+    }), released_.end());
     ++revision_;
     if (changedEvent_) SetEvent(changedEvent_);
     std::lock_guard<std::mutex> listenerLock(listenerMutex_);

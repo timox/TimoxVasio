@@ -109,6 +109,18 @@ private:
 };
 
 namespace {
+std::string utf8(const std::wstring& text) {
+    std::string result;
+    const int size = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    if (size > 1) {
+        result.resize(static_cast<size_t>(size - 1));
+        WideCharToMultiByte(CP_UTF8, 0, text.c_str(), -1, result.data(), size, nullptr, nullptr);
+    }
+    return result.empty() ? std::string("?") : result;
+}
+}
+
+namespace {
 constexpr wchar_t kHostWindowClass[] = L"VirtualASIO.AudioController.MessageWindow";
 
 template<class Counters>
@@ -1086,6 +1098,12 @@ void AudioController::Run() noexcept {
                     ApplyConfigurationCore(desiredConfiguration_);
                 }
             }
+            // A client process ended: nothing can revive its connections.
+            if (const auto ended = clients_.TakeEndedClients(); !ended.empty())
+                DestroyConnectionsOnWorker([&ended](const ClientIdentity& identity) -> std::optional<std::string> {
+                    for (const auto& client : ended) if (client.identity == identity) return utf8(client.processName);
+                    return std::nullopt;
+                });
             for (;;) {
                 std::function<void()> task;
                 {
@@ -1308,6 +1326,12 @@ void AudioController::RestoreConfigurationOnWorker() {
     if (const auto skipped = PersistentRoutes::DropLegacyVirtualRoutes(configuration.routes))
         Log(false, std::to_string(skipped) + " stored TimoxVasio routes without process identity skipped");
     desiredConfiguration_ = configuration;
+    // Connections of a process the OS confirms gone; one still running keeps them, attached or not.
+    DestroyConnectionsOnWorker([](const ClientIdentity& identity) -> std::optional<std::string> {
+        if (VasioClientManager::ProcessEnded(identity)) return std::string("?");
+        return std::nullopt;
+    });
+    configuration = desiredConfiguration_;
     PushDefaultClientChannels(configuration.defaultClientChannels);
     const auto restored = ApplyConfigurationCore(configuration,true);
     if (restored.success) {
@@ -1325,6 +1349,38 @@ void AudioController::RestoreConfigurationOnWorker() {
         failed.lastError = restored.error;
         SetStatus(failed);
     }
+}
+
+void AudioController::DestroyConnectionsOnWorker(
+        const std::function<std::optional<std::string>(const ClientIdentity&)>& endedName) {
+    auto configuration = desiredConfiguration_;
+    std::vector<std::string> lines;
+    const auto ended = [&](const AudioRoute& route) {
+        for (const auto* id : {&route.sourceEndpointId, &route.destinationEndpointId}) {
+            const auto port = PersistentRoutes::Detail::parseVirtual(*id);
+            if (!port || !port->processStart) continue;
+            const auto name = endedName({port->pid, *port->processStart});
+            if (!name) continue;
+            lines.push_back("Connexion d\xC3\xA9truite : " + route.id + " (processus " + *name + " pid " +
+                std::to_string(port->pid) + " termin\xC3\xA9)");
+            return true;
+        }
+        return false;
+    };
+    auto& routes = configuration.routes;
+    routes.erase(std::remove_if(routes.begin(), routes.end(), ended), routes.end());
+    if (lines.empty()) return;
+    std::string error;
+    if (!configurationStore_.Save(configuration, error)) {
+        Log(true, "Connections of an ended process could not be removed from the saved configuration: " + error);
+        return;
+    }
+    desiredConfiguration_ = std::move(configuration);
+    ++configurationRevision_;
+    for (const auto& line : lines) Log(false, line);
+    auto status = Snapshot();
+    status.configuredRoutes = desiredConfiguration_.routes;
+    SetStatus(status);
 }
 
 AudioControllerResult AudioController::ApplyConfigurationCore(

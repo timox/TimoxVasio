@@ -27,6 +27,13 @@ struct ClientIdentity {
     }
 };
 
+// A client whose process ended (exit, or its pid now names another process). A host that only
+// released the driver is not an ended client: its process can open the driver again.
+struct EndedVasioClient {
+    ClientIdentity identity;
+    std::wstring processName;   // display text only
+};
+
 struct VasioClientSnapshot {
     VasioClientInfo info;
     std::shared_ptr<AudioClientMapping> mapping;
@@ -74,6 +81,11 @@ public:
         std::uint32_t inputs, std::uint32_t outputs);
     // Receives one line per client added or removed, with the reason. Set it before Start().
     void SetEventSink(std::function<void(const std::string&)> sink) { events_ = std::move(sink); }
+    // Clients whose process ended since the last call; ChangedEvent() is signalled after each.
+    std::vector<EndedVasioClient> TakeEndedClients();
+    // True only when the OS confirms the process is gone: the pid does not run, or it runs with
+    // another creation time, or it has exited. An unanswered query (access denied) is not an end.
+    static bool ProcessEnded(const ClientIdentity& identity) noexcept;
     // Incremented each time clients report a change or one exits.
     std::uint64_t Revision() const noexcept { return revision_.load(); }
     // Auto-reset event signalled after each revision; the audio controller waits on it.
@@ -98,6 +110,13 @@ private:
         bool ownChannels = false;
     };
 
+    // A client whose host released the driver: its process exit is still watched.
+    struct Released {
+        EndedVasioClient client;
+        HANDLE process = nullptr;
+        HANDLE exitWait = nullptr;
+    };
+
     void Run() noexcept;
     void Scan();
     void WatchExit(Client& client) noexcept;
@@ -111,6 +130,8 @@ private:
     std::thread thread_;
     mutable std::mutex mutex_;
     std::vector<Client> clients_;
+    std::vector<Released> released_;
+    std::vector<EndedVasioClient> ended_;
     std::function<void(const std::string&)> events_;
     std::mutex listenerMutex_;
     std::function<void()> changed_;

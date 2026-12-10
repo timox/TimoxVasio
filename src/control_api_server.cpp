@@ -723,12 +723,22 @@ struct ControlApiServer::Impl {
                 broadcast("audio.correlation", correlationEvent(std::nullopt));
             }
         }
+        // Each saved configuration revision (an apply from any client, connections destroyed with
+        // their process) reaches every connection as routes.changed.
+        const auto configurationRevision = std::to_string(controller.Snapshot().configurationRevision);
+        std::optional<Json> routesChanged;
         std::lock_guard<std::mutex> lock(connectionsMutex);
         for (const auto& connection : connections) {
             const auto changes = controller.EventsSince(connection->revision);
             for (const auto& change : changes) {
                 if (connection->Wants("engine.status")) connection->Send(statusEvent(change));
                 connection->revision = change.revision;
+            }
+            if (connection->Wants("routes.changed") && connection->sent["routes.changed"] != configurationRevision) {
+                connection->sent["routes.changed"] = configurationRevision;
+                if (!routesChanged)
+                    routesChanged = Json{{"event", "routes.changed"}, {"payload", {{"routes", stateJson()["routes"]}}}};
+                connection->Send(*routesChanged);
             }
             for (const auto& event : derived) {
                 if (!connection->Wants(event.name)) continue;
@@ -2076,6 +2086,7 @@ struct ControlApiServer::Impl {
                     std::lock_guard<std::mutex> lock(connectionsMutex);
                     const auto state = controller.Snapshot();
                     connection->revision = state.revision;
+                    connection->sent["routes.changed"] = std::to_string(state.configurationRevision);
                     if (connection->Wants("engine.status")) connection->Send(statusEvent(state));
                     for (const auto& event : derivedEvents()) {
                         if (!connection->Wants(event.name)) continue;
@@ -2109,8 +2120,11 @@ struct ControlApiServer::Impl {
                     if (!websocket.send(reply.dump())) break;
                     if (reply.is_object() && reply.value("success", false)) {
                         if (command == "configuration.apply") {
-                            if (connection->Wants("routes.changed"))
+                            if (connection->Wants("routes.changed")) {
+                                const auto revision = std::to_string(controller.Snapshot().configurationRevision);
+                                { std::lock_guard<std::mutex> lock(connectionsMutex); connection->sent["routes.changed"] = revision; }
                                 connection->Send(Json{{"event", "routes.changed"}, {"payload", {{"routes", stateJson()["routes"]}}}});
+                            }
                             if (connection->Wants("audio.correlation")) connection->Send(correlationEvent(std::nullopt));
                         } else if (command == "audio.correlation.start" || command == "audio.correlation.stop" || command == "engine.stop") {
                             std::optional<CorrelationSelection> selection;

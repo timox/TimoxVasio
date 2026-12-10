@@ -3,13 +3,16 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <utility>
 #include <vector>
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc == 5 && std::wstring(argv[1]) == L"--client" && std::wstring(argv[3]) == L"--driver") {
+    // --linger: the host releases the driver, then its process keeps running for 3 s.
+    const bool linger = argc == 6 && std::wstring(argv[5]) == L"--linger";
+    if ((argc == 5 || linger) && std::wstring(argv[1]) == L"--client" && std::wstring(argv[3]) == L"--driver") {
         const auto driverId = static_cast<std::uint32_t>(_wtoi(argv[4]));
         if (driverId != 1) return 2;
         HMODULE module = LoadLibraryW(argv[2]);
@@ -33,9 +36,10 @@ int wmain(int argc, wchar_t** argv) {
         long inputs = 0, outputs = 0;
         const bool announced = configured &&
             driver->getChannels(&inputs, &outputs) == ASE_OK && inputs == 6 && outputs == 4;
-        if (announced) Sleep(4000);
+        if (announced) Sleep(linger ? 1000 : 4000);
         if (driver) driver->Release();
         if (factory) factory->Release();
+        if (linger) Sleep(3000);
         if (initialized) CoUninitialize();
         FreeLibrary(module);
         if (!attached) return 12;
@@ -125,7 +129,12 @@ int wmain(int argc, wchar_t** argv) {
             if (!identities) Sleep(10);
         }
     }
+    ClientIdentity secondIdentity{second.dwProcessId, 0};
     if (second.hProcess) {
+        FILETIME secondCreated{}, secondExited{}, secondKernel{}, secondUser{};
+        GetProcessTimes(second.hProcess, &secondCreated, &secondExited, &secondKernel, &secondUser);
+        secondIdentity.processStart =
+            (static_cast<std::uint64_t>(secondCreated.dwHighDateTime) << 32) | secondCreated.dwLowDateTime;
         WaitForSingleObject(second.hProcess, 6000);
         TerminateProcess(second.hProcess, 0);
         CloseHandle(second.hThread);
@@ -137,11 +146,59 @@ int wmain(int argc, wchar_t** argv) {
     GetExitCodeProcess(process.hProcess, &exitCode);
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
+
+    // A process exit is reported as an ended client; a host that only released the driver is not,
+    // until its process exits.
+    std::vector<EndedVasioClient> ended;
+    const auto endedContains = [&ended](const ClientIdentity& identity) {
+        return std::any_of(ended.begin(), ended.end(),
+            [&](const EndedVasioClient& client) { return client.identity == identity; });
+    };
+    const auto collectUntil = [&](auto condition) {
+        const ULONGLONG deadline = GetTickCount64() + 3000;
+        for (;;) {
+            for (auto& client : manager.TakeEndedClients()) ended.push_back(std::move(client));
+            if (condition() || GetTickCount64() > deadline) return condition();
+            Sleep(10);
+        }
+    };
+    const ClientIdentity firstIdentity{process.dwProcessId, processStart};
+    bool exits = collectUntil([&] { return endedContains(firstIdentity) && endedContains(secondIdentity); });
+    PROCESS_INFORMATION lingering{};
+    wchar_t lingerLine[3 * MAX_PATH]{};
+    swprintf_s(lingerLine, L"%s --linger", commandLine);
+    bool released = CreateProcessW(nullptr, lingerLine, nullptr, nullptr, FALSE, 0, nullptr, nullptr,
+                                   &startup, &lingering) != FALSE;
+    if (released) {
+        FILETIME lingerCreated{}, lingerExited{}, lingerKernel{}, lingerUser{};
+        GetProcessTimes(lingering.hProcess, &lingerCreated, &lingerExited, &lingerKernel, &lingerUser);
+        const ClientIdentity lingerIdentity{lingering.dwProcessId,
+            (static_cast<std::uint64_t>(lingerCreated.dwHighDateTime) << 32) | lingerCreated.dwLowDateTime};
+        const auto tracked = [&] {
+            const auto snapshots = manager.GetClientSnapshots();
+            return std::any_of(snapshots.begin(), snapshots.end(),
+                [&](const VasioClientSnapshot& snapshot) { return IdentityOf(snapshot) == lingerIdentity; });
+        };
+        const bool attached = collectUntil(tracked);
+        const bool removed = collectUntil([&] { return !tracked(); });
+        const bool stillRunning = WaitForSingleObject(lingering.hProcess, 0) == WAIT_TIMEOUT;
+        released = attached && removed && stillRunning && !endedContains(lingerIdentity);
+        WaitForSingleObject(lingering.hProcess, 6000);
+        exits = collectUntil([&] { return endedContains(lingerIdentity); }) && exits;
+        if (!released)
+            std::fprintf(stderr, "released host: attached=%d removed=%d stillRunning=%d reportedEnded=%d\n",
+                attached, removed, stillRunning, endedContains(lingerIdentity));
+        TerminateProcess(lingering.hProcess, 0);
+        CloseHandle(lingering.hThread);
+        CloseHandle(lingering.hProcess);
+    }
     manager.Stop();
-    if (wait != WAIT_OBJECT_0 || exitCode != 0 || !snapshotPinned || !clientChannels || !identities) {
-        std::fprintf(stderr, "VASIO client attachment/snapshot failed (exit=%lu, initiallyPinned=%s, pinnedAfterRescans=%s, clientChannels=%s, identities=%s).\n",
+    if (wait != WAIT_OBJECT_0 || exitCode != 0 || !snapshotPinned || !clientChannels || !identities ||
+            !exits || !released) {
+        std::fprintf(stderr, "VASIO client attachment/snapshot failed (exit=%lu, initiallyPinned=%s, pinnedAfterRescans=%s, clientChannels=%s, identities=%s, exits=%s, released=%s).\n",
             exitCode, attachedInitially ? "true" : "false", snapshotPinned ? "true" : "false",
-            clientChannels ? "true" : "false", identities ? "true" : "false");
+            clientChannels ? "true" : "false", identities ? "true" : "false",
+            exits ? "true" : "false", released ? "true" : "false");
         return 5;
     }
     std::puts("PASS: VASIO client discovery and attachment across processes.");

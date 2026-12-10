@@ -35,6 +35,7 @@ class AudioRoutingRuntime;
 class VasioClientManager;
 class AudioFileRecording;
 struct VasioClientSnapshot;
+struct ClientIdentity;
 
 enum class AudioClockSource { Asio, Software };
 
@@ -235,6 +236,10 @@ private:
     AudioControllerResult ApplyOnWorker(const AudioControllerConfiguration& configuration,
                                         bool persist = true);
     void RestoreConfigurationOnWorker();
+    // Removes every connection with an end on a process that endedName names (it returns the
+    // process's display name), in one new saved revision, one log line per connection.
+    void DestroyConnectionsOnWorker(
+        const std::function<std::optional<std::string>(const ClientIdentity&)>& endedName);
     void PushDefaultClientChannels(const DefaultClientChannels& channels);
     void RestoreApplicationProfilesOnWorker();
     void SetStatus(const AudioControllerSnapshot& snapshot);
