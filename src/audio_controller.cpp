@@ -873,16 +873,22 @@ ProfileApplyResult AudioController::ApplyProfile(const ProfileApplyRequest& requ
                 result.error = "A connection point of the profile is unavailable";
                 return result;
             }
-            // Impose the channels; any failure (the process has just gone) restores what was there.
+            // Impose the channels; any later failure restores what was there, so a refused or failed
+            // application leaves no override behind. Restoring unchanged counts bumps no generation (no
+            // host reset); counts really changed and then restored may still make that host reset once.
             std::vector<std::pair<ClientIdentity, std::optional<std::pair<std::uint32_t, std::uint32_t>>>> previous;
+            const auto restore = [&] {
+                for (auto it = previous.rbegin(); it != previous.rend(); ++it) {
+                    const auto& [identity, counts] = *it;
+                    if (counts) clients_.SetClientChannels(identity.pid, identity.processStart, counts->first, counts->second);
+                    else clients_.ClearClientChannels(identity);
+                }
+            };
             for (const auto& node : plan.channels) {
                 const auto before = clients_.ClientChannels(node.identity);
                 if (!clients_.SetClientChannels(node.identity.pid, node.identity.processStart,
                         node.imposedInputs, node.imposedOutputs)) {
-                    for (const auto& [identity, counts] : previous) {
-                        if (counts) clients_.SetClientChannels(identity.pid, identity.processStart, counts->first, counts->second);
-                        else clients_.ClearClientChannels(identity);
-                    }
+                    restore();
                     result.code = Code::Mismatch;
                     result.mismatches = {{node.nodeId, "process-absent", "Process " + std::to_string(node.identity.pid) +
                         " is no longer attached to TimoxVasio"}};
@@ -891,34 +897,43 @@ ProfileApplyResult AudioController::ApplyProfile(const ProfileApplyRequest& requ
                 }
                 previous.emplace_back(node.identity, before);
             }
-            if (accepting)
-                profileProposals_.erase(std::remove(profileProposals_.begin(), profileProposals_.end(), plan.proposalId),
-                    profileProposals_.end());
-            // A new application replaces the waits of the same processes.
             PendingProfile pending{{profile.id, {}, {}, configurationRevision_}, request.origin};
             for (const auto& node : plan.channels)
                 pending.application.nodes.push_back({node.nodeId, node.identity, node.imposedInputs, node.imposedOutputs});
             for (const auto& planned : plan.routes) pending.application.routes.push_back(planned.route);
-            const auto replaced = std::remove_if(pendingProfiles_.begin(), pendingProfiles_.end(), [&](const PendingProfile& item) {
-                for (const auto& a : item.application.nodes)
-                    for (const auto& b : pending.application.nodes) if (a.identity == b.identity) return true;
-                return false;
-            });
-            for (auto it = replaced; it != pendingProfiles_.end(); ++it)
-                Log(false, "Profile " + it->application.profileId + ": pending application replaced by profile " + profile.id);
-            const bool hadPending = replaced != pendingProfiles_.end();
-            pendingProfiles_.erase(replaced, pendingProfiles_.end());
+            // Only a successful application uses the proposal and replaces the waits of the same processes.
+            bool hadPending = false;
+            const auto commit = [&] {
+                if (accepting)
+                    profileProposals_.erase(std::remove(profileProposals_.begin(), profileProposals_.end(), plan.proposalId),
+                        profileProposals_.end());
+                const auto replaced = std::remove_if(pendingProfiles_.begin(), pendingProfiles_.end(), [&](const PendingProfile& item) {
+                    for (const auto& a : item.application.nodes)
+                        for (const auto& b : pending.application.nodes) if (a.identity == b.identity) return true;
+                    return false;
+                });
+                for (auto it = replaced; it != pendingProfiles_.end(); ++it)
+                    Log(false, "Profile " + it->application.profileId + ": pending application replaced by profile " + profile.id);
+                hadPending = replaced != pendingProfiles_.end();
+                pendingProfiles_.erase(replaced, pendingProfiles_.end());
+            };
             result.connections = plan.routes.size();
             if (accepting && !ProfileGraphs::PendingReady(pending.application, ProfileGraphs::ProcessViews(clients_.GetClientSnapshots()))) {
+                commit();
                 pendingProfiles_.push_back(std::move(pending));
                 Log(false, "Profile " + profile.id + ": channels imposed, waiting for the client reset");
                 SetStatus(Snapshot());
                 result.code = Code::WaitingForClientReset;
                 return result;
             }
-            if (hadPending) SetStatus(Snapshot());
             const auto added = AddConnectionsOnWorker(pending.application.routes, request.origin, true);
-            if (!added.success) return {Code::Failed, added.error};
+            if (!added.success) {
+                restore();
+                Log(true, "Profile " + profile.id + ": connections could not be created, channels restored: " + added.error);
+                return {Code::Failed, added.error};
+            }
+            commit();
+            if (hadPending) SetStatus(Snapshot());
             Log(false, "Profile " + profile.id + " applied");
             result.code = Code::Applied;
             return result;
@@ -951,8 +966,15 @@ void AudioController::ProgressPendingProfilesOnWorker(const std::vector<EndedVas
         pendingProfiles_.erase(pendingProfiles_.begin() + static_cast<std::ptrdiff_t>(index));
         changed = true;
         const auto added = AddConnectionsOnWorker(ready.application.routes, ready.origin, true);
-        Log(!added.success, "Profile " + ready.application.profileId + (added.success ?
-            ": channels open, connections created" : ": connections could not be created: " + added.error));
+        if (added.success) Log(false, "Profile " + ready.application.profileId + ": channels open, connections created");
+        else {
+            // The host has already reset to the imposed channels: they stay; withdrawing them would reset it again.
+            std::string processes;
+            for (const auto& node : ready.application.nodes)
+                processes += (processes.empty() ? "" : ", ") + node.nodeId + " pid " + std::to_string(node.identity.pid);
+            Log(true, "Profile " + ready.application.profileId + ": pending application dropped, connections could not be "
+                "created (" + added.error + "); channels stay imposed on " + processes);
+        }
         // That revision is the profile's own: the other waits stay valid.
         for (auto& other : pendingProfiles_) other.application.configurationRevision = configurationRevision_;
     }

@@ -21,6 +21,7 @@ struct IsolatedAsioClients {
     // The host's side (the driver's mapping); the engine's side is returned.
     static inline std::unique_ptr<AudioClientMapping> host;
     static std::shared_ptr<AudioClientMapping> attach(VasioClientManager& clients, const std::wstring& name) {
+        host.reset();   // a fresh mapping, not the previous test's
         host = AudioClientMapping::CreateClient(1, GetCurrentProcessId(), 48000, 256);
         if (!host) return {};
         std::shared_ptr<AudioClientMapping> control(AudioClientMapping::OpenEngine(1, GetCurrentProcessId(), 0));
@@ -29,6 +30,21 @@ struct IsolatedAsioClients {
         control->SetEngineAttached(true);
         std::lock_guard<std::mutex> lock(clients.mutex_);
         clients.clients_.push_back({{1, GetCurrentProcessId(), name}, control, control});
+        return control;
+    }
+    // Another client, of another process (the PID of a running process), kept alive in `others`.
+    static inline std::vector<std::unique_ptr<AudioClientMapping>> others;
+    static std::shared_ptr<AudioClientMapping> attachProcess(VasioClientManager& clients, std::uint32_t pid,
+        const std::wstring& name) {
+        auto other = AudioClientMapping::CreateClient(1, pid, 48000, 256);
+        if (!other) return {};
+        std::shared_ptr<AudioClientMapping> control(AudioClientMapping::OpenEngine(1, pid, 0));
+        if (!control) return {};
+        control->SetAnnouncedChannels(8, 8);
+        control->SetEngineAttached(true);
+        others.push_back(std::move(other));
+        std::lock_guard<std::mutex> lock(clients.mutex_);
+        clients.clients_.push_back({{1, pid, name}, control, control});
         return control;
     }
     static void changed(VasioClientManager& clients) {
@@ -398,11 +414,189 @@ bool controllerTests() {
     DeleteFileW((profiles + L".previous").c_str());
     return passed;
 }
+
+ProfileGraph dawProfile(const char* id, std::uint32_t inputs, std::uint32_t outputs) {
+    auto graph = liveProfile();
+    graph.id = id;
+    graph.nodes[0].inputChannels = inputs;
+    graph.nodes[0].outputChannels = outputs;
+    return graph;
+}
+
+// Refusals and failures after planning leave nothing behind; waits are replaced and dropped.
+bool lifecycleTests() {
+    bool passed = true;
+    const auto configuration = temporaryPath(L"-lifecycle-configuration.json");
+    const auto profiles = temporaryPath(L"-lifecycle-profile-graphs.json");
+    const auto heldPath = configuration + L".tmp";
+    DeleteFileW(configuration.c_str());
+    DeleteFileW(profiles.c_str());
+    DeleteFileW((profiles + L".previous").c_str());
+    AudioControllerConfiguration stored;
+    stored.clockSource = AudioClockSource::Software;
+    stored.sampleRate = 48000;
+    stored.bufferFrames = 256;
+    std::string error;
+    if (!AudioConfigurationStore(configuration).Save(stored, error)) return require(false, "lifecycle configuration fixture");
+
+    VasioClientManager clients;
+    AudioController controller(clients, configuration, profiles);
+    std::mutex linesMutex;
+    std::vector<std::string> lines;
+    controller.SetEventSink([&](bool, const std::string& line) {
+        std::lock_guard<std::mutex> lock(linesMutex);
+        lines.push_back(line);
+    });
+    const auto logged = [&](const char* first, const char* second) {
+        std::lock_guard<std::mutex> lock(linesMutex);
+        return std::any_of(lines.begin(), lines.end(), [&](const std::string& line) {
+            return line.find(first) != std::string::npos && line.find(second) != std::string::npos;
+        });
+    };
+    passed = require(controller.Start(), "lifecycle controller starts") && passed;
+    const auto acceptAll = [](const AudioRoute&, const std::vector<VasioClientSnapshot>&, bool) -> std::optional<std::string> {
+        return std::nullopt;
+    };
+    using Code = ProfileApplyResult::Code;
+    const auto attached = IsolatedAsioClients::attach(clients, L"Renoise.exe");
+    passed = require(attached != nullptr, "lifecycle: an in-process ASIO client is attached") && passed;
+    if (!attached) { controller.Stop(); return passed; }
+    const ClientIdentity self{GetCurrentProcessId(), attached->ProcessCreationTime()};
+    const std::vector<ProfileBinding> bindings{{"daw", self, std::nullopt}, {"out", std::nullopt, std::string("speakers")}};
+    const auto request = [&](const char* id) {
+        ProfileApplyRequest result;
+        result.profileId = id;
+        result.bindings = bindings;
+        return result;
+    };
+    const auto holdSave = [&] {
+        return CreateFileW(heldPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    };
+    const auto releaseSave = [&](HANDLE held) {
+        if (held != INVALID_HANDLE_VALUE) CloseHandle(held);
+        DeleteFileW(heldPath.c_str());
+    };
+    passed = require(controller.PutProfile(liveProfile()).success, "lifecycle: profile saved") && passed;
+    const auto revision = controller.Snapshot().configurationRevision;
+    IsolatedAsioClients::host->SetActiveChannels(mask({1, 2}), mask({1, 2, 3, 4}));
+
+    // (a) Matching counts (the default announced to a process without counts of its own), then the
+    // connections cannot be saved: no override is left on the process.
+    clients.SetDefaultChannels(2, 4);
+    {
+        const auto held = holdSave();
+        passed = require(held != INVALID_HANDLE_VALUE, "lifecycle: save failure fixture") && passed;
+        const auto failed = controller.ApplyProfile(request("live"), acceptAll);
+        releaseSave(held);
+        passed = require(failed.code == Code::Failed, "a failed connection save is Failed") && passed;
+        passed = require(!clients.ClientChannels(self).has_value() && attached->AnnouncedChannels() == std::make_pair(2L, 4L),
+            "a failed application leaves no imposed channels on a matching process") && passed;
+        passed = require(controller.Snapshot().configurationRevision == revision && controller.Snapshot().configuredRoutes.empty(),
+            "a failed application changes no revision") && passed;
+    }
+
+    // (a) Accepted adaptation, ready at once, then the save fails: previous counts back, proposal kept.
+    clients.ClearClientChannels(self);
+    clients.SetDefaultChannels(8, 8);
+    const auto proposal = controller.ApplyProfile(request("live"), acceptAll);
+    passed = require(proposal.code == Code::AdaptationRequired, "lifecycle: a proposal") && passed;
+    auto accept = request("live");
+    accept.acceptProposalId = proposal.proposalId;
+    {
+        const auto held = holdSave();
+        const auto failed = controller.ApplyProfile(accept, acceptAll);
+        releaseSave(held);
+        passed = require(failed.code == Code::Failed, "an accepted application whose save fails is Failed") && passed;
+        passed = require(!clients.ClientChannels(self).has_value() && attached->AnnouncedChannels() == std::make_pair(8L, 8L),
+            "the imposed channels are withdrawn: previous counts back") && passed;
+        passed = require(controller.Snapshot().configurationRevision == revision && controller.Snapshot().configuredRoutes.empty() &&
+            controller.Snapshot().pendingProfileApplications.empty(), "nothing saved and no wait after the failure") && passed;
+    }
+    const auto retried = controller.ApplyProfile(accept, acceptAll);
+    passed = require(retried.code == Code::Applied && controller.Snapshot().configuredRoutes.size() == 3 &&
+        controller.Snapshot().configurationRevision == revision + 1, "the proposal is still acceptable after the failure") && passed;
+
+    // (e) A proposal is single-use after success.
+    passed = require(controller.ApplyProfile(accept, acceptAll).code == Code::ProposalStale,
+        "an accepted proposal cannot be used twice") && passed;
+
+    // (d) A newer application on the same process replaces its wait.
+    controller.PutProfile(dawProfile("wide", 4, 6));
+    controller.PutProfile(dawProfile("narrow", 3, 5));
+    IsolatedAsioClients::host->SetActiveChannels(mask({1, 2, 3, 4, 5, 6, 7, 8}), mask({1, 2, 3, 4, 5, 6, 7, 8}));
+    for (const char* id : {"wide", "narrow"}) {
+        const auto asked = controller.ApplyProfile(request(id), acceptAll);
+        auto accepted = request(id);
+        accepted.acceptProposalId = asked.proposalId;
+        passed = require(asked.code == Code::AdaptationRequired &&
+            controller.ApplyProfile(accepted, acceptAll).code == Code::WaitingForClientReset, "lifecycle: a wait") && passed;
+    }
+    const auto replaced = controller.Snapshot().pendingProfileApplications;
+    passed = require(replaced.size() == 1 && replaced[0].profileId == "narrow" &&
+        logged("Profile wide", "replaced by profile narrow"), "a newer application replaces the wait of the same process") && passed;
+
+    // (c) A configuration change drops the wait.
+    passed = require(controller.ApplyConfiguration(stored).success, "lifecycle: configuration changed") && passed;
+    IsolatedAsioClients::changed(clients);
+    passed = require(waitFor([&] { return controller.Snapshot().pendingProfileApplications.empty(); }) &&
+        logged("Profile narrow", "the configuration changed"), "a configuration change drops the wait") && passed;
+
+    // (b) Two bound clients, the second gone after planning: the first gets its previous counts back.
+    PROCESS_INFORMATION child{};
+    STARTUPINFOW startup{sizeof(startup)};
+    wchar_t self_path[MAX_PATH]{};
+    GetModuleFileNameW(nullptr, self_path, MAX_PATH);
+    std::wstring commandLine = L"\"" + std::wstring(self_path) + L"\" --idle";
+    if (!require(CreateProcessW(nullptr, commandLine.data(), nullptr, nullptr, FALSE, CREATE_SUSPENDED, nullptr, nullptr,
+            &startup, &child) != FALSE, "lifecycle: a second process")) { controller.Stop(); return false; }
+    const auto second = IsolatedAsioClients::attachProcess(clients, child.dwProcessId, L"Bitwig.exe");
+    passed = require(second != nullptr, "lifecycle: a second client is attached") && passed;
+    if (second) {
+        const ClientIdentity bitwig{child.dwProcessId, second->ProcessCreationTime()};
+        auto duo = dawProfile("duo", 2, 4);
+        duo.nodes.push_back({"bit", "asio-client", "Bitwig.exe", 2, 4});
+        duo.connections = {{"daw", 1, "out", 1, 0.0, false}, {"bit", 1, "out", 2, 0.0, false}};
+        controller.PutProfile(duo);
+        auto both = request("duo");
+        both.bindings.push_back({"bit", bitwig, std::nullopt});
+        const auto before = controller.Snapshot().configurationRevision;
+        const auto previous = clients.ClientChannels(self);
+        const auto announcedBefore = attached->AnnouncedChannels();
+        const auto asked = controller.ApplyProfile(both, acceptAll);
+        passed = require(asked.code == Code::AdaptationRequired, "lifecycle: a proposal for two processes") && passed;
+        both.acceptProposalId = asked.proposalId;
+        const auto vanish = [&](const AudioRoute&, const std::vector<VasioClientSnapshot>&, bool) -> std::optional<std::string> {
+            second->SetEngineAttached(false);
+            return std::nullopt;
+        };
+        const auto gone = controller.ApplyProfile(both, vanish);
+        passed = require(gone.code == Code::Mismatch && std::any_of(gone.mismatches.begin(), gone.mismatches.end(),
+            [](const ProfileNodeMismatch& item) { return item.nodeId == "bit" && item.kind == "process-absent"; }),
+            "the second process gone after planning is refused") && passed;
+        passed = require(clients.ClientChannels(self) == previous && attached->AnnouncedChannels() == announcedBefore &&
+            !clients.ClientChannels(bitwig).has_value() && second->AnnouncedChannels() == std::make_pair(8L, 8L),
+            "mid-apply rollback: the first process has its previous counts back") && passed;
+        passed = require(controller.Snapshot().configurationRevision == before &&
+            controller.Snapshot().pendingProfileApplications.empty(), "mid-apply rollback: no revision and no wait") && passed;
+        second->SetEngineAttached(true);
+        passed = require(controller.ApplyProfile(both, acceptAll).code == Code::WaitingForClientReset,
+            "the proposal survives a mid-apply refusal") && passed;
+    }
+    controller.Stop();
+    TerminateProcess(child.hProcess, 0);
+    CloseHandle(child.hThread);
+    CloseHandle(child.hProcess);
+    DeleteFileW(configuration.c_str());
+    DeleteFileW(profiles.c_str());
+    DeleteFileW((profiles + L".previous").c_str());
+    return passed;
+}
 }
 
 int wmain() {
     bool passed = planTests();
     passed = controllerTests() && passed;
+    passed = lifecycleTests() && passed;
     if (passed) std::puts("PASS: profiles apply only with explicit bindings, verified, adapted on acceptance, connected on open channels");
     return passed ? 0 : 1;
 }
