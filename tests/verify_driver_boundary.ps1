@@ -32,12 +32,8 @@ if ($backendViolations.Count) {
 }
 $sources = [regex]::Match($cmake, '(?s)set\(COMMON_SOURCES(?<body>.*?)\r?\n\)')
 if (-not $sources.Success) { throw 'The driver source list could not be audited.' }
-if ($sources.Groups['body'].Value -match 'application_profile_store_write') {
-    throw 'The driver target includes the profile disk-write implementation.'
-}
-$readSource = Get-Content -LiteralPath (Join-Path $repoRoot 'src\application_profile_store.cpp') -Raw
-if ($readSource -match 'ApplicationProfileStore::Save|GENERIC_WRITE|WriteFile\s*\(') {
-    throw 'The driver-linked application profile source contains a disk-write implementation.'
+if ($sources.Groups['body'].Value -match 'application_profile') {
+    throw 'The driver target reads application profiles; its channel counts come from the engine.'
 }
 
 [pscustomobject]@{

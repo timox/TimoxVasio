@@ -9,7 +9,7 @@
 
 namespace {
 constexpr std::uint32_t kMagic = 0x56534154; // VSAT
-constexpr std::uint32_t kVersion = 9;
+constexpr std::uint32_t kVersion = 10;
 constexpr std::uint32_t kStatusMagic = 0x54535356; // VSST
 constexpr std::uint64_t kCapacity = AudioClientMapping::kRingCapacityFrames;
 
@@ -26,11 +26,11 @@ std::uint64_t processCreationTime(std::uint32_t pid) noexcept {
 }
 
 // Auto-reset event a client sets when its ASIO state changes; the engine waits on it.
-constexpr wchar_t kEngineChangeEvent[] = L"Local\\VASIO-EngineChange-v9";
+constexpr wchar_t kEngineChangeEvent[] = L"Local\\VASIO-EngineChange-v10";
 
 std::wstring objectName(const wchar_t* kind, std::uint32_t pid, std::uint32_t driver,
     std::uint64_t creation) {
-    return L"Local\\VASIO-" + std::wstring(kind) + L"-v9-" + std::to_wstring(pid) + L"-" +
+    return L"Local\\VASIO-" + std::wstring(kind) + L"-v10-" + std::to_wstring(pid) + L"-" +
         std::to_wstring(driver) + L"-" + std::to_wstring(creation);
 }
 
@@ -139,6 +139,8 @@ std::unique_ptr<AudioClientMapping> AudioClientMapping::Open(bool create, std::u
         InterlockedExchange(&shared->sampleRate, static_cast<LONG>(rate));
         InterlockedExchange(&shared->blockFrames, static_cast<LONG>(block));
         InterlockedExchange(&shared->preferredBufferFrames, static_cast<LONG>(block));
+        InterlockedExchange(&shared->announcedInputChannels, static_cast<LONG>(kChannelCount));
+        InterlockedExchange(&shared->announcedOutputChannels, static_cast<LONG>(kChannelCount));
         InterlockedExchange64(&shared->generation, 1);
         auto& status = shared->status;
         status.magic = kStatusMagic;
@@ -270,6 +272,21 @@ bool AudioClientMapping::SetPreferredBufferFrames(std::uint32_t frames) noexcept
     if (InterlockedExchange(&shared_->preferredBufferFrames, static_cast<LONG>(frames)) != static_cast<LONG>(frames))
         InterlockedIncrement64(&shared_->generation);
     return true;
+}
+
+bool AudioClientMapping::SetAnnouncedChannels(long inputs, long outputs) noexcept {
+    constexpr long limit = static_cast<long>(kChannelCount);
+    if (!engineOwner_ || inputs < 1 || inputs > limit || outputs < 1 || outputs > limit) return false;
+    const bool changed =
+        (InterlockedExchange(&shared_->announcedInputChannels, inputs) != inputs) |
+        (InterlockedExchange(&shared_->announcedOutputChannels, outputs) != outputs);
+    if (changed) InterlockedIncrement64(&shared_->generation);
+    return true;
+}
+
+std::pair<long, long> AudioClientMapping::AnnouncedChannels() const noexcept {
+    return {InterlockedCompareExchange(const_cast<volatile LONG*>(&shared_->announcedInputChannels), 0, 0),
+            InterlockedCompareExchange(const_cast<volatile LONG*>(&shared_->announcedOutputChannels), 0, 0)};
 }
 
 bool AudioClientMapping::SetActiveChannels(const ChannelMask& inputs, const ChannelMask& outputs) noexcept {

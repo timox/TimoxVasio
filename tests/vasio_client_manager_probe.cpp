@@ -5,6 +5,7 @@
 
 #include <cstdio>
 #include <string>
+#include <utility>
 
 int wmain(int argc, wchar_t** argv) {
     if (argc == 5 && std::wstring(argv[1]) == L"--client" && std::wstring(argv[3]) == L"--driver") {
@@ -28,14 +29,18 @@ int wmain(int argc, wchar_t** argv) {
         const bool configured = attached &&
             driver->getBufferSize(&minimum, &maximum, &preferred, &granularity) == ASE_OK &&
             preferred == 512 && driver->getSampleRate(&sampleRate) == ASE_OK && sampleRate == 96000.0;
-        if (configured) Sleep(4000);
+        long inputs = 0, outputs = 0;
+        const bool announced = configured &&
+            driver->getChannels(&inputs, &outputs) == ASE_OK && inputs == 6 && outputs == 4;
+        if (announced) Sleep(4000);
         if (driver) driver->Release();
         if (factory) factory->Release();
         if (initialized) CoUninitialize();
         FreeLibrary(module);
         if (!attached) return 12;
         if (!configured) return 13;
-        std::puts("PASS: ASIO initialization received the configured sample rate and preferred buffer size.");
+        if (!announced) return 14;
+        std::puts("PASS: ASIO initialization received the configured sample rate, preferred buffer size and channel counts.");
         return 0;
     }
 
@@ -45,6 +50,7 @@ int wmain(int argc, wchar_t** argv) {
     }
     VasioClientManager manager;
     manager.SetDriverConfiguration(512, 96000);
+    manager.SetDefaultChannels(6, 4);
     if (!manager.Start()) {
         std::fprintf(stderr, "VasioClientManager failed to start\n");
         return 1;
@@ -75,6 +81,19 @@ int wmain(int argc, wchar_t** argv) {
         if (!snapshotPinned) Sleep(10);
     }
     const bool attachedInitially = snapshotPinned;
+    // Per-client counts reach only the process with that PID and creation time.
+    FILETIME created{}, exited{}, kernel{}, user{};
+    GetProcessTimes(process.hProcess, &created, &exited, &kernel, &user);
+    const auto processStart = (static_cast<std::uint64_t>(created.dwHighDateTime) << 32) | created.dwLowDateTime;
+    bool clientChannels = attachedInitially &&
+        !manager.SetClientChannels(process.dwProcessId, processStart + 1, 3, 2) &&
+        !manager.SetClientChannels(process.dwProcessId + 4, processStart, 3, 2) &&
+        manager.SetClientChannels(process.dwProcessId, processStart, 3, 2);
+    for (const auto& snapshot : manager.GetClientSnapshots()) {
+        if (snapshot.info.processId == process.dwProcessId)
+            clientChannels = clientChannels && snapshot.mapping &&
+                snapshot.mapping->AnnouncedChannels() == std::make_pair(3L, 2L);
+    }
     if (snapshotPinned) {
         Sleep(800);
         snapshotPinned = false;
@@ -91,9 +110,10 @@ int wmain(int argc, wchar_t** argv) {
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
     manager.Stop();
-    if (wait != WAIT_OBJECT_0 || exitCode != 0 || !snapshotPinned) {
-        std::fprintf(stderr, "VASIO client attachment/snapshot failed (exit=%lu, initiallyPinned=%s, pinnedAfterRescans=%s).\n",
-            exitCode, attachedInitially ? "true" : "false", snapshotPinned ? "true" : "false");
+    if (wait != WAIT_OBJECT_0 || exitCode != 0 || !snapshotPinned || !clientChannels) {
+        std::fprintf(stderr, "VASIO client attachment/snapshot failed (exit=%lu, initiallyPinned=%s, pinnedAfterRescans=%s, clientChannels=%s).\n",
+            exitCode, attachedInitially ? "true" : "false", snapshotPinned ? "true" : "false",
+            clientChannels ? "true" : "false");
         return 5;
     }
     std::puts("PASS: VASIO client discovery and attachment across processes.");

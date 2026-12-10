@@ -23,9 +23,8 @@ function Get-DriverBackendBoundaryViolations {
     # CMake programs or runtime LoadLibrary/COM behavior.
     $allowedSources = @(
         '${SRC_DIR}/vasio_driver.cpp', '${SRC_DIR}/vasio_driver_factory.cpp',
-        '${SRC_DIR}/vasio_compatibility_profile.cpp', '${SRC_DIR}/application_profile_store.cpp',
         '${SRC_DIR}/audio_transport.cpp', '${SRC_DIR}/vasio_com_driver.h',
-        '${SRC_DIR}/vasio_compatibility_profile.h', '${SRC_DIR}/vasio_driver.def',
+        '${SRC_DIR}/vasio_driver.def',
         '${SRC_DIR}/driver_version.rc', '${ASIO_SDK_PATH}/common/combase.cpp',
         '${ASIO_SDK_PATH}/common/dllentry.cpp', '${ASIO_SDK_PATH}/common/register.cpp'
     )

@@ -41,6 +41,11 @@ public:
     bool ClaimInstance(std::uint32_t pid, const std::string& creationTime, unsigned index);
     bool TryReserveShutdown();
     void SetDriverConfiguration(std::uint32_t preferredBufferFrames, std::uint32_t sampleRate);
+    // Channel counts announced to clients without counts of their own (kChannelCount until set).
+    void SetDefaultChannels(std::uint32_t inputs, std::uint32_t outputs);
+    // Counts for the attached client with this PID and process creation time; false if none matches.
+    bool SetClientChannels(std::uint32_t pid, std::uint64_t processStart,
+        std::uint32_t inputs, std::uint32_t outputs);
     // Receives one line per client added or removed, with the reason. Set it before Start().
     void SetEventSink(std::function<void(const std::string&)> sink) { events_ = std::move(sink); }
     // Incremented each time clients report a change or one exits.
@@ -63,6 +68,8 @@ private:
         // Windows signals the client's exit through these; no periodic check.
         HANDLE process = nullptr;
         HANDLE exitWait = nullptr;
+        // Set by SetClientChannels; SetDefaultChannels then leaves this client alone.
+        bool ownChannels = false;
     };
 
     void Run() noexcept;
@@ -84,5 +91,7 @@ private:
     std::function<void()> changed_;
     std::uint32_t preferredBufferFrames_{256};
     std::uint32_t sampleRate_{};
+    std::uint32_t defaultInputChannels_{AudioClientMapping::kChannelCount};
+    std::uint32_t defaultOutputChannels_{AudioClientMapping::kChannelCount};
     bool shutdownReserved_ = false;
 };

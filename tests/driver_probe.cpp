@@ -7,7 +7,6 @@
 #include "iasiodrv.h"
 #include "asiolist.h"
 #include "audio_transport.h"
-#include "vasio_compatibility_profile.h"
 
 struct DirectDriver {
     std::wstring path;
@@ -26,7 +25,10 @@ static bool checkDriver(IASIO* driver, const char* expectedName) {
     long preferred = 0;
     long granularity = 0;
 
-    const auto expectedChannels = VasioCompatibilityProfile::ChannelCountsForCurrentProcess();
+    // Before init the driver announces kChannelCount; the engine's counts come with attachment.
+    struct { long inputs, outputs; } const expectedChannels{
+        static_cast<long>(AudioClientMapping::kChannelCount),
+        static_cast<long>(AudioClientMapping::kChannelCount)};
     if (driver->getChannels(&inputs, &outputs) != ASE_OK ||
         inputs != expectedChannels.inputs || outputs != expectedChannels.outputs) {
         std::fprintf(stderr, "channel contract failed for %s: inputs=%ld outputs=%ld\n", name, inputs, outputs);

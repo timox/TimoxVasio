@@ -61,9 +61,6 @@ VASIODriver::VASIODriver(LPUNKNOWN outer, HRESULT* result, int driverId)
       running_(false) {
     std::snprintf(name_, sizeof(name_), "TimoxVasio");
     error_[0] = '\0';
-    const auto channelCounts = VasioCompatibilityProfile::ChannelCountsForCurrentProcess();
-    announcedInputChannels_ = channelCounts.inputs;
-    announcedOutputChannels_ = channelCounts.outputs;
 }
 
 VASIODriver::~VASIODriver() {
@@ -84,7 +81,11 @@ HRESULT STDMETHODCALLTYPE VASIODriver::NonDelegatingQueryInterface(REFIID iid, v
 }
 
 ASIOBool VASIODriver::init(void*) {
-    if (transport_ && transport_->EngineAttached()) return ASIOTrue;
+    if (transport_ && transport_->EngineAttached()) {
+        // A host answering kAsioResetRequest initializes again: take the engine's current counts.
+        if (buffers_.empty()) readAnnouncedChannels();
+        return ASIOTrue;
+    }
     // An old callback can still be leaving after it cleared running_.
     // Keep its transport mapped until an external thread has joined it.
     if (transport_ && stop() != ASE_OK)
@@ -123,8 +124,22 @@ ASIOBool VASIODriver::init(void*) {
         return ASIOTrue;
     }
     sampleRate_ = transport_->SampleRate();
+    readAnnouncedChannels();
     error_[0] = '\0';
     return ASIOTrue;
+}
+
+void VASIODriver::readAnnouncedChannels() noexcept {
+    const auto counts = transport_->AnnouncedChannels();
+    if (counts.first < 1 || counts.first > kChannelCount ||
+        counts.second < 1 || counts.second > kChannelCount) return;
+    announcedInputChannels_ = counts.first;
+    announcedOutputChannels_ = counts.second;
+}
+
+bool VASIODriver::announcedChannelsChanged() const noexcept {
+    return transport_->AnnouncedChannels() !=
+        std::make_pair(announcedInputChannels_, announcedOutputChannels_);
 }
 
 void VASIODriver::getDriverName(char* name) {
@@ -456,7 +471,8 @@ void VASIODriver::callbackLoop() noexcept {
             break;
         }
         if (transport_->SampleRate() != static_cast<std::uint32_t>(sampleRate_) ||
-            transport_->BlockFrames() != static_cast<std::uint32_t>(bufferFrames_)) {
+            transport_->BlockFrames() != static_cast<std::uint32_t>(bufferFrames_) ||
+            announcedChannelsChanged()) {
             formatChanged = true;
             running_.store(false);
             break;
@@ -464,7 +480,8 @@ void VASIODriver::callbackLoop() noexcept {
         if (!transport_->WaitForClientSignal(250)) continue;
         while (running_.load() && transport_->ClientInputAvailable() >= static_cast<std::uint32_t>(bufferFrames_)) {
             if (transport_->SampleRate() != static_cast<std::uint32_t>(sampleRate_) ||
-                transport_->BlockFrames() != static_cast<std::uint32_t>(bufferFrames_)) {
+                transport_->BlockFrames() != static_cast<std::uint32_t>(bufferFrames_) ||
+                announcedChannelsChanged()) {
                 formatChanged = true;
                 running_.store(false);
                 break;

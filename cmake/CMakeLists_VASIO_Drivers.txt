@@ -24,11 +24,8 @@ endif()
 set(COMMON_SOURCES
     ${SRC_DIR}/vasio_driver.cpp
     ${SRC_DIR}/vasio_driver_factory.cpp
-    ${SRC_DIR}/vasio_compatibility_profile.cpp
-    ${SRC_DIR}/application_profile_store.cpp
     ${SRC_DIR}/audio_transport.cpp
     ${SRC_DIR}/vasio_com_driver.h
-    ${SRC_DIR}/vasio_compatibility_profile.h
     ${SRC_DIR}/vasio_driver.def
     ${SRC_DIR}/driver_version.rc
     ${ASIO_SDK_PATH}/common/combase.cpp
@@ -48,8 +45,6 @@ set_target_properties(TimoxVasio PROPERTIES PREFIX "" SUFFIX ".dll" OUTPUT_NAME 
 add_executable(DriverProbe
     ${CMAKE_SOURCE_DIR}/tests/driver_probe.cpp
     ${SRC_DIR}/audio_transport.cpp
-    ${SRC_DIR}/vasio_compatibility_profile.cpp
-    ${SRC_DIR}/application_profile_store.cpp
     ${ASIO_SDK_PATH}/host/pc/asiolist.cpp
 )
 target_include_directories(DriverProbe PRIVATE
@@ -65,8 +60,6 @@ add_executable(DriverAudioProbe
     ${CMAKE_SOURCE_DIR}/tests/driver_audio_probe.cpp
     ${SRC_DIR}/audio_transport.cpp
     ${SRC_DIR}/audio_transport_status_reader.cpp
-    ${SRC_DIR}/vasio_compatibility_profile.cpp
-    ${SRC_DIR}/application_profile_store.cpp
 )
 target_include_directories(DriverAudioProbe PRIVATE
     ${CMAKE_SOURCE_DIR}/include
@@ -76,16 +69,23 @@ target_include_directories(DriverAudioProbe PRIVATE
 )
 target_link_libraries(DriverAudioProbe PRIVATE ole32)
 
-add_executable(DriverCompatibilityProfileTests
-    ${CMAKE_SOURCE_DIR}/tests/driver_compatibility_profile_tests.cpp
-    ${SRC_DIR}/vasio_compatibility_profile.cpp
-    ${SRC_DIR}/application_profile_store.cpp
+# The driver compiled with a test that plays the engine (driver slots 0xFF41..0xFF43).
+enable_testing()
+add_executable(DriverAnnouncedChannelsTests
+    ${CMAKE_SOURCE_DIR}/tests/driver_announced_channels_tests.cpp
+    ${SRC_DIR}/vasio_driver.cpp
+    ${SRC_DIR}/vasio_driver_factory.cpp
+    ${SRC_DIR}/audio_transport.cpp
+    ${ASIO_SDK_PATH}/common/combase.cpp
 )
-target_include_directories(DriverCompatibilityProfileTests PRIVATE
+target_include_directories(DriverAnnouncedChannelsTests PRIVATE
     ${CMAKE_SOURCE_DIR}/include
     ${SRC_DIR}
     ${CMAKE_SOURCE_DIR}/vendor
 )
+target_link_libraries(DriverAnnouncedChannelsTests PRIVATE ole32 oleaut32 winmm user32)
+add_test(NAME DriverAnnouncedChannelsTests COMMAND DriverAnnouncedChannelsTests)
+set_tests_properties(DriverAnnouncedChannelsTests PROPERTIES TIMEOUT 60)
 
 add_executable(DriverChannelProfileProbe
     ${CMAKE_SOURCE_DIR}/tests/driver_channel_profile_probe.cpp

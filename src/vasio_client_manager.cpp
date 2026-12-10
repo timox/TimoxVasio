@@ -117,6 +117,33 @@ void VasioClientManager::SetDriverConfiguration(
     }
 }
 
+void VasioClientManager::SetDefaultChannels(std::uint32_t inputs, std::uint32_t outputs) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    defaultInputChannels_ = inputs;
+    defaultOutputChannels_ = outputs;
+    for (auto& client : clients_) {
+        if (client.ownChannels) continue;
+        // A running driver sees the change and asks its host for a reset.
+        if (client.control->SetAnnouncedChannels(static_cast<long>(inputs), static_cast<long>(outputs)))
+            client.control->SignalClient();
+    }
+}
+
+bool VasioClientManager::SetClientChannels(std::uint32_t pid, std::uint64_t processStart,
+    std::uint32_t inputs, std::uint32_t outputs) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto target = std::find_if(clients_.begin(), clients_.end(), [&](const Client& c) {
+        return c.info.processId == pid && c.control->ProcessCreationTime() == processStart &&
+            c.control->EngineAttached();
+    });
+    if (target == clients_.end() ||
+        !target->control->SetAnnouncedChannels(static_cast<long>(inputs), static_cast<long>(outputs)))
+        return false;
+    target->ownChannels = true;
+    target->control->SignalClient();
+    return true;
+}
+
 // Reads the clients once at start, then only when a client reports a change or one exits.
 void VasioClientManager::Run() noexcept {
     const HANDLE waits[] = {stopEvent_, changeEvent_};
@@ -223,6 +250,8 @@ void VasioClientManager::Scan() {
             mapping->SetPreferredBufferFrames(preferredBufferFrames_);
             mapping->SetBlockFrames(preferredBufferFrames_);
             if (sampleRate_) mapping->SetSampleRate(sampleRate_);
+            mapping->SetAnnouncedChannels(static_cast<long>(defaultInputChannels_),
+                static_cast<long>(defaultOutputChannels_));
             mapping->SetEngineAttached(true);
             mapping->SignalClient();   // wakes the driver's init(), which waits for this attachment
             std::wstring processName;

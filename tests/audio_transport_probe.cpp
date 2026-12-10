@@ -7,6 +7,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -45,7 +46,7 @@ bool caseFor(unsigned driver, const Mask& inputs, const Mask& outputs,
     if (!client || client->AudioEpoch() != 0) return false;
     AudioClientMapping::StatusSnapshot status{};
     if (!AudioClientMapping::ReadStatusReadOnly(driver, pid, status) ||
-        !status.available || status.layoutVersion != 9 || status.processId != pid ||
+        !status.available || status.layoutVersion != 10 || status.processId != pid ||
         status.requestedSampleRate != kRate) return false;
     auto preAudioEngine = AudioClientMapping::OpenEngine(driver, pid, kRate);
     if (!preAudioEngine || preAudioEngine->AudioEpoch() != 0) return false;
@@ -100,11 +101,29 @@ bool caseFor(unsigned driver, const Mask& inputs, const Mask& outputs,
         afterRetire->InputStride() == expectedInput && afterRetire->OutputStride() == expectedOutput;
 }
 
+// The engine writes the channel counts the driver announces; the client only reads them.
+bool announcedChannels() {
+    const auto pid = GetCurrentProcessId();
+    constexpr unsigned driver = 0xFF31;
+    auto client = AudioClientMapping::CreateClient(driver, pid, kRate, kFrames);
+    auto engine = AudioClientMapping::OpenEngine(driver, pid, 0);
+    if (!client || !engine) return false;
+    const auto all = static_cast<long>(AudioClientMapping::kChannelCount);
+    if (client->AnnouncedChannels() != std::make_pair(all, all)) return false;
+    if (client->SetAnnouncedChannels(6, 4)) return false;
+    if (!engine->SetAnnouncedChannels(6, 4) ||
+        client->AnnouncedChannels() != std::make_pair(6L, 4L)) return false;
+    for (const auto& bad : {std::make_pair(0L, 4L), std::make_pair(6L, 0L),
+             std::make_pair(all + 1, 4L), std::make_pair(6L, all + 1)})
+        if (engine->SetAnnouncedChannels(bad.first, bad.second)) return false;
+    return client->AnnouncedChannels() == std::make_pair(6L, 4L);
+}
+
 bool oldFormatRejected() {
     const auto pid = GetCurrentProcessId();
-    for (unsigned version : {6u, 7u, 8u}) {
+    for (unsigned version : {6u, 7u, 8u, 9u}) {
         const unsigned driver = 0xFF80 + version;
-        const auto name = L"Local\\VASIO-Map" + std::wstring(version == 8 ? L"-v8-" : version == 7 ? L"-v7-" : L"-") +
+        const auto name = L"Local\\VASIO-Map" + std::wstring(version == 9 ? L"-v9-" : version == 8 ? L"-v8-" : version == 7 ? L"-v7-" : L"-") +
             std::to_wstring(pid) + L"-" + std::to_wstring(driver);
         HANDLE map = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE,
             0, 4096, name.c_str());
@@ -128,7 +147,7 @@ bool invalidAudioRejected() {
     constexpr unsigned driver = 0xFF30;
     auto client = AudioClientMapping::CreateClient(driver, pid, kRate, kFrames);
     if (!client || !client->SetActiveChannels(mask({0, 255}), mask({3, 7}))) return false;
-    const auto name = L"Local\\VASIO-Audio-v9-" + std::to_wstring(pid) + L"-" +
+    const auto name = L"Local\\VASIO-Audio-v10-" + std::to_wstring(pid) + L"-" +
         std::to_wstring(driver) + L"-" + std::to_wstring(client->ProcessCreationTime()) +
         L"-" + std::to_wstring(client->AudioEpoch());
     HANDLE map = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, name.c_str());
@@ -315,9 +334,9 @@ int wmain(int argc, wchar_t** argv) {
         caseFor(0xFF22, mask({0, 3, 7, 63, 64, 127, 192, 255}), {}, 8, 0) &&
         caseFor(0xFF23, {}, mask({0, 3, 7, 63, 64, 127, 192, 255}), 0, 8) &&
         caseFor(0xFF24, all, all, 256, 256) &&
-        invalidAudioRejected() && oldFormatRejected() && sampledStages() &&
+        invalidAudioRejected() && announcedChannels() && oldFormatRejected() && sampledStages() &&
         concurrentStageSnapshots() && crossProcess();
-    std::puts(passed ? "PASS: compact v9 0/2/8/256, asymmetric, sparse, wrap, silence, overflow, epoch, stage samples, legacy rejection, cross-process exchange"
-                     : "FAIL: compact v9 transport");
+    std::puts(passed ? "PASS: compact v10 0/2/8/256, asymmetric, sparse, wrap, silence, overflow, epoch, stage samples, legacy rejection, cross-process exchange"
+                     : "FAIL: compact v10 transport");
     return passed ? 0 : 1;
 }

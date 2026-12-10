@@ -27,6 +27,8 @@ struct alignas(64) AudioClientMapping::Shared {
     std::uint32_t magic, version, size, driverId, processId;
     alignas(8) std::uint64_t processCreationTime;
     volatile LONG sampleRate, blockFrames, preferredBufferFrames;
+    // Written by the engine only; the driver announces them through getChannels.
+    volatile LONG announcedInputChannels, announcedOutputChannels;
     alignas(8) volatile LONG64 generation, nextAudioEpoch, publishedAudioEpoch, acknowledgedAudioEpoch;
     volatile LONG acknowledgedSampleRate, acknowledgedBlockFrames;
     volatile LONG64 activeChannelsGeneration;
@@ -60,4 +62,4 @@ struct alignas(64) AudioClientMapping::Audio {
     alignas(64) float engineToClient[kRingCapacityFrames * kChannelCount];
 };
 
-static_assert(sizeof(void*) == 8, "v9 transport requires x64");
+static_assert(sizeof(void*) == 8, "v10 transport requires x64");
