@@ -1,0 +1,14 @@
+{
+  "formatVersion": 1,
+  "repository": "timox/TimoxVasio",
+  "component": "engine",
+  "version": "1.3.4",
+  "apiVersion": "2.0",
+  "revision": "8f5e2d62f3715ac1de8ebdf991429b1dd89aa0f7",
+  "dirty": false,
+  "windowsMidiServices": false,
+  "pwarClientVersion": "0.1.0-alpha.1",
+  "pwarClientRevision": "8f5e2d62f3715ac1de8ebdf991429b1dd89aa0f7",
+  "pwarClientSha256": "69df6624993b5705e23c5ecec7405b86265a58fbf17f8939f12c268a94ce6bd5",
+  "binarySha256": "73672992a0d3671b7fa6bc36ac7a09fe9e8cb86ed2de0839c6cfb45feb1017ec"
+}
