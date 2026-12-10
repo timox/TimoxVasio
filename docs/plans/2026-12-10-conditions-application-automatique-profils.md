@@ -204,11 +204,15 @@ Routes proposées :
 
 T1 à T6 forment une première étape utile, sans modifier le pilote : niveaux 1 et 2, et `slotN` par l'API.
 
-## 10. Questions ouvertes
+## 10. Décisions du 10 décembre 2026
 
-1. **Nom ou chemin par défaut (cas 2 et 3)** : quand le chemin a changé et que l'application est seule de son nom, faut-il appliquer ? *Recommandation* : oui, avec un avis, sauf pour les exécutables marqués génériques. Fournir une liste par défaut (`python.exe`, `pythonw.exe`, `java.exe`, `javaw.exe`, `node.exe`) modifiable par l'utilisateur.
-2. **Plusieurs profils pour une même application** (concert et studio) : comment choisir sans nom de lancement ? *Recommandation* : un seul profil automatique par ancre ; les autres sont manuels. Le nom de lancement (T7) lève la limite.
-3. **Mode exclusif**, qui retire les connexions absentes du profil : faut-il le proposer ? *Recommandation* : oui, mais seulement en application manuelle, jamais automatiquement.
-4. **Profil à plusieurs applications** : faut-il attendre que toutes soient là ? *Recommandation* : non, appliquer à l'arrivée de l'ancre. Les arêtes des autres nœuds attendent, comme aujourd'hui.
-5. **Canaux** : faut-il écrire `application-profiles.json` en appliquant un profil, sachant que l'effet n'arrive qu'au prochain lancement ? *Recommandation* : oui à l'enregistrement du profil, pas à son application, pour éviter des redémarrages surprises.
-6. **Corriger le cas 5 (T8)** avant les profils ? *Recommandation* : oui, c'est un défaut actuel et peu risqué.
+| # | Question | Décision |
+|---|---|---|
+| 1 | Chemin changé, application seule de son nom | **Oui, appliquer avec un message.** Les exécutables génériques exigent un nom de lancement. |
+| 2 | Plusieurs profils pour une même application | **Refusé : « un seul profil automatique par application » ne convient pas.** C'est le cœur du problème. Il faut examiner tout ce qui décrit un profil pour choisir le bon. Voir `docs/plans/2026-12-10-spec-choix-entre-profils.md`. |
+| 3 | Mode exclusif | **Oui, seulement en application manuelle.** |
+| 4 | Attendre toutes les applications d'un profil | **Non.** Appliquer à l'arrivée de l'ancre. |
+| 5 | Canaux | **Écrits à l'enregistrement du profil**, pas à son application. |
+| 6 | Corriger la réattribution du numéro d'instance (T8) avant les profils | **Oui.** |
+
+Conséquence pour la condition C2 : « un seul candidat » reste la règle de repli, mais le choix entre plusieurs candidats doit être conçu (étude suivante).
