@@ -86,7 +86,7 @@
 
 ---
 
-### Tâche 1 : le pilote reçoit son nombre de canaux du moteur
+### Task 1: le pilote reçoit son nombre de canaux du moteur
 
 **Files:**
 - Modify: `src/audio_transport_layout.h` (champs `announcedInputChannels`, `announcedOutputChannels` dans l'en-tête partagé, `kVersion` +1)
@@ -106,7 +106,7 @@
 - [ ] Relancer : succès. Vérifier `grep -rn "ChannelCountsForCurrentProcess\|EffectiveProfileForExecutable" src` → aucun résultat.
 - [ ] Commit : `driver: channel count comes from the engine, never from the executable name`.
 
-### Tâche 2 : valeur par défaut globale des canaux
+### Task 2: valeur par défaut globale des canaux
 
 **Files:**
 - Modify: `src/audio_configuration_store.cpp`, `include/audio_configuration.h` (champ `defaultClientChannels {inputs, outputs}`, défaut 8/8, bornes 1..256)
@@ -119,7 +119,7 @@
 - [ ] Échec attendu, implémenter, succès.
 - [ ] Commit : `engine: one global default channel count for every ASIO client`.
 
-### Tâche 3 : identité d'un client = `(pid, processStart)`
+### Task 3: identité d'un client = `(pid, processStart)`
 
 **Files:**
 - Modify: `include/vasio_client_manager.h` (retirer `instanceIndex`, `claimed`), `src/vasio_client_manager.cpp` (supprimer `NextIndex`, `ClaimInstance`)
@@ -131,7 +131,7 @@
 - [ ] Échec attendu, implémenter, succès.
 - [ ] Commit : `engine: a client is identified by pid and process start only`.
 
-### Tâche 4 : connexions sur identifiants de processus, plus aucun `app:<nom>`
+### Task 4: connexions sur identifiants de processus, plus aucun `app:<nom>`
 
 **Files:**
 - Modify: `src/persistent_routes.h` (supprimer `kAppPrefix`, `executableName`, `instanceKey`, `splitInstance`, `encodeEndpoint`, `resolveEndpoint`, `Encode`, `Resolve`, `ProfiledEndpointType`, `KnownApplicationEndpointType` ; `ResolveForClock` ne garde que la disponibilité des ports)
@@ -144,7 +144,7 @@
 - [ ] Échec attendu, implémenter, succès ; `grep -rn "virtual:TimoxVasio:app:" src` → aucun résultat.
 - [ ] Commit : `engine: connections belong to a process, never to an executable name`.
 
-### Tâche 4b : points de connexion et santé du graphe dans l'API
+### Task 4b: points de connexion et santé du graphe dans l'API
 
 **Files:**
 - Create: `src/graph_health.h` (calcul pur, testable sans moteur)
@@ -161,7 +161,7 @@
 - [ ] Échec attendu, implémenter, succès.
 - [ ] Commit : `engine: API reports connection points as available or unavailable, and dead, orphan, duplicate or unusable connections`.
 
-### Tâche 4c : le moteur détruit les connexions mortes
+### Task 4c: le moteur détruit les connexions mortes
 
 **Files:**
 - Modify: `src/audio_controller.cpp` (à la sortie d'un processus signalée par `VasioClientManager`, retirer de la configuration et de `configuration.json` toute connexion dont une extrémité appartient à ce `pid@processStart`, dans une nouvelle révision, avec une ligne de journal « Connexion détruite : <id> (processus <nom> pid <pid> terminé) »)
@@ -171,7 +171,7 @@
 - [ ] Échec attendu, implémenter, succès.
 - [ ] Commit : `engine: connections of an ended process are destroyed, since nothing can revive them`.
 
-### Tâche 4d : câbles déclarés dans une publication (option)
+### Task 4d: câbles déclarés dans une publication (option)
 
 **Files:**
 - Modify: `src/control_api_server.cpp:1173-1340` (`client.routing.publish` accepte un champ facultatif `cables: [{ sourceEndpointId, destinationEndpointId, gainDb, mute }]`, au plus 64)
@@ -183,7 +183,7 @@
 - [ ] Échec attendu, implémenter, succès.
 - [ ] Commit : `engine: a client may declare cables in its publication; they become ordinary connections`.
 
-### Tâche 4e : détection des boucles
+### Task 4e: détection des boucles
 
 **Files:**
 - Create: `src/graph_loops.h` (calcul pur : composantes fortement connexes du graphe des nœuds, chaque nœud transmettant ses entrées vers ses sorties ; pour chaque circuit, présence ou non d'un chemin vers un nœud de sortie : sortie physique, pont de rendu, sortie Windows)
@@ -199,7 +199,7 @@
 - [ ] Échec attendu, implémenter, succès.
 - [ ] Commit : `engine: detect graph loops and contradictory create/destroy repetitions`.
 
-### Tâche 5 : profils-graphes dans le moteur
+### Task 5: profils-graphes dans le moteur
 
 **Files:**
 - Delete: `src/application_profile_store.cpp`, `src/application_profile_store_write.cpp`, `src/application_profile_store.h`, `include/application_profile.h` ; `AudioController::ReplaceApplicationProfiles`, `GetApplicationProfiles`, `RestoreApplicationProfilesOnWorker` ; routes `GET/PUT /api/v1/application-profiles`
@@ -223,7 +223,7 @@
 - [ ] Échec attendu, implémenter, succès.
 - [ ] Commit : `engine: profiles are graphs, loaded and saved by hand, applied with explicit bindings`.
 
-### Tâche 6 : anciens fichiers
+### Task 6: anciens fichiers
 
 **Files:**
 - Modify: chargement moteur (`src/main.cpp:124`)
@@ -232,7 +232,7 @@
 - [ ] Test : présence des anciens fichiers → aucune route ni nombre de canaux n'en découle ; fichiers conservés en `.bak`.
 - [ ] Commit : `engine: legacy name-based profiles and routes are kept aside, never applied`.
 
-### Tâche 7 : GUI
+### Task 7: GUI
 
 **Files:**
 - Modify: `gui/src/App.js` (supprimer `endpoints.profiled`, `profileGroups`, `savedGroups`, `applicationGroups` par nom, `stableEndpointId`, `assignProfileToProcess`, `removeProcessConfiguration` par nom, `shownProfileNames`, `activeProfileNames`, `moveProcessConnections`, tableau des profils ; modèle de la console `configuration.apply` rempli avec la configuration actuelle et sa révision)
@@ -250,13 +250,13 @@
 - [ ] Échec attendu, implémenter, succès (`npx react-scripts test --watchAll=false`).
 - [ ] Commit : `gui: profile catalog, manual save and apply; no name-based grouping`.
 
-### Tâche 8 : contrat, documentation, notes de version
+### Task 8: contrat, documentation, notes de version
 
 - [ ] `api/` : contrat (O3), exemples ; `tests/api-contract.ps1` vérifie l'absence des routes retirées et la présence des nouvelles.
 - [ ] Docs FR/EN : `docs/API*.md`, `DRIVER_SEQUENCES*.md`, `STRUCTURE*.md`, `ARCHITECTURE*.md`, `FONCTIONS*.md`, `gui/GUI_GUIDE*.md`.
 - [ ] Commit : `docs: profiles are manual graphs; name-based matching removed`.
 
-### Tâche 9 : ponts Windows comme nœuds, « copie d'une application » liée à la main
+### Task 9: ponts Windows comme nœuds, « copie d'une application » liée à la main
 
 **Files:** `include/wasapi_backend.h:17`, `src/audio_configuration_store.cpp:74-146`, `src/wasapi_bridge_configuration.cpp:36-60`, `src/wasapi_bridge_manager.cpp:110,235,297-474` (`NamedProcessRoots`, clé `process-name:`), `src/control_api_server.cpp:300-355`, `gui/src/App.js:241-242`.
 
@@ -265,6 +265,6 @@
 - [ ] Échec attendu, implémenter, succès.
 - [ ] Commit : `engine: Windows bridges are profile nodes; process copy is bound to a process, never to a name`.
 
-### Tâche 10 (dépôt séparé, accord explicite requis) : relais SC-VST
+### Task 10: (dépôt séparé, accord explicite requis) relais SC-VST
 - [ ] `SC-VST/relay/routing.h` : identifiants `virtual:TimoxVasio:<pid>…` au lieu de `app:<exe>[:routingInstance]` (:79-87) ; `findClient` par `pid` + `processStart`, plus par nom (:70-77) ; retirer l'exclusivité « Input already routed » (:331-335, O5) ; créer ses connexions soit en les déclarant par `cables` dans sa publication, soit par les autres commandes de l'API (O4).
 
