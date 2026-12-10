@@ -601,6 +601,13 @@ button:disabled { opacity: var(--opacity-1); color: var(--text-muted); backgroun
 .transport-table { width: 100%; border-collapse: collapse; }
 .transport-table th, .transport-table td { padding: var(--space-2) var(--space-10); border-bottom: var(--length-1) solid var(--border-subtle); text-align: left; }
 .transport-table td { font-variant-numeric: tabular-nums; }
+.graph-profiler { margin-bottom: var(--space-11); }
+.graph-profiler-table th[scope="row"] span, .graph-profiler-table th[scope="row"] small, .graph-profiler-load small { display: block; }
+.graph-profiler-role, .graph-profiler-table th[scope="row"] small, .graph-profiler-load small { color: var(--text-secondary); font-weight: normal; }
+.graph-profiler-row.follower th[scope="row"] { padding-left: calc(var(--space-10) * 2); }
+.graph-profiler-row.load-high .graph-profiler-load, .graph-profiler-mismatch { color: var(--warning); font-weight: var(--weight-title); }
+.graph-profiler-row.load-over .graph-profiler-load { color: var(--routed-app-readings-callback-over-budget-text); background: var(--routed-app-readings-callback-over-budget-fill); font-weight: var(--weight-title); }
+.graph-profiler-warning { color: var(--warning); }
 .stage-controls { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); margin: var(--space-14) 0; color: var(--text-secondary); font-size: var(--text-control); }
 .stage-toggle { display: inline-flex; align-items: center; gap: var(--space-7); color: var(--text-primary); font-weight: var(--weight-title); }
 .stage-toggle input { width: var(--length-17); height: var(--length-17); accent-color: var(--accent); }

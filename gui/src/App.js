@@ -21,6 +21,7 @@ import WasapiEndpointPicker from './WasapiEndpointPicker';
 import AudioFlowIcon from './AudioFlowIcon';
 import QuickRouting from './QuickRouting';
 import BufferTimingDiagram from './BufferTimingDiagram';
+import GraphProfiler from './GraphProfiler';
 import AnalysisTimeline, { LineChart } from './AnalysisTimeline';
 import { clientCounterRates } from './client-counter-rates';
 import AudioRecordingPanel from './AudioRecordingPanel';
@@ -948,6 +949,9 @@ function App() {
                             `${performanceClients[0]?.processName || 'ASIO application'} · PID ${performanceClientPid}`}</h2>
                         {performanceClient && <button type="button" onClick={() => setPerformanceClient(null)}>Show all routed applications</button>}
                     </div>
+                    {!performanceClient && <GraphProfiler engine={engine} bufferHealth={bufferHealth}
+                        virtualDrivers={apiState?.virtualDrivers || []} measurementWindow={measurementWindow}
+                        measurementsEnabled={!!measurements?.enabled} meters={meters} clockLabel={activeClockDriver} />}
                     {performanceClients.length === 0 ? <p>{performanceClientPid === null ? 'No routed ASIO application is active.' : 'This ASIO client is no longer connected.'}</p> :
                         <div className="routed-app-list">{performanceClients.map(client => {
                             const hostCallback = measurementWindow?.clients.find(item => item.processId === client.pid &&
