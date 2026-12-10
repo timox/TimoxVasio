@@ -25,6 +25,12 @@ struct Cable {
 // The gain bounds of every connection (RoutingGraph::Create).
 inline bool ValidGainDb(double gainDb) { return std::isfinite(gainDb) && gainDb >= -120.0 && gainDb <= 24.0; }
 
+// A publication is stale when the same connection already published this revision or a later one.
+// Decided before any cable is added: a refused publication adds nothing.
+inline bool RevisionIsStale(bool sameConnection, std::uint64_t storedRevision, std::uint64_t revision) {
+    return sameConnection && storedRevision >= revision;
+}
+
 using Pair = std::pair<std::string, std::string>;
 
 // Stored form of a connection's ends, so a runtime <pid> ID and the stored <pid>@<processStart> ID

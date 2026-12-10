@@ -51,6 +51,10 @@ int main() {
     check(ValidGainDb(-120.0) && ValidGainDb(24.0) && !ValidGainDb(24.5) && !ValidGainDb(-121.0) &&
         !ValidGainDb(std::nan("")), "gain bounds");
 
+    // A stale publication is refused before any cable is added.
+    check(RevisionIsStale(true, 5, 5) && RevisionIsStale(true, 5, 4), "same or older revision of one connection is stale");
+    check(!RevisionIsStale(true, 5, 6) && !RevisionIsStale(false, 9, 1), "newer revision or another connection is not stale");
+
     if (failures) return 1;
     std::puts("PASS: declared cables");
     return 0;

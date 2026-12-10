@@ -627,6 +627,9 @@ struct ControlApiServer::Impl {
         std::unique_ptr<AttachmentWatch> watch;
     };
     mutable std::mutex clientRoutingMutex;
+    // Serialises publications from the stale check to the store, so a publication accepted by the
+    // check cannot become stale before it is stored, whatever AddConnections takes in between.
+    std::mutex publishMutex;
     std::unordered_map<std::string, ClientRouting> clientRoutings;
     std::atomic<std::uint64_t> clientRoutingsRevision{0};
     std::atomic<std::uint64_t> nextWebSocketId{1};
@@ -1499,6 +1502,15 @@ struct ControlApiServer::Impl {
                         return *error;
             }
             const auto clientId = payload["clientId"].get<std::string>();
+            std::lock_guard<std::mutex> publication(publishMutex);
+            {
+                std::lock_guard<std::mutex> lock(clientRoutingMutex);
+                const auto existing = clientRoutings.find(clientId);
+                if (existing != clientRoutings.end() &&
+                    DeclaredCables::RevisionIsStale(existing->second.connectionId == websocketId,
+                        existing->second.payload.value("revision", std::uint64_t{0}), payload["revision"].get<std::uint64_t>()))
+                    return errorEnvelope(id, "STALE_CLIENT_ROUTING", "Routing revision must increase", "validate");
+            }
             Json stored = payload;
             std::unique_ptr<AttachmentWatch> watch;
             if (payload.contains("attachment")) {
@@ -1562,10 +1574,6 @@ struct ControlApiServer::Impl {
             }
             {
                 std::lock_guard<std::mutex> lock(clientRoutingMutex);
-                const auto existing = clientRoutings.find(clientId);
-                if (existing != clientRoutings.end() && existing->second.connectionId == websocketId &&
-                    existing->second.payload.value("revision", std::uint64_t{0}) >= payload["revision"].get<std::uint64_t>())
-                    return errorEnvelope(id, "STALE_CLIENT_ROUTING", "Routing revision must increase", "validate");
                 clientRoutings[clientId] = ClientRouting{websocketId, std::move(stored), std::move(watch)};
                 ++clientRoutingsRevision;
             }
