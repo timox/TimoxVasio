@@ -119,7 +119,11 @@ jobs:
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) { throw "La release $tag existe déjà." }
           $prerelease = if ('${{ steps.assets.outputs.version }}' -match '-') { @('--prerelease') } else { @() }
+          $notesPath = 'docs/RELEASE_NOTES_v${{ steps.assets.outputs.version }}.md'
+          $notes = if (Test-Path $notesPath) { @('--notes-file', $notesPath) } else {
+            @('--notes', "Binaires Windows non signés construits par la CI depuis ${{ steps.assets.outputs.sha }}. Vérifier SHA256SUMS.txt.")
+          }
           gh release create $tag --draft --target '${{ steps.assets.outputs.sha }}' --title "TimoxVasio ${{ steps.assets.outputs.version }}" `
-            --notes "Binaires Windows non signés construits par la CI depuis ${{ steps.assets.outputs.sha }}. Vérifier SHA256SUMS.txt." `
+            @notes `
             @prerelease (Get-ChildItem release-assets -File).FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -25,7 +25,7 @@ So I wrote a driver that each application sees as a normal ASIO device, plus an 
                        TimoxVasio interface
 ```
 
-[Installation guide](docs/INSTALL.en.md) · [1.3.4 release notes](docs/RELEASE_NOTES_v1.3.4.en.md) · [Changelog](CHANGELOG.md)
+[Installation guide](docs/INSTALL.en.md) · [1.3.5 release notes](docs/RELEASE_NOTES_v1.3.5.en.md) · [Changelog](CHANGELOG.md)
 
 | Component | File | Role |
 |---|---|---|
@@ -35,10 +35,10 @@ So I wrote a driver that each application sees as a normal ASIO device, plus an 
 
 The engine opens the physical ASIO driver you choose and uses its sample rate and buffer size for every application.
 
-## What works (v1.3.3)
+## What works (v1.3.5)
 
 - Up to **256 inputs / 256 outputs** per application
-- Channels are allocated per application. Routes are saved by executable name, so they are restored when the application reconnects. Several instances of the same application get separate routes.
+- Channels and connections belong to individual processes. Profiles save a graph and channel counts; applying one requires explicitly choosing running processes and physical devices. Routes are no longer restored by executable name.
 - Event-driven engine: driver 1.2.8 reports every ASIO state change, and the engine, WASAPI bridges and interface react to events instead of polling.
 - Plug-ins inserted in a host application, such as the [SC-VST](https://github.com/timox/SC-VST) effects, appear as **RELAY** cards attached to the host block.
 - **WASAPI** bridges connect Windows audio inputs, outputs and a process's audio to the graph. A signal generator and float32 stereo WAV recording help with checks.
@@ -47,11 +47,11 @@ The engine opens the physical ASIO driver you choose and uses its sample rate an
 - Optional: SSL 12 Direct Control, and PWAR, a relay to Linux PipeWire (alpha)
 - Tested with **Ableton Live, Renoise and Mixxx**
 
-Since 1.3.4, routing changes apply immediately, with no **Apply configuration** button, and the PWAR client is configurable. See the [changelog](CHANGELOG.md) and the [features guide](docs/FONCTIONS.en.md).
+Since 1.3.4, routing changes apply immediately, with no **Apply configuration** button, and the PWAR client is configurable. Version 1.3.5 adds manual graph profiles, API contract 2.0, a graph profiler and a PWAR/RTP protocol choice for the network client. See the [changelog](CHANGELOG.md) and the [features guide](docs/FONCTIONS.en.md).
 
 ## Not there yet
 
-- **MIDI**: the module exists but is turned off in the v1.3.3 package.
+- **MIDI**: the module exists but is turned off in the v1.3.5 package.
 - **Unsigned installer**: Windows SmartScreen may show a warning. Check the download against `SHA256SUMS.txt`.
 - **Global matrix view**: hard to read for now. Per-channel matrices can only be opened from a single connection.
 - **Hardware coverage**: tested on **one audio interface only (SSL 12)**. Other hardware should work in principle, but this hasn't been checked.
@@ -82,6 +82,7 @@ The engine has a local REST API that lists clients, allocated channels, saved ro
 
 - [Quick start with PowerShell and Node.js examples](docs/API_QUICKSTART.md)
 - [API reference](docs/API.en.md) and [OpenAPI contract](api/openapi-v1.json)
+- [C++/CMake client SDK](sdk/client/README.md): the engine's Windows shared-memory audio transport, reusable by other applications at a pinned revision.
 
 ## Build from source
 

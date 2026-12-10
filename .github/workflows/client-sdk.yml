@@ -1,0 +1,33 @@
+name: Client SDK Windows
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - sdk/client/**
+      - include/audio_transport.h
+      - src/audio_transport.cpp
+      - src/audio_transport_layout.h
+      - src/driver_version.h
+      - .github/workflows/client-sdk.yml
+  pull_request:
+    paths:
+      - sdk/client/**
+      - include/audio_transport.h
+      - src/audio_transport.cpp
+      - src/audio_transport_layout.h
+      - src/driver_version.h
+      - .github/workflows/client-sdk.yml
+
+permissions:
+  contents: read
+
+jobs:
+  client-sdk:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure standalone SDK
+        run: cmake -S sdk/client -B build/client-sdk -A x64
+      - name: Build standalone SDK
+        run: cmake --build build/client-sdk --config Release

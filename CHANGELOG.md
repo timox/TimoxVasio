@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.5
+
+- Développement client : cible CMake `TimoxVasio::Client` dans `sdk/client`, compilant le transport canonique du moteur (v10), sans copie indépendante. Les clients peuvent épingler une révision du dépôt ; le contrôle HTTP/WebSocket reste décrit par le contrat API.
+
+- Profils de graphe enregistrés et appliqués manuellement depuis un catalogue. Chaque nœud est associé explicitement à un processus actif ou à un pilote physique ; les nombres de canaux sont enregistrés avec le graphe. Les adaptations de canaux demandent validation et peuvent attendre une réinitialisation ASIO par l’application.
+- Changement de compatibilité : les connexions appartiennent à un processus identifié par son PID et son instant de démarrage (`processStart`), plus à un nom d’exécutable. Les anciens profils et routes fondés sur le nom sont conservés à part et ne sont plus appliqués automatiquement. Recréer ces configurations sous forme de profils de graphe.
+- Contrat API **2.0** : associations explicites des profils, canaux annoncés aux clients, état des points de connexion et diagnostics des connexions indisponibles, orphelines ou dupliquées. Détection des boucles et répétitions contradictoires de commandes de routage.
+- Profileur de graphe inspiré de `pw-top` / `pw-profiler` : horloge maître et clients, budget de callback, attente, formats négociés et pertes de transport. La charge dépend du temps de callback ; les mesures écartées restent distinctes des pertes audio. Correction de l’import qui empêchait la compilation React.
+- Client réseau : choix entre PWAR et **RTP L24** pour un correspondant PipeWire sans relais PWAR, avec commande de configuration proposée dans l’interface. Tampon d’envoi augmenté et nouvelle tentative après refus temporaire d’un datagramme.
+- Interface : zone de dépôt étendue sur les ports de destination autorisés pendant le tracé d’un câble ; vu-mètres avec crête courante et crête mémorisée. L’état du moteur distingue l’attente sans client et les erreurs.
+- CI : récupération des changements distants et rebase du commit de version avant le push, pour corriger le rejet lorsque la branche a avancé. Le pilote ASIO reste en **1.2.8** ; moteur et interface passent en **1.3.5**.
+
+[Notes 1.3.5 en français](docs/RELEASE_NOTES_v1.3.5.md) · [English release notes](docs/RELEASE_NOTES_v1.3.5.en.md)
+
 
 ## 1.3.4
 

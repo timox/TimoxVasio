@@ -40,23 +40,23 @@ Dans la capture ci-dessous, le bloc `scsynth.exe` correspond au serveur audio de
 
 Quand un pilote ASIO physique sert d’horloge maître, le moteur utilise sa fréquence d’échantillonnage et sa taille de tampon pour toutes les applications.
 
-## Fonctionnalités de la v1.3.3
+## Fonctionnalités de la v1.3.5
 
 - Jusqu’à **256 entrées et 256 sorties par application**. Ces canaux virtuels peuvent relier les applications entre elles avant l’envoi vers une sortie physique.
-- Chaque application dispose de ses propres canaux. Ses routes sont enregistrées par nom d’exécutable et restaurées à la reconnexion. Plusieurs instances d’une même application ont des routes distinctes.
+- Chaque processus dispose de ses propres canaux et connexions. Les profils enregistrent un graphe et ses nombres de canaux ; leur application est manuelle, avec choix explicite des processus et des périphériques. Les routes ne sont plus restaurées par nom d’exécutable.
 - Moteur piloté par événements : le pilote 1.2.8 signale chaque changement d’état ASIO, et le moteur, les ponts WASAPI et l’interface réagissent aux événements au lieu de scruter.
 - Les plug-ins insérés dans une application hôte, comme les effets [SC-VST](https://github.com/timox/SC-VST), apparaissent comme des cartes **RELAI** rattachées au bloc de l’hôte.
 - Des ponts **WASAPI** relient au graphe les entrées et sorties audio Windows et le son d’un processus. Un générateur de signal et l’enregistrement WAV stéréo float32 servent aux vérifications.
-- Des vu-mètres indiquent le niveau des canaux actifs et routés. Un indicateur mesure la corrélation gauche/droite des paires stéréo. La vue **Performance** mesure le budget du callback et chaque étape du trajet audio.
+- Des vu-mètres indiquent le niveau des canaux actifs et routés. Un indicateur mesure la corrélation gauche/droite des paires stéréo. La vue **Performance** mesure le budget du callback et chaque étape du trajet audio. Le profileur de graphe compare l’horloge maître et les clients : charge du callback, attente, formats négociés et pertes de transport.
 - L’API REST et WebSocket est décrite par un contrat OpenAPI. L’interface intègre une page Swagger et une console API.
 - Deux modules sont proposés en option : **SSL 12 Direct Control** et **PWAR**, un relais vers PipeWire sous Linux, en version alpha.
 - Applications testées : **Ableton Live, Renoise et Mixxx**.
 
-Depuis la 1.3.4, les changements de routage s’appliquent immédiatement, sans bouton **Apply configuration**, et le client PWAR est paramétrable. Voir le [changelog](CHANGELOG.md) et le [guide des fonctions](docs/FONCTIONS.md).
+Depuis la 1.3.4, les changements de routage s’appliquent immédiatement, sans bouton **Apply configuration**, et le client PWAR est paramétrable. La 1.3.5 ajoute les profils de graphe manuels, le contrat API 2.0 et le choix PWAR/RTP pour le client réseau. Voir le [changelog](CHANGELOG.md) et le [guide des fonctions](docs/FONCTIONS.md).
 
 ## Limites connues
 
-- Le module **MIDI** existe, mais il est désactivé dans la distribution v1.3.3.
+- Le module **MIDI** existe, mais il est désactivé dans la distribution v1.3.5.
 - L’installateur est **non signé**. Windows SmartScreen peut afficher un avertissement. Vérifiez le téléchargement à l’aide du fichier `SHA256SUMS.txt`.
 - La matrice globale reste difficile à lire. Pour ouvrir la matrice détaillée des canaux, ouvrez le menu contextuel de la connexion.
 - J’ai testé le routage ASIO sur **une seule interface audio, la SSL 12**. La compatibilité avec d’autres interfaces ASIO reste à vérifier.
@@ -74,7 +74,7 @@ Depuis la 1.3.4, les changements de routage s’appliquent immédiatement, sans 
 
 Téléchargez l’installateur Windows x64 et le fichier `SHA256SUMS.txt` depuis la [page de la dernière version](https://github.com/timox/TimoxVasio/releases/latest). L’installateur comprend l’interface, le moteur et le pilote ASIO. Le pilote est également disponible dans une archive séparée.
 
-[Guide d’installation](docs/INSTALL.md) · [Notes de version 1.3.4](docs/RELEASE_NOTES_v1.3.4.md) · [Changelog](CHANGELOG.md)
+[Guide d’installation](docs/INSTALL.md) · [Notes de version 1.3.5](docs/RELEASE_NOTES_v1.3.5.md) · [Changelog](CHANGELOG.md)
 
 1. Fermez toutes les applications ASIO.
 2. Si **Timox VASIO Control 1.2.7** est installé, désinstallez-le d’abord.
@@ -90,6 +90,7 @@ L’API REST locale du moteur permet de consulter les clients connectés, les ca
 
 - [Prise en main avec des exemples PowerShell et Node.js](docs/API_QUICKSTART.md)
 - [Référence de l’API](docs/API.md) et [contrat OpenAPI](api/openapi-v1.json)
+- [SDK client C++/CMake](sdk/client/README.md) : transport audio Windows partagé avec le moteur, utilisable depuis d’autres applications avec une révision épinglée.
 
 ## Compiler à partir des sources
 
