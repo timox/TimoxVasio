@@ -155,6 +155,9 @@ public:
         std::optional<std::uint64_t> expectedConfigurationRevision = std::nullopt,
         bool preserveClockSource = false, bool preserveWasapiBridges = false,
         bool preserveNativeAudio = true, bool preserveDefaultClientChannels = true);
+    // Appends the connections absent from the saved configuration (compared canonically) in one new
+    // revision; none absent, no revision. The caller has validated their ends.
+    AudioControllerResult AddConnections(const std::vector<AudioRoute>& routes);
     AudioControllerResult StartAudio();
     AudioControllerResult ResetAudio();
     AudioControllerResult StopAudio();

@@ -754,6 +754,14 @@ if(WIN32)
     target_link_libraries(GraphHealthTests PRIVATE ole32)
     add_test(NAME GraphHealthTests COMMAND GraphHealthTests)
 
+    add_executable(DeclaredCablesTests
+        ${CMAKE_SOURCE_DIR}/tests/declared_cables_tests.cpp
+        ${SRC_DIR}/audio_transport.cpp
+    )
+    target_include_directories(DeclaredCablesTests PRIVATE ${INCLUDE_DIR} ${SRC_DIR})
+    target_link_libraries(DeclaredCablesTests PRIVATE ole32)
+    add_test(NAME DeclaredCablesTests COMMAND DeclaredCablesTests)
+
     add_executable(EngineDiagnosticsTests
         ${CMAKE_SOURCE_DIR}/tests/engine_diagnostics_tests.cpp
         ${SRC_DIR}/engine_diagnostics.cpp

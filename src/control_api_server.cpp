@@ -13,6 +13,7 @@
 #include "software_clock_limits.h"
 #include "persistent_routes.h"
 #include "graph_health.h"
+#include "declared_cables.h"
 #include "vasio_client_manager.h"
 #include "engine_diagnostics.h"
 #include "pwar_configuration_store.h"
@@ -1251,6 +1252,100 @@ struct ControlApiServer::Impl {
         return result;
     }
 
+    // The shared check of configuration.apply and declared cables: every end of every route is an
+    // endpoint that exists now (a virtual port only while its process has the channel open), and the
+    // direction is supported. Returns the error envelope, or nothing.
+    std::optional<Json> routeEndpointsError(const std::string& id, const std::vector<AudioRoute>& routes,
+            const std::vector<WasapiBridgeConfiguration>& declaredBridges,
+            const std::vector<VasioClientSnapshot>& attachedClients) {
+        std::unordered_map<std::string, RoutingEndpointType> endpointTypes;
+        endpointTypes.emplace("test-signal:source", RoutingEndpointType::VirtualOutput);
+        const auto inventory = driversJson();
+        for (const auto& driver : inventory["physicalDrivers"]) {
+            for (const auto& item : driver["inputEndpoints"])
+                endpointTypes.emplace(item["id"].get<std::string>(), RoutingEndpointType::PhysicalInput);
+            for (const auto& item : driver["outputEndpoints"])
+                endpointTypes.emplace(item["id"].get<std::string>(), RoutingEndpointType::PhysicalOutput);
+        }
+        for (const auto& driver : inventory["virtualDrivers"]) {
+            for (const auto& item : driver["inputEndpoints"])
+                endpointTypes.emplace(item["id"].get<std::string>(), RoutingEndpointType::VirtualInput);
+            for (const auto& item : driver["outputEndpoints"])
+                endpointTypes.emplace(item["id"].get<std::string>(), RoutingEndpointType::VirtualOutput);
+        }
+        // Saved WASAPI and hardware routes remain editable while their device is absent.
+        const auto bridgeState = controller.Snapshot();
+        const auto& savedRoutes = bridgeState.configuredRoutes;
+        for (const auto& bridge : declaredBridges) {
+            std::size_t channels = 0;
+            const auto effective = std::find_if(bridgeState.wasapiBridges.begin(), bridgeState.wasapiBridges.end(),
+                [&](const auto& b) { return b.id == bridge.id; });
+            const auto saved = std::find_if(bridgeState.configuredWasapiBridges.begin(), bridgeState.configuredWasapiBridges.end(),
+                [&](const auto& b) { return b.id == bridge.id; });
+            if (saved != bridgeState.configuredWasapiBridges.end() && effective != bridgeState.wasapiBridges.end() &&
+                effective->effectiveInfo && saved->open.kind == bridge.open.kind &&
+                saved->open.endpointId == bridge.open.endpointId && saved->open.defaultRole == bridge.open.defaultRole)
+                channels = effective->effectiveInfo->format.channels;
+            if (!bridge.open.endpointId.empty()) {
+                for (const auto& device : bridgeState.wasapiDevices)
+                    if (device.id == bridge.open.endpointId && device.mixFormat &&
+                        device.flow == (bridge.open.kind == WasapiStreamKind::Capture ? WasapiDataFlow::Capture : WasapiDataFlow::Render))
+                        channels = device.mixFormat->channels;
+            }
+            if (channels == 0 && bridge.open.kind == WasapiStreamKind::ProcessLoopback) channels = 2;
+            const bool render = bridge.open.kind == WasapiStreamKind::Render;
+            for (std::size_t channel = 1; channel <= channels && channel <= 256; ++channel)
+                endpointTypes.emplace("wasapi:" + bridge.id + (render ? ":output:" : ":input:") + std::to_string(channel),
+                    render ? RoutingEndpointType::WasapiRender : RoutingEndpointType::WasapiCapture);
+        }
+        for (const auto& saved : savedRoutes) {
+            for (const auto& endpoint : {saved.sourceEndpointId, saved.destinationEndpointId}) {
+                for (const auto& bridge : declaredBridges) {
+                    const bool render = bridge.open.kind == WasapiStreamKind::Render;
+                    const auto prefix = "wasapi:" + bridge.id + (render ? ":output:" : ":input:");
+                    if (endpoint.rfind(prefix, 0) == 0)
+                        endpointTypes.emplace(endpoint, render ? RoutingEndpointType::WasapiRender : RoutingEndpointType::WasapiCapture);
+                }
+                // Previously validated hardware routes remain editable when the
+                // device is absent or the graph uses the software clock.
+                if (endpoint.rfind("physical:", 0) == 0) {
+                    if (endpoint.find(":input:") != std::string::npos)
+                        endpointTypes.emplace(endpoint, RoutingEndpointType::PhysicalInput);
+                    else if (endpoint.find(":output:") != std::string::npos)
+                        endpointTypes.emplace(endpoint, RoutingEndpointType::PhysicalOutput);
+                    continue;
+                }
+            }
+        }
+        // A virtual port is valid only while its process has that channel open, in either ID form.
+        for (const auto& route : routes) {
+            for (const auto& endpoint : {route.sourceEndpointId, route.destinationEndpointId}) {
+                if (endpointTypes.find(endpoint) != endpointTypes.end()) continue;
+                const auto type = PersistentRoutes::OpenVirtualEndpointType(endpoint, attachedClients);
+                if (type) endpointTypes.emplace(endpoint, *type);
+            }
+            const auto source = endpointTypes.find(route.sourceEndpointId);
+            const auto destination = endpointTypes.find(route.destinationEndpointId);
+            if (source == endpointTypes.end() || destination == endpointTypes.end()) {
+                const auto& missing = source == endpointTypes.end()
+                    ? route.sourceEndpointId : route.destinationEndpointId;
+                return errorEnvelope(id, "ENDPOINT_UNAVAILABLE",
+                    PersistentRoutes::UnavailablePortError(route.id, missing) +
+                    [&missing, &attachedClients]() -> std::string {
+                        const auto port = PersistentRoutes::Detail::parseVirtual(missing);
+                        if (!port) return " (the endpoint does not exist now)";
+                        return ResolveClient(attachedClients, kVasioId, port->pid, port->processStart)
+                            ? " (the channel is not open by its process)" : " (the process is not attached)";
+                    }(),
+                    "validate");
+            }
+            if (!RoutingGraph::SupportsLink(source->second, destination->second))
+                return errorEnvelope(id, "INVALID_ROUTE_DIRECTION",
+                    "The route direction is not supported", "validate");
+        }
+        return std::nullopt;
+    }
+
     Json applyCommand(const Json& request, std::uint64_t websocketId) {
         std::string id;
         if (request.is_object() && request.contains("id") && request["id"].is_string())
@@ -1311,7 +1406,8 @@ struct ControlApiServer::Impl {
                 if (!shape)
                     return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid host attachment", "validate");
             }
-            if (payload.size() != 7u + payload.contains("processStart") + payload.contains("attachment") + payload.contains("displayName") ||
+            if (payload.size() != 7u + payload.contains("processStart") + payload.contains("attachment") + payload.contains("displayName") +
+                    payload.contains("cables") ||
                 (payload.contains("displayName") && !stringField(payload, "displayName", 260)) || !stringField(payload, "clientId", 128) ||
                 !unsignedField(payload, "processId") || payload["processId"].get<std::uint64_t>() == 0 ||
                 payload["processId"].get<std::uint64_t>() > UINT32_MAX || !stringField(payload, "processName", 260) || (payload.contains("processStart") && !stringField(payload, "processStart", 32)) ||
@@ -1377,6 +1473,31 @@ struct ControlApiServer::Impl {
                     !routes.emplace(route["sourceId"].get<std::string>(), route["outputId"].get<std::string>()).second)
                     return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid or duplicate route", "validate");
             }
+            // Optional cables become ordinary connections (no owner). They are validated here, before
+            // anything is stored or attached: one unavailable end refuses the whole publication.
+            std::vector<AudioRoute> declaredRoutes;
+            if (payload.contains("cables")) {
+                const auto& list = payload["cables"];
+                std::vector<DeclaredCables::Cable> cables;
+                bool shape = list.is_array() && list.size() <= DeclaredCables::kMaximum;
+                if (shape) for (const auto& item : list) {
+                    shape = shape && item.is_object() && item.size() == 4 && stringField(item, "sourceEndpointId", 256) &&
+                        stringField(item, "destinationEndpointId", 256) && item.contains("gainDb") && item["gainDb"].is_number() &&
+                        DeclaredCables::ValidGainDb(item["gainDb"].get<double>()) && item.contains("mute") && item["mute"].is_boolean();
+                    if (!shape) break;
+                    cables.push_back({item["sourceEndpointId"].get<std::string>(), item["destinationEndpointId"].get<std::string>(),
+                        item["gainDb"].get<double>(), item["mute"].get<bool>()});
+                }
+                if (!shape)
+                    return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid cables", "validate");
+                const auto state = controller.Snapshot();
+                declaredRoutes = DeclaredCables::NewRoutes(state.configuredRoutes, cables, attached,
+                    static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::system_clock::now().time_since_epoch()).count()));
+                if (!declaredRoutes.empty())
+                    if (const auto error = routeEndpointsError(id, declaredRoutes, state.configuredWasapiBridges, attached))
+                        return *error;
+            }
             const auto clientId = payload["clientId"].get<std::string>();
             Json stored = payload;
             std::unique_ptr<AttachmentWatch> watch;
@@ -1429,6 +1550,15 @@ struct ControlApiServer::Impl {
                     watch->processes.emplace_back(opened->Release(), wait);
                 }
                 stored["attachment"]["verified"] = verified;
+            }
+            if (!declaredRoutes.empty()) {
+                { std::lock_guard<std::mutex> lock(correlationMutex); correlationSelection.reset(); }
+                controller.StopCorrelation();
+                const auto added = controller.AddConnections(declaredRoutes);
+                if (!added.success)
+                    return errorEnvelope(id, "AUDIO_CONFIGURATION_FAILED", added.error, "apply");
+                controller.StopTestSignal();
+                testSignalActive.store(false, std::memory_order_release);
             }
             {
                 std::lock_guard<std::mutex> lock(clientRoutingMutex);
@@ -1658,92 +1788,10 @@ struct ControlApiServer::Impl {
                 "Connection " + configuration.routes[duplicate].id + " has the same source and destination as an earlier connection",
                 "validate");
 
-        std::unordered_map<std::string, RoutingEndpointType> endpointTypes;
-        endpointTypes.emplace("test-signal:source", RoutingEndpointType::VirtualOutput);
-        const auto inventory = driversJson();
-        for (const auto& driver : inventory["physicalDrivers"]) {
-            for (const auto& item : driver["inputEndpoints"])
-                endpointTypes.emplace(item["id"].get<std::string>(), RoutingEndpointType::PhysicalInput);
-            for (const auto& item : driver["outputEndpoints"])
-                endpointTypes.emplace(item["id"].get<std::string>(), RoutingEndpointType::PhysicalOutput);
-        }
-        for (const auto& driver : inventory["virtualDrivers"]) {
-            for (const auto& item : driver["inputEndpoints"])
-                endpointTypes.emplace(item["id"].get<std::string>(), RoutingEndpointType::VirtualInput);
-            for (const auto& item : driver["outputEndpoints"])
-                endpointTypes.emplace(item["id"].get<std::string>(), RoutingEndpointType::VirtualOutput);
-        }
-        // Saved WASAPI and hardware routes remain editable while their device is absent.
-        const auto bridgeState = controller.Snapshot();
-        const auto& savedRoutes = bridgeState.configuredRoutes;
-        const auto& declaredBridges = payload.contains("wasapiBridges") ? configuration.wasapiBridges : bridgeState.configuredWasapiBridges;
-        for (const auto& bridge : declaredBridges) {
-            std::size_t channels = 0;
-            const auto effective = std::find_if(bridgeState.wasapiBridges.begin(), bridgeState.wasapiBridges.end(),
-                [&](const auto& b) { return b.id == bridge.id; });
-            const auto saved = std::find_if(bridgeState.configuredWasapiBridges.begin(), bridgeState.configuredWasapiBridges.end(),
-                [&](const auto& b) { return b.id == bridge.id; });
-            if (saved != bridgeState.configuredWasapiBridges.end() && effective != bridgeState.wasapiBridges.end() &&
-                effective->effectiveInfo && saved->open.kind == bridge.open.kind &&
-                saved->open.endpointId == bridge.open.endpointId && saved->open.defaultRole == bridge.open.defaultRole)
-                channels = effective->effectiveInfo->format.channels;
-            if (!bridge.open.endpointId.empty()) {
-                for (const auto& device : bridgeState.wasapiDevices)
-                    if (device.id == bridge.open.endpointId && device.mixFormat &&
-                        device.flow == (bridge.open.kind == WasapiStreamKind::Capture ? WasapiDataFlow::Capture : WasapiDataFlow::Render))
-                        channels = device.mixFormat->channels;
-            }
-            if (channels == 0 && bridge.open.kind == WasapiStreamKind::ProcessLoopback) channels = 2;
-            const bool render = bridge.open.kind == WasapiStreamKind::Render;
-            for (std::size_t channel = 1; channel <= channels && channel <= 256; ++channel)
-                endpointTypes.emplace("wasapi:" + bridge.id + (render ? ":output:" : ":input:") + std::to_string(channel),
-                    render ? RoutingEndpointType::WasapiRender : RoutingEndpointType::WasapiCapture);
-        }
-        for (const auto& saved : savedRoutes) {
-            for (const auto& endpoint : {saved.sourceEndpointId, saved.destinationEndpointId}) {
-                for (const auto& bridge : declaredBridges) {
-                    const bool render = bridge.open.kind == WasapiStreamKind::Render;
-                    const auto prefix = "wasapi:" + bridge.id + (render ? ":output:" : ":input:");
-                    if (endpoint.rfind(prefix, 0) == 0)
-                        endpointTypes.emplace(endpoint, render ? RoutingEndpointType::WasapiRender : RoutingEndpointType::WasapiCapture);
-                }
-                // Previously validated hardware routes remain editable when the
-                // device is absent or the graph uses the software clock.
-                if (endpoint.rfind("physical:", 0) == 0) {
-                    if (endpoint.find(":input:") != std::string::npos)
-                        endpointTypes.emplace(endpoint, RoutingEndpointType::PhysicalInput);
-                    else if (endpoint.find(":output:") != std::string::npos)
-                        endpointTypes.emplace(endpoint, RoutingEndpointType::PhysicalOutput);
-                    continue;
-                }
-            }
-        }
-        // A virtual port is valid only while its process has that channel open, in either ID form.
-        for (const auto& route : configuration.routes) {
-            for (const auto& endpoint : {route.sourceEndpointId, route.destinationEndpointId}) {
-                if (endpointTypes.find(endpoint) != endpointTypes.end()) continue;
-                const auto type = PersistentRoutes::OpenVirtualEndpointType(endpoint, attachedClients);
-                if (type) endpointTypes.emplace(endpoint, *type);
-            }
-            const auto source = endpointTypes.find(route.sourceEndpointId);
-            const auto destination = endpointTypes.find(route.destinationEndpointId);
-            if (source == endpointTypes.end() || destination == endpointTypes.end()) {
-                const auto& missing = source == endpointTypes.end()
-                    ? route.sourceEndpointId : route.destinationEndpointId;
-                return errorEnvelope(id, "ENDPOINT_UNAVAILABLE",
-                    PersistentRoutes::UnavailablePortError(route.id, missing) +
-                    [&missing, &attachedClients]() -> std::string {
-                        const auto port = PersistentRoutes::Detail::parseVirtual(missing);
-                        if (!port) return " (the endpoint does not exist now)";
-                        return ResolveClient(attachedClients, kVasioId, port->pid, port->processStart)
-                            ? " (the channel is not open by its process)" : " (the process is not attached)";
-                    }(),
-                    "validate");
-            }
-            if (!RoutingGraph::SupportsLink(source->second, destination->second))
-                return errorEnvelope(id, "INVALID_ROUTE_DIRECTION",
-                    "The route direction is not supported", "validate");
-        }
+        if (const auto error = routeEndpointsError(id, configuration.routes,
+                payload.contains("wasapiBridges") ? configuration.wasapiBridges : controller.Snapshot().configuredWasapiBridges,
+                attachedClients))
+            return *error;
 
         { std::lock_guard<std::mutex> lock(correlationMutex); correlationSelection.reset(); }
         controller.StopCorrelation();

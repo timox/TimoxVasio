@@ -675,7 +675,7 @@
         "$ref": "./schemas/api-v1.json#/definitions/state"
       },
       "ClientRoutingReport": {
-        "description": "Payload of the client.routing.publish WebSocket command and item of state.clientRoutings. Errors: INVALID_CLIENT_ROUTING, CLIENT_NOT_ATTACHED, STALE_CLIENT_ROUTING, ATTACHMENT_PROCESS_NOT_RUNNING (no running parent, declared plug-in process absent, reused or not an ancestor of the client, or host absent).",
+        "description": "Payload of the client.routing.publish WebSocket command and item of state.clientRoutings. Errors: INVALID_CLIENT_ROUTING, CLIENT_NOT_ATTACHED, STALE_CLIENT_ROUTING, ENDPOINT_UNAVAILABLE and INVALID_ROUTE_DIRECTION (a declared cable), ATTACHMENT_PROCESS_NOT_RUNNING (no running parent, declared plug-in process absent, reused or not an ancestor of the client, or host absent).",
         "allOf": [
           {
             "$ref": "./schemas/api-v1.json#/definitions/clientRoutingReport"

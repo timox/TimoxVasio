@@ -8,6 +8,7 @@
 #include "software_clock_host.h"
 #include "wasapi_device_notifications.h"
 #include "persistent_routes.h"
+#include "declared_cables.h"
 #include "vasio_client_manager.h"
 #include "spsc_audio_ring.h"
 
@@ -785,6 +786,32 @@ AudioControllerResult AudioController::ApplyConfiguration(
             if (preserveWasapiBridges) effective.wasapiBridges=desiredConfiguration_.wasapiBridges;
             if (preserveNativeAudio) effective.nativeAudio=desiredConfiguration_.nativeAudio;
             if (preserveDefaultClientChannels) effective.defaultClientChannels=desiredConfiguration_.defaultClientChannels;
+            return ApplyOnWorker(effective);
+        });
+    } catch (const std::exception& exception) {
+        return {false, exception.what()};
+    }
+}
+
+AudioControllerResult AudioController::AddConnections(const std::vector<AudioRoute>& routes) {
+    try {
+        return InvokeDriver([this, routes] {
+            if (!blockingError_.empty()) return AudioControllerResult{false, blockingError_};
+            std::vector<DeclaredCables::Cable> cables;
+            for (const auto& route : routes)
+                cables.push_back({route.sourceEndpointId, route.destinationEndpointId, route.gainDb, route.mute});
+            const auto clients = clients_.GetClientSnapshots();
+            const auto absent = DeclaredCables::NewRoutes(desiredConfiguration_.routes, cables, clients, 0);
+            if (absent.empty()) return AudioControllerResult{true, {}};
+            auto effective = desiredConfiguration_;
+            // The absent connections are an ordered subset of the given ones: keep the caller's IDs.
+            std::size_t next = 0;
+            for (const auto& route : routes)
+                if (next < absent.size() && absent[next].sourceEndpointId == route.sourceEndpointId &&
+                    absent[next].destinationEndpointId == route.destinationEndpointId) {
+                    effective.routes.push_back(route);
+                    ++next;
+                }
             return ApplyOnWorker(effective);
         });
     } catch (const std::exception& exception) {

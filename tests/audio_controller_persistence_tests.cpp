@@ -333,6 +333,41 @@ int wmain() {
         controller.Stop();
     }
 
+    {
+        // Declared cables: the absent ones are added in one revision, saved, with no owner.
+        AudioControllerConfiguration stored;
+        stored.clockSource = AudioClockSource::Software;
+        stored.sampleRate = 48000;
+        stored.bufferFrames = 256;
+        stored.routes = {{"old", "physical:absent:input:1", "physical:absent:output:1", 0.0, false}};
+        std::string error;
+        passed = require(AudioConfigurationStore(path).Save(stored, error), "declared-cables fixture is written") && passed;
+        VasioClientManager clients;
+        AudioController controller(clients, path);
+        passed = require(controller.Start(), "controller starts for declared cables") && passed;
+        const auto before = controller.Snapshot();
+        const auto result = controller.AddConnections({
+            {"new1", "physical:absent:input:2", "physical:absent:output:2", -3.0, true},
+            {"dup", "physical:absent:input:1", "physical:absent:output:1", 0.0, false},
+            {"new2", "physical:absent:input:3", "physical:absent:output:3", 0.0, false}});
+        passed = require(result.success, "adding connections succeeds") && passed;
+        const auto after = controller.Snapshot();
+        std::vector<std::string> ids;
+        for (const auto& route : after.configuredRoutes) ids.push_back(route.id);
+        passed = require(ids == std::vector<std::string>{"old", "new1", "new2"},
+            "only the absent connections are appended") && passed;
+        passed = require(after.configurationRevision == before.configurationRevision + 1,
+            "all added connections are one revision") && passed;
+        AudioControllerConfiguration saved;
+        passed = require(AudioConfigurationStore(path).Load(saved, error) == ConfigurationLoadStatus::Loaded &&
+            saved.routes.size() == 3 && saved.routes[1].gainDb == -3.0 && saved.routes[1].mute,
+            "added connections are saved with their gain and mute") && passed;
+        const auto again = controller.AddConnections({{"x", "physical:absent:input:2", "physical:absent:output:2", 0.0, false}});
+        passed = require(again.success && controller.Snapshot().configurationRevision == after.configurationRevision,
+            "connections already present make no new revision") && passed;
+        controller.Stop();
+    }
+
     passed = require(writeMalformedConfiguration(path), "malformed startup fixture is written") && passed;
     {
         VasioClientManager clients;

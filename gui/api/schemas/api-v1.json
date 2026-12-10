@@ -3003,6 +3003,41 @@
           "minLength": 1,
           "maxLength": 260
         },
+        "cables": {
+          "type": "array",
+          "maxItems": 64,
+          "description": "Optional cables the client declares. Each becomes an ordinary connection (no owner is recorded) in one new configuration revision; a cable already present (same source and destination, either ID form) is silently not added, and publishing without a cable never removes it. A cable end that is not available now (a virtual port its process has not open, an absent device) refuses the whole publication with ENDPOINT_UNAVAILABLE: nothing is added and the routing is not applied. The engine generates connection IDs.",
+          "items": {
+            "type": "object",
+            "required": [
+              "sourceEndpointId",
+              "destinationEndpointId",
+              "gainDb",
+              "mute"
+            ],
+            "properties": {
+              "sourceEndpointId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "destinationEndpointId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "gainDb": {
+                "type": "number",
+                "minimum": -120,
+                "maximum": 24
+              },
+              "mute": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
         "attachment": {
           "description": "Plug-in insert attached to a host. The client sends kind, label and transport. The plug-in process is the client's parent, or the ancestor named by pluginProcess. The engine resolves it and hostApplication (the plug-in process's parent) once at publication, each parent created no later than its child, and adds processName to both. Reports carry hostApplication and verified, which the engine sets: true while Windows reports the exit of the client, the plug-in process and the host, false when it denies waiting for one of them. The report is removed as soon as a followed process exits.",
           "type": "object",
