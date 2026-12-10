@@ -12,7 +12,7 @@ Maquette : [`docs/mockups/port-meter-and-drop-zone.svg`](../mockups/port-meter-a
 
 **Vérifications faites dans TimoxVasio.**
 - Le pilote (`src/vasio_driver.cpp`) tire `systemTime` de QueryPerformanceCounter, dans `bufferSwitchTimeInfo` comme dans `getSamplePosition`. La valeur ne recule pas : le pilote n'a pas le défaut.
-- Le moteur (`engine/src/physical_asio_host.cpp`) n'utilise pas le `systemTime` des pilotes physiques. Il prend leur `samplePosition` et l'horodate lui-même avec QPC.
+- Le moteur (`src/physical_asio_host.cpp`) n'utilise pas le `systemTime` des pilotes physiques. Il prend leur `samplePosition` et l'horodate lui-même avec QPC.
 - `AudioTimebase` encaisse une remise à zéro de position sans `End()`. Une simulation (10 s, position remise à 0, puis 4 s) montre que le point aberrant échoue au contrôle de plausibilité (±1000 ppm). La régression repart et retrouve une mesure 2 s après la remise à zéro, comme prévu (`kMinimumFitSeconds`). Aucune correction n'est nécessaire.
 
 **Ajout.** Aucun outil ne vérifiait ce comportement, ni sur TimoxVasio ni sur les pilotes physiques (SSL 12, Focusrite). `vasio-probe cadence` relève maintenant le `systemTime` du pilote :

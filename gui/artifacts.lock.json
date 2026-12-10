@@ -15,26 +15,26 @@
       "path": "artifacts/backend/TimoxVirtualAsioEngine.exe",
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "revision": "dae0eb44dae78f1ac4f18f154629711ba7b31c7c",
-      "sha256": "d68c42ef34cc3e97fab5df70ea43cf71c45b39b3bbcfa4501ed049d06c07563d",
+      "revision": "0f3a06a88ad834a35de387833abbd5c8a527d2e5",
+      "sha256": "9a67324f784ea42fad1447016ad2834cbeb1b0d9e28d3d74055753e670b884a8",
       "sourcePath": "build_codex_110/Release/TimoxVirtualAsioEngine.exe",
-      "sizeBytes": 1669632
+      "sizeBytes": 1649664
     },
     {
       "path": "artifacts/backend/PwarAsioClient.exe",
       "repository": "timox/TimoxVasio",
       "component": "pwar",
-      "revision": "dae0eb44dae78f1ac4f18f154629711ba7b31c7c",
-      "sha256": "aa899e627f7f9cfde8849e2cbd6593e9d052e0468e5bf26a159c2fa9f03a81c9",
-      "sourcePath": "build/unified-preview/dae0eb44dae78f1ac4f18f154629711ba7b31c7c/pwar/Release/PwarAsioClient.exe",
-      "sizeBytes": 193024
+      "revision": "0f3a06a88ad834a35de387833abbd5c8a527d2e5",
+      "sha256": "feb31b11b6c2233afd21ebda41ad8de8d6bf03f243af5ef2dd23e2c151a9f880",
+      "sourcePath": "build/unified-preview/0f3a06a88ad834a35de387833abbd5c8a527d2e5/pwar/Release/PwarAsioClient.exe",
+      "sizeBytes": 155136
     },
     {
       "path": "artifacts/backend/TimoxSsl12Module.exe",
       "repository": "timox/TimoxVasio",
       "component": "ssl12",
-      "revision": "dae0eb44dae78f1ac4f18f154629711ba7b31c7c",
-      "sha256": "512d7d31924a14651eecd10555349fe19c3a145b90391bad13272e5d51c6cdca",
+      "revision": "0f3a06a88ad834a35de387833abbd5c8a527d2e5",
+      "sha256": "12bd74a1bc509bafc0b6cca7fe0aa2b5980622296500d4906016ef0579d55d21",
       "sourcePath": "build_codex_110/Release/TimoxSsl12Module.exe",
       "sizeBytes": 611328
     },
@@ -60,18 +60,18 @@
   "schemas": [
     {
       "path": "api/openapi-v1.json",
-      "sha256": "057fba58610f9498ed3359880728c8b12c2f37f1f2e96bff9b3c13bcc694ddd5"
+      "sha256": "b363c447bc24b1534ce8f13464428d6653e3c386416c63d5c9d247fefc7d7031"
     },
     {
       "path": "api/schemas/api-v1.json",
-      "sha256": "86f1d5671849f6425d43dbefcb1379fe3ecca7be9f6a32018ab8af305a95dd5c"
+      "sha256": "08fe8b42ccd166d2beb46707b50edddef89ecb07c7f7746c3b4900a3a6bde5a9"
     }
   ],
   "release": {
     "channel": "stable",
-    "productVersion": "1.3.3",
-    "guiVersion": "1.3.3",
-    "status": "1.3.3-release",
+    "productVersion": "1.3.4",
+    "guiVersion": "1.3.4",
+    "status": "1.3.4-release",
     "driver": {
       "repository": "timox/TimoxVasio",
       "version": "1.2.8",
@@ -82,15 +82,15 @@
     "engine": {
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "version": "1.3.3",
-      "revision": "dae0eb44dae78f1ac4f18f154629711ba7b31c7c",
+      "version": "1.3.4",
+      "revision": "0f3a06a88ad834a35de387833abbd5c8a527d2e5",
       "apiVersion": "2.0",
       "windowsMidiServices": false
     },
     "pwar": {
       "repository": "timox/TimoxVasio",
       "component": "pwar",
-      "revision": "dae0eb44dae78f1ac4f18f154629711ba7b31c7c",
+      "revision": "0f3a06a88ad834a35de387833abbd5c8a527d2e5",
       "controlProtocolVersion": 1,
       "optional": true,
       "defaultSelected": false,

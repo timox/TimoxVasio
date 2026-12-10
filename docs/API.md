@@ -22,7 +22,7 @@ Le moteur écoute uniquement sur l’interface loopback `127.0.0.1`. Le port peu
 
 Le contrôle depuis Linux n’est pas disponible : aucun accès API distant n’est
 ouvert. L’appairage par certificats et la passerelle TLS décrits dans la
-[proposition de contrôle distant](superpowers/specs/2026-10-24-remote-timox-api-pairing.md)
+proposition de contrôle distant
 ne sont pas implémentés.
 
 | Requête | Réponse |

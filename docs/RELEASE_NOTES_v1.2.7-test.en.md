@@ -14,7 +14,7 @@ Block conversion matches the scalar implementation across 18 formats, exhaustive
 values and million-sample random cases. The latest local conversion-only benchmark was
 roughly 3.5–4.2 times faster; this is not a whole-engine performance measurement.
 
-A [broader audio-path benchmark (French)](PERFORMANCE_1.2.7-test.md) measures 41–64% less
+A broader audio-path benchmark (French) measures 41–64% less
 elapsed time for transport, routing and conversion, excluding application DSP and the
 hardware driver. This is not a reduction in total system CPU usage.
 
@@ -29,5 +29,5 @@ Restart audio applications to load the new DLL. Portable includes the engine but
 install the driver; ZIP supports manual installation. To return to stable, reinstall the
 1.2.6 Setup and restart audio applications.
 
-See the [verification report (French)](plans/2026-10-20-optimisation-chemin-audio-rapport.md).
+See the verification report (French).
 The accompanying `MANIFEST.json` records the source commit and SHA-256 hashes.

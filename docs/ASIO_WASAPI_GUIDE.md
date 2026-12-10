@@ -46,7 +46,7 @@ flowchart LR
 
 La branche virtuelle cible utilise notre pilote `TimoxWindowsAudio.sys` et un transport privé vers le moteur. Le backend reçoit les données du rendu Windows et fournit au pilote celles de la capture Windows. Il ne tente pas d'écrire dans un microphone via WASAPI. Ce transport est distinct des ponts WASAPI vers les périphériques existants.
 
-Le pont de copie audio par processus (*process loopback*) peut créer une nouvelle source à partir de l'audio partagé d'une application Windows. Pour envoyer le son du graphe vers un microphone sélectionnable dans une autre application Windows, Timox doit fournir son propre endpoint d'enregistrement virtuel. Le prototype du pilote natif et son transport privé se compilent, mais leur chargement et leurs échanges réels restent à qualifier sur une cible de test ; le backend moteur est en développement. Installation, signature et distribution restent des lots distincts. Voir la [conception du pilote natif](superpowers/specs/2026-10-22-native-windows-audio-driver.md).
+Le pont de copie audio par processus (*process loopback*) peut créer une nouvelle source à partir de l'audio partagé d'une application Windows. Pour envoyer le son du graphe vers un microphone sélectionnable dans une autre application Windows, Timox doit fournir son propre endpoint d'enregistrement virtuel. Le prototype du pilote natif et son transport privé se compilent, mais leur chargement et leurs échanges réels restent à qualifier sur une cible de test ; le backend moteur est en développement. Installation, signature et distribution restent des lots distincts. Voir la conception du pilote natif.
 
 ### Où se placent FlexASIO et ASIO2WASAPI ?
 
@@ -162,4 +162,4 @@ En cas de capture refusée, vérifier dans Windows l'accès au microphone pour l
 
 Mesurer séparément le coût du rééchantillonnage des ponts et les performances du trajet ASIO sans pont.
 
-Le [plan](superpowers/plans/2026-10-21-wasapi-bridge.md) et le [journal de vérification](superpowers/plans/2026-10-21-wasapi-bridge-progress.md) décrivent les essais et les étapes restantes.
+

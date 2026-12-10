@@ -14,7 +14,7 @@ The engine listens only on loopback `127.0.0.1`. A startup port can be specified
 
 Control from Linux is not available: no remote API access is open. Certificate
 pairing and the TLS gateway described in the
-[remote-control proposal](superpowers/specs/2026-10-24-remote-timox-api-pairing.md)
+remote-control proposal
 is not implemented.
 
 | Request | Response |

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.4
+
+- Routage appliqué immédiatement : créer, modifier, reconnecter ou supprimer une connexion, ajouter un pont WASAPI ou transférer les connexions d'un processus envoie le changement au moteur, sans brouillon ni bouton **Apply configuration** (les réglages de périphérique et d'horloge restent dans **Audio setup**). La barre d'outils indique en cours, appliqué ou échec ; les changements concurrents sont conservés.
+- Après chaque commande de routage, l'interface vérifie dans l'état du moteur que les liens touchés existent et signale un échec sinon. Le **Routing journal** (vue **Logs**) remplace l'historique des migrations et note aussi les commandes sans effet. Le moteur journalise les configurations refusées avant application.
+- Client PWAR : adresse IPv4 et port locaux et port distant paramétrables (UDP, 8321 par défaut). Chaque échec de démarrage donne sa cause ; le superviseur écrit le lancement, les messages, les événements et le code de sortie dans le journal du moteur. `GET /api/v1/pwar/client` demande des compteurs frais au client. Une seule boîte de dialogue réunit les quatre champs UDP, l'état, les compteurs et le journal PWAR ; le bloc du client supervisé affiche son état et ses points de terminaison UDP.
+- `vasio-probe cadence` relève le `systemTime` du pilote (callbacks `TimeInfo` et relevés `ASIOGetSamplePosition`) et signale `systemtime-backwards` dès qu'il recule (seuil `cadence.maxSystemTimeBackwardSteps`, 0 par défaut). Un hôte qui cumule ces écarts dans sa propre horloge prend un recul pour un rebouclage du minuteur : cpal 0.18.2 horodatait alors chaque buffer des siècles en avance au bout d'une dizaine de minutes avec le pilote Focusrite USB ASIO (RustAudio/cpal#1396, relevé dans SIDbase). Le pilote TimoxVasio tire son `systemTime` de QueryPerformanceCounter et doit passer ; sur un pilote physique, le constat indique quels hôtes il peut casser. Pas encore exécuté sur matériel.
+- CI : workflow GitHub Actions manuel **Installeur Windows (manuel)** qui construit le Setup, l'archive du pilote et `SHA256SUMS.txt`, avec numéro de version saisi au lancement (`scripts/set-version.cjs`) et release brouillon en option ([build](docs/BUILD_UNIFIED_PREVIEW.md#build-on-github-actions)).
+- Dépôt : suppression de l'instantané autonome `engine/` (ses scripts CMake, sources MIDI et tests utilisés par le build sont déplacés dans `cmake/`, `src/`, `include/` et `tests/`), de `patches/pwar` (déjà appliqué dans `pwar/`), des manifestes d'import, des plans d'agents et des documents obsolètes. README, guide des fonctions et descriptions des threads mis à jour.
+
+[Notes 1.3.4 en français](docs/RELEASE_NOTES_v1.3.4.md) · [English release notes](docs/RELEASE_NOTES_v1.3.4.en.md) · [Comparaison v1.3.3…v1.3.4](https://github.com/timox/TimoxVasio/compare/v1.3.3...v1.3.4)
+
 ## 1.3.3
 
 - Pilote ASIO 1.2.8, installé dans `C:\Program Files\Steinberg\VirtualASIO\1.2.8\TimoxVasio.dll`. Le pilote signale chaque changement d'état ASIO (init, createBuffers, start, stop, release) au moteur, qui ne balaie plus les clients toutes les 250 ms. Le Setup retire l'enregistrement et la DLL 1.2.7 d'une installation 1.3 précédente ; une application qui garde l'ancienne DLL ouverte doit être redémarrée.
@@ -19,14 +30,23 @@
 - Les clients publiés sans `attachment` (SCMixer) restent affichés comme avant.
 
 - Nouvel outil `vasio-bench.exe` (`tools/vasio-bench`) : en une commande, mesure la latence aller-retour réelle à travers une route temporaire, la compare à la latence déclarée par `getLatencies`, et relève la cadence et le jitter des callbacks, la dérive d’horloge, l’intégrité des échantillons, la durée du callback sous charge simulée et les compteurs de performance du moteur. Chaque rapport décrit la machine (processeur, Windows, mode d’alimentation) et la configuration audio (interface, horloge, versions). `--buffers` et `--rates` mesurent plusieurs formats en un lancement, et `vasio-bench summarize` réunit les rapports de plusieurs machines dans un tableau ou un CSV. Le format, la configuration et les profils d’origine sont restaurés à la fin. Pas encore exécuté sur matériel.
-- `vasio-probe cadence` relève le `systemTime` du pilote (callbacks `TimeInfo` et relevés `ASIOGetSamplePosition`) et signale `systemtime-backwards` dès qu'il recule (seuil `cadence.maxSystemTimeBackwardSteps`, 0 par défaut). Un hôte qui cumule ces écarts dans sa propre horloge prend un recul pour un rebouclage du minuteur : cpal 0.18.2 horodatait alors chaque buffer des siècles en avance au bout d'une dizaine de minutes avec le pilote Focusrite USB ASIO (RustAudio/cpal#1396, relevé dans SIDbase). Le pilote TimoxVasio tire son `systemTime` de QueryPerformanceCounter et doit passer ; sur un pilote physique, le constat indique quels hôtes il peut casser. Pas encore exécuté sur matériel.
 
-## 1.3.2-alpha.2 — version de test Windows
+[Notes 1.3.3 en français](docs/RELEASE_NOTES_v1.3.3.md) · [English release notes](docs/RELEASE_NOTES_v1.3.3.en.md) · [Comparaison v1.3.2…v1.3.3](https://github.com/timox/TimoxVasio/compare/v1.3.2...v1.3.3)
+
+## 1.3.2
+
+- Routage multi-instance : deux clients ASIO de même nom ont des routes distinctes. Fermer un client conserve l'index des clients encore connectés ; les anciennes routes par nom visent la première instance.
+- Un lanceur peut réserver un index logique pour son serveur avec `PUT /api/v1/application-instances` (PID, `routingProcessStart`, index), puis appliquer ses routes aux ports de ce PID.
+- Version issue de la branche stable 1.3.1, sans le candidat MIDI ; pilote ASIO 1.2.7.
+
+[Notes 1.3.2 en français](docs/RELEASE_NOTES_v1.3.2.md) · [English release notes](docs/RELEASE_NOTES_v1.3.2.en.md) · [Comparaison v1.3.1…v1.3.2](https://github.com/timox/TimoxVasio/compare/v1.3.1...v1.3.2)
+
+## 1.3.2-alpha.2 — candidat MIDI, non publié
 
 - Installeur alpha avec le pilote ASIO 1.2.7 vérifié, le moteur compilé avec MIDI et son runtime SDK local.
 - Le moniteur MIDI affiche les messages décodés, l’heure à la milliseconde et les canaux. L’hexadécimal et le regroupement des répétitions sont des options d’affichage.
 
-## 1.3.2-alpha.1 — développement local
+## 1.3.2-alpha.1 — candidat MIDI, développement local
 
 - Raccordement du patchbay MIDI existant à l’interface et aux commandes Electron dédiées. L’onglet apparaît quand le moteur annonce la capacité `midiPatchbay` dans l’API 1.1.
 - Graphe MIDI aligné sur le système de design du routage audio. Chaque connexion filtre séparément les canaux et les types de messages MIDI 1.0, y compris Clock, Start, Continue, Stop, RPN et NRPN.
@@ -63,8 +83,6 @@
 - Les métadonnées de release sont dérivées de la version cible. La vérification du paquet contrôle les révisions et empreintes des composants ainsi que les copies du contrat API. Le pilote ASIO reste en 1.2.7 et le module MIDI est désactivé dans le paquet Windows.
 
 [Notes 1.3.1 en français](docs/RELEASE_NOTES_v1.3.1.md) · [English release notes](docs/RELEASE_NOTES_v1.3.1.en.md)
-
-[Captures de la 1.3.1](README.md#routage)
 
 [Comparaison du code entre v1.3.0 et v1.3.1](https://github.com/timox/TimoxVasio/compare/v1.3.0...v1.3.1)
 

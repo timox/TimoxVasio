@@ -16,7 +16,7 @@ Le cœur installe le pilote ASIO, le moteur audio et l’interface de contrôle.
 
 ## Application par module
 
-**SSL 12.** Le compagnon `TimoxSsl12Module.exe` conserve son API locale et la communication D2XX. Le démarrage de son processus et l’activation du contrôle direct restent deux opérations distinctes. L’exclusivité entre le contrôle direct et SSL 360° reste en vigueur. [Conception du module SSL 12](superpowers/specs/2026-11-29-ssl12-optional-module-design.md).
+**SSL 12.** Le compagnon `TimoxSsl12Module.exe` conserve son API locale et la communication D2XX. Le démarrage de son processus et l’activation du contrôle direct restent deux opérations distinctes. L’exclusivité entre le contrôle direct et SSL 360° reste en vigueur.
 
 **PWAR.** Réutiliser `PwarAsioClient.exe` et son protocole de contrôle local v1. Le moteur peut superviser le client. Le flux part sur demande explicite. L’option d’installation détermine si le client est disponible, et le module conserve son propre numéro de version. [Contrat de contrôle PWAR](../pwar/client/CONTROL.md).
 
@@ -24,7 +24,7 @@ Le cœur installe le pilote ASIO, le moteur audio et l’interface de contrôle.
 
 Le moteur associe chaque ancre au QPC du début du callback ASIO ou à l’échéance planifiée de l’horloge logicielle. La transmission locale se fait hors du callback. Elle identifie la session, la source et la génération de l’horloge et précise les unités QPC. Le compagnon calcule la correspondance échantillons–QPC. Le test doit démontrer qu’après la perte du moteur, les ticks générés cessent dès la fin des événements déjà planifiés et qu’une nouvelle génération repart sans réutiliser les anciens horodatages.
 
-En développement 1.3.2-alpha.1, le patchbay existant sert de banc de qualification lorsqu’il est compilé avec `TIMOX_ENABLE_WINDOWS_MIDI_SERVICES=ON` et les métadonnées SDK exigées par CMake. L’interface l’affiche si le moteur annonce `capabilities.midiPatchbay` dans `GET /api/v1/state`. Le build standard reste sans MIDI. La séparation en compagnon et la qualification des ancres précèdent son intégration à Setup. [Patchbay et prérequis](../engine/docs/MIDI_PATCHBAY.md)
+Pour le développement, le patchbay existant sert de banc de qualification lorsqu’il est compilé avec `TIMOX_ENABLE_WINDOWS_MIDI_SERVICES=ON` et les métadonnées SDK exigées par CMake. L’interface l’affiche si le moteur annonce `capabilities.midiPatchbay` dans `GET /api/v1/state`. Le build standard reste sans MIDI. La séparation en compagnon et la qualification des ancres précèdent son intégration à Setup. [Patchbay et prérequis](MIDI_PATCHBAY.md)
 
 Le lanceur de développement [start-midi-preview.ps1](../gui/scripts/start-midi-preview.ps1) utilise le moteur MIDI construit dans `build/midi-132/Release` et l’interface compilée dans `gui/build`. Il vérifie l’empreinte du moteur et utilise un profil de test. L’option `-PrepareOnly` vérifie les fichiers et extrait Electron depuis le cache sans démarrer le moteur. Le lancement s’interrompt si un autre moteur occupe déjà la session.
 
@@ -39,5 +39,5 @@ Le suffixe `-alpha.N` identifie une version de build. Sur GitHub Releases, l’o
 ## Sources et provenance
 
 - **SSL 12.** Le protocole public et les captures de Douze sont publiés sous CC0 1.0. Le code de Douze est sous AGPL-3.0-or-later. Le fichier `include/ssl12_protocol.h` cite `tools/sslctl.py` comme source d’adaptation. L’inventaire de publication doit distinguer les faits du protocole et les éventuels éléments de code adaptés, avec leur provenance et leurs avis de licence. [Projet Douze](https://github.com/xenicle/douze) · [Protocole SSL 12](https://github.com/xenicle/douze/blob/main/PROTOCOL.md) · [Avis de licence Douze](https://github.com/xenicle/douze/blob/main/COPYING.md).
-- **PWAR.** L’amont est PipeWire ASIO Relay de `ripxorip`. Le manifeste d’import TimoxVasio identifie le commit amont `ed5b07c44c7635d006422d646d56368600504b3f`, les fichiers importés et leurs empreintes. Conserver les avis et les licences qui accompagnent les sources. [Projet PWAR](https://github.com/ripxorip/PWAR) · [Licence importée](../pwar/LICENSE) · [Manifeste d’import](../pwar/import-manifest.json).
+- **PWAR.** L’amont est PipeWire ASIO Relay de `ripxorip`. Les sources de `pwar/` partent du commit amont `ed5b07c44c7635d006422d646d56368600504b3f` ; les modifications de Timox sont dans [`pwar/patches`](../pwar/patches). Conserver les avis et les licences qui accompagnent les sources. [Projet PWAR](https://github.com/ripxorip/PWAR) · [Licence importée](../pwar/LICENSE).
 - **MIDI.** Le service et le SDK Windows MIDI Services viennent de Microsoft. Documenter la version effectivement requise quand le compagnon sera livré. [Projet Windows MIDI Services](https://github.com/microsoft/MIDI).

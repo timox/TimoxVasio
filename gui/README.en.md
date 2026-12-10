@@ -2,7 +2,7 @@
 
 [Français](README.md) | **English**
 
-This directory contains the TimoxVasio Electron and React interface. The [user guide](GUI_GUIDE.en.md) describes the interface controls. The [release document](RELEASE.md) lists the components shipped with 1.3.1.
+This directory contains the TimoxVasio Electron and React interface. The [user guide](GUI_GUIDE.en.md) describes the interface controls. The [release document](RELEASE.md) lists the components shipped with 1.3.4.
 
 From `gui/`, install the pinned dependencies with `npm ci`. Use `npm run react-build`, `npm run contract-test`, and `npm run electron-test` to check the interface and its contracts. `npm start` launches the interface and may start the engine.
 

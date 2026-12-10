@@ -18,13 +18,13 @@ If the panel reports that the route is unavailable (HTTP 404), rebuild and resta
 
 ## Selection in an audio application
 
-In an ASIO host, choose the ASIO sound API and then the `TimoxVasio` device. After installing the driver, close and restart the host to refresh its list. Mixxx 2.6 beta x64 currently removes this driver from its list because it advertises 256 inputs and outputs; see the [Mixxx compatibility analysis](../docs/mixxx-256-channel-compatibility.en.md). `TimoxVasio` remains visible for discovery even if the engine is not ready. To open an audio stream, start TimoxVasio and apply the audio configuration.
+In an ASIO host, choose the ASIO sound API and then the `TimoxVasio` device. After installing the driver, close and restart the host to refresh its list. Mixxx 2.6 beta x64 currently removes this driver from its list because it advertises 256 inputs and outputs; see the [Mixxx compatibility analysis](../docs/mixxx-256-channel-compatibility.en.md). `TimoxVasio` remains visible for discovery even if the engine is not ready. To open an audio stream, start TimoxVasio and choose a clock in **Audio setup**.
 
 ## Routing
 
-In **Routing**, the graph shows blocks and ports for the channels published by the engine. Connect an output to an input or choose **Create a new connection** from the background menu. The **Sources** and **Destinations** search fields suggest available channels. **Apply configuration** sends the audio configuration to the engine.
+In **Routing**, the graph shows blocks and ports for the channels published by the engine. Connect an output to an input or choose **Create a new connection** from the background menu. The **Sources** and **Destinations** search fields suggest available channels. A connection is sent to the engine as soon as it is created or edited; the toolbar shows whether it applied or failed, and **Logs** keeps the routing journal. Up to 1.3.3, click **Apply configuration**.
 
-Right-click a cable and choose **Edit this connection…** to change its gain, mute, label, and appearance. Right-click a block and choose **Appearance…** to set its palette and the style of its outgoing cables. An individual cable can use one of twelve shades of that palette. Its shade follows palette changes. **VU meter** badges show estimated loudness after gain and display a short label. Edit the connection to see its full label.
+Right-click a cable and to open **Modify connection…** (gain, mute), **Channel matrix…** and **Appearance…** (label, color, style). Right-click a block and choose **Appearance…** to set its palette and the style of its outgoing cables. An individual cable can use one of twelve shades of that palette. Its shade follows palette changes. **VU meter** badges show estimated loudness after gain and display a short label. Edit the connection to see its full label.
 
 The **Circuit** style uses rounded corners to route around blocks when space allows. The arrow in the header collapses the block or reopens it with its connected ports visible. **+N unused ports** also shows the unused ports. **Expand all** opens every block and shows all of its ports.
 
@@ -32,7 +32,7 @@ The toolbar above the graph includes search, profiles, zoom, recentering, and au
 
 The light on an ASIO client block turns on when recent callbacks are observed. Click it to open **Performance → Applications** for that process. The cumulative counters appear alongside callback and frame rates for the last minute. A thinner amber line connects the last known readings on either side of missing data.
 
-To check a route, choose **Add signal generator** from the graph background, connect the generator output, and apply the configuration. Start the signal on the generator block. It follows active routes and their gain and mute settings.
+To check a route, choose **Add signal generator** from the graph background, then connect the generator output. Start the signal on the generator block. It follows active routes and their gain and mute settings.
 
 ## Windows audio and SSL 12
 
@@ -42,7 +42,7 @@ If the optional SSL 12 module is installed, open **SSL 12** and choose **Check f
 
 ![SSL 12 direct control showing meters and master levels for the four output pairs](../docs/images/ssl12-direct-control-1.3.0.png)
 
-Version 1.3.0 excludes the MIDI patchbay.
+Distributed versions exclude the MIDI patchbay.
 
 ## WAV recording
 

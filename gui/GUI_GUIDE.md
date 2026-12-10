@@ -18,13 +18,13 @@ Si le panneau signale que la route n’est pas disponible (HTTP 404), le moteur 
 
 ## Sélection dans une application audio
 
-Dans un hôte ASIO, choisir l’API son ASIO puis le périphérique `TimoxVasio`. Après l’installation du pilote, fermer puis relancer l’hôte pour renouveler sa liste. Mixxx 2.6 beta x64 retire actuellement ce pilote de sa liste parce qu’il annonce 256 entrées et sorties; voir [l’analyse de compatibilité Mixxx](../docs/mixxx-256-channel-compatibility.md). `TimoxVasio` reste visible pour la découverte même si le moteur n’est pas prêt; pour ouvrir un flux audio, lancer TimoxVasio et appliquer la configuration audio.
+Dans un hôte ASIO, choisir l’API son ASIO puis le périphérique `TimoxVasio`. Après l’installation du pilote, fermer puis relancer l’hôte pour renouveler sa liste. Mixxx 2.6 beta x64 retire actuellement ce pilote de sa liste parce qu’il annonce 256 entrées et sorties; voir [l’analyse de compatibilité Mixxx](../docs/mixxx-256-channel-compatibility.md). `TimoxVasio` reste visible pour la découverte même si le moteur n’est pas prêt; pour ouvrir un flux audio, lancer TimoxVasio et choisir une horloge dans **Audio setup**.
 
 ## Routage
 
-Dans **Routing**, les blocs et les ports du graphe représentent les canaux publiés par le moteur. Relier une sortie à une entrée ou utiliser **Create a new connection** dans le menu contextuel du fond. Les recherches **Sources** et **Destinations** proposent les canaux disponibles. **Apply configuration** envoie la configuration audio au moteur.
+Dans **Routing**, les blocs et les ports du graphe représentent les canaux publiés par le moteur. Relier une sortie à une entrée ou utiliser **Create a new connection** dans le menu contextuel du fond. Les recherches **Sources** et **Destinations** proposent les canaux disponibles. Une connexion est envoyée au moteur dès sa création ou sa modification ; la barre d'outils indique si elle est appliquée ou en échec, et **Logs** garde le journal du routage. Jusqu'à la 1.3.3, cliquer sur **Apply configuration**.
 
-Un clic droit sur un câble ouvre **Edit this connection…** pour modifier son gain, son mute, son libellé et son apparence. Un clic droit sur un bloc ouvre **Appearance…** pour choisir sa palette et le style de ses câbles sortants. Un câble peut adopter une des douze nuances de cette palette. Sa nuance suit les changements de palette. Les pastilles **VU meter** indiquent le niveau LUFS estimé après gain et montrent un libellé court. Le libellé complet reste accessible dans l’éditeur de connexion.
+Un clic droit sur un câble ouvre **Modify connection…** (gain, mute), **Channel matrix…** et **Appearance…** (libellé, couleur, style). Un clic droit sur un bloc ouvre **Appearance…** pour choisir sa palette et le style de ses câbles sortants. Un câble peut adopter une des douze nuances de cette palette. Sa nuance suit les changements de palette. Les pastilles **VU meter** indiquent le niveau LUFS estimé après gain et montrent un libellé court. Le libellé complet reste accessible dans l’éditeur de connexion.
 
 Le style **Circuit** utilise des angles arrondis pour contourner les blocs quand l’espace le permet. La flèche du titre replie le bloc ou le rouvre sur les ports connectés. **+N unused ports** affiche aussi les ports inutilisés du bloc. **Expand all** ouvre tous les blocs et affiche tous leurs ports.
 
@@ -32,7 +32,7 @@ La barre d’outils au-dessus du graphe réunit la recherche, les profils, les c
 
 Le voyant d’un bloc ASIO s’allume lorsque des callbacks récents sont observés. Clique sur le voyant pour ouvrir **Performance → Applications** sur ce processus. Les compteurs cumulés et les débits de callbacks et de trames sur la dernière minute sont affichés ensemble. Un trait ambre plus fin relie les mesures connues de part et d’autre d’une absence de données.
 
-Pour vérifier une route, ajouter **Add signal generator** depuis le fond du graphe, relier la sortie du générateur et appliquer la configuration. Démarrer le signal depuis son bloc. Il suit les routes actives et leurs réglages de gain et de mute.
+Pour vérifier une route, ajouter **Add signal generator** depuis le fond du graphe, puis relier la sortie du générateur. Démarrer le signal depuis son bloc. Il suit les routes actives et leurs réglages de gain et de mute.
 
 ## Audio Windows et SSL 12
 
@@ -42,7 +42,7 @@ Si le module facultatif SSL 12 a été installé, ouvrir **SSL 12**, puis **Chec
 
 ![Contrôle direct SSL 12 avec les vu-mètres et volumes des quatre paires de sorties](../docs/images/ssl12-direct-control-1.3.0.png)
 
-Le patchbay MIDI est exclu de la version 1.3.0.
+Le patchbay MIDI est exclu des versions distribuées.
 
 ## Enregistrement WAV
 

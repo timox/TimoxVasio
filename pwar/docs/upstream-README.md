@@ -263,4 +263,4 @@ I have limited time to spend on this project, so contributions are very welcome!
 ---
 
 ## 📄 License
-📝 GPL-3 — See [LICENSE](LICENSE)
+📝 GPL-3 — See [LICENSE](../LICENSE)
