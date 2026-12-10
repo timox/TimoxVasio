@@ -1,6 +1,6 @@
-# Timox-Pwar 0.1.0-alpha.1
+# PWAR 0.1.0-alpha.1
 
-First independently versioned candidate after extraction from TimoxVasio.
+First independently versioned PWAR candidate in TimoxVasio.
 cmake/PwarVersion.cmake owns the product version. The Windows client and both
 Linux command-line backends print it with --version before audio/network startup.
 Windows resources use numeric file version 0.1.0.1 and product 0.1.0-alpha.1.
@@ -22,7 +22,6 @@ Windows (Visual Studio 2026 and Windows SDK):
 cmake -S . -B build -G "Visual Studio 18 2026" -A x64
 cmake --build build --config Release --parallel 4
 ctest --test-dir build -C Release --output-on-failure
-node verify-import.cjs
 .\build\Release\PwarAsioClient.exe --version
 ```
 
@@ -32,22 +31,14 @@ Linux (CMake, compiler, pkg-config and PipeWire development headers):
 cmake -S . -B build -DPWAR_BUILD_LINUX=ON -DCMAKE_BUILD_TYPE=Debug -DCMAKE_BUILD_RPATH_USE_ORIGIN=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt5=TRUE
 cmake --build build --parallel 4 --target PwarLinuxBuildInfo PwarControlProtocolTests PwarClientFrameRingTests PwarRouterBoundsTests PwarLinuxCallbackTests PwarProtocolAudit PwarReceiveBufferAudit PwarAudioQueueTests
 ctest --test-dir build --output-on-failure
-node verify-import.cjs
 ```
 
 The default Windows build emits pwar-build.json beside PwarAsioClient.exe. The
 PwarLinuxBuildInfo target emits per-binary receipts for pwar_cli, pwar_stream_cli
 and libpwar. Receipts record version, protocol, exact commit, dirty state, platform,
 filename and SHA-256. Hardware, UDP peers and PipeWire graphs are not started by
-these build/version tests. Workflow results and artifacts are available under
-.github/workflows/pwar-build.yml. Linux archives retain executable permissions
-and library symlinks; PipeWire runtime dependencies must still be installed.
+these build/version tests. PipeWire runtime dependencies must be installed on Linux.
 
 ## Integration
 
-The rebuilt Windows client has a new SHA-256. TimoxVAudioEngine must update
-cmake/PwarClient.cmake from this verified artifact and rebuild its supervisor
-consumers; keep runtime hash verification enabled. TimoxVSSC must pin the same
-client/version/revision and receipt in artifacts.lock.json, then use that freshly
-rebuilt engine. Do not combine the new client with the old engine supervisor pin.
-The suite's driver remains TimoxVasio 1.2.7 and engine API remains 1.1.
+A rebuilt Windows client has a new SHA-256. Update `cmake/PwarClient.cmake` from the verified artifact and rebuild the engine supervisor; keep runtime hash verification enabled. The unified build (`scripts/build-unified-preview.ps1`) passes the client hash to the engine and pins client, version, revision and receipt in `gui/artifacts.lock.json`.

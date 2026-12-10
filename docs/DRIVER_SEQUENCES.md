@@ -258,7 +258,8 @@ S1 à S12 y sont décrites.
    fenêtre cachée, et lit sa sortie standard.
 2. **Journal et découverte.** Le thread principal du moteur initialise le
    journal `engine.log`, puis `VasioClientManager::Start` crée le thread de
-   découverte, qui énumère les processus toutes les 250 ms.
+   découverte, qui lit les clients au démarrage puis à chaque changement signalé
+   par un pilote ou à la fin d'un processus client.
 3. **Contrôleur.** `AudioController::Start` crée le thread worker et attend
    son événement de démarrage (S10). Le worker crée la fenêtre de messages
    ASIO, instancie l'hôte physique, renomme un ancien
@@ -280,66 +281,11 @@ S1 à S12 y sont décrites.
 6. **Connexion de Control.** Control lit `api.ready`, ouvre la WebSocket
    avec le sous-protocole `vasio.api.v1` et reçoit aussitôt `engine.status`,
    `devices.changed` et `audio.stereoPairs.changed`, puis les changements
-   d'état à chaque tour de lecture et les mesures toutes les 500 ms.
+   d'état dès qu'ils se produisent et, s'il y est abonné, les mesures toutes les
+   500 ms.
 7. **Initialisation de la DLL.** L'hôte instancie le pilote COM et appelle
    `init`. La DLL crée le mapping de contrôle et l'événement, publie l'état
-   `Initialized` et le format demandé, puis scrute l'attachement du moteur
-   toutes les 10 ms pendant 2,5 s au plus. Sans moteur, `init` renvoie tout
+   `Initialized` et le format demandé, signale le changement au moteur et attend
+   son attachement 2,5 s au plus. Sans moteur, `init` renvoie tout
    de même `ASIOTrue` pour rester énumérable ; c'est `createBuffers` qui
    refusera.
-8. **Attachement.** Au scan suivant, la découverte ouvre le mapping du
-   nouveau processus, y écrit la fréquence, la taille de bloc préférée et les
-   nombres de canaux annoncés, puis `engineAttached = 1`. `init` renvoie avec
-   la fréquence du moteur.
-9. **Tampons.** L'hôte lit les voies annoncées par le moteur et
-   appelle `createBuffers` : la DLL alloue ses tampons, publie une nouvelle
-   époque audio (section `Audio-…-<époque>`) et l'état `BuffersReady`.
-10. **Réconciliation.** Le worker, à son tour de 250 ms, voit la nouvelle
-    génération : il construit le runtime, le permute à chaud (S6) ou, si la
-    carte n'est pas encore démarrée, l'ouvre et la démarre, puis acquitte la
-    génération avec la fréquence et le bloc confirmés
-    (`AckAudioGeneration`). L'API publie `engine.status` et
-    `devices.changed`.
-11. **Démarrage de l'application.** `start` attend cet acquittement 2,5 s au
-    plus, crée le thread du pilote et publie `Running`. Dès lors le callback
-    de la carte écrit l'anneau d'entrée et signale S1 à chaque bloc ; le
-    thread du pilote appelle le `bufferSwitch` de l'application et publie
-    les sorties.
-
-![Séquences d'arrêt : fermeture d'une application, arrêt audio à la demande refusé tant qu'un client est attaché, fermeture de Control qui laisse le moteur tourner, et arrêt du processus moteur par la console qui ferme l'API, le contrôleur, la carte et détache les clients.](images/shutdown-sequence-fr.svg)
-
-### Arrêt
-
-Les quatre arrêts sont indépendants ; aucun n'entraîne les autres.
-
-12. **Une application se ferme.** `stop` positionne `running_`, signale S1 et
-    rejoint le thread du pilote, puis publie `Stopped`. `disposeBuffers`
-    retire l'époque audio. La destruction de l'objet COM publie `Detached`.
-    Si le format change pendant que l'application tourne, le thread du
-    pilote s'arrête de lui-même et le pool Windows livre
-    `kAsioResetRequest` à l'hôte.
-13. **Détachement.** Au scan suivant, la découverte ne trouve plus la DLL
-    dans le processus (ou le processus a disparu) : elle écrit
-    `engineAttached = 0`, signale S1 et retire le client. Le worker
-    réconcilie et recompile le graphe sans ses routes. Si Windows confirme
-    la fin du processus, ses connexions sont détruites et journalisées ;
-    s'il vit encore (pilote seulement fermé), elles restent dans
-    `configuredRoutes` en attente.
-14. **Arrêt audio à la demande.** `engine.stop` est refusé avec
-    `ENGINE_CLIENTS_CONNECTED` tant qu'un client est attaché. Sinon le worker
-    passe en `reconfiguring`, retire le runtime du slot, arrête la carte,
-    attend la quiescence du callback, ferme la carte et publie `stopped`.
-    La configuration est conservée ; `engine.start` la réapplique.
-15. **Fermeture de Control.** `before-quit` ferme la WebSocket et détache
-    les tuyaux du processus moteur (`unref`) sans l'arrêter. Le moteur
-    continue à servir l'API et les applications ; un prochain Control s'y
-    rattache (étape 1).
-16. **Arrêt du processus moteur.** Il n'existe pas de commande API pour
-    arrêter le processus : seuls Ctrl+C, Ctrl+Break, la fermeture de la
-    console et l'arrêt de Windows signalent S9. Le thread principal arrête
-    alors l'API (connexions fermées, écouteur rejoint ; Control reçoit
-    `disconnect`), le contrôleur (worker réveillé par S4, runtime retiré,
-    carte arrêtée et fermée, fenêtre détruite, thread rejoint), puis la
-    découverte (thread rejoint, `engineAttached = 0` et S1 pour chaque
-    client, de sorte que leur thread du pilote constate le détachement et
-    s'arrête). Il écrit « Engine process stopped » et quitte.

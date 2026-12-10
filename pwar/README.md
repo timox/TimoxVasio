@@ -1,17 +1,9 @@
-# Timox-Pwar
+# PWAR dans TimoxVasio
 
-Current candidate: **0.1.0-alpha.1**, independently versioned; control protocol
-remains **v1**. See [RELEASE.md](RELEASE.md) for build commands, binary provenance
-and coordinated engine/GUI artifact pins. No public release is implied.
+Version **0.1.0-alpha.1**, protocole de contrôle **v1**. Ce dossier contient le transport PWAR (PipeWire ASIO Relay), le client ASIO Windows `PwarAsioClient.exe` et les backends Linux PipeWire. Il part du projet amont [ripxorip/PWAR](https://github.com/ripxorip/PWAR), commit `ed5b07c44c7635d006422d646d56368600504b3f`. Les modifications de Timox sont dans [`patches/`](patches).
 
-Standalone source snapshot of the PWAR transport, Windows ASIO client and Linux
-PipeWire backends. See [MIGRATION.md](MIGRATION.md) for provenance and build commands,
-and [client/CONTROL.md](client/CONTROL.md) for the unchanged version 1 control protocol.
+Le client Windows est construit par le [build unifié](../docs/BUILD_UNIFIED_PREVIEW.md) et livré comme module optionnel du Setup. Le moteur le supervise : voir le [contrat de contrôle](client/CONTROL.md) et le [client](client/README.md). [Version et commandes de build](RELEASE.md).
 
-The observed audio round trip is discontinuous and is **not qualified as stable**.
-No binary, installation or driver registration is included in the source import.
+L'aller-retour audio observé reste discontinu : PWAR n'est **pas qualifié comme stable**.
 
-PWAR is GPL-3.0; upstream notices remain in source files and `LICENSE`.
-ASIO SDK notices/licenses are under `deps/asiosdk`; nlohmann JSON is MIT licensed
-under `deps/nlohmann/LICENSE.MIT`. Exact dependency contents are pinned in
-`import-manifest.json`; builds do not download dependencies.
+PWAR est sous GPL-3.0 ; les avis amont restent dans les sources et `LICENSE`. Les licences du SDK ASIO sont dans `deps/asiosdk` et celle de nlohmann JSON (MIT) dans `deps/nlohmann/LICENSE.MIT`. Le build ne télécharge aucune dépendance.

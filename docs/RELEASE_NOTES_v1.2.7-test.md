@@ -16,7 +16,7 @@ Le contenu audio reste identique : les tests comparent les résultats bit pour b
 Le benchmark local de conversion seule montre environ 3,5 à 4,2 fois moins de temps sur
 la dernière exécution ; ce n'est pas une mesure du gain global du moteur.
 
-Un [benchmark du parcours audio complet](PERFORMANCE_1.2.7-test.md) mesure **41 à 64 % de
+Un benchmark du parcours audio complet mesure **41 à 64 % de
 temps en moins** pour transport + routage + conversions, hors DSP des applications et
 pilote matériel. Ce pourcentage ne représente pas la charge CPU totale du PC.
 
@@ -45,5 +45,5 @@ Les gains de latence matérielle, la cadence sous charge et la coexistence avec 
 réels restent à mesurer. M4 n'est pas incluse. L'interface, l'API et le format de transport
 v9 sont conservés.
 
-Voir le [rapport détaillé](plans/2026-10-20-optimisation-chemin-audio-rapport.md).
+Voir le rapport détaillé.
 `MANIFEST.json` accompagne les livrables pour identifier le commit et les SHA-256.

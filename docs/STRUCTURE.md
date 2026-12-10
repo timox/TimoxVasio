@@ -192,9 +192,9 @@ Threads dans chaque application (`TimoxVasio.dll`) :
 
 - **T1, thread de l'hôte.** Le thread sur lequel l'application appelle les
   méthodes COM du pilote : `init`, `createBuffers`, `start`, `stop`. Il ne
-  bloque jamais sur une primitive du moteur : `init` scrute l'attachement du
-  moteur dans le mapping de contrôle (S3) toutes les 10 ms pendant 2,5 s au
-  plus, et `start` scrute de la même façon l'acquittement de la génération
+  bloque jamais indéfiniment sur une primitive du moteur : `init` attend
+  l'événement S1, que le moteur signale en l'attachant (S3), pendant 2,5 s au
+  plus, et `start` attend de la même façon l'acquittement de la génération
   audio. `stop` positionne `running_`, signale l'événement S1 pour réveiller
   T2 et le rejoint (S11).
 - **T2, thread du pilote.** Créé par `start`. À chaque tour il attend S1 avec
@@ -215,17 +215,22 @@ Threads du moteur (`TimoxVirtualAsioEngine.exe`) :
   trois composants dans l'ordre inverse.
 - **E2, worker du contrôleur.** Seul thread autorisé à ouvrir la carte,
   compiler le graphe, écrire les fichiers et publier l'état. Sa boucle
-  attend 20 ms au plus sur `MsgWaitForMultipleObjectsEx` : soit la file S4
-  contient des tâches, soit la fenêtre de messages ASIO a reçu un message
-  (certains pilotes en ont besoin), soit le délai expire. À chaque tour il
-  vérifie le changement de fréquence signalé par E4, réconcilie les routes
-  avec les clients présents (permutation à chaud au plus toutes les 250 ms,
-  2 s après un échec), et consomme toutes les 5 s les compteurs de santé de
-  buffer et de mesure d'étape.
-- **E3, découverte des clients.** Toutes les 250 ms, énumère les processus,
-  ouvre le mapping de contrôle des nouveaux clients, les marque attachés
-  (S3) et détache ceux dont le processus a disparu ou dont le PID a été
-  recyclé. La liste est protégée par le mutex des clients (S8).
+  attend sans délai sur `MsgWaitForMultipleObjectsEx`, jamais sur une
+  minuterie : tâches dans la file S4, changement de client signalé par E3,
+  événement de pont WASAPI, de processus ou de session, changement de
+  périphérique Windows, modification des pilotes ASIO dans le registre, ou
+  message de la fenêtre ASIO (certains pilotes en ont besoin). Il réconcilie
+  alors les routes avec les clients présents par permutation à chaud. Les
+  fenêtres de santé de buffer et de mesure d'étape sont prises à la lecture :
+  la première lecture ouvre la fenêtre, une lecture au moins 5 s plus tard la
+  ferme.
+- **E3, découverte des clients.** Lit les clients au démarrage, puis
+  seulement quand un client signale un changement (événement
+  `Local\VASIO-EngineChange-v9`, signalé par le pilote à chaque changement
+  d'état ASIO) ou quand Windows signale la fin de son processus. Il ouvre
+  alors le mapping de contrôle des nouveaux clients, les marque attachés
+  (S3) et détache ceux dont le processus a disparu, dont le PID a été
+  recyclé ou qui ont libéré le pilote. La liste est protégée par le mutex des clients (S8).
 - **E4, callback de la carte.** Thread créé et cadencé par le pilote ASIO
   physique. Il n'attend jamais : il lit les anneaux disponibles (S2),
   applique le graphe, écrit les anneaux, signale S1 pour chaque client,
@@ -308,4 +313,3 @@ sur le futur d'une commande qu'ils ont eux-mêmes soumise.
 - DLL pilote : `TimoxVasio.dll` ; cible CMake : `TimoxVasio`.
 - Moteur : `TimoxVirtualAsioEngine.exe` ; cible CMake : `TimoxVirtualAsioEngine`.
 - Contrat API : [API.md](API.md), [openapi-v1.json](../api/openapi-v1.json) et [schemas/api-v1.json](../api/schemas/api-v1.json).
-- Conception et critères d’acceptation : [spécification 256 canaux](superpowers/specs/2026-10-03-vasio-single-driver-256-channel-design.md).

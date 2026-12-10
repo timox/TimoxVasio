@@ -27,7 +27,7 @@ async function discoverEngine(fetchImpl = fetch, {
     } catch (error) {
         const requirement = requiredEngineRevision
             ? `TimoxVasio requires engine ${requiredEngineVersion} at revision ${requiredEngineRevision}`
-            : requiredApiVersion === '2.0' ? 'TimoxVSSC requires engine API 2.0'
+            : requiredApiVersion === '2.0' ? 'TimoxVasio requires engine API 2.0'
                 : 'The API port is occupied or incompatible';
         throw new Error(`${requirement}. Refusing to start a second engine.`, { cause: error });
     }
