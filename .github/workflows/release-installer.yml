@@ -36,6 +36,8 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -58,6 +60,11 @@ jobs:
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             git commit -am "Version $env:VERSION"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            git fetch origin '${{ github.ref_name }}'
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            git rebase 'origin/${{ github.ref_name }}'
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             git push origin "HEAD:${{ github.ref_name }}"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
