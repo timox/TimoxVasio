@@ -2,7 +2,7 @@
 // one driver row (the clock that paces the graph) followed by one row per
 // follower (each attached ASIO client), every timing expressed against the
 // driver's quantum so that the busiest or mismatched client stands out.
-import { belongsToApplication, blockPeriod, callbackBlockPercent, physicalBlockPercent } from './audio-capabilities';
+import { describeEndpoint, blockPeriod, callbackBlockPercent, physicalBlockPercent } from './audio-capabilities';
 
 export const PROFILER_WARNING_PERCENT = 75;
 const NEGOTIATED_STATES = new Set(['buffers-ready', 'running', 'stopped']);
@@ -58,9 +58,8 @@ export function graphProfile({ engine, bufferHealth, virtualDrivers = [], measur
         const negotiated = NEGOTIATED_STATES.has(activity?.state);
         const clientQuantum = negotiated ? activity.requestedBufferFrames ?? null : null;
         const clientRate = negotiated ? activity.requestedSampleRate ?? null : null;
-        const owner = { processId: client.pid, driverId: virtualDriver.id, routingInstance: client.routingInstance };
         const endpoints = [...(virtualDriver.inputEndpoints || []), ...(virtualDriver.outputEndpoints || [])]
-            .filter(endpoint => belongsToApplication(endpoint, client.processName, owner));
+            .filter(endpoint => describeEndpoint(endpoint).processId === client.pid);
         const losses = transportErrors(endpoints, meters);
         return {
             id: `${virtualDriver.id}:${client.pid}:${client.routingInstance || ''}`,
