@@ -955,7 +955,6 @@ struct ControlApiServer::Impl {
             };
             clientArray.push_back({{"pid", client.info.processId},
                 {"processName", utf8(client.info.processName)},
-                {"routingInstance", PersistentRoutes::Detail::instanceKey(client.info)},
                 {"routingProcessStart", std::to_string(client.mapping->ProcessCreationTime())},
                 {"processCpuPercent", cpu.percent ? Json(*cpu.percent) : Json(nullptr)},
                 {"processCpuWindowMs", cpu.windowMs ? Json(*cpu.windowMs) : Json(nullptr)},
@@ -1224,21 +1223,28 @@ struct ControlApiServer::Impl {
                 if (!shape)
                     return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid host attachment", "validate");
             }
-            if (payload.size() != 7u + payload.contains("attachment") + payload.contains("displayName") ||
+            if (payload.size() != 8u + payload.contains("attachment") + payload.contains("displayName") ||
                 (payload.contains("displayName") && !stringField(payload, "displayName", 260)) || !stringField(payload, "clientId", 128) ||
                 !unsignedField(payload, "processId") || payload["processId"].get<std::uint64_t>() == 0 ||
-                payload["processId"].get<std::uint64_t>() > UINT32_MAX || !stringField(payload, "processName", 260) ||
+                payload["processId"].get<std::uint64_t>() > UINT32_MAX || !stringField(payload, "processName", 260) || !stringField(payload, "processStart", 32) ||
                 !unsignedField(payload, "revision") || !payload.contains("sources") || !payload["sources"].is_array() ||
                 payload["sources"].empty() || payload["sources"].size() > 64 || !payload.contains("outputs") ||
                 !payload["outputs"].is_array() || payload["outputs"].empty() || payload["outputs"].size() > 64 ||
                 !payload.contains("routes") || !payload["routes"].is_array() || payload["routes"].size() > 4096)
                 return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid client routing envelope", "validate");
+            // Identity is the process ID and process start only; processName is display text.
+            const auto& startText = payload["processStart"].get_ref<const std::string&>();
+            std::uint64_t processStart = 0;
+            const auto startParsed = std::from_chars(startText.data(), startText.data() + startText.size(), processStart);
+            if (startParsed.ec != std::errc{} || startParsed.ptr != startText.data() + startText.size() || !processStart)
+                return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid client routing envelope", "validate");
             const auto processId = payload["processId"].get<std::uint32_t>();
+            const ClientIdentity identity{processId, processStart};
             const auto attached = clients.GetClientSnapshots();
-            const auto process = std::find_if(attached.begin(), attached.end(), [processId](const auto& client) {
-                return client.info.processId == processId && client.info.driverId == kVasioId;
+            const auto process = std::find_if(attached.begin(), attached.end(), [&identity](const auto& client) {
+                return client.info.driverId == kVasioId && IdentityOf(client) == identity;
             });
-            if (process == attached.end() || utf8(process->info.processName) != payload["processName"].get<std::string>())
+            if (process == attached.end())
                 return errorEnvelope(id, "CLIENT_NOT_ATTACHED", "The published process must be an attached TimoxVasio client", "validate");
             const auto validChannels = [](const Json& channels) {
                 if (!channels.is_array() || channels.empty() || channels.size() > AudioClientMapping::kChannelCount) return false;
@@ -1670,26 +1676,6 @@ struct ControlApiServer::Impl {
     }
 
     void configureApplicationProfileRoutes() {
-        server.Put("/api/v1/application-instances", [this](const httplib::Request& request, httplib::Response& response) {
-            setCors(request, response);
-            const auto body = Json::parse(request.body, nullptr, false);
-            if (!body.is_object() || body.size() != 3 || !body.contains("pid") ||
-                !body["pid"].is_number_unsigned() || body["pid"] == 0 || body["pid"] > UINT32_MAX ||
-                !body.contains("processStart") || !body["processStart"].is_string() ||
-                !body.contains("index") || !body["index"].is_number_unsigned() ||
-                body["index"] == 0 || body["index"] > 65535) {
-                response.status = 400;
-                response.set_content(R"({"error":"Expected pid, processStart and index from 1 to 65535"})", "application/json");
-                return;
-            }
-            if (!clients.ClaimInstance(body["pid"].get<std::uint32_t>(), body["processStart"].get<std::string>(),
-                    body["index"].get<unsigned>())) {
-                response.status = 409;
-                response.set_content(R"({"error":"Client changed or instance index already claimed"})", "application/json");
-                return;
-            }
-            response.set_content(R"({"accepted":true})", "application/json");
-        });
         server.Get("/api/v1/application-profiles", [this](const httplib::Request& request,
                                                            httplib::Response& response) {
             setCors(request, response);
@@ -1966,7 +1952,6 @@ struct ControlApiServer::Impl {
         server.Options("/api/v1/schemas/api-v1.json", optionsHandler);
         server.Options("/api/v1/application-profiles", optionsHandler);
         server.Options("/api/v1/windows-audio-applications/original-output", optionsHandler);
-        server.Options("/api/v1/application-instances", optionsHandler);
         server.Options("/api/v1/connection-recovery", optionsHandler);
         server.Options("/api/v1/pwar", optionsHandler);
         server.Options("/api/v1/diagnostics", optionsHandler);

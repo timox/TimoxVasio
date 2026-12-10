@@ -10,7 +10,7 @@
 #include <vector>
 
 namespace {
-// "renoise.exe pid 1234 instance 2" for the engine log.
+// "renoise.exe pid 1234" for the engine log.
 std::string describeClient(const VasioClientInfo& info) {
     std::string name;
     const int size = WideCharToMultiByte(CP_UTF8, 0, info.processName.c_str(), -1, nullptr, 0, nullptr, nullptr);
@@ -18,8 +18,7 @@ std::string describeClient(const VasioClientInfo& info) {
         name.resize(static_cast<size_t>(size - 1));
         WideCharToMultiByte(CP_UTF8, 0, info.processName.c_str(), -1, name.data(), size, nullptr, nullptr);
     }
-    return (name.empty() ? std::string("?") : name) + " pid " + std::to_string(info.processId) +
-        " instance " + std::to_string(info.instanceIndex);
+    return (name.empty() ? std::string("?") : name) + " pid " + std::to_string(info.processId);
 }
 }
 
@@ -162,31 +161,6 @@ void VasioClientManager::Run() noexcept {
     } while (WaitForMultipleObjects(2, waits, FALSE, INFINITE) == WAIT_OBJECT_0 + 1);
 }
 
-unsigned VasioClientManager::NextIndex(const std::wstring& name) const {
-    unsigned index = 1;
-    while (std::any_of(clients_.begin(), clients_.end(), [&](const Client& c) {
-        return !c.info.claimed && c.info.instanceIndex == index &&
-            _wcsicmp(c.info.processName.c_str(), name.c_str()) == 0;
-    })) ++index;
-    return index;
-}
-
-bool VasioClientManager::ClaimInstance(std::uint32_t pid, const std::string& creationTime, unsigned index) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    const auto target = std::find_if(clients_.begin(), clients_.end(), [&](const Client& c) {
-        return c.info.processId == pid && std::to_string(c.control->ProcessCreationTime()) == creationTime;
-    });
-    if (target == clients_.end() || !index || index > 65535) return false;
-    if (target->info.claimed) return target->info.instanceIndex == index;
-    for (const auto& c : clients_) {
-        if (c.info.claimed && c.info.instanceIndex == index &&
-            _wcsicmp(c.info.processName.c_str(), target->info.processName.c_str()) == 0) return false;
-    }
-    target->info.instanceIndex = index;
-    target->info.claimed = true;
-    return true;
-}
-
 void VasioClientManager::Scan() {
     // Lines are written after every lock below is released: the sink may block on the log file.
     struct Events {
@@ -270,8 +244,7 @@ void VasioClientManager::Scan() {
             });
             if (processEntry != processes.end()) processName = processEntry->szExeFile;
             auto control = std::shared_ptr<AudioClientMapping>(std::move(mapping));
-            const auto index = NextIndex(processName);
-            clients_.push_back({{key.first, key.second, std::move(processName), index},
+            clients_.push_back({{key.first, key.second, std::move(processName)},
                 control, control});
             WatchExit(clients_.back());
             events.lines.push_back("Client added: " + describeClient(clients_.back().info) + " (client mapping found)");

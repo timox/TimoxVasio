@@ -35,10 +35,9 @@ inline std::string executableName(const std::wstring& name) {
     return encoded;
 }
 
-inline std::string instanceKey(const VasioClientInfo& info) {
-    if (!info.claimed && info.instanceIndex == 1) return {};
-    return (info.claimed ? "slot" : "auto") + std::to_string(info.instanceIndex);
-}
+// Task 3: clients no longer have instance numbers; every client is instance "" until Task 4
+// deletes the app: routes.
+inline std::string instanceKey(const VasioClientInfo&) { return {}; }
 
 inline bool splitInstance(std::string& rest, std::string& key) {
     const auto end = rest.find(':');

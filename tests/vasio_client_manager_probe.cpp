@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <string>
 #include <utility>
+#include <vector>
 
 int wmain(int argc, wchar_t** argv) {
     if (argc == 5 && std::wstring(argv[1]) == L"--client" && std::wstring(argv[3]) == L"--driver") {
@@ -103,6 +104,33 @@ int wmain(int argc, wchar_t** argv) {
             break;
         }
     }
+    // A second client of the same executable: identity is (pid, processStart), no instance number.
+    PROCESS_INFORMATION second{};
+    wchar_t secondLine[3 * MAX_PATH]{};
+    wcscpy_s(secondLine, commandLine);
+    bool identities = CreateProcessW(nullptr, secondLine, nullptr, nullptr, FALSE, 0, nullptr, nullptr,
+                                     &startup, &second) != FALSE;
+    if (identities) {
+        identities = false;
+        const ULONGLONG deadline = GetTickCount64() + 3000;
+        while (GetTickCount64() < deadline && !identities) {
+            std::vector<ClientIdentity> found;
+            for (const auto& snapshot : manager.GetClientSnapshots()) {
+                if (snapshot.mapping && (snapshot.info.processId == process.dwProcessId ||
+                                         snapshot.info.processId == second.dwProcessId))
+                    found.push_back(IdentityOf(snapshot));
+            }
+            identities = found.size() == 2 && !(found[0] == found[1]) &&
+                found[0].processStart != 0 && found[1].processStart != 0;
+            if (!identities) Sleep(10);
+        }
+    }
+    if (second.hProcess) {
+        WaitForSingleObject(second.hProcess, 6000);
+        TerminateProcess(second.hProcess, 0);
+        CloseHandle(second.hThread);
+        CloseHandle(second.hProcess);
+    }
     const DWORD wait = WaitForSingleObject(process.hProcess, 6000);
     if (wait != WAIT_OBJECT_0) TerminateProcess(process.hProcess, 5);
     DWORD exitCode = 5;
@@ -110,10 +138,10 @@ int wmain(int argc, wchar_t** argv) {
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
     manager.Stop();
-    if (wait != WAIT_OBJECT_0 || exitCode != 0 || !snapshotPinned || !clientChannels) {
-        std::fprintf(stderr, "VASIO client attachment/snapshot failed (exit=%lu, initiallyPinned=%s, pinnedAfterRescans=%s, clientChannels=%s).\n",
+    if (wait != WAIT_OBJECT_0 || exitCode != 0 || !snapshotPinned || !clientChannels || !identities) {
+        std::fprintf(stderr, "VASIO client attachment/snapshot failed (exit=%lu, initiallyPinned=%s, pinnedAfterRescans=%s, clientChannels=%s, identities=%s).\n",
             exitCode, attachedInitially ? "true" : "false", snapshotPinned ? "true" : "false",
-            clientChannels ? "true" : "false");
+            clientChannels ? "true" : "false", identities ? "true" : "false");
         return 5;
     }
     std::puts("PASS: VASIO client discovery and attachment across processes.");

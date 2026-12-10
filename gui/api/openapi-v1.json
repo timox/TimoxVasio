@@ -417,55 +417,6 @@
         }
       }
     },
-    "/api/v1/application-instances": {
-      "put": {
-        "summary": "Associate a connected client with a launcher-owned routing index",
-        "operationId": "claimApplicationInstance",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "pid",
-                  "processStart",
-                  "index"
-                ],
-                "properties": {
-                  "pid": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 4294967295
-                  },
-                  "processStart": {
-                    "type": "string",
-                    "pattern": "^[0-9]+$"
-                  },
-                  "index": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 65535
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Claim accepted, including an identical retry"
-          },
-          "400": {
-            "description": "Invalid request"
-          },
-          "409": {
-            "description": "Client changed or index is occupied"
-          }
-        }
-      }
-    },
     "/api/v1/application-profiles": {
       "get": {
         "operationId": "getApplicationProfiles",

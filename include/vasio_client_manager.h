@@ -14,15 +14,26 @@
 struct VasioClientInfo {
     std::uint32_t driverId;
     std::uint32_t processId;
-    std::wstring processName;
-    unsigned instanceIndex = 1;
-    bool claimed = false;
+    std::wstring processName;   // display text only, never an identity
+};
+
+// A client is identified by its process and that process's creation time, nothing else.
+struct ClientIdentity {
+    std::uint32_t pid;
+    std::uint64_t processStart;
+    bool operator==(const ClientIdentity& other) const noexcept {
+        return pid == other.pid && processStart == other.processStart;
+    }
 };
 
 struct VasioClientSnapshot {
     VasioClientInfo info;
     std::shared_ptr<AudioClientMapping> mapping;
 };
+
+inline ClientIdentity IdentityOf(const VasioClientSnapshot& client) {
+    return {client.info.processId, client.mapping ? client.mapping->ProcessCreationTime() : 0};
+}
 
 // Attaches only to processes with the unique TimoxVasio.dll module and
 // a matching versioned mapping. It does not start or control those processes.
@@ -39,7 +50,6 @@ public:
     void Stop();
     // Pins the mapping lifetime while a controller builds or publishes an audio snapshot.
     std::vector<VasioClientSnapshot> GetClientSnapshots() const;
-    bool ClaimInstance(std::uint32_t pid, const std::string& creationTime, unsigned index);
     bool TryReserveShutdown();
     void SetDriverConfiguration(std::uint32_t preferredBufferFrames, std::uint32_t sampleRate);
     // Channel counts announced to clients without counts of their own (kChannelCount until set).
@@ -78,7 +88,6 @@ private:
     void Scan();
     void WatchExit(Client& client) noexcept;
     static void Release(Client& client) noexcept;
-    unsigned NextIndex(const std::wstring& name) const;
 
     std::atomic<bool> running_{false};
     std::atomic<std::uint64_t> revision_{0};
