@@ -133,6 +133,12 @@ const topics = {
                 'Process CPU is its share of all logical processors, including work outside audio. Host callback shows the time the application spent in its ASIO callback relative to one audio block.',
                 'Enable Measure stages and wait for a complete five-second window to obtain host callback measurements. A dash means no measurement is available.',
                 'A busy host can be identified here; TimoxVasio cannot identify an individual VST inside it.'
+            ]],
+            ['Graph profiler', [
+                'The table lists the clock that paces the graph (driver) and each attached ASIO application (follower), like a graph profiler.',
+                'Quantum and Rate show what each application requested; a highlighted value differs from the graph.',
+                'Wait is the worst time a block from the application waited before the engine read it. Busy is the worst time spent in its ASIO callback. W/Q and B/Q divide them by one block: above 75% leaves little headroom, 100% misses the deadline.',
+                'Err counts timing incidents for the driver, and transport underruns, overruns and discarded measurements for each application.'
             ]]
         ]
     },
