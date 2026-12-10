@@ -56,8 +56,6 @@ function PatchbayPort({ group, endpoint, side, allLinkedDestinations, selectedSo
 
 export function PatchbayPorts({ groups, side, ...ports }) {
     return groups.map(group => <div className="patchbay-port-group" key={group.id}>
-        {groups.length > 1 && <small>{group.id.startsWith('profile:') ? 'Channel profile' :
-            group.id.startsWith('saved:') ? 'Configured ports' : 'Open ports'}</small>}
         <ul>{group.endpoints.map(endpoint =>
             <PatchbayPort key={endpoint.id} group={group} endpoint={endpoint} side={side} {...ports} />)}</ul>
     </div>);

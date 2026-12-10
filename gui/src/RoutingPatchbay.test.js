@@ -226,7 +226,7 @@ test('block appearance saves a palette and styles only outgoing links', async ()
     const storageKey = 'timoxvasio.patchbay.appearance.v1';
     const [runtimeOutput] = sourceGroups[0].endpoints;
     const appSource = { ...sourceGroups[0], id: 'TimoxVasio:42:output', endpoints: [
-        { ...runtimeOutput, id: 'virtual:TimoxVasio:app:audioapp.exe:output:1' }
+        { ...runtimeOutput, id: 'virtual:TimoxVasio:42@7:output:1' }
     ] };
     const appInput = { ...destinationGroups[1], id: 'TimoxVasio:42:input' };
     const wasapi = { id: 'wasapi:render', bridgeId: 'render', label: 'Windows output', kind: 'wasapi-render',
@@ -302,18 +302,18 @@ test('block appearance saves a palette and styles only outgoing links', async ()
         expect(container.querySelector('[data-cable-label="outbound"]').dataset.labelText).toBe('WASAPI');
         expect(container.querySelector('[data-testid="rf__edge-outbound"] [data-testid="cable-flow-motion"] animateMotion').getAttribute('path'))
             .toBe(edge('outbound').getAttribute('d'));
-        expect(JSON.parse(window.localStorage.getItem(storageKey))['application:audioapp.exe']).toEqual({ palette: 'ocean', outgoing: 'flow' });
+        expect(JSON.parse(window.localStorage.getItem(storageKey))['process:TimoxVasio:42']).toEqual({ palette: 'ocean', outgoing: 'flow' });
         await act(async () => preset('Circuit').click());
         expect(edge('outbound').getAttribute('d')).toMatch(/[LQ]/);
         expect(edge('inbound').getAttribute('d')).toMatch(/C/);
         expect(edge('outbound').style.strokeDasharray).toBe('none');
-        expect(JSON.parse(window.localStorage.getItem(storageKey))['application:audioapp.exe'].outgoing).toBe('circuit');
+        expect(JSON.parse(window.localStorage.getItem(storageKey))['process:TimoxVasio:42'].outgoing).toBe('circuit');
         await act(async () => preset('Level').click());
         const cableWidth = edge('outbound').style.strokeWidth;
         const dots = levelDots('outbound');
         expect(dots).toHaveLength(2);
         expect(levelDots('inbound')).toHaveLength(0);
-        expect(JSON.parse(window.localStorage.getItem(storageKey))['application:audioapp.exe'].outgoing).toBe('level');
+        expect(JSON.parse(window.localStorage.getItem(storageKey))['process:TimoxVasio:42'].outgoing).toBe('level');
         expect(dots.map(dot => dot.querySelector('animateMotion').getAttribute('path')))
             .toEqual([edge('outbound').getAttribute('d'), edge('outbound').getAttribute('d')]);
         const radiusAtMinus30 = Number(dots[0].getAttribute('r'));
@@ -342,7 +342,7 @@ test('block appearance saves a palette and styles only outgoing links', async ()
         expect(parseFloat(segment().getAttribute('stroke-dasharray'))).toBeGreaterThan(quietDash);
         expect(edge('outbound').style.strokeDasharray).toBe('none');
         expect(levelDots('outbound')).toHaveLength(0);
-        expect(JSON.parse(window.localStorage.getItem(storageKey))['application:audioapp.exe'].outgoing).toBe('level-segments');
+        expect(JSON.parse(window.localStorage.getItem(storageKey))['process:TimoxVasio:42'].outgoing).toBe('level-segments');
         await renderGraph(-12, { mute: true });
         expect(segment()).toBeNull();
         await act(async () => preset('VU meter').click());
@@ -361,12 +361,13 @@ test('block appearance saves a palette and styles only outgoing links', async ()
         await renderGraph(-12, { mute: true });
         expect(barHeight()).toBe(0);
         expect(container.querySelectorAll('[data-testid="cable-meter"]')).toHaveLength(1);
-        expect(JSON.parse(window.localStorage.getItem(storageKey))['application:audioapp.exe'].outgoing).toBe('level-meter');
+        expect(JSON.parse(window.localStorage.getItem(storageKey))['process:TimoxVasio:42'].outgoing).toBe('level-meter');
         await act(async () => Simulate.keyDown(preset('VU meter'), { key: 'ArrowLeft' }));
         expect(document.activeElement.textContent).toBe('Appearance…');
         await act(async () => root.render(<RoutingPatchbay sourceGroups={[{ ...appSource, id: 'TimoxVasio:99:output' }, sourceGroups[1]]}
             destinationGroups={[{ ...appInput, id: 'TimoxVasio:99:input' }, wasapi]} routes={routes} />));
-        expect(container.querySelector('[data-node-key="process:TimoxVasio:99"]').dataset.blockPalette).toBe('ocean');
+        // Another process of the same executable is another block: it does not inherit this appearance.
+        expect(container.querySelector('[data-node-key="process:TimoxVasio:99"]').dataset.blockPalette).toBeUndefined();
         expect(onEditRoute).not.toHaveBeenCalled();
     } finally {
         await act(async () => root.unmount());
@@ -527,7 +528,7 @@ test('a process context menu opens creation for that process', async () => {
         expect(document.querySelector('[role="menu"]').getAttribute('aria-label')).toBe('Process actions');
         await act(async () => Simulate.click([...document.querySelectorAll('[role="menuitem"]')]
             .find(button => button.textContent === 'Add a connection…')));
-        expect(onCreateConnection).toHaveBeenCalledWith('AudioApp.exe');
+        expect(onCreateConnection).toHaveBeenCalledWith(['app']);
         await act(async () => Simulate.contextMenu(container.querySelector('[data-node-key="process:app"]'),
             { clientX: 100, clientY: 100 }));
         await act(async () => Simulate.click([...document.querySelectorAll('[role="menuitem"]')]
@@ -607,39 +608,6 @@ test('a focused cable opens its menu and supports keyboard muting and reconnecti
         await act(async () => Simulate.change(destination));
         await act(async () => Simulate.submit(editor.getByRole('button', { name: 'Reconnect' }).form));
         expect(reconnect).toHaveBeenCalledWith(route.id, route.sourceEndpointId, destination.value);
-    } finally {
-        await act(async () => root.unmount());
-        container.remove();
-    }
-});
-
-test('saved connections can be staged for transfer to an open process', async () => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    const oldPort = { id: 'virtual:TimoxVasio:app:traktor4.exe:output:2', name: 'traktor4.exe Out 2 (saved)' };
-    const currentPort = { id: 'virtual:TimoxVasio:42:output:2', name: 'Traktor Pro 4.exe Out 2' };
-    const sources = [
-        { id: 'TimoxVasio:42:output', label: 'Traktor Pro 4.exe · PID 42',
-            kind: 'virtual-output', endpoints: [currentPort] },
-        { id: 'saved:traktor4.exe:output', label: 'traktor4.exe · Saved connections (process not open)',
-            kind: 'virtual-output', endpoints: [oldPort] }
-    ];
-    const routes = [{ id: 'old', sourceEndpointId: oldPort.id,
-        destinationEndpointId: destinationGroups[0].endpoints[0].id }];
-    const onTransferProcessConnections = jest.fn();
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    try {
-        await act(async () => root.render(<RoutingPatchbay sourceGroups={sources}
-            destinationGroups={destinationGroups} routes={routes}
-            onTransferProcessConnections={onTransferProcessConnections} />));
-        expect(getByRole(container, 'region', { name: /traktor4.exe · Saved connections/ })).not.toBeNull();
-        await chooseContextAction(getByRole(container, 'region', { name: /traktor4.exe · Saved connections/ }), 'Configure process…');
-        const picker = getByRole(document.body, 'combobox', { name: 'Move saved connections to an open process' });
-        expect(picker.textContent).toContain('Traktor Pro 4.exe');
-        await act(async () => Simulate.change(picker, { target: { value: 'Traktor Pro 4.exe' } }));
-        await act(async () => Simulate.click(getByRole(document.body, 'button', { name: 'Move 1 connections' })));
-        expect(onTransferProcessConnections).toHaveBeenCalledWith('traktor4.exe', 'Traktor Pro 4.exe');
     } finally {
         await act(async () => root.unmount());
         container.remove();
@@ -922,38 +890,6 @@ test('auto-arrange keeps the direction of routes hidden by collapsed blocks', as
     } finally { await act(async () => root.unmount()); container.remove(); window.localStorage.clear(); }
 });
 
-test('a running process owns its output and saved-profile input in one zoomable block', async () => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    const output = { id: 'virtual:TimoxVasio:42:output:1', name: 'scsynth Out 1' };
-    const input = { id: 'virtual:TimoxVasio:app:scsynth.exe:input:1', name: 'scsynth In 1 (profile)' };
-    const sources = [{ id: 'TimoxVasio:42:output', label: 'scsynth.exe · PID 42',
-        kind: 'virtual-output', endpoints: [output] }];
-    const destinations = [{ id: 'profile:scsynth.exe:input',
-        label: 'scsynth.exe · Saved profile (available when channels open)',
-        kind: 'virtual-input', endpoints: [input] }];
-    const routes = [{ id: 'loop', sourceEndpointId: output.id, destinationEndpointId: input.id }];
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    try {
-        await act(async () => root.render(<RoutingPatchbay sourceGroups={sources}
-            destinationGroups={destinations} routes={routes} />));
-        const node = getByRole(container, 'region', { name: /scsynth.exe/ });
-        expect(within(getByRole(container, 'region', { name: 'Graphical connections' })).getAllByRole('region')).toHaveLength(1);
-        expect(within(node).getByRole('button', { name: /scsynth In 1/ })).not.toBeNull();
-        expect(within(node).getByRole('button', { name: /scsynth Out 1, select as source/ })).not.toBeNull();
-        expect(node.textContent).toContain('In 1/1 · Out 1/1 used');
-        const toolbar = container.querySelector('[aria-label="Routing graph controls"]');
-        for (const label of ['Zoom out', 'Zoom in', 'Recenter graph', 'Auto-arrange']) {
-            expect(toolbar.querySelector(`[aria-label="${label}"]`)).not.toBeNull();
-        }
-        expect(within(getByRole(container, 'region', { name: 'Graphical connections' })).queryByRole('group', { name: 'Graph zoom' })).toBeNull();
-    } finally {
-        await act(async () => root.unmount());
-        container.remove();
-    }
-});
-
 test('a selected saved connection exposes its state, gain, mute and scoped matrix', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const route = { id: 'route-1', sourceEndpointId: sourceGroups[0].endpoints[0].id,
@@ -999,19 +935,18 @@ test('global expansion shows unused ports and counts capacity independently of f
     const capacity = () => getByText(container.querySelector('[data-node-key="process:app"]'), /^In /).textContent;
     const unused = () => container.querySelector('[data-port-id="virtual:TimoxVasio:42:output:2"]');
     try {
-        await act(async () => root.render(<RoutingPatchbay sourceGroups={sources} destinationGroups={destinationGroups}
-            profiles={[{ processName: 'AudioApp.exe', inputChannels: 12, outputChannels: 8 }]} routes={routes} />));
-        expect(capacity()).toBe('In 0/12 · Out 1/8 used');
+        await act(async () => root.render(<RoutingPatchbay sourceGroups={sources} destinationGroups={destinationGroups} routes={routes} />));
+        expect(capacity()).toBe('In 0/0 · Out 1/2 used');
         expect(unused()).toBeNull();
         await click('Expand all');
         expect(unused()).not.toBeNull();
         expect(container.querySelector('[data-group-key="process:app"]').getAttribute('aria-expanded')).toBe('true');
         await act(async () => Simulate.change(getByLabelText(container, 'Search sources'), { target: { value: 'Out 1' } }));
         expect(unused()).toBeNull();
-        expect(capacity()).toBe('In 0/12 · Out 1/8 used');
+        expect(capacity()).toBe('In 0/0 · Out 1/2 used');
         await click('Expand all');
         expect(unused()).not.toBeNull();
-        expect(capacity()).toBe('In 0/12 · Out 1/8 used');
+        expect(capacity()).toBe('In 0/0 · Out 1/2 used');
         expect(getByLabelText(container, 'Search sources').value).toBe('');
     } finally { await act(async () => root.unmount()); container.remove(); }
 });
@@ -1038,7 +973,7 @@ test('a large block can reveal its unused ports without hiding connected ports',
         expect(toggle().textContent).toBe('+10 unused ports');
         await act(async () => Simulate.click(toggle()));
         expect(toggle().getAttribute('aria-expanded')).toBe('true');
-        expect(JSON.parse(window.localStorage.getItem(storageKey))['application:audioapp.exe'].showUnusedPorts).toBe(true);
+        expect(JSON.parse(window.localStorage.getItem(storageKey))['process:app'].showUnusedPorts).toBe(true);
         expect(port(extras[0])).not.toBeNull();
         await act(async () => Simulate.click(toggle()));
         expect(port(extras[0])).toBeNull();
@@ -1060,4 +995,69 @@ test('a large block can reveal its unused ports without hiding connected ports',
         if (storedAppearance === null) window.localStorage.removeItem(storageKey);
         else window.localStorage.setItem(storageKey, storedAppearance);
     }
+});
+
+const pointsFor = (unavailable = []) => [...sourceGroups, ...destinationGroups].flatMap(group => group.endpoints.map(endpoint => ({
+    owner: { physicalDriverId: 'device' }, endpointId: endpoint.id, direction: 'output', channel: 1,
+    ...(unavailable.includes(endpoint.id) ? { state: 'unavailable', reason: 'The channel is not open' } : { state: 'available' }),
+    routeIds: [] })));
+
+test('an unavailable connection point is never a drop target', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const onToggleRoute = jest.fn();
+    const container = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(container);
+    const routes = [{ id: 'one', sourceEndpointId: sourceGroups[0].endpoints[0].id, destinationEndpointId: destinationGroups[0].endpoints[0].id },
+        { id: 'two', sourceEndpointId: sourceGroups[1].endpoints[0].id, destinationEndpointId: destinationGroups[1].endpoints[0].id }];
+    try {
+        await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups} destinationGroups={destinationGroups}
+            routes={routes} onToggleRoute={onToggleRoute} connectionPoints={pointsFor(['virtual:TimoxVasio:42:input:1'])} />));
+        await act(async () => Simulate.click(container.querySelector('[data-port-id="physical:device:input:1"]')));
+        const unavailable = container.querySelector('[data-port-id="virtual:TimoxVasio:42:input:1"]');
+        expect(unavailable.disabled).toBe(true);
+        await act(async () => Simulate.click(unavailable));
+        expect(onToggleRoute).not.toHaveBeenCalled();
+    } finally { await act(async () => root.unmount()); container.remove(); }
+});
+
+test('an available point that already carries a connection stays a drop target', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const onToggleRoute = jest.fn();
+    const container = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(container);
+    const routes = [{ id: 'one', sourceEndpointId: sourceGroups[0].endpoints[0].id, destinationEndpointId: destinationGroups[0].endpoints[0].id },
+        { id: 'two', sourceEndpointId: sourceGroups[1].endpoints[0].id, destinationEndpointId: destinationGroups[1].endpoints[0].id }];
+    const points = pointsFor().map(point => point.endpointId === 'virtual:TimoxVasio:42:input:1' ? { ...point, routeIds: ['two'] } : point);
+    try {
+        await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups} destinationGroups={destinationGroups}
+            routes={routes} onToggleRoute={onToggleRoute} connectionPoints={points} />));
+        await act(async () => Simulate.click(container.querySelector('[data-port-id="virtual:TimoxVasio:42:output:1"]')));
+        const busy = container.querySelector('[data-port-id="virtual:TimoxVasio:42:input:1"]');
+        expect(busy.disabled).toBe(false);
+        await act(async () => Simulate.click(busy));
+        expect(onToggleRoute).toHaveBeenCalledWith('virtual:TimoxVasio:42:output:1', 'virtual:TimoxVasio:42:input:1');
+    } finally { await act(async () => root.unmount()); container.remove(); }
+});
+
+test('an orphan connection is shown as orphan with the engine reason, and loops and disputes as reported', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(container);
+    const routes = [{ id: 'one', sourceEndpointId: sourceGroups[0].endpoints[0].id, destinationEndpointId: destinationGroups[0].endpoints[0].id },
+        { id: 'lost', sourceEndpointId: sourceGroups[0].endpoints[0].id, destinationEndpointId: 'physical:gone:output:3' }];
+    try {
+        await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups} destinationGroups={destinationGroups} routes={routes}
+            routeHealth={[{ routeId: 'one', state: 'active', reason: '' },
+                { routeId: 'lost', state: 'orphan', reason: 'physical:gone:output:3 is not present' }]}
+            graphLoops={[{ nodeIds: ['process:42@7', 'process:43@8'], routeIds: ['one'], hasExit: false }]}
+            contestedConnections={[{ sourceEndpointId: 'a', destinationEndpointId: 'b', alternations: 4, windowMs: 10000,
+                origins: [{ kind: 'websocket', connectionId: 1 }, { kind: 'http' }] }]} />));
+        const health = getByRole(container, 'group', { name: 'Graph health' });
+        expect(health.textContent).toContain('Orphan');
+        expect(health.textContent).toContain('physical:gone:output:3 is not present');
+        expect(health.textContent).toContain('process:42@7 → process:43@8');
+        expect(health.textContent).toContain('closed, no exit');
+        expect(health.textContent).toContain('4 alternations');
+        expect(health.textContent).not.toContain('Active');
+    } finally { await act(async () => root.unmount()); container.remove(); }
 });

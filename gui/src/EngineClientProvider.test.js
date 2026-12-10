@@ -5,14 +5,14 @@ import { engineClient } from './engine-client';
 
 jest.mock('./engine-client', () => ({ engineClient: {
     supports: () => true,
-    getState: jest.fn(), getApplicationProfiles: jest.fn(), applyConfiguration: jest.fn(),
+    getState: jest.fn(), applyConfiguration: jest.fn(),
     subscribeEvents: jest.fn(), onEngineConnection: jest.fn(),
     onEngineDiagnostic: jest.fn(), onDisconnect: jest.fn()
 } }));
 
 const route = (id, gainDb = 0) => ({ id, sourceEndpointId: `virtual:${id}:output:1`,
     destinationEndpointId: 'physical:card:output:1', gainDb, mute: false });
-const state = (routes, revision = 1) => ({ apiVersion: '1.1', configurationRevision: revision,
+const state = (routes, revision = 1) => ({ apiVersion: '2.0', configurationRevision: revision,
     engine: { state: 'running', physicalDriverId: 'card', sampleRate: 48000, bufferFrames: 512 },
     configuredRoutes: routes, routes, virtualDrivers: [], physicalDrivers: [], stereoPairs: [] });
 let root, container, session, current, event;
@@ -24,7 +24,6 @@ beforeEach(async () => {
     jest.clearAllMocks();
     current = state([route('saved')]);
     engineClient.getState.mockImplementation(async () => current);
-    engineClient.getApplicationProfiles.mockResolvedValue({ profiles: [] });
     engineClient.subscribeEvents.mockImplementation(listener => { event = listener; return () => {}; });
     for (const name of ['onEngineConnection', 'onEngineDiagnostic', 'onDisconnect'])
         engineClient[name].mockReturnValue(() => {});

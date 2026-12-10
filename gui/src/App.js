@@ -20,6 +20,9 @@ import WasapiProcessList from './WasapiProcessList';
 import WasapiEndpointPicker from './WasapiEndpointPicker';
 import AudioFlowIcon from './AudioFlowIcon';
 import QuickRouting from './QuickRouting';
+import ProfileCatalogDialog from './ProfileCatalogDialog';
+import ProfileSaveDialog, { graphProfileCandidates } from './ProfileSaveDialog';
+import ProfileApplyDialog from './ProfileApplyDialog';
 import BufferTimingDiagram from './BufferTimingDiagram';
 import AnalysisTimeline, { LineChart } from './AnalysisTimeline';
 import { clientCounterRates } from './client-counter-rates';
@@ -27,13 +30,12 @@ import AudioRecordingPanel from './AudioRecordingPanel';
 import { routesForOtherDrivers, transferRoutesToDriver } from './hardware-transfer';
 import { useConnectionRecovery } from './connection-recovery';
 import { readRouteVisuals, routeVisualKey, saveRouteVisuals } from './route-visuals';
-import { transferProcessConnections } from './process-connection-transfer';
 import releaseInfo from './release-info';
 import { apiConsoleClient, engineClient } from './engine-client';
 import { EngineClientProvider, useEngineSession } from './EngineClientProvider';
 import { navigation } from './navigation';
-import { belongsToApplication, blockPeriod, callbackBlockPercent, describeEndpoint, indexAudioEndpoints,
-    isPhysicalEndpoint, physicalBlockPercent, softwareClockLimits, stableApplicationEndpoint, suggestedBufferSizes } from './audio-capabilities';
+import { blockPeriod, callbackBlockPercent, describeEndpoint, indexAudioEndpoints,
+    isPhysicalEndpoint, physicalBlockPercent, softwareClockLimits, suggestedBufferSizes } from './audio-capabilities';
 const { configurationFromState } = require('./api-contract');
 const openApiDocument = require('./openapi-spec.generated');
 const applicationProductName = process.env.REACT_APP_PRODUCT_NAME || 'TimoxVasio';
@@ -41,8 +43,7 @@ function App() {
     const {
         connectionError, apiState, setApiState, engine, pwarClient, configuration, setConfiguration, resetDraft, mergeDraftWith,
         configurationDirty, configurationLocked, applyConfiguration, applyRouting, applying, setApplying, notice, setNotice,
-        applicationProfiles, setApplicationProfiles, confirmedProfiles, setConfirmedProfiles,
-        profilesLoading, profilesError, setProfilesError, refreshState,
+        refreshState,
         meters, transportHistory, setTransportHistory, performanceHistory, setPerformanceHistory,
         selectedStereoPairId, setSelectedStereoPairId, correlation, correlationHistory, setCorrelationHistory, apiEvents
     } = useEngineSession();
@@ -57,16 +58,14 @@ function App() {
     const outsideRange = (value, range) => !Number.isInteger(value) || value < range.minimum || value > range.maximum;
     const invalidSoftwareFormat = softwareClock && (outsideRange(configuration.sampleRate, rateLimits) ||
         outsideRange(configuration.bufferFrames, quantumLimits));
+    const clientChannels = configuration?.defaultClientChannels;
+    const invalidClientChannels = !!clientChannels && [clientChannels.inputs, clientChannels.outputs]
+        .some(value => outsideRange(value, { minimum: 1, maximum: 256 }));
 
-    const [shownProfileNames, setShownProfileNames] = useState(() => new Set());
-
-    const [profilesSaving, setProfilesSaving] = useState(false);
-
-    const [profilesNotice, setProfilesNotice] = useState('');
     const [selectedRouteId, setSelectedRouteId] = useState(null);
     const [routingDialog, setRoutingDialog] = useState(null);
     const [signalGeneratorAdded, setSignalGeneratorAdded] = useState(false);
-    const [profileCatalogOpen, setProfileCatalogOpen] = useState(false);
+    const [profileDialog, setProfileDialog] = useState(null);
     const [bridgeDialog, setBridgeDialog] = useState(null);
     const [nativeDialogOpen, setNativeDialogOpen] = useState(false);
     const [pwarDialogOpen, setPwarDialogOpen] = useState(false);
@@ -114,12 +113,6 @@ function App() {
         document.addEventListener('keydown', closeOnEscape);
         return () => document.removeEventListener('keydown', closeOnEscape);
     }, [routingDialog]);
-    useEffect(() => {
-        if (!profileCatalogOpen) return undefined;
-        const closeOnEscape = event => { if (event.key === 'Escape') setProfileCatalogOpen(false); };
-        document.addEventListener('keydown', closeOnEscape);
-        return () => document.removeEventListener('keydown', closeOnEscape);
-    }, [profileCatalogOpen]);
 
     const updateManyRouteVisuals = (routes, changes) => setRouteVisuals(current => {
         const next = { ...current };
@@ -169,56 +162,6 @@ function App() {
         finally { setEngineAction(''); }
     };
 
-    const endpoints = useMemo(() => {
-        if (!apiState) return { all: [], sourceGroups: [], destinationGroups: [] };
-        const physical = softwareClock ? [] : apiState.physicalDrivers;
-        const virtual = apiState.virtualDrivers;
-        const physicalInputs = physical.flatMap(driver => driver.inputEndpoints);
-        const physicalOutputs = physical.flatMap(driver => driver.outputEndpoints);
-        const profiled = confirmedProfiles.flatMap(profile => {
-            const name = profile.processName.trim().toLowerCase();
-            const ports = (direction, count) => Array.from({ length: Math.max(0, Math.min(256, count)) }, (_, index) => ({
-                id: stableApplicationEndpoint(name, direction, index + 1),
-                kind: `virtual-${direction}`, driverId: 'TimoxVasio', processName: name,
-                name: `TimoxVasio ${profile.processName} ${direction === 'input' ? 'In' : 'Out'} ${index + 1} (profile)`,
-                direction, channel: index + 1
-            }));
-            return [{ processName: profile.processName, direction: 'input', endpoints: ports('input', profile.inputChannels) },
-                { processName: profile.processName, direction: 'output', endpoints: ports('output', profile.outputChannels) }];
-        });
-        const virtualInputs = [...virtual.flatMap(driver => driver.inputEndpoints),
-            ...profiled.filter(group => group.direction === 'input').flatMap(group => group.endpoints)];
-        const virtualOutputs = [...virtual.flatMap(driver => driver.outputEndpoints),
-            ...profiled.filter(group => group.direction === 'output').flatMap(group => group.endpoints)];
-        const nativeEnabled = apiState.nativeAudio?.enabled;
-        const nativeSources = nativeEnabled ? [{ id: 'native:windows:input', label: 'Windows audio output', kind: 'native-source', alwaysVisible: true,
-            endpoints: [1, 2].map(channel => ({ id: `native:windows:input:${channel}`, name: `Windows Out ${channel}`, direction: 'output', channel })) }] : [];
-        const nativeDestinations = nativeEnabled ? [{ id: 'native:windows:output', label: 'Windows audio input', kind: 'native-destination', alwaysVisible: true,
-            endpoints: [1, 2].map(channel => ({ id: `native:windows:output:${channel}`, name: `Windows In ${channel}`, direction: 'input', channel })) }] : [];
-        return {
-            all: [...physical.flatMap(driver => [...driver.inputEndpoints, ...driver.outputEndpoints]),
-                ...virtualInputs, ...virtualOutputs,
-                ...nativeSources.flatMap(group => group.endpoints), ...nativeDestinations.flatMap(group => group.endpoints)],
-            profiled,
-            sourceGroups: [
-                ...nativeSources,
-                { id: 'physical-input', label: 'Physical inputs', endpoints: physicalInputs, alwaysVisible: true },
-                { id: 'physical-output', label: 'Physical outputs', endpoints: physicalOutputs, alwaysVisible: true },
-                { id: 'virtual-input', label: 'Virtual inputs', endpoints: virtualInputs },
-                { id: 'virtual-output', label: 'Virtual outputs', endpoints: virtualOutputs }
-            ],
-            destinationGroups: [
-                { id: 'physical-input', label: 'Physical inputs', endpoints: physicalInputs, alwaysVisible: true },
-                { id: 'physical-output', label: 'Physical outputs', endpoints: physicalOutputs, alwaysVisible: true },
-                { id: 'virtual-input', label: 'Virtual inputs', endpoints: virtualInputs },
-                { id: 'virtual-output', label: 'Virtual outputs', endpoints: virtualOutputs },
-                ...nativeDestinations
-            ]
-        };
-    }, [apiState, confirmedProfiles, softwareClock]);
-    const activeProfileNames = useMemo(() => new Set((apiState?.virtualDrivers || [])
-        .flatMap(driver => driver.clients || [])
-        .map(client => client.processName.trim().toLocaleLowerCase())), [apiState]);
     const bridgeGroups = useMemo(() => (configuration?.wasapiBridges || []).map(bridge => {
         const runtime = apiState?.wasapiBridges?.find(item => item.id === bridge.id);
         const capture = bridge.kind !== 'render';
@@ -286,11 +229,13 @@ function App() {
         if (!apiState) return { sources: [], destinations: [] };
         const physical = softwareClock ? [] : apiState.physicalDrivers || [];
         const virtual = apiState.virtualDrivers || [];
+        // One block per live process: pid and process start, never the executable name.
         const virtualGroups = direction => virtual.flatMap(driver => (driver.clients || []).map(client => {
             return {
-                id: `${driver.id}:${client.pid}:${direction}`,
+                id: `${driver.id}:${client.pid}@${client.processStart}:${direction}`,
                 label: `${client.processName} · PID ${client.pid}`,
                 clientPid: client.pid,
+                clientProcessStart: client.processStart,
                 clientDriverId: driver.id,
                 routingInstance: client.routingInstance,
                 activity: client.activity,
@@ -299,63 +244,10 @@ function App() {
                     .filter(endpoint => describeEndpoint(endpoint, endpointIndex).processId === client.pid)
             };
         }));
-        const profileGroups = direction => endpoints.profiled.filter(group =>
-            group.direction === direction && group.endpoints.length &&
-            (activeProfileNames.has(group.processName.trim().toLocaleLowerCase()) ||
-                shownProfileNames.has(group.processName.trim().toLocaleLowerCase()))).map(group => ({
-            id: `profile:${group.processName}:${direction}`,
-            label: `${group.processName} · Saved profile (available when channels open)`,
-            kind: direction === 'output' ? 'virtual-output' : 'virtual-input',
-            endpoints: group.endpoints
-        }));
-        const savedGroups = direction => {
-            const byName = new Map();
-            const known = new Set(endpoints.profiled.filter(group => group.direction === direction)
-                .flatMap(group => group.endpoints.map(endpoint => endpoint.id)));
-            for (const route of configuration?.routes || []) {
-                const id = direction === 'output' ? route.sourceEndpointId : route.destinationEndpointId;
-                const port = describeEndpoint(id, endpointIndex);
-                if (!port.processName || port.direction !== direction || known.has(id)) continue;
-                if (!byName.has(port.processName)) byName.set(port.processName, new Map());
-                byName.get(port.processName).set(id, { ...port, name: `${port.processName} ${direction === 'input' ? 'In' : 'Out'} ${port.channel}` });
-            }
-            return [...byName].map(([name, ports]) => ({
-                id: `saved:${name}:${direction}`,
-                label: `${name} · Process not open`,
-                kind: direction === 'output' ? 'virtual-output' : 'virtual-input',
-                endpoints: [...ports.values()]
-            }));
-        };
-        // Saved routes use application names, while live inventory uses PIDs.
-        // Resolve only an unambiguous open channel, retaining the durable ID for edits.
-        const applicationGroups = direction => {
-            const live = virtualGroups(direction);
-            const fallback = [...profileGroups(direction), ...savedGroups(direction)];
-            const clients = virtual.flatMap(driver => driver.clients || []);
-            const referenced = new Set((configuration?.routes || []).flatMap(route =>
-                [route.sourceEndpointId, route.destinationEndpointId]));
-            for (const group of fallback) {
-                group.endpoints = group.endpoints.filter(endpoint => {
-                    const port = describeEndpoint(endpoint, endpointIndex);
-                    if (!port.processName) return true;
-                    const matches = clients.filter(client => client.processName.trim().toLowerCase() === port.processName.toLowerCase() &&
-                        stableApplicationEndpoint(client.processName, port.direction, port.channel, port.driverId, client.routingInstance) === port.id);
-                    if (matches.length !== 1) return true;
-                    const owner = live.find(item => item.clientPid === matches[0].pid && item.clientDriverId === port.driverId);
-                    const runtime = owner?.endpoints.find(source => source.channel === port.channel);
-                    if (!runtime) return true;
-                    const runtimeId = runtime.id;
-                    if (!referenced.has(runtimeId)) owner.endpoints = owner.endpoints.filter(port => port.id !== runtimeId);
-                    owner.endpoints.push({ ...runtime, ...port, name: runtime.name });
-                    return false;
-                });
-            }
-            return [...live, ...fallback.filter(group => group.endpoints.length)];
-        };
         return {
             sources: [
                 ...bridgeGroups.filter(group => group.kind === 'wasapi-capture'),
-                ...applicationGroups('output'),
+                ...virtualGroups('output'),
                 ...physical.filter(driver => driver.inputEndpoints.length).map(driver => ({
                     id: `${driver.id}:input`, label: `${driver.name} · Inputs`, kind: 'physical-input',
                     physicalDriverId: driver.id, physicalDriverName: driver.name,
@@ -374,20 +266,27 @@ function App() {
                     physicalDriverId: driver.id, physicalDriverName: driver.name,
                     endpoints: driver.outputEndpoints
                 })),
-                ...applicationGroups('input')
+                ...virtualGroups('input')
             ]
         };
-    }, [apiState, endpoints.profiled, configuration?.routes, softwareClock, bridgeGroups,
-        activeProfileNames, shownProfileNames, signalGeneratorAdded, endpointIndex]);
-    const confirmedRoutes = apiState ? configurationFromState(apiState).routes : [];
+    }, [apiState, configuration?.routes, softwareClock, bridgeGroups, signalGeneratorAdded, endpointIndex]);
 
-    const stableEndpointId = id => {
-        const port = describeEndpoint(id, endpointIndex);
-        if (port.processId == null || port.driverId !== 'TimoxVasio') return id;
-        const client = apiState?.virtualDrivers.find(driver => driver.id === port.driverId)?.clients
-            ?.find(item => item.pid === port.processId);
-        return client?.processName ? stableApplicationEndpoint(client.processName, port.direction, port.channel, port.driverId, client.routingInstance) : id;
+    // The engine saves process ports as <pid>@<processStart>; live ports carry the pid alone.
+    const liveClient = (driverId, pid) => apiState?.virtualDrivers.find(driver => driver.id === driverId)?.clients
+        ?.find(item => item.pid === pid);
+    const savedEndpointId = id => {
+        const port = /^virtual:([^:]+):(\d+):(input|output):(\d+)$/.exec(id);
+        const client = port && liveClient(port[1], Number(port[2]));
+        return client?.processStart ? `virtual:${port[1]}:${port[2]}@${client.processStart}:${port[3]}:${port[4]}` : id;
     };
+    const liveEndpointId = id => {
+        const port = /^virtual:([^:]+):(\d+)@(\d+):(input|output):(\d+)$/.exec(id);
+        return port && liveClient(port[1], Number(port[2]))?.processStart === port[3]
+            ? `virtual:${port[1]}:${port[2]}:${port[4]}:${port[5]}` : id;
+    };
+    const liveRoutes = routes => routes.map(route => ({ ...route, sourceEndpointId: liveEndpointId(route.sourceEndpointId),
+        destinationEndpointId: liveEndpointId(route.destinationEndpointId) }));
+    const confirmedRoutes = apiState ? liveRoutes(configurationFromState(apiState).routes) : [];
     const updateDraft = (update) => setConfiguration(current =>
         configurationLocked || !current ? current : update(current));
     const updateRouting = async update => {
@@ -401,12 +300,11 @@ function App() {
     const updateConfiguration = (field, value) => updateDraft(current => ({ ...current, [field]: value }));
     const toggleRoute = (sourceEndpointId, destinationEndpointId) => updateRouting(current => {
         if (configurationLocked || !current) return current;
-        const stableSource = stableEndpointId(sourceEndpointId);
-        const stableDestination = stableEndpointId(destinationEndpointId);
-        const existing = current.routes.find(route => route.sourceEndpointId === sourceEndpointId &&
-            route.destinationEndpointId === destinationEndpointId) || current.routes.find(route =>
-            stableEndpointId(route.sourceEndpointId) === stableSource &&
-            stableEndpointId(route.destinationEndpointId) === stableDestination);
+        const stableSource = savedEndpointId(sourceEndpointId);
+        const stableDestination = savedEndpointId(destinationEndpointId);
+        // The graph shows live ids: a route matches when its stored ends display as these.
+        const existing = current.routes.find(route => liveEndpointId(route.sourceEndpointId) === liveEndpointId(sourceEndpointId) &&
+            liveEndpointId(route.destinationEndpointId) === liveEndpointId(destinationEndpointId));
         if (existing) return { ...current, routes: current.routes.filter(route => route.id !== existing.id) };
         if (!bridgeConnectionAllowed(sourceEndpointId, destinationEndpointId)) return current;
         return { ...current, routes: [...current.routes, {
@@ -419,8 +317,8 @@ function App() {
     });
     const reconnectRoute = (routeId, sourceEndpointId, destinationEndpointId) => updateRouting(current => {
         if (!bridgeConnectionAllowed(sourceEndpointId, destinationEndpointId)) return current;
-        sourceEndpointId = stableEndpointId(sourceEndpointId);
-        destinationEndpointId = stableEndpointId(destinationEndpointId);
+        sourceEndpointId = savedEndpointId(sourceEndpointId);
+        destinationEndpointId = savedEndpointId(destinationEndpointId);
         if (configurationLocked || !current || current.routes.some(route => route.id !== routeId &&
             route.sourceEndpointId === sourceEndpointId && route.destinationEndpointId === destinationEndpointId)) return current;
         return { ...current, routes: current.routes.map(route => route.id === routeId
@@ -429,111 +327,14 @@ function App() {
     const addRoutes = routes => updateRouting(current => ({ ...current,
         routes: [...current.routes, ...routes.filter(route => bridgeConnectionAllowed(route.sourceEndpointId, route.destinationEndpointId)).map((route, index) => ({
             id: `route-${Date.now()}-${current.routes.length + index}`,
-            ...route, sourceEndpointId: stableEndpointId(route.sourceEndpointId),
-            destinationEndpointId: stableEndpointId(route.destinationEndpointId),
+            ...route, sourceEndpointId: savedEndpointId(route.sourceEndpointId),
+            destinationEndpointId: savedEndpointId(route.destinationEndpointId),
             gainDb: 0, mute: false
         }))]
     }));
-    const moveProcessConnections = async (sourceName, destinationName) => {
-        if (!configuration || configurationLocked) return;
-        const result = transferProcessConnections(configuration.routes, sourceName, destinationName, endpointIndex);
-        if (!result.moved) return;
-        await updateRouting(current => ({ ...current, routes: transferProcessConnections(
-            current.routes, sourceName, destinationName, endpointIndex).routes }));
-        setSelectedRouteId(null);
-    };
     const editRoute = (id, field, value) => updateRouting(current => ({
         ...current, routes: current.routes.map(route => route.id === id ? { ...route, [field]: value } : route)
     }));
-    const assignProfileToProcess = async (processName, channels) => {
-        if (profilesLoading || profilesSaving) throw new Error('Application profiles are busy. Try again.');
-        const normalizedName = processName.toLocaleLowerCase();
-        const runningPids = new Set((apiState?.virtualDrivers || []).flatMap(driver => driver.clients || [])
-            .filter(client => client.processName.toLocaleLowerCase() === normalizedName).map(client => String(client.pid)));
-        for (const route of configuration?.routes || []) {
-            for (const id of [route.sourceEndpointId, route.destinationEndpointId]) {
-                const port = describeEndpoint(id, endpointIndex);
-                if (port.driverId !== 'TimoxVasio' || (!belongsToApplication(port, normalizedName) && !runningPids.has(String(port.processId)))) continue;
-                const limit = port.direction === 'input' ? channels.inputChannels : channels.outputChannels;
-                if (port.channel > limit) throw new Error(`Saved connection uses ${port.direction} channel ${port.channel}. Keep at least ${port.channel} ${port.direction} channels or remove that connection first.`);
-            }
-        }
-        setProfilesSaving(true);
-        setProfilesError('');
-        setProfilesNotice('');
-        try {
-            const next = confirmedProfiles.filter(profile =>
-                profile.processName.toLocaleLowerCase() !== processName.toLocaleLowerCase());
-            next.push({ processName, inputChannels: channels.inputChannels,
-                outputChannels: channels.outputChannels });
-            const result = await engineClient.replaceApplicationProfiles(next);
-            setApplicationProfiles(result.profiles);
-            setConfirmedProfiles(result.profiles);
-            const clients = result.restartRequiredClients;
-            setProfilesNotice(clients.length
-                ? `Profiles saved. Restart ${clients.map(client => `${client.processName} (PID ${client.pid})`).join(', ')} to apply the changes.`
-                : 'Profiles saved. New ASIO instances will use these values.');
-        } catch (error) {
-            setProfilesError(error.message);
-            throw error;
-        } finally {
-            setProfilesSaving(false);
-        }
-    };
-    const removeProcessConfiguration = async ({ processName, client, includeProfile }) => {
-        if (!apiState || !configuration || configurationDirty || configurationLocked || profilesSaving || hardwareTransfer)
-            throw new Error('Apply pending changes before removing a process configuration.');
-        const original = configurationFromState(apiState);
-        const belongs = id => belongsToApplication(describeEndpoint(id, endpointIndex), processName, client);
-        const remainingRoutes = original.routes.filter(route =>
-            !belongs(route.sourceEndpointId) && !belongs(route.destinationEndpointId));
-        const removedRoutes = original.routes.filter(route =>
-            belongs(route.sourceEndpointId) || belongs(route.destinationEndpointId));
-        const remainingProfiles = includeProfile ? confirmedProfiles.filter(profile =>
-            profile.processName.toLocaleLowerCase() !== processName.toLocaleLowerCase()) : confirmedProfiles;
-        const profileRemoved = remainingProfiles.length !== confirmedProfiles.length;
-        if (!removedRoutes.length && !profileRemoved) return;
-        setApplying(true);
-        setNotice(`Removing ${removedRoutes.length} saved connections for ${processName}…`);
-        let routesApplied = false;
-        let profileApplied = false;
-        try {
-            if (removedRoutes.length) {
-                await engineClient.applyConfiguration({ ...original, routes: remainingRoutes });
-                routesApplied = true;
-            }
-            if (profileRemoved) {
-                const result = await engineClient.replaceApplicationProfiles(remainingProfiles);
-                profileApplied = true;
-                setApplicationProfiles(result.profiles);
-                setConfirmedProfiles(result.profiles);
-            }
-            await refreshState({ resetDraft: true });
-            setRouteVisuals(current => {
-                const next = { ...current };
-                removedRoutes.forEach(route => { delete next[routeVisualKey(route)]; });
-                return next;
-            });
-            setSelectedRouteId(null);
-            setNotice(`${processName}: ${removedRoutes.length} saved ${removedRoutes.length === 1 ? 'connection removed' : 'connections removed'}${profileRemoved ? ' and profile removed' : ''}. Restart the application to release its current ASIO channels.`);
-        } catch (error) {
-            const recoveryErrors = [];
-            if (profileApplied) {
-                try {
-                    const restoredProfiles = await engineClient.replaceApplicationProfiles(confirmedProfiles);
-                    setApplicationProfiles(restoredProfiles.profiles);
-                    setConfirmedProfiles(restoredProfiles.profiles);
-                } catch (rollbackError) { recoveryErrors.push(`profile: ${rollbackError.message}`); }
-            }
-            if (routesApplied) {
-                try { await engineClient.applyConfiguration(original); await refreshState({ resetDraft: true }); }
-                catch (rollbackError) { recoveryErrors.push(`connections: ${rollbackError.message}`); }
-            }
-            const message = recoveryErrors.length ? `${error.message} Recovery failed for ${recoveryErrors.join('; ')}.` : error.message;
-            setNotice(message);
-            throw new Error(message);
-        } finally { setApplying(false); }
-    };
     const restoreHardwareTransfer = async (plan, state, skipTransfer = false) => {
         const driver = state.physicalDrivers?.find(item => item.id === plan.targetDriverId);
         if (state.engine.physicalDriverId !== plan.targetDriverId || state.engine.state === 'error')
@@ -633,7 +434,7 @@ function App() {
         finally { setApplying(false); }
     };
     const applyConfigurationDraft = () => applyConfiguration({
-        hardwareTransfer, invalidSoftwareFormat, incompatiblePhysicalRoutes, onApplied: async () => {}
+        hardwareTransfer, invalidSoftwareFormat: invalidSoftwareFormat || invalidClientChannels, incompatiblePhysicalRoutes, onApplied: async () => {}
     });
 
     const physicalDrivers = apiState?.physicalDrivers || [];
@@ -725,15 +526,16 @@ function App() {
     const applicationChannelSummaries = (virtualDriver?.clients || []).map(client => {
         const clientEndpoint = (id, direction) => {
             const port = describeEndpoint(id, endpointIndex);
-            return port.driverId === 'TimoxVasio' && port.processId === client.pid && port.direction === direction;
+            return port.driverId === 'TimoxVasio' && port.processId === client.pid && port.direction === direction &&
+                (port.processStart == null || port.processStart === client.processStart);
         };
         const routes = configuration?.routes || [];
         const routedInputs = new Set(routes
             .filter(route => clientEndpoint(route.destinationEndpointId, 'input'))
-            .map(route => route.destinationEndpointId));
+            .map(route => liveEndpointId(route.destinationEndpointId)));
         const routedOutputs = new Set(routes
             .filter(route => clientEndpoint(route.sourceEndpointId, 'output'))
-            .map(route => route.sourceEndpointId));
+            .map(route => liveEndpointId(route.sourceEndpointId)));
         return {
             ...client,
             routedInputCount: routedInputs.size,
@@ -808,7 +610,7 @@ function App() {
             <nav className="section-rail" aria-label="Application sections">
                 {navigation.filter(section => section.isAvailable({ ssl12ModuleInstalled: engineClient.ssl12ModuleInstalled, midiPatchbayAvailable })).map(({ id, label, icon }) =>
                     <button key={id} type="button" aria-label={label} aria-current={activeView === id ? 'page' : undefined}
-                        onClick={() => { setRoutingDialog(null); setProfileCatalogOpen(false); setActiveView(id); if (id === 'diagnostics') refreshDiagnostics(); }}>
+                        onClick={() => { setRoutingDialog(null); setProfileDialog(null); setActiveView(id); if (id === 'diagnostics') refreshDiagnostics(); }}>
                         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d={icon} /></svg>
                         <span className="section-rail-tooltip" aria-hidden="true">{label}</span>
                     </button>)}
@@ -883,7 +685,10 @@ function App() {
                     <label className="field">Request type<select value={consoleMode} onChange={event => setConsoleMode(event.target.value)}><option value="websocket">WebSocket command</option><option value="http">HTTP request</option></select></label>
                     {consoleMode === 'websocket' && <label className="field">Preset command<select value={consoleCommand} onChange={event => {
                         const command = event.target.value; setConsoleCommand(command);
-                        const payload = command === 'configuration.apply' ? { physicalDriverId: null, sampleRate: null, bufferFrames: null, routes: [] } :
+                        // The template is the current configuration with its revision, ready to edit.
+                        const payload = command === 'configuration.apply' ? (apiState ? { ...configurationFromState(apiState),
+                            ...(Number.isInteger(apiState.configurationRevision) ? { expectedConfigurationRevision: apiState.configurationRevision } : {}) }
+                            : { physicalDriverId: null, sampleRate: null, bufferFrames: null, routes: [] }) :
                             command === 'audio.correlation.start' ? { stereoPairId: selectedStereoPairId } : undefined;
                         const id = window.crypto?.randomUUID?.() || `api-${Date.now()}`;
                         setConsoleRequest(JSON.stringify({ id, command, ...(payload ? { payload } : {}) }, null, 2));
@@ -895,8 +700,7 @@ function App() {
                         {[
                             ['GET', '/api/v1/state'], ['GET', '/api/v1/drivers'], ['GET', '/api/v1/openapi.json'],
                             ['GET', '/api/v1/schemas/api-v1.json'], ['GET', '/api/v1/diagnostics?limit=100'],
-                            ['PUT', '/api/v1/diagnostics', { level: 'debug' }], ['GET', '/api/v1/application-profiles'],
-                            ['PUT', '/api/v1/application-profiles', { profiles: [] }]
+                            ['PUT', '/api/v1/diagnostics', { level: 'debug' }], ['GET', '/api/v1/profiles']
                         ].map(([method, path, body]) => <option key={`${method}-${path}`} value={JSON.stringify({ method, path, ...(body ? { body } : {}) })}>{method} {path}</option>)}
                     </select></label>}
                     <label className="field">Message JSON<textarea value={consoleRequest} onChange={event => setConsoleRequest(event.target.value)} rows={8} spellCheck="false" placeholder={'{"id":"...","command":"engine.start"}'} /></label>
@@ -1052,10 +856,6 @@ function App() {
                 {notice && !(activeView === 'channels' && notice.startsWith('Configuration applied')) &&
                     <div className="notice" role="status" aria-label="Application notice">{notice}</div>}
                 {recoveryError && <div className="notice" role="status" aria-label="Connection recovery">{recoveryError}</div>}
-                {!connectionError && apiState?.apiVersion === '1.0' && <div className="notice" role="status" aria-label="Engine compatibility">
-                    Older engine connected (API 1.0). Windows audio bridges require the newer engine included with this application.
-                    {' '}Closing this window does not stop the background engine. Save your audio work, stop audio, then exit the old engine before reopening the updated application.
-                </div>}
                 {['configuration', 'channels'].includes(activeView) && dormantPhysicalRoutes.length > 0 &&
                     <p className="hint" role="status">{dormantPhysicalRoutes.length} physical connections remain saved and inactive with the software clock. They resume when a compatible physical ASIO driver is selected.</p>}
                 {['configuration', 'channels'].includes(activeView) && incompatiblePhysicalRoutes.length > 0 &&
@@ -1103,11 +903,10 @@ function App() {
                 {activeView === 'configuration' && <div className="setup-tabs" role="tablist" aria-label="Audio setup categories">
                     {['asio', 'clock', 'wasapi'].map(id => <button key={id} id={`setup-tab-${id}`} type="button" role="tab"
                         aria-selected={setupTab === id} aria-controls={`setup-${id}`} tabIndex={setupTab === id ? 0 : -1}
-                        disabled={id === 'wasapi' && apiState?.apiVersion !== '1.1'}
                         onClick={() => setSetupTab(id)} onKeyDown={event => {
                             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
                             event.preventDefault();
-                            const ids = apiState?.apiVersion === '1.1' ? ['asio', 'clock', 'wasapi'] : ['asio', 'clock'];
+                            const ids = ['asio', 'clock', 'wasapi'];
                             const index = ids.indexOf(id);
                             const next = event.key === 'Home' ? ids[0] : event.key === 'End' ? ids[ids.length - 1]
                                 : ids[(index + (event.key === 'ArrowRight' ? 1 : -1) + ids.length) % ids.length];
@@ -1166,30 +965,19 @@ function App() {
                             {physicalDrivers.map(driver => <option key={driver.id} value={driver.id}>{driver.name}</option>)}
                         </select></label>}
                     {!softwareClock && <p className="hint">Set sample rate and block size in <button type="button" onClick={() => setSetupTab('clock')}>Clock</button>.</p>}
-                    <div className="setup-heading"><div><h3>Application channel profiles</h3></div>
-                        <span className="setup-state applied">{confirmedProfiles.length} saved</span></div>
-                    <p className="setup-description">Channel changes take effect when the application reopens ASIO.</p>
-                    {profilesError && <div className="error-panel" role="alert">{profilesError}</div>}
-                    {profilesNotice && <div className="notice" role="status">{profilesNotice}</div>}
-                    {profilesLoading ? <p className="hint">Loading profiles from the API…</p> : applicationProfiles && <>
-                        <div className="profile-table-scroll">
-                            <table className="application-profile-table">
-                                <thead><tr><th>Executable</th><th>Input channels</th><th>Output channels</th></tr></thead>
-                                <tbody>
-                                    {applicationProfiles.map((profile, index) => <tr key={`${profile.processName}-${index}`}>
-                                        <td>{profile.processName}</td>
-                                        <td>{profile.inputChannels}</td>
-                                        <td>{profile.outputChannels}</td>
-                                    </tr>)}
-                                    {!applicationProfiles.length && <tr><td colSpan="3">No application profiles configured.</td></tr>}
-                                </tbody>
-                            </table>
-                        </div>
-                        <button type="button" onClick={() => setActiveView('channels')}>Open Routing to configure a process</button>
-                    </>}
+                    <div className="setup-heading"><div><h3>ASIO client channels</h3></div></div>
+                    <p className="setup-description">Channels each ASIO application opens by default. A profile applied by hand can impose others.</p>
+                    {configuration?.defaultClientChannels && <div className="clock-settings">
+                        {[['inputs', 'Default ASIO client inputs'], ['outputs', 'Default ASIO client outputs']].map(([field, label]) =>
+                            <label className="field" key={field}>{label}<input aria-label={label} type="number" min="1" max="256" step="1"
+                                disabled={configurationLocked} value={configuration.defaultClientChannels[field]}
+                                onChange={event => updateConfiguration('defaultClientChannels',
+                                    { ...configuration.defaultClientChannels, [field]: Number(event.target.value) })} /></label>)}
+                        {invalidClientChannels && <p role="alert">Use an integer from 1 to 256 channels.</p>}
+                    </div>}
                 </section>}
 
-                {activeView === 'configuration' && apiState?.apiVersion === '1.1' && <section className="section setup-panel" id="setup-wasapi" role="tabpanel" aria-labelledby="setup-tab-wasapi" hidden={setupTab !== 'wasapi'} aria-label="Windows audio bridges">
+                {activeView === 'configuration' && apiState && <section className="section setup-panel" id="setup-wasapi" role="tabpanel" aria-labelledby="setup-tab-wasapi" hidden={setupTab !== 'wasapi'} aria-label="Windows audio bridges">
                     <h2>Windows audio</h2>
                     <p className="setup-description">Connect Windows devices or audio playing in Windows applications.</p><SectionTabs id="wasapi" label="Windows audio topics" value={wasapiTab} onChange={setWasapiTab} tabs={[{id:'devices',label:'Devices and applications'},{id:'status',label:'Live status'},{id:'help',label:'Help'}]} />
                     <div className="subtopic-panel" id="wasapi-panel-devices" role="tabpanel" aria-labelledby="wasapi-tab-devices" hidden={wasapiTab !== 'devices'}>
@@ -1232,9 +1020,17 @@ function App() {
                     </div>
                     <div className="subtopic-panel topic-help" id="wasapi-panel-help" role="tabpanel" aria-labelledby="wasapi-tab-help" hidden={wasapiTab !== 'help'}><AudioHelpContent topic="wasapi" /></div>
                 </section>}
+                {activeView === 'channels' && (apiState?.pendingProfileApplications || []).map(pending =>
+                    <p className="notice" role="status" key={pending.profileId}>Profile {pending.profileId}: waiting for reset by the application · {pending.nodes.map(node =>
+                        `${node.nodeId} (PID ${node.pid}: ${node.inputChannels} in / ${node.outputChannels} out)`).join(', ')} · {pending.connectionCount} connections</p>)}
                 {activeView === 'channels' && <section className="section routing-workspace-section">
                     <RoutingPatchbay pwarClient={pwarClient} routingCapabilities={routingCapabilities} endpointIndex={endpointIndex} sourceGroups={patchbayGroups.sources}
-                        destinationGroups={patchbayGroups.destinations} routes={configuration?.routes || []}
+                        destinationGroups={patchbayGroups.destinations} routes={liveRoutes(configuration?.routes || [])}
+                        connectionPoints={apiState?.connectionPoints} routeHealth={apiState?.routeHealth || []}
+                        nodeHealth={apiState?.nodeHealth || []} graphLoops={apiState?.graphLoops || []}
+                        contestedConnections={apiState?.contestedConnections || []}
+                        onSaveProfile={() => setProfileDialog({ kind: 'save' })}
+                        onLoadProfile={() => setProfileDialog({ kind: 'catalog' })}
                         clientRoutings={apiState?.clientRoutings || []}
                         testSignal={apiState?.testSignal}
                         onAddSignalGenerator={() => setSignalGeneratorAdded(true)}
@@ -1245,18 +1041,14 @@ function App() {
                         routeVisuals={routeVisuals} onChangeRouteVisual={updateRouteVisual}
                         onBulkChangeRouteVisuals={updateManyRouteVisuals}
                         onSelectRoute={setSelectedRouteId} onEditRoute={editRoute}
-                        profiles={confirmedProfiles} onAssignProfile={assignProfileToProcess}
-                        onShowProfiles={() => setProfileCatalogOpen(true)}
-                        onRemoveProcessConfiguration={removeProcessConfiguration}
-                        onTransferProcessConnections={moveProcessConnections}
-                        onCreateConnection={processName => setRoutingDialog({ kind: 'add', processName })}
-                        onShowProcessDetail={processName => setRoutingDialog({ kind: 'process', processName })}
+                        onCreateConnection={groupIds => setRoutingDialog({ kind: 'add', groupIds })}
+                        onShowProcessDetail={pid => setRoutingDialog({ kind: 'process', pid })}
                         onShowClientPerformance={(driverId, pid) => {
                             setPerformanceClient({ driverId, pid });
                             setPerformanceTab('applications');
                             setActiveView('performance');
                         }}
-                        onCreateBridge={apiState?.apiVersion === '1.1' ? () => setBridgeDialog({ kind: 'add' }) : undefined}
+                        onCreateBridge={() => setBridgeDialog({ kind: 'add' })}
                         onShowNativeAudio={() => setNativeDialogOpen(true)}
                         onConfigurePwar={engineClient.pwarModuleInstalled ? () => setPwarDialogOpen(true) : undefined}
                         onEditBridge={id => setBridgeDialog({ kind: 'edit', bridge: configuration.wasapiBridges.find(item => item.id === id) })}
@@ -1274,14 +1066,14 @@ function App() {
                         <button type="button" onClick={() => setRoutingDialog(null)}>Close</button></div>
                     {routingDialog.kind === 'add' ? <QuickRouting routingCapabilities={routingCapabilities} sourceGroups={patchbayGroups.sources}
                         destinationGroups={patchbayGroups.destinations} routes={configuration?.routes || []}
-                        onAddRoutes={addRoutes} resolveEndpointId={stableEndpointId}
+                        onAddRoutes={addRoutes} resolveEndpointId={savedEndpointId}
                         isConnectionAllowed={bridgeConnectionAllowed}
-                        preferredProcessName={routingDialog.processName || ''}
+                        preferredGroupIds={routingDialog.groupIds || []}
                         disabled={configurationLocked} /> : <>
                     <p className="hint">“Open” shows channels advertised by the application. “Routed” shows channels connected in the displayed configuration. Open channels are not routed automatically.</p>
-                    {applicationChannelSummaries.filter(client => !routingDialog.processName || client.processName.toLocaleLowerCase() === routingDialog.processName.toLocaleLowerCase()).length === 0 ? <p className="hint">No application channels are currently open.</p> :
+                    {applicationChannelSummaries.filter(client => routingDialog.pid == null || client.pid === routingDialog.pid).length === 0 ? <p className="hint">No application channels are currently open.</p> :
                         <div className="application-channel-list">
-                            {applicationChannelSummaries.filter(client => !routingDialog.processName || client.processName.toLocaleLowerCase() === routingDialog.processName.toLocaleLowerCase()).map(client => <article className="application-channel-card" key={client.pid}>
+                            {applicationChannelSummaries.filter(client => routingDialog.pid == null || client.pid === routingDialog.pid).map(client => <article className="application-channel-card" key={client.pid}>
                                 <h3>{client.processName}</h3>
                                 <div className="application-channel-directions">
                                     <div><strong>Inputs</strong><span>{client.inputChannels.length} open</span><span>{client.routedInputCount} routed</span></div>
@@ -1295,35 +1087,18 @@ function App() {
                     </>}
                 </div></div>, document.body)}
 
-                {activeView === 'channels' && profileCatalogOpen && createPortal(<div className="routing-dialog-backdrop profile-catalog-backdrop" onMouseDown={event => {
-                    if (event.target === event.currentTarget) setProfileCatalogOpen(false);
-                }}><section className="routing-dialog profile-catalog-dialog" role="dialog" aria-modal="true" aria-labelledby="profile-catalog-title" tabIndex="-1">
-                    <div className="routing-dialog-heading"><div><h2 id="profile-catalog-title">Saved profiles</h2>
-                        <p className="profile-catalog-description">Add or remove saved application blocks from the routing graph. Connected applications stay visible.</p></div>
-                        <button type="button" autoFocus onClick={() => setProfileCatalogOpen(false)}>Close</button></div>
-                    {profilesLoading ? <p className="profile-catalog-empty">Loading profiles…</p> : confirmedProfiles.length ?
-                        <ul className="profile-catalog-list">{confirmedProfiles.map(profile => {
-                            const key = profile.processName.trim().toLocaleLowerCase();
-                            const active = activeProfileNames.has(key);
-                            const shown = shownProfileNames.has(key);
-                            return <li key={key}>
-                                <div className="profile-catalog-entry">
-                                    <span className={`profile-catalog-state ${active ? 'connected' : 'inactive'}`} aria-hidden="true" />
-                                    <span className="profile-catalog-name" title={profile.processName}>{profile.processName}</span>
-                                    <span className={`profile-catalog-status ${active ? 'connected' : 'inactive'}`}>{active ? 'Connected' : 'Inactive'}</span>
-                                </div>
-                                <button type="button" className="profile-catalog-action" disabled={active}
-                                    aria-pressed={active || shown}
-                                    onClick={() => setShownProfileNames(current => {
-                                        const next = new Set(current);
-                                        if (next.has(key)) next.delete(key); else next.add(key);
-                                        return next;
-                                    })}>
-                                    {active ? 'Always shown' : shown ? 'Remove from routing' : 'Add to routing'}
-                                </button>
-                            </li>;
-                        })}</ul> : <p className="profile-catalog-empty">No saved profiles</p>}
-                </section></div>, document.body)}
+                {activeView === 'channels' && profileDialog?.kind === 'catalog' && <ProfileCatalogDialog
+                    listProfiles={engineClient.listProfiles} deleteProfile={engineClient.deleteProfile}
+                    onLoad={profile => setProfileDialog({ kind: 'apply', profile })} onClose={() => setProfileDialog(null)} />}
+                {activeView === 'channels' && profileDialog?.kind === 'save' && <ProfileSaveDialog
+                    candidates={graphProfileCandidates({ clients: virtualDriver?.clients || [],
+                        physicalDriver: softwareClock ? null : physicalDrivers.find(driver => driver.id === engine?.physicalDriverId),
+                        routes: apiState ? configurationFromState(apiState).routes : [] })}
+                    saveProfile={engineClient.saveProfile} onClose={() => setProfileDialog(null)} />}
+                {activeView === 'channels' && profileDialog?.kind === 'apply' && <ProfileApplyDialog profile={profileDialog.profile}
+                    clients={virtualDriver?.clients || []} physicalDrivers={physicalDrivers} revision={apiState?.configurationRevision}
+                    applyProfile={request => engineClient.applyProfile(profileDialog.profile.id, request)}
+                    onClose={() => setProfileDialog(null)} />}
 
                 {activeView === 'channels' && pwarDialogOpen && <PwarDialog
                     connected={!connectionError} locked={configurationLocked || !!hardwareTransfer}
@@ -1347,7 +1122,7 @@ function App() {
                     }} />}
                 {activeView === 'configuration' && <div className="analysis-actions setup-footer">{configurationDirty && <>
                     <button className="apply-configuration" onClick={applyConfigurationDraft}
-                        disabled={!apiState || !configuration || configurationLocked || !!hardwareTransfer || invalidSoftwareFormat || incompatiblePhysicalRoutes.length > 0}>Apply configuration</button>
+                        disabled={!apiState || !configuration || configurationLocked || !!hardwareTransfer || invalidSoftwareFormat || invalidClientChannels || incompatiblePhysicalRoutes.length > 0}>Apply configuration</button>
                     <button type="button" className="discard-draft" onClick={discardDraft}
                         disabled={configurationLocked || !!hardwareTransfer}>Discard pending edits</button>
                 </>}

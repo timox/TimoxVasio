@@ -127,3 +127,8 @@
     border-radius: var(--radius-control);
     overflow: hidden;
 }
+/* Engine-reported graph health: above the legend, cables drawn broken. */
+.patchbay-flow .patchbay-health { inset-block-end: auto; inset-block-start: var(--space-3); }
+.patchbay-health ul { margin: 0; padding-inline-start: var(--space-3); }
+.react-flow__edge.health-dead path, .react-flow__edge.health-orphan path,
+.react-flow__edge.health-duplicate path, .react-flow__edge.health-unusable path { stroke-dasharray: var(--dash-2) var(--dash-5); }

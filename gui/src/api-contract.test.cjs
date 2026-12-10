@@ -28,7 +28,7 @@ test('software clock configuration survives state decoding without runtime capab
 });
 
 const state = {
-    apiVersion: '1.0',
+    apiVersion: '2.0',
     engine: { state: 'stopped', physicalDriverId: null, sampleRate: null, bufferFrames: null, lastError: null },
     physicalDrivers: [{
         id: 'device-1', name: 'Interface', inputEndpoints: [], outputEndpoints: [],
@@ -39,14 +39,15 @@ const state = {
     routes: [{ id: 'r1', sourceEndpointId: 'out', destinationEndpointId: 'in', gainDb: -3, mute: false }]
 };
 
-test('API 1.1 copies desired bridges, never runtime state, and legacy omits bridges', () => {
+test('API 2.0 copies desired bridges and the default client channels, never runtime state', () => {
     const bridge = { id: 'mic', kind: 'capture', defaultRole: 'communications', enabled: true, bufferDuration100ns: 0 };
-    const decoded = configurationFromState({ ...state, apiVersion: '1.1', configuredWasapiBridges: [bridge], wasapiBridges: [{ id: 'mic', state: 'failed' }] });
+    const decoded = configurationFromState({ ...state, configuredWasapiBridges: [bridge], wasapiBridges: [{ id: 'mic', state: 'failed' }],
+        defaultClientChannels: { inputs: 8, outputs: 4 } });
     assert.deepEqual(decoded.wasapiBridges, [bridge]);
     assert.notEqual(decoded.wasapiBridges[0], bridge);
-    assert.equal('wasapiBridges' in configurationFromState({ ...state, configuredWasapiBridges: [bridge] }), false);
-    assert.equal('wasapiBridges' in configurationFromState({ ...state, apiVersion: '1.1' }), false);
-    assert.deepEqual(configurationFromState({ ...state, apiVersion: '1.1', configuredWasapiBridges: [] }).wasapiBridges, []);
+    assert.deepEqual(decoded.defaultClientChannels, { inputs: 8, outputs: 4 });
+    assert.deepEqual(configurationFromState({ ...state, configuredWasapiBridges: [] }).wasapiBridges, []);
+    for (const apiVersion of ['1.0', '1.1']) assert.throws(() => configurationFromState({ ...state, apiVersion }), /invalide/);
 });
 
 test('configuration is derived solely from the documented API state', () => {
@@ -59,14 +60,14 @@ test('configuration is derived solely from the documented API state', () => {
 });
 
 test('a disconnected application keeps its configured route in the editor', () => {
-    const pending = { id: 'pending', sourceEndpointId: 'virtual:TimoxVasio:app:renoise.exe:output:1',
+    const pending = { id: 'pending', sourceEndpointId: 'virtual:TimoxVasio:916@1234:output:1',
         destinationEndpointId: 'physical:device-1:output:1', gainDb: 0, mute: false };
     const draft = configurationFromState({ ...state, routes: [], configuredRoutes: [pending] });
     assert.deepEqual(draft.routes, [pending]);
 });
 
-test('an active PID never replaces the stable saved application endpoint in the draft', () => {
-    const saved = { id: 'r1', sourceEndpointId: 'virtual:TimoxVasio:app:traktor pro 4.exe:output:1',
+test('an active PID never replaces the saved pid@processStart endpoint in the draft', () => {
+    const saved = { id: 'r1', sourceEndpointId: 'virtual:TimoxVasio:916@1234:output:1',
         destinationEndpointId: 'physical:device-1:output:1', gainDb: 0, mute: false };
     const active = { ...saved, sourceEndpointId: 'virtual:TimoxVasio:916:output:1' };
     assert.deepEqual(configurationFromState({ ...state, configuredRoutes: [saved], routes: [active] }).routes,

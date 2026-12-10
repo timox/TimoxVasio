@@ -165,7 +165,7 @@ function startSsl12Module() {
 }
 
 async function attachToExistingEngine() {
-    const requiredApiVersion = '1.1';
+    const requiredApiVersion = '2.0';
     const expectedEngine = isDev
         ? JSON.parse(fs.readFileSync(path.join(devEngineDirectory, 'engine-build.json'), 'utf8'))
         : artifactLock.release.engine;
@@ -255,9 +255,10 @@ ipcMain.handle('system:get-network-addresses', () => Object.entries(os.networkIn
     .filter(entry => (entry.family === 'IPv4' || entry.family === 4) && !entry.internal && !entry.address.startsWith('169.254.'))
     .map(({ name, address }) => ({ name, address }))
     .filter((entry, index, addresses) => addresses.findIndex(candidate => candidate.name === entry.name && candidate.address === entry.address) === index));
-ipcMain.handle('api:get-application-profiles', async () => (await getApiClient()).getApplicationProfiles());
-ipcMain.handle('api:replace-application-profiles', async (_event, profiles) =>
-    (await getApiClient()).replaceApplicationProfiles(profiles));
+ipcMain.handle('api:list-profiles', async (_event, query) => (await getApiClient()).listProfiles(query));
+ipcMain.handle('api:save-profile', async (_event, profile) => (await getApiClient()).saveProfile(profile));
+ipcMain.handle('api:delete-profile', async (_event, id) => (await getApiClient()).deleteProfile(id));
+ipcMain.handle('api:apply-profile', async (_event, id, request) => (await getApiClient()).applyProfile(id, request));
 ipcMain.handle('api:get-diagnostics', async (_event, limit = 200) => {
     const count = Number.isInteger(limit) ? Math.min(500, Math.max(1, limit)) : 200;
     const [engine, ssl360] = await Promise.allSettled([

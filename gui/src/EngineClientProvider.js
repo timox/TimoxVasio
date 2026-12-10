@@ -15,10 +15,6 @@ export function EngineClientProvider({ applicationProductName, children }) {
     const [configuration, setConfiguration] = useState(null);
     const [pwarClient, setPwarClient] = useState(null);
     const [engine, setEngine] = useState(null);
-    const [applicationProfiles, setApplicationProfiles] = useState(null);
-    const [confirmedProfiles, setConfirmedProfiles] = useState([]);
-    const [profilesLoading, setProfilesLoading] = useState(true);
-    const [profilesError, setProfilesError] = useState('');
     const [notice, setNotice] = useState('');
     const [applying, setApplying] = useState(false);
     const [routingStatus, setRoutingStatus] = useState({ state: 'applied', message: 'Routing changes apply immediately.' });
@@ -153,22 +149,6 @@ export function EngineClientProvider({ applicationProductName, children }) {
             });
     }, [refreshState]);
 
-    const refreshApplicationProfiles = useCallback(async () => {
-        setProfilesLoading(true);
-        setProfilesError('');
-        try {
-            const result = await engineClient.getApplicationProfiles();
-            setApplicationProfiles(result.profiles);
-            setConfirmedProfiles(result.profiles);
-        } catch (error) {
-            setProfilesError(error.status === 404
-                ? 'The running engine does not support application profiles yet. Rebuild and restart TimoxVasio Engine.'
-                : error.message);
-        } finally {
-            setProfilesLoading(false);
-        }
-    }, []);
-
     useEffect(() => {
         let disposed = false;
         let disconnectListener;
@@ -178,7 +158,7 @@ export function EngineClientProvider({ applicationProductName, children }) {
             return undefined;
         }
         const unsubscribeEvents = engineClient.subscribeEvents(message => {
-            if (['engine.status', 'devices.changed', 'routes.changed', 'engine.error', 'audio.meter', 'audio.correlation', 'audio.testSignal.changed', 'audio.recording.changed', 'audio.stereoPairs.changed', 'supervision.observations', 'client.routing.changed', 'audio.performance'].includes(message.event))
+            if (['engine.status', 'devices.changed', 'routes.changed', 'engine.error', 'audio.meter', 'audio.correlation', 'audio.testSignal.changed', 'audio.recording.changed', 'audio.stereoPairs.changed', 'supervision.observations', 'client.routing.changed', 'audio.performance', 'routes.contested'].includes(message.event))
                 setApiEvents(current => [...current, { time: new Date().toISOString(), event: message.event, payload: message.payload }].slice(-500));
             if (message.event === 'engine.status') {
                 setEngine(message.payload);
@@ -205,6 +185,8 @@ export function EngineClientProvider({ applicationProductName, children }) {
             }
             if (message.event === 'supervision.observations')
                 setApiState(current => mergeClientObservations(current, message.payload));
+            // A contested connection starts or ends: the state's contestedConnections says which.
+            if (message.event === 'routes.contested') requestRefresh();
             if (message.event === 'routes.changed') {
                 requestRefresh();
                 metersRef.current = {};
@@ -249,7 +231,7 @@ export function EngineClientProvider({ applicationProductName, children }) {
         });
         const connect = async () => {
             try {
-                await Promise.all([refreshState(), refreshApplicationProfiles()]);
+                await refreshState();
                 if (disposed) return;
                 if (engineClient.pwarModuleInstalled) engineClient.getPwarClient().then(response => {
                     if (!disposed && response.status >= 200 && response.status < 300) setPwarClient(response.body.client);
@@ -293,7 +275,7 @@ export function EngineClientProvider({ applicationProductName, children }) {
             if (disconnectListener) disconnectListener();
             if (diagnosticListener) diagnosticListener();
         };
-    }, [applicationProductName, recordPerformanceState, refreshApplicationProfiles, refreshState, requestRefresh, updateMeterTopology]);
+    }, [applicationProductName, recordPerformanceState, refreshState, requestRefresh, updateMeterTopology]);
 
     const confirmedDraft = apiState ? configurationFromState(apiState) : null;
     const configurationDirty = !!(confirmedDraft && configuration &&
@@ -425,8 +407,7 @@ export function EngineClientProvider({ applicationProductName, children }) {
     return <EngineSessionContext.Provider value={{
         connectionError, apiState, setApiState, engine, pwarClient, configuration, setConfiguration, resetDraft, mergeDraftWith,
         configurationDirty, pendingChangeCount, configurationLocked, applyConfiguration, applyRouting, routingStatus, applying, setApplying, notice, setNotice,
-        applicationProfiles, setApplicationProfiles, confirmedProfiles, setConfirmedProfiles,
-        profilesLoading, profilesError, setProfilesError, refreshState,
+        refreshState,
         meters, transportHistory, setTransportHistory, performanceHistory, setPerformanceHistory,
         selectedStereoPairId, setSelectedStereoPairId, correlation, correlationHistory, setCorrelationHistory, apiEvents
     }}>{children}</EngineSessionContext.Provider>;

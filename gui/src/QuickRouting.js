@@ -20,11 +20,12 @@ const pickStart = (starts, selected, used, group, stereo, preferredChannel, reso
     || starts[0];
 
 export default function QuickRouting({ sourceGroups = [], destinationGroups = [], routes = [], onAddRoutes,
-    resolveEndpointId = id => id, disabled = false, preferredProcessName = '', isConnectionAllowed = () => true, routingCapabilities }) {
+    resolveEndpointId = id => id, disabled = false, preferredGroupIds = [], isConnectionAllowed = () => true, routingCapabilities }) {
     const usableSources = sourceGroups.filter(group => group.endpoints.length > 0);
     const usableDestinations = destinationGroups.filter(group => group.endpoints.length > 0);
-    const preferredSource = usableSources.find(group => group.label.split(' · ')[0].toLocaleLowerCase() === preferredProcessName.toLocaleLowerCase());
-    const preferredDestination = usableDestinations.find(group => group.label.split(' · ')[0].toLocaleLowerCase() === preferredProcessName.toLocaleLowerCase());
+    // The node the connection was asked from, by its group ids: never by executable name.
+    const preferredSource = usableSources.find(group => preferredGroupIds.includes(group.id));
+    const preferredDestination = usableDestinations.find(group => preferredGroupIds.includes(group.id));
     const [sourceGroupId, setSourceGroupId] = useState(preferredSource?.id || '');
     const [destinationGroupId, setDestinationGroupId] = useState(preferredSource ? '' : preferredDestination?.id || '');
     const [sourceStartId, setSourceStartId] = useState('');
