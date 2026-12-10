@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <utility>
 #include <string>
 #include <thread>
 #include <functional>
@@ -43,6 +44,7 @@ public:
     void SetDriverConfiguration(std::uint32_t preferredBufferFrames, std::uint32_t sampleRate);
     // Channel counts announced to clients without counts of their own (kChannelCount until set).
     void SetDefaultChannels(std::uint32_t inputs, std::uint32_t outputs);
+    std::pair<std::uint32_t, std::uint32_t> DefaultChannels() const;
     // Counts for the attached client with this PID and process creation time; false if none matches.
     bool SetClientChannels(std::uint32_t pid, std::uint64_t processStart,
         std::uint32_t inputs, std::uint32_t outputs);

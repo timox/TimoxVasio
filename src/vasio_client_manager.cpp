@@ -117,6 +117,11 @@ void VasioClientManager::SetDriverConfiguration(
     }
 }
 
+std::pair<std::uint32_t, std::uint32_t> VasioClientManager::DefaultChannels() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return {defaultInputChannels_, defaultOutputChannels_};
+}
+
 void VasioClientManager::SetDefaultChannels(std::uint32_t inputs, std::uint32_t outputs) {
     constexpr std::uint32_t limit = AudioClientMapping::kChannelCount;
     // An invalid value keeps the previous valid one.

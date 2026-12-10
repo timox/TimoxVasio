@@ -1245,10 +1245,7 @@ AudioControllerResult AudioController::ApplyOnWorker(
         durable.routes = PersistentRoutes::Encode(configuration.routes,
             clients_.GetClientSnapshots(), routeError);
         if (!routeError.empty()) return {false, routeError};
-        // A new default channel count changes every client layout: always rebuild through Core.
-        const bool channelsChanged=configuration.defaultClientChannels.inputs!=oldConfiguration.defaultClientChannels.inputs ||
-            configuration.defaultClientChannels.outputs!=oldConfiguration.defaultClientChannels.outputs;
-        const auto live=channelsChanged?std::optional<AudioControllerResult>{}:ApplyPreparedLive(configuration,persist?&durable:nullptr);
+        const auto live=ApplyPreparedLive(configuration,persist?&durable:nullptr);
         AudioControllerResult applied;
         if(live)applied=*live;
         else {
@@ -1281,6 +1278,8 @@ AudioControllerResult AudioController::ApplyOnWorker(
         committed=true;
         desiredConfiguration_ = std::move(durable);
         ++configurationRevision_;
+        // Only what drivers announce changes: clients pick it up through the reset signal, audio keeps running.
+        PushDefaultClientChannels(desiredConfiguration_.defaultClientChannels);
         if(coreStarted && retainedNative) {
             // Core already retired every old graph borrower. Only now, after
             // durable commit, release the old owner before a replacement Open.
@@ -1438,7 +1437,6 @@ AudioControllerResult AudioController::ApplyConfigurationCore(
     const auto activeRoutes=PersistentRoutes::ResolveForClock(configuration.routes,
         clients_.GetClientSnapshots(),configuration.physicalDriverId,bindings,nativeBindings);
     configureVasioClients(clients_, physicalBufferFrames, sampleRate);
-    PushDefaultClientChannels(configuration.defaultClientChannels);
     AudioRoutingLayout layout;
     layout.physicalDriverId = configuration.physicalDriverId.value_or("");
     layout.sampleRate = sampleRate;

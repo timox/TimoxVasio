@@ -1979,7 +1979,8 @@
               "wasapiDevices",
               "wasapiInventoryError",
               "configuredWasapiBridges",
-              "wasapiBridges"
+              "wasapiBridges",
+              "defaultClientChannels"
             ]
           }
         }

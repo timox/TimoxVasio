@@ -1190,7 +1190,7 @@
         "clientRoutings": { "type": "array", "items": { "$ref": "#/definitions/clientRoutingReport" } }
       },
       "additionalProperties": false,
-      "allOf":[{"if":{"properties":{"apiVersion":{"const":"1.1"}}},"then":{"required":["wasapiDevices","wasapiInventoryError","configuredWasapiBridges","wasapiBridges"]}}]
+      "allOf":[{"if":{"properties":{"apiVersion":{"const":"1.1"}}},"then":{"required":["wasapiDevices","wasapiInventoryError","configuredWasapiBridges","wasapiBridges","defaultClientChannels"]}}]
     },
     "performanceDuration": {
       "type": "object",

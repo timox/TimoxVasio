@@ -82,7 +82,11 @@ int wmain() {
             "native desired configuration round trips both boolean values") && passed;
     }
 
-    passed = require(restored.defaultClientChannels.inputs == 8 && restored.defaultClientChannels.outputs == 8,
+    restored.defaultClientChannels = {2, 2};
+    passed = require(writeConfiguration(path,
+        R"({"version":1,"physicalDriverId":null,"sampleRate":null,"bufferFrames":null,"routes":[]})") &&
+        store.Load(restored, error) == ConfigurationLoadStatus::Loaded &&
+        restored.defaultClientChannels.inputs == 8 && restored.defaultClientChannels.outputs == 8,
         "legacy store without defaultClientChannels defaults to 8 in / 8 out") && passed;
     {
         AudioControllerConfiguration channels;

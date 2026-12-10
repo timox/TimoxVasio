@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include <cstdio>
+#include <utility>
 #include <string>
 
 namespace {
@@ -103,6 +104,21 @@ int wmain() {
             "explicit replacement clears native desire") && passed;
         passed = require(controller.ApplyConfiguration(nativeConfiguration, std::nullopt, false, false, false).success,
             "native restore fixture saved") && passed;
+        passed = require(clients.DefaultChannels() == std::make_pair(8u, 8u),
+            "idle controller without a stored default announces 8 in / 8 out") && passed;
+        auto channelsConfiguration = emptyConfiguration;
+        channelsConfiguration.defaultClientChannels = {3, 5};
+        passed = require(controller.ApplyConfiguration(channelsConfiguration, std::nullopt, false, false, true, false).success &&
+            controller.Snapshot().state == "idle" &&
+            controller.Snapshot().configuredDefaultClientChannels.inputs == 3 &&
+            controller.Snapshot().configuredDefaultClientChannels.outputs == 5,
+            "explicit default channel count is saved and reported") && passed;
+        passed = require(clients.DefaultChannels() == std::make_pair(3u, 5u),
+            "default channel count reaches the client manager with no physical driver selected") && passed;
+        passed = require(controller.ApplyConfiguration(emptyConfiguration).success &&
+            controller.Snapshot().configuredDefaultClientChannels.inputs == 3 &&
+            clients.DefaultChannels() == std::make_pair(3u, 5u),
+            "omitting the default channel count keeps the stored value") && passed;
         controller.Stop();
     }
 
@@ -114,6 +130,9 @@ int wmain() {
         passed = require(restored.state == "idle" && restored.lastError.empty() &&
             restored.revision >= 2 && restored.configuredNativeAudio.enabled,
             "startup replays the saved configuration before Start returns") && passed;
+        passed = require(clients.DefaultChannels() == std::make_pair(3u, 5u) &&
+            restored.configuredDefaultClientChannels.inputs == 3,
+            "startup pushes the saved default channel count to clients") && passed;
         controller.Stop();
     }
 
