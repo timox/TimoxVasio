@@ -1,6 +1,24 @@
 # Conditions d'application automatique des profils de graphe — 10 décembre 2026
 
-Étude demandée par `docs/plans/2026-12-10-spec-application-automatique-profils.md`. Aucun code de production n'est modifié. Un prototype de la règle de décision, testé, accompagne ce document : `gui/src/graph-profile-policy.prototype.js` et `gui/src/graph-profile-policy.prototype.test.js` (12 tests, tous verts). Rien ne l'importe en dehors de son test.
+Étude demandée par `docs/plans/2026-12-10-spec-application-automatique-profils.md`. Aucun code de production n'est modifié. Un prototype de la règle de décision, testé, accompagne ce document : `gui/src/graph-profile-policy.prototype.js` et `gui/src/graph-profile-policy.prototype.test.js` (12 tests à l'origine ; étendu le 10 décembre 2026 au modèle de `feat/profile-graphs`, 24 tests). Rien ne l'importe en dehors de son test.
+
+## Mise à jour du 10 décembre 2026 — branche `feat/profile-graphs`
+
+Cette étude a été écrite à partir de l'ancien `main`. La base est désormais `feat/profile-graphs` (commit `ab61336`). Le choix entre plusieurs profils est traité dans `docs/plans/2026-12-10-choix-entre-profils.md`, qui remplace le diagramme de la section 5. Les constats ci-dessous sont **faux sur cette branche** ; le reste du document est conservé pour l'historique.
+
+| Section | Constat d'origine | Sur `feat/profile-graphs` |
+|---|---|---|
+| Réponse courte, C1, section 4 | Niveau 1 « nom unique » suffisant | **Faux.** Le nom ne suffit jamais seul (décision de l'utilisateur, 10 décembre 2026) : il exclut ou confirme. Ancrage : chemin + identité de fichier + unicité, ou nom de lancement (étude « choix entre profils », section 2) |
+| 1.1 | Un seul graphe, `configuration.json` | Les profils sont des graphes dans `%LOCALAPPDATA%\TimoxVasio\profile-graphs.json` (`src/profile_graph_store.cpp:221`), servis par `/api/v1/profiles` |
+| 1.2, 4, 8 | Identifiant `virtual:TimoxVasio:app:<exe>[:autoN\|slotN]`, `NextIndex`, `PUT /api/v1/application-instances` | **Supprimés** (tâches 3 et 4). Identité `(pid, processStart)` (`include/vasio_client_manager.h:22-29`) ; port persisté `virtual:TimoxVasio:<pid>@<processStart>:<direction>:<canal>` ; les anciennes routes `app:` ne sont jamais appliquées et sont gardées en `.pre-profile-graphs.bak` (`src/audio_controller.cpp:1511-1513`) |
+| 1.3 | La DLL lit `application-profiles.json` (`EffectiveProfileForExecutable`) | **Supprimé** (tâches 1 et 5). Le moteur annonce les canaux (`announcedInputChannels/OutputChannels`, `src/audio_transport_layout.h:30-31`) : `defaultClientChannels` ou la surcharge du processus fixée par l'application d'un profil |
+| 1.3 | `PersistentRoutes::ResolveForClock` active une connexion quand ses extrémités existent | Une connexion appartient à un processus ; celles d'un processus terminé sont détruites (tâche 4c). Santé exposée : `connectionPoints`, `routeHealth`, `nodeHealth`, `graphLoops`, `contestedConnections` |
+| 1.5 | `ClientStatusV2`, `kVersion = 9` | Disposition v10 (`src/audio_transport_layout.h:65`) ; `ClientStatusV2` inchangé, toujours sans nom de lancement |
+| 1.6 | `processLoopback` par `processName` | Encore présent jusqu'à la tâche 9 du plan, qui le retire |
+| 2 | `graph-profiles.json`, `match.exeName`, routes `/api/v1/graph-profiles` | `ProfileGraph {id, name, nodes, connections}` (`include/profile_graph.h:15-39`) ; application avec liaisons explicites et erreurs `PROFILE_MISMATCH`, `PROFILE_PROCESS_MISMATCH`, `PROFILE_ADAPTATION_REQUIRED`, `PROPOSAL_STALE` (`src/control_api_server.cpp:2021-2034`). Champs ajoutés proposés : étude « choix entre profils », section 7 |
+| 3, C9 | `connection-recovery.json` pour l'idempotence | Les attentes d'application sont en mémoire (`pendingProfileApplications`) ; proposition : `profile-automatic-state.json` |
+| 6, cas 5 | Le numéro d'instance n'est jamais réattribué | **Sans objet** : il n'y a plus de numéro d'instance |
+| 8 | Migration `autoN`/`slotN` vers `match` | **Sans objet** : aucune conversion automatique (décision 3 du plan, tâche 6) |
 
 ## Réponse courte
 
@@ -204,15 +222,34 @@ Routes proposées :
 
 T1 à T6 forment une première étape utile, sans modifier le pilote : niveaux 1 et 2, et `slotN` par l'API.
 
+**Révisé le 10 décembre 2026.** Ce découpage dépendait de `main`. Il est remplacé par les tâches 12 à 19 de `docs/plans/2026-12-10-choix-entre-profils.md` (section 9), qui suivent le plan `docs/superpowers/plans/2026-12-10-profile-graphs-no-name-matching.md` :
+- T1 → 14 ;
+- T2 → 12 (le stockage existe, on l'étend) ;
+- T3 → 18 (pas de nouvelles routes, `/api/v1/profiles` existe) ;
+- T4 → 13 (chemin **et** identité de fichier) ;
+- T5 → 15 et 16 ;
+- T6 → 17 ;
+- T7 → 19 ;
+- **T8 obsolète** (numéro d'instance supprimé par la tâche 3).
+
+Le niveau 1 « nom unique » et `slotN` ne font plus partie de la première étape.
+
 ## 10. Décisions du 10 décembre 2026
 
 | # | Question | Décision |
 |---|---|---|
-| 1 | Chemin changé, application seule de son nom | **Oui, appliquer avec un message.** Les exécutables génériques exigent un nom de lancement. |
-| 2 | Plusieurs profils pour une même application | **Refusé : « un seul profil automatique par application » ne convient pas.** C'est le cœur du problème. Il faut examiner tout ce qui décrit un profil pour choisir le bon. Voir `docs/plans/2026-12-10-spec-choix-entre-profils.md`. |
+| 1 | Chemin changé, application seule de son nom | ~~Oui, appliquer avec un message.~~ **Révisée le 10 décembre 2026 : proposer, ne pas appliquer.** Raison : l'utilisateur a décidé que le nom d'exécutable n'est jamais suffisant seul ; un chemin changé ne laisse que le nom et l'identité de fichier (niveau 1 « partiel »). La boîte de détail offre « mettre à jour le chemin du profil ». Les exécutables génériques exigent un nom de lancement. |
+| 2 | Plusieurs profils pour une même application | **Refusé : « un seul profil automatique par application » ne convient pas.** C'est le cœur du problème. Il faut examiner tout ce qui décrit un profil pour choisir le bon. Voir `docs/plans/2026-12-10-spec-choix-entre-profils.md` et la règle proposée dans `docs/plans/2026-12-10-choix-entre-profils.md`. |
 | 3 | Mode exclusif | **Oui, seulement en application manuelle.** |
 | 4 | Attendre toutes les applications d'un profil | **Non.** Appliquer à l'arrivée de l'ancre. |
 | 5 | Canaux | **Écrits à l'enregistrement du profil**, pas à son application. |
-| 6 | Corriger la réattribution du numéro d'instance (T8) avant les profils | **Oui.** |
+| 6 | Corriger la réattribution du numéro d'instance (T8) avant les profils | ~~Oui.~~ **Obsolète le 10 décembre 2026** : sur `feat/profile-graphs`, la tâche 3 a supprimé le numéro d'instance (`NextIndex`, `ClaimInstance`) ; il n'y a plus rien à réattribuer. |
 
 Conséquence pour la condition C2 : « un seul candidat » reste la règle de repli, mais le choix entre plusieurs candidats doit être conçu (étude suivante).
+
+**Ajouts du 10 décembre 2026** (décisions de l'utilisateur, branche `feat/profile-graphs`) :
+- l'application automatique n'existe que pour les profils marqués automatiques par l'utilisateur ; cela assouplit la décision 3 du plan pour ces seuls profils ;
+- l'ordre de lancement n'est jamais une identité ;
+- le format n'est jamais changé automatiquement ;
+- appliquer n'ajoute que des connexions ;
+- la première étape fonctionne sans modifier le pilote.
