@@ -1326,8 +1326,11 @@
             "required": [
               "pid",
               "processName",
+              "processStart",
               "inputChannels",
-              "outputChannels"
+              "outputChannels",
+              "announcedInputChannels",
+              "announcedOutputChannels"
             ],
             "properties": {
               "pid": {
@@ -1380,6 +1383,18 @@
                   "minimum": 1,
                   "maximum": 256
                 }
+              },
+              "announcedInputChannels": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 256,
+                "description": "ASIO input channel count the engine announces to this process: its own count (kept from an applied profile) or defaultClientChannels. Profiles compare node counts with it, so a profile saved from the graph uses it as the node's inputChannels. 0 only before the engine has announced counts."
+              },
+              "announcedOutputChannels": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 256,
+                "description": "ASIO output channel count the engine announces to this process: its own count (kept from an applied profile) or defaultClientChannels. Profiles compare node counts with it, so a profile saved from the graph uses it as the node's outputChannels. 0 only before the engine has announced counts."
               },
               "activity": {
                 "type": "object",

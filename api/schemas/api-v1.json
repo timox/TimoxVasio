@@ -1037,7 +1037,7 @@
           "description": "Processes directly attached through TimoxVasio ASIO. A client is listed even when it has not allocated any channels yet; empty inputChannels and outputChannels arrays mean no routable ASIO ports are allocated, not that no client is attached.",
           "items": {
             "type": "object",
-            "required": ["pid", "processName", "inputChannels", "outputChannels"],
+            "required": ["pid", "processName", "processStart", "inputChannels", "outputChannels", "announcedInputChannels", "announcedOutputChannels"],
             "properties": {
               "pid": { "type": "integer", "minimum": 1, "description": "Process ID of the application that opened the TimoxVasio ASIO driver." },
               "processName": { "type": "string", "description": "Executable name of the direct ASIO client process." },
@@ -1046,6 +1046,8 @@
               "processCpuWindowMs": { "type": ["integer", "null"], "minimum": 1, "description": "Elapsed wall time between process CPU samples. Null until the first measurement." },
               "inputChannels": { "type": "array", "uniqueItems": true, "description": "ASIO input channels allocated by createBuffers; these are destinations for graph routes. May be empty while the ASIO client remains attached.", "items": { "type": "integer", "minimum": 1, "maximum": 256 } },
               "outputChannels": { "type": "array", "uniqueItems": true, "description": "ASIO output channels allocated by createBuffers; these are sources for graph routes. May be empty while the ASIO client remains attached.", "items": { "type": "integer", "minimum": 1, "maximum": 256 } },
+              "announcedInputChannels": { "type": "integer", "minimum": 0, "maximum": 256, "description": "ASIO input channel count the engine announces to this process: its own count (kept from an applied profile) or defaultClientChannels. Profiles compare node counts with it, so a profile saved from the graph uses it as the node's inputChannels. 0 only before the engine has announced counts." },
+              "announcedOutputChannels": { "type": "integer", "minimum": 0, "maximum": 256, "description": "ASIO output channel count the engine announces to this process: its own count (kept from an applied profile) or defaultClientChannels. Profiles compare node counts with it, so a profile saved from the graph uses it as the node's outputChannels. 0 only before the engine has announced counts." },
               "activity": {
                 "type": "object",
                 "description": "Read-only ASIO client status. Callback and exchange counters are since the most recent client start. An exchanged block may contain silence; these counters do not detect audible signal.",

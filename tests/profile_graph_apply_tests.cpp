@@ -591,12 +591,63 @@ bool lifecycleTests() {
     DeleteFileW((profiles + L".previous").c_str());
     return passed;
 }
+// The state reports each client's announced counts (AnnouncedChannels); a profile saved with them,
+// even for an output-only host, applies to the same unchanged process without any adaptation.
+bool announcedCountsTests() {
+    bool passed = true;
+    const auto configuration = temporaryPath(L"-announced-configuration.json");
+    const auto profiles = temporaryPath(L"-announced-profile-graphs.json");
+    DeleteFileW(configuration.c_str());
+    DeleteFileW(profiles.c_str());
+    DeleteFileW((profiles + L".previous").c_str());
+    AudioControllerConfiguration stored;
+    stored.clockSource = AudioClockSource::Software;
+    stored.sampleRate = 48000;
+    stored.bufferFrames = 256;
+    std::string error;
+    if (!AudioConfigurationStore(configuration).Save(stored, error)) return require(false, "announced configuration fixture");
+    VasioClientManager clients;
+    AudioController controller(clients, configuration, profiles);
+    passed = require(controller.Start(), "announced: controller starts") && passed;
+    const auto attached = IsolatedAsioClients::attach(clients, L"Renoise.exe");
+    passed = require(attached != nullptr, "announced: an in-process ASIO client is attached") && passed;
+    if (!attached) { controller.Stop(); return passed; }
+    clients.SetDefaultChannels(2, 4);
+    IsolatedAsioClients::host->SetActiveChannels(mask({}), mask({1, 2}));   // an output-only host
+    const auto announced = attached->AnnouncedChannels();
+    passed = require(announced == std::make_pair(2L, 4L), "announced: the default is announced to the client") && passed;
+    const auto views = ProfileGraphs::ProcessViews(clients.GetClientSnapshots());
+    passed = require(views.size() == 1 && views[0].inputChannels == 2 && views[0].outputChannels == 4 && views[0].openInputs.empty(),
+        "announced: profile application compares the announced counts, not the open channels") && passed;
+
+    ProfileGraph graph;
+    graph.id = "announced";
+    graph.name = "Announced";
+    graph.nodes = {{"daw", "asio-client", "Renoise.exe", static_cast<std::uint32_t>(announced.first),
+        static_cast<std::uint32_t>(announced.second)}, {"out", "physical-output", "", 0, 8}};
+    graph.connections = {{"daw", 1, "out", 1, 0.0, false}};
+    passed = require(controller.PutProfile(graph).success, "announced: an output-only host saves with non-zero counts") && passed;
+    ProfileApplyRequest request;
+    request.profileId = "announced";
+    request.bindings = {{"daw", ClientIdentity{GetCurrentProcessId(), attached->ProcessCreationTime()}, std::nullopt},
+        {"out", std::nullopt, std::string("speakers")}};
+    const auto result = controller.ApplyProfile(request,
+        [](const AudioRoute&, const std::vector<VasioClientSnapshot>&, bool) -> std::optional<std::string> { return std::nullopt; });
+    passed = require(result.code == ProfileApplyResult::Code::Applied && attached->AnnouncedChannels() == announced,
+        "announced: saved then applied to the same process, no adaptation") && passed;
+    controller.Stop();
+    DeleteFileW(configuration.c_str());
+    DeleteFileW(profiles.c_str());
+    DeleteFileW((profiles + L".previous").c_str());
+    return passed;
+}
 }
 
 int wmain() {
     bool passed = planTests();
     passed = controllerTests() && passed;
     passed = lifecycleTests() && passed;
+    passed = announcedCountsTests() && passed;
     if (passed) std::puts("PASS: profiles apply only with explicit bindings, verified, adapted on acceptance, connected on open channels");
     return passed ? 0 : 1;
 }

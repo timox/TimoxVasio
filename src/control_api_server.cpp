@@ -958,6 +958,7 @@ struct ControlApiServer::Impl {
             Json outputChannels = Json::array();
             const auto prefix = "virtual:TimoxVasio:" + std::to_string(client.info.processId) + ":";
             const auto processStart = std::to_string(client.mapping->ProcessCreationTime());
+            const auto announced = client.mapping->AnnouncedChannels();
             for (std::uint32_t channel = 0; channel < AudioClientMapping::kChannelCount; ++channel) {
                 const auto apiChannel = static_cast<long>(channel + 1);
                 const auto mask = std::uint64_t{1} << (channel % 64);
@@ -1010,6 +1011,9 @@ struct ControlApiServer::Impl {
                 {"processCpuWindowMs", cpu.windowMs ? Json(*cpu.windowMs) : Json(nullptr)},
                 {"inputChannels", std::move(inputChannels)},
                 {"outputChannels", std::move(outputChannels)},
+                // What the engine announces to this process (its own counts or the default): what profiles compare.
+                {"announcedInputChannels", announced.first},
+                {"announcedOutputChannels", announced.second},
                 {"activity", std::move(activity)}});
         }
         processCpu.Retain(activePids);
