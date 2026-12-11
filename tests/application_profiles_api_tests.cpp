@@ -86,10 +86,10 @@ bool checkDormantMetadata(httplib::Client& client) {
     const auto payload = nlohmann::json::parse(response->body);
     const auto& ports = payload.at("routeEndpoints");
     const auto& physical = ports.at("physical:unplugged:input:2");
-    const auto& app = ports.at("virtual:TimoxVasio:app:absent.exe:input:1");
+    const auto& app = ports.at("virtual:TimoxVasio:424242@1:input:1");
     return require(physical.at("driverId") == "unplugged" && physical.at("channel") == 2 &&
         physical.at("stereoPairId") == "stereo:physical:unplugged:input:1-2" &&
-        app.at("processName") == "absent.exe" && app.at("kind") == "virtual-input",
+        app.at("processId") == 424242 && app.at("processStart") == "1" && app.at("kind") == "virtual-input",
         "dormant routes expose structured endpoints");
 }
 }
@@ -166,7 +166,7 @@ int wmain(int argc, wchar_t** argv) {
         dormant.sampleRate = 96000;
         dormant.bufferFrames = 128;
         dormant.routes.push_back({"saved-hardware", "physical:unplugged:input:2",
-            "virtual:TimoxVasio:app:absent.exe:input:1", 0.0, false});
+            "virtual:TimoxVasio:424242@1:input:1", 0.0, false});
         passed = require(controller.ApplyConfiguration(dormant).success, "fixture retains absent hardware route") && passed;
         passed = checkDormantMetadata(client) && passed;
         api.Stop();
@@ -191,9 +191,13 @@ int wmain(int argc, wchar_t** argv) {
     passed = require(ssl12EngineRoute && ssl12EngineRoute->status == 404,
         "SSL 12 controls are not part of the core engine API") && passed;
     const auto midiRoute = client.Get("/api/v1/midi");
+#if defined(TIMOX_ENGINE_MIDI)
     passed = require(midiRoute && midiRoute->status == 503 &&
         nlohmann::json::parse(midiRoute->body)["code"] == "MIDI_UNAVAILABLE",
         "MIDI API reports an unavailable patchbay without hiding the route") && passed;
+#else
+    passed = require(midiRoute && midiRoute->status == 404, "the non-MIDI fixture does not expose a MIDI route") && passed;
+#endif
     const auto diagnosticState = client.Get("/api/v1/diagnostics?limit=10");
     passed = require(diagnosticState && diagnosticState->status == 200 &&
         nlohmann::json::parse(diagnosticState->body)["level"] == "info",
@@ -373,8 +377,6 @@ int wmain(int argc, wchar_t** argv) {
         const std::wstring selfBase = selfFile.substr(selfFile.find_last_of(L'\\') + 1);
         std::string selfName;
         for (const auto character : selfBase) selfName += static_cast<char>(character); // ASCII file name
-        std::string selfNameLower = selfName;
-        std::transform(selfNameLower.begin(), selfNameLower.end(), selfNameLower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         std::wstring command = L"\"" + selfFile + L"\" --idle-child";
         std::vector<wchar_t> commandLine(command.begin(), command.end());
         commandLine.push_back(L'\0');
@@ -488,11 +490,11 @@ int wmain(int argc, wchar_t** argv) {
                         "ConAPI rejects channels outside the Timox ASIO range") && passed;
                     auto mismatchedProcess = routingReport;
                     mismatchedProcess["processName"] = "scsynth.exe";
+                    mismatchedProcess["revision"] = 2;
                     const auto mismatchedProcessReply = routingCommand({{"id", "mismatched-routing-process"},
                         {"command", "client.routing.publish"}, {"payload", mismatchedProcess}});
-                    passed = require(!mismatchedProcessReply.value("success", true) &&
-                        mismatchedProcessReply.value("error", nlohmann::json{}).value("code", std::string{}) == "CLIENT_NOT_ATTACHED",
-                        "ConAPI requires the reported process name to match the attached ASIO process") && passed;
+                    passed = require(mismatchedProcessReply.value("success", false),
+                        "ConAPI treats the reported process name as display text, not identity") && passed;
                     auto duplicateIds = routingReport;
                     duplicateIds["sources"].push_back(duplicateIds["sources"][0]);
                     const auto duplicateReply = routingCommand({{"id", "duplicate-routing"},
@@ -657,7 +659,8 @@ int wmain(int argc, wchar_t** argv) {
                     }
                     const auto beforeResponse = client.Get("/api/v1/state");
                     const auto before = nlohmann::json::parse(beforeResponse->body);
-                    const auto dest = "virtual:TimoxVasio:app:" + selfNameLower + ":input:9";
+                    const auto dest = "virtual:TimoxVasio:" + std::to_string(routingProcess.dwProcessId) + "@" +
+                        std::to_string(routingClientMapping->ProcessCreationTime()) + ":input:9";
                     const nlohmann::json cable{{"id", "insert-client-test"}, {"sourceEndpointId", "test-signal:source"},
                         {"destinationEndpointId", dest}, {"gainDb", 0.0}, {"mute", false}};
                     nlohmann::json config{{"physicalDriverId", nullptr}, {"sampleRate", 48000}, {"bufferFrames", 256},
@@ -712,13 +715,15 @@ int wmain(int argc, wchar_t** argv) {
             clockState["engine"]["physicalDriverId"].is_null(), "state identifies a running software clock") && passed;
         const auto testRoute = nlohmann::json{{"id", "test-source-route"},
             {"sourceEndpointId", "test-signal:source"},
-            {"destinationEndpointId", "virtual:TimoxVasio:app:mixxx.exe:input:1"},
+            {"destinationEndpointId", "virtual:TimoxVasio:424242@1:input:1"},
             {"gainDb", -6.0}, {"mute", false}};
         auto testSignalPayload = softwarePayload;
         testSignalPayload["routes"] = nlohmann::json::array({testRoute});
-        passed = require(clockCommand({{"id", "test-signal-route"}, {"command", "configuration.apply"},
-            {"payload", testSignalPayload}}).value("success", false),
-            "API accepts a normal saved route from the test source") && passed;
+        const auto unavailableTestRoute = clockCommand({{"id", "test-signal-route"}, {"command", "configuration.apply"},
+            {"payload", testSignalPayload}});
+        passed = require(!unavailableTestRoute.value("success", true) &&
+            unavailableTestRoute.value("error", nlohmann::json{}).value("code", std::string{}) == "ENDPOINT_UNAVAILABLE",
+            "API rejects a new test-source route to an unavailable process") && passed;
         const auto routedState = client.Get("/api/v1/state");
         if (routedState && routedState->status == 200)
             softwarePayload["expectedConfigurationRevision"] =
@@ -751,14 +756,14 @@ int wmain(int argc, wchar_t** argv) {
         dormant.sampleRate = 96000;
         dormant.bufferFrames = 128;
         dormant.routes.push_back({"saved-hardware", "physical:unplugged:input:2",
-            "virtual:TimoxVasio:app:absent.exe:input:1", 0.0, false});
+            "virtual:TimoxVasio:424242@1:input:1", 0.0, false});
         passed = require(controller.ApplyConfiguration(dormant).success, "fixture retains absent hardware route") && passed;
         softwarePayload["clockSource"] = {{"kind", "software"}};
         softwarePayload["sampleRate"] = 96000;
         softwarePayload["bufferFrames"] = 128;
         softwarePayload["routes"] = nlohmann::json::array({{{"id", "saved-hardware"},
             {"sourceEndpointId", "physical:unplugged:input:2"},
-            {"destinationEndpointId", "virtual:TimoxVasio:app:absent.exe:input:1"},
+            {"destinationEndpointId", "virtual:TimoxVasio:424242@1:input:1"},
             {"gainDb", 0.0}, {"mute", false}}});
         passed = require(clockCommand({{"id", "preserve-hardware"}, {"command", "configuration.apply"},
             {"payload", softwarePayload}}).value("success", false), "API preserves saved dormant hardware routes") && passed;
