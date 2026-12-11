@@ -95,10 +95,12 @@ bool checkDormantMetadata(httplib::Client& client) {
 }
 
 int wmain(int argc, wchar_t** argv) {
+#ifndef TIMOX_ISOLATED_API_TESTS
     if (LiveTimoxEngineRunning()) {
         std::fputs("SKIP: a TimoxVasio engine is running; this test would detach its live clients.\n", stderr);
         return kSkipLiveEngine;
     }
+#endif
     // Idle child: a live process standing for an ASIO client or a plug-in process in the fixtures.
     if (argc == 2 && std::wstring(argv[1]) == L"--idle-child") { Sleep(60000); return 0; }
     // Plug-in process: starts an idle child (the relay) and writes its PID to standard output.

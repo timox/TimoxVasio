@@ -1,5 +1,6 @@
 #include "audio_transport.h"
 #include "audio_transport_layout.h"
+#include "audio_transport_names.h"
 #include "driver_version.h"
 
 #include <algorithm>
@@ -26,11 +27,11 @@ std::uint64_t processCreationTime(std::uint32_t pid) noexcept {
 }
 
 // Auto-reset event a client sets when its ASIO state changes; the engine waits on it.
-constexpr wchar_t kEngineChangeEvent[] = L"Local\\VASIO-EngineChange-v10";
+constexpr wchar_t kEngineChangeEvent[] = TIMOX_TRANSPORT_PREFIX L"EngineChange-v10";
 
 std::wstring objectName(const wchar_t* kind, std::uint32_t pid, std::uint32_t driver,
     std::uint64_t creation) {
-    return L"Local\\VASIO-" + std::wstring(kind) + L"-v10-" + std::to_wstring(pid) + L"-" +
+    return TIMOX_TRANSPORT_PREFIX + std::wstring(kind) + L"-v10-" + std::to_wstring(pid) + L"-" +
         std::to_wstring(driver) + L"-" + std::to_wstring(creation);
 }
 

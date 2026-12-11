@@ -1,5 +1,6 @@
 #include "audio_transport.h"
 #include "audio_transport_layout.h"
+#include "audio_transport_names.h"
 
 #include <cstddef>
 #include <string>
@@ -10,7 +11,7 @@ constexpr std::uint32_t kStatusMagic = 0x54535356; // VSST
 
 std::wstring mapName(std::uint32_t pid, std::uint32_t driver,
     std::uint64_t creation) {
-    return L"Local\\VASIO-Map-v10-" +
+    return TIMOX_TRANSPORT_PREFIX L"Map-v10-" +
         std::to_wstring(pid) + L"-" + std::to_wstring(driver) + L"-" +
         std::to_wstring(creation);
 }
