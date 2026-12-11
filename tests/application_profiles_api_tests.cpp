@@ -434,7 +434,8 @@ int wmain(int argc, wchar_t** argv) {
                     const auto clientMetadata = [&]() {
                         const auto response = client.Get("/api/v1/drivers");
                         if (!response || response->status != 200) return nlohmann::json{};
-                        for (const auto& item : nlohmann::json::parse(response->body)["virtualDrivers"][0]["clients"])
+                        const auto body = nlohmann::json::parse(response->body);
+                        for (const auto& item : body["virtualDrivers"][0]["clients"])
                             if (item["pid"] == routingProcess.dwProcessId) return item;
                         return nlohmann::json{};
                     };
