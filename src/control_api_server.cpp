@@ -794,7 +794,7 @@ struct ControlApiServer::Impl {
             Json messages = Json::array();
             for (const auto& meter : controller.ReadMeters()) messages.push_back(meterEvent(meter));
             Json activity = Json::array();
-            const auto virtualDrivers = virtualDriversJson();
+            const auto virtualDrivers = virtualDriversJson(false);
             if (!virtualDrivers.empty())
                 for (const auto& client : virtualDrivers[0]["clients"])
                     activity.push_back({{"pid", client["pid"]}, {"processCpuPercent", client["processCpuPercent"]},
@@ -949,7 +949,7 @@ struct ControlApiServer::Impl {
         return result;
     }
 
-    Json virtualDriversJson() const {
+    Json virtualDriversJson(bool includePortMetadata = true) const {
         const auto attachedClients = clients.GetClientSnapshots();
         const auto state = controller.Snapshot();
         Json clientArray = Json::array();
@@ -970,7 +970,7 @@ struct ControlApiServer::Impl {
             const auto announced = client.mapping->AnnouncedChannels();
             Json inputPorts = Json::array(), outputPorts = Json::array();
             bool timoxAware = false;
-            {
+            if (includePortMetadata) {
                 std::lock_guard<std::mutex> lock(clientRoutingMutex);
                 const auto identity = std::to_string(client.info.processId) + "@" + processStart;
                 const auto manual = manualPortNames.find(identity);
@@ -1091,7 +1091,7 @@ struct ControlApiServer::Impl {
 
     Json stereoPairsJson() const {
         Json result = Json::array();
-        const auto virtualDrivers = virtualDriversJson();
+        const auto virtualDrivers = virtualDriversJson(false);
         if (virtualDrivers.empty()) return result;
         std::set<std::string> routedSources;
         for (const auto& route : controller.Snapshot().routes) routedSources.insert(route.sourceEndpointId);
