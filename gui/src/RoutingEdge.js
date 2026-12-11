@@ -64,7 +64,7 @@ const RoutingLinkDrawing = ({ id, sourceX, sourceY, targetX, targetY, sourcePosi
     </>;
 };
 const selectCircuitBounds = state => [...state.nodeLookup.values()].flatMap(node => {
-    const { width, height } = node.measured;
+    const { width = node.width, height = node.height } = node.measured;
     const { x, y } = node.internals.positionAbsolute;
     return width > 0 && height > 0 ? [{ id: node.id, x, y, width, height }] : [];
 });
@@ -74,7 +74,9 @@ const equalCircuitBounds = (previous, next) => previous.length === next.length &
         node.width === other.width && node.height === other.height;
 });
 const CircuitRoutingLink = props => {
-    const bounds = useStore(selectCircuitBounds, equalCircuitBounds);
+    const allBounds = useStore(selectCircuitBounds, equalCircuitBounds);
+    const ignored = props.data.ignoreObstacles;
+    const bounds = React.useMemo(() => ignored?.length ? allBounds.filter(node => !ignored.includes(node.id)) : allBounds, [allBounds, ignored]);
     const { source, target, sourceX, sourceY, targetX, targetY } = props;
     const lane = props.data.circuitLane;
     const circuitPath = React.useMemo(() => getCircuitPath({ source, target, sourceX, sourceY, targetX, targetY }, bounds, lane),

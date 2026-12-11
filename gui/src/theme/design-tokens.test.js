@@ -19,7 +19,7 @@ const tokenValue = (theme, name) => {
 test('shared reference tokens only differ where the Atelier comparison records a decision', () => {
     const themes = { light: tokens.light, dark: { ...tokens.light, ...tokens.dark } };
     const shared = ['color', 'spacing', 'radius', 'size', 'shadow'].flatMap(category => reference[category].tokens);
-    expect(new Set(shared.map(({ name }) => name)).size).toBe(72);
+    expect(new Set(shared.map(({ name }) => name)).size).toBe(80);
     const differences = {};
     for (const { name, value } of shared) {
         for (const [mode, theme] of Object.entries(themes)) {

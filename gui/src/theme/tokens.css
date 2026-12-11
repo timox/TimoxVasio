@@ -1053,6 +1053,22 @@
     --length-minus-16: -16px;
     /* Stroke of the audio direction pictograms, identical in both themes. */
     --routing-flow-icon-stroke: 2.6;
+    /* Catégorie des périphériques MIDI ordinaires. Valeurs solides relevées dans les rendus MidiBridgeMap clair/sombre ; publication non vérifiée. */
+    --routing-midi-device: #6b5bd6;
+    /* Catégorie des ports MIDI d’application et de loopback. Clair confirmé par MidiBridgeAssign et le contour loopback existant ; sombre choisi localement depuis palette-teal-accent, sans rendu de confirmation.  */
+    --routing-midi-loopback: #087f73;
+    /* Catégorie de l’horloge MIDI du moteur. Valeurs solides relevées dans les rendus MidiBridgeMap clair/sombre ; publication non vérifiée. */
+    --routing-midi-clock: #8f5a00;
+    /* Ports internes du bridge et liens d’affectation en tirets. Valeurs solides relevées dans les rendus MidiBridgeMap clair/sombre ; publication non vérifiée. */
+    --routing-midi-alias: #0f6f86;
+    /* Fond du domaine MIDI synchronisé. Valeurs solides relevées dans les rendus MidiBridgeMap clair/sombre ; publication non vérifiée. */
+    --midi-domain-surface: #e9f5f7;
+    /* Contour du domaine MIDI synchronisé. Valeurs solides relevées dans les rendus MidiBridgeMap clair/sombre ; publication non vérifiée. */
+    --midi-domain-outline: #4b8d9a;
+    /* Connexions MIDI ordinaires, hors du domaine. Valeurs solides relevées dans les rendus MidiBridgeMap clair/sombre ; publication non vérifiée. */
+    --cable-midi: #5d6b77;
+    /* Connexions synchronisées internes au domaine. Valeurs solides relevées dans les rendus MidiBridgeMap clair/sombre ; publication non vérifiée. */
+    --cable-midi-timed: #0f7f8f;
 }
 
 :root[data-timox-dark] {
@@ -1230,4 +1246,12 @@
     --audio-adhesion-diagram-adhesion-graph-fill: #23352e;
     --audio-adhesion-diagram-adhesion-windows-fill: #2c343d;
     --audio-adhesion-diagram-adhesion-device-fill: #362d22;
+    --routing-midi-device: #b7acf0;
+    --routing-midi-loopback: #69ceba;
+    --routing-midi-clock: #efc281;
+    --routing-midi-alias: #8fd0de;
+    --midi-domain-surface: #1c2a2f;
+    --midi-domain-outline: #4f8b95;
+    --cable-midi: #9aa6b1;
+    --cable-midi-timed: #7fd0dc;
 }

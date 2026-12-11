@@ -4,7 +4,7 @@
 .midi-error { margin: var(--space-2) 0; }
 .midi-learn-state { padding: var(--space-10); border: var(--length-1) solid var(--border-subtle); background: var(--surface-inset); font-size: var(--text-control); }
 
-.midi-flow .react-flow__node-midi { width: var(--length-320); }
+.midi-flow .react-flow__node-midi { width: var(--length-240); }
 .midi-flow .patchbay-interface.offline { border-style: dashed; }
 .midi-node-heading { gap: var(--space-2); padding-inline: var(--space-10); }
 .midi-node-heading strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -80,14 +80,21 @@
 
 .midi-reference-clock { margin-top: var(--spacing-2px); font-size: var(--text-caption); }
 
-.midi-synchronized-domain {
-    position: absolute;
-    inset: 0;
-    border: 2px dashed var(--cable-muted);
-    border-radius: var(--space-3);
-    background: color-mix(in srgb, var(--accent) 8%, transparent);
-    padding: var(--space-3);
-    box-sizing: border-box;
-    color: var(--text-muted);
-}
-.midi-router-node { border-color: var(--cable-muted); }
+.midi-bridge-state { display: inline-flex; align-items: center; gap: var(--space-1); margin-inline-start: auto; padding: var(--spacing-2px) var(--space-2); border-radius: var(--radius-pill); color: var(--text-secondary); background: var(--surface-inset); font-size: var(--text-badge); font-weight: var(--weight-title); white-space: nowrap; }
+.midi-bridge-state::before { content: ''; width: var(--spacing-6px); height: var(--spacing-6px); border-radius: 50%; background: currentColor; }
+.midi-bridge-state.enabled { color: var(--success); background: var(--success-surface); }
+.midi-bridge-state.waiting { color: var(--warning); background: var(--warning-surface); }
+.midi-bridge-state.unavailable { color: var(--danger); background: var(--danger-surface); }
+.midi-bridge-reference { padding-block: var(--space-1); font-variant-numeric: tabular-nums; background: var(--surface-inset); }
+.midi-node-footer { border-block-start: var(--length-1) solid var(--border-subtle); padding: var(--space-1) var(--space-10); font-size: var(--text-caption); color: var(--text-secondary); }
+.midi-dialog:has(.midi-assignment-table) { width: min(860px, 100%); }
+.midi-assignment-table-scroll { overflow-x: auto; }
+.midi-assignment-table { width: 100%; border-collapse: collapse; font-size: var(--text-control); }
+.midi-assignment-table :is(th, td) { padding: var(--space-2) var(--space-10); border-block-end: var(--length-1) solid var(--border-subtle); text-align: start; white-space: nowrap; }
+.midi-assignment-table th { background: var(--surface-inset); color: var(--text-secondary); font-size: var(--text-badge); text-transform: uppercase; letter-spacing: .03em; }
+.midi-assignment-table input[type=text] { width: 130px; min-height: 28px; font-size: var(--text-control); }
+.midi-assignment-table .midi-assignment-check { text-align: center; }
+.midi-assignment-table small { color: var(--text-secondary); font-size: var(--text-caption); }
+.midi-assignment-category { display: inline-block; width: var(--length-8); height: var(--length-8); margin-inline-end: var(--space-1); border-radius: var(--spacing-2px); background: var(--routing-midi-device); }
+.midi-assignment-category.loopback { background: var(--routing-midi-loopback); }
+.midi-assignment-actions > span { flex: 1; min-width: 180px; color: var(--text-secondary); font-size: var(--text-caption); }

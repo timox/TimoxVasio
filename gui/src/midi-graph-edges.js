@@ -1,6 +1,6 @@
 import { MarkerType } from '@xyflow/react';
 import { inHandle, outHandle, WIDGET_HANDLE } from './MidiGraphNodes';
-import { isActive, portObservation, widgetNodeId } from './midi-model';
+import { isActive, portObservation, widgetNodeId, MIDI_DOMAIN_NODE } from './midi-model';
 import { midiLinkStyle, midiPalette } from './midi-graph-appearance';
 import { cableColor } from './routing-appearance';
 import { readThemeNumber } from './theme/read-theme-token';
@@ -21,7 +21,10 @@ export function makeMidiGraphEdges({ routes, widgets, portOwner, portById, portL
             const visual = cables[route.id];
             const palette = midiPalette(from.kind, block?.palette);
             const preset = midiLinkStyle(block?.outgoing);
-            const color = disabled ? 'var(--cable-muted)' : cableColor(palette, visual);
+            const synchronized = from.kind === 'bridge' || to.kind === 'bridge';
+            const color = disabled || (synchronized && !active) ? 'var(--cable-muted)'
+                : visual?.color || visual?.variant !== undefined ? cableColor(palette, visual)
+                    : synchronized ? 'var(--cable-midi-timed)' : 'var(--cable-midi)';
             const label = [visual?.label?.trim() || 'MIDI', disabled ? 'Disabled' : !active ? 'Inactive' : null,
                 channel && `Ch ${channel}`, route.reclock && 'Reclocking'].filter(Boolean).join(' · ');
             return { id: `route:${route.id}`, source: from.id, target: to.id, type: 'circuit',
@@ -31,9 +34,10 @@ export function makeMidiGraphEdges({ routes, widgets, portOwner, portById, portL
                     width: readThemeNumber('--cable-arrow-size'), height: readThemeNumber('--cable-arrow-size'),
                     markerUnits: 'userSpaceOnUse' } : undefined,
                 style: { stroke: color,
-                    strokeDasharray: disabled ? 'var(--cable-dash-muted)' : undefined },
+                    strokeDasharray: disabled || (synchronized && !active) ? 'var(--cable-dash-muted)' : undefined },
                 className: active ? 'midi-route-active' : undefined,
-                data: { outgoingStyle: preset.id, routeType: 'midi', label, showFlow: flowing && preset.id === 'flow' },
+                data: { outgoingStyle: preset.id, routeType: 'midi', label, showFlow: flowing && preset.id === 'flow',
+                    ignoreObstacles: synchronized ? [MIDI_DOMAIN_NODE] : [] },
                 ariaLabel: `${portLabel(route.source)} to ${to.label} · ${to.ports.find(port =>
                     port.side === 'destination' && port.id === route.destination)?.name || route.destination} · ${label}` };
         }).filter(Boolean),

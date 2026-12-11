@@ -66,33 +66,46 @@ function ApplicationPortDialog({ port, takenIds, onSave, onClose }) {
 
 function BridgeAssignmentsDialog({ bridge, ports, routes, onSave, onClose }) {
     const [bindings, setBindings] = useState(() => bridge?.ports || []);
+    const [names, setNames] = useState(() => Object.fromEntries((bridge?.ports || []).map(binding => [binding.portId, binding.name])));
     const choices = ports.filter(port => port.kind === 'port' || port.kind === 'virtual');
-    const valid = bindings.every(binding => validPortName(binding.name) && binding.portId) &&
-        new Set(bindings.map(binding => binding.portId)).size === bindings.length;
-    const update = (index, changes) => setBindings(current => current.map((binding, at) => at === index ? { ...binding, ...changes } : binding));
-    return <Modal label="MIDI router assignments" onClose={onClose}>
-        <p className="hint">Assigned ports have an internal representation in the synchronized domain. This creates no Windows MIDI device.</p>
-        {bindings.map((binding, index) => <fieldset key={binding.id}><legend>Assigned port {index + 1}</legend>
-            <label className="field">Internal port name
-                <input value={binding.name} maxLength={24} onChange={event => update(index, { name: event.target.value })} /></label>
-            <label className="field">Device or application port
-                <select value={binding.portId} onChange={event => update(index, { portId: event.target.value })}>
-                    <option value="">Select a port</option>
-                    {binding.portId && !choices.some(port => port.id === binding.portId) &&
-                        <option value={binding.portId}>{binding.portId} (unavailable)</option>}
-                    {choices.map(port => <option key={port.id} value={port.id}>{port.name} · {port.id}</option>)}
-                </select></label>
-            <button type="button" disabled={routes.some(route => route.source === BRIDGE_PREFIX + binding.id || route.destination === BRIDGE_PREFIX + binding.id)}
-                onClick={() => setBindings(current => current.filter((_, at) => at !== index))}>Remove assignment {index + 1}</button>
-            {routes.some(route => route.source === BRIDGE_PREFIX + binding.id || route.destination === BRIDGE_PREFIX + binding.id) &&
-                <p className="hint">Remove this port’s internal connections before removing its assignment.</p>}
-        </fieldset>)}
-        {!valid && <p className="midi-dialog-error">Use a plain name and a distinct device or application port for each assignment.</p>}
-        <button type="button" disabled={bindings.length >= 64} onClick={() => setBindings(current => [...current, {
-            id: slugify('port', new Set(current.map(binding => binding.id))), name: 'Port', portId: ''
-        }])}>Add assignment</button>
-        <div className="dialog-actions"><button type="button" onClick={onClose}>Cancel</button>
-            <button type="button" className="primary" disabled={!valid} onClick={() => onSave({ enabled: bridge?.enabled === true, ports: bindings })}>Save</button></div>
+    const missing = bindings.filter(binding => !choices.some(port => port.id === binding.portId))
+        .map(binding => ({ id: binding.portId, name: binding.portId, kind: 'port' }));
+    const valid = bindings.every(binding => validPortName(binding.name));
+    const updateName = (portId, name) => {
+        setNames(current => ({ ...current, [portId]: name }));
+        setBindings(current => current.map(binding => binding.portId === portId ? { ...binding, name } : binding));
+    };
+    const toggle = port => setBindings(current => current.some(binding => binding.portId === port.id)
+        ? current.filter(binding => binding.portId !== port.id)
+        : [...current, { id: slugify('port', new Set(current.map(binding => binding.id))),
+            name: names[port.id] || port.name.slice(0, 24), portId: port.id }]);
+    return <Modal label="Assign ports to the MIDI bridge" onClose={onClose}>
+        <p className="hint">Each assigned port appears inside the synchronized domain with the same capability.
+            Messages received from it are positioned on the reference clock; messages sent to it are scheduled on that clock,
+            and late ones leave at once. No Windows MIDI device is created.</p>
+        <div className="midi-assignment-table-scroll"><table className="midi-assignment-table">
+            <thead><tr><th>Ordinary port</th><th>Capability</th><th>Internal name</th><th>Assigned</th><th><span className="sr-only">Connections</span></th></tr></thead>
+            <tbody>{[...choices, ...missing].map(port => {
+                const binding = bindings.find(item => item.portId === port.id);
+                const count = binding ? routes.filter(route => route.source === BRIDGE_PREFIX + binding.id || route.destination === BRIDGE_PREFIX + binding.id).length : 0;
+                const label = port.endpointName && port.endpointName !== port.name ? `${port.endpointName} · ${port.name}` : port.name;
+                const useLabel = `In use by ${count} connection${count === 1 ? '' : 's'}`;
+                return <tr key={port.id}>
+                    <td><span className={`midi-assignment-category ${port.kind === 'virtual' ? 'loopback' : 'device'}`} />{label}</td>
+                    <td>{[port.source && 'Source', port.destination && 'Destination'].filter(Boolean).join(' · ') || 'Unavailable'}</td>
+                    <td><input type="text" aria-label={`Internal name for ${label}`} value={names[port.id] ?? binding?.name ?? ''}
+                        placeholder={port.name} maxLength={24} onChange={event => updateName(port.id, event.target.value)} /></td>
+                    <td className="midi-assignment-check"><input type="checkbox" aria-label={`Assign ${label}`} checked={!!binding}
+                        disabled={count > 0 || (!binding && bindings.length >= 64)} title={count ? `${useLabel}. Disconnect internal connections before removing this assignment.` : undefined}
+                        onChange={() => toggle(port)} /></td>
+                    <td><small>{count > 0 ? useLabel : ''}</small></td>
+                </tr>;
+            })}</tbody>
+        </table></div>
+        {!valid && <p className="midi-dialog-error">Use 1 to 24 plain characters for each assigned internal name.</p>}
+        <div className="dialog-actions midi-assignment-actions"><span>Disconnect an internal port before removing its assignment. Direct connections are not changed.</span>
+            <button type="button" onClick={onClose}>Cancel</button>
+            <button type="button" className="primary" disabled={!valid} onClick={() => onSave({ enabled: bridge?.enabled === true, ports: bindings })}>Apply</button></div>
     </Modal>;
 }
 
@@ -332,7 +345,9 @@ function MidiGraph({ api = getMidiClient(),
     const menuRef = useRef(null);
     const menuTrigger = useRef(null);
     const { fitView, zoomIn, zoomOut, getNodes } = useReactFlow();
-    useCableLabelLayout(graphRef, getNodes);
+    const getRoutingNodes = React.useCallback(() => getNodes().filter(node =>
+        node.id !== 'midi-synchronized-domain' && !node.id.startsWith('midi-boundary:')), [getNodes]);
+    useCableLabelLayout(graphRef, getRoutingNodes);
     const now = fixedNow ?? tick;
 
     const refresh = React.useCallback(async () => {
@@ -428,7 +443,7 @@ function MidiGraph({ api = getMidiClient(),
             ports.push({ id: BRIDGE_PREFIX + binding.id, kind: 'bridge', name: binding.name, endpointId: binding.portId,
                 source: bound?.source === true, destination: bound?.destination === true, online: false, open: false });
         }
-        return [{ id: MIDI_ROUTER_NODE, kind: 'router', label: 'MIDI virtual router', ports: [] }, ...buildMidiNodes({ ...midi, ports })];
+        return [{ id: MIDI_ROUTER_NODE, kind: 'router', label: 'MIDI bridge', ports: [] }, ...buildMidiNodes({ ...midi, ports })];
     }, [midi]);
     const portOwner = useMemo(() => {
         const owners = new Map();
@@ -462,7 +477,7 @@ function MidiGraph({ api = getMidiClient(),
             ids.add(engineClock.mode === 'link' ? ENGINE_CLOCK_NODE : portOwner.get(engineClock.source)?.id);
         }
         return ids;
-    }, [configuration.routes, configuration.bridge, widgets, portOwner, linkClock, engineClock]);
+    }, [configuration.routes, bridge.ports, widgets, portOwner, linkClock, engineClock]);
     const visibleNodes = useMemo(() => graphNodes.filter(node =>
         node.kind === 'router' || node.kind === 'bridge' || linkedNodeIds.has(node.id) || activeNodeIds.includes(node.id) ||
         preferences.placed.includes(node.id)), [graphNodes, linkedNodeIds, activeNodeIds, preferences.placed]);
@@ -471,7 +486,8 @@ function MidiGraph({ api = getMidiClient(),
     const flowNodes = useMemo(() => [
         ...[...visibleNodes, ...appNodes].map(node => ({ id: node.id, type: 'midi',
             ariaLabel: node.kind === 'linkBridge' ? 'Ableton Link bridge' : node.kind === 'engineClock' ? 'Engine clock' : `MIDI ${node.kind === 'process' ? 'application' : node.kind === 'application' ? 'loopback' : 'device'} ${node.label}`,
-            position: layout[node.id] || defaultPosition(node, node.kind === 'process' ? appNodes.indexOf(node) : node.kind === 'bridge' ? graphNodes.filter(item => item.kind === 'bridge').indexOf(node) : graphNodes.indexOf(node)), data: { render: () => <MidiEndpointNode node={node} engineClock={engineClock} referenceClock={referenceClock}
+            position: layout[node.id] || defaultPosition(node, node.kind === 'process' ? appNodes.indexOf(node) : node.kind === 'bridge' ? graphNodes.filter(item => item.kind === 'bridge' && item.ports.some(port => port.side === 'source') === node.ports.some(port => port.side === 'source')).indexOf(node) : graphNodes.indexOf(node)), data: { model: node, render: () => <MidiEndpointNode node={node} engineClock={engineClock} referenceClock={referenceClock}
+                boundPortLabel={node.kind === 'bridge' ? portLabel(bridge.ports.find(binding => BRIDGE_PREFIX + binding.id === node.ports[0]?.id)?.portId) : undefined}
                 bridge={bridge} available={midi?.available} observations={observations} now={now} roleOverride={preferences.blocks[node.id]?.role}
                 tint={midiPalette(node.kind, preferences.blocks[node.id]?.palette).cable} /> } })),
         ...widgets.map((widget, index) => ({ id: widgetNodeId(widget.id), type: 'midi',
@@ -487,11 +503,20 @@ function MidiGraph({ api = getMidiClient(),
         observations, now, blocks: preferences.blocks, cables: preferences.cables });
     for (const node of graphNodes.filter(node => node.kind === 'bridge')) {
         const port = node.ports[0]?.portRef;
-        const external = portOwner.get(port?.endpointId);
-        if (external) flowEdges.push({ id: `assignment:${port.id}`, source: external.id, target: node.id, sourceHandle: 'assignment', targetHandle: 'assignment',
-            ariaLabel: `Assignment: ${external.label} to ${node.label}`, label: 'Assigned port',
-            selectable: false, deletable: false, focusable: false,
-            style: { stroke: 'var(--cable-muted)', strokeDasharray: 'var(--cable-dash-pending)' } });
+        const binding = bridge.ports.find(item => BRIDGE_PREFIX + item.id === port?.id);
+        const boundPortId = binding?.portId || port?.endpointId;
+        const external = portOwner.get(boundPortId);
+        if (!external) continue;
+        for (const side of ['in', 'out']) {
+            if (!(side === 'in' ? port.source : port.destination)) continue;
+            flowEdges.push({ id: `assignment:${port.id}:${side}`,
+                source: side === 'in' ? external.id : node.id, target: side === 'in' ? node.id : external.id,
+                ...(side === 'in' ? { sourceHandle: `out:${boundPortId}` } : { targetHandle: `in:${boundPortId}` }),
+                data: { assignment: { aliasId: node.id, side } },
+                ariaLabel: `Assignment: ${external.label} to ${node.label}`,
+                selectable: false, deletable: false, focusable: false,
+                style: { stroke: 'var(--routing-midi-alias)', strokeDasharray: 'var(--cable-dash-pending)' } });
+        }
     }
     if (linkClock) {
         const followsLink = engineClock.mode === 'link';
@@ -529,7 +554,8 @@ function MidiGraph({ api = getMidiClient(),
         setLayoutRevision(current => current + 1);
     };
     const saveProfile = name => {
-        const positions = Object.fromEntries(getNodes().filter(node => node.id !== 'midi-synchronized-domain').map(({ id, position }) => [id, position]));
+        const positions = Object.fromEntries(getNodes().filter(node => node.id !== 'midi-synchronized-domain' &&
+            !node.id.startsWith('midi-boundary:')).map(({ id, position }) => [id, position]));
         setPreferences(current => ({ ...current, profiles: [
             ...current.profiles.filter(profile => profile.name.toLowerCase() !== name.toLowerCase()),
             { name, placed: current.placed, widgets, layout: { ...layout, ...positions },
@@ -680,14 +706,16 @@ function MidiGraph({ api = getMidiClient(),
             </>}
             {contextNode && <>
                 <strong>{contextNode.label}</strong>
-                <button type="button" role="menuitem" onClick={() => menuAction(() =>
-                    setDialog({ kind: 'appearance', mode: 'block', node: contextNode }))}>Appearance…</button>
+                {contextNode.kind !== 'router' && <button type="button" role="menuitem" onClick={() => menuAction(() =>
+                    setDialog({ kind: 'appearance', mode: 'block', node: contextNode }))}>Appearance…</button>}
                 {contextNode.kind === 'router' && <>
                     <button type="button" role="menuitem" disabled={busy || !midi?.available}
-                        onClick={() => menuAction(() => apply({ ...configuration, bridge: { ...bridge, enabled: !bridge.enabled } }))}>
-                        {bridge.enabled ? 'Disable MIDI router' : 'Enable MIDI router'}</button>
+                        onClick={() => menuAction(() => setDialog({ kind: 'bridge' }))}>Assign ports…</button>
                     <button type="button" role="menuitem" disabled={busy || !midi?.available}
-                        onClick={() => menuAction(() => setDialog({ kind: 'bridge' }))}>Assign MIDI ports…</button>
+                        onClick={() => menuAction(() => apply({ ...configuration, bridge: { ...bridge, enabled: !bridge.enabled } }))}>
+                        {bridge.enabled ? 'Disable bridge' : 'Enable bridge'}</button>
+                    <hr />
+                    <button type="button" role="menuitem" onClick={() => menuAction(() => setDialog({ kind: 'bridge-help' }))}>Help: MIDI time bridge</button>
                 </>}
                 {contextNode.kind === 'linkBridge' && <button type="button" role="menuitem" disabled={busy}
                     onClick={() => menuAction(() => setDialog({ kind: 'clock-source' }))}>MIDI clock source…</button>}
@@ -759,6 +787,14 @@ function MidiGraph({ api = getMidiClient(),
                     setPreferences(current => ({ ...current, [section]: { ...current[section], [id]: appearance } }));
                     setDialog(null);
                 }} onClose={() => setDialog(null)} />
+        </Modal>}
+        {dialog?.kind === 'bridge-help' && <Modal label="MIDI time bridge" onClose={() => setDialog(null)}>
+            <p className="hint">Assign ordinary device or application ports to create internal ports in the synchronized MIDI domain.
+                Each internal port keeps the capability of its ordinary port. No Windows MIDI device is created.</p>
+            <p className="hint">Incoming messages are positioned on the audio reference clock. Outgoing messages are scheduled on that clock;
+                late messages leave at once. Timing is automatic.</p>
+            <p className="hint">Connect internal ports inside the domain. Ordinary direct connections stay outside it and are not synchronized.
+                Disable the bridge to suspend its passages while keeping assignments. Disconnect an internal port before removing its assignment.</p>
         </Modal>}
         {dialog?.kind === 'bridge' && <BridgeAssignmentsDialog bridge={bridge} routes={configuration.routes} ports={midi?.ports || []}
             onClose={() => setDialog(null)} onSave={async next => {

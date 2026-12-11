@@ -304,11 +304,14 @@ export function referenceClockLabel(referenceClock) {
 
 export function defaultPosition(node, index) {
     if (node.kind === 'router') return { x: 400, y: -400 };
-    if (node.kind === 'bridge') return { x: 400, y: index * 160 };
+    if (node.kind === 'bridge') return {
+        x: node.ports.some(port => port.side === 'source') ? 400 : 800,
+        y: index * 180 + 80
+    };
     if (node.kind === 'linkBridge') return { x: -340, y: -170 };
     if (node.kind === 'process') return { x: -340, y: 20 + index * 110 };
     if (node.kind === 'widget') return { x: 400 + index * 360, y: -170 };
-    if (node.kind === 'engineClock') return { x: 40, y: -170 };
+    if (node.kind === 'engineClock') return { x: 440, y: 300 };
     const column = node.kind === 'application' ? 1
         : node.ports.some(port => port.side === 'source') ? 0 : 2;
     return { x: 40 + column * 360, y: 20 + index * 150 };
