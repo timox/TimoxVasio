@@ -203,7 +203,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     meters = {}, disabled = false, configurationActions, configurationNotice,
     connectionPoints, routeHealth = [], nodeHealth = [], graphLoops = [], contestedConnections = [],
     onSaveProfile, onLoadProfile,
-    onCreateConnection = () => {}, onShowProcessDetail = () => {}, onShowClientPerformance,
+    onCreateConnection = () => {}, onShowProcessDetail = () => {}, onConfigureClientChannels, onShowClientPerformance,
     onCreateBridge, onShowNativeAudio, onConfigurePwar, onEditBridge = () => {}, onRemoveBridge = () => {}, isConnectionAllowed: allowedByCaller = () => true }) {
     const { getNodes, updateNode, zoomIn, zoomOut, fitView } = useReactFlow();
     const [contextMenu, setContextMenu] = useState(null);
@@ -579,8 +579,11 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
             if (!['physical', 'wasapi', 'wasapiApp', 'testSignal'].includes(type)) {
                 const groups = [...contextNode.inputs, ...contextNode.outputs];
                 const pid = groups.find(group => group.clientPid != null)?.clientPid ?? null;
+                const clientGroup = groups.find(group => group.canConfigureClientChannels);
                 const hasRoutes = contextNodeRoutes.length > 0;
                 items.push(
+                    clientGroup && onConfigureClientChannels && { label: 'Configure ASIO channels…', disabled,
+                        action: () => onConfigureClientChannels(clientGroup.clientPid, clientGroup.clientProcessStart) },
                     { label: 'Add a connection…', action: () => onCreateConnection(groups.map(group => group.id)) },
                     { label: 'Remove a connection…', disabled: !hasRoutes, action: () => setProcessDialogKey(key) },
                     { label: 'Modify a connection…', disabled: !hasRoutes, action: () => setProcessDialogKey(key) },

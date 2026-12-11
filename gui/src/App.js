@@ -23,6 +23,7 @@ import QuickRouting from './QuickRouting';
 import ProfileCatalogDialog from './ProfileCatalogDialog';
 import ProfileSaveDialog, { graphProfileCandidates } from './ProfileSaveDialog';
 import ProfileApplyDialog from './ProfileApplyDialog';
+import ClientChannelsDialog from './ClientChannelsDialog';
 import BufferTimingDiagram from './BufferTimingDiagram';
 import GraphProfiler from './GraphProfiler';
 import AnalysisTimeline, { LineChart } from './AnalysisTimeline';
@@ -239,6 +240,7 @@ function App() {
                 label: `${client.processName} · PID ${client.pid}`,
                 clientPid: client.pid,
                 clientProcessStart: client.processStart,
+                canConfigureClientChannels: !!client.processStart,
                 clientDriverId: driver.id,
                 routingInstance: client.routingInstance,
                 activity: client.activity,
@@ -1069,6 +1071,8 @@ function App() {
                         onSelectRoute={setSelectedRouteId} onEditRoute={editRoute}
                         onCreateConnection={groupIds => setRoutingDialog({ kind: 'add', groupIds })}
                         onShowProcessDetail={pid => setRoutingDialog({ kind: 'process', pid })}
+                        onConfigureClientChannels={(pid, processStart) => setProfileDialog({ kind: 'channels',
+                            client: virtualDriver.clients.find(client => client.pid === pid && client.processStart === processStart) })}
                         onShowClientPerformance={(driverId, pid) => {
                             setPerformanceClient({ driverId, pid });
                             setPerformanceTab('applications');
@@ -1114,6 +1118,10 @@ function App() {
                     </>}
                 </div></div>, document.body)}
 
+                {activeView === 'channels' && profileDialog?.kind === 'channels' && profileDialog.client && <ClientChannelsDialog
+                    client={profileDialog.client} revision={apiState?.configurationRevision}
+                    saveProfile={engineClient.saveProfile} applyProfile={engineClient.applyProfile}
+                    onClose={() => setProfileDialog(null)} />}
                 {activeView === 'channels' && profileDialog?.kind === 'catalog' && <ProfileCatalogDialog
                     listProfiles={engineClient.listProfiles} deleteProfile={engineClient.deleteProfile}
                     onLoad={profile => setProfileDialog({ kind: 'apply', profile })} onClose={() => setProfileDialog(null)} />}

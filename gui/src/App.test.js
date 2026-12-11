@@ -98,6 +98,42 @@ const withClockApp = async (initialState, check, bridge = {}) => {
     }
 };
 
+test('ASIO process context menu saves and applies channel counts to the selected process identity', async () => {
+    const saveProfile = jest.fn().mockImplementation(async profile => ({ status: 200, body: profile }));
+    const applyProfile = jest.fn().mockResolvedValueOnce({ status: 409, body: {
+        code: 'PROFILE_ADAPTATION_REQUIRED', message: 'Channel counts differ', proposalId: 'channels-42',
+        nodes: [{ nodeId: 'asio-42', inputChannels: { process: 2, imposed: 8 }, outputChannels: { process: 4, imposed: 16 } }]
+    } }).mockResolvedValueOnce({ status: 200, body: { waitingForClientReset: true, connectionCount: 0 } });
+    const initial = { ...state, configurationRevision: 7, virtualDrivers: [{ ...state.virtualDrivers[0],
+        clients: [{ ...state.virtualDrivers[0].clients[0], announcedInputChannels: 2, announcedOutputChannels: 4 }] }] };
+    await withClockApp(initial, async container => {
+        await act(async () => sectionButton(container, 'Routing').click());
+        await chooseContextAction(container.querySelector('[data-node-key="process:TimoxVasio:42@4200"]'), 'Configure ASIO channels…');
+        const dialog = within(getByRole(document.body, 'dialog', { name: 'Configure ASIO channels' }));
+        expect(dialog.getByRole('spinbutton', { name: 'Inputs' }).value).toBe('2');
+        expect(dialog.getByRole('spinbutton', { name: 'Outputs' }).value).toBe('4');
+        for (const value of ['0', '257', '1.5', '']) {
+            await act(async () => Simulate.change(dialog.getByRole('spinbutton', { name: 'Inputs' }), { target: { value } }));
+            expect(dialog.getByRole('button', { name: 'Apply channels' }).disabled).toBe(true);
+            expect(saveProfile).not.toHaveBeenCalled();
+        }
+        for (const [name, value] of [['Inputs', '8'], ['Outputs', '16']]) {
+            await act(async () => Simulate.change(dialog.getByRole('spinbutton', { name }), { target: { value } }));
+        }
+        await act(async () => Simulate.click(dialog.getByRole('button', { name: 'Apply channels' })));
+        expect(saveProfile).toHaveBeenCalledWith(expect.objectContaining({ nodes: [{
+            id: 'asio-42', type: 'asio-client', targetApplication: 'AudioApp.exe', inputChannels: 8, outputChannels: 16
+        }], connections: [] }));
+        const id = saveProfile.mock.calls[0][0].id;
+        expect(applyProfile).toHaveBeenCalledWith(id, { bindings: [{ nodeId: 'asio-42', pid: 42, processStart: '4200' }], expectedConfigurationRevision: 7 });
+        expect(dialog.getByRole('region', { name: 'Proposed changes' }).textContent).toContain('2 → 8');
+        await act(async () => Simulate.click(dialog.getByRole('button', { name: 'Validate' })));
+        expect(applyProfile).toHaveBeenLastCalledWith(id, { bindings: [{ nodeId: 'asio-42', pid: 42, processStart: '4200' }], expectedConfigurationRevision: 7, acceptProposalId: 'channels-42' });
+        expect(dialog.getByRole('status').textContent).toContain('waiting for the application');
+        expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
+    }, { saveProfile, applyProfile });
+});
+
 test('MIDI navigation is shown only when the engine advertises the patchbay', async () => {
     const getMidi = jest.fn().mockResolvedValue({
         available: false, error: 'Windows MIDI Services is not running',
@@ -111,7 +147,8 @@ test('MIDI navigation is shown only when the engine advertises the patchbay', as
         expect(getMidi).not.toHaveBeenCalled();
         await act(async () => sectionButton(container, 'MIDI').click());
         expect(getByRole(container, 'region', { name: 'MIDI patchbay' })).toBeTruthy();
-        expect(getByText(container, 'MIDI is unavailable')).toBeTruthy();
+        expect(getByRole(getByRole(container, 'region', { name: 'MIDI patchbay' }), 'status').textContent)
+            .toContain('MIDI unavailable');
         expect(getMidi).toHaveBeenCalledTimes(1);
     }, { getMidi });
 });
