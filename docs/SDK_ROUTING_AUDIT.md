@@ -87,6 +87,12 @@ enregistré sur l'agent. Le correctif conserve l'horloge logicielle réelle.
 La validation du commit candidat doit être refaite selon la
 [fiche de prérelease](PRE_RELEASE_SDK.md).
 
+La campagne Windows publiée a réussi sur le correctif `1115837` :
+[exécution GitHub Actions](https://github.com/timox/TimoxVasio/actions/runs/48769022476).
+Elle construit le SDK et les clients depuis un checkout propre, puis exécute les
+deux cycles audio sans pilote TimoxVasio installé. Le MIDI réel reste couvert par
+la campagne locale décrite ci-dessus et doit être rejoué sur le candidat final.
+
 ## Limites de conclusion
 
 - La découverte globale et la télémétrie ASIO du transport 1 ne sont pas prouvées
