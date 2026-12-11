@@ -1,7 +1,7 @@
 import {
     buildMidiNodes, referenceClockLabel, clockStateLabel, formatBpm, isActive, loadWidgets, observationsByPort, saveWidgets, slugify,
     suggestedClockPort, validPortName, withApplicationPort, withRoute, withoutApplicationPort, WIDGET_STORAGE_KEY,
-    formatRouteStatus, formatEndpointSummary, routeChannelClass, formatMidiWords, midiEndpointBadge, buildMidiAppNodes
+    formatRouteStatus, formatEndpointSummary, routeChannelClass, formatMidiWords, midiEndpointBadge, buildMidiAppNodes, midiPortUsageTags
 } from './midi-model';
 
 const midi = {
@@ -166,4 +166,33 @@ test('configuration edits preserve the optional router and refuse cross-domain r
     expect(withRoute(configuration, 'midi:bridge:one', 'midi:port:1:usb')).toBe(configuration);
     expect(withRoute(configuration, 'midi:clock:engine', 'midi:bridge:one').bridge).toBe(bridge);
     expect(withRoute(configuration, 'midi:bridge:one', 'midi:bridge:two').routes).toHaveLength(1);
+});
+
+test('engine endpoint clients are usage tags rather than process nodes', () => {
+    const port = { ...midi.ports[1], clients: [
+        { processName: 'C:\\Program Files\\TimoxVasio\\TimoxVirtualAsioEngine.EXE', processId: 10 },
+        { processName: 'Renoise.exe', processId: 20 }
+    ] };
+    expect(buildMidiAppNodes(buildMidiNodes({ ports: [port] })).map(app => app.label)).toEqual(['Renoise.exe']);
+});
+
+test('usage tags distinguish clock routing, monitoring and bridge assignments', () => {
+    const port = midi.ports[2];
+    const state = { configuration: { routes: [{ id: 'clock', source: 'midi:clock:engine', destination: port.id }],
+        bridge: { enabled: false, ports: [{ id: 'synth', name: 'Synth', portId: port.id }] } },
+        routes: [{ id: 'clock', active: true }] };
+    expect(midiPortUsageTags(port, state, [port.id]).map(tag => tag.label)).toEqual([
+        'Timox · Monitor', 'Timox · Clock route', 'Bridge assigned'
+    ]);
+    expect(midiPortUsageTags(port, { configuration: { routes: [] } }, []).map(tag => tag.label)).toEqual(['Timox · Port open']);
+    expect(midiPortUsageTags({ ...port, open: false, clients: [] }, { configuration: { routes: [] } }, [])).toEqual([]);
+    expect(midiPortUsageTags({ ...port, kind: 'bridge' }, state, [port.id])).toEqual([]);
+});
+
+test('disabled routes do not explain an open port and inactive routes are not presented active', () => {
+    const port = midi.ports[1];
+    const configuration = { routes: [{ id: 'r', source: port.id, destination: 'midi:port:1:other', enabled: false }] };
+    expect(midiPortUsageTags(port, { configuration, routes: [{ id: 'r', active: false }] }, []).map(tag => tag.label)).toEqual(['Timox · Port open']);
+    configuration.routes[0].enabled = true;
+    expect(midiPortUsageTags(port, { configuration, routes: [{ id: 'r', active: false }] }, []).map(tag => tag.label)).toEqual(['Route source configured']);
 });

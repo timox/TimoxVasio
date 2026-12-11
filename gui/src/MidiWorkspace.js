@@ -16,7 +16,7 @@ import { midiMonitorRows } from './midi-monitor-messages';
 import './MidiWorkspace.css';
 import {
     BRIDGE_PREFIX, MIDI_ROUTER_NODE, validMidiRoute, ENGINE_CLOCK_PORT, ENGINE_CLOCK_NODE, LINK_BRIDGE_NODE, MESSAGE_CATEGORIES, MIDI_CHANNELS, VIRTUAL_PREFIX, activeMidiNodeIds, applicationNodeId, buildMidiNodes,
-    referenceClockLabel, buildMidiAppNodes, midiEndpointBadge, defaultPosition, emptyConfiguration,
+    referenceClockLabel, buildMidiAppNodes, midiPortUsageTags, midiEndpointBadge, defaultPosition, emptyConfiguration,
     formatBpm, formatMidiWords, formatRouteStatus, loadLayout, loadWidgets, observationsByPort, portObservation, routeStatusById,
     saveLayout, saveWidgets, selectedMidiMessages, slugify, sourcePorts, suggestedClockPort, validPortName, widgetNodeId,
     withApplicationPort, withRoute, withUpdatedRoute, withoutApplicationPort, withoutRoute
@@ -483,12 +483,14 @@ function MidiGraph({ api = getMidiClient(),
         preferences.placed.includes(node.id)), [graphNodes, linkedNodeIds, activeNodeIds, preferences.placed]);
 
     const appNodes = useMemo(() => buildMidiAppNodes(visibleNodes), [visibleNodes]);
+    const usageByPort = useMemo(() => new Map((midi?.ports || []).map(port => [port.id,
+        midiPortUsageTags(port, { ...midi, engineClock }, monitorPorts.map(item => item.id))])), [midi, engineClock, monitorPorts]);
     const flowNodes = useMemo(() => [
         ...[...visibleNodes, ...appNodes].map(node => ({ id: node.id, type: 'midi',
             ariaLabel: node.kind === 'linkBridge' ? 'Ableton Link bridge' : node.kind === 'engineClock' ? 'Engine clock' : `MIDI ${node.kind === 'process' ? 'application' : node.kind === 'application' ? 'loopback' : 'device'} ${node.label}`,
             position: layout[node.id] || defaultPosition(node, node.kind === 'process' ? appNodes.indexOf(node) : node.kind === 'bridge' ? graphNodes.filter(item => item.kind === 'bridge' && item.ports.some(port => port.side === 'source') === node.ports.some(port => port.side === 'source')).indexOf(node) : graphNodes.indexOf(node)), data: { model: node, render: () => <MidiEndpointNode node={node} engineClock={engineClock} referenceClock={referenceClock}
                 boundPortLabel={node.kind === 'bridge' ? portLabel(bridge.ports.find(binding => BRIDGE_PREFIX + binding.id === node.ports[0]?.id)?.portId) : undefined}
-                bridge={bridge} available={midi?.available} observations={observations} now={now} roleOverride={preferences.blocks[node.id]?.role}
+                bridge={bridge} available={midi?.available} observations={observations} now={now} usageByPort={usageByPort} roleOverride={preferences.blocks[node.id]?.role}
                 tint={midiPalette(node.kind, preferences.blocks[node.id]?.palette).cable} /> } })),
         ...widgets.map((widget, index) => ({ id: widgetNodeId(widget.id), type: 'midi',
             ariaLabel: 'BPM display',
@@ -497,7 +499,7 @@ function MidiGraph({ api = getMidiClient(),
                 observations={observations} now={now} tint={midiPalette('widget').cable} /> } }))
     // render closures read the latest observations through `now`
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    ], [graphNodes, visibleNodes, appNodes, widgets, layout, observations, now, portById, engineClock, referenceClock, preferences.blocks]);
+    ], [graphNodes, visibleNodes, appNodes, widgets, layout, observations, now, portById, engineClock, referenceClock, preferences.blocks, usageByPort]);
 
     const flowEdges = makeMidiGraphEdges({ routes: configuration.routes, widgets, portOwner, portById, portLabel, statusById,
         observations, now, blocks: preferences.blocks, cables: preferences.cables });
@@ -795,6 +797,8 @@ function MidiGraph({ api = getMidiClient(),
                 late messages leave at once. Timing is automatic.</p>
             <p className="hint">Connect internal ports inside the domain. Ordinary direct connections stay outside it and are not synchronized.
                 Disable the bridge to suspend its passages while keeping assignments. Disconnect an internal port before removing its assignment.</p>
+            <p className="hint">Timox usage tags explain the engine’s known role on ordinary ports. They are not connections.
+                “Port open” means the API does not expose a more precise purpose. Hover a tag for details.</p>
         </Modal>}
         {dialog?.kind === 'bridge' && <BridgeAssignmentsDialog bridge={bridge} routes={configuration.routes} ports={midi?.ports || []}
             onClose={() => setDialog(null)} onSave={async next => {

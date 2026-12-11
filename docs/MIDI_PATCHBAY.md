@@ -65,6 +65,10 @@ Les applications gardent leurs propres ports MIDI, hors du patch bay : Windows n
 
 ### Activité et horloge
 
+Le moteur lui-même n'est pas dessiné comme une application reliée aux appareils : ce rattachement indiquait seulement qu'il avait ouvert leur endpoint, et pouvait être confondu avec une route. Des tags sur les ports indiquent les usages connus : `Timox · Monitor`, `Timox · Route source`, `Timox · Route destination`, `Timox · Clock route`, entrée de tempo/MIDI Learn, ou `Bridge assigned`. Source et destination sont affichées du côté correspondant du port. Une route inactive est indiquée comme configurée, et une affectation ne signifie pas que le bridge transmet des messages.
+
+Si l'API signale seulement une ouverture sans permettre d'en préciser le motif, le tag reste `Timox · Port open`. On ne déduit jamais « Monitor » d'une simple ouverture. Les autres applications conservent leurs liens de session observés ; le survol d'un tag en explique la portée.
+
 Une horloge MIDI envoie 24 ticks (F8) par noire, soit 48 messages par seconde à 120 BPM : compter tous les messages ferait croire qu'un port joue en permanence. Le moteur sépare donc, pour chaque port :
 
 - `activity` : tous les messages MIDI 1.0 sauf les ticks d'horloge et l'active sensing (FE). Un témoin d'activité doit se baser sur `activity.lastUnixMs` ;

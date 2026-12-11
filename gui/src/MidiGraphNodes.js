@@ -6,11 +6,12 @@ export const outHandle = portId => `out:${portId}`;
 export const inHandle = portId => `in:${portId}`;
 export const WIDGET_HANDLE = 'in:widget';
 
-export function MidiEndpointNode({ node, engineClock, referenceClock, observations, now, tint, roleOverride, bridge, available, boundPortLabel }) {
+export function MidiEndpointNode({ node, engineClock, referenceClock, observations, now, tint, roleOverride, bridge, available, boundPortLabel, usageByPort }) {
     const renderPort = port => {
         const observed = portObservation(port.portRef, observations);
         const active = port.side === 'source' && isActive(observed.activity?.lastUnixMs, now);
         const clock = port.side === 'source' && observed.clock?.running ? observed.clock : null;
+        const usage = (usageByPort?.get(port.id) || []).filter(tag => !tag.side || tag.side === port.side);
         return <li key={`${port.side}:${port.id}`} className={`patchbay-port ${port.side}`}>
             {port.side === 'destination' && <Handle type="target" id={inHandle(port.id)} position={Position.Left}
                 className="patchbay-flow-handle midi-handle" />}
@@ -18,7 +19,11 @@ export function MidiEndpointNode({ node, engineClock, referenceClock, observatio
                 aria-label={active ? 'Activity' : 'No recent activity'}
                 title={active ? 'MIDI activity · notes, controllers or other messages' : 'No recent MIDI activity'} />}
             <span className="midi-port-name" title={port.name}>{port.name}
-                {port.portRef.kind === 'virtual' && <small>{port.side === 'source' ? 'from app' : 'to app'}</small>}</span>
+                {port.portRef.kind === 'virtual' && <small>{port.side === 'source' ? 'from app' : 'to app'}</small>}
+                {!!usage.length && <span className="midi-port-usage" aria-label="TimoxVasio port usage">
+                    {usage.map(tag => <span className="midi-usage-tag" key={tag.id} title={tag.title}>{tag.label}</span>)}
+                </span>}
+            </span>
             {clock && <span className={`midi-clock-badge${clock.echoSuspected ? ' echo' : ''}`}
                 title={clockStateLabel(clock)}>♩ {formatBpm(clock)}</span>}
             {port.side === 'source' && <Handle type="source" id={outHandle(port.id)} position={Position.Right}

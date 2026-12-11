@@ -377,9 +377,23 @@ test('opening an incoming monitor requests its source and displays incoming cloc
         await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
         await choose(view.container.querySelector('[data-flow-node="midi-device:usb"]'), 'Monitor incoming MIDI…');
         expect(api.observeMidi).toHaveBeenLastCalledWith([source.id]);
+        expect(view.container.querySelector('.patchbay-port.source').textContent).toContain('Timox · Monitor');
         expect(getByRole(view.container, 'table', { name: 'Received MIDI messages' }).textContent).toMatch(/clock/i);
         await act(async () => getByRole(view.container, 'button', { name: 'Remove monitor for UM-ONE In' }).click());
         expect(api.observeMidi).toHaveBeenLastCalledWith([]);
+    } finally { await view.unmount(); }
+});
+
+test('engine-owned ports display usage tags instead of an engine process and attachment cable', async () => {
+    const state = document_({ virtualPorts: [], routes: [{ id: 'clock', source: 'midi:clock:engine', destination: 'midi:port:2:usb' }] });
+    for (const port of state.ports) port.clients = [{ processId: 99, processName: 'TimoxVirtualAsioEngine.exe' }];
+    const view = await mount(fakeApi(state));
+    try {
+        const device = getByRole(view.container, 'group', { name: 'MIDI device UM-ONE' });
+        expect(device.querySelector('.patchbay-port.destination').textContent).toContain('Timox · Clock route');
+        expect(device.querySelector('.patchbay-port.source').textContent).not.toContain('Timox · Clock route');
+        expect(view.container.querySelector('[data-flow-node="midi-process:99"]')).toBeNull();
+        expect(globalThis.__midiFlow.edges.some(edge => edge.id.startsWith('session:'))).toBe(false);
     } finally { await view.unmount(); }
 });
 

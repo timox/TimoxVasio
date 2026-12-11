@@ -143,11 +143,47 @@ export function midiEndpointBadge(node, roleOverride) {
     return 'Device';
 }
 
+const isEngineClient = client => /^timoxvirtualasioengine(?:\.exe)?$/i.test((client.processName || '').split(/[\\/]/).pop());
+
+export function midiPortUsageTags(port, midi, monitoredIds = []) {
+    if (!['port', 'virtual'].includes(port.kind)) return [];
+    const tags = new Map();
+    const add = (id, label, title, side) => tags.set(id, { id, label, title, side });
+    const configuration = midi?.configuration || {};
+    const status = new Map((midi?.routes || []).map(route => [route.id, route.active]));
+    if (monitoredIds.includes(port.id)) add('monitor', port.open ? 'Timox · Monitor' : 'Monitor requested',
+        'Selected in the incoming MIDI monitor. This is observation, not a MIDI route.', 'source');
+    for (const route of configuration.routes || []) {
+        if (route.enabled === false) continue;
+        const active = status.get(route.id) === true;
+        if (route.source === port.id) add('source', active ? 'Timox · Route source' : 'Route source configured',
+            'Source of an enabled MIDI route. Configured does not mean the route is currently active or carrying messages.', 'source');
+        if (route.destination === port.id) {
+            const clock = route.source === ENGINE_CLOCK_PORT;
+            add(clock ? 'clock-output' : 'destination', active ? clock ? 'Timox · Clock route' : 'Timox · Route destination'
+                : clock ? 'Clock route configured' : 'Route destination configured',
+                clock ? 'Destination of a route from the engine MIDI clock. This describes the route, not clock activity.'
+                    : 'Destination of an enabled MIDI route. Configured does not mean the route is currently active or carrying messages.', 'destination');
+        }
+    }
+    if (configuration.bridge?.ports?.some(binding => binding.portId === port.id)) add('bridge', 'Bridge assigned',
+        'This ordinary port has an internal representation in the MIDI bridge. Assignment alone does not mean the bridge is enabled or carrying messages.');
+    const clock = midi?.engineClock || configuration.engineClock || {};
+    if (clock.source === port.id && ['midi-clock', 'mixxx-link'].includes(clock.mode)) add('clock-input',
+        clock.mode === 'mixxx-link' ? 'Timox · Link input' : 'Timox · Clock input', 'Selected external tempo and transport source for the engine.', 'source');
+    if (clock.mode === 'midi-learn' && Object.values(clock.learnedSignals || configuration.engineClock?.learn || {}).some(signal => signal.port === port.id))
+        add('learn', 'Timox · Learn input', 'Input used by the configured MIDI Learn transport bindings.', 'source');
+    if (!tags.size && (port.open || port.clients?.some(isEngineClient))) add('open', 'Timox · Port open',
+        'TimoxVasio has this endpoint open. A more precise purpose for this port is not exposed by the API; monitoring or routing is not assumed.');
+    return [...tags.values()];
+}
+
 export function buildMidiAppNodes(endpoints) {
     const apps = new Map();
     for (const endpoint of endpoints) {
         for (const { portRef } of endpoint.ports) {
             for (const client of portRef.clients || []) {
+                if (isEngineClient(client)) continue;
                 const label = client.processName || client.sessionName || (client.processId && `PID ${client.processId}`);
                 if (!label) continue;
                 const id = `midi-process:${client.processId || `name:${label}`}`;

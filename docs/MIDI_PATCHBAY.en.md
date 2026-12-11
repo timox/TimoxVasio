@@ -61,6 +61,10 @@ Applications keep their own MIDI ports, outside the patchbay: Windows does not s
 
 ### Activity and clock
 
+The engine itself is not drawn as an application attached to devices: that attachment only meant it had their endpoint open and could be mistaken for a route. Port tags show known uses: `Timox · Monitor`, `Timox · Route source`, `Timox · Route destination`, `Timox · Clock route`, tempo/MIDI Learn input, or `Bridge assigned`. Source and destination tags appear on their respective sides. An inactive route is labelled configured; an assignment does not imply the bridge is sending messages.
+
+When the API reports an open endpoint without a more precise purpose, the tag remains `Timox · Port open`. An open port alone never implies monitoring. Other applications retain their observed session links; tag tooltips explain their scope.
+
 MIDI clock sends 24 ticks (F8) per quarter note, 48 messages per second at 120 BPM: counting every message would make a port look busy all the time. Per port the engine therefore separates:
 
 - `activity`: every MIDI 1.0 message except clock ticks and active sensing (FE). An activity light should use `activity.lastUnixMs`;
