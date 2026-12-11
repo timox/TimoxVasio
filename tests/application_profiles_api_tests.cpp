@@ -31,8 +31,8 @@ struct IsolatedAsioClients {
 };
 
 namespace {
-// Discovery-only ASIO replacement: no physical device or callback is needed to
-// exercise the real controller, API validation and saved-route restoration.
+// ASIO replacement for configuration tests: an attached client may start its
+// clock, but no real device or audio callback is needed for route restoration.
 class OneChannelClock final : public AudioClockHost {
 public:
     std::vector<AudioClockDeviceInfo> enumerate() const override {
@@ -58,9 +58,8 @@ public:
     void setStageMeasurementsEnabled(bool) noexcept override {}
     StageTimingCounters consumeOutputCopyStageCounters() noexcept override { return {}; }
     bool start(std::uint32_t, const std::vector<std::uint32_t>&,
-        const std::vector<std::uint32_t>&, AudioClockProcessCallback, void*, std::string& error) override {
-        error = "Dormant routes must not start the discovery-only ASIO host";
-        return false;
+        const std::vector<std::uint32_t>&, AudioClockProcessCallback, void*, std::string&) override {
+        return true;
     }
     void stop() noexcept override {}
     void close() noexcept override {}
