@@ -1,5 +1,8 @@
 # Clients autonomes de non-régression
 
+Intégration à la prochaine prérelease : voir la
+[fiche de livraison et de validation](../../docs/PRE_RELEASE_SDK.md).
+
 Deux exécutables Windows x64, compilés séparément du moteur :
 
 - `proof_sender` génère un signal stéréo déterministe et vérifie son retour.

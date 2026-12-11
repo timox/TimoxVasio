@@ -1,5 +1,8 @@
 # TimoxVasio client SDK 1.0
 
+Next prerelease integration and validation:
+[release checklist](../../docs/PRE_RELEASE_SDK.md) (French).
+
 Windows x64, C++17, API 2.0 and shared-memory transport v10.
 This target compiles the engine's canonical transport source; there is no separate copy to update.
 It does not build the engine, driver or interface.

@@ -81,7 +81,11 @@ le pont WASAPI simulé, la correction de remplissage/PI, le SRC et le routage MI
 
 Le workflow Windows est configuré pour construire les clients externes, exécuter
 la campagne logicielle et conserver les rapports en artefacts. Son YAML a été
-vérifié localement ; aucun lancement GitHub distant n'a été effectué ici.
+vérifié localement. Un lancement GitHub a ensuite révélé que le fixture devait
+fournir un catalogue explicite pour ne pas dépendre d'un pilote TimoxVasio
+enregistré sur l'agent. Le correctif conserve l'horloge logicielle réelle.
+La validation du commit candidat doit être refaite selon la
+[fiche de prérelease](PRE_RELEASE_SDK.md).
 
 ## Limites de conclusion
 
