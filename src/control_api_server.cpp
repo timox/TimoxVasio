@@ -1002,7 +1002,7 @@ struct ControlApiServer::Impl {
                             if (alias != manual->second.names.end()) { name = alias->second; source = "manual"; }
                         }
                         if (name.empty()) name = "TimoxVasio " + std::string(input ? "In " : "Out ") + std::to_string(channel);
-                        auto item = endpoint(prefix + direction + ":" + std::to_string(channel), name, direction, channel);
+                        auto item = endpoint(prefix + direction + ":" + std::to_string(channel), name, direction.c_str(), channel);
                         item["processStart"] = processStart;
                         item["nameSource"] = source;
                         const auto index = static_cast<std::uint32_t>(channel - 1);
@@ -1503,6 +1503,10 @@ struct ControlApiServer::Impl {
             if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object())
                 return errorEnvelope(id, "INVALID_CLIENT_PORT", "Expected a port rename payload", "validate");
             const auto& payload = request["payload"];
+            const auto unsignedField = [](const Json& value, const char* field) {
+                return value.contains(field) && (value[field].is_number_unsigned() ||
+                    (value[field].is_number_integer() && value[field].get<std::int64_t>() >= 0));
+            };
             if (payload.size() != 5 || !unsignedField(payload, "processId") || !unsignedField(payload, "channel") ||
                 !payload.contains("processStart") || !payload["processStart"].is_string() ||
                 !payload.contains("direction") || (payload["direction"] != "input" && payload["direction"] != "output") ||
