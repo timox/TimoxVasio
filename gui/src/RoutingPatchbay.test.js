@@ -552,6 +552,31 @@ test('a process context menu opens creation for that process', async () => {
     }
 });
 
+test('removing a process from the graph removes all its connections in one change', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const routes = [{ id: 'first', sourceEndpointId: sourceGroups[0].endpoints[0].id,
+        destinationEndpointId: destinationGroups[0].endpoints[0].id },
+    { id: 'second', sourceEndpointId: sourceGroups[0].endpoints[0].id,
+        destinationEndpointId: destinationGroups[1].endpoints[0].id }];
+    const onRemoveRoutes = jest.fn();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+        await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups}
+            destinationGroups={destinationGroups} routes={routes} onToggleRoute={jest.fn()} onRemoveRoutes={onRemoveRoutes} />));
+        await act(async () => Simulate.contextMenu(container.querySelector('[data-node-key="process:app"]'),
+            { clientX: 100, clientY: 100 }));
+        await act(async () => Simulate.click([...document.querySelectorAll('[role="menuitem"]')]
+            .find(button => button.textContent.startsWith('Remove process from graph'))));
+        expect(onRemoveRoutes).toHaveBeenCalledTimes(1);
+        expect(onRemoveRoutes.mock.calls[0][0].sort()).toEqual(['first', 'second']);
+    } finally {
+        await act(async () => root.unmount());
+        container.remove();
+    }
+});
+
 test('channel matrix opens in a dialog and closes with Escape', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const route = { id: 'route-1', sourceEndpointId: sourceGroups[0].endpoints[0].id,

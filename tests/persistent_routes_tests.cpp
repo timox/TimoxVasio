@@ -98,6 +98,17 @@ int main() {
         return 1;
     }
 
+    // (b2) 2026-12-11: Renoise released the driver without exiting; its saved connection stays editable.
+    // Only the stored form of a port that a saved connection uses counts; a new or pid-only port does not.
+    if (PersistentRoutes::SavedVirtualEndpointType(durableId(pid, start, "output:1"), saved) !=
+            RoutingEndpointType::VirtualOutput ||
+        PersistentRoutes::SavedVirtualEndpointType(durableId(pid, start, "output:2"), saved) ||
+        PersistentRoutes::SavedVirtualEndpointType(runtimeId(pid, "output:1"), saved) ||
+        PersistentRoutes::SavedVirtualEndpointType(durableId(pid, start, "output:1"), {})) {
+        std::fputs("FAIL: saved connection of a released process is not editable, or a new port was accepted\n", stderr);
+        return 1;
+    }
+
     // (c) A second process of the same name receives no connection of the first.
     auto other = AudioClientMapping::CreateClient(1, pid, 48000, 256);
     if (!other) return 2;

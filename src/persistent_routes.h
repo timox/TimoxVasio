@@ -95,6 +95,19 @@ inline std::optional<RoutingEndpointType> OpenVirtualEndpointType(const std::str
     return port->direction == "input" ? RoutingEndpointType::VirtualInput : RoutingEndpointType::VirtualOutput;
 }
 
+// The type of a virtual port that a saved connection already uses, in its stored form <pid>@<processStart>.
+// The engine keeps that connection while its process lives, even after the process released the driver,
+// and removes it when the process exits: a graph that still holds it stays editable.
+inline std::optional<RoutingEndpointType> SavedVirtualEndpointType(const std::string& id,
+        const std::vector<AudioRoute>& savedRoutes) {
+    const auto port = Detail::parseVirtual(id);
+    if (!port || !port->processStart) return {};
+    if (std::none_of(savedRoutes.begin(), savedRoutes.end(), [&id](const AudioRoute& route) {
+            return route.sourceEndpointId == id || route.destinationEndpointId == id; }))
+        return {};
+    return port->direction == "input" ? RoutingEndpointType::VirtualInput : RoutingEndpointType::VirtualOutput;
+}
+
 inline std::string UnavailablePortError(const std::string& routeId, const std::string& port) {
     return "Connection " + routeId + " references an unavailable port: " + port;
 }
