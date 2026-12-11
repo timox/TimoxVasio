@@ -80,16 +80,18 @@ std::wstring tempPath(const wchar_t* suffix) {
         std::to_wstring(GetCurrentProcessId()) + suffix;
 }
 
-bool checkDormantMetadata(httplib::Client& client) {
+bool checkDormantMetadata(httplib::Client& client,
+        const std::string& destination = "virtual:TimoxVasio:424242@1:input:1",
+        std::uint32_t expectedPid = 424242, const std::string& expectedStart = "1") {
     const auto response = client.Get("/api/v1/state");
     if (!response || response->status != 200) return require(false, "dormant routing state is available");
     const auto payload = nlohmann::json::parse(response->body);
     const auto& ports = payload.at("routeEndpoints");
     const auto& physical = ports.at("physical:unplugged:input:2");
-    const auto& app = ports.at("virtual:TimoxVasio:424242@1:input:1");
+    const auto& app = ports.at(destination);
     return require(physical.at("driverId") == "unplugged" && physical.at("channel") == 2 &&
         physical.at("stereoPairId") == "stereo:physical:unplugged:input:1-2" &&
-        app.at("processId") == 424242 && app.at("processStart") == "1" && app.at("kind") == "virtual-input",
+        app.at("processId") == expectedPid && app.at("processStart") == expectedStart && app.at("kind") == "virtual-input",
         "dormant routes expose structured endpoints");
 }
 }
@@ -695,13 +697,11 @@ int wmain(int argc, wchar_t** argv) {
                     passed = require(cleared, "publisher disconnect removes its internal topology") && passed;
                 }
             }
-            if (routingClientManagerStarted) clients.Stop();
-            routingClientMapping.reset();
-            TerminateProcess(routingProcess.hProcess, 0);
-            WaitForSingleObject(routingProcess.hProcess, 3000);
-            CloseHandle(routingProcess.hThread);
-            CloseHandle(routingProcess.hProcess);
         }
+        // Keep the receiver open: the following recovery test removes hardware, not the ASIO client.
+        const auto receiverPid = childStarted ? routingProcess.dwProcessId : 424242u;
+        const auto receiverStart = routingClientMapping ? std::to_string(routingClientMapping->ProcessCreationTime()) : "1";
+        const auto receiverPort = "virtual:TimoxVasio:" + std::to_string(receiverPid) + "@" + receiverStart + ":input:9";
         nlohmann::json softwarePayload{{"physicalDriverId", nullptr}, {"sampleRate", 48000},
             {"bufferFrames", 256}, {"routes", nlohmann::json::array()},
             {"clockSource", {{"kind", "software"}}}};
@@ -756,18 +756,18 @@ int wmain(int argc, wchar_t** argv) {
         dormant.sampleRate = 96000;
         dormant.bufferFrames = 128;
         dormant.routes.push_back({"saved-hardware", "physical:unplugged:input:2",
-            "virtual:TimoxVasio:424242@1:input:1", 0.0, false});
+            receiverPort, 0.0, false});
         passed = require(controller.ApplyConfiguration(dormant).success, "fixture retains absent hardware route") && passed;
         softwarePayload["clockSource"] = {{"kind", "software"}};
         softwarePayload["sampleRate"] = 96000;
         softwarePayload["bufferFrames"] = 128;
         softwarePayload["routes"] = nlohmann::json::array({{{"id", "saved-hardware"},
             {"sourceEndpointId", "physical:unplugged:input:2"},
-            {"destinationEndpointId", "virtual:TimoxVasio:424242@1:input:1"},
+            {"destinationEndpointId", receiverPort},
             {"gainDb", 0.0}, {"mute", false}}});
         passed = require(clockCommand({{"id", "preserve-hardware"}, {"command", "configuration.apply"},
             {"payload", softwarePayload}}).value("success", false), "API preserves saved dormant hardware routes") && passed;
-        passed = checkDormantMetadata(client) && passed;
+        passed = checkDormantMetadata(client, receiverPort, receiverPid, receiverStart) && passed;
         // Mirror Control's transfer preparation: retain A's dormant routes while
         // discovering B. B lacks channel 2, so recovery must restore software
         // through the API even though A is absent from the physical inventory.
@@ -806,6 +806,14 @@ int wmain(int argc, wchar_t** argv) {
                 body["engine"]["sampleRate"] == 96000 && body["engine"]["bufferFrames"] == 128 &&
                 body["configuredRoutes"] == softwarePayload["routes"] && body["routes"].empty(),
                 "software recovery confirms the original source, format and every dormant route") && passed;
+        }
+        if (routingClientManagerStarted) clients.Stop();
+        routingClientMapping.reset();
+        if (childStarted) {
+            TerminateProcess(routingProcess.hProcess, 0);
+            WaitForSingleObject(routingProcess.hProcess, 3000);
+            CloseHandle(routingProcess.hThread);
+            CloseHandle(routingProcess.hProcess);
         }
         passed = require(clockCommand({{"id", "software-stop"}, {"command", "engine.stop"}}).value("success", false),
             "software engine stops through API") && passed;
