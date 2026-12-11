@@ -482,6 +482,29 @@ int wmain(int argc, wchar_t** argv) {
                             reports[0]["routes"].size() == 2 && reports[0]["routes"][1]["outputId"] == "cue",
                             "state retains the SCMixer source, master/cue buses and internal routes") && passed;
                     } else passed = false;
+                    for (const int count : {128, 256, 257}) {
+                        auto capacityReport = routingReport;
+                        capacityReport["revision"] = count + 10;
+                        capacityReport["sources"] = nlohmann::json::array();
+                        capacityReport["routes"] = nlohmann::json::array();
+                        for (int index = 0; index < count; ++index) {
+                            auto source = routingReport["sources"][0];
+                            source["id"] = "strip-" + std::to_string(index);
+                            source["inputChannels"] = count == 128
+                                ? nlohmann::json::array({index * 2 + 1, index * 2 + 2})
+                                : nlohmann::json::array({index % 256 + 1});
+                            capacityReport["sources"].push_back(source);
+                        }
+                        const auto reply = routingCommand({{"id", "capacity-" + std::to_string(count)},
+                            {"command", "client.routing.publish"}, {"payload", capacityReport}});
+                        passed = require(reply.value("success", false) == (count <= 256),
+                            "ConAPI accepts 128 stereo/256 mono strips and rejects 257 strips") && passed;
+                        if (count > 256) passed = require(reply.value("error", nlohmann::json{}).value("code", std::string{}) == "INVALID_CLIENT_ROUTING",
+                            "over-capacity publication fails validation before revision processing") && passed;
+                    }
+                    routingReport["revision"] = 300;
+                    passed = require(routingCommand({{"id", "restore-routing"}, {"command", "client.routing.publish"},
+                        {"payload", routingReport}}).value("success", false), "restore original routing after capacity checks") && passed;
                     auto invalidChannels = routingReport;
                     invalidChannels["sources"][0]["inputChannels"] = {257};
                     const auto invalidChannelsReply = routingCommand({{"id", "invalid-routing-channels"},
@@ -491,7 +514,7 @@ int wmain(int argc, wchar_t** argv) {
                         "ConAPI rejects channels outside the Timox ASIO range") && passed;
                     auto mismatchedProcess = routingReport;
                     mismatchedProcess["processName"] = "scsynth.exe";
-                    mismatchedProcess["revision"] = 2;
+                    mismatchedProcess["revision"] = 301;
                     const auto mismatchedProcessReply = routingCommand({{"id", "mismatched-routing-process"},
                         {"command", "client.routing.publish"}, {"payload", mismatchedProcess}});
                     passed = require(mismatchedProcessReply.value("success", false),

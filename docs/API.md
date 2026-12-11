@@ -362,7 +362,7 @@ vérifié. Les numéros de canaux commencent à 1 et les gains sont linéaires
 }
 ```
 
-SCMixer publie une entrée de `sources` par paire et par source, jusqu’à 64.
+SCMixer publie une entrée de `sources` par paire et par source, jusqu’à 256 sources (128 paires stéréo ou 256 sources mono). Les limites restent à 64 sorties et 4096 routes.
 L’`id` reprend l’identifiant interne stable de la paire et le `name` reprend
 son `displayName`. Un renommage ou un changement de canaux conserve l’`id`
 et déclenche un nouvel instantané avec une `revision` supérieure. L’ordre
