@@ -1591,7 +1591,7 @@ struct ControlApiServer::Impl {
                 !unsignedField(payload, "processId") || payload["processId"].get<std::uint64_t>() == 0 ||
                 payload["processId"].get<std::uint64_t>() > UINT32_MAX || !stringField(payload, "processName", 260) || (payload.contains("processStart") && !stringField(payload, "processStart", 32)) ||
                 !unsignedField(payload, "revision") || !payload.contains("sources") || !payload["sources"].is_array() ||
-                payload["sources"].empty() || payload["sources"].size() > 64 || !payload.contains("outputs") ||
+                payload["sources"].empty() || payload["sources"].size() > 256 || !payload.contains("outputs") ||
                 !payload["outputs"].is_array() || payload["outputs"].empty() || payload["outputs"].size() > 64 ||
                 !payload.contains("routes") || !payload["routes"].is_array() || payload["routes"].size() > 4096)
                 return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid client routing envelope", "validate");
