@@ -349,6 +349,11 @@ function App() {
         return { ...current, routes: current.routes.map(route => route.id === routeId
             ? { ...route, sourceEndpointId, destinationEndpointId } : route) };
     });
+    const removeRoutes = routeIds => updateRouting(current => {
+        if (configurationLocked || !current) return current;
+        const ids = new Set(routeIds);
+        return { ...current, routes: current.routes.filter(route => !ids.has(route.id)) };
+    });
     const addRoutes = routes => updateRouting(current => ({ ...current,
         routes: [...current.routes, ...routes.filter(route => bridgeConnectionAllowed(route.sourceEndpointId, route.destinationEndpointId)).map((route, index) => ({
             id: `route-${Date.now()}-${current.routes.length + index}`,
@@ -1065,7 +1070,7 @@ function App() {
                         onStartTestSignal={() => setTestSignal(true)}
                         onStopTestSignal={() => setTestSignal(false)}
                         confirmedRoutes={confirmedRoutes} activeRoutes={apiState?.routes || []}
-                        meters={meters} onToggleRoute={toggleRoute} onReconnectRoute={reconnectRoute} selectedRouteId={selectedRouteId}
+                        meters={meters} onToggleRoute={toggleRoute} onRemoveRoutes={removeRoutes} onReconnectRoute={reconnectRoute} selectedRouteId={selectedRouteId}
                         routeVisuals={routeVisuals} onChangeRouteVisual={updateRouteVisual}
                         onBulkChangeRouteVisuals={updateManyRouteVisuals}
                         onSelectRoute={setSelectedRouteId} onEditRoute={editRoute}

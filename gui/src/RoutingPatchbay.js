@@ -195,7 +195,7 @@ export default function RoutingPatchbay(props) {
     return <ReactFlowProvider><RoutingGraph {...props} /></ReactFlowProvider>;
 }
 
-function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], onToggleRoute, pwarClient,
+function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], onToggleRoute, onRemoveRoutes, pwarClient,
     clientRoutings = [], routingCapabilities, endpointIndex,
     testSignal, onAddSignalGenerator, onStartTestSignal = () => {}, onStopTestSignal = () => {},
     onReconnectRoute = () => {},
@@ -604,6 +604,12 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
             );
         }
         contextMenuSections.push({ heading: label, description: readOnly ? 'Internal routing reported by SCMixer.' : '', items });
+        // A process block leaves the graph with all its connections, in a single configuration change.
+        if (!readOnly && onRemoveRoutes && !['physical', 'wasapi', 'wasapiApp', 'testSignal'].includes(type))
+            contextMenuSections.push({ separator: true, items: [
+                { label: 'Remove process from graph', critical: true, disabled: disabled || contextNodeRoutes.length === 0,
+                    action: () => onRemoveRoutes(contextNodeRoutes.map(route => route.id)) }
+            ] });
     }
     if (contextRoute) {
         const { id, sourceEndpointId, destinationEndpointId, mute } = contextRoute;
