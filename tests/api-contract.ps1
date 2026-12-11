@@ -118,6 +118,9 @@ function New-StateFixture([hashtable]$Overrides) {
     $state
 }
 $client = @{ pid = 42; processName = 'AudioApp.exe'; processStart = '133000000000000000'; processCpuPercent = 6.25; processCpuWindowMs = 5000; inputChannels = @(); outputChannels = @(1); announcedInputChannels = 2; announcedOutputChannels = 2 }
+$client.timoxAware = $false
+$client.inputPorts = @(@{ id='virtual:TimoxVasio:42:input:1'; name='Micro'; direction='input'; channel=1; isOpen=$false; nameSource='manual' })
+$client.outputPorts = @()
 $profileGraph = @{ id = 'live-set'; name = 'Live set'; nodes = @(
         @{ id = 'daw'; type = 'asio-client'; targetApplication = 'AudioApp.exe'; inputChannels = 2; outputChannels = 2 },
         @{ id = 'out'; type = 'physical-output'; targetApplication = ''; inputChannels = 0; outputChannels = 2 });
@@ -144,7 +147,7 @@ $fixtures = @(
     @{ name = 'profile apply result'; value = @{ waitingForClientReset = $true; connectionCount = 1 } },
     @{ name = 'profile adaptation proposal'; value = @{ code = 'PROFILE_ADAPTATION_REQUIRED'; message = 'Channel counts differ'; proposalId = 'proposal-1'; nodes = @(@{ nodeId = 'daw'; inputChannels = @{ process = 2; imposed = 4 }; outputChannels = @{ process = 2; imposed = 4 } }) } },
     @{ name = 'profile process mismatch'; value = @{ code = 'PROFILE_PROCESS_MISMATCH'; message = 'Executable differs'; nodes = @(@{ nodeId = 'daw'; kind = 'process-name'; message = 'Other.exe is not AudioApp.exe' }) } },
-    @{ name = 'client routing publish with cables'; value = @{ id = 'publish-1'; command = 'client.routing.publish'; payload = @{ clientId = 'relay'; processId = 42; processName = 'relay.exe'; processStart = '133000000000000000'; revision = 1; sources = @(); outputs = @(); routes = @(); cables = @(@{ sourceEndpointId = 'virtual:TimoxVasio:42:output:1'; destinationEndpointId = 'virtual:TimoxVasio:43:input:1'; gainDb = 0; mute = $false }) } } },
+    @{ name = 'client routing publish with cables'; value = @{ id = 'publish-1'; command = 'client.routing.publish'; payload = @{ clientId = 'relay'; processId = 42; processName = 'relay.exe'; processStart = '133000000000000000'; revision = 1; sources = @(@{id='in';name='Input';inputChannels=@(1);gain=1;mute=$false}); outputs = @(@{id='out';name='Output';outputChannels=@(1);gain=1}); routes = @(); cables = @(@{ sourceEndpointId = 'virtual:TimoxVasio:42:output:1'; destinationEndpointId = 'virtual:TimoxVasio:43:input:1'; gainDb = 0; mute = $false }) } } },
     @{ name = 'routes contested event'; value = @{ event = 'routes.contested'; payload = @{ state = 'started'; sourceEndpointId = 'virtual:TimoxVasio:42:output:1'; destinationEndpointId = 'virtual:TimoxVasio:43:input:1'; alternations = 3; windowMs = 10000; origins = @(@{ kind = 'websocket'; connectionId = 1 }, @{ kind = 'engine' }) } } },
     @{ name = 'apply command'; value = @{ id = 'request-1'; command = 'configuration.apply'; payload = @{ physicalDriverId = 'driver-physical-1'; sampleRate = 48000; bufferFrames = 256; routes = @() } } },
     @{ name = 'apply command with default client channels'; value = @{ id = 'request-channels'; command = 'configuration.apply'; payload = @{ physicalDriverId = $null; sampleRate = $null; bufferFrames = $null; routes = @(); defaultClientChannels = @{ inputs = 2; outputs = 256 } } } },
@@ -224,5 +227,14 @@ if ($legacyStateAccepted) { throw 'Schema accepts a state that is not API 2.0' }
 $clientSchema = (Get-Content -LiteralPath $schemaPath -Raw | ConvertFrom-Json -AsHashtable).definitions.virtualDriver.properties.clients.items
 foreach ($property in 'processStart', 'announcedInputChannels', 'announcedOutputChannels') {
     if ($clientSchema.required -notcontains $property) { throw "virtualDrivers[].clients[] does not require $property" }
+}
+$rename = @{ id='rename'; command='client.port.rename'; payload=@{ processId=42; processStart='133000000000000000'; direction='input'; channel=1; name='Micro' } }
+if (!(($rename | ConvertTo-Json -Depth 8) | Test-Json -SchemaFile $schemaPath)) { throw 'Schema rejects port renaming' }
+foreach ($change in @(@{channel=0}, @{channel=257}, @{processStart='0'}, @{direction='bus'}, @{name=('x' * 129)})) {
+    $invalid = $rename.Clone(); $invalid.payload = $rename.payload.Clone()
+    foreach ($key in $change.Keys) { $invalid.payload[$key] = $change[$key] }
+    $accepted = $false
+    try { $accepted = ($invalid | ConvertTo-Json -Depth 8) | Test-Json -SchemaFile $schemaPath } catch { }
+    if ($accepted) { throw 'Schema accepts invalid port renaming' }
 }
 Write-Output 'PASS: documented HTTP/WebSocket contract and all schema fixtures.'

@@ -34,6 +34,15 @@ const destinationGroups = [
     ] }
 ];
 
+test('a manual API port name remains visible until a client publication replaces it', () => {
+    const port = { ...sourceGroups[0].endpoints[0], channel: 1, name: 'My master', nameSource: 'manual' };
+    const groups = [{ ...sourceGroups[0], clientPid: 42, endpoints: [port] }];
+    const report = { processId: 42, sources: [], outputs: [{ name: 'Master', outputChannels: [1] }] };
+    expect(clientRoutingGraph([report], groups, []).sources[0].endpoints[0].name).toBe('My master');
+    const published = [{ ...groups[0], endpoints: [{ ...port, name: 'Master', nameSource: 'client' }] }];
+    expect(clientRoutingGraph([report], published, []).sources[0].endpoints[0].name).toBe('Master · Out 1');
+});
+
 test('one physical ASIO block stacks hardware outputs above inputs and keeps its saved appearance', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const hardware = { physicalDriverId: 'device', physicalDriverName: 'SSL 12' };

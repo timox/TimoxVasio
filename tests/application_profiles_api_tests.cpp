@@ -429,6 +429,29 @@ int wmain(int argc, wchar_t** argv) {
                         return response;
                     };
                     routingReport["displayName"] = "Host - Track 1";
+                    const auto clientMetadata = [&]() {
+                        const auto response = client.Get("/api/v1/drivers");
+                        if (!response || response->status != 200) return nlohmann::json{};
+                        for (const auto& item : nlohmann::json::parse(response->body)["virtualDrivers"][0]["clients"])
+                            if (item["pid"] == routingProcess.dwProcessId) return item;
+                        return nlohmann::json{};
+                    };
+                    auto metadata = clientMetadata();
+                    passed = require(metadata.value("timoxAware", true) == false &&
+                        metadata.value("inputPorts", nlohmann::json::array()).size() == metadata["announcedInputChannels"] &&
+                        metadata["inputPorts"][0]["isOpen"] == false,
+                        "classic clients expose configured ports separately from open channels") && passed;
+                    auto rename = nlohmann::json{{"id", "rename-classic"}, {"command", "client.port.rename"},
+                        {"payload", {{"processId", routingProcess.dwProcessId}, {"processStart", metadata["processStart"]},
+                            {"direction", "output"}, {"channel", 1}, {"name", "My master"}}}};
+                    passed = require(routingCommand(rename).value("success", false), "API renames a classic client's port") && passed;
+                    metadata = clientMetadata();
+                    passed = require(metadata["outputPorts"][0]["name"] == "My master" &&
+                        metadata["outputPorts"][0]["nameSource"] == "manual" && metadata["timoxAware"] == false,
+                        "manual renaming does not make a classic client aware") && passed;
+                    rename["id"] = "rename-stale";
+                    rename["payload"]["processStart"] = "1";
+                    passed = require(!routingCommand(rename).value("success", true), "renaming rejects a reused PID") && passed;
                     routingReport["outputs"][0]["active"] = false;
                     routingReport["outputs"][0]["hostSide"] = "replacesTrackOutput";
                     bool publishedEvent = false;
@@ -438,6 +461,10 @@ int wmain(int argc, wchar_t** argv) {
                     passed = require(acceptedRouting.value("success", false),
                         "ConAPI accepts a full topology from an attached Timox ASIO process") && passed;
                     passed = require(publishedEvent, "ConAPI publication reaches WebSocket subscribers as client.routing.changed") && passed;
+                    metadata = clientMetadata();
+                    passed = require(metadata["timoxAware"] == true && metadata["outputPorts"][0]["name"] == "Master" &&
+                        metadata["outputPorts"][0]["nameSource"] == "client",
+                        "a routing publication makes the client aware and replaces manual port names") && passed;
                     const auto publishedState = client.Get("/api/v1/state");
                     if (publishedState && publishedState->status == 200) {
                         const auto reports = nlohmann::json::parse(publishedState->body)["clientRoutings"];

@@ -181,6 +181,7 @@ export const clientRoutingGraph = (reports, sourceGroups, destinationGroups) => 
         const ports = publications.flatMap(item => (input ? item.sources : item.outputs) || []);
         const channels = input ? 'inputChannels' : 'outputChannels';
         const endpoints = group.endpoints.map(endpoint => {
+            if (endpoint.nameSource === 'manual') return endpoint;
             const names = ports.filter(port => port[channels].includes(endpoint.channel)).map(port => port.active === false && report.attachment
                 ? (input ? 'IN : son de la piste du DAW' : 'OUT : reste sur la piste du DAW') : port.name);
             return names.length ? { ...endpoint, name: `${[...new Set(names)].join(' / ')} · ${input ? 'In' : 'Out'} ${endpoint.channel}` } : endpoint;
