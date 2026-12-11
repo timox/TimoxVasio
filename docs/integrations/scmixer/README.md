@@ -10,10 +10,10 @@ N n'est pas fixé à quatre : le contrat TimoxVasio est aligné sur les 256 cana
 
 L'activation structurelle initiale conserve son protocole existant : déclarer les ports avant d'attendre leur ouverture et restaurer la déclaration précédente en cas d'échec. Les actualisations simples des noms et niveaux suivent la confirmation DSP.
 
-## Correctif SCMixer
+## Code intégré dans SCMixer
 
-Le fichier `console-publication.patch` contient uniquement l'adaptation et ses tests, préparés contre les fichiers de travail SCMixer existants le 11 décembre 2026. `console-publication-files.json` fournit leurs empreintes avant/après. Ne pas remplacer un fichier dont l'empreinte initiale a changé ; réconcilier le patch avec ses modifications.
+L'adaptation est intégrée et publiée dans le dépôt SCMixer au commit [`9d36389`](https://github.com/timox/SCMixer/commit/9d36389610ec16d8dcc45dcc44c86047d7e9f478). Sa [documentation](https://github.com/timox/SCMixer/blob/9d36389610ec16d8dcc45dcc44c86047d7e9f478/docs/timoxvasio-console-publication.md) décrit le comportement et sa validation.
 
-Vérifier puis appliquer depuis le dépôt SCMixer avec `git apply --check <chemin-du-patch>` puis `git apply <chemin-du-patch>`. Exécuter dans `engine/` : `node --test tests/timoxvasio-client.test.js tests/engine-process.test.js` (62 tests).
+Le code se trouve dans `engine/src/runtime/timoxvasio-client.js` et `engine/src/runtime/engine-process.js`, avec leurs tests dans `engine/tests/`. La validation ciblée se lance depuis `SCMixer/engine/` : `node --test tests/timoxvasio-client.test.js tests/engine-process.test.js`.
 
-Le correctif ne constitue pas un installateur SCMixer. La copie actuellement installée diffère des sources utilisées : sa mise à jour nécessite une validation séparée. Aucun nouveau DSP ni composant Qt n'est ajouté.
+Aucune application manuelle d'un correctif n'est nécessaire. Les fichiers intermédiaires ont été retirés de TimoxVasio. Aucun nouveau DSP ni composant Qt n'est ajouté par cette adaptation.
