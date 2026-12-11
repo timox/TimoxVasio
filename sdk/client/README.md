@@ -28,9 +28,17 @@ attachment and audio generation acknowledgement, and exchange blocks. Keep alloc
 HTTP/WebSocket calls and waits outside the host's audio callback. Release the mapping
 when the client stops. See SC-VST's `session/Bridge.cpp` for a plug-in integration.
 
-The engine must already be running with a master clock. A compatible ASIO DLL must be
-loaded in the represented process for client discovery. A plug-in may use a dedicated
-relay process as its identity; its session handling belongs to that plug-in.
+The engine must already be running with a master clock. Client discovery opens the
+process's versioned shared-memory mapping; loading the ASIO DLL is not required.
+The transport identity is driver ID + PID + process creation time, not a plug-in
+instance. A plug-in uses a dedicated relay process to avoid sharing its rings with
+another insert or the host's ASIO driver. Its session handling belongs to the plug-in.
+
+See [the standalone client and VST3 proof](../../examples/sdk-proof/) for a consumer
+built separately from the engine. A generation is immutable: after replacement,
+the engine opens a new view rather than refreshing an already mapped old epoch.
+On shutdown, publish `Stopped`, retire the audio generation, then publish `Detached`
+before releasing the mapping. Destroying the mapping alone does not publish detachment.
 
 The SDK supplies the audio transport, not an HTTP/WebSocket client. Control integrations
 use the [API contract](../../api/openapi-v1.json), whose version is 2.0 despite the
@@ -38,3 +46,7 @@ use the [API contract](../../api/openapi-v1.json), whose version is 2.0 despite 
 names or instance slots for saved connections. Update the pinned revision and verify
 transport/API compatibility together. The shared-memory layout version is independent
 of the product and SDK versions.
+
+MIDI messages use system MIDI ports connected to the engine patchbay. The HTTP MIDI
+API configures and observes those routes; it does not inject arbitrary MIDI messages.
+Do not send MIDI bytes or audio samples over the control WebSocket.

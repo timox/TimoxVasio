@@ -22,18 +22,25 @@ function(timox_configure_windows_midi target backend)
             message(FATAL_ERROR "Windows SDK C++/WinRT headers are missing; set TIMOX_CPPWINRT_HEADERS")
         endif()
         set(midi2_projection "${CMAKE_BINARY_DIR}/generated/midi2-cppwinrt")
-        add_custom_command(OUTPUT "${midi2_projection}/winrt/Windows.Devices.Midi2.h"
-            COMMAND "${TIMOX_CPPWINRT}" -input sdk -input "${TIMOX_MIDI2_WINMD}" -output "${midi2_projection}"
-            DEPENDS "${TIMOX_MIDI2_WINMD}"
-            COMMENT "Generating the C++/WinRT projection for Windows MIDI Services...")
-        add_custom_target(Midi2Projection DEPENDS "${midi2_projection}/winrt/Windows.Devices.Midi2.h")
+        if(NOT TARGET Midi2Projection)
+            add_custom_command(OUTPUT "${midi2_projection}/winrt/Windows.Devices.Midi2.h"
+                COMMAND "${TIMOX_CPPWINRT}" -input sdk -input "${TIMOX_MIDI2_WINMD}" -output "${midi2_projection}"
+                DEPENDS "${TIMOX_MIDI2_WINMD}"
+                COMMENT "Generating the C++/WinRT projection for Windows MIDI Services...")
+            add_custom_target(Midi2Projection DEPENDS "${midi2_projection}/winrt/Windows.Devices.Midi2.h")
+        endif()
         add_dependencies(${target} Midi2Projection)
         set_source_files_properties("${backend}" PROPERTIES
             COMPILE_DEFINITIONS TIMOX_ENABLE_WINDOWS_MIDI_SERVICES=1
             COMPILE_OPTIONS "/bigobj;/permissive-")
         target_include_directories(${target} BEFORE PRIVATE "${midi2_projection}" "${TIMOX_CPPWINRT_HEADERS}")
         target_link_libraries(${target} PRIVATE windowsapp)
+        timox_stage_midi_runtime(${target})
+    endif()
+endfunction()
 
+# Static SDK clients need these files beside the final executable, not only beside the .lib.
+function(timox_stage_midi_runtime target)
         get_filename_component(midi_sdk_root "${TIMOX_MIDI2_WINMD}/../../.." ABSOLUTE)
         string(TOLOWER "${CMAKE_VS_PLATFORM_NAME}" midi_runtime_arch)
         if(midi_runtime_arch STREQUAL "arm64ec")
@@ -57,5 +64,4 @@ function(timox_configure_windows_midi target backend)
         else()
             message(STATUS "Windows MIDI Services will use the OS runtime; no app-local SDK runtime was found.")
         endif()
-    endif()
 endfunction()

@@ -940,6 +940,15 @@ if(WIN32)
     target_compile_definitions(WasapiBridgeApiTests PRIVATE CPPHTTPLIB_WEBSOCKET_MAX_PAYLOAD_LENGTH=1048576)
     target_link_libraries(WasapiBridgeApiTests PRIVATE ole32 oleaut32 winmm user32 ws2_32 bcrypt TimoxMidiPatchbay)
 
+    add_executable(SdkProofEngineHarness tests/sdk_proof_engine_harness.cpp ${api_test_sources}
+        ${SRC_DIR}/windows_midi_services_backend.cpp)
+    target_include_directories(SdkProofEngineHarness PRIVATE ${INCLUDE_DIR} ${SRC_DIR}
+        ${CMAKE_SOURCE_DIR}/vendor ${CMAKE_SOURCE_DIR}/vendor/cpp-httplib)
+    target_compile_definitions(SdkProofEngineHarness PRIVATE CPPHTTPLIB_WEBSOCKET_MAX_PAYLOAD_LENGTH=1048576
+        NOMINMAX WIN32_LEAN_AND_MEAN TIMOX_ENGINE_MIDI TIMOX_ENGINE_MIDI_CLOCK)
+    target_link_libraries(SdkProofEngineHarness PRIVATE ole32 oleaut32 winmm user32 ws2_32 bcrypt TimoxMidiPatchbay)
+    timox_configure_windows_midi(SdkProofEngineHarness "${SRC_DIR}/windows_midi_services_backend.cpp")
+
 
     add_executable(VasioClientManagerProbe
         ${CMAKE_SOURCE_DIR}/tests/vasio_client_manager_probe.cpp

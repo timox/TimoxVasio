@@ -968,6 +968,7 @@ struct ControlApiServer::Impl {
                         "TimoxVasio " + utf8(client.info.processName) + " In " + std::to_string(apiChannel),
                         "input", apiChannel));
                     inputs.back()["processStart"] = processStart;
+                    inputs.back()["processId"] = client.info.processId;
                 }
                 if (activeOutputs[channel / 64] & mask) {
                     outputChannels.push_back(apiChannel);
@@ -975,6 +976,7 @@ struct ControlApiServer::Impl {
                         "TimoxVasio " + utf8(client.info.processName) + " Out " + std::to_string(apiChannel),
                         "output", apiChannel));
                     outputs.back()["processStart"] = processStart;
+                    outputs.back()["processId"] = client.info.processId;
                 }
             }
             AudioClientMapping::StatusSnapshot clientStatus;
