@@ -640,12 +640,15 @@ struct ControlApiServer::Impl {
     struct ClientRouting {
         std::uint64_t connectionId; Json payload;
         std::unique_ptr<AttachmentWatch> watch;
+        std::uint64_t processStart = 0;
     };
     mutable std::mutex clientRoutingMutex;
     // Serialises publications from the stale check to the store, so a publication accepted by the
     // check cannot become stale before it is stored, whatever AddConnections takes in between.
     std::mutex publishMutex;
     std::unordered_map<std::string, ClientRouting> clientRoutings;
+    struct ManualPortNames { OpenedProcess process; std::map<std::string, std::string> names; };
+    std::unordered_map<std::string, ManualPortNames> manualPortNames;
     std::atomic<std::uint64_t> clientRoutingsRevision{0};
     std::atomic<std::uint64_t> nextWebSocketId{1};
     mutable ProcessCpuMonitor processCpu;
@@ -729,6 +732,12 @@ struct ControlApiServer::Impl {
                 if (it->second.watch && it->second.watch->exited) it = clientRoutings.erase(it);
                 else ++it;
             }
+            for (auto it = manualPortNames.begin(); it != manualPortNames.end();) {
+                DWORD code = 0;
+                if (!GetExitCodeProcess(it->second.process.handle, &code) || code != STILL_ACTIVE)
+                    it = manualPortNames.erase(it);
+                else ++it;
+            }
         }
         const auto derived = derivedEvents();
         // A correlated stereo pair that disappeared stops its measurement.
@@ -785,7 +794,7 @@ struct ControlApiServer::Impl {
             Json messages = Json::array();
             for (const auto& meter : controller.ReadMeters()) messages.push_back(meterEvent(meter));
             Json activity = Json::array();
-            const auto virtualDrivers = virtualDriversJson();
+            const auto virtualDrivers = virtualDriversJson(false);
             if (!virtualDrivers.empty())
                 for (const auto& client : virtualDrivers[0]["clients"])
                     activity.push_back({{"pid", client["pid"]}, {"processCpuPercent", client["processCpuPercent"]},
@@ -940,7 +949,7 @@ struct ControlApiServer::Impl {
         return result;
     }
 
-    Json virtualDriversJson() const {
+    Json virtualDriversJson(bool includePortMetadata = true) const {
         const auto attachedClients = clients.GetClientSnapshots();
         const auto state = controller.Snapshot();
         Json clientArray = Json::array();
@@ -959,6 +968,51 @@ struct ControlApiServer::Impl {
             const auto prefix = "virtual:TimoxVasio:" + std::to_string(client.info.processId) + ":";
             const auto processStart = std::to_string(client.mapping->ProcessCreationTime());
             const auto announced = client.mapping->AnnouncedChannels();
+            Json inputPorts = Json::array(), outputPorts = Json::array();
+            bool timoxAware = false;
+            if (includePortMetadata) {
+                std::lock_guard<std::mutex> lock(clientRoutingMutex);
+                const auto identity = std::to_string(client.info.processId) + "@" + processStart;
+                const auto manual = manualPortNames.find(identity);
+                std::vector<const Json*> reports;
+                for (const auto& [reportId, routing] : clientRoutings) {
+                    (void)reportId;
+                    if ((!routing.watch || !routing.watch->exited) && routing.payload["processId"] == client.info.processId &&
+                        routing.processStart == client.mapping->ProcessCreationTime()) reports.push_back(&routing.payload);
+                }
+                timoxAware = !reports.empty();
+                const auto ports = [&](bool input, long count, Json& result) {
+                    const std::string direction = input ? "input" : "output";
+                    for (long channel = 1; channel <= count && channel <= static_cast<long>(AudioClientMapping::kChannelCount); ++channel) {
+                        std::set<std::string> publishedNames;
+                        for (const auto* report : reports) {
+                            for (const auto& port : (*report)[input ? "sources" : "outputs"])
+                                for (const auto& number : port[input ? "inputChannels" : "outputChannels"])
+                                    if (number == channel) publishedNames.insert(port["name"].get<std::string>());
+                        }
+                        std::string name, source = "driver";
+                        for (const auto& published : publishedNames) {
+                            if (!name.empty()) name += " / ";
+                            name += published;
+                            source = "client";
+                        }
+                        const auto key = direction + ":" + std::to_string(channel);
+                        if (manual != manualPortNames.end()) {
+                            const auto alias = manual->second.names.find(key);
+                            if (alias != manual->second.names.end()) { name = alias->second; source = "manual"; }
+                        }
+                        if (name.empty()) name = "TimoxVasio " + std::string(input ? "In " : "Out ") + std::to_string(channel);
+                        auto item = endpoint(prefix + direction + ":" + std::to_string(channel), name, direction.c_str(), channel);
+                        item["processStart"] = processStart;
+                        item["nameSource"] = source;
+                        const auto index = static_cast<std::uint32_t>(channel - 1);
+                        item["isOpen"] = ((input ? activeInputs : activeOutputs)[index / 64] & (std::uint64_t{1} << (index % 64))) != 0;
+                        result.push_back(std::move(item));
+                    }
+                };
+                ports(true, announced.first, inputPorts);
+                ports(false, announced.second, outputPorts);
+            }
             for (std::uint32_t channel = 0; channel < AudioClientMapping::kChannelCount; ++channel) {
                 const auto apiChannel = static_cast<long>(channel + 1);
                 const auto mask = std::uint64_t{1} << (channel % 64);
@@ -968,6 +1022,7 @@ struct ControlApiServer::Impl {
                         "TimoxVasio " + utf8(client.info.processName) + " In " + std::to_string(apiChannel),
                         "input", apiChannel));
                     inputs.back()["processStart"] = processStart;
+                    if (channel < inputPorts.size()) inputs.back() = inputPorts[channel];
                     inputs.back()["processId"] = client.info.processId;
                 }
                 if (activeOutputs[channel / 64] & mask) {
@@ -976,6 +1031,7 @@ struct ControlApiServer::Impl {
                         "TimoxVasio " + utf8(client.info.processName) + " Out " + std::to_string(apiChannel),
                         "output", apiChannel));
                     outputs.back()["processStart"] = processStart;
+                    if (channel < outputPorts.size()) outputs.back() = outputPorts[channel];
                     outputs.back()["processId"] = client.info.processId;
                 }
             }
@@ -1016,6 +1072,7 @@ struct ControlApiServer::Impl {
                 // What the engine announces to this process (its own counts or the default): what profiles compare.
                 {"announcedInputChannels", announced.first},
                 {"announcedOutputChannels", announced.second},
+                {"timoxAware", timoxAware}, {"inputPorts", std::move(inputPorts)}, {"outputPorts", std::move(outputPorts)},
                 {"activity", std::move(activity)}});
         }
         processCpu.Retain(activePids);
@@ -1034,7 +1091,7 @@ struct ControlApiServer::Impl {
 
     Json stereoPairsJson() const {
         Json result = Json::array();
-        const auto virtualDrivers = virtualDriversJson();
+        const auto virtualDrivers = virtualDriversJson(false);
         if (virtualDrivers.empty()) return result;
         std::set<std::string> routedSources;
         for (const auto& route : controller.Snapshot().routes) routedSources.insert(route.sourceEndpointId);
@@ -1442,6 +1499,40 @@ struct ControlApiServer::Impl {
             !request.contains("command") || !request["command"].is_string())
             return errorEnvelope(id, "INVALID_CONFIGURATION", "Invalid request envelope", "validate");
         diagnostics.Write(EngineDiagnostics::Level::Debug, "api", "Received command " + request["command"].get<std::string>());
+        if (request["command"] == "client.port.rename") {
+            if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object())
+                return errorEnvelope(id, "INVALID_CLIENT_PORT", "Expected a port rename payload", "validate");
+            const auto& payload = request["payload"];
+            const auto unsignedField = [](const Json& value, const char* field) {
+                return value.contains(field) && (value[field].is_number_unsigned() ||
+                    (value[field].is_number_integer() && value[field].get<std::int64_t>() >= 0));
+            };
+            if (payload.size() != 5 || !unsignedField(payload, "processId") || !unsignedField(payload, "channel") ||
+                !payload.contains("processStart") || !payload["processStart"].is_string() ||
+                !payload.contains("direction") || (payload["direction"] != "input" && payload["direction"] != "output") ||
+                !payload.contains("name") || !payload["name"].is_string() || payload["name"].get_ref<const std::string&>().size() > 128)
+                return errorEnvelope(id, "INVALID_CLIENT_PORT", "Expected processId, processStart, direction, channel and name (0-128 bytes)", "validate");
+            const auto pid = payload["processId"].get<std::uint64_t>();
+            const auto channel = payload["channel"].get<std::uint64_t>();
+            const auto start = payload["processStart"].get<std::string>();
+            auto process = pid <= UINT32_MAX ? openRunningProcess(static_cast<std::uint32_t>(pid)) : std::nullopt;
+            const auto snapshots = clients.GetClientSnapshots();
+            if (!process || std::to_string(process->start) != start || !ResolveClient(snapshots, kVasioId, static_cast<std::uint32_t>(pid), process->start))
+                return errorEnvelope(id, "CLIENT_NOT_ATTACHED", "The exact process must be attached", "validate");
+            const auto* client = ResolveClient(snapshots, kVasioId, static_cast<std::uint32_t>(pid), process->start);
+            const auto counts = client->mapping->AnnouncedChannels();
+            const auto direction = payload["direction"].get<std::string>();
+            if (!channel || channel > static_cast<std::uint64_t>(direction == "input" ? counts.first : counts.second))
+                return errorEnvelope(id, "INVALID_CLIENT_PORT", "The channel is outside the configured I/O", "validate");
+            std::lock_guard<std::mutex> publication(publishMutex);
+            std::lock_guard<std::mutex> lock(clientRoutingMutex);
+            auto& names = manualPortNames[std::to_string(pid) + "@" + start];
+            if (!names.process.handle) names.process = std::move(*process);
+            const auto key = direction + ":" + std::to_string(channel);
+            const auto name = payload["name"].get<std::string>();
+            if (name.empty()) names.names.erase(key); else names.names[key] = name;
+            return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
+        }
         if (request["command"] == "client.routing.publish") {
             if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object())
                 return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Expected a complete routing payload", "validate");
@@ -1500,7 +1591,7 @@ struct ControlApiServer::Impl {
                 !unsignedField(payload, "processId") || payload["processId"].get<std::uint64_t>() == 0 ||
                 payload["processId"].get<std::uint64_t>() > UINT32_MAX || !stringField(payload, "processName", 260) || (payload.contains("processStart") && !stringField(payload, "processStart", 32)) ||
                 !unsignedField(payload, "revision") || !payload.contains("sources") || !payload["sources"].is_array() ||
-                payload["sources"].empty() || payload["sources"].size() > 64 || !payload.contains("outputs") ||
+                payload["sources"].empty() || payload["sources"].size() > 256 || !payload.contains("outputs") ||
                 !payload["outputs"].is_array() || payload["outputs"].empty() || payload["outputs"].size() > 64 ||
                 !payload.contains("routes") || !payload["routes"].is_array() || payload["routes"].size() > 4096)
                 return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid client routing envelope", "validate");
@@ -1660,7 +1751,8 @@ struct ControlApiServer::Impl {
             }
             {
                 std::lock_guard<std::mutex> lock(clientRoutingMutex);
-                clientRoutings[clientId] = ClientRouting{websocketId, std::move(stored), std::move(watch)};
+                manualPortNames.erase(std::to_string(processId) + "@" + std::to_string(process->mapping->ProcessCreationTime()));
+                clientRoutings[clientId] = ClientRouting{websocketId, std::move(stored), std::move(watch), process->mapping->ProcessCreationTime()};
                 ++clientRoutingsRevision;
             }
             return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};

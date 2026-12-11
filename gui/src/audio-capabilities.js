@@ -61,6 +61,7 @@ export const describeEndpoint = (value, index) => {
 
 // ASIO capacity is defined before createBuffers; opened channels only describe host usage.
 export const clientChannelEndpoints = (driver, client, direction) => {
+    if (Array.isArray(client[`${direction}Ports`])) return client[`${direction}Ports`];
     const existing = (driver[`${direction}Endpoints`] || []).filter(port =>
         describeEndpoint(port).processId === client.pid);
     const count = client[direction === 'input' ? 'announcedInputChannels' : 'announcedOutputChannels'];

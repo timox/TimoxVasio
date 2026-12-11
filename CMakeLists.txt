@@ -910,7 +910,7 @@ if(WIN32)
         ${CMAKE_SOURCE_DIR}/vendor
         ${CMAKE_SOURCE_DIR}/vendor/cpp-httplib
     )
-    target_compile_definitions(ApplicationProfilesApiTests PRIVATE CPPHTTPLIB_WEBSOCKET_MAX_PAYLOAD_LENGTH=1048576)
+    target_compile_definitions(ApplicationProfilesApiTests PRIVATE CPPHTTPLIB_WEBSOCKET_MAX_PAYLOAD_LENGTH=1048576 TIMOX_ISOLATED_API_TESTS)
     target_link_libraries(ApplicationProfilesApiTests PRIVATE
         ole32 oleaut32 winmm user32 ws2_32 bcrypt TimoxMidiPatchbay
     )

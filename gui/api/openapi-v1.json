@@ -503,7 +503,7 @@
               { "$ref": "#/components/schemas/Event" }
             ]
           },
-          "commands": ["engine.start", "engine.stop", "configuration.apply", "audio.correlation.start", "audio.correlation.stop", "audio.testSignal.start", "audio.testSignal.stop", "audio.recording.start", "audio.recording.stop", "client.routing.publish", "performance.measurements.set", "pwar.client.start", "pwar.client.stop"],
+          "commands": ["engine.start", "engine.stop", "configuration.apply", "audio.correlation.start", "audio.correlation.stop", "audio.testSignal.start", "audio.testSignal.stop", "audio.recording.start", "audio.recording.stop", "client.routing.publish", "client.port.rename", "performance.measurements.set", "pwar.client.start", "pwar.client.stop"],
           "events": ["engine.status", "devices.changed", "clients.activity", "audio.performance", "routes.changed", "routes.contested", "audio.meter", "audio.stereoPairs.changed", "audio.correlation", "audio.testSignal.changed", "audio.recording.changed", "client.routing.changed", "pwar.client.status", "connection.recovery.changed", "engine.error"]
         }
       }
@@ -514,6 +514,7 @@
       "MidiPatchbay": { "$ref": "./schemas/api-v1.json#/definitions/midiPatchbay" },
       "MidiConfiguration": { "$ref": "./schemas/api-v1.json#/definitions/midiConfiguration" },
       "State": { "$ref": "./schemas/api-v1.json#/definitions/state" },
+      "ClientPortRenameCommand": { "description": "Rename a configured I/O of an exact attached process. Empty name clears the manual override. A subsequent accepted routing publication clears all manual names for that process. Errors: INVALID_CLIENT_PORT, CLIENT_NOT_ATTACHED.", "$ref": "./schemas/api-v1.json#/definitions/clientPortRenameCommand" },
       "ClientRoutingReport": { "description": "Payload of the client.routing.publish WebSocket command and item of state.clientRoutings. Errors: INVALID_CLIENT_ROUTING, CLIENT_NOT_ATTACHED, STALE_CLIENT_ROUTING, ENDPOINT_UNAVAILABLE and INVALID_ROUTE_DIRECTION (a declared cable), ATTACHMENT_PROCESS_NOT_RUNNING (no running parent, declared plug-in process absent, reused or not an ancestor of the client, or host absent).", "allOf": [{ "$ref": "./schemas/api-v1.json#/definitions/clientRoutingReport" }] },
       "AttachedProcess": { "$ref": "./schemas/api-v1.json#/definitions/attachedProcess" },
       "PerformanceMeasurements": { "$ref": "./schemas/api-v1.json#/definitions/performanceMeasurements" },

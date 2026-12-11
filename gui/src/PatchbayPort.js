@@ -5,9 +5,10 @@ import { meterPeakDbfs } from './patchbay-rules';
 import { meterFraction, routeAllowed, signalPresent } from './audio-capabilities';
 
 const shortPortName = (endpoint, group) => {
+    if (endpoint.nameSource && endpoint.nameSource !== 'driver') return endpoint.name;
     const prefix = `${group.physicalDriverName} · `;
     if (group.physicalDriverName && endpoint.name.startsWith(prefix)) return endpoint.name.slice(prefix.length);
-    return endpoint.name.replace(/^TimoxVasio .+? (In|Out) (\d+)/, '$1 $2');
+    return endpoint.name.replace(/^TimoxVasio (?:.+? )?(In|Out) (\d+)/, '$1 $2');
 };
 
 function PatchbayPort({ group, endpoint, side, allLinkedDestinations, selectedSourceId, selectedKind, sourceKindOf, draggedSource, isConnectionAllowed, selectedRoute, disabled, selectSource, connect, meters, routingCapabilities }) {

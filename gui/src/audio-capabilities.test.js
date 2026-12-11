@@ -14,6 +14,8 @@ test('process ports follow configured ASIO counts before the host opens its buff
     expect(clientChannelEndpoints(driver, client, 'output')[0]).toBe(open);
     expect(clientChannelEndpoints(driver, { ...client, announcedInputChannels: 2 }, 'input')).toHaveLength(2);
     expect(clientChannelEndpoints(driver, { pid: 42 }, 'output')).toEqual([open]);
+    const named = [{ ...open, name: 'My master', nameSource: 'manual', isOpen: true }];
+    expect(clientChannelEndpoints(driver, { ...client, outputPorts: named }, 'output')).toBe(named);
 });
 
 test('engine capabilities take precedence over values from older engines', () => {

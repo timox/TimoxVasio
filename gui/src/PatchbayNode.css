@@ -33,11 +33,11 @@
     line-height: var(--text-kicker-line);
     letter-spacing: var(--tracking-badge);
 }
-.patchbay .patchbay-flow .hardware-sections .patchbay-port-heading {
+.patchbay .patchbay-flow .port-sections .patchbay-port-heading {
     background: var(--surface-inset);
     text-align: start;
 }
-.patchbay .patchbay-flow .hardware-sections .patchbay-node-inputs + .patchbay-node-outputs {
+.patchbay .patchbay-flow .port-sections .patchbay-node-inputs + .patchbay-node-outputs {
     border-block-start: var(--length-1) solid var(--border-subtle);
 }
 .patchbay .patchbay-flow .routing-type-badge { color: var(--block-tint, var(--routing-process)); background: var(--surface-card); }

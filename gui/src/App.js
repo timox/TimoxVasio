@@ -293,7 +293,7 @@ function App() {
                 ...virtualGroups('input')
             ]
         };
-    }, [apiState, configuration?.routes, softwareClock, bridgeGroups, signalGeneratorAdded, endpointIndex]);
+    }, [apiState, configuration?.routes, softwareClock, bridgeGroups, signalGeneratorAdded]);
 
     // The engine saves process ports as <pid>@<processStart>; live ports carry the pid alone.
     const liveClient = (driverId, pid) => apiState?.virtualDrivers.find(driver => driver.id === driverId)?.clients

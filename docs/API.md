@@ -64,6 +64,12 @@ Les réponses HTTP sont des objets JSON conformes à `definitions.state` ou `def
 
 Un client est identifié par `pid` et `processStart` (heure de création du processus en ticks FILETIME, chaîne décimale) ; `processName` n’est qu’un texte affiché, jamais une identité. `announcedInputChannels` et `announcedOutputChannels` donnent les nombres de canaux que le moteur annonce à ce processus : ceux d’un profil appliqué tant que le processus vit, sinon `defaultClientChannels` (0 seulement avant la première annonce).
 
+Depuis le moteur 1.3.8, `inputPorts` et `outputPorts` énumèrent tous les I/O configurés, même non ouverts, avec `name`, `nameSource` (`driver`, `manual`, `client`) et `isOpen`. Les listes `inputChannels`/`outputChannels` restent les canaux ouverts observés par le pilote. ASIO ne révèle pas les routes internes de l'application.
+
+`timoxAware` vaut `true` tant qu'une publication `client.routing.publish` acceptée existe pour ce processus précis ; sinon le client est classique (`false`). Les routes publiées restent dans `clientRoutings` ; aucune route interne n'est supposée. Chaque publication acceptée efface les renommages manuels de ce processus et donne priorité aux noms publiés, puis aux noms génériques pour les canaux non nommés.
+
+Renommage via le WebSocket : `{"id":"rename-1","command":"client.port.rename","payload":{"processId":42,"processStart":"134414297741060154","direction":"input","channel":1,"name":"Micro chant"}}`. Le processus exact doit être attaché et le canal configuré, ouvert ou non. `name` accepte 128 octets UTF-8 ; vide, il retire le renommage. Ce nom d'affichage survit à la recréation des buffers, mais pas à la fin du processus, au redémarrage du moteur ou à sa prochaine publication. Il ne modifie aucun bus ni route audio. Les noms et leur origine sont diffusés dans `state`, `drivers` et `devices.changed`. Erreurs : `INVALID_CLIENT_PORT`, `CLIENT_NOT_ATTACHED`.
+
 Le snapshot expose aussi `nativeAudio` en lecture seule. `enabled` décrit
 l'intention du contrôleur ; `state` vaut `disabled`, `starting`, `running`,
 `unavailable`, `denied`, `ownedElsewhere`, `removed` ou `failed`. Un état conservé
@@ -356,7 +362,7 @@ vérifié. Les numéros de canaux commencent à 1 et les gains sont linéaires
 }
 ```
 
-SCMixer publie une entrée de `sources` par paire et par source, jusqu’à 64.
+SCMixer publie une entrée de `sources` par paire et par source, jusqu’à 256 sources (128 paires stéréo ou 256 sources mono). Les limites restent à 64 sorties et 4096 routes.
 L’`id` reprend l’identifiant interne stable de la paire et le `name` reprend
 son `displayName`. Un renommage ou un changement de canaux conserve l’`id`
 et déclenche un nouvel instantané avec une `revision` supérieure. L’ordre
