@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const tokens = require('./tokens.json');
-const reference = require('../../artifacts/Gui-Design-System/tokens.json');
+const reference = require('../../../design/design-system/tokens.json');
 const { contrastPairs } = require('./contrast-audit.cjs');
 const { generateTokens } = require('./generate-tokens.cjs');
 

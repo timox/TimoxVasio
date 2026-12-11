@@ -22,6 +22,9 @@ The 1.2.8 driver installs to `C:\Program Files\Steinberg\VirtualASIO\1.2.8\Timox
 - If a file is missing or its hash differs, stop packaging and rebuild the relevant component.
 - `gui\dist\win-unpacked\resources\backend\TimoxVirtualAsioEngine.exe` is a control copy, not a separate deliverable.
 
+## Design system
+- Before changing the interface, read `design/LISEZMOI.md`: the reference design system lives in `design/design-system/`, the application theme in `gui/src/theme/`, and `gui/src/theme/design-tokens.test.js` keeps them aligned.
+
 ## Mandatory interface rule
 - The left navigation contains sections and global state/actions only. Never place contextual process, channel, connection, or selection details there.
 - Routing object actions originate in the context menu of the background, process, or cable. Their detail forms open in modal dialogs.
