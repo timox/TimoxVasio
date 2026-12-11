@@ -44,7 +44,19 @@ struct MidiClockLearnBinding {
     std::optional<std::uint8_t> data2;
 };
 
+struct MidiBridgePortConfig {
+    std::string id;
+    std::string name;
+    std::string portId;
+};
+
+struct MidiBridgeConfiguration {
+    bool enabled = false;
+    std::vector<MidiBridgePortConfig> ports;
+};
+
 struct MidiPatchbayConfiguration {
+    MidiBridgeConfiguration bridge;
     std::vector<MidiVirtualPortConfig> virtualPorts;
     std::vector<MidiRoute> routes;
     double engineClockBpm = 120.0;  // 20..300; the clock starts stopped
@@ -62,8 +74,8 @@ struct MidiMessageSnapshot {
 struct MidiPortStatus {
     std::string id;
     std::string name;
-    std::string kind;              // "virtual" or "port"
-    std::string endpointId;        // "port" only
+    std::string kind;              // "virtual", "port" or "bridge"
+    std::string endpointId;        // native endpoint id, or bridge bound port id
     std::string endpointName;      // "port" only
     std::string framework;         // modern Windows MIDI Services framework
     std::string endpointTransport; // Windows MIDI Services transport code
@@ -168,6 +180,7 @@ std::string Encode(const MidiPatchbayConfiguration& configuration);
 class MidiPatchbay final {
 public:
     static constexpr const char* kVirtualPrefix = "midi:virtual:";
+    static constexpr const char* kBridgePrefix = "midi:bridge:";
     static constexpr const char* kPortPrefix = "midi:port:";
     static constexpr const char* kEngineClockPort = "midi:clock:engine";
 
@@ -230,8 +243,9 @@ private:
     };
 
     MidiApplyResult ApplyLocked(const MidiPatchbayConfiguration& configuration, bool onlyMonitorsChanged = false);
-    void OnReceive(std::uint64_t cookie, const std::uint32_t* words, std::size_t count) noexcept;
-    void Route(const Runtime& runtime, std::uint64_t cookie, const std::uint32_t* words, std::size_t count) noexcept;
+    void OnReceive(std::uint64_t cookie, const std::uint32_t* words, std::size_t count, std::int64_t hostNs) noexcept;
+    void Route(const Runtime& runtime, std::uint64_t cookie, const std::uint32_t* words, std::size_t count,
+        std::int64_t hostNs) noexcept;
     void EmitEngineClock(const Runtime& runtime, std::uint32_t word, std::int64_t atHostNs) noexcept;
     void ClockThread();
     bool Save(const MidiPatchbayConfiguration& configuration, std::string& error) const;

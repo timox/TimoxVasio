@@ -4,10 +4,21 @@
 
 The engine connects MIDI 1.0 ports to each other, like a hardware patchbay. It uses **Windows MIDI Services** (preview 12) but stays **MIDI 1.0 only**: only MIDI 1.0 devices are listed, MIDI 2.0 endpoints are ignored, and only MIDI 1.0 messages travel. ASIO does not carry MIDI: these ports are separate from the audio driver.
 
+## Audio–MIDI time bridge
+
+The bridge is an **optional virtual MIDI router** on the boundary of the synchronized domain in the MIDI graph. Ordinary devices and applications remain outside. Assign their ports using the module's context menu: each binding exposes an internal port without creating another Windows device. Connect the internal ports to route through the domain. Assignment links show boundary crossings; they are not additional MIDI routes.
+
+On ingress, the message and Windows timestamp are encapsulated with a sample position and the current audio reference generation. On egress, the message is decoded and ordinary MIDI delivery is scheduled against that same reference. Internal routes retain filtering, transposition and channel remapping. Late events are emitted immediately: live playing never waits for an audio block.
+
+Ordinary direct MIDI routes remain independent. Disabling the module retains its bindings and routes but suspends synchronized crossings. Without a running audio reference it waits; incoming live events are not retained for later playback. Direct routes continue. Disconnect internal routes before removing a binding they use.
+
+The optional configuration is `bridge: { enabled, ports: [{ id, name, portId }] }`; omission preserves legacy direct routing. Missing external ports retain inactive bindings until they return. The bridge does not guarantee when an external device produces sound: USB/DIN and synthesis latencies still require measurement. Builds configured with `TIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF` still omit the module.
+
 ## Ports
 
 | Id | Role |
 |---|---|
+| `midi:bridge:<id>` | Internal representation of an assigned ordinary port. Status `endpointId` identifies the bound external port. |
 | `midi:virtual:<id>` | Application port created by the engine, one per application: "<name> In" (the application sends to the patchbay) and "<name> Out" (the patchbay sends to the application), each switchable on its own. |
 | `midi:port:<group>:<Windows id>` | One port of a MIDI 1.0 device (USB interface or existing MIDI 1.0 driver). Native MIDI 2.0 endpoints (MIDI 2.0 devices, network MIDI 2.0, other applications' virtual ports) are not offered. |
 

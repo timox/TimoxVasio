@@ -2,6 +2,14 @@
 // configuration, BPM widget storage. The engine owns ports, routes and
 // observations; this file only presents them.
 
+export const BRIDGE_PREFIX = 'midi:bridge:';
+export const MIDI_ROUTER_NODE = 'midi-router';
+export const MIDI_DOMAIN_NODE = 'midi-synchronized-domain';
+export const bridgeNodeId = id => `midi-alias:${id}`;
+export const validMidiRoute = (source, destination) => source !== destination &&
+    (source.startsWith(BRIDGE_PREFIX) ? destination.startsWith(BRIDGE_PREFIX)
+        : destination.startsWith(BRIDGE_PREFIX) ? source === ENGINE_CLOCK_PORT : true);
+
 export const VIRTUAL_PREFIX = 'midi:virtual:';
 export const PORT_PREFIX = 'midi:port:';
 export const ENGINE_CLOCK_PORT = 'midi:clock:engine';
@@ -88,6 +96,13 @@ export function buildMidiNodes(midi) {
         if (port.kind === 'engineClock') {
             nodes.push({ id: ENGINE_CLOCK_NODE, kind: 'engineClock', label: 'Engine clock', resourceId: 'engine',
                 ports: [{ id: port.id, name: 'Clock out', side: 'source', portRef: port }] });
+        } else if (port.kind === 'bridge') {
+            nodes.push({ id: bridgeNodeId(port.id.slice(BRIDGE_PREFIX.length)), kind: 'bridge', label: port.name, offline: port.online !== true,
+                ports: [
+                    ...(port.destination ? [{ id: port.id, name: port.name, side: 'destination', portRef: port }] : []),
+                    ...(port.source ? [{ id: port.id, name: port.name, side: 'source', portRef: port }] : []),
+                    ...(!port.source && !port.destination ? [{ id: port.id, name: `${port.name} (unavailable)`, side: 'absent', portRef: port }] : [])
+                ] });
         } else if (port.kind === 'virtual') {
             const id = port.id.slice(VIRTUAL_PREFIX.length);
             nodes.push({ id: applicationNodeId(id), kind: 'application', role: 'loopback', label: port.name || id, resourceId: id,
@@ -120,7 +135,7 @@ export function buildMidiNodes(midi) {
 }
 
 export function midiEndpointBadge(node, roleOverride) {
-    if (node.kind === 'linkBridge') return 'Bridge';
+    if (node.kind === 'bridge' || node.kind === 'router' || node.kind === 'linkBridge') return 'Bridge';
     if (node.kind === 'process') return 'App';
     if (node.role === 'loopback' || node.ports.some(({ portRef }) => portRef.transport === 'BLOOP')) return 'Loop';
     if (roleOverride === 'Passthru' || roleOverride === 'Device') return roleOverride;
@@ -225,6 +240,7 @@ export const emptyConfiguration = () => ({ virtualPorts: [], routes: [] });
 
 export function withRoute(configuration, source, destination, now) {
     const current = configuration || emptyConfiguration();
+    if (!validMidiRoute(source, destination)) return current;
     if (current.routes.some(route => route.source === source && route.destination === destination)) return current;
     return { ...current, routes: [...current.routes, { id: newRouteId(current, now), source, destination, enabled: true }] };
 }
@@ -287,6 +303,8 @@ export function referenceClockLabel(referenceClock) {
 }
 
 export function defaultPosition(node, index) {
+    if (node.kind === 'router') return { x: 400, y: -400 };
+    if (node.kind === 'bridge') return { x: 400, y: index * 160 };
     if (node.kind === 'linkBridge') return { x: -340, y: -170 };
     if (node.kind === 'process') return { x: -340, y: 20 + index * 110 };
     if (node.kind === 'widget') return { x: 400 + index * 360, y: -170 };

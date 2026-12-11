@@ -79,3 +79,15 @@
 .midi-monitor-table code { color: var(--text-secondary); }
 
 .midi-reference-clock { margin-top: var(--spacing-2px); font-size: var(--text-caption); }
+
+.midi-synchronized-domain {
+    position: absolute;
+    inset: 0;
+    border: 2px dashed var(--cable-muted);
+    border-radius: var(--space-3);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    padding: var(--space-3);
+    box-sizing: border-box;
+    color: var(--text-muted);
+}
+.midi-router-node { border-color: var(--cable-muted); }

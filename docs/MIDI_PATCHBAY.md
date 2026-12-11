@@ -4,10 +4,21 @@
 
 Le moteur relie des ports MIDI 1.0 entre eux, comme un patch bay matériel. Il s'appuie sur **Windows MIDI Services** (préversion 12) mais reste **exclusivement MIDI 1.0** : seuls les appareils MIDI 1.0 sont listés, les endpoints MIDI 2.0 sont ignorés, et seuls les messages MIDI 1.0 circulent. ASIO ne transporte pas le MIDI : ces ports sont distincts du pilote audio.
 
+## Bridge temporel audio–MIDI
+
+Le bridge est un **routeur MIDI virtuel facultatif**, représenté sur la frontière du domaine synchronisé dans le graphe MIDI. Les appareils et applications MIDI ordinaires restent à l'extérieur. Depuis le menu contextuel du module, affecter leurs ports au bridge : chaque affectation expose un port interne, sans créer de périphérique Windows supplémentaire. Câbler ensuite ces ports internes entre eux. Les liens d'affectation matérialisent les passages de frontière ; ils ne sont pas des routes MIDI supplémentaires.
+
+À l'entrée, le message et son horodatage Windows sont encapsulés avec une position en échantillons et la génération de la référence audio courante. À la sortie, le message est décapsulé et son émission MIDI ordinaire programmée avec la même référence. Les filtres, transpositions et changements de canal restent applicables aux connexions internes. Les événements déjà en retard partent immédiatement : aucun bloc audio d'attente n'est ajouté au jeu en direct.
+
+Les connexions directes entre ports ordinaires restent indépendantes du bridge. Désactiver le module conserve ses affectations et ses connexions, mais suspend ses passages synchronisés. Sans référence audio en marche, il attend ; les événements entrants ne sont pas conservés pour une lecture ultérieure. Les connexions directes continuent. Une affectation utilisée par une connexion interne doit être déconnectée avant sa suppression.
+
+La configuration optionnelle est `bridge: { enabled, ports: [{ id, name, portId }] }` ; son absence conserve les anciens routages directs. Les ports absents restent affectés et inactifs jusqu'à leur retour. La synchronisation ne garantit pas l'instant où un appareil externe produira du son : les latences USB/DIN et de synthèse restent à mesurer. Le module reste absent des builds configurés avec `TIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF`.
+
 ## Ports
 
 | Identifiant | Rôle |
 |---|---|
+| `midi:bridge:<id>` | Représentation interne d'un port ordinaire affecté au routeur virtuel. Son identifiant externe est indiqué par `endpointId` dans le statut. |
 | `midi:virtual:<id>` | Port d'application créé par le moteur, un par application : « <nom> In » (l'appli envoie au patch bay) et « <nom> Out » (le patch bay envoie à l'appli), chacun activable séparément. |
 | `midi:port:<groupe>:<id Windows>` | Un port d'un appareil MIDI 1.0 (interface USB ou pilote MIDI 1.0 existant). Les endpoints MIDI 2.0 natifs (appareils MIDI 2.0, réseau MIDI 2.0, ports virtuels d'autres applications) ne sont pas proposés. |
 

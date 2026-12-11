@@ -24,6 +24,7 @@ public:
         std::vector<std::int64_t> sentAt;  // 0 = sent immediately
         std::set<std::string> failOpen;
         bool failVirtual = false;
+        std::function<void()> afterSend;
         ReceiveHandler handler;
     };
     explicit FakeBackend(State& state) : state_(state) {}
@@ -49,11 +50,13 @@ public:
     bool Send(std::uint64_t cookie, const std::uint32_t* words, std::size_t count) noexcept override {
         state_.sent.push_back({cookie, std::vector<std::uint32_t>(words, words + count)});
         state_.sentAt.push_back(0);
+        if (state_.afterSend) state_.afterSend();
         return true;
     }
     bool SendAt(std::uint64_t cookie, const std::uint32_t* words, std::size_t count, std::int64_t at) noexcept override {
         state_.sent.push_back({cookie, std::vector<std::uint32_t>(words, words + count)});
         state_.sentAt.push_back(at);
+        if (state_.afterSend) state_.afterSend();
         return true;
     }
 private:
@@ -116,24 +119,24 @@ bool testApplyRoutesAndPersists() {
     // DAW channel 1 goes to the synth on channel 2; channel 2 is filtered out.
     // Every DAW message also reaches port 2 of the multi-port interface (group 2).
     const std::uint32_t ch1 = 0x20903C64u, ch2 = 0x20913C64u;
-    state.handler(daw, &ch1, 1);
+    state.handler(daw, &ch1, 1, 0);
     CHECK(state.sent.size() == 2);
     CHECK(state.sent[0].first == synth && state.sent[0].second[0] == 0x20913C64u);
     CHECK(state.sent[1].first == multi && state.sent[1].second[0] == 0x21903C64u);
-    state.handler(daw, &ch2, 1);
+    state.handler(daw, &ch2, 1, 0);
     CHECK(state.sent.size() == 3 && state.sent[2].first == multi);
 
     // Keyboard to DAW. Another group of the same endpoint is another port.
-    state.handler(keys, &ch2, 1);
+    state.handler(keys, &ch2, 1, 0);
     CHECK(state.sent.size() == 4 && state.sent[3].first == dawOut && state.sent[3].second[0] == ch2);
     const std::uint32_t otherGroup = 0x23913C64u;
-    state.handler(keys, &otherGroup, 1);
+    state.handler(keys, &otherGroup, 1, 0);
     CHECK(state.sent.size() == 4);
     // MIDI 2.0 messages are never carried.
     const std::uint32_t midi2Note[] = {0x40923C00u, 0xFFFF0000u};
-    state.handler(keys, midi2Note, 2);
+    state.handler(keys, midi2Note, 2, 0);
     CHECK(state.sent.size() == 4);
-    state.handler(keys, &ch1, 1);
+    state.handler(keys, &ch1, 1, 0);
     CHECK(state.sent.size() == 5 && state.sent[4].second[0] == ch1);
 
     const auto snapshot = patchbay.Snapshot();
@@ -193,7 +196,7 @@ bool testReapplyKeepsConnectionsAndHotplugReopens() {
     CHECK(daw && !cookieOf(state, "usb-keys"));
 
     const std::uint32_t note = 0x20903C64u;
-    state.handler(daw, &note, 1);
+    state.handler(daw, &note, 1, 0);
     // Same configuration: the virtual port is not recreated (apps keep it open)
     // and its traffic counters are kept.
     CHECK(patchbay.Apply(configuration).success);
@@ -229,7 +232,7 @@ bool testMonitorReceivesClockWithoutRoute() {
     const auto cookie = cookieOf(state, "usb-multi");
     CHECK(cookie && state.open.size() == 1);
     const std::uint32_t tick = 0x11F80000u;
-    state.handler(cookie, &tick, 1);
+    state.handler(cookie, &tick, 1, 0);
     patchbay.Refresh(false);
     const auto snapshot = patchbay.Snapshot();
     const auto port = std::find_if(snapshot.ports.begin(), snapshot.ports.end(),
@@ -244,7 +247,7 @@ bool testMonitorReceivesClockWithoutRoute() {
     CHECK(midi_patchbay_json::Decode(R"({"virtualPorts":[],"routes":[{"id":"keys","source":"midi:port:1:usb-keys","destination":"midi:port:1:usb-synth"}]})", configuration, error));
     CHECK(patchbay.Apply(configuration, false).success);
     const std::uint32_t note = 0x20903C64u;
-    state.handler(cookieOf(state, "usb-keys"), &note, 1);
+    state.handler(cookieOf(state, "usb-keys"), &note, 1, 0);
     patchbay.Refresh(false, std::set<std::string>{id});
     CHECK(patchbay.Snapshot().routes.front().forwarded == 1);
     patchbay.Refresh(false, std::set<std::string>{});
@@ -302,7 +305,7 @@ bool testInAndOutAreSwitchedIndependently() {
         if (port.id == "midi:virtual:daw") CHECK(port.source && !port.destination && port.outputEndpointId.empty());
     const std::uint32_t note = 0x20903C64u;
     const auto keys = cookieOf(state, "usb-keys");
-    state.handler(keys, &note, 1);
+    state.handler(keys, &note, 1, 0);
     CHECK(state.sent.empty());
 
     // Out back on, In off: In goes away, Out is created again.
@@ -443,12 +446,12 @@ bool testClockIsToldApartFromActivity() {
     // The keyboard is a clock source at 120 BPM: 24 ticks per quarter note.
     const std::uint32_t tick = 0x10F80000u, start = 0x10FA0000u, sensing = 0x10FE0000u, note = 0x20903C64u;
     const std::int64_t interval = 60'000'000'000LL / (120 * 24);
-    state.handler(keys, &start, 1);
+    state.handler(keys, &start, 1, 0);
     for (int i = 0; i < 48; ++i) {
         gSteadyNs += interval;
-        state.handler(keys, &tick, 1);
+        state.handler(keys, &tick, 1, 0);
     }
-    state.handler(keys, &sensing, 1);
+    state.handler(keys, &sensing, 1, 0);
     auto snapshot = patchbay.Snapshot();
     auto port = findPort(snapshot, "midi:port:1:usb-keys");
     CHECK(port && port->clockTicks == 48 && port->clockRunning && port->clockBpm == 120.0);
@@ -460,15 +463,15 @@ bool testClockIsToldApartFromActivity() {
     auto daw = findPort(snapshot, "midi:virtual:daw");
     CHECK(daw && daw->sent == 50 && daw->clockTicks == 0);
     gSteadyNs += interval;
-    state.handler(dawIn, &tick, 1);
+    state.handler(dawIn, &tick, 1, 0);
     gSteadyNs += interval;
-    state.handler(dawIn, &tick, 1);
+    state.handler(dawIn, &tick, 1, 0);
     snapshot = patchbay.Snapshot();
     daw = findPort(snapshot, "midi:virtual:daw");
     CHECK(daw->clockRunning && daw->clockEchoSuspected && daw->activity == 0);
 
     // A note is activity; one second without ticks stops the clock.
-    state.handler(dawIn, &note, 1);
+    state.handler(dawIn, &note, 1, 0);
     gSteadyNs += 2'000'000'000;
     snapshot = patchbay.Snapshot();
     port = findPort(snapshot, "midi:port:1:usb-keys");
@@ -562,7 +565,7 @@ bool testEngineClockFollowsTheSoundCard() {
         gSteadyNs += 60'000'000'000LL / (120 * 24);
         card.Advance(gSteadyNs);
         patchbay.PumpClock(gSteadyNs);
-        state.handler(keys, &keyTick, 1);
+        state.handler(keys, &keyTick, 1, 0);
     }
     const auto snapshot = patchbay.Snapshot();
     const auto keysPort = findPort(snapshot, "midi:port:1:usb-keys");
@@ -604,11 +607,11 @@ bool testEngineClockCanFollowExternalMidiClock() {
     CHECK(patchbay.Apply(configuration).success);
     const auto keys = cookieOf(state, "usb-keys");
     const std::uint32_t start = 0x10FA0000u, tick = 0x10F80000u;
-    state.handler(keys, &start, 1);
+    state.handler(keys, &start, 1, 0);
     for (int i = 0; i < 36; ++i) {
         gSteadyNs += 20'833'333;
         card.Advance(gSteadyNs);
-        state.handler(keys, &tick, 1);
+        state.handler(keys, &tick, 1, 0);
     }
     patchbay.PumpClock(gSteadyNs);
     const auto snapshot = patchbay.Snapshot();
@@ -628,8 +631,8 @@ bool testIntegratedLinkModes() {
     CHECK(patchbay.SetEngineClock({}, "", "mixxx-link:midi:port:1:usb-keys").success);
     const auto keys = cookieOf(state, "usb-keys");
     const std::uint32_t bpm = 0x209F344Eu, beat = 0x209F3264u;
-    state.handler(keys, &bpm, 1);
-    state.handler(keys, &beat, 1);
+    state.handler(keys, &bpm, 1, 0);
+    state.handler(keys, &beat, 1, 0);
     patchbay.PumpClock(gSteadyNs);
     auto clock = patchbay.Snapshot().engineClock;
     CHECK(clock.mode == "mixxx-link" && clock.source == "midi:port:1:usb-keys");
@@ -657,25 +660,25 @@ bool testMidiLearnCapturesMultipleClockSignals() {
     auto keys = cookieOf(state, "usb-keys");
     // Mixxx Clock commonly emits a channel-16 CC (controller 0, value 127) as its beat signal.
     const std::uint32_t beat = 0x20BF007Fu, start = 0x10FA0000u, stop = 0x10FC0000u;
-    state.handler(keys, &beat, 1);
+    state.handler(keys, &beat, 1, 0);
     CHECK(patchbay.Snapshot().engineClock.learningSlot == "beat");
     CHECK(patchbay.CommitMidiClockLearn("beat").success);
     CHECK(patchbay.BeginMidiClockLearn("start", "midi:port:1:usb-keys").success);
-    state.handler(keys, &start, 1);
+    state.handler(keys, &start, 1, 0);
     CHECK(patchbay.CommitMidiClockLearn("start").success);
     CHECK(patchbay.BeginMidiClockLearn("stop", "midi:port:1:usb-keys").success);
-    state.handler(keys, &stop, 1);
+    state.handler(keys, &stop, 1, 0);
     CHECK(patchbay.CommitMidiClockLearn("stop").success);
     auto snapshot = patchbay.Snapshot();
     CHECK(snapshot.engineClock.mode == "midi-learn" && snapshot.engineClock.learnedSignals.size() == 3);
     CHECK(!patchbay.SetEngineClock(std::nullopt, "start").success);
     CHECK(!patchbay.SetEngineClock(std::nullopt, "stop").success);
     keys = cookieOf(state, "usb-keys");
-    state.handler(keys, &start, 1);
+    state.handler(keys, &start, 1, 0);
     for (int i = 0; i < 3; ++i) {
         gSteadyNs += 500'000'000;
         card.Advance(gSteadyNs);
-        state.handler(keys, &beat, 1);
+        state.handler(keys, &beat, 1, 0);
     }
     patchbay.PumpClock(gSteadyNs);
     snapshot = patchbay.Snapshot();
@@ -696,7 +699,7 @@ bool testMidiLearnSeesPacketsBeforeRoutingCategoryFilter() {
     CHECK(patchbay.BeginMidiClockLearn("beat", "midi:port:1:usb-keys").success);
     const auto keys = cookieOf(state, "usb-keys");
     const std::uint32_t rawPacket = 0x22000000u; // UMP group 2, not necessarily declared by a legacy endpoint
-    state.handler(keys, &rawPacket, 1);
+    state.handler(keys, &rawPacket, 1, 0);
     const auto learned = patchbay.Snapshot().engineClock.learnedSignals;
     CHECK(learned.count("beat") == 1 && learned.at("beat").portId == "midi:port:1:usb-keys");
     return true;
@@ -735,7 +738,7 @@ bool testIncomingClockIsReclockedOnTheCardGrid() {
         card.Advance(gSteadyNs);
         patchbay.PumpClock(gSteadyNs);
         const auto before = state.sent.size();
-        state.handler(keys, &tick, 1);
+        state.handler(keys, &tick, 1, 0);
         arrivals.push_back(gSteadyNs);
         for (auto j = before; j < state.sent.size(); ++j)
             if (state.sent[j].first == dawOut) outputs.push_back(state.sentAt[j] ? state.sentAt[j] : gSteadyNs);
@@ -767,10 +770,10 @@ bool testIncomingClockIsReclockedOnTheCardGrid() {
 
     // Start resets the history: the next ticks are forwarded at once.
     const std::uint32_t startMessage = 0x10FA0000u;
-    state.handler(keys, &startMessage, 1);
+    state.handler(keys, &startMessage, 1, 0);
     gSteadyNs += period;
     const auto before = state.sent.size();
-    state.handler(keys, &tick, 1);
+    state.handler(keys, &tick, 1, 0);
     for (auto j = before; j < state.sent.size(); ++j)
         if (state.sent[j].first == dawOut) CHECK(state.sentAt[j] == 0);
     return true;
@@ -798,7 +801,7 @@ bool testEngineClockNeverFallsBackToWindowsTime() {
     CHECK(!patchbay.SetEngineClock(std::nullopt, "start").success);
     CHECK(patchbay.Snapshot().referenceClock.source == "none");
     const std::uint32_t tick = 0x10F80000u;
-    state.handler(cookieOf(state, "usb-keys"), &tick, 1);
+    state.handler(cookieOf(state, "usb-keys"), &tick, 1, 0);
     CHECK(state.sent.size() == 1 && state.sent[0].first == cookieOf(state, "virtual:Timox DAW Out") && state.sentAt[0] == 0);
 
     // The software clock becomes the reference clock (no card): the engine clock follows it.
@@ -835,8 +838,268 @@ bool testEngineClockNeverFallsBackToWindowsTime() {
     return true;
 }
 
+bool testTimestampedMidiBridge() {
+    gSteadyNs = 1'000'000'000;
+    SimulatedCard card;
+    card.Begin(gSteadyNs);
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    MidiPatchbay patchbay(std::make_unique<FakeBackend>(state), tempStore("time-bridge.json"));
+    patchbay.SetTimeSourcesForTesting(fakeSteadyNs, fakeUnixMs);
+    patchbay.SetTimebaseForTesting(&card.timebase);
+    CHECK(patchbay.Start().success);
+    MidiPatchbayConfiguration configuration;
+    std::string error;
+    CHECK(midi_patchbay_json::Decode(kConfiguration, configuration, error));
+    configuration.routes[0].transpose = 12;
+    CHECK(patchbay.Apply(configuration, false).success);
+    for (int ms = 0; ms < 3000; ++ms) {
+        gSteadyNs += 1'000'000;
+        card.Advance(gSteadyNs);
+        patchbay.PumpClock(gSteadyNs);
+    }
+    const auto daw = cookieOf(state, "virtual:Timox DAW In");
+    const auto keys = cookieOf(state, "usb-keys");
+    const std::uint32_t note = 0x20903C64u;
+    const auto future = gSteadyNs + 10'123'456;
+    const auto mapping = card.timebase.Current();
+    const auto expected = future;
+    CHECK(std::abs(expected - future) <= 10'417);
+    state.handler(daw, &note, 1, future);
+    CHECK(state.sent.size() == 2);
+    CHECK(state.sentAt[0] == expected && state.sentAt[1] == expected);
+    CHECK(state.sent[0].second[0] == 0x20914864u); // channel remap and transposition
+    CHECK(state.sent[1].second[0] == 0x21903C64u); // destination group
+
+    // Filtering still applies to scheduled messages.
+    const std::uint32_t ch2 = 0x20913C64u;
+    state.handler(daw, &ch2, 1, future);
+    CHECK(state.sent.size() == 3 && state.sentAt.back() == expected);
+
+    const std::uint32_t control = 0x20B00140u;
+    state.handler(daw, &control, 1, future);
+    CHECK(state.sent.size() == 5 && state.sentAt.back() == expected);
+    CHECK(state.sent[3].second[0] == 0x20B10140u && state.sentAt[3] == expected);
+    CHECK(state.sent[4].second[0] == 0x21B00140u);
+
+    // Physical input to an ordinary application port keeps the same deadline.
+    const std::uint32_t sysex[] = {0x30020102u, 0};
+    state.handler(keys, sysex, 2, future);
+    CHECK(state.sent.size() == 6 && state.sentAt.back() == expected);
+    CHECK(state.sent.back().first == cookieOf(state, "virtual:Timox DAW Out"));
+    CHECK(state.sent.back().second == std::vector<std::uint32_t>(sysex, sysex + 2));
+
+    // Missing, invalid and already late timestamps never delay live MIDI.
+    for (const auto at : {std::int64_t{0}, std::int64_t{-1}, gSteadyNs - 1, gSteadyNs}) {
+        state.handler(keys, &note, 1, at);
+        CHECK(state.sentAt.back() == 0);
+    }
+
+    // Stopping the audio clock preserves host scheduling without stale frames.
+    card.timebase.End();
+    patchbay.PumpClock(gSteadyNs);
+    state.handler(keys, &note, 1, future);
+    CHECK(state.sentAt.back() == future);
+
+    // Restarting on a software reference uses the new sample origin/rate.
+    card.nominal = card.actual = 44100;
+    card.timebase.Begin(card.nominal, AudioTimebaseSource::Software);
+    card.startNs = gSteadyNs;
+    card.frames = 0;
+    card.Advance(gSteadyNs);
+    patchbay.PumpClock(gSteadyNs);
+    const auto software = card.timebase.Current();
+    CHECK(software.referenceRunning);
+    state.handler(keys, &note, 1, future);
+    CHECK(state.sentAt.back() == future);
+    // Direct deadlines retain their exact host time, even near the current time.
+    state.handler(keys, &note, 1, gSteadyNs + 1);
+    CHECK(state.sentAt.back() == gSteadyNs + 1);
+    return true;
+}
+
+bool testMidiClockUsesEventTimeInsteadOfCallbackJitter() {
+    gSteadyNs = 1'000'000'000;
+    AudioTimebase timebase;
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    MidiPatchbay patchbay(std::make_unique<FakeBackend>(state), tempStore("timestamp-clock.json"));
+    patchbay.SetTimeSourcesForTesting(fakeSteadyNs, fakeUnixMs);
+    patchbay.SetTimebaseForTesting(&timebase);
+    CHECK(patchbay.Start().success);
+    MidiPatchbayConfiguration configuration;
+    std::string error;
+    CHECK(midi_patchbay_json::Decode(kConfiguration, configuration, error));
+    CHECK(patchbay.Apply(configuration, false).success);
+    const auto keys = cookieOf(state, "usb-keys");
+    const std::uint32_t tick = 0x10F80000u;
+    for (int i = 0; i < 48; ++i) {
+        const auto eventNs = 1'000'000'000 + static_cast<std::int64_t>(std::llround(i * 1e9 / 48));
+        // Increasing callback delay would bias the measured tempo without timestamps.
+        gSteadyNs = eventNs + i * 100'000;
+        state.handler(keys, &tick, 1, eventNs);
+    }
+    const auto snapshot = patchbay.Snapshot();
+    const auto port = findPort(snapshot, "midi:port:1:usb-keys");
+    CHECK(port && std::abs(port->clockBpm - 120.0) < 0.001);
+    CHECK(std::all_of(state.sentAt.begin(), state.sentAt.end(), [](auto at) { return at == 0; }));
+    return true;
+}
+
+bool testVirtualRouterBridge() {
+    gSteadyNs = 1'000'000'000;
+    SimulatedCard card;
+    card.Begin(gSteadyNs);
+    card.Advance(gSteadyNs);
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    const auto store = tempStore("virtual-router.json");
+    MidiPatchbay patchbay(std::make_unique<FakeBackend>(state), store);
+    patchbay.SetTimeSourcesForTesting(fakeSteadyNs, fakeUnixMs);
+    patchbay.SetTimebaseForTesting(&card.timebase);
+    CHECK(patchbay.Start().success);
+    patchbay.PumpClock(gSteadyNs);
+    MidiPatchbayConfiguration configuration;
+    configuration.virtualPorts.push_back({"daw", "DAW"});
+    configuration.bridge.enabled = true;
+    configuration.bridge.ports = {{"keys", "Keys", "midi:port:1:usb-keys"}, {"daw", "DAW", "midi:virtual:daw"},
+        {"synth", "Synth", "midi:port:1:usb-synth"}};
+    MidiRoute direct;
+    direct.id = "direct"; direct.sourcePortId = "midi:port:1:usb-keys"; direct.destinationPortId = "midi:virtual:daw";
+    MidiRoute bridge = direct;
+    bridge.id = "bridge"; bridge.sourcePortId = "midi:bridge:keys"; bridge.destinationPortId = "midi:bridge:daw";
+    bridge.channelMask = 1; bridge.transpose = 12;
+    configuration.routes = {direct, bridge};
+    std::string error;
+    CHECK(patchbay.Apply(configuration).success);
+    CHECK(state.open.size() == 3); // DAW In/Out and Keys; aliases never create OS endpoints.
+    const auto keys = cookieOf(state, "usb-keys");
+    const std::uint32_t note = 0x20903C64u;
+    const auto future = gSteadyNs + 10'123'456;
+    const auto mapping = card.timebase.Current();
+    const auto expected = mapping.HostNs(std::round(mapping.CardSeconds(future) * card.nominal) / card.nominal);
+    state.handler(keys, &note, 1, future);
+    CHECK(state.sent.size() == 2 && state.sentAt[0] == future && state.sentAt[1] == expected);
+    CHECK(state.sent[1].second[0] == 0x20904864u);
+    CHECK(findPort(patchbay.Snapshot(), "midi:virtual:daw")->sent == 2);
+    const auto initialSnapshot = patchbay.Snapshot();
+    const auto alias = findPort(initialSnapshot, "midi:bridge:keys");
+    CHECK(alias && alias->kind == "bridge" && alias->endpointId == "midi:port:1:usb-keys");
+    CHECK(alias->source && !alias->destination && alias->online && alias->open && alias->received == 1);
+    const std::uint32_t channel2 = 0x20913C64u;
+    state.handler(keys, &channel2, 1, future);
+    CHECK(state.sent.size() == 3 && patchbay.Snapshot().routes[1].filtered == 1);
+    state.handler(keys, &note, 1, gSteadyNs - 1);
+    CHECK(state.sent.size() == 5 && state.sentAt.back() == 0);
+    card.timebase.End();
+    patchbay.PumpClock(gSteadyNs);
+    CHECK(!patchbay.Snapshot().routes[1].active && patchbay.Snapshot().routes[0].active);
+    state.handler(keys, &note, 1, future);
+    CHECK(state.sent.size() == 6 && state.sentAt.back() == future);
+    card.nominal = card.actual = 44100;
+    card.timebase.Begin(card.nominal, AudioTimebaseSource::Software);
+    card.startNs = gSteadyNs; card.frames = 0;
+    card.Advance(gSteadyNs);
+    patchbay.PumpClock(gSteadyNs);
+    const auto restarted = card.timebase.Current();
+    state.handler(keys, &note, 1, future);
+    CHECK(state.sent.size() == 8);
+    CHECK(state.sentAt.back() == restarted.HostNs(std::round(restarted.CardSeconds(future) * card.nominal) / card.nominal));
+    configuration.bridge.enabled = false;
+    CHECK(patchbay.Apply(configuration).success);
+    state.handler(keys, &note, 1, future);
+    CHECK(state.sent.size() == 9 && !patchbay.Snapshot().routes[1].active);
+    configuration.bridge.enabled = true;
+    CHECK(patchbay.Apply(configuration).success);
+    state.endpoints.erase(std::remove_if(state.endpoints.begin(), state.endpoints.end(), [](const auto& endpoint) {
+        return endpoint.endpointId == "usb-keys";
+    }), state.endpoints.end());
+    patchbay.Refresh();
+    CHECK(!patchbay.Snapshot().routes[1].active);
+    CHECK(!findPort(patchbay.Snapshot(), "midi:bridge:keys")->online);
+    state.endpoints = endpoints(); patchbay.Refresh();
+    CHECK(patchbay.Snapshot().routes[1].active);
+    // Virtual ingress uses the existing loopback, and a native assigned output is opened normally.
+    configuration.routes[1].sourcePortId = "midi:bridge:daw";
+    configuration.routes[1].destinationPortId = "midi:bridge:synth";
+    CHECK(patchbay.Apply(configuration).success);
+    state.handler(cookieOf(state, "virtual:DAW In"), &note, 1, future);
+    CHECK(state.sent.back().first == cookieOf(state, "usb-synth"));
+    CHECK(state.sent.back().second[0] == 0x20904864u);
+    // Engine-clock routes enter the synchronized domain and honor enable/disable.
+    auto clockRoute = bridge;
+    clockRoute.id = "clock-bridge"; clockRoute.sourcePortId = MidiPatchbay::kEngineClockPort;
+    clockRoute.destinationPortId = "midi:bridge:synth";
+    configuration.routes.push_back(clockRoute);
+    CHECK(patchbay.Apply(configuration).success);
+    CHECK(patchbay.SetEngineClock(std::nullopt, "start").success);
+    CHECK(state.sent.back().second[0] == 0x10FA0000u);
+    configuration.bridge.enabled = false;
+    CHECK(patchbay.Apply(configuration).success);
+    const auto disabledSent = state.sent.size();
+    CHECK(patchbay.SetEngineClock(std::nullopt, "stop").success);
+    CHECK(state.sent.size() == disabledSent);
+    configuration.bridge.enabled = true;
+    configuration.routes.pop_back();
+    CHECK(patchbay.Apply(configuration).success);
+    // Change the reference between two alias destinations: the old frame envelope
+    // must not be decoded using the replacement generation.
+    auto second = configuration.routes[1]; second.id = "second";
+    second.destinationPortId = "midi:bridge:synth";
+    configuration.routes.push_back(second);
+    CHECK(patchbay.Apply(configuration).success);
+    const auto beforeGenerationChange = state.sent.size();
+    state.afterSend = [&] {
+        card.timebase.Begin(card.nominal, AudioTimebaseSource::Software);
+        card.frames = 0; card.startNs = gSteadyNs;
+        card.Advance(gSteadyNs); card.timebase.Update();
+    };
+    state.handler(cookieOf(state, "virtual:DAW In"), &note, 1, future);
+    state.afterSend = {};
+    CHECK(state.sent.size() == beforeGenerationChange + 1);
+    configuration.routes.pop_back();
+    CHECK(patchbay.Apply(configuration).success);
+    // Existing routes survive a failed transactional application.
+    auto failed = configuration;
+    failed.virtualPorts.push_back({"other", "Other"});
+    state.failVirtual = true;
+    CHECK(!patchbay.Apply(failed).success);
+    state.failVirtual = false;
+    CHECK(patchbay.Snapshot().configuration.virtualPorts.size() == 1);
+    // Strict validation rejects nested/duplicate bindings and cross-domain cables.
+    auto invalid = configuration;
+    invalid.bridge.ports[0].portId = "midi:bridge:daw";
+    CHECK(!MidiPatchbay::Validate(invalid, error));
+    invalid = configuration; invalid.bridge.ports[0].portId = invalid.bridge.ports[1].portId;
+    CHECK(!MidiPatchbay::Validate(invalid, error));
+    invalid = configuration; invalid.bridge.ports[0].id = invalid.bridge.ports[1].id;
+    CHECK(!MidiPatchbay::Validate(invalid, error));
+    invalid = configuration; invalid.routes[1].destinationPortId = "midi:virtual:daw";
+    CHECK(!MidiPatchbay::Validate(invalid, error));
+    invalid = configuration; invalid.routes[1].sourcePortId = "midi:virtual:daw";
+    CHECK(!MidiPatchbay::Validate(invalid, error));
+    invalid = configuration; invalid.bridge.ports.clear();
+    CHECK(!MidiPatchbay::Validate(invalid, error));
+    MidiPatchbayConfiguration decoded;
+    CHECK(midi_patchbay_json::Decode(midi_patchbay_json::Encode(configuration), decoded, error));
+    CHECK(decoded.bridge.enabled && decoded.bridge.ports.size() == 3);
+    CHECK(!midi_patchbay_json::Decode(R"({"virtualPorts":[],"routes":[],"bridge":{"enabled":1,"ports":[]}})", decoded, error));
+    CHECK(!midi_patchbay_json::Decode(R"({"virtualPorts":[],"routes":[],"bridge":{"enabled":true,"ports":[{"id":"a","name":"A","portId":"midi:virtual:x","extra":1}]}})", decoded, error));
+    patchbay.Stop();
+    FakeBackend::State restoredState; restoredState.endpoints = endpoints();
+    MidiPatchbay restored(std::make_unique<FakeBackend>(restoredState), store);
+    restored.SetTimeSourcesForTesting(fakeSteadyNs, fakeUnixMs);
+    CHECK(restored.Start().success);
+    CHECK(restored.Snapshot().configuration.bridge.enabled && restored.Snapshot().configuration.bridge.ports.size() == 3);
+    CHECK(restored.Snapshot().configuration.routes.size() == 2);
+    return true;
+}
+
 int main() {
     bool ok = true;
+    ok &= testVirtualRouterBridge();
+    ok &= testMidiClockUsesEventTimeInsteadOfCallbackJitter();
+    ok &= testTimestampedMidiBridge();
     ok &= testApplyRoutesAndPersists();
     ok &= testReapplyKeepsConnectionsAndHotplugReopens();
     ok &= testMonitorReceivesClockWithoutRoute();

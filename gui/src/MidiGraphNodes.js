@@ -1,12 +1,12 @@
 import React from 'react';
 import { Handle, Position } from '@xyflow/react';
-import { clockStateLabel, formatBpm, formatEndpointSummary, isActive, midiEndpointBadge, portObservation } from './midi-model';
+import { referenceClockLabel, clockStateLabel, formatBpm, formatEndpointSummary, isActive, midiEndpointBadge, portObservation } from './midi-model';
 
 export const outHandle = portId => `out:${portId}`;
 export const inHandle = portId => `in:${portId}`;
 export const WIDGET_HANDLE = 'in:widget';
 
-export function MidiEndpointNode({ node, engineClock, referenceClock, observations, now, tint, roleOverride }) {
+export function MidiEndpointNode({ node, engineClock, referenceClock, observations, now, tint, roleOverride, bridge, available }) {
     const renderPort = port => {
         const observed = portObservation(port.portRef, observations);
         const active = port.side === 'source' && isActive(observed.activity?.lastUnixMs, now);
@@ -44,6 +44,15 @@ export function MidiEndpointNode({ node, engineClock, referenceClock, observatio
 
     const nodeHeading = (type, label) => <div className="patchbay-interface-title midi-node-heading">
         <span className="routing-type-badge">{type}</span><strong title={label}>{label}</strong>
+    </div>;
+
+    if (node.kind === 'router') return <div className="patchbay-interface midi-node midi-router-node"
+        role="group" aria-label="MIDI virtual router" data-node-id={node.id} style={{ '--block-tint': tint }}>
+        {nodeHeading('Router', 'MIDI virtual router')}
+        <div className="midi-node-summary">{!available ? 'Unavailable' : !bridge?.enabled ? 'Disabled'
+            : !referenceClock?.source || referenceClock.source === 'none' ? 'Waiting for reference clock' : 'Enabled'}</div>
+        <div className="midi-node-summary">{referenceClockLabel(referenceClock)}</div>
+        <div className="midi-node-summary">{bridge?.ports?.length || 0} assigned ports · Right-click to configure</div>
     </div>;
 
     if (node.kind === 'linkBridge') {
@@ -87,12 +96,14 @@ export function MidiEndpointNode({ node, engineClock, referenceClock, observatio
     </div>;
 
     const renderNode = node => node.kind === 'engineClock' ? renderEngineClock(node) : <div className={`patchbay-interface midi-node${node.offline ? ' offline' : ''}`}
-        data-node-id={node.id} role="group" aria-label={`${node.kind === 'application' ? 'MIDI loopback' : 'MIDI device'} ${node.label}`}
+        data-node-id={node.id} role="group" aria-label={`${node.kind === 'bridge' ? 'Internal MIDI port' : node.kind === 'application' ? 'MIDI loopback' : 'MIDI device'} ${node.label}`}
         style={{ '--block-tint': tint }}>
         {nodeHeading(midiEndpointBadge(node, roleOverride), node.label)}
+        {node.kind === 'bridge' ? <Handle type="target" id="assignment" position={Position.Left} isConnectable={false} className="midi-session-handle" />
+            : <Handle type="source" id="assignment" position={Position.Right} isConnectable={false} className="midi-session-handle" />}
         <Handle type="target" id="session" position={Position.Left} isConnectable={false} className="midi-session-handle" />
         <div className="patchbay-capacity midi-node-summary">
-            {node.offline ? 'Offline' : node.role === 'loopback' ? 'Windows MIDI Services' : formatEndpointSummary(node.ports[0]?.portRef)}
+            {node.kind === 'bridge' ? `Internal representation · no Windows device${node.offline ? ' · Unavailable' : node.ports[0]?.portRef.open === false ? ' · Inactive' : ''}` : node.offline ? 'Offline' : node.role === 'loopback' ? 'Windows MIDI Services' : formatEndpointSummary(node.ports[0]?.portRef)}
         </div>
         {renderPorts(node)}
     </div>;

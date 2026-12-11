@@ -279,8 +279,9 @@ test('active endpoints are placed and local graph profiles restore layout and se
         }
         await act(async () => api.emit({ midi: { ports: [] } }));
         await act(async () => getByRole(view.container, 'button', { name: 'Auto-arrange' }).click());
-        const arrangedPosition = globalThis.__midiFlow.nodes[0].position;
-        expect(arrangedPosition.x).toBeGreaterThan(globalThis.__midiFlow.nodes[1].position.x);
+        const arrangedPosition = globalThis.__midiFlow.nodes.find(node => node.id === 'midi-device:usb').position;
+        const domain = globalThis.__midiFlow.nodes.find(node => node.id === 'midi-synchronized-domain');
+        expect(arrangedPosition.x + 320).toBeLessThan(domain.position.x);
         await act(async () => getByRole(view.container, 'button', { name: /MIDI profiles/ }).click());
         const profile = within(getByRole(document.body, 'dialog', { name: 'MIDI graph profiles' }));
         await act(async () => Simulate.change(profile.getByRole('textbox', { name: 'Profile name' }), { target: { value: 'Studio' } }));
@@ -290,7 +291,7 @@ test('active endpoints are placed and local graph profiles restore layout and se
         expect(view.container.querySelector('[data-flow-node="midi-device:usb"]')).toBeNull();
         await act(async () => getByRole(view.container, 'button', { name: /MIDI profiles/ }).click());
         await act(async () => getByRole(document.body, 'button', { name: 'Load Studio' }).click());
-        expect(globalThis.__midiFlow.nodes[0].position).toEqual(arrangedPosition);
+        expect(globalThis.__midiFlow.nodes.find(node => node.id === 'midi-device:usb').position).toEqual(arrangedPosition);
         expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
     } finally { document.documentElement.style.removeProperty('--length-320'); await view.unmount(); }
 });
@@ -312,8 +313,8 @@ test('missing Windows MIDI Services explains the required framework and no fallb
     try {
         expect(view.container.querySelector('.midi-status').textContent)
             .toContain('Windows MIDI Services (Windows.Devices.Midi2) is not available');
-        expect(view.container.querySelector('.patchbay-flow-empty').textContent)
-            .toContain('no legacy MIDI fallback');
+        expect(view.container.querySelector('[data-flow-node="midi-router"]').textContent).toContain('Unavailable');
+        expect(view.container.querySelector('.midi-status').textContent).toContain('no legacy MIDI fallback');
     } finally { await view.unmount(); }
 });
 
@@ -443,4 +444,57 @@ test('without a running reference clock the engine clock cannot be started and s
         await act(async () => Simulate.contextMenu(block, { clientX: 10, clientY: 10 }));
         expect(menuItem('Start clock').disabled).toBe(true);
     } finally { await view.unmount(); }
+});
+
+
+test('router assignments and enable state persist through the MIDI configuration API', async () => {
+    const api = fakeApi(document_({ virtualPorts: [], routes: [] }));
+    const view = await mount(api);
+    try {
+        const router = () => view.container.querySelector('[data-flow-node="midi-router"]');
+        expect(router().textContent).toContain('Disabled');
+        expect(view.container.querySelector('[aria-label="Synchronized MIDI domain"]')).not.toBeNull();
+        await choose(router(), 'Assign MIDI ports…');
+        await act(async () => Simulate.click(dialogButton('Add assignment')));
+        const dialog = document.querySelector('[role="dialog"]');
+        await act(async () => Simulate.change(dialog.querySelector('input'), { target: { value: 'Controller' } }));
+        await act(async () => Simulate.change(dialog.querySelector('select'), { target: { value: 'midi:port:1:usb' } }));
+        await act(async () => Simulate.click(dialogButton('Save')));
+        expect(api.replaceMidiConfiguration).toHaveBeenLastCalledWith({ virtualPorts: [], routes: [], bridge: {
+            enabled: false, ports: [{ id: 'port', name: 'Controller', portId: 'midi:port:1:usb' }]
+        } });
+        expect(view.container.querySelector('[data-flow-node="midi-alias:port"]').textContent).toContain('Internal representation');
+        const assignment = globalThis.__midiFlow.edges.find(edge => edge.id === 'assignment:midi:bridge:port');
+        expect(assignment).toMatchObject({ selectable: false, deletable: false, source: 'midi-device:usb' });
+        await choose(router(), 'Enable MIDI router');
+        expect(api.replaceMidiConfiguration.mock.calls.at(-1)[0].bridge.enabled).toBe(true);
+        expect(router().textContent).toContain('Waiting for reference clock');
+        await choose(router(), 'Disable MIDI router');
+        expect(api.replaceMidiConfiguration.mock.calls.at(-1)[0].bridge.enabled).toBe(false);
+        const flow = globalThis.__midiFlow;
+        expect(flow.isValidConnection({ sourceHandle: 'out:midi:port:1:usb', targetHandle: 'in:midi:bridge:port' })).toBe(false);
+        expect(flow.isValidConnection({ sourceHandle: 'out:midi:bridge:port', targetHandle: 'in:midi:port:2:usb' })).toBe(false);
+        expect(flow.isValidConnection({ sourceHandle: 'out:midi:clock:engine', targetHandle: 'in:midi:bridge:port' })).toBe(true);
+        const calls = api.replaceMidiConfiguration.mock.calls.length;
+        await act(async () => flow.onConnect({ sourceHandle: 'out:midi:bridge:port', targetHandle: 'in:midi:port:2:usb' }));
+        expect(api.replaceMidiConfiguration).toHaveBeenCalledTimes(calls);
+    } finally { await view.unmount(); }
+});
+
+test('router stays unavailable and assignments with internal routes cannot be removed', async () => {
+    const bridge = { enabled: true, ports: [{ id: 'in', name: 'Controller', portId: 'midi:port:1:usb' }] };
+    const api = fakeApi(document_({ virtualPorts: [], bridge,
+        routes: [{ id: 'internal', source: 'midi:clock:engine', destination: 'midi:bridge:in' }] }));
+    const view = await mount(api);
+    try {
+        await choose(view.container.querySelector('[data-flow-node="midi-router"]'), 'Assign MIDI ports…');
+        expect(dialogButton('Remove assignment 1').disabled).toBe(true);
+        expect(document.querySelector('[role="dialog"]').textContent).toContain('Remove this port’s internal connections');
+    } finally { await view.unmount(); }
+    const unavailable = await mount(fakeApi(document_({ virtualPorts: [], routes: [], bridge }, { available: false })));
+    try {
+        expect(unavailable.container.querySelector('[data-flow-node="midi-router"]').textContent).toContain('Unavailable');
+        await act(async () => Simulate.contextMenu(unavailable.container.querySelector('[data-flow-node="midi-router"]')));
+        expect(menuItem('Disable MIDI router').disabled).toBe(true);
+    } finally { await unavailable.unmount(); }
 });

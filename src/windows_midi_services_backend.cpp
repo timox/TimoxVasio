@@ -33,6 +33,7 @@ std::unique_ptr<MidiBackend> CreateWindowsMidiServicesBackend(std::string& unava
 #include <deque>
 #include <functional>
 #include <future>
+#include <limits>
 #include <mutex>
 #include <set>
 #include <thread>
@@ -492,7 +493,11 @@ private:
             default:
                 return;
             }
-            (*handler)(cookie, words, count);
+            // MIDI Services and steady_clock share the Windows QPC time origin.
+            const auto ns = MidiClock::ConvertTimestampTicksToNanoseconds(args.Timestamp());
+            const auto hostNs = ns > 0 && ns < static_cast<double>((std::numeric_limits<std::int64_t>::max)())
+                ? static_cast<std::int64_t>(ns) : 0;
+            (*handler)(cookie, words, count, hostNs);
         } catch (...) {
             // A malformed packet must never take the receive thread down.
         }

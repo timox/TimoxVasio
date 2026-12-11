@@ -262,7 +262,7 @@ struct MidiPatchbay::PortCounters {
 
     // One port's messages arrive in order on one receive path, so relaxed
     // atomics are enough; a rare race only skews one tempo sample.
-    // cardSeconds: arrival time on the sound card timebase, so the measured
+    // cardSeconds: event time on the sound card timebase, so the measured
     // tempo is the tempo the audio hears.
     void Observe(const std::uint32_t* words, std::size_t count, std::int64_t steadyNs, std::int64_t unixMs, double cardSeconds) noexcept {
         {
@@ -365,6 +365,12 @@ struct PortTarget {
     std::uint8_t group = 0;
     bool destination = false;
     Counters* counters = nullptr;
+    Counters* boundCounters = nullptr;
+};
+
+struct FrameEvent {
+    double frame;
+    std::uint64_t generation;
 };
 
 // Sends to the destination port's connection, on that port's group.
@@ -373,8 +379,11 @@ class BackendSink final : public MidiOutputSink {
 public:
     // atHostNs: 0 sends now, otherwise schedules for that host time.
     BackendSink(MidiBackend& backend, const std::vector<PortTarget<Counters>>& targets,
-                std::int64_t steadyNs, std::int64_t unixMs, std::int64_t atHostNs = 0)
-        : backend_(backend), targets_(targets), steadyNs_(steadyNs), unixMs_(unixMs), atHostNs_(atHostNs) {}
+                std::int64_t steadyNs, std::int64_t unixMs, std::int64_t atHostNs = 0,
+                AudioTimebase* timebase = nullptr, const FrameEvent* event = nullptr,
+                const std::vector<bool>* bridgePorts = nullptr)
+        : backend_(backend), targets_(targets), steadyNs_(steadyNs), unixMs_(unixMs), atHostNs_(atHostNs),
+          timebase_(timebase), event_(event), bridgePorts_(bridgePorts) {}
     void Send(std::size_t destinationIndex, const std::uint32_t* words, std::size_t count) noexcept override {
         if (destinationIndex >= targets_.size() || !targets_[destinationIndex].destination || count == 0 || count > 4)
             return;
@@ -382,15 +391,23 @@ public:
         for (std::size_t i = 0; i < count; ++i) message[i] = words[i];
         message[0] = midi_ump::WithGroup(message[0], targets_[destinationIndex].group);
         const auto cookie = targets_[destinationIndex].cookie;
-        const bool sent = atHostNs_ > 0 ? backend_.SendAt(cookie, message, count, atHostNs_)
+        auto deadline = atHostNs_;
+        const bool synchronized = !bridgePorts_ || (destinationIndex < bridgePorts_->size() && (*bridgePorts_)[destinationIndex]);
+        if (bridgePorts_ && synchronized && !event_) return;
+        if (event_ && synchronized) {
+            const auto mapping = timebase_->Current();
+            if (!mapping.referenceRunning || mapping.generation != event_->generation) return;
+            deadline = mapping.HostNs(event_->frame / mapping.nominalRate);
+            if (deadline <= steadyNs_) deadline = 0;
+        }
+        const bool sent = deadline > 0 ? backend_.SendAt(cookie, message, count, deadline)
                                         : backend_.Send(cookie, message, count);
-        if (sent && targets_[destinationIndex].counters) {
-            targets_[destinationIndex].counters->sent.fetch_add(1, std::memory_order_relaxed);
-            targets_[destinationIndex].counters->lastSentUnixMs.store(unixMs_, std::memory_order_relaxed);
-            // Remembered to tell a real clock source from clock the engine
-            // sends to an application that echoes it back (MIDI thru).
-            if (isClockTick(message[0]))
-                targets_[destinationIndex].counters->lastClockSentSteadyNs.store(steadyNs_, std::memory_order_relaxed);
+        if (sent) for (auto* counters : {targets_[destinationIndex].counters, targets_[destinationIndex].boundCounters}) {
+            if (!counters) continue;
+            counters->sent.fetch_add(1, std::memory_order_relaxed);
+            counters->lastSentUnixMs.store(unixMs_, std::memory_order_relaxed);
+            // Recognize a clock echoed back by a receiving application.
+            if (isClockTick(message[0])) counters->lastClockSentSteadyNs.store(steadyNs_, std::memory_order_relaxed);
         }
     }
 private:
@@ -399,6 +416,9 @@ private:
     std::int64_t steadyNs_;
     std::int64_t unixMs_;
     std::int64_t atHostNs_;
+    AudioTimebase* timebase_;
+    const FrameEvent* event_;
+    const std::vector<bool>* bridgePorts_;
 };
 
 std::uint64_t sourceKey(std::uint64_t cookie, std::uint8_t group) {
@@ -452,7 +472,7 @@ bool Decode(const std::string& text, MidiPatchbayConfiguration& configuration, s
     if (!body.is_object()) { error = "MIDI configuration must be an object"; return false; }
     for (const auto& entry : body.items())
         if (entry.key() != "version" && entry.key() != "virtualPorts" && entry.key() != "routes" &&
-            entry.key() != "engineClock") {
+            entry.key() != "engineClock" && entry.key() != "bridge") {
             error = "Unknown MIDI configuration field " + entry.key();
             return false;
         }
@@ -477,6 +497,21 @@ bool Decode(const std::string& text, MidiPatchbayConfiguration& configuration, s
         }
         decoded.virtualPorts.push_back({item["id"].get<std::string>(), item["name"].get<std::string>(),
             item.value("input", true), item.value("output", true)});
+    }
+    if (body.contains("bridge")) {
+        const auto& bridge = body["bridge"];
+        if (!bridge.is_object() || bridge.size() != 2 || !bridge.contains("enabled") ||
+            !bridge["enabled"].is_boolean() || !bridge.contains("ports") || !bridge["ports"].is_array()) {
+            error = "bridge requires enabled boolean and ports array"; return false;
+        }
+        decoded.bridge.enabled = bridge["enabled"].get<bool>();
+        for (const auto& port : bridge["ports"]) {
+            if (!port.is_object() || port.size() != 3 || !port.contains("id") || !port["id"].is_string() ||
+                !port.contains("name") || !port["name"].is_string() || !port.contains("portId") || !port["portId"].is_string()) {
+                error = "Bridge ports require id, name and portId strings"; return false;
+            }
+            decoded.bridge.ports.push_back({port["id"].get<std::string>(), port["name"].get<std::string>(), port["portId"].get<std::string>()});
+        }
     }
     for (const auto& item : body["routes"]) {
         MidiRoute route;
@@ -516,11 +551,14 @@ std::string Encode(const MidiPatchbayConfiguration& configuration) {
     Json ports = Json::array();
     for (const auto& port : configuration.virtualPorts)
         ports.push_back({{"id", port.id}, {"name", port.name}, {"input", port.input}, {"output", port.output}});
+    Json bridgePorts = Json::array();
+    for (const auto& port : configuration.bridge.ports)
+        bridgePorts.push_back({{"id", port.id}, {"name", port.name}, {"portId", port.portId}});
     Json routes = Json::array();
     for (const auto& route : configuration.routes) routes.push_back(encodeRoute(route));
     Json learn = Json::object();
     for (const auto& entry : configuration.engineClockLearn) learn[entry.first] = encodeLearnBinding(entry.second);
-    return Json{{"version", 1}, {"virtualPorts", std::move(ports)}, {"routes", std::move(routes)},
+    return Json{{"version", 1}, {"bridge", {{"enabled", configuration.bridge.enabled}, {"ports", std::move(bridgePorts)}}}, {"virtualPorts", std::move(ports)}, {"routes", std::move(routes)},
         {"engineClock", {{"bpm", configuration.engineClockBpm}, {"mode", configuration.engineClockMode},
             {"source", configuration.engineClockSource.empty() ? Json(nullptr) : Json(configuration.engineClockSource)},
             {"learn", std::move(learn)}}}}.dump(2);
@@ -541,6 +579,9 @@ struct MidiPatchbay::Runtime {
     std::optional<std::size_t> externalClockIndex;
     std::map<std::string, MidiClockLearnBinding> learnBindings;
     std::unordered_map<std::uint64_t, std::size_t> sourceCookies;
+    std::unordered_map<std::size_t, std::size_t> bridgeSources; // ordinary index -> alias index
+    std::vector<bool> bridgePorts;
+    bool bridgeEnabled = false;
     std::size_t engineClockIndex = 0;
     struct ReclockTarget { std::size_t destination; std::shared_ptr<Reclocker> reclocker; };
     std::vector<std::vector<ReclockTarget>> reclocks;               // by source port index
@@ -571,8 +612,8 @@ MidiPatchbay::MidiPatchbay(std::unique_ptr<MidiBackend> backend, std::filesystem
     : backend_(std::move(backend)), storePath_(std::move(storePath)),
       unavailableReason_(std::move(unavailableReason)), steadyNs_(nowSteadyNs), unixMs_(nowUnixMs) {
     if (backend_)
-        backend_->SetReceiveHandler([this](std::uint64_t cookie, const std::uint32_t* words, std::size_t count) {
-            OnReceive(cookie, words, count);
+        backend_->SetReceiveHandler([this](std::uint64_t cookie, const std::uint32_t* words, std::size_t count, std::int64_t hostNs) {
+            OnReceive(cookie, words, count, hostNs);
         });
     else if (unavailableReason_.empty())
         unavailableReason_ = "No MIDI backend is available";
@@ -612,6 +653,25 @@ bool MidiPatchbay::Validate(const MidiPatchbayConfiguration& configuration, std:
         if (!virtualIds.insert(port.id).second || !names.insert(port.name).second) {
             error = "Virtual MIDI port ids and names must be unique";
             return false;
+        }
+    }
+    if (configuration.bridge.ports.size() > kMaximumVirtualPorts) {
+        error = "At most 64 bridge ports are supported"; return false;
+    }
+    std::set<std::string> bridgeIds, boundPorts;
+    for (const auto& port : configuration.bridge.ports) {
+        std::uint8_t group = 0;
+        std::string endpoint;
+        if (!validVirtualId(port.id) || !validDisplayName(port.name) ||
+            !bridgeIds.insert(port.id).second || !boundPorts.insert(port.portId).second) {
+            error = "Bridge ports require valid ids/names and unique ids and bound ports"; return false;
+        }
+        if (startsWith(port.portId, kVirtualPrefix)) {
+            if (!virtualIds.count(port.portId.substr(std::char_traits<char>::length(kVirtualPrefix)))) {
+                error = "Bridge binding references an undefined virtual port"; return false;
+            }
+        } else if (!ParsePortId(port.portId, group, endpoint)) {
+            error = "Bridge bindings must reference ordinary MIDI ports"; return false;
         }
     }
     if (!(configuration.engineClockBpm >= 20.0 && configuration.engineClockBpm <= 300.0)) {
@@ -654,9 +714,19 @@ bool MidiPatchbay::Validate(const MidiPatchbayConfiguration& configuration, std:
             error = "MIDI route " + route.id + " cannot send to the engine clock";
             return false;
         }
+        const bool bridgeSource = startsWith(route.sourcePortId, kBridgePrefix);
+        const bool bridgeDestination = startsWith(route.destinationPortId, kBridgePrefix);
+        if ((bridgeSource || bridgeDestination) &&
+            !(bridgeDestination && (bridgeSource || route.sourcePortId == kEngineClockPort))) {
+            error = "Bridge routes must stay inside the synchronized domain"; return false;
+        }
         for (const auto* portId : {&route.sourcePortId, &route.destinationPortId}) {
             if (*portId == kEngineClockPort) continue;
-            if (startsWith(*portId, kVirtualPrefix)) {
+            if (startsWith(*portId, kBridgePrefix)) {
+                if (!bridgeIds.count(portId->substr(std::char_traits<char>::length(kBridgePrefix)))) {
+                    error = "MIDI route references an undefined bridge port"; return false;
+                }
+            } else if (startsWith(*portId, kVirtualPrefix)) {
                 if (!virtualIds.count(portId->substr(std::char_traits<char>::length(kVirtualPrefix)))) {
                     error = "MIDI route " + route.id + " references undefined virtual port " + *portId;
                     return false;
@@ -778,7 +848,15 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
             present[PortId(port.group, endpoint.endpointId)] = {endpoint.endpointId, port.group, port.source, port.destination};
     std::map<std::string, const MidiVirtualPortConfig*> virtualPorts;
     for (const auto& port : configuration.virtualPorts) virtualPorts[kVirtualPrefix + port.id] = &port;
-    const auto usable = [&](const std::string& portId, bool asSource) {
+    std::map<std::string, std::string> bindings;
+    for (const auto& port : configuration.bridge.ports) bindings[kBridgePrefix + port.id] = port.portId;
+    const auto ordinaryId = [&](const std::string& id) -> const std::string& {
+        const auto binding = bindings.find(id);
+        return binding == bindings.end() ? id : binding->second;
+    };
+    const auto usable = [&](const std::string& id, bool asSource) {
+        if (bindings.count(id) && !configuration.bridge.enabled) return false;
+        const auto& portId = ordinaryId(id);
         if (portId == kEngineClockPort) return asSource;
         const auto application = virtualPorts.find(portId);
         if (application != virtualPorts.end()) return asSource ? application->second->input : application->second->output;
@@ -794,9 +872,11 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
         if (route.enabled && (!usable(route.sourcePortId, true) || !usable(route.destinationPortId, false)))
             route.enabled = false;
         if (!route.enabled) continue;
-        for (const auto* portId : {&route.sourcePortId, &route.destinationPortId})
-            if (!startsWith(*portId, kVirtualPrefix) && *portId != kEngineClockPort)
-                wantedEndpoints.insert(present.at(*portId).endpointId);
+        for (const auto* id : {&route.sourcePortId, &route.destinationPortId}) {
+            const auto& portId = ordinaryId(*id);
+            if (!startsWith(portId, kVirtualPrefix) && portId != kEngineClockPort)
+                wantedEndpoints.insert(present.at(portId).endpointId);
+        }
     }
     if (configuration.engineClockMode == "midi-clock" || configuration.engineClockMode == "mixxx-link") {
         const auto source = present.find(configuration.engineClockSource);
@@ -903,6 +983,19 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
     };
     for (const auto& entry : present)
         if (routedEndpoints.count(entry.second.endpointId)) appendPort(entry);
+    runtime->bridgeEnabled = configuration.bridge.enabled;
+    for (const auto& binding : bindings) {
+        const auto ordinary = std::find(ports.begin(), ports.end(), binding.second);
+        const auto aliasIndex = ports.size();
+        if (ordinary != ports.end()) {
+            const auto index = static_cast<std::size_t>(ordinary - ports.begin());
+            runtime->bridgeSources.emplace(index, aliasIndex);
+            runtime->targets.push_back(runtime->targets[index]);
+        } else runtime->targets.push_back({0, 0, false, nullptr});
+        ports.push_back(binding.first);
+    }
+    runtime->bridgePorts.resize(ports.size(), false);
+    for (std::size_t i = 0; i < ports.size(); ++i) runtime->bridgePorts[i] = startsWith(ports[i], kBridgePrefix);
     for (auto& route : routes)
         if (route.enabled && (std::find(ports.begin(), ports.end(), route.sourcePortId) == ports.end() ||
                               std::find(ports.begin(), ports.end(), route.destinationPortId) == ports.end()))
@@ -925,6 +1018,8 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
         runtime->counters.push_back(counters);
         runtime->targets[i].counters = counters.get();
     }
+    for (const auto& binding : runtime->bridgeSources)
+        runtime->targets[binding.second].boundCounters = runtime->counters[binding.first].get();
     for (const auto& route : configuration.routes) runtime->routeIds.push_back(route.id);
     runtime->portIds = ports;
     if (configuration.engineClockMode == "midi-clock" || configuration.engineClockMode == "mixxx-link") {
@@ -999,7 +1094,8 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
     return {true, {}};
 }
 
-void MidiPatchbay::OnReceive(std::uint64_t cookie, const std::uint32_t* words, std::size_t count) noexcept {
+void MidiPatchbay::OnReceive(std::uint64_t cookie, const std::uint32_t* words, std::size_t count,
+                            std::int64_t hostNs) noexcept {
     std::shared_ptr<const Runtime> runtime;
     {
         std::lock_guard<std::mutex> lock(runtimeMutex_);
@@ -1012,13 +1108,13 @@ void MidiPatchbay::OnReceive(std::uint64_t cookie, const std::uint32_t* words, s
         if (offset + length > count) return;
         // MIDI Learn must see the raw packet; normal routing still drops non-MIDI-1.0 categories.
         if (learningArmed_.load(std::memory_order_relaxed) || midi_ump::Category(words[offset]) != 0)
-            Route(*runtime, cookie, words + offset, length);
+            Route(*runtime, cookie, words + offset, length, hostNs);
         offset += length;
     }
 }
 
 void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std::uint32_t* words,
-                         std::size_t count) noexcept {
+                         std::size_t count, std::int64_t hostNs) noexcept {
     const auto source = runtime.sourceIndices.find(sourceKey(cookie, midi_ump::Group(words[0])));
     std::size_t sourceIndex = 0;
     const bool mappedGroup = source != runtime.sourceIndices.end();
@@ -1030,12 +1126,13 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
         sourceIndex = fallback->second;
     }
     if (midi_ump::Category(words[0]) == 0 && !learningArmed_.load(std::memory_order_relaxed)) return;
-    // Every message from a port is observed, routed or not, on the card timebase.
+    // Measure event time, not the jitter of the receive callback.
     const auto steady = steadyNs_(), wall = unixMs_();
+    const auto eventNs = hostNs > 0 ? hostNs : steady;
     const auto mapping = timebase_->Current();
-    const double card = mapping.CardSeconds(steady);
+    const double card = mapping.CardSeconds(eventNs);
     auto& sourceCounters = runtime.counters[sourceIndex];
-    sourceCounters->Observe(words, count, steady, wall, card);
+    sourceCounters->Observe(words, count, eventNs, wall, card);
     if (learningArmed_.load(std::memory_order_relaxed) && sourceIndex < runtime.portIds.size()) {
         std::lock_guard<std::mutex> lock(learnMutex_);
         if (runtime.portIds[sourceIndex] == learningPortId_ && !learningSlot_.empty() && !pendingLearn_)
@@ -1056,9 +1153,9 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
         const bool continueClock = learned && runtime.learnBindings.count("continue")
             ? matchesLearnBinding(runtime.learnBindings.at("continue"), words[0]) : status == 0xFB;
         if (!echoed && beat) {
-            const auto previous = externalClockPreviousTickNs_.exchange(steady, std::memory_order_relaxed);
-            externalClockLastTickNs_.store(steady, std::memory_order_relaxed);
-            const auto bpm = learned && previous > 0 ? 60'000'000'000.0 / static_cast<double>(steady - previous)
+            const auto previous = externalClockPreviousTickNs_.exchange(eventNs, std::memory_order_relaxed);
+            externalClockLastTickNs_.store(eventNs, std::memory_order_relaxed);
+            const auto bpm = learned && previous > 0 ? 60'000'000'000.0 / static_cast<double>(eventNs - previous)
                 : sourceCounters->MeasuredBpm();
             if (bpm >= 20.0 && bpm <= 300.0) externalClockBpm_.store(bpm, std::memory_order_relaxed);
         } else if (!echoed && (start || continueClock || stop)) {
@@ -1070,8 +1167,26 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
             EmitEngineClock(runtime, emitted, 0);
         }
     }
-    BackendSink<PortCounters> sink(*backend_, runtime.targets, steady, wall);
+    BackendSink<PortCounters> sink(*backend_, runtime.targets, steady, wall, hostNs > steady ? hostNs : 0);
     runtime.graph->Process(sourceIndex, words, count, sink);
+    const auto alias = runtime.bridgeSources.find(sourceIndex);
+    if (runtime.bridgeEnabled && mapping.referenceRunning && alias != runtime.bridgeSources.end()) {
+        runtime.counters[alias->second]->Observe(words, count, eventNs, wall, card);
+        const FrameEvent event{std::round(card * mapping.nominalRate), mapping.generation};
+        BackendSink<PortCounters> synchronized(*backend_, runtime.targets, steady, wall, 0, timebase_, &event);
+        runtime.graph->Process(alias->second, words, count, synchronized);
+        if (midi_ump::Type(words[0]) == 0x1) {
+            const auto status = (words[0] >> 16) & 0xFF;
+            for (const auto& target : runtime.reclocks[alias->second]) {
+                if (status == 0xFA || status == 0xFB || status == 0xFC) target.reclocker->Reset();
+                else if (status == 0xF8) {
+                    const FrameEvent tick{std::round(target.reclocker->OnTick(card) * mapping.nominalRate), mapping.generation};
+                    BackendSink<PortCounters> timed(*backend_, runtime.targets, steady, wall, 0, timebase_, &tick);
+                    timed.Send(target.destination, words, 1);
+                }
+            }
+        }
+    }
 
     const auto& reclocks = runtime.reclocks[sourceIndex];
     if (reclocks.empty() || midi_ump::Type(words[0]) != 0x1) return;
@@ -1095,7 +1210,11 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
 }
 
 void MidiPatchbay::EmitEngineClock(const Runtime& runtime, std::uint32_t word, std::int64_t atHostNs) noexcept {
-    BackendSink<PortCounters> sink(*backend_, runtime.targets, steadyNs_(), unixMs_(), atHostNs);
+    const auto steady = steadyNs_();
+    const auto mapping = timebase_->Current();
+    const FrameEvent event{std::round(mapping.CardSeconds(atHostNs > 0 ? atHostNs : steady) * mapping.nominalRate), mapping.generation};
+    BackendSink<PortCounters> sink(*backend_, runtime.targets, steady, unixMs_(), atHostNs, timebase_,
+        runtime.bridgeEnabled && mapping.referenceRunning ? &event : nullptr, &runtime.bridgePorts);
     runtime.graph->Process(runtime.engineClockIndex, &word, 1, sink);
 }
 
@@ -1411,6 +1530,24 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot() const {
             snapshot.ports.push_back(std::move(status));
         }
 
+    for (const auto& binding : configuration_.bridge.ports) {
+        MidiPortStatus alias;
+        const auto bound = std::find_if(snapshot.ports.begin(), snapshot.ports.end(), [&](const auto& port) { return port.id == binding.portId; });
+        if (bound != snapshot.ports.end()) {
+            alias.source = bound->source;
+            alias.destination = bound->destination;
+            alias.online = bound->online;
+            alias.open = bound->open;
+            alias.group = bound->group;
+            alias.error = bound->error;
+        }
+        alias.id = kBridgePrefix + binding.id;
+        alias.name = binding.name;
+        alias.kind = "bridge";
+        alias.endpointId = binding.portId;
+        snapshot.ports.push_back(std::move(alias));
+    }
+
     const auto now = steadyNs_();
     for (auto& status : snapshot.ports) {
         const auto counters = counters_.find(status.id);
@@ -1498,6 +1635,9 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot() const {
         status.id = configuration_.routes[i].id;
         if (runtime && i < runtime->routeIds.size() && runtime->routeIds[i] == status.id) {
             status.active = runtime->graph->RouteActive(i);
+            const auto& route = configuration_.routes[i];
+            if (startsWith(route.sourcePortId, kBridgePrefix) || startsWith(route.destinationPortId, kBridgePrefix))
+                status.active = status.active && configuration_.bridge.enabled && mapping.referenceRunning;
             status.forwarded = runtime->graph->Forwarded(i);
             status.filtered = runtime->graph->Filtered(i);
             std::uint64_t best = 0;

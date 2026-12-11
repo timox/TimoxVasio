@@ -347,7 +347,17 @@
         "destination"
       ],
       "additionalProperties": false,
-      "description": "Directed link between two MIDI 1.0 ports. Port ids are midi:virtual:<id> or midi:port:<group 1-16>:<Windows MIDI Services endpoint device id of a native MIDI 1.0 device>; each group of an endpoint is one MIDI 1.0 port, as MIDI 1.0 applications see it. Channels are 1-based. Only MIDI 1.0 devices are offered and only MIDI 1.0 messages are routed; MIDI 2.0 endpoints and messages are ignored. midi:clock:engine is the engine-generated clock and can only be a source.",
+      "description": "Directed MIDI 1.0 link. Ordinary ports use midi:virtual:<id> or midi:port:<group>:<endpoint>. Internal assigned ports use midi:bridge:<binding id> and connect only to other internal ports, with midi:clock:engine also allowed as an internal source. Bindings, not cross-domain route cables, cross the synchronized-domain boundary. Existing ordinary and engine-clock routes remain supported. Channels are 1-based.",
+      "allOf": [{
+        "if": { "anyOf": [
+          { "properties": { "source": { "pattern": "^midi:bridge:" } }, "required": ["source"] },
+          { "properties": { "destination": { "pattern": "^midi:bridge:" } }, "required": ["destination"] }
+        ] },
+        "then": { "properties": {
+          "source": { "pattern": "^midi:(bridge:[a-z0-9-]{1,24}|clock:engine)$" },
+          "destination": { "pattern": "^midi:bridge:[a-z0-9-]{1,24}$" }
+        } }
+      }],
       "properties": {
         "id": {
           "type": "string",
@@ -356,11 +366,11 @@
         },
         "source": {
           "type": "string",
-          "pattern": "^midi:(virtual:[a-z0-9-]{1,24}|port:([1-9]|1[0-6]):.+|clock:engine)$"
+          "pattern": "^midi:((virtual|bridge):[a-z0-9-]{1,24}|port:([1-9]|1[0-6]):.+|clock:engine)$"
         },
         "destination": {
           "type": "string",
-          "pattern": "^midi:(virtual:[a-z0-9-]{1,24}|port:([1-9]|1[0-6]):.+)$"
+          "pattern": "^midi:((virtual|bridge):[a-z0-9-]{1,24}|port:([1-9]|1[0-6]):.+)$"
         },
         "enabled": {
           "type": "boolean",
@@ -439,6 +449,24 @@
         }
       }
     },
+    "midiBridge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "ports"],
+      "description": "Optional virtual MIDI router. Omission preserves legacy direct routing. Bindings expose internal ports without creating OS endpoints. The enabled module requires a running audio reference; direct routes continue independently.",
+      "properties": {
+        "enabled": { "type": "boolean", "default": false },
+        "ports": { "type": "array", "maxItems": 64, "items": {
+          "type": "object", "additionalProperties": false,
+          "required": ["id", "name", "portId"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^[a-z0-9-]{1,24}$" },
+            "name": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "^[ -~]*[!-~]$" },
+            "portId": { "type": "string", "pattern": "^midi:(virtual:[a-z0-9-]{1,24}|port:([1-9]|1[0-6]):.+)$" }
+          }
+        } }
+      }
+    },
     "midiConfiguration": {
       "type": "object",
       "required": [
@@ -464,6 +492,7 @@
             "$ref": "#/definitions/midiRoute"
           }
         },
+        "bridge": { "$ref": "#/definitions/midiBridge" },
         "engineClock": {
           "type": "object",
           "required": [
@@ -533,9 +562,10 @@
           "enum": [
             "virtual",
             "port",
+            "bridge",
             "engineClock"
           ],
-          "description": "engineClock: midi:clock:engine, the clock the engine generates from the sound card; its clock object reports that clock."
+          "description": "engineClock is midi:clock:engine. bridge is midi:bridge:<binding id>, an internal representation of the ordinary port identified by endpointId, not a new Windows MIDI endpoint."
         },
         "endpointId": {
           "type": [

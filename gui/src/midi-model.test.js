@@ -155,3 +155,15 @@ test('the reference clock label names the sound card or software clock frequency
     expect(nodes[0]).toEqual(expect.objectContaining({ id: 'midi-engine-clock', kind: 'engineClock' }));
     expect(nodes[0].ports[0].side).toBe('source');
 });
+
+
+test('configuration edits preserve the optional router and refuse cross-domain routes', () => {
+    const bridge = { enabled: true, ports: [{ id: 'one', name: 'One', portId: 'midi:port:1:usb' }] };
+    const configuration = { virtualPorts: [], routes: [], bridge };
+    expect(withApplicationPort(configuration, { id: 'app', name: 'App' }).bridge).toBe(bridge);
+    expect(withoutApplicationPort(configuration, 'app').bridge).toBe(bridge);
+    expect(withRoute(configuration, 'midi:port:1:usb', 'midi:bridge:one')).toBe(configuration);
+    expect(withRoute(configuration, 'midi:bridge:one', 'midi:port:1:usb')).toBe(configuration);
+    expect(withRoute(configuration, 'midi:clock:engine', 'midi:bridge:one').bridge).toBe(bridge);
+    expect(withRoute(configuration, 'midi:bridge:one', 'midi:bridge:two').routes).toHaveLength(1);
+});

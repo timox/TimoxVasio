@@ -51,8 +51,10 @@ enum class MidiVirtualDirection {
 
 class MidiBackend {
 public:
+    // Event time on std::chrono::steady_clock (ns), not callback arrival time.
+    // Zero means unavailable/immediate. Applies to every UMP in words/count.
     using ReceiveHandler = std::function<void(std::uint64_t cookie, const std::uint32_t* words,
-        std::size_t count)>;
+        std::size_t count, std::int64_t hostNs)>;
 
     virtual ~MidiBackend() = default;
     virtual std::string Name() const = 0;
