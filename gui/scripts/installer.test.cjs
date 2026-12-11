@@ -3,6 +3,27 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const os = require('node:os');
+const { spawnSync } = require('node:child_process');
+
+test('driver retention requires the exact pinned contents, not a newer timestamp', { skip: process.platform !== 'win32' }, t => {
+    const root = path.join(__dirname, '..');
+    const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'timox-driver-match-'));
+    t.after(() => fs.rmSync(temporary, { recursive: true, force: true }));
+    const file = path.join(temporary, 'driver.dll');
+    fs.writeFileSync(file, 'driver fixture');
+    const expected = crypto.createHash('sha256').update('driver fixture').digest('hex');
+    const check = (target, sha) => spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+        '-File', path.join(root, 'assets/test-driver-match.ps1'), '-DriverPath', target, '-ExpectedSha256', sha], { encoding: 'utf8' });
+    const matching = check(file, expected);
+    assert.equal(matching.status, 0, matching.stderr || matching.stdout || `Hash check failed for ${file}`);
+    assert.equal(check(file, '0'.repeat(64)).status, 1);
+    assert.equal(check(path.join(temporary, 'missing.dll'), expected).status, 1);
+    const installer = fs.readFileSync(path.join(root, 'assets/installer.nsh'), 'utf8');
+    const lock = JSON.parse(fs.readFileSync(path.join(root, 'artifacts.lock.json')));
+    assert.ok(installer.includes(lock.release.driver.sha256));
+    assert.match(installer, /test-driver-match\.ps1/);
+});
 
 test('installer bundles and conditionally removes only its ASIO registration', () => {
     const root = path.join(__dirname, '..');

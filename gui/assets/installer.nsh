@@ -1,4 +1,5 @@
 !include nsDialogs.nsh
+!define TIMOX_DRIVER_SHA256 "a7de19f3a51a40cfed3d8b42c8e5046a3f30712d3347bd1c4a81ce6a9b04b830"
 
 !ifndef BUILD_UNINSTALLER
   Var SSL12Option
@@ -115,14 +116,22 @@
   SetRegView 64
   CreateDirectory "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.8"
   SetOutPath "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.8"
-  SetOverwrite ifnewer
-  ClearErrors
-  File /oname=TimoxVasio.dll "${PROJECT_DIR}\artifacts\driver\TimoxVasio.dll"
-  ${If} ${Errors}
-    ${IfNot} ${Silent}
-      MessageBox MB_ICONSTOP "La copie du pilote ASIO a échoué. L'installation de Control est annulée."
+  ; A byte-identical DLL can stay loaded by audio hosts during a GUI upgrade.
+  InitPluginsDir
+  File /oname=$PLUGINSDIR\test-driver-match.ps1 "${PROJECT_DIR}\assets\test-driver-match.ps1"
+  nsExec::ExecToStack /TIMEOUT=15000 '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\test-driver-match.ps1" -DriverPath "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.8\TimoxVasio.dll" -ExpectedSha256 "${TIMOX_DRIVER_SHA256}"'
+  Pop $R0
+  Pop $R1
+  ${If} $R0 != 0
+    SetOverwrite on
+    ClearErrors
+    File /oname=TimoxVasio.dll "${PROJECT_DIR}\artifacts\driver\TimoxVasio.dll"
+    ${If} ${Errors}
+      ${IfNot} ${Silent}
+        MessageBox MB_ICONSTOP "La copie du pilote ASIO a échoué. L'installation de Control est annulée."
+      ${EndIf}
+      Abort
     ${EndIf}
-    Abort
   ${EndIf}
   SetOutPath "$INSTDIR"
   SetOverwrite on
