@@ -99,7 +99,7 @@
     },
     "qualification": {
       "fullWindowsSuite": "two known failures: MIDI unavailable state and performance measurement acknowledgement",
-      "reactSuite": "50 targeted React tests and 8 API contract tests passed; full suite not rerun",
+      "reactSuite": "136 focused React tests and 8 API contract tests passed; full suite not rerun",
       "hardwareIntegration": "not rerun for MIDI bridge update",
       "pwarWindowsSuite": "not-rerun-for-this-candidate",
       "pwarLinuxSuite": "not-rerun-for-this-candidate"
