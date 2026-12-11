@@ -60,7 +60,7 @@ public:
             if(type!=WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE)continue;
             const auto reply=Json::parse(message);message.clear();
             if(reply.value("id","")!="proof-publish")continue;
-            if(reply.contains("error") || reply.value("event","")=="error")throw std::runtime_error(reply.dump());
+            if(!reply.value("success",false))throw std::runtime_error(reply.dump());
             // The authoritative confirmation is the HTTP snapshot, checked by the caller.
             return;
         }

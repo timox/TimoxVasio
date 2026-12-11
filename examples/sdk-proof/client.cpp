@@ -71,6 +71,7 @@ int wmain(int argc,wchar_t** argv) try {
         {"processStart",std::to_string(client->ProcessCreationTime())},{"processName","proof_" TIMOX_PROOF_ROLE ".exe"},
         {"revision",1},{"sources",Json::array({{{"id","input"},{"name","Engine input"},{"inputChannels",{1,2}},{"gain",1},{"mute",false}}})},
         {"outputs",Json::array({{{"id","output"},{"name","Engine output"},{"outputChannels",{1,2}},{"gain",1}}})},{"routes",Json::array()}};
+    if(!sender)report["routes"].push_back({{"sourceId","input"},{"outputId","output"},{"gain",1}});
     // The orchestrator supplies only the peer's opaque endpoints, obtained from confirmed API state.
     if(!std::getline(std::cin,command))throw std::runtime_error("missing cable declarations");
     report["cables"]=Json::parse(command);control.publish(report);
@@ -80,7 +81,14 @@ int wmain(int argc,wchar_t** argv) try {
     std::cout<<Json{{"event","client.published"},{"role",TIMOX_PROOF_ROLE}}.dump()<<std::endl;
     if(!std::getline(std::cin,command)||command!="go")throw std::runtime_error("expected go command");
     std::vector<float> input(frames*2),output(frames*2);AudioTrace audio;
-    std::uint64_t blocks=0,sentFrames=0,writeFailures=0;
+    std::uint64_t blocks=0,sentFrames=0,processedFrames=0,writeFailures=0;
+    const auto targetFrames=std::uint64_t(rate)*(seconds-1); // Reserve the final second for the return path.
+    // The engine may fill input FIFOs during API setup, before either client emits the probe.
+    // Discard only the bounded pre-start backlog, so its age is not reported as transport latency.
+    const auto startupInputFrames=client->ClientInputAvailable();
+    for(unsigned remaining=startupInputFrames;remaining;){const auto chunk=(std::min)(remaining,frames);
+        if(client->ReadClientInput(input.data(),chunk)!=chunk)throw std::runtime_error("short startup drain");remaining-=chunk;}
+    const auto startupOutputUnderruns=client->ClientOutputUnderruns();
     client->PublishClientState(AudioClientMapping::ClientState::Running);midi.start();
     const auto end=GetTickCount64()+seconds*1000;
     while(GetTickCount64()<end){
@@ -89,29 +97,36 @@ int wmain(int argc,wchar_t** argv) try {
         if(!client->WaitForClientSignal(100))continue;
         for(unsigned pass=0;pass<64 && client->ClientInputAvailable()>=frames;++pass){
             const auto n=client->ReadClientInput(input.data(),frames);if(n!=frames)throw std::runtime_error("short SDK read");
-            for(unsigned f=0;f<frames;++f){audio.observe({input[f*2],input[f*2+1]},sentFrames+f);
-                const auto sample=sender?signal(sentFrames+f):Stereo{input[f*2],input[f*2+1]};
+            for(unsigned f=0;f<frames;++f){audio.observe({input[f*2],input[f*2+1]},processedFrames+f);
+                Stereo sample{};
+                if(sender){if(sentFrames<targetFrames)sample=signal(sentFrames++);}
+                else sample={input[f*2],input[f*2+1]};
                 output[f*2]=sample.left;output[f*2+1]=sample.right;}
             const bool ok=client->WriteClientOutput(output.data(),frames);writeFailures+=!ok;
-            client->PublishClientExchange(ok?frames:0);sentFrames+=frames;++blocks;
+            client->PublishClientExchange(ok?frames:0);processedFrames+=frames;++blocks;
         }
     }
     // Keep mappings alive until both clients have measured; the orchestrator stops them together.
     midi.close();const auto mt=midi.trace();
-    const bool audioOk=audio.valid>rate && audio.errors==0 && audio.gaps==0 && writeFailures==0;
-    const bool midiOk=!hasMidi || (mt.received==kMidiMessages && mt.errors==0 && midi.sentCount()==kMidiMessages && midi.failedCount()==0);
+    const bool audioOk=audio.valid>rate && audio.firstFrame==0 && audio.errors==0 && audio.gaps==0 && writeFailures==0
+        && audio.interiorSilenceFrames==0 && (!sender || (sentFrames==targetFrames && audio.valid==sentFrames));
+    const double bpm=mt.clockTicks>1 && mt.lastClockNs>mt.firstClockNs?60e9*(mt.clockTicks-1)/(24.*(mt.lastClockNs-mt.firstClockNs)):0;
+    const bool midiOk=!hasMidi || (mt.received==kMidiMessages && mt.errors==0 && midi.sentCount()==kMidiMessages && midi.failedCount()==0
+        && mt.clockTicks==48 && bpm>=117.6 && bpm<=122.4 && mt.maxClockIntervalNs<=3*kMidiSpacingNs);
     const Json result={{"event","client.result"},{"role",TIMOX_PROOF_ROLE},{"passed",audioOk&&midiOk},
-        {"audio",{{"validFrames",audio.valid},{"badSamples",audio.errors},{"missingFrames",audio.gaps},{"silenceAfterSignal",audio.silenceAfterSignal},
+        {"audio",{{"sentFrames",sentFrames},{"firstFrame",audio.valid?Json(audio.firstFrame):Json(nullptr)},
+            {"validFrames",audio.valid},{"badSamples",audio.errors},{"missingFrames",audio.gaps},{"silenceAfterSignal",audio.silenceAfterSignal},
+            {"interiorSilenceFrames",audio.interiorSilenceFrames},
             {"roundTripMinFrames",sender&&audio.valid?Json(audio.minDelay):Json(nullptr)},
             {"roundTripMaxFrames",sender&&audio.valid?Json(audio.maxDelay):Json(nullptr)},
-            {"blocks",blocks},{"writeFailures",writeFailures},{"inputUnderruns",client->ClientInputUnderruns()},
-            {"outputUnderruns",client->ClientOutputUnderruns()}}},
+            {"blocks",blocks},{"outputFrames",processedFrames},{"startupDiscardedInputFrames",startupInputFrames},
+            {"startupOutputUnderruns",startupOutputUnderruns},{"writeFailures",writeFailures},{"inputUnderruns",client->ClientInputUnderruns()},
+            {"outputUnderruns",client->ClientOutputUnderruns()-startupOutputUnderruns}}},
         {"midi",{{"status",hasMidi?(midiOk?"passed":"failed"):"skipped"},{"sent",midi.sentCount()},{"received",mt.received},
             {"errors",mt.errors},{"failedSends",midi.failedCount()},{"clockTicks",mt.clockTicks},
             {"minClockIntervalNs",mt.clockTicks>1?Json(mt.minClockIntervalNs):Json(nullptr)},
             {"maxClockIntervalNs",mt.clockTicks>1?Json(mt.maxClockIntervalNs):Json(nullptr)},
-            {"measuredBpm",mt.clockTicks>1 && mt.lastClockNs>mt.firstClockNs?
-                Json(60e9*(mt.clockTicks-1)/(24.*(mt.lastClockNs-mt.firstClockNs))):Json(nullptr)}}}};
+            {"measuredBpm",bpm>0?Json(bpm):Json(nullptr)}}}};
     std::cout<<result.dump()<<std::endl;
     if(!std::getline(std::cin,command)||command!="stop")throw std::runtime_error("expected stop command");
     return audioOk&&midiOk?0:1;

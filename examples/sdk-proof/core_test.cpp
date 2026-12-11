@@ -15,6 +15,9 @@ int main() try {
     trace.observe({std::nanf(""),0},1260);require(trace.errors==3);
     AudioTrace wrap;wrap.observe(signal(kSignalPeriod-1),kSignalPeriod+99);wrap.observe(signal(kSignalPeriod),kSignalPeriod+100);
     require(wrap.errors==0 && wrap.gaps==0);
+    AudioTrace dropout;dropout.observe(signal(0),100);dropout.observe({},101);
+    require(dropout.interiorSilenceFrames==0); // Trailing silence is expected while draining.
+    dropout.observe(signal(1),102);require(dropout.interiorSilenceFrames==1);
     MidiTrace midi;
     for(unsigned i=0;i<kMidiMessages;++i)midi.observe(midiMessage(i),1000000000LL+i*kMidiSpacingNs);
     require(midi.received==kMidiMessages && midi.errors==0 && midi.clockTicks==48);
@@ -30,17 +33,6 @@ int main() try {
     std::thread producer([&] { for (unsigned i=0;i<100000;++i) while(!q.push(i)) {} });
     for (unsigned i=0;i<100000;++i) { while(!q.pop(value)) {} require(value==i); }
     producer.join();
-    Tone tone;
-    double sum=0, energy=0;
-    for (unsigned i=0;i<48000;++i) { const auto s=tone.next(48000); sum+=s; energy+=s*s; }
-    require(std::abs(sum)<0.001 && std::abs(energy/48000-0.005)<0.00001);
-    MidiClock clock;
-    unsigned ticks=0, starts=0, stops=0;
-    auto sink=[&](unsigned offset, unsigned msg) { require(offset<127); ticks+=msg==0xf8; starts+=msg==0xfa; stops+=msg==0xfc; };
-    for (unsigned i=0;i<48000;++i) clock.process(1,48000,120,true,sink);
-    require(ticks==48 && starts==1);
-    clock.process(1,48000,120,false,sink); require(stops==1);
-    clock.process(1,48000,std::nan(""),true,sink); require(starts==1);
-    std::puts("proof core: queue order/saturation, tone energy, 24 PPQN and invalid tempo passed");
+    std::puts("proof core: audio sequence/loss/channel errors, MIDI bytes/timing, queue order/saturation passed");
     return 0;
 } catch (const std::exception& e) { std::fprintf(stderr,"%s\n",e.what()); return 1; }

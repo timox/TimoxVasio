@@ -57,8 +57,8 @@ inline const VasioClientSnapshot* ResolveClient(const std::vector<VasioClientSna
     return nullptr;
 }
 
-// Attaches only to processes with the unique TimoxVasio.dll module and
-// a matching versioned mapping. It does not start or control those processes.
+// Discovers processes with a matching versioned shared-memory mapping (driver ID 1).
+// Loading TimoxVasio.dll is not required for SDK clients. Does not launch those processes.
 class VasioClientManager final {
 public:
     VasioClientManager() = default;

@@ -11,13 +11,16 @@ inline Stereo signal(std::uint64_t frame) noexcept {
 }
 struct AudioTrace {
     std::uint64_t valid=0,errors=0,gaps=0,silenceAfterSignal=0;
-    std::uint64_t next=0,minDelay=std::numeric_limits<std::uint64_t>::max(),maxDelay=0;
+    std::uint64_t pendingSilence=0,interiorSilenceFrames=0;
+    std::uint64_t firstFrame=0,next=0,minDelay=std::numeric_limits<std::uint64_t>::max(),maxDelay=0;
     void observe(Stereo sample,std::uint64_t sentFrame) noexcept {
-        if(sample.left==0 && sample.right==0){if(valid)++silenceAfterSignal;return;}
+        if(sample.left==0 && sample.right==0){if(valid){++silenceAfterSignal;++pendingSilence;}return;}
         const auto scaled=sample.left*kSignalScale;
         if(!std::isfinite(scaled)||scaled<1||scaled>kSignalPeriod || std::floor(scaled)!=scaled ||
             sample.right!=-sample.left){++errors;return;}
         const auto frame=static_cast<std::uint64_t>(scaled)-1;
+        interiorSilenceFrames+=pendingSilence;pendingSilence=0;
+        if(!valid)firstFrame=frame;
         if(valid && frame!=next) {
             const auto distance=(frame+kSignalPeriod-next)%kSignalPeriod;
             if(distance<kSignalPeriod/2)gaps+=distance;else ++errors;
@@ -45,6 +48,7 @@ struct MidiTrace {
         if(received>=kMidiMessages || word!=midiMessage(received))++errors;
         ++received;
         if(word!=0x10f80000)return;
+        if(clockTicks && timeNs<=lastClockNs)++errors;
         if(clockTicks && timeNs>lastClockNs){const auto interval=timeNs-lastClockNs;
             minClockIntervalNs=std::min(minClockIntervalNs,interval);maxClockIntervalNs=std::max(maxClockIntervalNs,interval);}
         if(!clockTicks)firstClockNs=timeNs;

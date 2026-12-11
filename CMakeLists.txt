@@ -945,7 +945,10 @@ if(WIN32)
     target_include_directories(SdkProofEngineHarness PRIVATE ${INCLUDE_DIR} ${SRC_DIR}
         ${CMAKE_SOURCE_DIR}/vendor ${CMAKE_SOURCE_DIR}/vendor/cpp-httplib)
     target_compile_definitions(SdkProofEngineHarness PRIVATE CPPHTTPLIB_WEBSOCKET_MAX_PAYLOAD_LENGTH=1048576
-        NOMINMAX WIN32_LEAN_AND_MEAN TIMOX_ENGINE_MIDI TIMOX_ENGINE_MIDI_CLOCK)
+        NOMINMAX TIMOX_ENGINE_MIDI TIMOX_ENGINE_MIDI_CLOCK)
+    if(MSVC)
+        target_compile_options(SdkProofEngineHarness PRIVATE /MP2 /bigobj)
+    endif()
     target_link_libraries(SdkProofEngineHarness PRIVATE ole32 oleaut32 winmm user32 ws2_32 bcrypt TimoxMidiPatchbay)
     timox_configure_windows_midi(SdkProofEngineHarness "${SRC_DIR}/windows_midi_services_backend.cpp")
 
@@ -980,7 +983,7 @@ if(WIN32)
     target_compile_definitions(JsonRuntimeProbe PRIVATE _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
     target_link_libraries(JsonRuntimeProbe PRIVATE windowsapp)
     foreach(clock_consumer TimoxVirtualAsioEngine AudioControllerClockTests
-            AudioControllerPersistenceTests ApplicationProfilesApiTests AudioControllerWasapiTests WasapiBridgeApiTests AudioControllerNativeTests
+            AudioControllerPersistenceTests ApplicationProfilesApiTests AudioControllerWasapiTests WasapiBridgeApiTests SdkProofEngineHarness AudioControllerNativeTests
             ProfileGraphApplyTests LegacyProfileBackupsTests)
         target_sources(${clock_consumer} PRIVATE src/software_clock_host.cpp
             src/wasapi_bridge_manager.cpp src/wasapi_bridge.cpp src/wasapi_backend.cpp
@@ -993,7 +996,7 @@ if(WIN32)
     endforeach()
     foreach(store_consumer TimoxVirtualAsioEngine AudioConfigurationStoreTests
             AudioControllerClockTests AudioControllerPersistenceTests ApplicationProfilesApiTests
-            AudioControllerWasapiTests WasapiBridgeApiTests AudioControllerNativeTests ProfileGraphApplyTests
+            AudioControllerWasapiTests WasapiBridgeApiTests SdkProofEngineHarness AudioControllerNativeTests ProfileGraphApplyTests
             LegacyProfileBackupsTests)
         target_sources(${store_consumer} PRIVATE src/wasapi_bridge_configuration.cpp)
         target_include_directories(${store_consumer} PRIVATE ${SRC_DIR})
@@ -1027,12 +1030,14 @@ add_custom_command(TARGET TimoxVirtualAsioEngine POST_BUILD
 )
 
 add_custom_target(EngineBuildInfo DEPENDS TimoxVirtualAsioEngine)
-add_custom_command(TARGET ApplicationProfilesApiTests POST_BUILD
+foreach(api_contract_consumer ApplicationProfilesApiTests SdkProofEngineHarness)
+add_custom_command(TARGET ${api_contract_consumer} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
     ${CMAKE_SOURCE_DIR}/api/openapi-v1.json
-    $<TARGET_FILE_DIR:ApplicationProfilesApiTests>/openapi-v1.json
+    $<TARGET_FILE_DIR:${api_contract_consumer}>/openapi-v1.json
     COMMAND ${CMAKE_COMMAND} -E copy_directory
     ${CMAKE_SOURCE_DIR}/api/schemas
-    $<TARGET_FILE_DIR:ApplicationProfilesApiTests>/schemas
+    $<TARGET_FILE_DIR:${api_contract_consumer}>/schemas
     COMMENT "Copie du contrat OpenAPI pour le test API..."
 )
+endforeach()

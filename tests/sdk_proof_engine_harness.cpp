@@ -5,6 +5,7 @@
 #include "vasio_client_manager.h"
 #include "windows_midi_services_backend.h"
 #include "midi_patchbay.h"
+#include "physical_asio_host.h"
 #include <filesystem>
 #include <iostream>
 #include <sstream>
@@ -61,10 +62,14 @@ int wmain(int argc,wchar_t** argv) try {
     VasioClientManager clients; // Intentionally never calls Start().
     EngineDiagnostics diagnostics;std::string error;
     if(!diagnostics.Initialize((root/L"logs").wstring(),error))return 3;
-    AudioController controller(clients,(root/L"configuration.json").wstring(),(root/L"profiles.json").wstring());
+    // Explicit catalog factory bypasses the product's installed-driver prerequisite in this fixture.
+    // Software mode still uses the real SoftwareClockHost, not a simulated callback clock.
+    AudioController controller(clients,(root/L"configuration.json").wstring(),(root/L"profiles.json").wstring(),
+        [] {return std::make_unique<PhysicalAsioHost>();});
     if(!controller.Start())return 4;
     AudioControllerConfiguration config;config.clockSource=AudioClockSource::Software;config.sampleRate=48000;config.bufferFrames=256;
-    if(!controller.ApplyConfiguration(config).success)return 5;
+    const auto applied=controller.ApplyConfiguration(config);
+    if(!applied.success)throw std::runtime_error(applied.error);
     std::string unavailable;auto backend=CreateWindowsMidiServicesBackend(unavailable);
     MidiPatchbay midi(std::move(backend),root/L"midi.json",unavailable);midi.Start();
     ControlApiServer api(clients,controller,diagnostics,[]{});api.AttachMidiPatchbay(&midi);

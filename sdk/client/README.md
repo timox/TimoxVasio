@@ -1,6 +1,9 @@
 # TimoxVasio client SDK 1.0
 
-Windows x64, C++17, TimoxVasio 1.3.5, API 2.0 and shared-memory transport v10.
+Next prerelease integration and validation:
+[release checklist](../../docs/PRE_RELEASE_SDK.md) (French).
+
+Windows x64, C++17, API 2.0 and shared-memory transport v10.
 This target compiles the engine's canonical transport source; there is no separate copy to update.
 It does not build the engine, driver or interface.
 
@@ -34,7 +37,7 @@ The transport identity is driver ID + PID + process creation time, not a plug-in
 instance. A plug-in uses a dedicated relay process to avoid sharing its rings with
 another insert or the host's ASIO driver. Its session handling belongs to the plug-in.
 
-See [the standalone client and VST3 proof](../../examples/sdk-proof/) for a consumer
+See [the automated console clients](../../examples/sdk-proof/README.md) for consumers
 built separately from the engine. A generation is immutable: after replacement,
 the engine opens a new view rather than refreshing an already mapped old epoch.
 On shutdown, publish `Stopped`, retire the audio generation, then publish `Detached`
@@ -50,3 +53,24 @@ of the product and SDK versions.
 MIDI messages use system MIDI ports connected to the engine patchbay. The HTTP MIDI
 API configures and observes those routes; it does not inject arbitrary MIDI messages.
 Do not send MIDI bytes or audio samples over the control WebSocket.
+
+## Optional MIDI client
+
+Set `TIMOX_CLIENT_MIDI=ON` before adding this directory, then link
+`TimoxVasio::MidiClient`. It builds the same Windows MIDI Services backend as the
+engine. Public headers are `windows_midi_services_backend.h` and `midi_backend.h`.
+The calling application remains C++17; the backend is compiled as C++20.
+
+Supply `TIMOX_MIDI2_WINMD`, `TIMOX_CPPWINRT`, and if not discovered
+`TIMOX_CPPWINRT_HEADERS`, as for the engine's Windows MIDI Services build.
+The metadata/runtime versions must match those described in
+[`WindowsMidiServices.cmake`](../../cmake/WindowsMidiServices.cmake).
+Call `timox_stage_midi_runtime(my_client)` after declaring the final executable
+so the app-local DLL and PRI, when available, are staged beside it.
+
+Create the backend, set its receive handler before opening endpoints, then use
+opaque OS endpoint IDs from the API inventory with `OpenEndpoint`. `SendAt`
+uses nanoseconds on `std::chrono::steady_clock`; past timestamps send immediately.
+Close connections and destroy the backend before destroying callback state.
+When the service or matching runtime is unavailable, the factory returns null
+and explains why. Do not silently substitute a simulated MIDI backend.
