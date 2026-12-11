@@ -15,10 +15,10 @@
       "path": "artifacts/backend/TimoxVirtualAsioEngine.exe",
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "revision": "db15c9df69361f775d12ef37633046d5691d0946",
-      "sha256": "92a55d04707bf917b6df3a181f2f240b787e84650da588c4a2718aef02f48f39",
+      "revision": "e595ffbd741959b6a8149d957c5957a6036c680b",
+      "sha256": "96676112ba314842c121a36e2ecf2df9ff320f92328e71dd3d07177e30692308",
       "sourcePath": "build_codex_110/Release/TimoxVirtualAsioEngine.exe",
-      "sizeBytes": 1943552
+      "sizeBytes": 2430464
     },
     {
       "path": "artifacts/backend/PwarAsioClient.exe",
@@ -45,7 +45,7 @@
       "revision": "Windows.Devices.Midi2 0.99.92-preview.11",
       "sha256": "db3544cac751f174da338fb43e754974a067432ce30ece9845cfcf3b3daa4cdc",
       "sizeBytes": 6892872,
-      "sourcePath": "build/midi-132/package/Windows.Devices.Midi2.dll"
+      "sourcePath": "build_codex_110/Release/Windows.Devices.Midi2.dll"
     },
     {
       "path": "artifacts/backend/Windows.Devices.Midi2.pri",
@@ -54,24 +54,24 @@
       "revision": "Windows.Devices.Midi2 0.99.92-preview.11",
       "sha256": "d04a030d84c77c6be8c0f2018a6d70fcd142ab5c940644b74223523f975da9fa",
       "sizeBytes": 712,
-      "sourcePath": "build/midi-132/package/Windows.Devices.Midi2.pri"
+      "sourcePath": "build_codex_110/Release/Windows.Devices.Midi2.pri"
     }
   ],
   "schemas": [
     {
       "path": "api/openapi-v1.json",
-      "sha256": "b363c447bc24b1534ce8f13464428d6653e3c386416c63d5c9d247fefc7d7031"
+      "sha256": "514b69626420e850ff1333dc75b7a3dc350c47e1c99f182fcc2e1e4fc4b11339"
     },
     {
       "path": "api/schemas/api-v1.json",
-      "sha256": "08fe8b42ccd166d2beb46707b50edddef89ecb07c7f7746c3b4900a3a6bde5a9"
+      "sha256": "74066870a0f8f98fe2f6106ff8772220dd1f0c9bf9c099bcc9b9a74f880a49a3"
     }
   ],
   "release": {
     "channel": "stable",
-    "productVersion": "1.3.5",
-    "guiVersion": "1.3.5",
-    "status": "1.3.5-release",
+    "productVersion": "1.3.6",
+    "guiVersion": "1.3.6",
+    "status": "1.3.6-release",
     "driver": {
       "repository": "timox/TimoxVasio",
       "version": "1.2.8",
@@ -82,10 +82,10 @@
     "engine": {
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "version": "1.3.5",
-      "revision": "db15c9df69361f775d12ef37633046d5691d0946",
+      "version": "1.3.6",
+      "revision": "e595ffbd741959b6a8149d957c5957a6036c680b",
       "apiVersion": "2.0",
-      "windowsMidiServices": false
+      "windowsMidiServices": true
     },
     "pwar": {
       "repository": "timox/TimoxVasio",
@@ -99,8 +99,8 @@
     },
     "qualification": {
       "fullWindowsSuite": "two known failures: MIDI unavailable state and performance measurement acknowledgement",
-      "reactSuite": "57 routing and MIDI tests passed",
-      "hardwareIntegration": "local ASIO external-host load, start, reset and reopen verified with driver 1.2.7",
+      "reactSuite": "46 targeted React tests and 8 API contract tests passed; full suite stalled after MidiWorkspace",
+      "hardwareIntegration": "not rerun for MIDI bridge update",
       "pwarWindowsSuite": "not-rerun-for-this-candidate",
       "pwarLinuxSuite": "not-rerun-for-this-candidate"
     },
