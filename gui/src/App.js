@@ -37,7 +37,7 @@ import releaseInfo from './release-info';
 import { apiConsoleClient, engineClient } from './engine-client';
 import { EngineClientProvider, useEngineSession } from './EngineClientProvider';
 import { navigation } from './navigation';
-import { blockPeriod, callbackBlockPercent, describeEndpoint, indexAudioEndpoints,
+import { blockPeriod, callbackBlockPercent, clientChannelEndpoints, describeEndpoint, indexAudioEndpoints,
     isPhysicalEndpoint, physicalBlockPercent, softwareClockLimits, suggestedBufferSizes } from './audio-capabilities';
 const { configurationFromState } = require('./api-contract');
 const openApiDocument = require('./openapi-spec.generated');
@@ -241,12 +241,12 @@ function App() {
                 clientPid: client.pid,
                 clientProcessStart: client.processStart,
                 canConfigureClientChannels: !!client.processStart,
+                showDefinedPorts: Number.isInteger(client.announcedInputChannels) && Number.isInteger(client.announcedOutputChannels),
                 clientDriverId: driver.id,
                 routingInstance: client.routingInstance,
                 activity: client.activity,
                 kind: direction === 'output' ? 'virtual-output' : 'virtual-input',
-                endpoints: (direction === 'output' ? driver.outputEndpoints : driver.inputEndpoints)
-                    .filter(endpoint => describeEndpoint(endpoint, endpointIndex).processId === client.pid)
+                endpoints: clientChannelEndpoints(driver, client, direction)
             };
         }));
             for (const route of configuration?.routes || []) {

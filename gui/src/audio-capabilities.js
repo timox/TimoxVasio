@@ -58,6 +58,23 @@ export const describeEndpoint = (value, index) => {
     const port = typeof value === 'string' ? { id: value } : value;
     return port.kind ? port : { ...(index?.get(port.id) ?? legacyEndpoint(port.id)), ...port };
 };
+
+// ASIO capacity is defined before createBuffers; opened channels only describe host usage.
+export const clientChannelEndpoints = (driver, client, direction) => {
+    const existing = (driver[`${direction}Endpoints`] || []).filter(port =>
+        describeEndpoint(port).processId === client.pid);
+    const count = client[direction === 'input' ? 'announcedInputChannels' : 'announcedOutputChannels'];
+    if (!Number.isInteger(count) || count < 0 || count > 256) return existing;
+    return Array.from({ length: count }, (_, index) => {
+        const channel = index + 1;
+        return existing.find(port => port.channel === channel) || {
+            id: `virtual:${driver.id}:${client.pid}:${direction}:${channel}`,
+            name: `${driver.id} ${client.processName} ${direction === 'input' ? 'In' : 'Out'} ${channel}`,
+            direction, channel, kind: `virtual-${direction}`, driverId: driver.id,
+            processId: client.pid, processStart: client.processStart
+        };
+    });
+};
 export const indexAudioEndpoints = state => new Map([
     ...Object.entries(state?.routeEndpoints || {}),
     ...[...(state?.physicalDrivers || []), ...(state?.virtualDrivers || []), ...(state?.wasapiBridges || [])]

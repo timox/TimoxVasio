@@ -98,6 +98,22 @@ const withClockApp = async (initialState, check, bridge = {}) => {
     }
 };
 
+test('ASIO graph shows all configured process I/O even when the host has opened no inputs', async () => {
+    const driver = state.virtualDrivers[0];
+    await withClockApp({ ...state, virtualDrivers: [{ ...driver, inputEndpoints: [],
+        clients: [{ ...driver.clients[0], inputChannels: [],
+            announcedInputChannels: 8, announcedOutputChannels: 8 }] }] }, async container => {
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
+        const node = container.querySelector('[data-node-key="process:TimoxVasio:42@4200"]');
+        expect(node).not.toBeNull();
+        expect(node.querySelectorAll('[data-side="destination"]')).toHaveLength(8);
+        expect(node.querySelectorAll('[data-side="source"]')).toHaveLength(8);
+        expect(node.textContent).toContain('In 0/8');
+        expect(node.textContent).toContain('Out 0/8');
+        expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
+    });
+});
+
 test('ASIO process context menu saves and applies channel counts to the selected process identity', async () => {
     const saveProfile = jest.fn().mockImplementation(async profile => ({ status: 200, body: profile }));
     const applyProfile = jest.fn().mockResolvedValueOnce({ status: 409, body: {

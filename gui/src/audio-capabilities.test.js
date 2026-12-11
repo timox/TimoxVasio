@@ -1,6 +1,20 @@
-import { callbackBlockPercent, describeEndpoint, indexAudioEndpoints, meterFraction,
+import { clientChannelEndpoints, callbackBlockPercent, describeEndpoint, indexAudioEndpoints, meterFraction,
     physicalBlockPercent, routeAllowed, signalPresent, softwareClockLimits, suggestedBufferSizes } from './audio-capabilities';
 import { routesForOtherDrivers, transferRoutesToDriver } from './hardware-transfer';
+
+test('process ports follow configured ASIO counts before the host opens its buffers', () => {
+    const client = { pid: 42, processStart: '4200', processName: 'mixxx.exe',
+        announcedInputChannels: 8, announcedOutputChannels: 4, inputChannels: [], outputChannels: [1] };
+    const open = { id: 'virtual:TimoxVasio:42:output:1', channel: 1, processId: 42, name: 'Deck A' };
+    const driver = { id: 'TimoxVasio', inputEndpoints: [], outputEndpoints: [open] };
+    expect(clientChannelEndpoints(driver, client, 'input')).toHaveLength(8);
+    expect(clientChannelEndpoints(driver, client, 'input')[7]).toMatchObject({
+        id: 'virtual:TimoxVasio:42:input:8', processStart: '4200', kind: 'virtual-input', channel: 8 });
+    expect(clientChannelEndpoints(driver, client, 'output')).toHaveLength(4);
+    expect(clientChannelEndpoints(driver, client, 'output')[0]).toBe(open);
+    expect(clientChannelEndpoints(driver, { ...client, announcedInputChannels: 2 }, 'input')).toHaveLength(2);
+    expect(clientChannelEndpoints(driver, { pid: 42 }, 'output')).toEqual([open]);
+});
 
 test('engine capabilities take precedence over values from older engines', () => {
     const routing = {

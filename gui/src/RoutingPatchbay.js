@@ -355,7 +355,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     }));
     const focusGroups = (groups, linked, side) => groups.map(group => {
         const ports = portPresentation.get(groupKey(side, group));
-        const showUnused = ports?.preference ?? (group.alwaysVisible && !ports?.compactByDefault);
+        const showUnused = ports?.preference ?? (group.showDefinedPorts || (group.alwaysVisible && !ports?.compactByDefault));
         return showUnused ? group : { ...group, endpoints: group.endpoints.filter(endpoint =>
             linked.has(endpoint.id) || endpoint.id === selectedSourceId) };
     });
