@@ -15,8 +15,8 @@
       "path": "artifacts/backend/TimoxVirtualAsioEngine.exe",
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "revision": "27bdee460dc9371ee05f3646d3037f2307f044f5",
-      "sha256": "e6a0c1d33b45aa0d746ae268ac5eb2f0d2740e4ff1f49340f17b76f87403e22f",
+      "revision": "115ad32c6f6d0290a23adfdca9643b470fe9a77b",
+      "sha256": "02a7eafc2032e91e4807c7eed74f47f348d18dc21f445ab7d8a2d7c81b966e6b",
       "sourcePath": "build_codex_110/Release/TimoxVirtualAsioEngine.exe",
       "sizeBytes": 2445824
     },
@@ -64,14 +64,14 @@
     },
     {
       "path": "api/schemas/api-v1.json",
-      "sha256": "b8704e99e77ed0e0faa592af7eb2188abb418dbbf60727efafe9dc091d130af6"
+      "sha256": "1ea7826f3068983627dc590d4869beefcfa5f5cf2a4097f115045faecc92e27e"
     }
   ],
   "release": {
     "channel": "stable",
-    "productVersion": "1.3.8",
-    "guiVersion": "1.3.8",
-    "status": "1.3.8-release",
+    "productVersion": "1.3.9",
+    "guiVersion": "1.3.9",
+    "status": "1.3.9-release",
     "driver": {
       "repository": "timox/TimoxVasio",
       "version": "1.2.8",
@@ -82,8 +82,8 @@
     "engine": {
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "version": "1.3.8",
-      "revision": "27bdee460dc9371ee05f3646d3037f2307f044f5",
+      "version": "1.3.9",
+      "revision": "115ad32c6f6d0290a23adfdca9643b470fe9a77b",
       "apiVersion": "2.0",
       "windowsMidiServices": true
     },
@@ -98,9 +98,9 @@
       "version": "0.1.0-alpha.1"
     },
     "qualification": {
-      "fullWindowsSuite": "Not rerun; ApplicationProfilesApiTests passed with isolated ASIO transport",
-      "reactSuite": "8 API contract tests, schema fixtures, configured-I/O layout and manual/published naming tests passed; plugin-card cable test has a pre-existing failure",
-      "hardwareIntegration": "Not rerun for client port metadata update",
+      "fullWindowsSuite": "Not rerun for routing source capacity update",
+      "reactSuite": "8 API contract tests, 5 documentation/packaging tests and React production build passed",
+      "hardwareIntegration": "Not rerun for routing source capacity update",
       "pwarWindowsSuite": "not-rerun-for-this-candidate",
       "pwarLinuxSuite": "not-rerun-for-this-candidate"
     },
