@@ -34,7 +34,6 @@ export default function PatchbayNode({ node, fullNode, layout, palette, routes, 
     const inputs = capacity('inputs', 'destinationEndpointId');
     const outputs = capacity('outputs', 'sourceEndpointId');
     const isPhysicalDriver = !!node.physicalDriverId;
-    const singleColumn = isPhysicalDriver || !node.inputs.length || !node.outputs.length;
     const report = [...fullNode.inputs, ...fullNode.outputs].find(group => group.report)?.report;
     const destinationHeading = isPhysicalDriver ? 'Hardware outputs' : 'Inputs';
     const sourceHeading = isPhysicalDriver ? 'Hardware inputs' : 'Outputs';
@@ -94,7 +93,7 @@ export default function PatchbayNode({ node, fullNode, layout, palette, routes, 
                 onChange={event => onRenameChange(event.target.value)} />
             <button type="submit">Save</button><button type="button" onClick={onCancelRename}>Cancel</button>
         </form></div></div>, document.body)}
-        {!collapsed && hasVisiblePorts && <div className={`patchbay-node-ports${singleColumn ? ' single-column' : ''}${isPhysicalDriver ? ' hardware-sections' : ''}`}>
+        {!collapsed && hasVisiblePorts && <div className="patchbay-node-ports single-column port-sections">
             {node.inputs.length > 0 && <div className="patchbay-node-inputs" role="group" aria-label={destinationHeading}>
                 <span className="patchbay-port-heading">{destinationHeading}</span>
                 <PatchbayPorts groups={node.inputs} side="destination" {...portActions} />

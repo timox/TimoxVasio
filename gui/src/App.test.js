@@ -108,6 +108,9 @@ test('ASIO graph shows all configured process I/O even when the host has opened 
         expect(node).not.toBeNull();
         expect(node.querySelectorAll('[data-side="destination"]')).toHaveLength(8);
         expect(node.querySelectorAll('[data-side="source"]')).toHaveLength(8);
+        const ports = node.querySelector('.patchbay-node-ports.single-column.port-sections');
+        expect(ports).not.toBeNull();
+        expect([...ports.children].map(section => section.getAttribute('aria-label'))).toEqual(['Inputs', 'Outputs']);
         expect(node.textContent).toContain('In 0/8');
         expect(node.textContent).toContain('Out 0/8');
         expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
