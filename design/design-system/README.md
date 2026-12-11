@@ -79,6 +79,23 @@ Trois directions autour du graphe de routage. Le graphe garde exactement son des
 
 Les trois se combinent : A peut servir de base, avec les couloirs et Pairs de B, puis les indicateurs d'en-tête de C.
 
+## MIDI · bridge temporel et domaine synchronisé
+
+Trois maquettes d'agent (11 décembre 2026) décrivaient le bridge de trois façons. `MidiBridgeMap` et `MidiBridgeAssign` les remplacent et suivent la spécification `docs/superpowers/specs/2026-12-11-midi-virtual-router-design.md` :
+
+| Problème dans les maquettes d'agent | Ce que font les maquettes du système |
+|---|---|
+| Trois métaphores (bridge à cheval, routeur central, deux passerelles) et des noms qui changent | Un cadre de domaine, un bloc de module permanent sur sa bordure, des ports internes à l'intérieur |
+| Interface en français | Anglais, casse de phrase, noms système (`KeyStep 37`, `UM-ONE`, `SSL ASIO Driver 1`) |
+| Flux vertical, accroches en haut et en bas des nœuds | Lecture de gauche à droite, accroches sur les bords comme `GraphNode` |
+| Bouton « Affecter des ports… » dans un nœud | Menu contextuel du bloc, puis boîte modale (règle d'`AGENTS.md`) |
+| Câbles qui entrent dans le domaine comme des routes | Liens d'affectation en tirets jusqu'à un repère de frontière : ce ne sont pas des routes |
+| « Activé · SSL 12 · 48 kHz » | Quatre états écrits (`Enabled`, `Waiting for the reference`, `Disabled`, `Unavailable`) et la référence réelle |
+| Horloge du moteur absente | Elle se connecte aux ports internes, dans le domaine |
+| Légende dans une seule maquette | Légende des trois traits : connexion ordinaire, connexion synchronisée, affectation |
+
+Nouveaux jetons : `routing-midi-device` et `routing-midi-loopback` (repris de l'app), puis, proposés, `routing-midi-clock`, `routing-midi-alias`, `midi-domain-surface`, `midi-domain-outline`, `cable-midi`, `cable-midi-timed`.
+
 ## Composants
 
-Maquettes de référence, en CSS seul (`components/bundle.css`, classes `tv-`, sur un conteneur `.tv`), reprises des classes réelles de l'application : `Button`, `Badge`, `StatusIndicator`, `Banner`, `Tabs`, `SideNav`, `Select`, `FilterToggle`, `DataTable`, `Toolbar`, `ChartPanel`, `MetricCard`, `OutputMeter`, `MixerStrip`, `VersionCard`, `GraphNode`. Chaque `components/<Nom>/README.md` donne la classe d'origine et ses règles.
+Maquettes de référence, en CSS seul (`components/bundle.css`, classes `tv-`, sur un conteneur `.tv`), reprises des classes réelles de l'application : `Button`, `Badge`, `StatusIndicator`, `Banner`, `Tabs`, `SideNav`, `Select`, `FilterToggle`, `DataTable`, `Toolbar`, `ChartPanel`, `MetricCard`, `OutputMeter`, `MixerStrip`, `VersionCard`, `GraphNode`, et les maquettes MIDI `MidiBridgeMap` et `MidiBridgeAssign`. Chaque `components/<Nom>/README.md` donne la classe d'origine et ses règles.

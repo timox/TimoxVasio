@@ -1,0 +1,58 @@
+<!-- @dsCard group="Routage" height=500 width=1260 subtitle="MIDI · synchronized domain (proposition) : the module block's context menu, its four states and the « Assign ports to the MIDI bridge » dialog" -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><style>html,body{margin:0;background:var(--surface-page)}
+.mx-steps { display: grid; grid-template-columns: 470px 1fr; gap: 24px; padding: 20px; }
+.mx-cap { margin: 0 0 8px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-secondary); }
+.mx-crop { position: relative; height: 420px; }
+.mx-domain { position: absolute; left: 24px; top: 30px; right: -40px; bottom: 84px; box-sizing: border-box; background: var(--midi-domain-surface); border: 2px solid var(--midi-domain-outline); border-radius: var(--radius-card); }
+.mx-domain__head { padding: 8px 12px; border-bottom: 1px solid var(--midi-domain-outline); color: var(--routing-text); }
+.mx-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.mx-row svg { width: 18px; height: 18px; fill: none; stroke: var(--routing-midi-alias); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.mx-row strong { font-weight: 600; }
+.mx-state { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: var(--radius-pill); background: var(--success-surface); color: var(--success); font-size: 11px; font-weight: 700; white-space: nowrap; }
+.mx-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.mx-ref { margin: 3px 0 0 26px; font-size: 12px; color: var(--routing-muted-text); font-variant-numeric: tabular-nums; }
+.mx-dlabel { position: absolute; left: 12px; bottom: 10px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--routing-midi-alias); }
+.mx-crop .mx-state { margin-left: auto; }
+.mx-states { position: absolute; left: 16px; right: 16px; bottom: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mx-states .mx-state { margin-left: 0; }
+.mx-state.wait { background: var(--warning-surface); color: var(--warning); }
+.mx-state.off { background: var(--surface-inset); color: var(--text-secondary); }
+.mx-state.err { background: var(--danger-surface); color: var(--danger); }
+.mx-tbl input[type=text] { width: 130px; height: 28px; padding: 0 8px; border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--surface-control); color: var(--text-primary); font: inherit; font-size: 13px; }
+.mx-tbl input:disabled { opacity: .55; }
+.mx-dialog { box-sizing: border-box; width: 100%; background: var(--surface-panel); border: 1px solid var(--border-subtle); border-radius: var(--radius-card); box-shadow: var(--shadow-overlay); color: var(--text-primary); }
+.mx-dialog__head { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px 0; }
+.mx-dialog__head h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.mx-dialog__body { padding: 8px 20px 16px; font-size: 13px; }
+.mx-dialog__body p { margin: 0 0 12px; color: var(--text-secondary); line-height: 1.45; max-width: 640px; }
+.mx-dialog__foot { display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--border-subtle); background: var(--surface-nav); border-radius: 0 0 var(--radius-card) var(--radius-card); }
+.mx-dialog__foot span { flex: 1; font-size: 12px; color: var(--text-secondary); }
+.mx-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.mx-tbl th { height: 32px; padding: 0 10px; text-align: left; font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--text-secondary); background: var(--surface-inset); border-bottom: 1px solid var(--border-subtle); }
+.mx-tbl td { height: 38px; padding: 0 10px; border-bottom: 1px solid var(--border-subtle); white-space: nowrap; }
+.mx-tbl td small { color: var(--text-secondary); font-size: 12px; }
+.mx-tbl td.mx-c { width: 70px; text-align: center; }
+.mx-tbl input { width: 16px; height: 16px; accent-color: var(--accent); }
+.mx-dir { display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border: 1px solid var(--midi-domain-outline); border-radius: var(--radius-control); color: var(--routing-midi-alias); font-size: 11px; font-weight: 700; }
+.mx-dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 2px; background: var(--k); }
+.mx-x { width: 30px; height: 30px; border: 0; background: transparent; color: var(--text-secondary); font-size: 18px; }
+</style></head>
+<body class="tv">
+<div class="mx-steps">
+<div><p class="mx-cap">1 · Right-click the MIDI bridge</p>
+<div class="tv-g mx-crop"><div class="mx-domain"><span class="mx-dlabel">Synchronized MIDI domain</span></div>
+<div class="tv-gn" style="--tint:var(--routing-midi-alias);left:40px;top:10px;width:300px"><div class="tv-gn__title"><span class="tv-gn__badge">Module</span><strong>MIDI bridge</strong><span class="mx-state">Enabled</span></div><div class="tv-gn__cap">Reference · SSL ASIO Driver 1 · 48000 Hz</div><div class="tv-gn__foot">2 ports assigned</div></div>
+<div class="tv-ctx" role="menu" style="left:150px;top:96px;width:240px"><strong>MIDI bridge</strong><button class="hl" role="menuitem">Assign ports…</button><button role="menuitem">Disable bridge</button><hr><button role="menuitem">Help: MIDI time bridge</button></div>
+<div class="mx-states"><span class="mx-cap" style="margin:0;flex-basis:100%">States of the module block</span>
+<span class="mx-state">Enabled</span><span class="mx-state wait">Waiting for the reference</span><span class="mx-state off">Disabled</span><span class="mx-state err">Unavailable</span></div></div></div>
+<div><p class="mx-cap">2 · Modal dialog</p>
+<div class="mx-dialog" role="dialog" aria-modal="true" aria-label="Assign ports to the MIDI bridge">
+<div class="mx-dialog__head"><h2>Assign ports to the MIDI bridge</h2><button class="mx-x" aria-label="Close">×</button></div>
+<div class="mx-dialog__body"><p>Each assigned port appears inside the synchronized domain with the same capability. Messages received from it are positioned on the reference clock; messages sent to it are scheduled on that clock, and late ones leave at once. No Windows MIDI device is created.</p>
+<table class="mx-tbl"><thead><tr><th>Ordinary port</th><th>Capability</th><th>Internal name</th><th style="text-align:center">Assigned</th><th></th></tr></thead><tbody><tr><td><span class="mx-dot" style="--k:var(--routing-midi-device)"></span>KeyStep 37 <small>· MIDI Out</small></td><td>Source</td><td><input type="text" value="KeyStep 37" placeholder="KeyStep 37" aria-label="Internal name"></td><td class="mx-c"><input type="checkbox" aria-label="Assign KeyStep 37 · MIDI Out" checked disabled></td><td><small>In use by 1 connection</small></td></tr><tr><td><span class="mx-dot" style="--k:var(--routing-midi-device)"></span>UM-ONE <small>· DIN Out</small></td><td>Destination</td><td><input type="text" value="Juno" placeholder="UM-ONE" aria-label="Internal name"></td><td class="mx-c"><input type="checkbox" aria-label="Assign UM-ONE · DIN Out" checked disabled></td><td><small>In use by 2 connections</small></td></tr><tr><td><span class="mx-dot" style="--k:var(--routing-midi-device)"></span>SSL 12 MIDI <small>· MIDI In</small></td><td>Source</td><td><input type="text" value="" placeholder="SSL 12 MIDI" aria-label="Internal name"></td><td class="mx-c"><input type="checkbox" aria-label="Assign SSL 12 MIDI · MIDI In"></td><td><small></small></td></tr><tr><td><span class="mx-dot" style="--k:var(--routing-midi-loopback)"></span>Renoise <small>· Renoise Out</small></td><td>Destination</td><td><input type="text" value="" placeholder="Renoise" aria-label="Internal name"></td><td class="mx-c"><input type="checkbox" aria-label="Assign Renoise · Renoise Out"></td><td><small></small></td></tr></tbody></table></div>
+<div class="mx-dialog__foot"><span>Disconnect an internal port before removing its assignment. Direct connections are not changed.</span><button class="tv-btn">Cancel</button><button class="tv-btn tv-btn--primary">Apply</button></div>
+</div></div>
+</div>
+</body></html>
