@@ -947,7 +947,7 @@ if(WIN32)
     target_compile_definitions(SdkProofEngineHarness PRIVATE CPPHTTPLIB_WEBSOCKET_MAX_PAYLOAD_LENGTH=1048576
         NOMINMAX TIMOX_ENGINE_MIDI TIMOX_ENGINE_MIDI_CLOCK)
     if(MSVC)
-        target_compile_options(SdkProofEngineHarness PRIVATE /MP4)
+        target_compile_options(SdkProofEngineHarness PRIVATE /MP2 /bigobj)
     endif()
     target_link_libraries(SdkProofEngineHarness PRIVATE ole32 oleaut32 winmm user32 ws2_32 bcrypt TimoxMidiPatchbay)
     timox_configure_windows_midi(SdkProofEngineHarness "${SRC_DIR}/windows_midi_services_backend.cpp")
