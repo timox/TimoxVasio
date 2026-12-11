@@ -4,8 +4,16 @@
 
 TimoxVasio est un pilote ASIO virtuel et un moteur de routage audio pour Windows x64.
 Il permet de créer des canaux ASIO entre n'importe quels processus produisant du son ou en recevant.
-TimoxVasio incorpore aussi des bridges wasapi/asio pour faciliter les connexions inter applicatives
+Le pilote repose sur une couche de virtualisation qui permet de découpler le nombre d'input/output du matériel.
+Cela amène une logique de routage de canaux asio interapplicatif.
+TimopxVasio est doté d'un certain nombre d'outils :
+ - un sdk et un client console
+ - un bridge WASAPI/ASIO qui permet d'étendre le péimètre à la quasi tiotatlité des ^processus soniores sous windows
+ - un moteur de routage, distinct du pilote qui perlet de gérer le routage
+ - un moteur de routage des signaux midi
 
+L'association midi/asio est inspuiré de pipewire et met à profit l'horloge de la carte son pour réguire la gigue
+En quelque sorte, timoxvasio est une surcouche dont l'api permet de gèrer des process sonore, de les router sans être limité par les spécifications des différents protocoles
 
 ## Pourquoi ce projet ?
 
