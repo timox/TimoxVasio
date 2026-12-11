@@ -6,6 +6,9 @@ const crypto=require('node:crypto');
 const readline=require('node:readline');
 const {once}=require('node:events');
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function bounded(promise,timeout,label){let timer;
+  try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(`timeout: ${label}`)),timeout);})]);}
+  finally{clearTimeout(timer);}}
 function validateReady(ready,pid) {
   assert.equal(ready.protocol,'sdk-proof-harness-1');assert.equal(ready.pid,pid);assert.equal(ready.driverId,299);
   assert(Number.isInteger(ready.port)&&ready.port>0&&ready.port<=65535&&ready.port!==52525,'explicit isolated API port required');
@@ -57,14 +60,16 @@ async function main(args=process.argv.slice(2)) {
   const env={...process.env,LOCALAPPDATA:root,USERPROFILE:root};
   const report={protocol:'sdk-proof-report-1',runId,started:new Date().toISOString(),binaries,rounds:[],
     limitations:['Discovery is injected for explicit PIDs on transport 299; global ASIO discovery/driver-1 telemetry are not exercised.',
-      'Physical ASIO/WASAPI paths require a separate dedicated hardware session.'],passed:false};
+      'Physical ASIO/WASAPI paths require a separate dedicated hardware session.',
+      'Audio integrity and MIDI scheduling are verified separately; sample-accurate synchronisation between the two is not asserted.'],passed:false};
   const children=[];let socket,poll;
   const harness=processLines(harnessPath,[path.join(root,'engine')],root,'harness',env);children.push(harness);
   try {
     const ready=await harness.event('api.ready');const port=validateReady(ready,harness.child.pid);
     poll=setInterval(()=>{if(harness.child.exitCode===null && !harness.child.stdin.destroyed)harness.child.stdin.write('poll\n');},10);
     const base=`http://127.0.0.1:${port}/api/v1`;
-    async function get(route){const response=await fetch(`${base}/${route}`,{signal:AbortSignal.timeout(3000)});
+    async function get(route){report.stage=`GET ${route}`;
+      const response=await fetch(`${base}/${route}`,{signal:AbortSignal.timeout(route.startsWith('midi')?15000:5000)});
       assert.equal(response.status,200);return response.json();}
     let state=await get('state');assert.equal(state.apiVersion,'2.0');report.engine=state.engine;
     socket=new WebSocket(`ws://127.0.0.1:${port}/api/v1/ws`,'vasio.api.v1');
@@ -83,7 +88,7 @@ async function main(args=process.argv.slice(2)) {
     await command('engine.start');report.engine=(await get('state')).engine;
     const caps=spawnSync(binaries.sender.path,['--capabilities'],{encoding:'utf8',windowsHide:true,timeout:3000});
     assert.equal(caps.status,0);const capability=JSON.parse(caps.stdout);assert.equal(capability.protocol,'sdk-proof-client-1');
-    const midi=await get('midi');let midiEndpoints;
+    const midi=flags.includes('--audio-only')?{available:false}:await get('midi?observe=1');let midiEndpoints;
     if(!flags.includes('--audio-only') && capability.nativeMidi && midi.available){
       const config={virtualPorts:[],routes:[]};
       for(const role of ['a','b'])for(const direction of ['tx','rx'])config.virtualPorts.push({
@@ -108,7 +113,7 @@ async function main(args=process.argv.slice(2)) {
         clockSource:{kind:'software'},physicalDriverId:null,sampleRate:44100,bufferFrames:512,routes:[]});}
       const pair=[];
       for(const [role,id] of [['receiver','b'],['sender','a']]) {
-        const options=['--port',String(port),'--driver-id','299','--seconds','4'];
+        const options=['--port',String(port),'--driver-id','299','--seconds',role==='receiver'?'5':'4'];
         if(midiEndpoints)options.push('--midi-out-id',midiEndpoints[id].out,'--midi-in-id',midiEndpoints[id].in);
         const client=processLines(binaries[role].path,options,root,`${role}-${round}`,env);children.push(client);pair.push(client);
         const mapping=await client.event('mapping.ready');assert.equal(mapping.pid,client.child.pid);harness.send(`attach ${mapping.pid}`);
@@ -118,11 +123,24 @@ async function main(args=process.argv.slice(2)) {
       for(const [from,to] of [[sender,receiver],[receiver,sender]]){from.send('publish');from.send(JSON.stringify(cables(state,from.identity,to.identity)));
         await from.event('client.published');}
       state=await get('state');assert.equal(state.configuredRoutes.length,4);assert.equal(state.clientRoutings.length,2);
+      const desired={expectedConfigurationRevision:state.configurationRevision,physicalDriverId:state.engine.physicalDriverId,
+        sampleRate:state.engine.sampleRate,bufferFrames:state.engine.bufferFrames,routes:state.configuredRoutes};
+      const duplicate=await command('configuration.apply',{...desired,routes:[...desired.routes,
+        {...desired.routes[0],id:`proof-duplicate-${round}`}]},false);
+      assert.equal(duplicate.error.code,'DUPLICATE_CONNECTION');
+      const unavailable=await command('configuration.apply',{...desired,routes:[...desired.routes,{id:`proof-closed-${round}`,
+        sourceEndpointId:`virtual:TimoxVasio:${sender.identity.pid}@${sender.identity.processStart}:output:256`,
+        destinationEndpointId:desired.routes[0].destinationEndpointId,gainDb:0,mute:false}]},false);
+      assert.equal(unavailable.error.code,'ENDPOINT_UNAVAILABLE');
+      const unchanged=await get('state');assert.equal(unchanged.configurationRevision,state.configurationRevision);
+      assert.deepEqual(unchanged.configuredRoutes,state.configuredRoutes,'rejected commands must leave the graph unchanged');
       receiver.send('go');sender.send('go');
       const results=await Promise.all(pair.map(p=>p.event('client.result',12000)));
-      report.rounds.push({sampleRate:receiver.identity.sampleRate,bufferFrames:receiver.identity.bufferFrames,results});
+      report.rounds.push({sampleRate:receiver.identity.sampleRate,bufferFrames:receiver.identity.bufferFrames,
+        rejected:[duplicate.error.code,unavailable.error.code],results});
+      assert.equal(results[0].audio.validFrames,results[1].audio.sentFrames,'receiver must verify every frame emitted by sender');
       for(const client of pair)client.send('stop');
-      for(const client of pair){const exit=await client.done;assert.equal(exit.code,0,JSON.stringify(results));}
+      for(const client of pair){const exit=await bounded(client.done,5000,'client shutdown');assert.equal(exit.code,0,JSON.stringify(results));}
       assert(results.every(r=>r.passed),JSON.stringify(results));
       await until(async()=>{state=await get('state');return state.clientRoutings.length===0&&state.configuredRoutes.length===0;},'client and cable cleanup');
     }
@@ -130,13 +148,23 @@ async function main(args=process.argv.slice(2)) {
   }catch(error){report.error=error.stack;throw error;}
   finally {
     if(poll)clearInterval(poll);socket?.close();
-    for(const client of children.slice(1))if(client.child.exitCode===null)client.child.kill();
-    if(harness.child.exitCode===null){harness.child.stdin.end('stop\n');await Promise.race([harness.done,sleep(5000)]);
-      if(harness.child.exitCode===null)harness.child.kill();}
+    report.processes=[];
+    for(const client of children.slice(1)){
+      if(client.child.exitCode===null && client.child.signalCode===null)client.child.kill();
+      try{report.processes.push({pid:client.child.pid,...await bounded(client.done,3000,'forced client shutdown')});}
+      catch(error){report.passed=false;report.cleanupError=error.message;}
+    }
+    if(harness.child.exitCode===null && harness.child.signalCode===null){
+      harness.child.stdin.end('stop\n');
+      try{await bounded(harness.done,5000,'harness shutdown');}catch{harness.child.kill();}
+    }
+    try{const exit=await bounded(harness.done,3000,'forced harness shutdown');report.processes.push({pid:harness.child.pid,...exit});
+      if(exit.code!==0){report.passed=false;report.cleanupError='harness did not close cleanly';}}
+    catch(error){report.passed=false;report.cleanupError=error.message;}
     report.finished=new Date().toISOString();fs.writeFileSync(path.join(root,'report.json'),JSON.stringify(report,null,2));
     console.log(JSON.stringify({passed:report.passed,report:path.join(root,'report.json'),midi:report.midi}));
   }
-  return report;
+  assert(report.passed,report.cleanupError||report.error);return report;
 }
-module.exports={validateReady,cables,main};
+module.exports={validateReady,cables,bounded,main};
 if(require.main===module)main().catch(error=>{console.error(error.message);process.exitCode=1;});

@@ -5,18 +5,24 @@ on:
   push:
     paths:
       - sdk/client/**
-      - include/audio_transport.h
-      - src/audio_transport.cpp
-      - src/audio_transport_layout.h
-      - src/driver_version.h
+      - examples/sdk-proof/**
+      - include/**
+      - src/**
+      - api/**
+      - tests/**
+      - cmake/**
+      - CMakeLists.txt
       - .github/workflows/client-sdk.yml
   pull_request:
     paths:
       - sdk/client/**
-      - include/audio_transport.h
-      - src/audio_transport.cpp
-      - src/audio_transport_layout.h
-      - src/driver_version.h
+      - examples/sdk-proof/**
+      - include/**
+      - src/**
+      - api/**
+      - tests/**
+      - cmake/**
+      - CMakeLists.txt
       - .github/workflows/client-sdk.yml
 
 permissions:
@@ -25,9 +31,34 @@ permissions:
 jobs:
   client-sdk:
     runs-on: windows-2022
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Configure standalone SDK
         run: cmake -S sdk/client -B build/client-sdk -A x64
       - name: Build standalone SDK
         run: cmake --build build/client-sdk --config Release
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Configure external console consumers
+        run: cmake -S examples/sdk-proof -B build/proof-clients -A x64 -DTIMOX_CLIENT_MIDI=OFF
+      - name: Build and test external consumers
+        run: |
+          cmake --build build/proof-clients --config Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir build/proof-clients -C Release --output-on-failure
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --test examples/sdk-proof/run.test.cjs
+      - name: Configure isolated software engine
+        run: cmake -S . -B build/proof-engine -A x64 -DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF
+      - name: Build isolated software engine
+        run: cmake --build build/proof-engine --config Release --target SdkProofEngineHarness
+      - name: Exercise SDK clients through the real API and audio graph
+        run: node examples/sdk-proof/run.cjs build/proof-engine/Release/SdkProofEngineHarness.exe build/proof-clients/Release --audio-only
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sdk-proof-reports
+          path: build_sdk_console/runs/**
+          if-no-files-found: ignore

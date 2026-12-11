@@ -1,6 +1,10 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {validateReady,cables}=require('./run.cjs');
+const {validateReady,cables,bounded}=require('./run.cjs');
+test('a process shutdown cannot block the report indefinitely',async()=>{
+  await assert.rejects(bounded(new Promise(()=>{}),10,'shutdown'),/shutdown/);
+  assert.equal(await bounded(Promise.resolve(42),10,'shutdown'),42);
+});
 test('only the spawned isolated harness can authorize the API connection',()=>{
   const ready={event:'api.ready',protocol:'sdk-proof-harness-1',pid:42,port:53642,driverId:299};
   assert.equal(validateReady(ready,42),53642);

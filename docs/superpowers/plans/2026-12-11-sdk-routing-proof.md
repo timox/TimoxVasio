@@ -10,13 +10,20 @@
 
 ## Tâches
 
-- [ ] Retirer le VST et son IPC ; tester les vérificateurs de signal et de séquence MIDI (pertes, doublons, inversion, NaN, messages inattendus et wrap).
-- [ ] Construire `proof_sender` et `proof_receiver` dans le projet CMake séparé ; utiliser seulement les headers/targets publics du SDK et le contrat API.
-- [ ] Terminer le target MIDI facultatif du SDK et sa distribution de runtime ; vérifier la construction avec et sans MIDI.
-- [ ] Rendre le banc sûr avec PID explicites et transport 299 ; ne jamais lancer la découverte globale. Annoncer port, PID et protocole du banc.
-- [ ] Orchestrer readiness, publication, câbles déclarés, déclenchement, mesure, fermeture et nettoyage ; produire JSON et code de sortie. Tester aussi le refus d'une commande invalide et l'impossibilité d'utiliser un moteur non lancé par le script.
-- [ ] Exécuter la campagne, les tests de contrat et les tests pertinents ASIO/WASAPI/MIDI reconstruits ; rapporter précisément les limites matérielles et les défauts confirmés.
-- [ ] Relire l'ensemble, documenter la commande CI et les résultats, supprimer seulement le prototype remplacé.
+- [x] Retirer le VST et son IPC ; tester les vérificateurs de signal et de séquence MIDI (pertes, doublons, inversion, NaN, messages inattendus et wrap).
+- [x] Construire `proof_sender` et `proof_receiver` dans le projet CMake séparé ; utiliser seulement les headers/targets publics du SDK et le contrat API.
+- [x] Terminer le target MIDI facultatif du SDK et sa distribution de runtime ; vérifier la construction avec et sans MIDI.
+- [x] Rendre le banc sûr avec PID explicites et transport 299 ; ne jamais lancer la découverte globale. Annoncer port, PID et protocole du banc.
+- [x] Orchestrer readiness, publication, câbles déclarés, déclenchement, mesure, fermeture et nettoyage ; produire JSON et code de sortie. Tester aussi le refus d'une commande invalide et l'impossibilité d'utiliser un moteur non lancé par le script.
+- [x] Exécuter la campagne, les tests de contrat et les tests pertinents ASIO/WASAPI/MIDI reconstruits ; rapporter précisément les limites matérielles et les défauts confirmés.
+- [x] Relire l'ensemble, documenter la commande CI et les résultats, supprimer seulement le prototype remplacé.
+
+## Vérification finale
+
+Campagnes audio et audio+MIDI obligatoire réussies, 2 tests C++ dans les deux
+configurations, 15 tests Node et 9 suites d'algorithmes réussis. Revue indépendante :
+silence intérieur et fermeture non bornée corrigés avec régressions ciblées.
+Voir `docs/SDK_ROUTING_AUDIT.md` pour les mesures, preuves et limites.
 
 ## Décisions d'exécution
 
