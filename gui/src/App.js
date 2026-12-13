@@ -1022,7 +1022,7 @@ function App() {
                             ? <p>{runningPhysical?.name || 'Windows playback'} is driving the engine. Select TimoxVasio in your ASIO application.</p>
                             : <p>{windowsOutputs.length ? 'Choose a Windows output and apply the configuration to start the engine.'
                                 : 'Connect a Windows playback device to use it as the master clock.'}</p>}
-                        <p>For a microphone or an app without ASIO, add a WASAPI bridge. A process copy keeps the original playback active.</p>
+                        <p>For a microphone or an app without ASIO, open Routing, right-click the graph background and choose <strong>Add Windows audio bridge…</strong>. A process copy keeps the original playback active.</p>
                         <div className="analysis-actions">
                             {windowsOutputs.length > 0 && <button type="button" disabled={configurationLocked || !!hardwareTransfer}
                                 onClick={() => {
@@ -1031,11 +1031,9 @@ function App() {
                                 }}>Choose Windows output</button>}
                             <button type="button" disabled={configurationLocked || !!hardwareTransfer}
                                 onClick={() => {
-                                    setSetupTab('wasapi');
-                                    setWasapiTab('devices');
+                                    setActiveView('channels');
                                     refreshBridgeInventory();
-                                    setBridgeDialog({ kind: 'add' });
-                                }}>Add WASAPI bridge</button>
+                                }}>Open Routing for WASAPI</button>
                         </div>
                     </div> : <>
                     <p className="setup-description">Choose the physical interface used by the routing engine.</p>

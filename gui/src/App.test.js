@@ -502,11 +502,15 @@ test('the routing graph has no PWAR action when the module is absent', async () 
     });
 });
 
-test('missing ASIO offers an optional WASAPI bridge without adding one or changing the clock', async () => {
+test('without ASIO the setup shortcut opens Routing and only the graph menu opens the bridge form', async () => {
     await withClockApp({ ...state, physicalDrivers: [], configuredWasapiBridges: [],
         engine: { ...state.engine, state: 'idle', physicalDriverId: null } }, async container => {
         expect(container.textContent).toContain('No external ASIO driver detected');
-        await act(async () => Simulate.click(button(container, 'Add WASAPI bridge')));
+        expect(container.textContent).toContain('Add Windows audio bridge…');
+        await act(async () => Simulate.click(button(container, 'Open Routing for WASAPI')));
+        const graph = getByRole(container, 'region', { name: 'Graphical connections' });
+        expect(document.querySelector('[aria-label="Configure Windows audio bridge"]')).toBeNull();
+        await chooseContextAction(graph, 'Add Windows audio bridge…');
         expect(document.querySelector('[aria-label="Configure Windows audio bridge"]')).not.toBeNull();
         expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
     });
@@ -515,7 +519,7 @@ test('missing ASIO offers an optional WASAPI bridge without adding one or changi
 test('Windows playback is available only without external ASIO and preserves the endpoint across modes', async () => {
     await withClockApp(state, async container => {
         expect(container.querySelector('option[value="wasapiShared"]')).toBeNull();
-        expect(container.textContent).not.toContain('Add WASAPI bridge');
+        expect(container.textContent).not.toContain('Open Routing for WASAPI');
     });
     const output = { ...state.physicalDrivers[0], id: 'wasapi-0078', name: 'Speakers' };
     const windows = { ...state, physicalDrivers: [output], engine: { ...state.engine, state: 'running',

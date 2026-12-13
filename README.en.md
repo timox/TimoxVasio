@@ -62,7 +62,7 @@ So I wrote a driver that each application sees as a normal ASIO device, plus an 
 On first launch with no saved settings, TimoxVasio starts on the default Windows output in shared mode. Select **TimoxVasio** in your ASIO application. Its first two outputs connect to the speakers until you save your own routing.
 
 - **Audio setup → ASIO → Choose Windows output** selects different speakers or headphones. Click **Apply configuration** to start playback. Exclusive mode reserves the output.
-- **Add WASAPI bridge** connects a microphone or copies playback from an app without ASIO. The original keeps playing, so avoid sending the copy back to the same speakers.
+- To connect a microphone or copy playback from an app without ASIO, click **Open Routing for WASAPI**, right-click the graph background and choose **Add Windows audio bridge…**. The original keeps playing, so avoid sending the copy back to the same speakers.
 
 An installed external ASIO driver takes priority even when idle. Open failures never trigger a switch.
 

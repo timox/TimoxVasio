@@ -70,7 +70,7 @@ Dans la capture ci-dessous, le bloc `scsynth.exe` correspond au serveur audio de
 Au premier lancement sans configuration, TimoxVasio démarre avec la sortie Windows par défaut en mode partagé. Dans une application ASIO, choisissez **TimoxVasio**. Ses sorties 1 et 2 sont reliées aux haut-parleurs tant que vous n’avez pas enregistré de routage personnalisé.
 
 - **Audio setup → ASIO → Choose Windows output** permet de choisir un autre casque ou des haut-parleurs. Validez avec **Apply configuration**. Le mode exclusif réserve la sortie.
-- **Add WASAPI bridge** permet de raccorder un micro ou de copier le son d’une application sans ASIO. Une copie laisse la lecture d’origine active. Évitez de la renvoyer en double vers les mêmes haut-parleurs.
+- Pour raccorder un micro ou copier le son d’une application sans ASIO, cliquez sur **Open Routing for WASAPI**, puis faites un clic droit sur le fond du graphe et choisissez **Add Windows audio bridge…**. Une copie laisse la lecture d’origine active. Évitez de la renvoyer en double vers les mêmes haut-parleurs.
 
 Un pilote ASIO externe enregistré garde la priorité, même au repos. Une erreur d’ouverture ne déclenche aucune bascule.
 
