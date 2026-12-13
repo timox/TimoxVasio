@@ -869,7 +869,7 @@ function App() {
                                     <small>From publication to reading the same complete block; not acoustic latency.</small>
                                     <small>Discarded blocks: {client.ringWaitDiscardedBlocks}</small>
                                 </div>) : <span>—</span>}</div></li>
-                        <li><strong>{runningSoftwareClock ? 'Application inputs receive the routed block' : 'Physical ASIO driver receives the block'}</strong><span>{runningSoftwareClock ? 'The engine delivers the routed samples through virtual application channels.' : 'The routed output is handed to the selected card; hardware conversion adds its own delay.'}</span>
+                        <li><strong>{runningSoftwareClock ? 'Application inputs receive the routed block' : engine?.clockSource?.kind?.startsWith('wasapi') ? 'Windows output receives the block' : 'Physical ASIO driver receives the block'}</strong><span>{runningSoftwareClock ? 'The engine delivers the routed samples through virtual application channels.' : 'The routed output is handed to the selected card; hardware conversion adds its own delay.'}</span>
                             <div className="stage-measurements">
                                 {stageDuration('Client read', hasApplicationPath ? measurementWindow?.physical.clientRead : null)}
                                 {stageDuration('Routing', hasApplicationPath ? measurementWindow?.physical.routing : null)}
@@ -964,7 +964,7 @@ function App() {
                     <label className="field">Clock source<select aria-label="Clock source" disabled={configurationLocked || !!hardwareTransfer}
                         value={clockKind} onChange={event => selectClockSource(event.target.value)}>
                         <option value="asio">Physical ASIO driver</option>
-                        {(!asioDrivers.length && windowsOutputs.length > 0 || wasapiClock) && <>
+                        {((!asioDrivers.length && windowsOutputs.length > 0) || wasapiClock) && <>
                             <option value="wasapiShared">Windows playback (WASAPI shared)</option>
                             <option value="wasapiExclusive">Windows playback (WASAPI exclusive)</option>
                         </>}
@@ -1016,6 +1016,28 @@ function App() {
 
                 {activeView === 'configuration' && <section className="section setup-profiles setup-panel" id="setup-asio" role="tabpanel" aria-labelledby="setup-tab-asio" hidden={setupTab !== 'asio'}>
                     <h2>ASIO devices</h2>
+                    {Array.isArray(apiState?.physicalDrivers) && !asioDrivers.length ? <div className="notice" role="region" aria-label="Windows audio setup">
+                        <strong>No external ASIO driver detected</strong>
+                        {wasapiClock && engine?.state === 'running' && !physicalDriverChangePending
+                            ? <p>{runningPhysical?.name || 'Windows playback'} is driving the engine. Select TimoxVasio in your ASIO application.</p>
+                            : <p>{windowsOutputs.length ? 'Choose a Windows output and apply the configuration to start the engine.'
+                                : 'Connect a Windows playback device to use it as the master clock.'}</p>}
+                        <p>For a microphone or an app without ASIO, add a WASAPI bridge. A process copy keeps the original playback active.</p>
+                        <div className="analysis-actions">
+                            {windowsOutputs.length > 0 && <button type="button" disabled={configurationLocked || !!hardwareTransfer}
+                                onClick={() => {
+                                    if (!wasapiClock) selectClockSource('wasapiShared');
+                                    setSetupTab('clock');
+                                }}>Choose Windows output</button>}
+                            <button type="button" disabled={configurationLocked || !!hardwareTransfer}
+                                onClick={() => {
+                                    setSetupTab('wasapi');
+                                    setWasapiTab('devices');
+                                    refreshBridgeInventory();
+                                    setBridgeDialog({ kind: 'add' });
+                                }}>Add WASAPI bridge</button>
+                        </div>
+                    </div> : <>
                     <p className="setup-description">Choose the physical interface used by the routing engine.</p>
                     {(softwareClock || wasapiClock) ? <p>{softwareClock ? 'Software clock' : 'Windows playback'} selected. <button type="button" onClick={() => setSetupTab('clock')}>Configure master clock</button></p> :
                         incompatiblePhysicalRoutes.length > 0 ? <p className="hint">Choose the replacement driver in the warning above, or keep the running driver.</p> :
@@ -1024,6 +1046,7 @@ function App() {
                             {asioDrivers.map(driver => <option key={driver.id} value={driver.id}>{driver.name}</option>)}
                         </select></label>}
                     {!softwareClock && !wasapiClock && <p className="hint">Set sample rate and block size in <button type="button" onClick={() => setSetupTab('clock')}>Clock</button>.</p>}
+                    </>}
                     <div className="setup-heading"><div><h3>ASIO client channels</h3></div></div>
                     <p className="setup-description">Channels each ASIO application opens by default. A profile applied by hand can impose others.</p>
                     {configuration?.defaultClientChannels && <div className="clock-settings">

@@ -1,4 +1,5 @@
 #include "audio_routing_runtime.h"
+#include "wasapi_master.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -211,6 +212,10 @@ static void InvalidBindings() {
     auto base=Layout(); base.wasapiBindings={{"capture",capture,L"device",true},{"render",render,L"device",false}};
     auto bad=base;bad.routes={{"feedback","wasapi:capture:input:1","wasapi:render:output:1",0,false}};reject(bad);
     bad.wasapiBindings[1].resolvedEndpointId=L"different";Create(bad);
+    bad=base;bad.physicalDriverId=WasapiMasterId(L"device");bad.physicalOutputChannels=2;
+    bad.routes={{"feedback","wasapi:capture:input:1","physical:"+bad.physicalDriverId+":output:2",0,false}};
+    reject(bad);
+    bad.wasapiBindings[0].resolvedEndpointId=L"different";Create(bad);
     bad=base;bad.wasapiBindings[1].endpointLoopback=true;reject(bad);
     bad=base;bad.wasapiBindings[0].resolvedEndpointId.clear();reject(bad);
     bad=base;bad.wasapiBindings[0].bridgeId="bad:input:1";reject(bad);

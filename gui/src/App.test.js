@@ -502,15 +502,27 @@ test('the routing graph has no PWAR action when the module is absent', async () 
     });
 });
 
+test('missing ASIO offers an optional WASAPI bridge without adding one or changing the clock', async () => {
+    await withClockApp({ ...state, physicalDrivers: [], configuredWasapiBridges: [],
+        engine: { ...state.engine, state: 'idle', physicalDriverId: null } }, async container => {
+        expect(container.textContent).toContain('No external ASIO driver detected');
+        await act(async () => Simulate.click(button(container, 'Add WASAPI bridge')));
+        expect(document.querySelector('[aria-label="Configure Windows audio bridge"]')).not.toBeNull();
+        expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
+    });
+});
+
 test('Windows playback is available only without external ASIO and preserves the endpoint across modes', async () => {
     await withClockApp(state, async container => {
         expect(container.querySelector('option[value="wasapiShared"]')).toBeNull();
+        expect(container.textContent).not.toContain('Add WASAPI bridge');
     });
     const output = { ...state.physicalDrivers[0], id: 'wasapi-0078', name: 'Speakers' };
     const windows = { ...state, physicalDrivers: [output], engine: { ...state.engine, state: 'running',
         physicalDriverId: output.id, clockSource: { kind: 'wasapiShared' } } };
     await withClockApp(windows, async container => {
         const source = container.querySelector('[aria-label="Clock source"]');
+        await act(async () => Simulate.click(button(container, 'Choose Windows output')));
         expect(source.value).toBe('wasapiShared');
         expect(container.querySelector('[aria-label="Windows playback device"]').value).toBe(output.id);
         await act(async () => Simulate.change(source, { target: { value: 'wasapiExclusive' } }));

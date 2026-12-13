@@ -65,6 +65,15 @@ Dans la capture ci-dessous, le bloc `scsynth.exe` correspond au serveur audio de
 
 ![Graphe de routage de TimoxVasio avec le serveur audio scsynth.exe utilisé par SCMixer](https://github.com/user-attachments/assets/12fc4afe-6450-4907-98c4-0a6025620aaa)
 
+## Sur un PC sans pilote ASIO externe (branche de développement)
+
+Au premier lancement sans configuration, TimoxVasio démarre avec la sortie Windows par défaut en mode partagé. Dans une application ASIO, choisissez **TimoxVasio**. Ses sorties 1 et 2 sont reliées aux haut-parleurs tant que vous n’avez pas enregistré de routage personnalisé.
+
+- **Audio setup → ASIO → Choose Windows output** permet de choisir un autre casque ou des haut-parleurs. Validez avec **Apply configuration**. Le mode exclusif réserve la sortie.
+- **Add WASAPI bridge** permet de raccorder un micro ou de copier le son d’une application sans ASIO. Une copie laisse la lecture d’origine active. Évitez de la renvoyer en double vers les mêmes haut-parleurs.
+
+Un pilote ASIO externe enregistré garde la priorité, même au repos. Une erreur d’ouverture ne déclenche aucune bascule.
+
 ## Fonctionnement
 
 ```text
@@ -112,7 +121,7 @@ Depuis la 1.3.4, les changements de routage s’appliquent immédiatement, sans 
 
 - **Windows 10 ou 11 x64** et des **applications ASIO 64 bits**. L’installation et l’enregistrement du pilote virtuel nécessitent des droits administrateur.
 - **Microsoft Visual C++ Redistributable v14 (x64)**. Installez ou mettez à jour ce composant avant de lancer l’installateur. Lorsqu’une application ouvre le pilote 1.2.8, celui-ci charge `MSVCP140.dll`, `VCRUNTIME140.dll` et `VCRUNTIME140_1.dll`. [Télécharger le redistribuable x64 sur le site de Microsoft](https://aka.ms/vc14/vc_redist.x64.exe).
-- Pour utiliser des **entrées ou sorties physiques**, installez le pilote ASIO x64 du fabricant de votre interface audio. Pour router le son entre applications uniquement, TimoxVasio propose aussi une horloge logicielle.
+- Pour utiliser les **ports ASIO physiques**, installez le pilote ASIO x64 du fabricant de votre interface audio. Pour router le son entre applications uniquement, TimoxVasio propose aussi une horloge logicielle.
 - **SSL 12 Direct Control** nécessite une SSL 12 et le pilote FTDI D2XX 64 bits sous Windows. **PWAR** nécessite une machine Linux sur laquelle tournent PipeWire et le relais PWAR.
 
 Téléchargez l’installateur Windows x64 et le fichier `SHA256SUMS.txt` depuis la [page de la dernière version](https://github.com/timox/TimoxVasio/releases/latest). L’installateur comprend l’interface, le moteur et le pilote ASIO. Le pilote est également disponible dans une archive séparée.
