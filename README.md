@@ -2,18 +2,50 @@
 
 **Français** · [English](README.en.md)
 
-TimoxVasio est un pilote ASIO virtuel et un moteur de routage audio pour Windows x64.
-Il permet de créer des canaux ASIO entre n'importe quels processus produisant du son ou en recevant.
-Le pilote repose sur une couche de virtualisation qui permet de découpler le nombre d'input/output du matériel.
-Cela amène une logique de routage de canaux asio interapplicatif.
-TimopxVasio est doté d'un certain nombre d'outils :
- - un sdk et un client console
- - un bridge WASAPI/ASIO qui permet d'étendre le péimètre à la quasi tiotatlité des ^processus soniores sous windows
- - un moteur de routage, distinct du pilote qui perlet de gérer le routage
- - un moteur de routage des signaux midi
+**TimoxVasio vous permet de brancher des logiciels audio entre eux sous Windows, comme avec des câbles, sans ajouter de prises à votre carte son.**
 
-L'association midi/asio est inspuiré de pipewire et met à profit l'horloge de la carte son pour réguire la gigue
-En quelque sorte, timoxvasio est une surcouche dont l'api permet de gèrer des process sonore, de les router sans être limité par les spécifications des différents protocoles
+### Sans TimoxVasio · écouter deux applications
+
+Vous écoutez une vidéo dans Firefox et de la musique dans un lecteur. Dans cette configuration, Windows mélange les deux sons avant de les envoyer au casque.
+
+```mermaid
+flowchart LR
+    F["Firefox"] --> W["Mixage Windows"]
+    M["Lecteur de musique"] --> W
+    W --> H["Casque"]
+```
+
+### Avec TimoxVasio · traiter la voix sans toucher à la musique
+
+Vous voulez rendre la voix de la vidéo plus claire. TimoxVasio envoie une copie du son de chaque application vers une entrée distincte de **SCMixer**. Vous pouvez alors corriger la voix et baisser la musique séparément.
+
+```mermaid
+flowchart LR
+    F["Firefox"] --> T["TimoxVasio"]
+    M["Lecteur de musique"] --> T
+    T -->|Vidéo| A["SCMixer · égaliseur"]
+    T -->|Musique| B["SCMixer · volume"]
+    A --> S["Mix final"]
+    B --> S
+    S --> H["Casque"]
+```
+
+Pour écouter seulement le mix final, évitez d’envoyer aussi le son d’origine au même casque. Les [ponts WASAPI](docs/ASIO_WASAPI_GUIDE.md) capturent le son des applications Windows. Les logiciels ASIO peuvent choisir directement le pilote virtuel TimoxVasio.
+
+## [TimoxVasio 1.3.10](https://github.com/timox/TimoxVasio/releases/tag/v1.3.10)
+
+Les connexions enregistrées restent modifiables quand une application libère le pilote sans se fermer. La page **À propos** affiche les versions livrées avec l’installateur, dont le moteur **1.3.10** et le pilote ASIO **1.2.8**.
+
+[Télécharger l’installateur Windows x64](https://github.com/timox/TimoxVasio/releases/download/v1.3.10/TimoxVasio-1.3.10-Setup.exe) · [Prérequis et installation](#installation)
+
+### Applications compatibles et facultatives
+
+| Projet | Usage | Compatibilité |
+|---|---|---|
+| [SCMixer 0.2.7](https://github.com/timox/SCMixer/releases/tag/v0.2.7) | Mixer plusieurs sources, régler leurs niveaux et appliquer des traitements SuperCollider. | TimoxVasio 1.3.5 minimum avec l’API 2.0 et Node.js 22 ou supérieur. SuperCollider est inclus. |
+| [SC-VST 1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | Insérer un effet SuperCollider sur une piste de Renoise ou de Live. | **Timox SC FX Direct** fonctionne sans TimoxVasio. Pour le routage entre applications, **TimoxVasio SC FX** requiert TimoxVasio 1.3.5 minimum avec l’API 2.0 et le transport v10. |
+
+Nous recommandons **TimoxVasio 1.3.10** pour ces deux projets. Les deux effets SC-VST nécessitent une installation séparée de SuperCollider 3.14.1 x64.
 
 ## Pourquoi ce projet ?
 
@@ -51,7 +83,7 @@ Dans la capture ci-dessous, le bloc `scsynth.exe` correspond au serveur audio de
 
 Quand un pilote ASIO physique sert d’horloge maître, le moteur utilise sa fréquence d’échantillonnage et sa taille de tampon pour toutes les applications.
 
-## Fonctionnalités de la v1.3.5
+## Fonctionnalités
 
 - Jusqu’à **256 entrées et 256 sorties par application**. Ces canaux virtuels peuvent relier les applications entre elles avant l’envoi vers une sortie physique.
 - Chaque processus dispose de ses propres canaux et connexions. Les profils enregistrent un graphe et ses nombres de canaux ; leur application est manuelle, avec choix explicite des processus et des périphériques. Les routes ne sont plus restaurées par nom d’exécutable.
@@ -67,7 +99,7 @@ Depuis la 1.3.4, les changements de routage s’appliquent immédiatement, sans 
 
 ## Limites connues
 
-- Le module **MIDI** existe, mais il est désactivé dans la distribution v1.3.5.
+- La vue **MIDI** est disponible lorsque le moteur expose la fonction de routage MIDI.
 - L’installateur est **non signé**. Windows SmartScreen peut afficher un avertissement. Vérifiez le téléchargement à l’aide du fichier `SHA256SUMS.txt`.
 - La matrice globale reste difficile à lire. Pour ouvrir la matrice détaillée des canaux, ouvrez le menu contextuel de la connexion.
 - J’ai testé le routage ASIO sur **une seule interface audio, la SSL 12**. La compatibilité avec d’autres interfaces ASIO reste à vérifier.
@@ -85,7 +117,7 @@ Depuis la 1.3.4, les changements de routage s’appliquent immédiatement, sans 
 
 Téléchargez l’installateur Windows x64 et le fichier `SHA256SUMS.txt` depuis la [page de la dernière version](https://github.com/timox/TimoxVasio/releases/latest). L’installateur comprend l’interface, le moteur et le pilote ASIO. Le pilote est également disponible dans une archive séparée.
 
-[Guide d’installation](docs/INSTALL.md) · [Notes de version 1.3.5](docs/RELEASE_NOTES_v1.3.5.md) · [Changelog](CHANGELOG.md)
+[Guide d’installation](docs/INSTALL.md) · [Notes de version 1.3.10](https://github.com/timox/TimoxVasio/releases/tag/v1.3.10) · [Changelog](CHANGELOG.md)
 
 1. Fermez toutes les applications ASIO.
 2. Si **Timox VASIO Control 1.2.7** est installé, désinstallez-le d’abord.
