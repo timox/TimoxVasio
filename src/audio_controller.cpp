@@ -1303,13 +1303,25 @@ void AudioController::Run() noexcept {
             if (audioTriggered) beforeEvent = Snapshot();
             if (asioKey && waitResult == WAIT_OBJECT_0 + asioDriversIndex) {
                 Log(false, "Windows reported a change of the installed ASIO drivers");
+                if (IsWasapiMaster(hostClockSource_) && !NoAsioDriverOnWorker() && !audioStoppedByCommand_) {
+                    StopPhysicalRuntime();
+                    auto stopped = Snapshot();
+                    stopped.state = "error";
+                    stopped.lastError = "An ASIO driver is available. Select it in Audio Setup.";
+                    stopped.clockCapabilities = {};
+                    stopped.physicalCapabilities = {};
+                    SetStatus(stopped);
+                }
                 if (!watchAsioDrivers()) Log(true, "ASIO driver registry watch could not be renewed");
                 RefreshPhysicalDriversOnWorker();
                 SetStatus(Snapshot());
             }
             // A device was plugged or unplugged: check the ASIO device in use, or try once
             // to reopen it if audio stopped on an error (the device may be back).
-            if (devicesChanged) RefreshPhysicalDriversOnWorker();
+            if (devicesChanged) {
+                RefreshPhysicalDriversOnWorker();
+                SetStatus(Snapshot());
+            }
             if (devicesChanged && desiredConfiguration_.physicalDriverId && !audioStoppedByCommand_ &&
                     blockingError_.empty()) {
                 const auto current = Snapshot();
@@ -1386,6 +1398,20 @@ void AudioController::Run() noexcept {
                 ReconcileWasapiOnWorker(audioTriggered);
                 ReconcileNativeOnWorker(devicesChanged);
                 const auto clients = clients_.GetClientSnapshots();
+                if (automaticPlayback_ && desiredConfiguration_.physicalDriverId) {
+                    auto status = Snapshot();
+                    if (status.state == "running" && IsWasapiMaster(status.clockSource)) {
+                        auto routes = PersistentRoutes::DefaultPlayback(clients, *desiredConfiguration_.physicalDriverId,
+                            status.physicalCapabilities.outputChannels);
+                        if (!sameRoutes(routes, desiredConfiguration_.routes)) {
+                            desiredConfiguration_.routes = std::move(routes);
+                            ++configurationRevision_;
+                            DropStalePendingProfilesOnWorker();
+                            status.configuredRoutes = desiredConfiguration_.routes;
+                            SetStatus(status);
+                        }
+                    }
+                }
                 const auto resolved = PersistentRoutes::ResolveForClock(desiredConfiguration_.routes,
                     clients, desiredConfiguration_.physicalDriverId,
                     wasapiManager_?wasapiManager_->Bindings():std::vector<WasapiRoutingBinding>{},NativeBindings());
@@ -1505,6 +1531,7 @@ AudioControllerResult AudioController::ApplyOnWorker(
             return {false, error};
         }
         committed=true;
+        automaticPlayback_=false;
         desiredConfiguration_ = std::move(durable);
         ++configurationRevision_;
         DropStalePendingProfilesOnWorker();
@@ -1572,6 +1599,7 @@ void AudioController::RestoreConfigurationOnWorker() {
             return;
         }
         // Never replace a saved configuration or silently change an explicit device.
+        automaticPlayback_ = true;
         configuration.clockSource = AudioClockSource::WasapiShared;
         configuration.physicalDriverId = WasapiMasterId(output);
     }
@@ -1653,7 +1681,7 @@ void AudioController::DestroyConnectionsOnWorker(
     routes.erase(std::remove_if(routes.begin(), routes.end(), ended), routes.end());
     if (lines.empty()) return;
     std::string error;
-    if (!configurationStore_.Save(configuration, error)) {
+    if (!automaticPlayback_ && !configurationStore_.Save(configuration, error)) {
         Log(true, "Connections of an ended process could not be removed from the saved configuration: " + error);
         return;
     }

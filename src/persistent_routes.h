@@ -87,6 +87,25 @@ inline std::string portSuffix(const VirtualPort& port) {
 }
 }
 
+// Only for an unconfigured PC. These routes live in memory until the user
+// saves a graph. Never recreate a connection removed from a saved graph.
+inline std::vector<AudioRoute> DefaultPlayback(const std::vector<VasioClientSnapshot>& clients,
+        const std::string& outputId, long outputChannels) {
+    std::vector<AudioRoute> routes;
+    for (const auto& client : clients) {
+        const auto identity = IdentityOf(client);
+        if (client.info.driverId != 1 || !identity.processStart) continue;
+        const auto owner = std::to_string(identity.pid) + "@" + std::to_string(identity.processStart);
+        for (long channel = 1; channel <= 2 && channel <= outputChannels; ++channel) {
+            if (!Detail::active(client, "output", channel)) continue;
+            const auto suffix = ":output:" + std::to_string(channel);
+            routes.push_back({"playback-" + std::to_string(identity.pid) + "-" + std::to_string(channel),
+                std::string(Detail::kPrefix) + owner + suffix, "physical:" + outputId + suffix, 0.0, false});
+        }
+    }
+    return routes;
+}
+
 // The type of a virtual port open now by its process (either ID form), or nothing.
 inline std::optional<RoutingEndpointType> OpenVirtualEndpointType(const std::string& id,
         const std::vector<VasioClientSnapshot>& clients) {

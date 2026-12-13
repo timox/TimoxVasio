@@ -210,7 +210,7 @@ const topics = {
             ['Choose a master', [
                 'ASIO: choose your physical interface when using its inputs or outputs. Its callbacks pace the graph.',
                 'Software: use this for application routing or WASAPI devices without a physical ASIO interface. Timing depends on Windows scheduling.',
-                'WASAPI is not a selectable master in this version. Each device follows the graph through buffering and rate adaptation.'
+                'Without an external ASIO driver, Windows playback (WASAPI) can supply the clock. Shared mode lets other applications use the output. Exclusive mode reserves it.'
             ]],
             ['Rate and block size', [
                 'Sample rate is the number of samples per second. Block size is the number processed at once. At 48,000 Hz, 256 frames represent 5.33 ms per block; this is not the total input-to-output latency.',
@@ -218,7 +218,7 @@ const topics = {
             ]],
             ['Changing the clock', [
                 'Applying a clock change briefly interrupts audio. Software clock keeps physical ASIO routes saved but inactive; selecting a compatible ASIO driver makes those hardware ports usable again.',
-                'WASAPI devices retain their own clocks, even at the same nominal sample rate. Their bridges correct small clock differences. MIDI Clock generation is not implemented.'
+                'WASAPI devices retain their own clocks, even at the same nominal sample rate. Their bridges correct small clock differences. The master supplies the timing reference for MIDI Clock. For Windows apps without ASIO, add a process capture bridge. The original playback continues.'
             ]]
         ]
     },

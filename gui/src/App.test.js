@@ -376,7 +376,7 @@ test('Audio Setup separates ASIO, Clock and WASAPI and keeps pending clock edits
         expect(container.querySelector('#setup-clock').textContent).not.toContain('Which clock should I choose');
         await act(async () => Simulate.click(container.querySelector('[aria-label="Help with Clock"]')));
         expect(helpDialog().textContent).toContain('not MIDI tempo');
-        expect(helpDialog().textContent).toContain('WASAPI is not a selectable master');
+        expect(helpDialog().textContent).toContain('Windows playback (WASAPI) can supply the clock');
         await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
         expect(helpDialog()).toBeNull();
         await act(async () => Simulate.change(container.querySelector('[aria-label="Clock source"]'), { target: { value: 'software' } }));
@@ -499,6 +499,24 @@ test('the routing graph has no PWAR action when the module is absent', async () 
         await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         await act(async () => Simulate.contextMenu(getByRole(container, 'region', { name: 'Graphical connections' }), { clientX: 100, clientY: 100 }));
         expect(getByRole(document.body, 'menu').textContent).not.toContain('Manage PWAR client');
+    });
+});
+
+test('Windows playback is available only without external ASIO and preserves the endpoint across modes', async () => {
+    await withClockApp(state, async container => {
+        expect(container.querySelector('option[value="wasapiShared"]')).toBeNull();
+    });
+    const output = { ...state.physicalDrivers[0], id: 'wasapi-0078', name: 'Speakers' };
+    const windows = { ...state, physicalDrivers: [output], engine: { ...state.engine, state: 'running',
+        physicalDriverId: output.id, clockSource: { kind: 'wasapiShared' } } };
+    await withClockApp(windows, async container => {
+        const source = container.querySelector('[aria-label="Clock source"]');
+        expect(source.value).toBe('wasapiShared');
+        expect(container.querySelector('[aria-label="Windows playback device"]').value).toBe(output.id);
+        await act(async () => Simulate.change(source, { target: { value: 'wasapiExclusive' } }));
+        await act(async () => Simulate.click(applyButton(container)));
+        expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({
+            clockSource: { kind: 'wasapiExclusive' }, physicalDriverId: output.id, sampleRate: null, bufferFrames: null }));
     });
 });
 

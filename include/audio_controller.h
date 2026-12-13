@@ -362,6 +362,7 @@ private:
     std::vector<PendingProfile> pendingProfiles_;   // Controller worker only.
     std::deque<std::string> profileProposals_;      // Controller worker only: the last issued, bounded.
     AudioControllerConfiguration desiredConfiguration_;
+    bool automaticPlayback_ = false;
     std::uint64_t configurationRevision_ = 0; // Controller worker only.
     mutable std::mutex churnMutex_;
     ConnectionChurn::Tracker churn_;

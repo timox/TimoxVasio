@@ -2,6 +2,8 @@
 #include "audio_controller.h"
 #include "wasapi_clock_host.h"
 #include "wasapi_master.h"
+#include "persistent_routes.h"
+#include "audio_timebase.h"
 #include "vasio_client_manager.h"
 #include <audioclient.h>
 #include <algorithm>
@@ -498,11 +500,33 @@ void TestMaster(const std::wstring& path) {
                 for(unsigned i=0;i<n;++i){out[0][i]=(index++%128)/128.f;out[1][i]=-out[0][i];}
             },&frame,error),"start render");
         Await([&]{return state->writes>=6;},"render did not advance");
+        const auto mapping=AudioTimebase::Shared().Update();
+        Require(mapping.referenceRunning && mapping.source==AudioTimebaseSource::Wasapi &&
+            mapping.originNs==1000000000LL+static_cast<std::int64_t>(mapping.framesAtOrigin)*1000000000LL/48000,
+            "MIDI reference must use WASAPI frame position and timestamp");
         state->invalidateThrough=state->serial.load();
         bool failed=false;
         Await([&]{failed=failed || host->consumeErrorCode()!=0;return failed;},"invalidation");
         host->close();
+        Require(!AudioTimebase::Shared().Update().referenceRunning,"MIDI reference after invalidation");
         Require(!state->broken && !state->wrongThread && state->exclusive==exclusive,"continuous stereo render");
+    }
+    {
+        const auto pid=GetCurrentProcessId();
+        auto mapping=AudioClientMapping::CreateClient(1,pid,48000,256);
+        Require(!!mapping,"create virtual ASIO client");
+        mapping->SetEngineAttached(true);
+        AudioClientMapping::ChannelMask inputs{},outputs{};
+        outputs[0]=7;
+        Require(mapping->SetActiveChannels(inputs,outputs),"open virtual outputs");
+        VasioClientSnapshot client{{1,pid,L"Player"},std::shared_ptr<AudioClientMapping>(std::move(mapping))};
+        const auto routes=PersistentRoutes::DefaultPlayback({client},id,2);
+        const auto active=PersistentRoutes::ResolveForClock(routes,{client},id);
+        Require(active.size()==2 && active[0].sourceEndpointId=="virtual:TimoxVasio:"+std::to_string(pid)+":output:1" &&
+            active[1].destinationEndpointId=="physical:"+id+":output:2","default stereo playback");
+        Require(PersistentRoutes::DefaultPlayback({client},id,1).size()==1,"mono output");
+        client.mapping->SetEngineAttached(false);
+        Require(PersistentRoutes::DefaultPlayback({client},id,2).empty(),"skip detached clients");
     }
     auto state=std::make_shared<NativeState>();
     VasioClientManager clients;
