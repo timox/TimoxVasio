@@ -32,7 +32,7 @@ closes that gap.
 | Hear a video call on the ASIO card's monitors | Loopback capture | Physical ASIO card outputs |
 | Send a DAW mix into a video call | TimoxVasio virtual outputs | TimoxVasio virtual endpoint (phase 3, once qualified) |
 | Use a USB headset microphone that has no ASIO driver | WASAPI capture device | TimoxVasio virtual inputs |
-| Run TimoxVasio on a PC without an ASIO card | WASAPI device in exclusive mode as master clock | The whole graph |
+| Run TimoxVasio on a PC without an ASIO card | Shared or exclusive WASAPI playback master | The whole graph |
 
 ## 2. Scope and phases
 
@@ -41,7 +41,7 @@ Delivery happens in three independent phases. Each phase is usable alone.
 | Phase | Content | Clock | Kernel component |
 |---|---|---|---|
 | 1 | Slave WASAPI bridges: capture, loopback (device or process), render. The physical ASIO card remains the clock. | ASIO | None |
-| 2 | Exclusive WASAPI bridge as master clock. TimoxVasio runs without a physical ASIO driver. | Exclusive WASAPI | None |
+| 2 | WASAPI playback master without an external ASIO driver. | Shared or exclusive WASAPI | None |
 | 3 | TimoxVasio virtual audio endpoint visible to Windows as a playback and a recording device. | Unchanged | Signed KS/PortCls driver |
 
 This document describes the target design for phases 1 and 2. The current
@@ -288,46 +288,14 @@ stream cut, suspend), the bridge empties the ring, fills it with silence up
 to the setpoint and increments `resyncs`. The ASIO callback is never
 informed: it reads zeros during recovery.
 
-### 6.2 `master` role (phase 2)
+### 6.2 Playback master without external ASIO
 
-A `clockRole: "master"` bridge replaces the physical ASIO card as cadence
-source. Conditions:
+In the absence of an external ASIO driver, a Windows output can pace the graph. Bridges follow that reference. ASIO applications continue to open the TimoxVasio virtual driver.
 
-- `shareMode` is `exclusive` and `kind` is `render` or `capture`; a loopback
-  cannot be master.
-- `physicalDriverId` is `null` in the configuration. A physical driver and a
-  master bridge at the same time are refused with `INVALID_CONFIGURATION`.
-- Only one master bridge. Other bridges remain slaves and synchronise to it
-  through the mechanism of 6.1.
-- The configuration's `sampleRate` and `bufferFrames` become the exclusive
-  rate and period requested from `IAudioClient::Initialize`. The minimum
-  period and the alignment are read with `GetDevicePeriod` and, after an
-  `AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED`, recomputed as Microsoft prescribes.
-  The effective size is published in `engine.bufferFrames`, as for an ASIO
-  driver that imposes its preferred size.
-
-The engine abstracts the cadence source:
-
-```cpp
-// include/clock_host.h
-class ClockHost {
-public:
-    virtual ~ClockHost() = default;
-    virtual bool start(std::uint32_t bufferFrames,
-                       const std::vector<std::uint32_t>& inputChannels,
-                       const std::vector<std::uint32_t>& outputChannels,
-                       PhysicalAsioProcessCallback callback, void* context,
-                       std::string& error) = 0;
-    virtual void stop() noexcept = 0;
-    virtual PhysicalAsioTimingCounters consumeTimingCounters() noexcept = 0;
-};
-```
-
-`PhysicalAsioHost` and `WasapiExclusiveHost` implement it. The callback
-signature is today's: the graph's "physical" inputs and outputs are then the
-master bridge's channels, and `AudioRoutingRuntime` does not change. The
-callback runs on the master bridge thread, registered with MMCSS as a
-`Pro Audio` task.
+- Choose `wasapiShared` or `wasapiExclusive` in `clockSource.kind`. Use the Windows output ID from `physicalDrivers` as `physicalDriverId`.
+- Send `null` for `sampleRate` and `bufferFrames`. The engine reports the negotiated rate and block size.
+- `WasapiClockHost` services render events and maintains fixed blocks for ASIO clients. `IAudioClock` supplies the playback position and timestamp.
+- The graph rejects direct loopback to the same output.
 
 ### 6.3 Default latency and ring capacity
 

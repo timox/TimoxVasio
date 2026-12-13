@@ -55,7 +55,8 @@ export function MidiEndpointNode({ node, engineClock, referenceClock, observatio
         const state = !available ? 'unavailable' : !bridge?.enabled ? 'disabled'
             : !referenceClock?.source || referenceClock.source === 'none' ? 'waiting' : 'enabled';
         const label = { enabled: 'Enabled', waiting: 'Waiting for the reference', disabled: 'Disabled', unavailable: 'Unavailable' }[state];
-        const reference = referenceClock?.source === 'asio' ? 'ASIO' : referenceClock?.source === 'software' ? 'Software clock' : 'Not running';
+        const reference = referenceClock?.source === 'asio' ? 'ASIO' : referenceClock?.source === 'wasapi' ? 'WASAPI'
+            : referenceClock?.source === 'software' ? 'Software clock' : 'Not running';
         return <div className="patchbay-interface midi-node midi-router-node" role="group" aria-label="MIDI bridge"
             data-node-id={node.id} style={{ '--block-tint': tint }}>
             <div className="patchbay-interface-title midi-node-heading"><span className="routing-type-badge">Module</span><strong>MIDI bridge</strong>
@@ -95,6 +96,7 @@ export function MidiEndpointNode({ node, engineClock, referenceClock, observatio
                 : engineClock?.mode === 'midi-clock' ? `External MIDI clock${engineClock.locked ? ` · ${engineClock.bpm?.toFixed?.(1) || '…'} BPM` : ' · waiting for tempo'}`
                 : engineClock?.mode === 'midi-learn' ? 'External transport and tempo via MIDI Learn'
                 : referenceClock?.source === 'asio' ? 'Counted in sound card samples'
+                    : referenceClock?.source === 'wasapi' ? 'Counted in WASAPI playback samples'
                     : referenceClock?.source === 'software' ? 'Counted in software clock samples' : 'Reference clock not running'}
         </div>
         <div className="midi-engine-clock-body">

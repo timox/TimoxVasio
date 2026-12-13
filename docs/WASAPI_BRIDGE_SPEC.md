@@ -32,7 +32,7 @@ WASAPI comble cette séparation.
 | Écouter la visioconférence sur les moniteurs de la carte ASIO | Capture loopback | Sorties de la carte ASIO physique |
 | Envoyer le mix d'un DAW vers une visioconférence | Sorties virtuelles TimoxVasio | Endpoint virtuel TimoxVasio (phase 3, lorsqu'il sera qualifié) |
 | Utiliser le micro d'un casque USB sans pilote ASIO | Périphérique de capture WASAPI | Entrées virtuelles TimoxVasio |
-| Faire tourner TimoxVasio sur un PC sans carte ASIO | Périphérique WASAPI en mode exclusif comme horloge maître | Tout le graphe |
+| Faire tourner TimoxVasio sur un PC sans carte ASIO | Sortie WASAPI partagée ou exclusive comme référence | Tout le graphe |
 
 ## 2. Périmètre et phases
 
@@ -42,7 +42,7 @@ utilisable seule.
 | Phase | Contenu | Horloge | Composant kernel |
 |---|---|---|---|
 | 1 | Ponts WASAPI esclaves : capture, loopback (périphérique ou processus), rendu. La carte ASIO physique reste l'horloge. | ASIO | Aucun |
-| 2 | Pont WASAPI exclusif comme horloge maître. TimoxVasio fonctionne sans pilote ASIO physique. | WASAPI exclusif | Aucun |
+| 2 | Sortie principale WASAPI sans pilote ASIO externe. | WASAPI partagé ou exclusif | Aucun |
 | 3 | Endpoint audio virtuel TimoxVasio visible par Windows comme périphérique de lecture et d'enregistrement. | Inchangée | Pilote KS/PortCls signé |
 
 Ce document décrit la conception cible des phases 1 et 2. L'implémentation
@@ -671,7 +671,7 @@ La règle d'interface d'`AGENTS.md` s'applique sans exception.
 | Ponts partagés, loopback de périphérique, rendu, capture | Windows 10 1703 ou Windows 11 (`IAudioClient3` pour les petites périodes ; repli `IAudioClient` sur Windows 10 antérieur) |
 | Loopback par processus | Windows 10 build 20348 ou ultérieur |
 | Mode exclusif | Autorisé dans les propriétés du périphérique Windows (« Autoriser les applications à prendre le contrôle exclusif ») |
-| Pont maître (phase 2) | Même prérequis que le mode exclusif ; aucun pilote ASIO physique sélectionné |
+| Sortie principale (§ 6.2) | Aucun pilote ASIO externe enregistré |
 
 Le moteur doit être initialisé en COM `COINIT_MULTITHREADED` sur le thread
 du pont ; le thread de contrôle existant n'est pas modifié. Les threads de
