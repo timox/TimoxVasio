@@ -2,7 +2,50 @@
 
 [Français](README.md) · **English**
 
-TimoxVasio is a virtual ASIO driver and routing engine for Windows x64. Several audio applications can send their audio through one physical ASIO device and be routed channel by channel.
+**TimoxVasio connects audio applications on Windows like patch cables, without adding physical inputs or outputs to your audio interface.**
+
+### Without TimoxVasio · listening to two applications
+
+You play a video in Firefox and music in a separate player. In this setup, Windows mixes both sounds before sending them to your headphones.
+
+```mermaid
+flowchart LR
+    F["Firefox"] --> W["Windows mixer"]
+    M["Music player"] --> W
+    W --> H["Headphones"]
+```
+
+### With TimoxVasio · make speech clearer without changing the music
+
+TimoxVasio sends a copy of each application’s audio to a separate input in **SCMixer**. You can now adjust the video’s EQ and turn down the music independently.
+
+```mermaid
+flowchart LR
+    F["Firefox"] --> T["TimoxVasio"]
+    M["Music player"] --> T
+    T -->|Video| A["SCMixer · EQ"]
+    T -->|Music| B["SCMixer · volume"]
+    A --> S["Final mix"]
+    B --> S
+    S --> H["Headphones"]
+```
+
+To hear only the final mix, avoid sending the original audio to the same headphones. WASAPI bridges capture audio from Windows applications. ASIO applications can select the TimoxVasio virtual driver directly.
+
+## [TimoxVasio 1.3.10](https://github.com/timox/TimoxVasio/releases/tag/v1.3.10)
+
+Saved connections remain editable when an application releases the driver but stays open. **About** shows the versions shipped with the installer, including engine **1.3.10** and ASIO driver **1.2.8**.
+
+[Download the Windows x64 installer](https://github.com/timox/TimoxVasio/releases/download/v1.3.10/TimoxVasio-1.3.10-Setup.exe)
+
+### Compatible optional applications
+
+| Project | Purpose | Compatibility |
+|---|---|---|
+| [SCMixer 0.2.7](https://github.com/timox/SCMixer/releases/tag/v0.2.7) | Mix multiple sources, adjust levels and process audio with SuperCollider. | Requires TimoxVasio 1.3.5 or later with API 2.0 and Node.js 22 or later. SuperCollider is bundled. |
+| [SC-VST 1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | Insert a SuperCollider effect on a track in Renoise or Live. | **Timox SC FX Direct** works without TimoxVasio. For routing between applications, **TimoxVasio SC FX** requires TimoxVasio 1.3.5 or later with API 2.0 and transport v10. |
+
+We recommend **TimoxVasio 1.3.10** for both projects. Both SC-VST effects require a separate installation of SuperCollider 3.14.1 x64.
 
 ## Why it exists
 
@@ -25,7 +68,7 @@ So I wrote a driver that each application sees as a normal ASIO device, plus an 
                        TimoxVasio interface
 ```
 
-[Installation guide](docs/INSTALL.en.md) · [1.3.5 release notes](docs/RELEASE_NOTES_v1.3.5.en.md) · [Changelog](CHANGELOG.md)
+[Installation guide](docs/INSTALL.en.md) · [1.3.10 release notes](https://github.com/timox/TimoxVasio/releases/tag/v1.3.10) · [Changelog](CHANGELOG.md)
 
 | Component | File | Role |
 |---|---|---|
@@ -35,7 +78,7 @@ So I wrote a driver that each application sees as a normal ASIO device, plus an 
 
 The engine opens the physical ASIO driver you choose and uses its sample rate and buffer size for every application.
 
-## What works (v1.3.5)
+## Features
 
 - Up to **256 inputs / 256 outputs** per application
 - Channels and connections belong to individual processes. Profiles save a graph and channel counts; applying one requires explicitly choosing running processes and physical devices. Routes are no longer restored by executable name.
@@ -51,7 +94,7 @@ Since 1.3.4, routing changes apply immediately, with no **Apply configuration** 
 
 ## Not there yet
 
-- **MIDI**: the module exists but is turned off in the v1.3.5 package.
+- The **MIDI** view is available when the engine exposes MIDI routing.
 - **Unsigned installer**: Windows SmartScreen may show a warning. Check the download against `SHA256SUMS.txt`.
 - **Global matrix view**: hard to read for now. Per-channel matrices can only be opened from a single connection.
 - **Hardware coverage**: tested on **one audio interface only (SSL 12)**. Other hardware should work in principle, but this hasn't been checked.
