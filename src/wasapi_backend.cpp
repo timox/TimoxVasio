@@ -1,5 +1,7 @@
 #include "wasapi_backend.h"
 #include <audioclient.h>
+#include <ks.h>
+#include <ksmedia.h>
 #include <audioclientactivationparams.h>
 #include <mmdeviceapi.h>
 #include <wrl/client.h>
@@ -34,6 +36,7 @@ struct WaveFormat {
 };
 
 HRESULT ValidateConfig(const WasapiOpenConfig& config) noexcept {
+    if (config.exclusiveRender && config.kind != WasapiStreamKind::Render) return E_INVALIDARG;
     if (config.kind == WasapiStreamKind::ProcessLoopback) {
         return config.processId && config.processCreationTime && !config.processImagePath.empty() &&
             config.endpointId.empty() && !config.defaultRole ? S_OK : E_INVALIDARG;
@@ -55,6 +58,8 @@ struct Stream {
     ComPtr<IAudioClient> client;
     ComPtr<IAudioCaptureClient> capture;
     ComPtr<IAudioRenderClient> render;
+    ComPtr<IAudioClock> clock;
+    UINT64 clockFrequency = 0;
     WasapiStreamInfo info;
     std::optional<WasapiOpenConfig> processIdentity;
     bool started = false;
@@ -222,6 +227,17 @@ public:
         }
         return hr;
     }
+    HRESULT RenderPosition(std::uint64_t& frames, std::int64_t& hostNs) noexcept override {
+        if (!stream_ || !stream_->clock) return AUDCLNT_E_NOT_INITIALIZED;
+        UINT64 position = 0, qpc = 0;
+        const auto hr = stream_->clock->GetPosition(&position, &qpc);
+        if (hr != S_OK) return hr;
+        // Shared mode may report bytes rather than frames. QPC is already in 100 ns units.
+        frames = static_cast<std::uint64_t>(static_cast<double>(position) *
+            stream_->info.format.sampleRate / stream_->clockFrequency + 0.5);
+        hostNs = static_cast<std::int64_t>(qpc * 100);
+        return S_OK;
+    }
     HRESULT RenderWritableFrames(std::uint32_t& frames) noexcept override {
         frames = 0;
         if (!stream_) return AUDCLNT_E_NOT_INITIALIZED;
@@ -302,11 +318,57 @@ private:
         if (config.kind == WasapiStreamKind::EndpointLoopback) flags |= AUDCLNT_STREAMFLAGS_LOOPBACK;
         candidate->event.handle = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         if (!candidate->event.handle) return HRESULT_FROM_WIN32(GetLastError());
-        // Native shared format: no AUTOCONVERTPCM, no SRC_DEFAULT_QUALITY.
-        // Shared periodicity must be zero; this is not IAudioClient3 low latency.
-        hr = candidate->client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, config.bufferDuration100ns,
-                                            0, native.value, nullptr);
-        if (FAILED(hr)) return OpenFailure("Initialize shared WASAPI stream", hr);
+        if (config.exclusiveRender) {
+            // The Windows mixer often exposes float32 even on PCM-only hardware.
+            // Keep the endpoint's channel layout and rate, negotiate encoding only.
+            WAVEFORMATEXTENSIBLE pcm{};
+            auto* format = native.value;
+            if (candidate->client->IsFormatSupported(AUDCLNT_SHAREMODE_EXCLUSIVE, format, nullptr) != S_OK) {
+                pcm.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
+                pcm.Format.cbSize = sizeof(pcm) - sizeof(WAVEFORMATEX);
+                pcm.Format.nSamplesPerSec = format->nSamplesPerSec;
+                pcm.Format.nChannels = format->nChannels;
+                pcm.dwChannelMask = candidate->info.format.channelMask;
+                if (!pcm.dwChannelMask && format->nChannels == 2) pcm.dwChannelMask = 3;
+                pcm.SubFormat = {WAVE_FORMAT_PCM, 0, 0x10, {0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71}};
+                format = &pcm.Format;
+                bool supported = false;
+                for (auto bits : {32, 24, 16}) {
+                    format->wBitsPerSample = static_cast<WORD>(bits);
+                    format->nBlockAlign = static_cast<WORD>(format->nChannels * bits / 8);
+                    format->nAvgBytesPerSec = format->nSamplesPerSec * format->nBlockAlign;
+                    for (int valid : {bits, 24}) {
+                        if (valid > bits) continue;
+                        pcm.Samples.wValidBitsPerSample = static_cast<WORD>(valid);
+                        supported = candidate->client->IsFormatSupported(AUDCLNT_SHAREMODE_EXCLUSIVE, format, nullptr) == S_OK;
+                        if (supported || bits != 32) break;
+                    }
+                    if (supported) break;
+                }
+                if (!supported || !ParseWasapiMixFormat(format, sizeof(pcm), candidate->info.format, error))
+                    return OpenFailure("Exclusive WASAPI format unsupported", AUDCLNT_E_UNSUPPORTED_FORMAT);
+            }
+            REFERENCE_TIME period = 0;
+            hr = candidate->client->GetDevicePeriod(&period, nullptr);
+            if (FAILED(hr)) return OpenFailure("Get exclusive WASAPI period", hr);
+            hr = candidate->client->Initialize(AUDCLNT_SHAREMODE_EXCLUSIVE, flags, period, period, format, nullptr);
+            if (hr == AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED) {
+                UINT32 aligned = 0;
+                hr = candidate->client->GetBufferSize(&aligned);
+                if (FAILED(hr)) return OpenFailure("Get aligned WASAPI size", hr);
+                candidate->client.Reset();
+                hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
+                    reinterpret_cast<void**>(candidate->client.GetAddressOf()));
+                if (FAILED(hr)) return OpenFailure("Reactivate exclusive WASAPI client", hr);
+                period = (10000000LL * aligned + format->nSamplesPerSec / 2) / format->nSamplesPerSec;
+                hr = candidate->client->Initialize(AUDCLNT_SHAREMODE_EXCLUSIVE, flags, period, period, format, nullptr);
+            }
+            if (FAILED(hr)) return OpenFailure("Initialize exclusive WASAPI stream", hr);
+        } else {
+            hr = candidate->client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, config.bufferDuration100ns,
+                                              0, native.value, nullptr);
+            if (FAILED(hr)) return OpenFailure("Initialize shared WASAPI stream", hr);
+        }
         // Install immediately: later metadata failures must not release an
         // EVENTCALLBACK client with no event attached (Windows can delay that).
         hr = candidate->client->SetEventHandle(candidate->event.handle);
@@ -330,6 +392,13 @@ private:
             ? candidate->client->GetService(IID_PPV_ARGS(candidate->render.GetAddressOf()))
             : candidate->client->GetService(IID_PPV_ARGS(candidate->capture.GetAddressOf()));
         if (FAILED(hr)) return OpenFailure("Get WASAPI stream service", hr);
+        if (config.masterRender) {
+            hr = candidate->client->GetService(IID_PPV_ARGS(candidate->clock.GetAddressOf()));
+            if (FAILED(hr)) return OpenFailure("Get WASAPI clock", hr);
+            hr = candidate->clock->GetFrequency(&candidate->clockFrequency);
+            if (FAILED(hr) || !candidate->clockFrequency)
+                return OpenFailure("Read WASAPI clock frequency", FAILED(hr) ? hr : E_FAIL);
+        }
         stream_ = std::move(candidate);
         return S_OK;
     }

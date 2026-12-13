@@ -143,6 +143,17 @@ int wmain() {
         restored.routes[0].sourceEndpointId == expected.routes[0].sourceEndpointId,
         "a process-bound route survives a configuration reload") && passed;
 
+    for (auto mode : {AudioClockSource::WasapiShared, AudioClockSource::WasapiExclusive}) {
+        AudioControllerConfiguration output;
+        output.clockSource = mode;
+        output.physicalDriverId = "wasapi-0078";
+        passed = require(store.Save(output, error) &&
+            store.Load(restored, error) == ConfigurationLoadStatus::Loaded &&
+            restored.clockSource == mode && restored.physicalDriverId == output.physicalDriverId,
+            "WASAPI mode and endpoint survive reload") && passed;
+        output.physicalDriverId = "wasapi-zzzz";
+        passed = require(!store.Save(output, error), "reject malformed WASAPI endpoint") && passed;
+    }
     expected.clockSource = AudioClockSource::Software;
     expected.physicalDriverId.reset();
     passed = require(store.Save(expected, error) &&

@@ -6,7 +6,7 @@
 #include <cstdint>
 
 // Reference clock timebase for MIDI. The reference clock is the clock that
-// paces the audio graph: the physical ASIO driver, or the engine's software
+// paces the audio graph: the ASIO driver, a WASAPI output without ASIO, or the software
 // clock without a card. (Unrelated to MIDI clock master/slave roles.) At each
 // buffer it publishes its sample position (the driver's own position for ASIO)
 // and the host time (steady clock, ns). A linear fit over the last ~30 s gives
@@ -17,7 +17,7 @@
 // Threads: Begin/Publish/End run on the audio callback thread only (lock-free,
 // no allocation). Update runs on one consumer thread only (the MIDI clock
 // thread). Current and the conversions can be called from any thread.
-enum class AudioTimebaseSource : std::uint8_t { None = 0, Asio = 1, Software = 2 };
+enum class AudioTimebaseSource : std::uint8_t { None = 0, Asio = 1, Software = 2, Wasapi = 3 };
 
 class AudioTimebase {
 public:

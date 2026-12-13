@@ -183,12 +183,13 @@
         "measuredOverSeconds"
       ],
       "additionalProperties": false,
-      "description": "Reference clock for MIDI timing: the clock that paces the audio graph (engine.clockSource), independent of MIDI clock master/slave roles. asio: the physical driver's sample position; software: the engine's software clock schedule; none: not running, so the engine clock waits and reclock routes pass ticks through. Its sample position is fitted against the Windows performance counter over about 30 s only to convert sample times into send timestamps; MIDI timing never follows Windows timers.",
+      "description": "Reference clock for MIDI timing: the clock that paces the audio graph (engine.clockSource), independent of MIDI clock master/slave roles. asio: the physical driver's sample position; wasapi: the render stream position; software: the engine's software clock schedule; none: not running, so the engine clock waits and reclock routes pass ticks through. Its sample position is fitted against the Windows performance counter over about 30 s only to convert sample times into send timestamps; MIDI timing never follows Windows timers.",
       "properties": {
         "source": {
           "enum": [
             "asio",
             "software",
+            "wasapi",
             "none"
           ]
         },
@@ -1138,7 +1139,7 @@
     "clockSource": {
       "type": "object",
       "required": ["kind"],
-      "properties": { "kind": { "enum": ["asio", "software"] } },
+      "properties": { "kind": { "enum": ["asio", "software", "wasapiShared", "wasapiExclusive"] } },
       "additionalProperties": false
     },
     "clockCapabilities": {

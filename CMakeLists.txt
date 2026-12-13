@@ -985,7 +985,7 @@ if(WIN32)
     foreach(clock_consumer TimoxVirtualAsioEngine AudioControllerClockTests
             AudioControllerPersistenceTests ApplicationProfilesApiTests AudioControllerWasapiTests WasapiBridgeApiTests SdkProofEngineHarness AudioControllerNativeTests
             ProfileGraphApplyTests LegacyProfileBackupsTests)
-        target_sources(${clock_consumer} PRIVATE src/software_clock_host.cpp
+        target_sources(${clock_consumer} PRIVATE src/software_clock_host.cpp src/wasapi_clock_host.cpp
             src/wasapi_bridge_manager.cpp src/wasapi_bridge.cpp src/wasapi_backend.cpp
             src/wasapi_device_enumerator.cpp src/wasapi_sample_conversion.cpp src/drift_resampler.cpp
             src/wasapi_device_notifications.cpp src/audio_session_notifications.cpp

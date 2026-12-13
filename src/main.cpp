@@ -121,7 +121,12 @@ int wmain(int argc, wchar_t** argv) {
     }
     AudioController controller(clients,
         AudioConfigurationStore::DefaultPath(),ProfileGraphStore::DefaultPath(),
-        {},{},{},[] {return CreateInstalledNativeAudioTransport();});
+        {},{},{},[] {return CreateInstalledNativeAudioTransport();}, [] {
+            std::wstring id;
+            std::string error;
+            WasapiDeviceEnumerator{}.resolve(WasapiDataFlow::Render, L"", WasapiDefaultRole::Multimedia, id, error);
+            return id;
+        });
     controller.SetEventSink([&diagnostics](bool error, const std::string& line) {
         diagnostics.Write(error ? EngineDiagnostics::Level::Error : EngineDiagnostics::Level::Info, "audio", line);
     });

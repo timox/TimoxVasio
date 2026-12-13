@@ -226,7 +226,7 @@ Json errorEnvelope(const std::string& id, const char* code, const std::string& m
 }
 
 Json clockSourceJson(const AudioControllerSnapshot& snapshot) {
-    return Json{{"kind", snapshot.clockSource == AudioClockSource::Software ? "software" : "asio"}};
+    return Json{{"kind", AudioClockName(snapshot.clockSource)}};
 }
 
 Json clockCapabilitiesJson(const AudioControllerSnapshot& snapshot) {
@@ -1937,9 +1937,8 @@ struct ControlApiServer::Impl {
         if (payload.contains("clockSource")) {
             const auto& source = payload["clockSource"];
             if (!source.is_object() || source.size() != 1 || !source.contains("kind") ||
-                !source["kind"].is_string() || (source["kind"] != "asio" && source["kind"] != "software"))
+                !source["kind"].is_string() || !ParseClockSource(source["kind"].get<std::string>(), configuration.clockSource))
                 return errorEnvelope(id, "INVALID_CONFIGURATION", "Invalid clockSource kind", "validate");
-            configuration.clockSource = source["kind"] == "software" ? AudioClockSource::Software : AudioClockSource::Asio;
         }
         if (payload["physicalDriverId"].is_string())
             configuration.physicalDriverId = payload["physicalDriverId"].get<std::string>();
