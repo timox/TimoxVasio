@@ -42,3 +42,5 @@ out/
 /verification/
 /src/openapi-spec.generated.js
 /public/swagger*
+
+/src/release-pins.generated.json
