@@ -1,0 +1,54 @@
+name: Windows engine for Electron
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/engine-artifact.yml
+      - scripts/prepare-midi-sdk.ps1
+      - src/**
+      - include/**
+      - cmake/**
+      - CMakeLists.txt
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build engine against the packaged PWAR and MIDI versions
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./scripts/prepare-midi-sdk.ps1
+          $lock = Get-Content gui/artifacts.lock.json -Raw | ConvertFrom-Json
+          $pwar = $lock.artifacts | Where-Object component -eq 'pwar'
+          if ((Get-FileHash "gui/$($pwar.path)").Hash -ne $pwar.sha256) { throw 'PWAR hash mismatch' }
+          $cpp = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/cppwinrt.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$cpp) { throw 'Missing Windows SDK cppwinrt' }
+          cmake -S . -B build_codex_110 -A x64 -DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=ON `
+            "-DTIMOX_CPPWINRT=$($cpp.FullName)" `
+            "-DTIMOX_MIDI2_WINMD=$PWD/build/midi-sdk/ref/native/Windows.Devices.Midi2.winmd" `
+            "-DTIMOX_MIDI2_RUNTIME_DIR=$PWD/build/midi-sdk/runtimes/win-x64/native" `
+            "-DTIMOX_PWAR_CLIENT_VERSION=$($lock.release.pwar.version)" `
+            "-DTIMOX_PWAR_CLIENT_REVISION=$($pwar.revision)" "-DTIMOX_PWAR_CLIENT_SHA256=$($pwar.sha256)"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build_codex_110 --config Release --target EngineBuildInfo --parallel 3
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $receipt = Get-Content build_codex_110/Release/engine-build.json -Raw | ConvertFrom-Json
+          $engine = Get-Item build_codex_110/Release/TimoxVirtualAsioEngine.exe
+          $hash = (Get-FileHash $engine.FullName).Hash
+          Write-Host "$($engine.FullName) $($engine.LastWriteTimeUtc) SHA256 $hash"
+          if ($receipt.dirty -or $receipt.revision -ne $env:GITHUB_SHA -or !$receipt.windowsMidiServices -or
+              $receipt.binarySha256 -ne $hash -or $receipt.pwarClientSha256 -ne $pwar.sha256) { throw 'Invalid engine receipt' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TimoxVasio-engine
+          path: |
+            build_codex_110/Release/TimoxVirtualAsioEngine.exe
+            build_codex_110/Release/engine-build.json
+          if-no-files-found: error
