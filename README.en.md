@@ -135,7 +135,7 @@ The engine has a local REST API that lists clients, allocated channels, saved ro
 
 - [Quick start with PowerShell and Node.js examples](docs/API_QUICKSTART.md)
 - [API reference](docs/API.en.md) and [OpenAPI contract](api/openapi-v1.json)
-- [C++/CMake client SDK](sdk/client/README.md): the engine's Windows shared-memory audio transport, reusable by other applications at a pinned revision.
+- [Client SDK 1.1 and guided console](examples/sdk-console/README.md) — separate Windows x64 ZIP containing TimoxConsole, HTTP/WebSocket control and shared audio transport.
 
 ## Build from source
 

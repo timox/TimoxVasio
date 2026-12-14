@@ -158,6 +158,7 @@ if ($Package) {
     } finally {
         Pop-Location
     }
+    & (Join-Path $PSScriptRoot 'build-client-sdk.ps1') -Destination (Join-Path $gui 'dist')
     Write-Output "Verified installer: $(Join-Path $gui "dist\TimoxVasio-$($lock.release.guiVersion)-Setup.exe")"
 } else {
     Write-Output "Preview components built from $revision. Artifacts and API schemas are staged in gui; commit them before packaging."

@@ -6,6 +6,9 @@ on:
     paths:
       - sdk/client/**
       - examples/sdk-proof/**
+      - examples/sdk-console/**
+      - scripts/build-client-sdk.ps1
+      - scripts/package-client-sdk.cmake
       - include/**
       - src/**
       - api/**
@@ -17,6 +20,9 @@ on:
     paths:
       - sdk/client/**
       - examples/sdk-proof/**
+      - examples/sdk-console/**
+      - scripts/build-client-sdk.ps1
+      - scripts/package-client-sdk.cmake
       - include/**
       - src/**
       - api/**
@@ -41,6 +47,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Build SDK ZIP and rebuild both examples from the archive
+        run: ./scripts/build-client-sdk.ps1 -Destination "$PWD/build/sdk-release"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TimoxVasio-client-SDK
+          path: build/sdk-release/TimoxVasio-SDK-*-win-x64.zip
+          if-no-files-found: error
       - name: Configure external console consumers
         run: cmake -S examples/sdk-proof -B build/proof-clients -A x64 -DTIMOX_CLIENT_MIDI=OFF
       - name: Build and test external consumers
@@ -67,6 +80,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & ./build/proof-engine/Release/AudioConfigurationStoreTests.exe
       - name: Exercise SDK clients through the real API and audio graph
+        env:
+          TIMOX_CONSOLE_EXE: build/client-distribution/${{ github.sha }}/sdk-stage-${{ github.sha }}/verify/bin/TimoxConsole.exe
         run: node examples/sdk-proof/run.cjs build/proof-engine/Release/SdkProofEngineHarness.exe build/proof-clients/Release --audio-only
       - uses: actions/upload-artifact@v4
         if: always()

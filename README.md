@@ -143,7 +143,7 @@ L’API REST locale du moteur permet de consulter les clients connectés, les ca
 
 - [Prise en main avec des exemples PowerShell et Node.js](docs/API_QUICKSTART.md)
 - [Référence de l’API](docs/API.md) et [contrat OpenAPI](api/openapi-v1.json)
-- [SDK client C++/CMake](sdk/client/README.md) : transport audio Windows partagé avec le moteur, utilisable depuis d’autres applications avec une révision épinglée.
+- [SDK client 1.1 et console guidée](examples/sdk-console/README.md) — archive Windows x64 séparée avec TimoxConsole, contrôle HTTP/WebSocket et transport audio partagé.
 
 ## Compiler à partir des sources
 

@@ -1,7 +1,6 @@
-# TimoxVasio client SDK 1.0
+# TimoxVasio client SDK 1.1
 
-Next prerelease integration and validation:
-[release checklist](../../docs/PRE_RELEASE_SDK.md) (French).
+The Windows distribution includes a separate SDK archive. Extract the entire ZIP to keep the relative paths intact. See [TimoxConsole](../../examples/sdk-console/README.md) for a guided control client.
 
 Windows x64, C++17, API 2.0 and shared-memory transport v10.
 This target compiles the engine's canonical transport source; there is no separate copy to update.
@@ -43,8 +42,24 @@ the engine opens a new view rather than refreshing an already mapped old epoch.
 On shutdown, publish `Stopped`, retire the audio generation, then publish `Detached`
 before releasing the mapping. Destroying the mapping alone does not publish detachment.
 
-The SDK supplies the audio transport, not an HTTP/WebSocket client. Control integrations
-use the [API contract](../../api/openapi-v1.json), whose version is 2.0 despite the
+## Control client
+
+For configuration alone link `TimoxVasio::Control` (C++17, WinHTTP and the bundled JSON header).
+It can be used without opening any shared audio mapping.
+
+```cpp
+#include <timoxvasio/control.h>
+
+int main() {
+    timoxvasio::Control client; // local port 52525
+    const auto state = client.state();
+    return state.at("engine").at("state") == "error" ? 1 : 0;
+}
+```
+
+Use one instance per control thread. Calls are synchronous and throw on errors. Keep the instance alive for a routing publication. Use `testOutput(driverId)` only after user permission and confirm audibility before calling `apply(payload)`. See the console sample for revision checks and the distinction between configured and active routes. Never automatically retry a write after losing its response.
+
+Control integrations use the [API contract](../../api/openapi-v1.json), whose version is 2.0 despite the
 `/api/v1` URL prefix. Identify processes by PID and `processStart`; do not use executable
 names or instance slots for saved connections. Update the pinned revision and verify
 transport/API compatibility together. The shared-memory layout version is independent

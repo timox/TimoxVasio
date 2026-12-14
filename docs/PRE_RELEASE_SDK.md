@@ -15,6 +15,12 @@ backend Windows MIDI Services exporté par le SDK. L'inventaire virtuel expose l
 PID propriétaire des ports ; les schémas de publication sont alignés sur les
 contraintes du serveur. Aucun nouveau protocole média n'est introduit.
 
+## Distribution du SDK 1.1
+
+Le workflow Client SDK Windows et le script `scripts/build-unified-preview.ps1 -Package` génèrent `TimoxVasio-SDK-1.1.0-win-x64.zip` séparément du Setup. Le workflow de livraison ajoute cette archive aux fichiers couverts par SHA256SUMS.txt. Le ZIP fournit TimoxConsole, ses sources, le SDK audio et de contrôle, les sources MIDI facultatives, les exemples et les contrats. Il ne contient pas les binaires du banc de test.
+
+Pour produire uniquement le SDK depuis une révision propre, exécuter `./scripts/build-client-sdk.ps1 -Destination "$PWD/build/sdk-release"`. Ce script recompile les deux exemples à partir de l’archive extraite.
+
 ## Contenu à intégrer
 
 - `sdk/client/` : target audio `TimoxVasio::Client` et target facultatif
