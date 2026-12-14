@@ -537,9 +537,38 @@ test('first startup offers both paths without applying settings and can be reope
         await act(async () => Simulate.click(button(container, 'Close guide')));
         expect(queryByRole(container, 'button', { name: 'Find my Windows output' })).toBeNull();
         await act(async () => Simulate.click(button(container, 'Setup assistant')));
-        await act(async () => Simulate.click(button(container, 'Choose an ASIO interface')));
+        expect(container.textContent).toContain('One ASIO driver detected');
+        await act(async () => Simulate.click(button(container, 'Use Interface réelle')));
+        expect(container.querySelector('[aria-label="Physical ASIO driver"]').value).toBe('interface-1');
         expect(container.querySelector('#setup-asio').hidden).toBe(false);
         expect(container.textContent).toContain('2 · Set up your device');
+        expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
+    });
+});
+
+test('first startup asks which ASIO interface to use, excluding Windows outputs', async () => {
+    const driver = state.physicalDrivers[0];
+    const physicalDrivers = [driver, { ...driver, id: 'wasapi-0078', name: 'HDMI' },
+        { ...driver, id: 'usb', name: 'USB interface' }];
+    await withClockApp({ ...state, physicalDrivers, engine: { ...state.engine, state: 'idle', physicalDriverId: null } }, async container => {
+        const picker = container.querySelector('[aria-label="Physical ASIO driver"]');
+        expect(container.textContent).toContain('2 ASIO drivers detected');
+        expect(queryByRole(container, 'button', { name: 'Use HDMI' })).toBeNull();
+        expect(picker.value).toBe('');
+        expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
+        await act(async () => Simulate.click(button(container, 'Use USB interface')));
+        expect(picker.value).toBe('usb');
+        expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
+        await act(async () => Simulate.click(applyButton(container)));
+        expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({ physicalDriverId: 'usb' }));
+    });
+});
+
+test('reopening the guide keeps the configured ASIO device and its format', async () => {
+    await withClockApp(state, async container => {
+        await act(async () => Simulate.click(button(container, 'Setup assistant')));
+        await act(async () => Simulate.click(button(container, 'Use Interface réelle')));
+        expect(queryByRole(container, 'button', { name: 'Apply configuration' })).toBeNull();
         expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
     });
 });

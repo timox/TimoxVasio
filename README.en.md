@@ -59,7 +59,7 @@ So I wrote a driver that each application sees as a normal ASIO device, plus an 
 
 ## Use a Windows sound card without a dedicated ASIO driver
 
-1. On first startup without a configuration, choose **Choose an ASIO interface** for a manufacturer’s ASIO driver or **Find my Windows output** for Windows playback. Reopen the guide from **Audio setup → Setup assistant**.
+1. On first startup without a configuration, the assistant offers the sole ASIO driver directly. If several drivers are available, choose the one connected to your headphones or speakers. Click **Apply configuration** to confirm. For Windows playback choose **Find my Windows output**. Reopen the guide from **Audio setup → Setup assistant**.
 2. Choose **Find my Windows output** or **ASIO → TimoxVasio · WASAPI primary bridge**. In **WASAPI**, choose speakers or headphones. *Windows multimedia default* is a hint. If an output is missing, reconnect it and click **Refresh Windows endpoints**.
 3. Lower your volume and click **Test sound**. Two soft notes play on this output alone in shared mode. Select **I heard both notes here** if you heard them on the intended device. Otherwise select **Silent or wrong device**, check the Windows volume mixer or try another output. The test leaves routing unchanged and cannot verify exclusive access.
 4. Click **Apply configuration**. If connections need transferring, review the warning and use **Back up and apply driver configuration**. The primary bridge provides playback and timing. It needs no additional playback bridge.

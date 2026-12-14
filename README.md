@@ -67,7 +67,7 @@ Dans la capture ci-dessous, le bloc `scsynth.exe` correspond au serveur audio de
 
 ## Utiliser une carte son Windows sans pilote ASIO dédié
 
-1. Au premier démarrage sans configuration, l’assistant propose **Choose an ASIO interface** pour une carte avec pilote constructeur et **Find my Windows output** pour la lecture Windows. Pour le rouvrir, cliquez sur **Audio setup → Setup assistant**.
+1. Au premier démarrage sans configuration, l’assistant propose directement le seul pilote ASIO détecté. S’il en détecte plusieurs, choisissez celui de la carte qui alimente votre casque ou vos enceintes. Validez avec **Apply configuration**. Pour la lecture Windows, choisissez **Find my Windows output**. Pour le rouvrir, cliquez sur **Audio setup → Setup assistant**.
 2. Choisissez **Find my Windows output** ou **ASIO → TimoxVasio · WASAPI primary bridge**. Dans **WASAPI**, sélectionnez un casque ou des haut-parleurs. La mention *Windows multimedia default* est un repère. Si la sortie manque, reconnectez la carte et cliquez sur **Refresh Windows endpoints**.
 3. Baissez le volume puis cliquez sur **Test sound**. Deux notes douces sont jouées sur cette seule sortie en mode partagé. Si vous les entendez au bon endroit, cliquez sur **I heard both notes here**. Sinon, choisissez **Silent or wrong device**, vérifiez le mélangeur de volume de Windows ou essayez une autre sortie. Le test ne modifie aucun routage et ne garantit pas la disponibilité du mode exclusif.
 4. Cliquez sur **Apply configuration**. Si des connexions doivent changer de carte, vérifiez l’avertissement et utilisez **Back up and apply driver configuration**. Le pont principal fournit l’horloge et la sortie. Inutile de créer un second pont de lecture pour cette sortie.

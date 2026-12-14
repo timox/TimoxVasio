@@ -966,9 +966,10 @@ function App() {
                     {!assistant.stage && <button type="button" disabled={!apiState} onClick={() => assistant.setStage('welcome')}>Setup assistant</button>}
                     <button className="workspace-help" type="button" onClick={() => setHelpTopic(setupTab === 'wasapi' && wasapiTab === 'status' ? 'wasapi-status' : setupTab)} aria-label={'Help with ' + setupTabs[setupTab]}>? <span>Help</span></button></div>}
                 {activeView === 'configuration' && <SetupAssistant assistant={assistant} asioDrivers={asioDrivers}
+                    selectedAsio={clockKind === 'asio' ? selectedPhysical : null}
                     locked={configurationLocked || !!hardwareTransfer} onWindows={openPrimaryBridge}
-                    onAsio={() => {
-                        if (wasapiClock || softwareClock) selectClockSource('asio');
+                    onAsio={driverId => {
+                        if (clockKind !== 'asio' || configuration?.physicalDriverId !== driverId) selectPhysicalDriver(driverId);
                         assistant.setStage('asio');
                         setSetupTab('asio');
                     }}

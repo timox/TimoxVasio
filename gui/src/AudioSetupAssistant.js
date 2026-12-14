@@ -23,7 +23,7 @@ export function useSetupAssistant({ apiState, engine, configurationDirty }) {
     return { stage, setStage, dismiss };
 }
 
-export function SetupAssistant({ assistant, asioDrivers, locked, onWindows, onAsio, onRouting, ready, onConfigure }) {
+export function SetupAssistant({ assistant, asioDrivers, selectedAsio, locked, onWindows, onAsio, onRouting, ready, onConfigure }) {
     const { stage, dismiss } = assistant;
     if (!stage) return null;
     return <section className="setup-guide" aria-label="Audio setup assistant">
@@ -40,9 +40,15 @@ export function SetupAssistant({ assistant, asioDrivers, locked, onWindows, onAs
                     <button disabled={locked} type="button" onClick={onWindows}>Find my Windows output</button>
                 </div>
                 <div><strong>Audio interface (ASIO)</strong>
-                    <p>{asioDrivers.length ? 'Use the driver supplied by the manufacturer of your audio interface.' :
-                        'No ASIO driver detected. Connect your interface or use Windows audio.'}</p>
-                    <button type="button" disabled={locked || !asioDrivers.length} onClick={onAsio}>Choose an ASIO interface</button>
+                    <p>{!asioDrivers.length ? 'No ASIO driver detected. Connect your interface or use Windows audio.' :
+                        asioDrivers.length === 1 ? 'One ASIO driver detected. Use it if your speakers or headphones are connected to this interface.' :
+                            `${asioDrivers.length} ASIO drivers detected. Choose the interface connected to your speakers or headphones.`}</p>
+                    <div className="analysis-actions">
+                        {!asioDrivers.length && <button type="button" disabled>Choose an ASIO interface</button>}
+                        {asioDrivers.map(driver => <button key={driver.id} type="button" disabled={locked}
+                            onClick={() => onAsio(driver.id)}>Use {driver.name}
+                            {asioDrivers.some(other => other.id !== driver.id && other.name === driver.name) && ` · ${driver.id}`}</button>)}
+                    </div>
                 </div>
             </div>
         </> : ready ? <>
@@ -50,7 +56,8 @@ export function SetupAssistant({ assistant, asioDrivers, locked, onWindows, onAs
             <button type="button" onClick={onRouting}>Open Routing</button>
         </> : <>
             <p>{stage === 'windows' ? 'Choose a Windows output, test it and confirm where you hear the two notes.' :
-                'Select the manufacturer’s ASIO driver below. Keep its default rate and buffer size to start.'} Then click Apply configuration. If opening the device fails, check Diagnostic.</p>
+                selectedAsio ? `${selectedAsio.name} selected. Keep the default rate and buffer size to start.` :
+                    'Choose an available ASIO driver below or go back to Windows audio.'} Then click Apply configuration. If opening the device fails, check Diagnostic.</p>
             <div className="analysis-actions">
                 <button type="button" onClick={onConfigure}>Show device settings</button>
                 <button type="button" onClick={() => assistant.setStage('welcome')}>Back to device types</button>
