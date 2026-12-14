@@ -70,23 +70,24 @@ export function SetupAssistant({ assistant, asioDrivers, selectedAsio, locked, o
 // selection, including a device removed and then reconnected with the same ID.
 export function useOutputTest(driverId) {
     const [result, setResult] = useState(null);
-    const generation = useRef(0);
+    const activeRequest = useRef(null);
     useEffect(() => {
         setResult(null);
-        return () => { generation.current++; };
+        return () => { activeRequest.current = null; };
     }, [driverId]);
     const phase = result?.id === driverId ? result?.phase : null;
     const set = (next, message) => setResult({ id: driverId, phase: next, message });
     const play = async () => {
-        const request = ++generation.current;
+        const request = Symbol();
+        activeRequest.current = request;
         set('playing');
         try {
             const reply = await engineClient.testWasapiOutput(driverId);
-            if (request !== generation.current) return;
+            if (request !== activeRequest.current) return;
             if (reply?.driverId !== driverId) throw new Error('The engine did not confirm the requested output.');
             set('played');
         } catch (error) {
-            if (request === generation.current) set('failed', error.message);
+            if (request === activeRequest.current) set('failed', error.message);
         }
     };
     return { phase, play, message: result?.message, confirm: () => set('confirmed'), reject: () => set('silent') };
