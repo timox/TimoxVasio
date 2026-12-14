@@ -4,6 +4,8 @@ Version **0.1.0-alpha.1**, protocole de contrôle **v1**. Ce dossier contient le
 
 Le client Windows est construit par le [build unifié](../docs/BUILD_UNIFIED_PREVIEW.md) et livré comme module optionnel du Setup. Le moteur le supervise : voir le [contrat de contrôle](client/CONTROL.md) et le [client](client/README.md). [Version et commandes de build](RELEASE.md).
 
-L'aller-retour audio observé reste discontinu : PWAR n'est **pas qualifié comme stable**.
+[Deux PC Windows peuvent échanger du son directement](../docs/FONCTIONS.md#pwar-entre-deux-pc-windows). Chaque module PWAR est à la fois client et serveur. Sur chacun, saisissez l’adresse de l’autre. La liaison avec PipeWire sous Linux est également possible.
+
+La version reste en **alpha**. Des interruptions ont été observées lors de certains essais aller-retour.
 
 PWAR est sous GPL-3.0 ; les avis amont restent dans les sources et `LICENSE`. Les licences du SDK ASIO sont dans `deps/asiosdk` et celle de nlohmann JSON (MIT) dans `deps/nlohmann/LICENSE.MIT`. Le build ne télécharge aucune dépendance.

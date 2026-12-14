@@ -14,7 +14,7 @@
 - **Mesures et diagnostic.** Vérifiez le trajet du son avec le générateur, les vu-mètres, la corrélation stéréo et l’enregistrement WAV stéréo float32. **Performance** détaille le temps de calcul, les attentes et les pertes. **Audio setup → Diagnostic** regroupe la réinitialisation du moteur et le diagnostic ASIO.
 - **[API locale 2.0](docs/API.md).** Consultez les clients et les routes en REST, pilotez le moteur et suivez ses événements par WebSocket. L’interface inclut Swagger et une console API.
 - **[SDK C++17 1.1.0](sdk/client/README.md).** Configurez le moteur avec `TimoxVasio::Control` ou échangez des blocs audio en mémoire partagée avec `TimoxVasio::Client` (transport v10). [TimoxConsole](examples/sdk-console/README.md) fournit un exemple interactif de configuration.
-- **[Modules facultatifs](docs/MODULES.md).** Pilotez une SSL 12 avec **SSL 12 Direct Control** ou envoyez du son vers PipeWire sous Linux avec le client réseau **PWAR** (alpha), en mode PWAR ou RTP L24.
+- **[Modules facultatifs](docs/MODULES.md).** Pilotez une SSL 12 avec **SSL 12 Direct Control**. Échangez du son entre deux PC Windows ou avec PipeWire sous Linux grâce à **PWAR** (alpha). Chaque module PWAR est à la fois client et serveur.
 
 [Guide des fonctions](docs/FONCTIONS.md) · [Architecture](docs/ARCHITECTURE.md) · [Versions et empreintes](https://github.com/timox/TimoxVasio/releases/tag/v1.3.12)
 
@@ -108,7 +108,7 @@ Au premier lancement, le moteur attend votre choix. Il conserve ensuite l’iden
 - **Windows 10 ou 11 x64** et des **applications ASIO 64 bits**. L’installation et l’enregistrement du pilote virtuel nécessitent des droits administrateur.
 - **Microsoft Visual C++ Redistributable v14 (x64)**. Installez ou mettez à jour ce composant avant de lancer l’installateur. Lorsqu’une application ouvre le pilote 1.2.8, celui-ci charge `MSVCP140.dll`, `VCRUNTIME140.dll` et `VCRUNTIME140_1.dll`. [Télécharger le redistribuable x64 sur le site de Microsoft](https://aka.ms/vc14/vc_redist.x64.exe).
 - Pour utiliser les **ports ASIO physiques**, installez le pilote ASIO x64 du fabricant de votre interface audio. Pour router le son entre applications uniquement, TimoxVasio propose aussi une horloge logicielle.
-- **SSL 12 Direct Control** nécessite une SSL 12 et le pilote FTDI D2XX 64 bits sous Windows. **PWAR** nécessite une machine Linux sur laquelle tournent PipeWire et le relais PWAR.
+- **SSL 12 Direct Control** nécessite une SSL 12 et le pilote FTDI D2XX 64 bits sous Windows. Pour [relier deux PC Windows](docs/FONCTIONS.md#pwar-entre-deux-pc-windows), installez **PWAR** sur chacun et indiquez l’adresse IP de l’autre. Aucun serveur séparé n’est nécessaire.
 
 Téléchargez l’installateur Windows x64 et le fichier `SHA256SUMS.txt` depuis la [page de la version 1.3.12](https://github.com/timox/TimoxVasio/releases/tag/v1.3.12). L’installateur comprend l’interface, le moteur et le pilote ASIO. Le pilote est également disponible dans une archive séparée.
 

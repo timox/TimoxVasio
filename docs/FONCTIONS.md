@@ -30,6 +30,18 @@ Les connexions identifient un processus par son PID et son instant de démarrage
 
 Le profileur présente l’horloge maître et les clients, le coût de leurs callbacks, l’attente et les écarts de format négocié. L’attente ne compte pas comme charge du callback. Les pertes de transport et les échantillons de mesure écartés sont affichés séparément.
 
-Dans la configuration du client réseau, choisissez PWAR ou RTP L24. Pour RTP, utilisez la commande PipeWire proposée par l’interface et vérifiez les adresses et ports des deux machines.
+### PWAR entre deux PC Windows
+
+Chaque module PWAR est à la fois client et serveur. Il envoie et reçoit le son. Aucun relais Linux ni serveur supplémentaire n’est nécessaire.
+
+1. Installez le module **PWAR** sur les deux PC et réglez chaque moteur sur 48 kHz.
+2. Sur chaque PC, faites un clic droit sur le fond de **Routing**, puis choisissez **Manage PWAR client…**. Gardez le protocole **PWAR** et saisissez l’adresse IPv4 de l’autre PC dans **Remote IPv4 address**. Les deux ports UDP valent 8321 par défaut.
+3. Cliquez sur **Start client** des deux côtés. Dans **Routing**, reliez la source aux entrées 1 et 2 de PWAR sur le premier PC, puis les sorties 1 et 2 de PWAR aux enceintes sur le second. Pour le retour, faites le même câblage dans l’autre sens.
+
+Si vous personnalisez les ports, le port d’envoi de chaque PC doit correspondre au port d’écoute de l’autre. Vérifiez aussi que le pare-feu autorise le trafic UDP entre les deux machines.
+
+### Avec PipeWire sous Linux
+
+Utilisez le relais PWAR côté Linux ou choisissez **RTP L24** et suivez les indications de configuration PipeWire affichées dans la fenêtre.
 
 [Installation](INSTALL.md) · [API](API_QUICKSTART.md) · [SDK et console](../examples/sdk-console/README.md)

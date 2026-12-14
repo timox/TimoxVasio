@@ -4,7 +4,7 @@ The Windows x64 release includes the Electron interface, the audio engine 1.3.12
 
 The **TimoxConsole** and **C++ client SDK** checkboxes independently install the guided console and SDK sources. See the [installation guide](../docs/INSTALL.en.md) for paths and upgrade behavior.
 
-SSL 12 Direct Control and PWAR 0.1.0-alpha.1 are separately selectable modules. Setup preselects installed modules on upgrade and checks for 64-bit D2XX. PWAR requires a Linux PipeWire relay and a peer address. Windows MIDI Services and the MIDI patchbay are excluded. See the [module policy and upstream sources](../docs/MODULES.md).
+SSL 12 Direct Control and PWAR 0.1.0-alpha.1 are separately selectable modules. Setup preselects installed modules on upgrade and checks for 64-bit D2XX. PWAR sends and receives audio directly between two Windows PCs. Enter the other PC’s IP address on each. A Linux PipeWire relay can also act as a peer. Windows MIDI Services and the MIDI patchbay are excluded. See the [module policy and upstream sources](../docs/MODULES.md).
 
 Build the installer from committed source with the [unified build](../docs/BUILD_UNIFIED_PREVIEW.md), locally or with the manual GitHub Actions workflow **Installeur Windows (manuel)**. `-UsePinnedDriver` reuses the committed 1.2.8 DLL. `artifacts.lock.json` and the installed release manifest record component revisions, binary receipts and SHA-256 pins. Verify the Setup payload and driver archive against the canonical build before uploading them. The Windows binaries are unsigned.
 

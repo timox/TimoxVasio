@@ -60,6 +60,8 @@ test('RTP is selectable, sent on start, and shows the PipeWire configuration', a
     await act(async () => root.render(<PwarDialog onClose={() => {}} />));
     expect(protocol().value).toBe('pwar');
     expect(document.querySelector('.pwar-pipewire-config')).toBeNull();
+    expect(document.body.textContent).toContain('Each PWAR module sends and receives audio');
+    expect(document.body.textContent).not.toContain('Remote IPv4 address (Linux)');
     await act(async () => Simulate.change(protocol(), { target: { value: 'rtp' } }));
     await act(async () => Simulate.change(input('Local IPv4'), { target: { value: '192.168.1.10' } }));
     await act(async () => Simulate.change(input('Remote IPv4'), { target: { value: '192.168.1.20' } }));

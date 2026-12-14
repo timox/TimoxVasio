@@ -14,7 +14,7 @@
 - **Measurements and diagnostics.** Check the signal path with a generator, meters, stereo correlation and float32 stereo WAV recording. **Performance** shows processing time, waits and losses. **Audio setup → Diagnostic** provides engine reset and ASIO diagnostics.
 - **[Local API 2.0](docs/API.en.md).** Query clients and routes over REST, control the engine and follow events over WebSocket. The interface includes Swagger and an API console.
 - **[C++17 SDK 1.1.0](sdk/client/README.md).** Configure the engine with `TimoxVasio::Control` or exchange audio blocks through shared memory with `TimoxVasio::Client` (transport v10). [TimoxConsole](examples/sdk-console/README.md) demonstrates interactive configuration.
-- **[Optional modules](docs/MODULES.md).** Control an SSL 12 with **SSL 12 Direct Control** or send audio to PipeWire on Linux with the **PWAR** network client (alpha) using PWAR or RTP L24.
+- **[Optional modules](docs/MODULES.md).** Control an SSL 12 with **SSL 12 Direct Control**. Exchange audio between two Windows PCs or with PipeWire on Linux using **PWAR** (alpha). Each PWAR module acts as both client and server.
 
 [Feature guide](docs/FONCTIONS.en.md) · [Architecture](docs/ARCHITECTURE.en.md) · [Release files and checksums](https://github.com/timox/TimoxVasio/releases/tag/v1.3.12)
 
@@ -100,7 +100,7 @@ The engine waits for your choice on first launch. It remembers that output ID ac
 - **Windows 10 or 11 x64** and **64-bit ASIO applications**. Administrator rights are required to install and register the virtual driver.
 - **Microsoft Visual C++ v14 Redistributable (x64)**. Install or update the runtime before running Setup. Driver 1.2.8 loads `MSVCP140.dll`, `VCRUNTIME140.dll` and `VCRUNTIME140_1.dll` when an ASIO application opens it. [Download the x64 runtime from Microsoft](https://aka.ms/vc14/vc_redist.x64.exe).
 - **Physical ASIO I/O** requires an audio interface with its manufacturer's x64 ASIO driver installed. For routing between applications only, TimoxVasio also offers a software clock.
-- **Optional modules** have their own requirements. SSL 12 Direct Control requires an SSL 12 and the 64-bit FTDI D2XX driver on Windows. PWAR requires a Linux machine running PipeWire and the PWAR relay.
+- **Optional modules** have their own requirements. SSL 12 Direct Control requires an SSL 12 and the 64-bit FTDI D2XX driver on Windows. To [connect two Windows PCs](docs/FONCTIONS.en.md#pwar-between-two-windows-pcs), install **PWAR** on both and enter the other PC’s IP address on each. No separate server is needed.
 
 Download the Windows x64 Setup and `SHA256SUMS.txt` from the [1.3.12 release](https://github.com/timox/TimoxVasio/releases/tag/v1.3.12). The Setup installs the interface, the engine and the ASIO driver. The driver is also published as a separate archive.
 
