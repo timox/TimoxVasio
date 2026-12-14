@@ -8,6 +8,10 @@
   Var PwarOption
   Var PwarSelected
   Var PwarPreviouslyInstalled
+  Var ConsoleOption
+  Var ConsoleSelected
+  Var SdkOption
+  Var SdkSelected
 !endif
 
 !macro customInit
@@ -35,6 +39,16 @@
   ${AndIf} ${FileExists} "$perMachineInstallationFolder\resources\backend\PwarAsioClient.exe"
     StrCpy $PwarPreviouslyInstalled 1
     StrCpy $PwarSelected ${BST_CHECKED}
+  ${EndIf}
+  StrCpy $ConsoleSelected ${BST_UNCHECKED}
+  StrCpy $SdkSelected ${BST_UNCHECKED}
+  ${If} $perMachineInstallationFolder != ""
+    ${If} ${FileExists} "$perMachineInstallationFolder\bin\TimoxConsole.exe"
+      StrCpy $ConsoleSelected ${BST_CHECKED}
+    ${EndIf}
+    ${If} ${FileExists} "$perMachineInstallationFolder\SDK\manifest.json"
+      StrCpy $SdkSelected ${BST_CHECKED}
+    ${EndIf}
   ${EndIf}
 !macroend
 
@@ -102,12 +116,20 @@
     ${EndIf}
     ${NSD_CreateLabel} 12u 80u 95% 26u "PWAR requires a Linux PipeWire relay and UDP port 8321. Enter the peer address in TimoxVasio after setup."
     Pop $0
+    ${NSD_CreateCheckbox} 0 106u 100% 16u "TimoxConsole - guided command-line audio setup"
+    Pop $ConsoleOption
+    ${NSD_SetState} $ConsoleOption $ConsoleSelected
+    ${NSD_CreateCheckbox} 0 124u 100% 16u "C++ client SDK - headers, documentation and example sources"
+    Pop $SdkOption
+    ${NSD_SetState} $SdkOption $SdkSelected
     nsDialogs::Show
   FunctionEnd
 
   Function ssl12OptionsLeave
     ${NSD_GetState} $SSL12Option $SSL12Selected
     ${NSD_GetState} $PwarOption $PwarSelected
+    ${NSD_GetState} $ConsoleOption $ConsoleSelected
+    ${NSD_GetState} $SdkOption $SdkSelected
   FunctionEnd
 !macroend
 
@@ -181,9 +203,37 @@
     ${EndIf}
     Abort
   ${EndIf}
+  ClearErrors
+  ${If} $ConsoleSelected == ${BST_CHECKED}
+    SetOutPath "$INSTDIR\bin"
+    File "${PROJECT_DIR}\..\build\installer-client\bin\TimoxConsole.exe"
+    CreateShortcut "$SMPROGRAMS\TimoxConsole.lnk" "$INSTDIR\bin\TimoxConsole.exe" "setup"
+  ${Else}
+    ${If} ${FileExists} "$INSTDIR\bin\TimoxConsole.exe"
+      Delete "$INSTDIR\bin\TimoxConsole.exe"
+    ${EndIf}
+    ${If} ${FileExists} "$SMPROGRAMS\TimoxConsole.lnk"
+      Delete "$SMPROGRAMS\TimoxConsole.lnk"
+    ${EndIf}
+  ${EndIf}
+  ${If} $SdkSelected == ${BST_CHECKED}
+    SetOutPath "$INSTDIR\SDK"
+    File /r /x bin "${PROJECT_DIR}\..\build\installer-client\*"
+  ${ElseIf} ${FileExists} "$INSTDIR\SDK\manifest.json"
+    RMDir /r "$INSTDIR\SDK"
+  ${EndIf}
+  SetOutPath "$INSTDIR"
+  ${If} ${Errors}
+    ${IfNot} ${Silent}
+      MessageBox MB_ICONSTOP "Unable to update TimoxConsole or the client SDK. Close any open files and try again."
+    ${EndIf}
+    Abort
+  ${EndIf}
 !macroend
 
 !macro customUnInstall
+  Delete "$SMPROGRAMS\TimoxConsole.lnk"
+  ClearErrors
   ; Upgrades must retain the driver until customInstall writes the new version.
   ${IfNot} ${isUpdated}
     SetRegView 64

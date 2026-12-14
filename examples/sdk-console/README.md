@@ -2,7 +2,9 @@
 
 ## Démarrage sous Windows x64
 
-Décompressez l’archive complète. Démarrez le moteur TimoxVasio de la même révision, puis ouvrez PowerShell dans le dossier décompressé et tapez `.\bin\TimoxConsole.exe setup`. La console utilise WinHTTP sur 127.0.0.1, port 52525. Elle fonctionne sans Electron si le moteur tourne déjà. Le ZIP ne contient ni le moteur ni le pilote.
+Avec Setup, sélectionnez TimoxConsole pour obtenir le raccourci du menu Démarrer. Le SDK est une option séparée. Copiez le dossier `SDK` dans votre espace de travail pour compiler les exemples. Les chemins ci-dessous sont relatifs au dossier d’installation pour la console ou à la racine du ZIP pour la distribution autonome.
+
+Si vous utilisez le ZIP, décompressez l’archive complète. Démarrez le moteur TimoxVasio de la même révision, puis ouvrez PowerShell dans le dossier décompressé et tapez `.\bin\TimoxConsole.exe setup`. La console utilise WinHTTP sur 127.0.0.1, port 52525. Elle fonctionne sans Electron si le moteur tourne déjà. Le ZIP ne contient ni le moteur ni le pilote.
 
 Le guide propose ASIO ou WASAPI si les deux sont disponibles. Il présélectionne un pilote ASIO unique. Si plusieurs sont détectés, choisissez son numéro. Pour WASAPI, choisissez toujours une sortie, baissez le volume puis autorisez le test. Confirmez que vous avez entendu les deux notes au bon endroit. Un dernier **oui** enregistre le choix. Sans réponse affirmative, aucun réglage n’est enregistré.
 

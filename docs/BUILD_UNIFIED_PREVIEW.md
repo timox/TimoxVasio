@@ -8,7 +8,7 @@ From the repository root, run:
 pwsh -NoProfile -File .\scripts\build-unified-preview.ps1 -Package
 ```
 
-The script builds PWAR, the audio engine, the separate SSL 12 control module and the ASIO driver. The build excludes MIDI. It stages component receipts and hashes, runs `npm ci` with the committed lockfile, and creates the per-machine NSIS installer. On a fresh install, SSL 12 and PWAR are unchecked. On upgrade, installed modules are preselected and clearing a checkbox removes the corresponding module.
+The script builds PWAR, the audio engine, the separate SSL 12 control module and the ASIO driver. The build excludes MIDI. It stages component receipts and hashes, runs `npm ci` with the committed lockfile, and creates the per-machine NSIS installer. On a fresh install, SSL 12, PWAR, TimoxConsole and the C++ SDK are unchecked. The console installs to `bin/TimoxConsole.exe` with a Start menu shortcut that runs `setup`. The independent SDK option installs sources, headers, examples and documentation under `SDK/`. Copy the SDK to a writable directory before building examples. On upgrade, installed modules are preselected and clearing a checkbox removes the corresponding module.
 
 The installer is built and verified but not installed or launched. Run the script without `-Package` to build and stage the native components only; commit the refreshed artifact lock before packaging in a separate command.
 

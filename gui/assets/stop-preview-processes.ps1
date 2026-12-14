@@ -4,6 +4,7 @@ $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath($InstallRoot)
 $executables = @(
     'TimoxVasio.exe',
+    'bin\TimoxConsole.exe',
     'resources\backend\TimoxVirtualAsioEngine.exe',
     'resources\backend\PwarAsioClient.exe',
     'resources\ssl12\TimoxSsl12Module.exe'
