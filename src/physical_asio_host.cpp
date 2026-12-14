@@ -6,6 +6,9 @@
 #endif
 
 #include <windows.h>
+#include <tlhelp32.h>
+#include <cwctype>
+#include <string>
 #include "asiolist.h"
 #include "iasiodrv.h"
 
@@ -268,6 +271,131 @@ struct PhysicalAsioHost::Session {
     }
 };
 
+namespace {
+std::string narrow(const std::wstring& text) {
+    if (text.empty()) return {};
+    const int size = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
+    std::string result(static_cast<std::size_t>((std::max)(size, 0)), '\0');
+    if (size > 0) WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), result.data(), size, nullptr, nullptr);
+    return result;
+}
+
+std::wstring lower(std::wstring text) {
+    std::transform(text.begin(), text.end(), text.begin(), [](wchar_t c) { return static_cast<wchar_t>(towlower(c)); });
+    return text;
+}
+
+std::wstring inprocServerPath(const std::wstring& clsid) {
+    const std::wstring key = L"CLSID\\" + clsid + L"\\InprocServer32";
+    wchar_t value[MAX_PATH * 2]{};
+    DWORD bytes = sizeof(value);
+    if (RegGetValueW(HKEY_CLASSES_ROOT, key.c_str(), nullptr, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, nullptr, value, &bytes) != ERROR_SUCCESS)
+        return {};
+    wchar_t expanded[MAX_PATH * 2]{};
+    return ExpandEnvironmentStringsW(value, expanded, static_cast<DWORD>(std::size(expanded))) ? expanded : value;
+}
+
+// Processes that have this DLL loaded. Protected processes are counted, not listed.
+std::string processesHolding(const std::wstring& dllPath, int& inaccessible) {
+    inaccessible = 0;
+    std::string list;
+    const HANDLE processes = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (processes == INVALID_HANDLE_VALUE) return "process list unavailable";
+    const auto wanted = lower(dllPath);
+    PROCESSENTRY32W process{sizeof(process)};
+    for (BOOL more = Process32FirstW(processes, &process); more; more = Process32NextW(processes, &process)) {
+        const HANDLE modules = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, process.th32ProcessID);
+        if (modules == INVALID_HANDLE_VALUE) { ++inaccessible; continue; }
+        MODULEENTRY32W module{sizeof(module)};
+        for (BOOL next = Module32FirstW(modules, &module); next; next = Module32NextW(modules, &module)) {
+            if (lower(module.szExePath) != wanted) continue;
+            if (!list.empty()) list += ", ";
+            list += narrow(process.szExeFile) + " (PID " + std::to_string(process.th32ProcessID) + ")";
+            break;
+        }
+        CloseHandle(modules);
+    }
+    CloseHandle(processes);
+    return list;
+}
+
+// init() on a freshly activated instance, then release and unload: leaves no driver state behind.
+AsioDriverDiagnosticStep tryInit(AsioDriverList& drivers, int index, HWND window, const std::string& step) {
+    AsioDriverDiagnosticStep result{step, false, {}};
+    LPVOID instance = nullptr;
+    const LONG opened = drivers.asioOpenDriver(index, &instance);
+    if (opened != 0 || !instance) {
+        result.detail = "activation failed (code " + std::to_string(opened) + ")";
+        return result;
+    }
+    auto* driver = static_cast<IASIO*>(instance);
+    if (driver->init(window) == ASIOTrue) {
+        long inputs = 0, outputs = 0;
+        ASIOSampleRate rate = 0;
+        driver->getChannels(&inputs, &outputs);
+        driver->getSampleRate(&rate);
+        result.ok = true;
+        result.detail = "accepted: " + std::to_string(inputs) + " inputs, " + std::to_string(outputs) + " outputs, " +
+            std::to_string(static_cast<long>(rate)) + " Hz";
+    } else {
+        char message[128]{};
+        driver->getErrorMessage(message);
+        result.detail = std::string("refused - ") + (message[0] ? message : "no message from the driver");
+    }
+    drivers.asioCloseDriver(index);
+    CoFreeUnusedLibrariesEx(0, 0);
+    return result;
+}
+}
+
+std::vector<AsioDriverDiagnosticStep> DiagnoseAsioDriver(const std::wstring& driverId, void* messageWindow,
+                                                         bool inUseByEngine) {
+    std::vector<AsioDriverDiagnosticStep> steps;
+    CLSID requested{};
+    if (driverId.empty() || FAILED(CLSIDFromString(driverId.c_str(), &requested))) {
+        steps.push_back({"Driver identifier", false, "not a CLSID: " + narrow(driverId)});
+        return steps;
+    }
+    AsioDriverList drivers;
+    int index = -1;
+    std::string name;
+    for (int i = 0; i < static_cast<int>(drivers.asioGetNumDev()); ++i) {
+        CLSID candidate{};
+        char driverName[128]{};
+        if (drivers.asioGetDriverCLSID(i, &candidate) != 0 || drivers.asioGetDriverName(i, driverName, sizeof(driverName)) != 0) continue;
+        if (IsEqualCLSID(candidate, requested)) { index = i; name = driverName; break; }
+    }
+    steps.push_back({"Registered ASIO driver", index >= 0,
+        index >= 0 ? name + " " + narrow(driverId) : narrow(driverId) + " is not listed under HKLM\\SOFTWARE\\ASIO"});
+    if (index < 0) return steps;
+
+    const auto dll = inprocServerPath(driverId);
+    const bool present = !dll.empty() && GetFileAttributesW(dll.c_str()) != INVALID_FILE_ATTRIBUTES;
+    steps.push_back({"Driver DLL", present, dll.empty() ? "no InprocServer32 entry" : narrow(dll) + (present ? "" : " (file missing)")});
+
+    if (!dll.empty()) {
+        int inaccessible = 0;
+        const auto holders = processesHolding(dll, inaccessible);
+        steps.push_back({"Processes using the driver", true,
+            (holders.empty() ? std::string("none") : holders) +
+            (inaccessible ? " (" + std::to_string(inaccessible) + " protected processes not inspected)" : std::string())});
+    }
+    if (inUseByEngine) {
+        steps.push_back({"Open and init()", true, "skipped: the engine is running on this driver"});
+        return steps;
+    }
+    const auto withEngineWindow = tryInit(drivers, index, static_cast<HWND>(messageWindow), "init() with the engine window");
+    steps.push_back(withEngineWindow);
+    if (!withEngineWindow.ok) {
+        // Other ASIO hosts pass a top-level window; a message-only window receives no broadcasts.
+        const HWND topLevel = CreateWindowExW(0, L"STATIC", L"TimoxVasio driver diagnosis", WS_OVERLAPPED, 0, 0, 0, 0,
+            nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        steps.push_back(tryInit(drivers, index, topLevel, "init() with a top-level window"));
+        if (topLevel) DestroyWindow(topLevel);
+    }
+    return steps;
+}
+
 PhysicalAsioHost::PhysicalAsioHost() = default;
 PhysicalAsioHost::~PhysicalAsioHost() { close(); }
 
@@ -320,10 +448,12 @@ bool PhysicalAsioHost::open(const std::wstring& id, void* systemHandle,
         return false;
     }
 
+    // Errors name the driver and the failing call: « No device » alone does not say who answered.
+    const std::string label = "ASIO driver \"" + pending->physicalDriverName + "\" " + narrow(id);
     LPVOID instance = nullptr;
     const LONG opened = pending->drivers.asioOpenDriver(pending->driverIndex, &instance);
     if (opened != 0 || !instance) {
-        error = "ASIO driver activation failed (code " + std::to_string(opened) + ")";
+        error = label + ": activation failed (code " + std::to_string(opened) + ")";
         return false;
     }
     pending->driver = static_cast<IASIO*>(instance);
@@ -331,7 +461,8 @@ bool PhysicalAsioHost::open(const std::wstring& id, void* systemHandle,
     if (pending->driver->init(systemHandle) != ASIOTrue) {
         char message[128]{};
         pending->driver->getErrorMessage(message);
-        error = message[0] ? message : "ASIO driver initialization failed";
+        error = label + ": init() refused - " + (message[0] ? std::string(message) : std::string("no message from the driver")) +
+            ". Use Diagnose driver, then Reset physical driver.";
         return false;
     }
     pending->initialized = true;
@@ -683,4 +814,9 @@ void PhysicalAsioHost::stop() noexcept {
     clearSessionSignals();
 }
 
-void PhysicalAsioHost::close() noexcept { session_.reset(); }
+// Closing also unloads driver DLLs that no longer have objects: the next open() loads a fresh copy,
+// as a newly started process would, instead of reusing the state of a driver that failed.
+void PhysicalAsioHost::close() noexcept {
+    session_.reset();
+    CoFreeUnusedLibrariesEx(0, 0);
+}

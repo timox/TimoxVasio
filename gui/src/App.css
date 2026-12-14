@@ -537,3 +537,10 @@ button:disabled { opacity: var(--opacity-1); border-color: var(--button-outline-
 .pwar-client-metrics div { padding: var(--space-10) var(--space-3); border-radius: var(--radius-control); background: var(--surface-raised); }
 .pwar-client-metrics dt { color: var(--text-secondary); font-size: var(--font-size-point-88-em); }
 .pwar-client-metrics dd { margin: var(--spacing-5px) 0 0; font-variant-numeric: tabular-nums; }
+
+/* Diagnose driver: one line per step, the driver's exact answer under the step name. */
+.driver-diagnosis { display: grid; gap: var(--space-10); margin: 0; padding-left: var(--space-14); }
+.driver-diagnosis li { display: grid; gap: var(--space-3); }
+.driver-diagnosis li[data-ok="true"] strong { color: var(--success); }
+.driver-diagnosis li[data-ok="false"] strong { color: var(--danger); }
+.driver-diagnosis span { overflow-wrap: anywhere; }

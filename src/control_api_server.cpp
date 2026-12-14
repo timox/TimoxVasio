@@ -1827,6 +1827,21 @@ struct ControlApiServer::Impl {
                         "Audio engine stop requested through the API");
             return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
         }
+        if (request["command"] == "driver.diagnose") {
+            // Optional payload.driverId: the configured physical driver when absent.
+            const bool hasPayload = request.contains("payload");
+            if (request.size() != (hasPayload ? 3u : 2u) || (hasPayload && (!request["payload"].is_object() ||
+                    request["payload"].size() > 1 || (request["payload"].size() == 1 &&
+                    (!request["payload"].contains("driverId") || !request["payload"]["driverId"].is_string())))))
+                return errorEnvelope(id, "INVALID_COMMAND", "Expected an optional payload.driverId string", "validate");
+            const auto driverId = hasPayload && request["payload"].contains("driverId")
+                ? request["payload"]["driverId"].get<std::string>() : std::string();
+            Json steps = Json::array();
+            for (const auto& step : controller.DiagnoseDriver(driverId))
+                steps.push_back({{"step", step.step}, {"ok", step.ok}, {"detail", step.detail}});
+            diagnostics.Write(EngineDiagnostics::Level::Info, "engine", "Driver diagnosis requested through the API");
+            return Json{{"id", id}, {"success", true}, {"result", {{"steps", std::move(steps)}}}};
+        }
         if (request["command"] == "audio.correlation.start") {
             if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object() ||
                 request["payload"].size() != 1 || !request["payload"].contains("stereoPairId") || !request["payload"]["stereoPairId"].is_string())

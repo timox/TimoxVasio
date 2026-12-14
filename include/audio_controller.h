@@ -5,6 +5,7 @@
 #include "audio_configuration_store.h"
 #include "connection_churn.h"
 #include "audio_clock_host.h"
+#include "physical_asio_host.h"
 #include "realtime_callback_slot.h"
 #include "routing_graph.h"
 #include "wasapi_bridge_configuration.h"
@@ -230,7 +231,11 @@ public:
     // Numbers and logs the disputes that have ended by now. Any thread.
     void ExpireContested();
     AudioControllerResult StartAudio();
+    // Reset: closes and unloads the physical driver, rereads the installed drivers, then reopens
+    // the saved configuration, retrying while the driver refuses (within the driver call limit).
     AudioControllerResult ResetAudio();
+    // Diagnosis of an ASIO driver (the configured one when driverId is empty); see DiagnoseAsioDriver.
+    std::vector<AsioDriverDiagnosticStep> DiagnoseDriver(const std::string& driverId);
     AudioControllerResult StopAudio();
     AudioControllerResult StartCorrelation(const std::string& leftEndpointId,
                                            const std::string& rightEndpointId);

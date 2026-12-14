@@ -1018,12 +1018,42 @@ AudioControllerResult AudioController::ResetAudio() {
     try {
         return InvokeDriver([this] {
             if (!blockingError_.empty()) return AudioControllerResult{false, blockingError_};
-            const auto result = ApplyConfigurationCore(desiredConfiguration_);
+            // A real restart: nothing of the previous driver instance is reused.
+            StopPhysicalRuntime();
+            if (physicalHost_) physicalHost_->close();
+            RefreshPhysicalDriversOnWorker();
+            const auto began = GetTickCount64();
+            AudioControllerResult result{false, {}};
+            for (int attempt = 1; attempt <= 3; ++attempt) {
+                result = ApplyConfigurationCore(desiredConfiguration_);
+                Log(!result.success, "Physical driver reset, attempt " + std::to_string(attempt) + ": " +
+                    (result.success ? std::string("opened") : result.error));
+                if (result.success || GetTickCount64() - began > 3000) break;
+                if (physicalHost_) physicalHost_->close();
+                Sleep(300);
+            }
             if (result.success) {audioStoppedByCommand_ = false;ReconcileNativeOnWorker();}
             return result;
         });
     } catch (const std::exception& exception) {
         return {false, exception.what()};
+    }
+}
+
+std::vector<AsioDriverDiagnosticStep> AudioController::DiagnoseDriver(const std::string& driverId) {
+    try {
+        return InvokeDriverFor<std::vector<AsioDriverDiagnosticStep>>([this, driverId] {
+            const auto id = driverId.empty() ? desiredConfiguration_.physicalDriverId.value_or(std::string()) : driverId;
+            if (id.empty() || id.rfind("wasapi-", 0) == 0)
+                return std::vector<AsioDriverDiagnosticStep>{{"Physical ASIO driver", false,
+                    id.empty() ? "no physical ASIO driver is configured" : "the clock is a Windows output, not an ASIO driver"}};
+            const auto status = Snapshot();
+            const bool inUse = hostClockSource_ == AudioClockSource::Asio && status.state == "running" &&
+                status.physicalDriverId == id;
+            return DiagnoseAsioDriver(std::wstring(id.begin(), id.end()), hostWindow_, inUse);
+        }, {{"Diagnosis", false, "the audio thread did not answer within 5 s"}});
+    } catch (const std::exception& exception) {
+        return {{"Diagnosis", false, exception.what()}};
     }
 }
 

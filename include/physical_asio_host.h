@@ -2,6 +2,21 @@
 
 #include "audio_clock_host.h"
 
+// One step of a driver diagnosis: what was checked, whether it passed, and the exact detail
+// (driver answer, file path, processes). Shown as is in the interface.
+struct AsioDriverDiagnosticStep {
+    std::string step;
+    bool ok = false;
+    std::string detail;
+};
+
+// Diagnoses one registered ASIO driver without touching the running audio: registry entry, DLL
+// file, processes that loaded the DLL, then activation and init() with the engine's message
+// window and, if that fails, with a hidden top-level window as other ASIO hosts use.
+// When inUseByEngine is true the open steps are skipped (the engine already holds the driver).
+std::vector<AsioDriverDiagnosticStep> DiagnoseAsioDriver(const std::wstring& driverId, void* messageWindow,
+                                                         bool inUseByEngine);
+
 // Enumerates the registered ASIO drivers without initializing or opening them.
 class PhysicalAsioHost final : public AudioClockHost {
 public:

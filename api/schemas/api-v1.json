@@ -15,6 +15,7 @@
     { "$ref": "#/definitions/engineStartCommand" },
     { "$ref": "#/definitions/engineStopCommand" },
     { "$ref": "#/definitions/engineResetCommand" },
+    { "$ref": "#/definitions/driverDiagnoseCommand" },
     { "$ref": "#/definitions/correlationStartCommand" },
     { "$ref": "#/definitions/correlationStopCommand" },
     { "$ref": "#/definitions/testSignalStartCommand" },
@@ -1594,6 +1595,17 @@
       "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "command": { "const": "engine.start" } },
       "additionalProperties": false
     },
+    "driverDiagnoseCommand": {
+      "type": "object",
+      "required": ["id", "command"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "command": { "const": "driver.diagnose" },
+        "payload": { "type": "object", "properties": { "driverId": { "type": "string", "minLength": 1 } }, "additionalProperties": false }
+      },
+      "additionalProperties": false,
+      "description": "Diagnoses a physical ASIO driver (the configured one without payload.driverId): registry entry, DLL, processes that loaded it, activation and init(). Reply result.steps: [{ step, ok, detail }]."
+    },
     "engineResetCommand": {
       "type": "object",
       "required": ["id", "command"],
@@ -1770,6 +1782,7 @@
         { "$ref": "#/definitions/applyCommand" },
         { "$ref": "#/definitions/engineStartCommand" },
         { "$ref": "#/definitions/engineStopCommand" },
+        { "$ref": "#/definitions/driverDiagnoseCommand" },
         { "$ref": "#/definitions/engineResetCommand" },
         { "$ref": "#/definitions/correlationStartCommand" },
         { "$ref": "#/definitions/correlationStopCommand" },
