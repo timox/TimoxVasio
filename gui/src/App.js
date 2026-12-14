@@ -42,6 +42,7 @@ import { blockPeriod, callbackBlockPercent, clientChannelEndpoints, describeEndp
     isPhysicalEndpoint, physicalBlockPercent, softwareClockLimits, suggestedBufferSizes } from './audio-capabilities';
 const { configurationFromState } = require('./api-contract');
 const openApiDocument = require('./openapi-spec.generated');
+const setupTabs = { asio: 'ASIO', clock: 'Clock', wasapi: 'WASAPI', diagnostic: 'Diagnostic' };
 const applicationProductName = process.env.REACT_APP_PRODUCT_NAME || 'TimoxVasio';
 function App() {
     const {
@@ -57,8 +58,12 @@ function App() {
     const clockKind = configuration?.clockSource?.kind || 'asio';
     const softwareClock = clockKind === 'software';
     const wasapiClock = clockKind === 'wasapiShared' || clockKind === 'wasapiExclusive';
-    const invalidWasapiOutput = wasapiClock && !configuration.physicalDriverId?.startsWith('wasapi-');
+    const physicalDrivers = apiState?.physicalDrivers || [];
+    const windowsOutputs = physicalDrivers.filter(driver => driver.id.startsWith('wasapi-'));
+    const asioDrivers = physicalDrivers.filter(driver => !driver.id.startsWith('wasapi-'));
+    const invalidWasapiOutput = wasapiClock && !windowsOutputs.some(driver => driver.id === configuration.physicalDriverId);
     const runningSoftwareClock = engine?.clockSource?.kind === 'software';
+    const runningWasapiClock = engine?.clockSource?.kind?.startsWith('wasapi');
     const routingCapabilities = apiState?.capabilities?.routing;
     const endpointIndex = useMemo(() => indexAudioEndpoints(apiState), [apiState]);
     const { sampleRate: rateLimits, bufferFrames: quantumLimits } = softwareClockLimits(routingCapabilities);
@@ -215,6 +220,7 @@ function App() {
         setBridgeInventoryBusy(true);
         try { const inventory = await engineClient.getWasapiDevices();
             setApiState(current => ({ ...current, ...inventory }));
+            await refreshState();
         } catch (error) { setNotice(error.message); }
         finally { setBridgeInventoryBusy(false); }
     };
@@ -472,9 +478,6 @@ function App() {
         hardwareTransfer, invalidSoftwareFormat: invalidSoftwareFormat || invalidWasapiOutput || invalidClientChannels, incompatiblePhysicalRoutes, onApplied: async () => {}
     });
 
-    const physicalDrivers = apiState?.physicalDrivers || [];
-    const windowsOutputs = physicalDrivers.filter(driver => driver.id.startsWith('wasapi-'));
-    const asioDrivers = physicalDrivers.filter(driver => !driver.id.startsWith('wasapi-'));
     const selectPhysicalDriver = driverId => updateDraft(current => ({
         ...current, ...(current.clockSource ? { clockSource: {
             kind: driverId?.startsWith('wasapi-') ? (wasapiClock ? clockKind : 'wasapiShared') : 'asio'
@@ -484,9 +487,14 @@ function App() {
     const selectClockSource = kind => updateDraft(current => ({ ...current, clockSource: { kind },
         physicalDriverId: kind === 'software' ? null : kind === 'asio'
             ? asioDrivers.find(driver => driver.id === engine?.physicalDriverId)?.id || null
-            : windowsOutputs.find(driver => driver.id === current.physicalDriverId)?.id || windowsOutputs[0]?.id || null,
+            : windowsOutputs.find(driver => driver.id === current.physicalDriverId)?.id || null,
         sampleRate: kind === 'software' ? 48000 : null,
         bufferFrames: kind === 'software' ? 256 : null }));
+    const openPrimaryBridge = () => {
+        if (!wasapiClock) selectClockSource('wasapiShared');
+        setWasapiTab('devices');
+        setSetupTab('wasapi');
+    };
     const dormantPhysicalRoutes = softwareClock ? (configuration?.routes || []).filter(route =>
         [route.sourceEndpointId, route.destinationEndpointId].some(id => isPhysicalEndpoint(describeEndpoint(id, endpointIndex)))) : [];
     const incompatiblePhysicalRoutes = softwareClock ? []
@@ -556,7 +564,7 @@ function App() {
             await refreshState();
         } catch (error) { setNotice(error.message); }
     };
-    const activeClockDriver = runningSoftwareClock ? 'Software clock' : physicalDrivers.find(driver => driver.id === engine?.physicalDriverId)?.name || 'Selected physical ASIO driver';
+    const activeClockDriver = runningSoftwareClock ? 'Software clock' : runningPhysical?.name || (runningWasapiClock ? 'Windows playback' : 'Selected physical ASIO driver');
     const blockMs = bufferHealth ? (bufferHealth.blockPeriodNs / 1000000).toFixed(2) : null;
     const worstMs = bufferHealth ? (bufferHealth.worstProcessingNs / 1000000).toFixed(2) : null;
     const worstDisplay = bufferHealth?.worstProcessingNs < 1000000
@@ -761,7 +769,7 @@ function App() {
                     <button className="workspace-help" type="button" onClick={() => setHelpTopic('performance-' + (performanceTab === 'help' ? 'callback' : performanceTab))}>? <span>Reading these measurements</span></button></div>
                 <SectionTabs id="performance" label="performance topics" value={performanceTab} onChange={setPerformanceTab} tabs={[{"id":"callback","label":"Audio callback"},{"id":"applications","label":"Applications"},{"id":"transport","label":"Transport"},{"id":"stages","label":"Stage measurements"},{"id":"help","label":"Help"}]} />
                 <section className="section buffer-health" id="performance-panel-callback" role="tabpanel" aria-labelledby="performance-tab-callback" hidden={performanceTab !== 'callback'} aria-label={runningSoftwareClock ? 'Software callback performance' : 'Physical callback performance'}>
-                    <h2>{runningSoftwareClock ? 'Software clock callback' : 'Physical ASIO callback'}</h2>
+                    <h2>{runningSoftwareClock ? 'Software clock callback' : runningWasapiClock ? 'WASAPI playback callback' : 'Physical ASIO callback'}</h2>
                     {!bufferHealth ? <p>No callback observation yet. Open an ASIO application and wait for a five-second window.</p> : <>
                         <p role="status">{bufferHealth.state === 'warning' ? 'Callback timing incidents were observed.' :
                             bufferHealth.state === 'insufficient' && bufferHealth.callbackCount === 0
@@ -871,7 +879,7 @@ function App() {
                                     <small>From publication to reading the same complete block; not acoustic latency.</small>
                                     <small>Discarded blocks: {client.ringWaitDiscardedBlocks}</small>
                                 </div>) : <span>—</span>}</div></li>
-                        <li><strong>{runningSoftwareClock ? 'Application inputs receive the routed block' : engine?.clockSource?.kind?.startsWith('wasapi') ? 'Windows output receives the block' : 'Physical ASIO driver receives the block'}</strong><span>{runningSoftwareClock ? 'The engine delivers the routed samples through virtual application channels.' : 'The routed output is handed to the selected card; hardware conversion adds its own delay.'}</span>
+                        <li><strong>{runningSoftwareClock ? 'Application inputs receive the routed block' : runningWasapiClock ? 'Windows output receives the block' : 'Physical ASIO driver receives the block'}</strong><span>{runningSoftwareClock ? 'The engine delivers the routed samples through virtual application channels.' : 'The routed output is handed to the selected card; hardware conversion adds its own delay.'}</span>
                             <div className="stage-measurements">
                                 {stageDuration('Client read', hasApplicationPath ? measurementWindow?.physical.clientRead : null)}
                                 {stageDuration('Routing', hasApplicationPath ? measurementWindow?.physical.routing : null)}
@@ -909,10 +917,16 @@ function App() {
                         <p>{incompatiblePhysicalRoutes.length} saved {incompatiblePhysicalRoutes.length === 1 ? 'connection still points' : 'connections still point'} to the old card. Control saves a backup and transfers these connections if the replacement has all the required channels. If a channel is missing, Control removes the old card’s connections.</p>
                         <label className="field driver-change-target">Replacement physical ASIO driver
                             <select aria-label="Replacement physical ASIO driver" disabled={configurationLocked || !!hardwareTransfer}
-                                value={selectedPhysical?.id || ''} onChange={event => selectPhysicalDriver(event.target.value)}>
+                                value={selectedPhysical?.id || ''} onChange={event => {
+                                    if (event.target.value === 'primary-bridge') {
+                                        setActiveView('configuration');
+                                        openPrimaryBridge();
+                                    } else selectPhysicalDriver(event.target.value);
+                                }}>
                                 <option value="">Choose a replacement driver…</option>
-                                {physicalDrivers.map(driver =>
-                                    <option key={driver.id} value={driver.id}>{driver.name}</option>)}
+                                {asioDrivers.map(driver => <option key={driver.id} value={driver.id}>{driver.name}</option>)}
+                                {wasapiClock && selectedPhysical && <option value={selectedPhysical.id}>{selectedPhysical.name}</option>}
+                                <option value="primary-bridge">TimoxVasio · WASAPI primary bridge</option>
                             </select>
                         </label>
                         {physicalDrivers.every(driver => driver.id === engine?.physicalDriverId) &&
@@ -942,20 +956,20 @@ function App() {
                     </div>}
 
                 {activeView === 'configuration' && <div className="workspace-heading"><div><h2>Audio setup</h2><p>Devices and master clock</p></div>
-                    <button className="workspace-help" type="button" onClick={() => setHelpTopic(setupTab === 'wasapi' && wasapiTab === 'status' ? 'wasapi-status' : setupTab)} aria-label={'Help with ' + (setupTab === 'clock' ? 'Clock' : setupTab.toUpperCase())}>? <span>Help</span></button></div>}
+                    <button className="workspace-help" type="button" onClick={() => setHelpTopic(setupTab === 'wasapi' && wasapiTab === 'status' ? 'wasapi-status' : setupTab)} aria-label={'Help with ' + setupTabs[setupTab]}>? <span>Help</span></button></div>}
                 <div className={activeView === 'configuration' ? 'setup-workspace' : 'routing-content'}>
                 {activeView === 'configuration' && <div className="setup-tabs" role="tablist" aria-label="Audio setup categories">
-                    {['asio', 'clock', 'wasapi'].map(id => <button key={id} id={`setup-tab-${id}`} type="button" role="tab"
+                    {Object.keys(setupTabs).map(id => <button key={id} id={`setup-tab-${id}`} type="button" role="tab"
                         aria-selected={setupTab === id} aria-controls={`setup-${id}`} tabIndex={setupTab === id ? 0 : -1}
                         onClick={() => setSetupTab(id)} onKeyDown={event => {
                             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
                             event.preventDefault();
-                            const ids = ['asio', 'clock', 'wasapi'];
+                            const ids = Object.keys(setupTabs);
                             const index = ids.indexOf(id);
                             const next = event.key === 'Home' ? ids[0] : event.key === 'End' ? ids[ids.length - 1]
                                 : ids[(index + (event.key === 'ArrowRight' ? 1 : -1) + ids.length) % ids.length];
                             setSetupTab(next); document.getElementById(`setup-tab-${next}`)?.focus();
-                        }}>{id === 'clock' ? 'Clock' : id.toUpperCase()}</button>)}
+                        }}>{setupTabs[id]}</button>)}
                 </div>}
 
                 {activeView === 'configuration' && <section className="section setup-physical setup-panel" id="setup-clock" role="tabpanel" aria-labelledby="setup-tab-clock" hidden={setupTab !== 'clock'}>
@@ -966,26 +980,11 @@ function App() {
                     <label className="field">Clock source<select aria-label="Clock source" disabled={configurationLocked || !!hardwareTransfer}
                         value={clockKind} onChange={event => selectClockSource(event.target.value)}>
                         <option value="asio">Physical ASIO driver</option>
-                        {((!asioDrivers.length && windowsOutputs.length > 0) || wasapiClock) && <>
-                            <option value="wasapiShared">Windows playback (WASAPI shared)</option>
-                            <option value="wasapiExclusive">Windows playback (WASAPI exclusive)</option>
-                        </>}
-                        <option value="software">Software clock (no audio card required)</option>
+                        <option value="wasapiShared">Windows playback (WASAPI shared)</option>
+                        <option value="wasapiExclusive">Windows playback (WASAPI exclusive)</option>
+                        <option value="software">Software clock (application routing)</option>
                     </select></label>
                     {clockSourceChangePending && !incompatiblePhysicalRoutes.length && <button type="button" onClick={keepRunningPhysicalDriver}>Keep running clock</button>}
-                    {(engine?.physicalDriverId || runningSoftwareClock) && <div className="analysis-actions engine-reset-action"><button type="button" className="engine-reset"
-                        disabled={!!engineAction || applying || configurationLocked}
-                        onClick={() => manageEngine('reset')}>{engineAction === 'reset' ? 'Restarting clock…' : runningSoftwareClock ? 'Reset software clock' : 'Reset physical driver'}</button>
-                        <span className="hint">Briefly interrupts audio, unloads the driver and reopens the last saved configuration; saved connections are kept.</span></div>}
-                    {configuration?.physicalDriverId && !configuration.physicalDriverId.startsWith('wasapi-') &&
-                        <div className="analysis-actions engine-reset-action"><button type="button" className="driver-diagnose"
-                            disabled={!!engineAction} onClick={() => setDiagnosisOpen(true)}>Diagnose driver</button>
-                            <span className="hint">Checks the driver step by step and offers to reset it or restart the engine.</span></div>}
-                    {diagnosisOpen && <DriverDiagnosisDialog
-                        diagnose={() => engineClient.diagnoseDriver(configuration?.physicalDriverId)}
-                        resetDriver={async () => { await engineClient.resetAudio(); await refreshState(); }}
-                        restartEngine={async () => { await engineClient.restartEngine(); await refreshState(); }}
-                        onClose={() => setDiagnosisOpen(false)} />}
                     {softwareClock ? <>
                         <label className="field">Software sample rate (Hz)<input aria-label="Software sample rate" type="number" min={rateLimits.minimum} max={rateLimits.maximum} step="1"
                             disabled={configurationLocked} value={configuration.sampleRate ?? ''} onChange={event => updateConfiguration('sampleRate', Number(event.target.value))} /></label>
@@ -994,13 +993,7 @@ function App() {
                         <p className="hint">Routes between ASIO applications run without a physical audio card. Default: 48000 Hz / 256 frames.</p>
                         {invalidSoftwareFormat && <p role="alert">Use an integer rate from {rateLimits.minimum} to {rateLimits.maximum} Hz and quantum from {quantumLimits.minimum} to {quantumLimits.maximum} frames.</p>}
                     </> : wasapiClock ? <>
-                        <label className="field">Windows playback device
-                            <select aria-label="Windows playback device" disabled={configurationLocked || !!hardwareTransfer}
-                                value={selectedPhysical?.id || ''} onChange={event => selectPhysicalDriver(event.target.value)}>
-                                {!selectedPhysical && <option value="">Select an available output</option>}
-                                {windowsOutputs.map(driver => <option key={driver.id} value={driver.id}>{driver.name}</option>)}
-                            </select>
-                        </label>
+                        <p className="hint">{selectedPhysical?.name || 'No primary output selected'} <button type="button" onClick={openPrimaryBridge}>Choose Windows output</button></p>
                         <p className="hint">Windows sets the sample rate and block size.
                             {!physicalDriverChangePending && engine?.sampleRate && ` ${engine.sampleRate} Hz / ${engine.bufferFrames} frames.`}
                             {clockKind === 'wasapiExclusive' && ' Exclusive access prevents other applications from playing directly on this output.'}
@@ -1027,35 +1020,23 @@ function App() {
 
                 {activeView === 'configuration' && <section className="section setup-profiles setup-panel" id="setup-asio" role="tabpanel" aria-labelledby="setup-tab-asio" hidden={setupTab !== 'asio'}>
                     <h2>ASIO devices</h2>
-                    {Array.isArray(apiState?.physicalDrivers) && !asioDrivers.length ? <div className="notice" role="region" aria-label="Windows audio setup">
+                    <p className="setup-description">Choose your audio interface or use a Windows sound card through the built-in WASAPI bridge.</p>
+                    <label className="field">Selected driver<select aria-label="Physical ASIO driver" disabled={configurationLocked || !!hardwareTransfer}
+                        value={wasapiClock ? 'primary-bridge' : softwareClock ? 'software' : configuration?.physicalDriverId || ''}
+                        onChange={event => event.target.value === 'primary-bridge' ? openPrimaryBridge() : selectPhysicalDriver(event.target.value)}>
+                        <option value="">None (engine stopped)</option>
+                        {softwareClock && <option value="software" disabled>Software clock</option>}
+                        {asioDrivers.map(driver => <option key={driver.id} value={driver.id}>{driver.name}</option>)}
+                        <option value="primary-bridge">TimoxVasio · WASAPI primary bridge</option>
+                    </select></label>
+                    {!asioDrivers.length && apiState && <div className="notice" role="region" aria-label="Windows audio setup">
                         <strong>No external ASIO driver detected</strong>
-                        {wasapiClock && engine?.state === 'running' && !physicalDriverChangePending
-                            ? <p>{runningPhysical?.name || 'Windows playback'} is driving the engine. Select TimoxVasio in your ASIO application.</p>
-                            : <p>{windowsOutputs.length ? 'Choose a Windows output and apply the configuration to start the engine.'
-                                : 'Connect a Windows playback device to use it as the master clock.'}</p>}
-                        <p>For a microphone or an app without ASIO, open Routing, right-click the graph background and choose <strong>Add Windows audio bridge…</strong>. A process copy keeps the original playback active.</p>
-                        <div className="analysis-actions">
-                            {windowsOutputs.length > 0 && <button type="button" disabled={configurationLocked || !!hardwareTransfer}
-                                onClick={() => {
-                                    if (!wasapiClock) selectClockSource('wasapiShared');
-                                    setSetupTab('clock');
-                                }}>Choose Windows output</button>}
-                            <button type="button" disabled={configurationLocked || !!hardwareTransfer}
-                                onClick={() => {
-                                    setActiveView('channels');
-                                    refreshBridgeInventory();
-                                }}>Open Routing for WASAPI</button>
-                        </div>
-                    </div> : <>
-                    <p className="setup-description">Choose the physical interface used by the routing engine.</p>
-                    {(softwareClock || wasapiClock) ? <p>{softwareClock ? 'Software clock' : 'Windows playback'} selected. <button type="button" onClick={() => setSetupTab('clock')}>Configure master clock</button></p> :
-                        incompatiblePhysicalRoutes.length > 0 ? <p className="hint">Choose the replacement driver in the warning above, or keep the running driver.</p> :
-                        <label className="field">Selected driver<select aria-label="Physical ASIO driver" disabled={configurationLocked} value={configuration?.physicalDriverId || ''}
-                            onChange={event => selectPhysicalDriver(event.target.value)}><option value="">None (engine stopped)</option>
-                            {asioDrivers.map(driver => <option key={driver.id} value={driver.id}>{driver.name}</option>)}
-                        </select></label>}
-                    {!softwareClock && !wasapiClock && <p className="hint">Set sample rate and block size in <button type="button" onClick={() => setSetupTab('clock')}>Clock</button>.</p>}
-                    </>}
+                        <p>Choose TimoxVasio · WASAPI primary bridge above. You need a working Windows playback device. No extra ASIO driver is required.</p>
+                        <p>For a microphone or an application, right-click the Routing background and choose <strong>Add Windows audio bridge…</strong>.</p>
+                        <button type="button" onClick={() => { setActiveView('channels'); refreshBridgeInventory(); }}>Open Routing for WASAPI</button>
+                    </div>}
+                    {wasapiClock && <p>{selectedPhysical?.name || 'Choose a playback device before applying.'} <button type="button" onClick={openPrimaryBridge}>Configure primary bridge</button></p>}
+                    <p className="hint">Set timing and access mode in <button type="button" onClick={() => setSetupTab('clock')}>Clock</button>.</p>
                     <div className="setup-heading"><div><h3>ASIO client channels</h3></div></div>
                     <p className="setup-description">Channels each ASIO application opens by default. A profile applied by hand can impose others.</p>
                     {configuration?.defaultClientChannels && <div className="clock-settings">
@@ -1068,16 +1049,59 @@ function App() {
                     </div>}
                 </section>}
 
+                {activeView === 'configuration' && <section className="section setup-panel" id="setup-diagnostic" role="tabpanel" aria-labelledby="setup-tab-diagnostic" hidden={setupTab !== 'diagnostic'}>
+                    <h2>Driver diagnostic</h2>
+                    <p className="setup-description">Current engine · {runningSoftwareClock ? 'Software clock' : runningPhysical?.name || engine?.physicalDriverId || 'No active driver'}</p>
+                    {selectedPhysical && !wasapiClock ? <p>Driver to diagnose · {selectedPhysical.name}</p> :
+                        <p className="hint">Select a physical driver in ASIO to run driver checks.</p>}
+                    {(engine?.physicalDriverId || runningSoftwareClock) && <div className="analysis-actions engine-reset-action"><button type="button" className="engine-reset"
+                        disabled={!!engineAction || applying || configurationLocked}
+                        onClick={() => manageEngine('reset')}>{engineAction === 'reset' ? 'Restarting clock…' : runningSoftwareClock ? 'Reset software clock' : runningWasapiClock ? 'Reset Windows output' : 'Reset physical driver'}</button>
+                        <span className="hint">Briefly interrupts audio, unloads the driver and reopens the last saved configuration; saved connections are kept.</span></div>}
+                    {configuration?.physicalDriverId && !configuration.physicalDriverId.startsWith('wasapi-') &&
+                        <div className="analysis-actions engine-reset-action"><button type="button" className="driver-diagnose"
+                            disabled={!!engineAction} onClick={() => setDiagnosisOpen(true)}>Diagnose driver</button>
+                            <span className="hint">Checks the driver step by step and offers to reset it or restart the engine.</span></div>}
+                    {diagnosisOpen && <DriverDiagnosisDialog
+                        diagnose={() => engineClient.diagnoseDriver(configuration?.physicalDriverId)}
+                        resetDriver={async () => { await engineClient.resetAudio(); await refreshState(); }}
+                        restartEngine={async () => { await engineClient.restartEngine(); await refreshState(); }}
+                        onClose={() => setDiagnosisOpen(false)} />}
+                </section>}
+
                 {activeView === 'configuration' && apiState && <section className="section setup-panel" id="setup-wasapi" role="tabpanel" aria-labelledby="setup-tab-wasapi" hidden={setupTab !== 'wasapi'} aria-label="Windows audio bridges">
                     <h2>Windows audio</h2>
                     <p className="setup-description">Connect Windows devices or audio playing in Windows applications.</p><SectionTabs id="wasapi" label="Windows audio topics" value={wasapiTab} onChange={setWasapiTab} tabs={[{id:'devices',label:'Devices and applications'},{id:'status',label:'Live status'},{id:'help',label:'Help'}]} />
                     <div className="subtopic-panel" id="wasapi-panel-devices" role="tabpanel" aria-labelledby="wasapi-tab-devices" hidden={wasapiTab !== 'devices'}>
+                    {wasapiClock && <section className="clock-settings primary-bridge" aria-label="Primary WASAPI bridge">
+                        <h3>Primary WASAPI bridge</h3>
+                        <p>In Windows Settings → System → Sound, test the speakers or headphones you hear. Match their name below. The multimedia default is a hint. HDMI, Bluetooth and virtual outputs can be active but silent.</p>
+                        <label className="field">Windows playback device
+                            <select aria-label="Windows playback device" disabled={configurationLocked || !!hardwareTransfer || !windowsOutputs.length}
+                                value={selectedPhysical?.id || ''} onChange={event => selectPhysicalDriver(event.target.value)}>
+                                {!selectedPhysical && <option value="">Select an available output</option>}
+                                {windowsOutputs.map(driver => <option key={driver.id} value={driver.id}>{driver.name}</option>)}
+                            </select>
+                        </label>
+                        {!windowsOutputs.length ? <p role="alert">No usable playback output. Connect or enable a sound card, test it in Windows and refresh Windows endpoints.</p>
+                            : invalidWasapiOutput && <p role="alert">{configuration.physicalDriverId ? 'The saved output is unavailable. Reconnect it or choose another output.' : 'Select an output to create the primary bridge.'}</p>}
+                        <p className="hint">{clockKind === 'wasapiExclusive' ? 'Exclusive mode reserves this output. If it is busy, switch to shared mode in Clock.' : 'Shared mode lets other applications use this output.'}</p>
+                        {!invalidWasapiOutput && (engine?.state === 'running' && !physicalDriverChangePending
+                            ? <p role="status">Primary bridge running. Select TimoxVasio in your ASIO app and connect its outputs to this device in Routing.</p>
+                            : incompatiblePhysicalRoutes.length ? <p>Choose the output, then use Back up and apply driver configuration above to transfer existing connections.</p>
+                            : configurationDirty ? <p>Click Apply configuration to open this output as the master clock. Then connect the application channels in Routing.</p>
+                            : <p>Playback is stopped. Test this output in Windows, then use Diagnostic to reset it.</p>)}
+                    </section>}
+                    {wasapiClock && <>
+                        <h3>Additional bridges</h3>
+                        <p className="hint">Use these for microphones, other outputs or application audio. The primary output needs no additional bridge.</p>
+                    </>}
                     <div className="analysis-actions">
                         <button type="button" onClick={() => setActiveView('channels')}>Open Routing for Windows audio</button>
                         <button type="button" disabled={configurationLocked || !!hardwareTransfer} onClick={() => setBridgeDialog({ kind: 'add' })}>Create bridge</button>
                         <button type="button" disabled={bridgeInventoryBusy || !engineClient.supports('getWasapiDevices')} onClick={refreshBridgeInventory}>Refresh Windows endpoints</button></div>
                     {apiState.wasapiInventoryError && <p role="alert">Windows endpoint discovery: {apiState.wasapiInventoryError}</p>}
-                    {!(configuration?.wasapiBridges || []).length && <p>No Windows audio bridges configured.</p>}
+                    {!(configuration?.wasapiBridges || []).length && <p>{wasapiClock ? 'No additional bridges configured.' : 'No Windows audio bridges configured.'}</p>}
                     {(configuration?.wasapiBridges || []).map(bridge => <article className="application-channel-card" key={bridge.id}>
                         <h3>{bridge.id} · {wasapiBridgeLabel(bridge.kind)}</h3><BridgeStatus compact bridge={bridge} runtime={apiState.wasapiBridges?.find(item => item.id === bridge.id)} devices={apiState.wasapiDevices || []} />
                         <div className="analysis-actions"><button type="button" disabled={configurationLocked || !!hardwareTransfer} onClick={() => setBridgeDialog({ kind: 'edit', bridge })}>Configure {bridge.id}</button>
@@ -1106,7 +1130,7 @@ function App() {
                     </div>
                     <div className="subtopic-panel" id="wasapi-panel-status" role="tabpanel" aria-labelledby="wasapi-tab-status" hidden={wasapiTab !== 'status'}>
                         <div className="section-heading"><h3>Stream monitoring</h3><ContextHelp topic="wasapi-status" onOpen={setHelpTopic} label="Read the stream counters" /></div>
-                        {!(configuration?.wasapiBridges || []).length && <p>No bridges configured. Add a device in Devices and bridges.</p>}
+                        {!(configuration?.wasapiBridges || []).length && <p>{wasapiClock ? 'No additional bridges configured. Check the primary output in Devices and applications.' : 'No bridges configured. Add a device in Devices and applications.'}</p>}
                         {(configuration?.wasapiBridges || []).map(bridge => <article className="bridge-status-card" key={bridge.id}><h3>{bridge.id}</h3><BridgeStatus bridge={bridge} runtime={apiState.wasapiBridges?.find(item => item.id === bridge.id)} devices={apiState.wasapiDevices || []} onHelp={setHelpTopic} /></article>)}
                     </div>
                     <div className="subtopic-panel topic-help" id="wasapi-panel-help" role="tabpanel" aria-labelledby="wasapi-tab-help" hidden={wasapiTab !== 'help'}><AudioHelpContent topic="wasapi" /></div>

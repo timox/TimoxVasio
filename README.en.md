@@ -57,14 +57,15 @@ I wanted to route Mixxx and Renoise into SuperCollider on Windows, each on its o
 
 So I wrote a driver that each application sees as a normal ASIO device, plus an engine that does the routing and can be controlled through an API.
 
-## PCs without an external ASIO driver (development branch)
+## Use a Windows sound card without a dedicated ASIO driver
 
-On first launch with no saved settings, TimoxVasio starts on the default Windows output in shared mode. Select **TimoxVasio** in your ASIO application. Its first two outputs connect to the speakers until you save your own routing.
+1. In **Windows Settings → System → Sound**, test the output you can hear. Check your speakers, headphones and volume. An active HDMI output may lead to a silent display.
+2. In **Audio setup → ASIO**, choose **TimoxVasio · WASAPI primary bridge**. No additional driver is required, even if another ASIO driver is installed.
+3. In **WASAPI**, select the output you tested. *Windows multimedia default* is a hint. If the device is missing, reconnect it and click **Refresh Windows endpoints**. Start in shared mode. Exclusive mode in **Clock** reserves the output.
+4. Click **Apply configuration**. If connections need transferring, review the warning and use **Back up and apply driver configuration**. The primary bridge provides playback and timing. It needs no additional playback bridge.
+5. Select **TimoxVasio** in your ASIO app and connect its channels to the desired outputs in **Routing**. To add a microphone, right-click the graph background and choose **Add Windows audio bridge…**.
 
-- **Audio setup → ASIO → Choose Windows output** selects different speakers or headphones. Click **Apply configuration** to start playback. Exclusive mode reserves the output.
-- To connect a microphone or copy playback from an app without ASIO, click **Open Routing for WASAPI**, right-click the graph background and choose **Add Windows audio bridge…**. The original keeps playing, so avoid sending the copy back to the same speakers.
-
-An installed external ASIO driver takes priority even when idle. Open failures never trigger a switch.
+The engine waits for your choice on first launch. It remembers that output ID across Windows default changes and never substitutes another output on failure. **Audio setup → Diagnostic** contains audio reset and physical ASIO driver checks.
 
 ## How it works
 

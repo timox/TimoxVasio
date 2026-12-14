@@ -511,50 +511,31 @@ void TestMaster(const std::wstring& path) {
         Require(!AudioTimebase::Shared().Update().referenceRunning,"MIDI reference after invalidation");
         Require(!state->broken && !state->wrongThread && state->exclusive==exclusive,"continuous stereo render");
     }
-    {
-        const auto pid=GetCurrentProcessId();
-        auto mapping=AudioClientMapping::CreateClient(1,pid,48000,256);
-        Require(!!mapping,"create virtual ASIO client");
-        mapping->SetEngineAttached(true);
-        AudioClientMapping::ChannelMask inputs{},outputs{};
-        outputs[0]=7;
-        Require(mapping->SetActiveChannels(inputs,outputs),"open virtual outputs");
-        VasioClientSnapshot client{{1,pid,L"Player"},std::shared_ptr<AudioClientMapping>(std::move(mapping))};
-        const auto routes=PersistentRoutes::DefaultPlayback({client},id,2);
-        const auto active=PersistentRoutes::ResolveForClock(routes,{client},id);
-        Require(active.size()==2 && active[0].sourceEndpointId=="virtual:TimoxVasio:"+std::to_string(pid)+":output:1" &&
-            active[1].destinationEndpointId=="physical:"+id+":output:2","default stereo playback");
-        Require(PersistentRoutes::DefaultPlayback({client},id,1).size()==1,"mono output");
-        client.mapping->SetEngineAttached(false);
-        Require(PersistentRoutes::DefaultPlayback({client},id,2).empty(),"skip detached clients");
-    }
     auto state=std::make_shared<NativeState>();
     VasioClientManager clients;
     AudioControllerConfiguration config;
     config.clockSource=AudioClockSource::WasapiExclusive;config.physicalDriverId=id;
-    unsigned resolutions=0;
-    for(bool asio:{true,false,true}){
+    DeleteFileW(path.c_str());
+    for (int pass=0; pass<3; ++pass) {
         AudioController controller(clients,path,path+L".profiles",
-            [asio]{return std::make_unique<Clock>(nullptr,asio);},
-            [state]{return std::make_unique<Backend>(state);},{},{},[&]{++resolutions;return L"render:{a}";});
+            [pass]{return std::make_unique<Clock>(nullptr,pass!=0);},
+            [state]{return std::make_unique<Backend>(state);});
         Require(controller.Start(),"controller start");
         auto snapshot=controller.Snapshot();
-        if(asio){
-            Require(resolutions==(state->opens?1u:0u) && snapshot.state!="running","ASIO blocks default and saved WASAPI");
-            AudioControllerConfiguration physical;physical.physicalDriverId="fake";
-            Require(controller.ApplyConfiguration(physical).success,"configure idle ASIO");
-            Require(!controller.ApplyConfiguration(config).success && controller.Snapshot().physicalDriverId==physical.physicalDriverId,
-                "cannot demote idle ASIO");
-        }else{
-            Require(resolutions==1 && snapshot.clockSource==AudioClockSource::WasapiShared &&
-                snapshot.physicalDriverId==id && snapshot.state=="running","default shared output");
-            Require(controller.ApplyConfiguration(config).success && state->exclusive,"exclusive selection");
+        if (pass<2) {
+            Require(snapshot.state!="running" && !snapshot.physicalDriverId && snapshot.configuredRoutes.empty()
+                && snapshot.configuredWasapiBridges.empty() && !state->opens,"first run waits for user selection");
+        } else {
+            Require(snapshot.physicalDriverId==id && snapshot.state=="running","restore explicit WASAPI with ASIO installed");
+        }
+        if (pass==1) {
+            Require(controller.ApplyConfiguration(config).success && state->exclusive,"explicit exclusive selection");
             auto invalid=config;invalid.physicalDriverId=WasapiMasterId(L"missing");
             Require(!controller.ApplyConfiguration(invalid).success && controller.Snapshot().state=="running" &&
                 controller.Snapshot().physicalDriverId==id,"restore previous output");
         }
         controller.Stop();
-        if(asio)DeleteFileW(path.c_str());
+        if(pass==2)DeleteFileW(path.c_str());
     }
 }
 

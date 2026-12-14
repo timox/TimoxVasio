@@ -65,14 +65,15 @@ Dans la capture ci-dessous, le bloc `scsynth.exe` correspond au serveur audio de
 
 ![Graphe de routage de TimoxVasio avec le serveur audio scsynth.exe utilisé par SCMixer](https://github.com/user-attachments/assets/12fc4afe-6450-4907-98c4-0a6025620aaa)
 
-## Sur un PC sans pilote ASIO externe (branche de développement)
+## Utiliser une carte son Windows sans pilote ASIO dédié
 
-Au premier lancement sans configuration, TimoxVasio démarre avec la sortie Windows par défaut en mode partagé. Dans une application ASIO, choisissez **TimoxVasio**. Ses sorties 1 et 2 sont reliées aux haut-parleurs tant que vous n’avez pas enregistré de routage personnalisé.
+1. Dans **Paramètres Windows → Système → Son**, testez la sortie sur laquelle vous entendez le son. Vérifiez le casque, les haut-parleurs et le volume. Une sortie HDMI peut être active même si l’écran ne diffuse aucun son.
+2. Dans **Audio setup → ASIO**, choisissez **TimoxVasio · WASAPI primary bridge**. Aucun pilote supplémentaire n’est nécessaire, même si un autre pilote ASIO est installé.
+3. Dans **WASAPI**, choisissez la sortie testée. La mention *Windows multimedia default* est un repère. Si la sortie manque, reconnectez la carte et cliquez sur **Refresh Windows endpoints**. Commencez en mode partagé. Le mode exclusif, dans **Clock**, réserve la sortie.
+4. Cliquez sur **Apply configuration**. Si des connexions doivent changer de carte, vérifiez l’avertissement et utilisez **Back up and apply driver configuration**. Le pont principal fournit l’horloge et la sortie. Inutile de créer un second pont de lecture pour cette sortie.
+5. Sélectionnez **TimoxVasio** dans votre application ASIO. Dans **Routing**, reliez ses canaux aux sorties voulues. Pour ajouter un micro, faites un clic droit sur le fond du graphe et choisissez **Add Windows audio bridge…**.
 
-- **Audio setup → ASIO → Choose Windows output** permet de choisir un autre casque ou des haut-parleurs. Validez avec **Apply configuration**. Le mode exclusif réserve la sortie.
-- Pour raccorder un micro ou copier le son d’une application sans ASIO, cliquez sur **Open Routing for WASAPI**, puis faites un clic droit sur le fond du graphe et choisissez **Add Windows audio bridge…**. Une copie laisse la lecture d’origine active. Évitez de la renvoyer en double vers les mêmes haut-parleurs.
-
-Un pilote ASIO externe enregistré garde la priorité, même au repos. Une erreur d’ouverture ne déclenche aucune bascule.
+Au premier lancement, le moteur attend votre choix. Il conserve ensuite l’identifiant de la sortie, même si le périphérique par défaut de Windows change. Si l’ouverture échoue, aucune autre sortie n’est choisie automatiquement. **Audio setup → Diagnostic** regroupe la réinitialisation du moteur audio et le diagnostic des pilotes ASIO physiques.
 
 ## Fonctionnement
 

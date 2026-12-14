@@ -42,7 +42,7 @@ utilisable seule.
 | Phase | Contenu | Horloge | Composant kernel |
 |---|---|---|---|
 | 1 | Ponts WASAPI esclaves : capture, loopback (périphérique ou processus), rendu. La carte ASIO physique reste l'horloge. | ASIO | Aucun |
-| 2 | Sortie principale WASAPI sans pilote ASIO externe. | WASAPI partagé ou exclusif | Aucun |
+| 2 | Pont principal WASAPI intégré. | WASAPI partagé ou exclusif | Aucun |
 | 3 | Endpoint audio virtuel TimoxVasio visible par Windows comme périphérique de lecture et d'enregistrement. | Inchangée | Pilote KS/PortCls signé |
 
 Ce document décrit la conception cible des phases 1 et 2. L'implémentation
@@ -295,9 +295,9 @@ flux Windows, suspension), le pont vide l'anneau, le remplit de silence
 jusqu'à la consigne et incrémente `resyncs`. Le callback ASIO n'est jamais
 informé : il lit des zéros pendant la reprise.
 
-### 6.2 Sortie principale sans pilote ASIO externe
+### 6.2 Pont principal WASAPI
 
-Une sortie de lecture peut cadencer le graphe si aucun pilote ASIO externe n’est enregistré. Les ponts restent esclaves. Les applications ASIO ouvrent toujours le pilote virtuel TimoxVasio.
+L’utilisateur choisit explicitement une sortie de lecture pour cadencer le graphe, même si des pilotes ASIO sont enregistrés. Le pont principal utilise `WasapiClockHost`. Seuls les ponts supplémentaires figurent dans `wasapiBridges` et suivent cette horloge. Les applications ASIO ouvrent toujours le pilote virtuel TimoxVasio.
 
 - `clockSource.kind` vaut `wasapiShared` ou `wasapiExclusive`. Utiliser le `physicalDriverId` publié dans `physicalDrivers` pour la sortie Windows choisie.
 - Envoyer `sampleRate` et `bufferFrames` à `null`. Le moteur publie le format négocié et la taille de bloc effective.
@@ -671,7 +671,7 @@ La règle d'interface d'`AGENTS.md` s'applique sans exception.
 | Ponts partagés, loopback de périphérique, rendu, capture | Windows 10 1703 ou Windows 11 (`IAudioClient3` pour les petites périodes ; repli `IAudioClient` sur Windows 10 antérieur) |
 | Loopback par processus | Windows 10 build 20348 ou ultérieur |
 | Mode exclusif | Autorisé dans les propriétés du périphérique Windows (« Autoriser les applications à prendre le contrôle exclusif ») |
-| Sortie principale (§ 6.2) | Aucun pilote ASIO externe enregistré |
+| Sortie principale (§ 6.2) | Sortie Windows choisie et ouverte avec succès |
 
 Le moteur doit être initialisé en COM `COINIT_MULTITHREADED` sur le thread
 du pont ; le thread de contrôle existant n'est pas modifié. Les threads de

@@ -242,11 +242,10 @@ AudioController::AudioController(VasioClientManager& clients, std::wstring confi
                                  std::wstring profileGraphsPath,
                                  ClockHostFactory clockHostFactory,
                                  WasapiBridge::BackendFactory wasapiBackendFactory,
-                                 WasapiBridgeManager::EndpointResolver wasapiEndpointResolver, NativeAudioManager::TransportFactory nativeTransportFactory,
-                                 std::function<std::wstring()> firstRunOutput)
+                                 WasapiBridgeManager::EndpointResolver wasapiEndpointResolver, NativeAudioManager::TransportFactory nativeTransportFactory)
     : clients_(clients), configurationStore_(std::move(configurationPath)),
       profileGraphs_(std::move(profileGraphsPath)),
-      clockHostFactory_(std::move(clockHostFactory)), firstRunOutput_(std::move(firstRunOutput)),
+      clockHostFactory_(std::move(clockHostFactory)),
       callbackSlot_(&AudioRoutingRuntime::PhysicalCallback),
       wasapiBackendFactory_(std::move(wasapiBackendFactory)),
       wasapiEndpointResolver_(std::move(wasapiEndpointResolver)), nativeTransportFactory_(std::move(nativeTransportFactory)) {}
@@ -407,7 +406,6 @@ std::vector<PhysicalAsioDriverInfo> AudioController::EnumeratePhysicalDrivers() 
 
 std::vector<WasapiDeviceInfo> AudioController::EnumerateWasapiDevices() {
     return Invoke([this] {
-        wasapiInventoryObserved_=true;
         RefreshWasapiInventoryOnWorker();
         return wasapiDevices_;
     });
@@ -435,6 +433,29 @@ void AudioController::RefreshWasapiInventoryOnWorker() {
         try { WasapiDeviceEnumerator{}.enumerate(wasapiDevices_,wasapiInventoryError_); }
         catch(...) {wasapiDevices_.clear();wasapiInventoryError_="Cannot refresh WASAPI inventory";}
     } else wasapiInventoryError_="Cannot initialize COM for WASAPI inventory";
+    // A Windows default is a hint only. The saved ID always names a fixed endpoint.
+    std::wstring multimedia;
+    std::string resolutionError;
+    if (!wasapiDevices_.empty())
+        WasapiDeviceEnumerator{}.resolve(WasapiDataFlow::Render, L"", WasapiDefaultRole::Multimedia,
+            multimedia, resolutionError);
+    std::vector<PhysicalAsioDriverInfo> outputs;
+    for (const auto& device : wasapiDevices_) {
+        if (!IsUsableWasapiOutput(device)) continue;
+        const auto id = WasapiMasterId(device.id);
+        auto label = "WASAPI - " + utf8(device.name) + " / " + std::to_string(device.mixFormat->channels)
+            + " ch / " + std::to_string(device.mixFormat->sampleRate) + " Hz";
+        // Identical USB interfaces can publish the same name and format.
+        if (std::any_of(wasapiDevices_.begin(), wasapiDevices_.end(), [&](const auto& other) {
+                return other.id != device.id && other.name == device.name && IsUsableWasapiOutput(other);
+            })) label += " / " + utf8(device.id);
+        if (device.id == multimedia) label += " (Windows multimedia default)";
+        outputs.push_back({std::wstring(id.begin(), id.end()), label});
+    }
+    {
+        std::lock_guard<std::mutex> lock(physicalDriversMutex_);
+        windowsOutputs_ = std::move(outputs);
+    }
     // Without device notifications this inventory is not kept up to date: say so.
     if(wasapiInventoryError_.empty())wasapiInventoryError_=deviceNotificationsError_;
     SetStatus(Snapshot());
@@ -1228,17 +1249,6 @@ void AudioController::ObserveBridgesLocked() {
     }
 }
 
-// Fail closed. A busy driver, an idle ASIO callback or a failed inventory
-// scan is not evidence that a Windows reference is needed.
-bool AudioController::NoAsioDriverOnWorker() const {
-    try {
-        if (hostClockSource_ == AudioClockSource::Asio && physicalHost_)
-            return physicalHost_->enumerate().empty();
-        auto catalog = clockHostFactory_ ? clockHostFactory_() : std::make_unique<PhysicalAsioHost>();
-        return catalog && catalog->enumerate().empty();
-    } catch (...) { return false; }
-}
-
 void AudioController::RefreshPhysicalDriversOnWorker() {
     std::vector<PhysicalAsioDriverInfo> drivers;
     try {
@@ -1246,24 +1256,18 @@ void AudioController::RefreshPhysicalDriversOnWorker() {
         else if (auto catalog = clockHostFactory_ ? clockHostFactory_() : std::make_unique<PhysicalAsioHost>())
             drivers = catalog->enumerate();
     } catch (...) { Log(true, "Unable to read the installed ASIO drivers"); }
-    if (drivers.empty() && (!clockHostFactory_ || firstRunOutput_) && NoAsioDriverOnWorker()) {
-        std::vector<WasapiDeviceInfo> devices;
-        std::string error;
-        if (WasapiDeviceEnumerator{}.enumerate(devices, error)) {
-            for (const auto& device : devices) {
-                if (device.flow != WasapiDataFlow::Render || device.state != DEVICE_STATE_ACTIVE) continue;
-                const auto id = WasapiMasterId(device.id);
-                drivers.push_back({std::wstring(id.begin(), id.end()), "WASAPI - " + utf8(device.name)});
-            }
-        }
+    {
+        std::lock_guard<std::mutex> lock(physicalDriversMutex_);
+        physicalDrivers_ = std::move(drivers);
     }
-    std::lock_guard<std::mutex> lock(physicalDriversMutex_);
-    physicalDrivers_ = std::move(drivers);
+    if (!clockHostFactory_) RefreshWasapiInventoryOnWorker();
 }
 
 std::vector<PhysicalAsioDriverInfo> AudioController::PhysicalDrivers() const {
     std::lock_guard<std::mutex> lock(physicalDriversMutex_);
-    return physicalDrivers_;
+    auto drivers = physicalDrivers_;
+    drivers.insert(drivers.end(), windowsOutputs_.begin(), windowsOutputs_.end());
+    return drivers;
 }
 
 void AudioController::Run() noexcept {
@@ -1331,8 +1335,10 @@ void AudioController::Run() noexcept {
             const DWORD waitResult = MsgWaitForMultipleObjectsEx(static_cast<DWORD>(wakeHandles.size()),
                 wakeHandles.data(), INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             if (waitResult == WAIT_FAILED) throw std::runtime_error("Audio controller message wait failed");
+            // Consume before scanning so a change during enumeration remains pending.
+            const bool windowsChanged = deviceNotifications.ConsumeChange();
             const bool devicesChanged = waitResult == WAIT_OBJECT_0 + deviceWakeIndex ||
-                waitResult == WAIT_OBJECT_0 + windowsDeviceIndex;
+                (notificationsAvailable && waitResult == WAIT_OBJECT_0 + windowsDeviceIndex) || windowsChanged;
             const bool audioTriggered = devicesChanged || waitResult == WAIT_OBJECT_0 + audioWakeIndex;
             if (devicesChanged) sessionNotifications.Refresh();
             // Logged at the end of this pass: what the event actually changed, not only that it happened.
@@ -1340,15 +1346,6 @@ void AudioController::Run() noexcept {
             if (audioTriggered) beforeEvent = Snapshot();
             if (asioKey && waitResult == WAIT_OBJECT_0 + asioDriversIndex) {
                 Log(false, "Windows reported a change of the installed ASIO drivers");
-                if (IsWasapiMaster(hostClockSource_) && !NoAsioDriverOnWorker() && !audioStoppedByCommand_) {
-                    StopPhysicalRuntime();
-                    auto stopped = Snapshot();
-                    stopped.state = "error";
-                    stopped.lastError = "An ASIO driver is available. Select it in Audio Setup.";
-                    stopped.clockCapabilities = {};
-                    stopped.physicalCapabilities = {};
-                    SetStatus(stopped);
-                }
                 if (!watchAsioDrivers()) Log(true, "ASIO driver registry watch could not be renewed");
                 RefreshPhysicalDriversOnWorker();
                 SetStatus(Snapshot());
@@ -1370,7 +1367,7 @@ void AudioController::Run() noexcept {
                         auto failed = Snapshot();
                         failed.state = "error";
                         failed.physicalCapabilities = {};
-                        failed.lastError = "The ASIO device stopped responding after a Windows device change: " + error;
+                        failed.lastError = "The audio device stopped responding after a Windows device change: " + error;
                         SetStatus(failed);
                     }
                 } else if (current.state == "error" || current.state == "idle") {
@@ -1399,10 +1396,6 @@ void AudioController::Run() noexcept {
             while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
-            }
-            if(wasapiInventoryObserved_ && deviceNotifications.ConsumeChange()) {
-                // Consume before enumeration so an event during the scan remains pending.
-                RefreshWasapiInventoryOnWorker();
             }
             const auto clockError = physicalHost_ ? physicalHost_->consumeErrorCode() : 0;
             if (clockError) {
@@ -1435,20 +1428,6 @@ void AudioController::Run() noexcept {
                 ReconcileWasapiOnWorker(audioTriggered);
                 ReconcileNativeOnWorker(devicesChanged);
                 const auto clients = clients_.GetClientSnapshots();
-                if (automaticPlayback_ && desiredConfiguration_.physicalDriverId) {
-                    auto status = Snapshot();
-                    if (status.state == "running" && IsWasapiMaster(status.clockSource)) {
-                        auto routes = PersistentRoutes::DefaultPlayback(clients, *desiredConfiguration_.physicalDriverId,
-                            status.physicalCapabilities.outputChannels);
-                        if (!sameRoutes(routes, desiredConfiguration_.routes)) {
-                            desiredConfiguration_.routes = std::move(routes);
-                            ++configurationRevision_;
-                            DropStalePendingProfilesOnWorker();
-                            status.configuredRoutes = desiredConfiguration_.routes;
-                            SetStatus(status);
-                        }
-                    }
-                }
                 const auto resolved = PersistentRoutes::ResolveForClock(desiredConfiguration_.routes,
                     clients, desiredConfiguration_.physicalDriverId,
                     wasapiManager_?wasapiManager_->Bindings():std::vector<WasapiRoutingBinding>{},NativeBindings());
@@ -1568,7 +1547,6 @@ AudioControllerResult AudioController::ApplyOnWorker(
             return {false, error};
         }
         committed=true;
-        automaticPlayback_=false;
         desiredConfiguration_ = std::move(durable);
         ++configurationRevision_;
         DropStalePendingProfilesOnWorker();
@@ -1630,15 +1608,8 @@ void AudioController::RestoreConfigurationOnWorker() {
     std::string error;
     const auto status = configurationStore_.Load(configuration, error);
     if (status == ConfigurationLoadStatus::Missing) {
-        const auto output = firstRunOutput_ && NoAsioDriverOnWorker() ? firstRunOutput_() : std::wstring{};
-        if (output.empty()) {
-            PushDefaultClientChannels(desiredConfiguration_.defaultClientChannels);
-            return;
-        }
-        // Never replace a saved configuration or silently change an explicit device.
-        automaticPlayback_ = true;
-        configuration.clockSource = AudioClockSource::WasapiShared;
-        configuration.physicalDriverId = WasapiMasterId(output);
+        PushDefaultClientChannels(desiredConfiguration_.defaultClientChannels);
+        return;
     }
     if (status == ConfigurationLoadStatus::Error) {
         AudioControllerSnapshot failed;
@@ -1718,7 +1689,7 @@ void AudioController::DestroyConnectionsOnWorker(
     routes.erase(std::remove_if(routes.begin(), routes.end(), ended), routes.end());
     if (lines.empty()) return;
     std::string error;
-    if (!automaticPlayback_ && !configurationStore_.Save(configuration, error)) {
+    if (!configurationStore_.Save(configuration, error)) {
         Log(true, "Connections of an ended process could not be removed from the saved configuration: " + error);
         return;
     }
@@ -1794,8 +1765,6 @@ AudioControllerResult AudioController::ApplyConfigurationCore(
     const std::vector<std::string>& unavailableBridgeIds) {
     const bool software = configuration.clockSource == AudioClockSource::Software;
     const bool wasapi = IsWasapiMaster(configuration.clockSource);
-    if (wasapi && !NoAsioDriverOnWorker())
-        return {false, "WASAPI master requires an empty ASIO inventory. Select the physical ASIO driver."};
     if (wasapi && (!configuration.physicalDriverId || WasapiMasterEndpoint(*configuration.physicalDriverId).empty()))
         return {false, "Select a Windows playback device for the WASAPI master"};
     if (!wasapi && configuration.physicalDriverId && configuration.physicalDriverId->find("wasapi-") == 0)

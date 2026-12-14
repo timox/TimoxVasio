@@ -432,7 +432,7 @@ Le moteur ne se lie pas aux interfaces réseau externes. Il accepte les connexio
 
 ## Source de cadence du moteur
 
-`engine.clockSource.kind` vaut `asio`, `software`, `wasapiShared` ou `wasapiExclusive`. `engine.clockCapabilities` décrit les fréquences et tailles de bloc disponibles, ou vaut `null` sans horloge configurée. Sans pilote ASIO externe, `physicalDrivers` liste les sorties Windows actives. Pour en choisir une, envoyer son identifiant opaque dans `physicalDriverId`, le mode WASAPI dans `clockSource.kind` et `null` pour `sampleRate` et `bufferFrames`. Le moteur démarre même sans client connecté.
+`engine.clockSource.kind` vaut `asio`, `software`, `wasapiShared` ou `wasapiExclusive`. `engine.clockCapabilities` décrit les fréquences et tailles de bloc disponibles, ou vaut `null` sans horloge configurée. `physicalDrivers` liste les pilotes ASIO et les sorties Windows actives dont le format est lisible. Le choix de la sortie est explicite et ne crée aucune route. Pour en choisir une, envoyer son identifiant opaque dans `physicalDriverId`, le mode WASAPI dans `clockSource.kind` et `null` pour `sampleRate` et `bufferFrames`. Le moteur démarre même sans client connecté.
 
 `configuration.apply.payload.clockSource` est optionnel : son absence conserve la source courante dans la transaction contrôlée par `expectedConfigurationRevision`. Une ancienne configuration disque sans ce champ conserve le mode ASIO. Les champs existants restent requis. En mode logiciel, `physicalDriverId` doit valoir `null`, `sampleRate` doit être un entier entre 8000 et 384000 et `bufferFrames` entre 16 et 8192. Le moteur peut alors cadencer le graphe sans périphérique physique. Les connexions vers du matériel non sélectionné restent enregistrées mais inactives.
 
