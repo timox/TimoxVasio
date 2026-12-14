@@ -22,7 +22,7 @@
 
 | Besoin | Projet | Prérequis |
 |---|---|---|
-| Mixer plusieurs applications, traiter leurs pistes et préparer une préécoute | [SCMixer](https://github.com/timox/SCMixer) · [0.2.8](https://github.com/timox/SCMixer/releases/tag/v0.2.8) | TimoxVasio ≥ 1.3.5 avec API 2.0 et Node.js ≥ 22. SuperCollider est inclus. |
+| Mixer plusieurs applications, traiter leurs pistes et préparer une préécoute | [SCMixer](https://github.com/timox/SCMixer) · [0.2.14](https://github.com/timox/SCMixer/releases/tag/v0.2.14) | TimoxVasio ≥ 1.3.5 avec API 2.0 et Node.js ≥ 22. SuperCollider est inclus. |
 | Traiter une piste dans un hôte VST3 sans routage externe | [SC-VST](https://github.com/timox/SC-VST) · **Timox SC FX Direct** [1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | Fonctionne sans TimoxVasio. |
 | Relier un insert VST3 à d’autres applications | [SC-VST](https://github.com/timox/SC-VST) · **TimoxVasio SC FX** [1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | TimoxVasio ≥ 1.3.5, API 2.0 et transport v10. Le relais du plug-in apparaît sous son hôte dans le graphe. |
 

@@ -22,7 +22,7 @@
 
 | Goal | Project | Requirements |
 |---|---|---|
-| Mix several applications, process tracks and monitor a cue mix | [SCMixer](https://github.com/timox/SCMixer) · [0.2.8](https://github.com/timox/SCMixer/releases/tag/v0.2.8) | TimoxVasio ≥ 1.3.5 with API 2.0 and Node.js ≥ 22. SuperCollider is bundled. |
+| Mix several applications, process tracks and monitor a cue mix | [SCMixer](https://github.com/timox/SCMixer) · [0.2.14](https://github.com/timox/SCMixer/releases/tag/v0.2.14) | TimoxVasio ≥ 1.3.5 with API 2.0 and Node.js ≥ 22. SuperCollider is bundled. |
 | Process a track inside a VST3 host without external routing | [SC-VST](https://github.com/timox/SC-VST) · **Timox SC FX Direct** [1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | Works without TimoxVasio. |
 | Connect a VST3 insert to other applications | [SC-VST](https://github.com/timox/SC-VST) · **TimoxVasio SC FX** [1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | TimoxVasio ≥ 1.3.5, API 2.0 and transport v10. The plug-in relay appears under its host in the graph. |
 
