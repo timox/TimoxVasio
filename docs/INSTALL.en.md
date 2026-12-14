@@ -2,18 +2,22 @@
 
 [Français](INSTALL.md) | **English**
 
-TimoxVasio Setup installs the interface, engine and `TimoxVasio.dll` ASIO driver. Use the driver bundled with this release or its matching archive.
+[Setup 1.3.12](https://github.com/timox/TimoxVasio/releases/tag/v1.3.12) installs the 1.3.12 interface and engine with virtual ASIO driver 1.2.8.
 
-Requirements: Windows 10 or 11 x64, 64-bit ASIO applications, administrator rights to register the driver and, to hear anything, a physical ASIO driver.
+Use Windows 10 or 11 x64, 64-bit ASIO applications and the [Visual C++ v14 x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe). Registering the driver requires administrator rights. For playback, connect an ASIO interface or use a working Windows output via WASAPI.
 
 ## Install from a release
 
-1. Download `TimoxVasio-<version>-Setup.exe` from the [latest release](https://github.com/timox/TimoxVasio/releases/latest).
+1. Download `TimoxVasio-1.3.12-Setup.exe` and verify its hash against `SHA256SUMS.txt` on the same release page.
 2. Close ASIO applications. Setup stops while **Timox VASIO Control 1.2.7** is installed. Remove that version in **Settings → Apps → Installed apps**.
 3. Run Setup and accept the Windows administrator prompt. It registers `C:\Program Files\Steinberg\VirtualASIO\1.2.8\TimoxVasio.dll` as the ASIO driver.
 4. Start TimoxVasio before reopening your ASIO applications.
 
-Setup offers optional [SSL 12 and PWAR modules](MODULES.md). They are unchecked on a fresh install and preselected on upgrade when present. Clearing a module removes its binaries and keeps its settings.
+Options are independent and unchecked on a fresh install. Setup preselects installed components on upgrade. Clearing an option removes that component.
+
+- **TimoxConsole** installs `bin/TimoxConsole.exe` and a Start menu shortcut that runs `setup`. Start the engine first.
+- **C++ client SDK** installs headers, example sources and documentation in `SDK`. Copy the directory to a writable location before building. The [1.1.0 ZIP](https://github.com/timox/TimoxVasio/releases/download/v1.3.12/TimoxVasio-SDK-1.1.0-win-x64.zip) contains both SDK and console without the engine or driver.
+- [SSL 12 Direct Control and PWAR](MODULES.md) add hardware control and the network client.
 
 For manual driver installation, extract the `TimoxVasio-Driver-1.2.8.zip` asset from this release and run `Installer TimoxVasio.bat` as administrator.
 
@@ -39,7 +43,9 @@ Get-ChildItem "C:\Program Files\Steinberg\VirtualASIO\1.2.8\TimoxVasio.dll"
 
 The expected driver is `TimoxVasio`. It advertises 256 inputs and 256 outputs; each application only exposes the channels it actually allocates with `createBuffers`.
 
-Launch the TimoxVasio interface before selecting its driver in an audio application. Under **Audio setup → ASIO**, select a physical driver and a supported sample rate and buffer size. The engine API listens on `127.0.0.1` and announces its port in the `api.ready` event. Closing the interface leaves the engine running. A route saved for an absent application stays in `configuredRoutes` and becomes active in `routes` when its channels open.
+Use the [audio assistant](FONCTIONS.en.md) to confirm an ASIO interface or test a Windows output before creating the primary bridge. Then select **TimoxVasio** in your ASIO application.
+
+The engine API listens on `127.0.0.1` and announces its port in the `api.ready` event. Closing the interface leaves the engine running. A route saved for an absent application stays in `configuredRoutes` and becomes active in `routes` when its channels open.
 
 In a clone of the repository, `pwsh -NoProfile -File .\tests\verify-installed-stack.ps1` checks the driver registration and the installed engine.
 

@@ -2,11 +2,11 @@
 
 [Français](ARCHITECTURE.md) | **English**
 
-For the ongoing ASIO/WASAPI work, see the [illustrated guide to the common engine, virtual drivers and bridge constraints](ASIO_WASAPI_GUIDE.en.md). The remainder of this page describes the reference ASIO architecture.
+See the [feature guide](FONCTIONS.en.md) to choose an output. The [exploratory ASIO/WASAPI design](ASIO_WASAPI_GUIDE.en.md) also covers proposed components.
 
 ## Purpose
 
-TimoxVasio is a Windows x64 virtual ASIO driver. Its DLL gives applications virtual channels; a separate engine transports and routes their audio to other TimoxVasio clients or a physical ASIO driver. The selected physical driver supplies the master clock, actual sample rate, and block size.
+Virtual ASIO driver 1.2.8 exposes channels to Windows x64 applications. Engine 1.3.12 transports audio blocks and routes them to other clients and devices. A physical ASIO driver can set the graph’s sample rate and block size. A primary WASAPI bridge can also provide playback and timing. One clock drives the graph at a time.
 
 ## Overview
 
@@ -16,6 +16,8 @@ flowchart LR
     B[ASIO application B] -->|IASIO / buffers| D
     D <-->|shared memory<br/>up to 256 channels per direction| E[TimoxVirtualAsioEngine.exe]
     E -->|ASIO callbacks and buffers| P[Physical ASIO driver]
+    E <-->|WASAPI bridges| W[Windows audio devices]
+    S[C++ SDK client] <-->|Transport v10| E
     C[Control application] <-->|HTTP / WebSocket| API[Documented local API]
     API <--> E
     E -->|profile graphs saved by hand| F[(profile-graphs.json)]

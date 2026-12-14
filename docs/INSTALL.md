@@ -2,18 +2,22 @@
 
 **Français** | [English](INSTALL.en.md)
 
-Le Setup de TimoxVasio installe l’interface, le moteur et le pilote ASIO `TimoxVasio.dll`. Utiliser le pilote livré avec cette version ou son archive associée.
+Le [Setup 1.3.12](https://github.com/timox/TimoxVasio/releases/tag/v1.3.12) installe l’interface et le moteur 1.3.12 ainsi que le pilote virtuel ASIO 1.2.8.
 
-Prérequis : Windows 10 ou 11 x64, des applications ASIO 64 bits, les droits administrateur pour enregistrer le pilote et, pour sortir du son, un pilote ASIO physique.
+Utilisez Windows 10 ou 11 x64, des applications ASIO 64 bits et le [redistribuable Visual C++ v14 x64](https://aka.ms/vc14/vc_redist.x64.exe). L’enregistrement du pilote nécessite les droits administrateur. Pour écouter le résultat, branchez une interface ASIO ou utilisez une sortie Windows fonctionnelle via WASAPI.
 
 ## Installer depuis une release
 
-1. Télécharger le fichier `TimoxVasio-<version>-Setup.exe` depuis la [dernière release](https://github.com/timox/TimoxVasio/releases/latest).
-2. Fermer les applications ASIO. Le Setup bloque tant que **Timox VASIO Control 1.2.7** est installé. Retirer cette ancienne version depuis **Paramètres → Applications → Applications installées**.
-3. Lancer le Setup et accepter l’élévation Windows. Il enregistre le pilote ASIO sous `C:\Program Files\Steinberg\VirtualASIO\1.2.8\TimoxVasio.dll`.
-4. Démarrer TimoxVasio avant de rouvrir les applications ASIO.
+1. Téléchargez `TimoxVasio-1.3.12-Setup.exe` et vérifiez son empreinte dans `SHA256SUMS.txt` sur la page de cette version.
+2. Fermez les applications ASIO. Le Setup bloque tant que **Timox VASIO Control 1.2.7** est installé. Retirez cette ancienne version depuis **Paramètres → Applications → Applications installées**.
+3. Lancez le Setup et acceptez l’élévation Windows. Il enregistre le pilote ASIO sous `C:\Program Files\Steinberg\VirtualASIO\1.2.8\TimoxVasio.dll`.
+4. Démarrez TimoxVasio avant de rouvrir les applications ASIO.
 
-Le Setup propose les modules [SSL 12 et PWAR](MODULES.md). Ils sont décochés lors d’une installation neuve. En mise à niveau, les modules présents sont présélectionnés. Décocher un module retire ses binaires et conserve ses réglages.
+Les options sont indépendantes et décochées à la première installation. Lors d’une mise à jour, les composants présents sont présélectionnés. Décocher un composant le retire.
+
+- **TimoxConsole** ajoute `bin/TimoxConsole.exe` et le raccourci du menu Démarrer qui lance `setup`. Démarrez d’abord le moteur.
+- **C++ client SDK** installe les en-têtes, les sources des exemples et la documentation dans `SDK`. Copiez ce dossier dans un emplacement accessible en écriture avant de compiler. Le [ZIP 1.1.0](https://github.com/timox/TimoxVasio/releases/download/v1.3.12/TimoxVasio-SDK-1.1.0-win-x64.zip) regroupe SDK et console, sans moteur ni pilote.
+- [SSL 12 Direct Control et PWAR](MODULES.md) ajoutent le contrôle matériel et le client réseau.
 
 Pour une installation manuelle du pilote, extraire `TimoxVasio-Driver-1.2.8.zip` livré avec cette release et exécuter `Installer TimoxVasio.bat` en administrateur.
 
@@ -39,7 +43,9 @@ Get-ChildItem "C:\Program Files\Steinberg\VirtualASIO\1.2.8\TimoxVasio.dll"
 
 Le pilote attendu est `TimoxVasio`. Il annonce 256 entrées et 256 sorties ; chaque application n'expose que les canaux qu'elle alloue réellement avec `createBuffers`.
 
-Démarrer l’interface TimoxVasio avant de sélectionner son pilote dans une application audio. Dans **Audio setup → ASIO**, choisir le pilote physique, puis une fréquence et une taille de bloc acceptées. L’API du moteur écoute sur `127.0.0.1`. Le moteur annonce son port dans l’événement `api.ready`. Fermer l’interface laisse le moteur en marche. Une route enregistrée pour une application absente figure dans `configuredRoutes` et devient active dans `routes` lorsque ses canaux s’ouvrent.
+Suivez l’[assistant audio](FONCTIONS.md) pour valider l’interface ASIO ou tester la sortie Windows avant de créer le pont principal. Choisissez ensuite **TimoxVasio** dans votre application ASIO.
+
+L’API du moteur écoute sur `127.0.0.1`. Le moteur annonce son port dans l’événement `api.ready`. Fermer l’interface laisse le moteur en marche. Une route enregistrée pour une application absente figure dans `configuredRoutes` et devient active dans `routes` lorsque ses canaux s’ouvrent.
 
 Dans un clone du dépôt, `pwsh -NoProfile -File .\tests\verify-installed-stack.ps1` contrôle l'enregistrement du pilote et le moteur installé.
 

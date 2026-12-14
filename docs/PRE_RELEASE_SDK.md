@@ -1,12 +1,10 @@
-# SDK et tests autonomes — prochaine prérelease
+# SDK client 1.1.0 et tests autonomes
 
-Statut : ajout à intégrer à la prochaine prérelease, dont le numéro et le tag
-restent à fixer. Cette page ne constitue pas une annonce de publication.
+Le [SDK 1.1.0 publié avec TimoxVasio 1.3.12](https://github.com/timox/TimoxVasio/releases/tag/v1.3.12) inclut les sources du banc de test. L’exécutable fourni dans le ZIP est [TimoxConsole](../examples/sdk-console/README.md). Le Setup propose séparément la console et les fichiers de développement. Windows MIDI Services est désactivé dans le moteur livré. Les essais MIDI ci-dessous nécessitent une compilation compatible.
 
-## Note de version proposée
+## Banc de test
 
-La prérelease ajoute deux clients console Windows x64 utilisant le SDK public :
-un émetteur de référence et un vérificateur qui renvoie les données reçues. Ils
+Le dépôt fournit deux clients console Windows x64 utilisant le SDK public, un émetteur de référence et un vérificateur qui renvoie les données reçues. Ils
 permettent d'automatiser la vérification du routage audio et MIDI, sans VST ni DAW.
 Une campagne produit un rapport JSON et un code de sortie utilisables en CI.
 
@@ -15,13 +13,13 @@ backend Windows MIDI Services exporté par le SDK. L'inventaire virtuel expose l
 PID propriétaire des ports ; les schémas de publication sont alignés sur les
 contraintes du serveur. Aucun nouveau protocole média n'est introduit.
 
-## Distribution du SDK 1.1
+## Distribution du SDK 1.1.0
 
 Le workflow Client SDK Windows et le script `scripts/build-unified-preview.ps1 -Package` génèrent `TimoxVasio-SDK-1.1.0-win-x64.zip` séparément du Setup. Le workflow de livraison ajoute cette archive aux fichiers couverts par SHA256SUMS.txt. Le ZIP fournit TimoxConsole, ses sources, le SDK audio et de contrôle, les sources MIDI facultatives, les exemples et les contrats. Il ne contient pas les binaires du banc de test.
 
 Pour produire uniquement le SDK depuis une révision propre, exécuter `./scripts/build-client-sdk.ps1 -Destination "$PWD/build/sdk-release"`. Ce script recompile les deux exemples à partir de l’archive extraite.
 
-## Contenu à intégrer
+## Composants du dépôt
 
 - `sdk/client/` : target audio `TimoxVasio::Client` et target facultatif
   `TimoxVasio::MidiClient`, avec staging du runtime MIDI pour les exécutables.
@@ -47,7 +45,7 @@ aux licences du SDK. Leur ajout dans l'installeur standard n'est pas réalisé i
 
 ## Vérification avant publication
 
-- [ ] Fusionner cet ajout et les correctifs API en cours sur la branche de prérelease.
+- [ ] Vérifier les révisions du SDK et du moteur utilisées pour la campagne.
 - [ ] Fixer le commit candidat ; construire depuis un checkout propre de ce commit.
 - [ ] Vérifier la CI Windows sur ce commit, avec ses rapports en artefacts.
 - [ ] Exécuter `run.cjs ... --audio-only` : deux formats, intégrité aller-retour,

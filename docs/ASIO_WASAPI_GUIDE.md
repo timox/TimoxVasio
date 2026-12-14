@@ -2,6 +2,8 @@
 
 **Français** | [English](ASIO_WASAPI_GUIDE.en.md)
 
+> **TimoxVasio 1.3.12** — Consultez le [guide des fonctions](FONCTIONS.md) pour configurer un pont principal. Les schémas ci-dessous décrivent le projet initial. Le pilote Windows virtuel illustré reste une piste de développement. Le Setup livre le pilote virtuel ASIO et utilise les périphériques Windows existants via WASAPI.
+
 État au 22 octobre 2026. Ce document explique la cible et les contraintes ; les schémas ne signifient pas que tous les composants sont déjà livrés.
 
 ## L'idée générale
