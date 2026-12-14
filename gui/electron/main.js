@@ -278,10 +278,15 @@ ipcMain.handle('api:execute-command', async (_event, command) => (await getApiCl
 // Restart engine: stop the engine process, whoever started it, then launch a fresh one.
 ipcMain.handle('engine:restart', async () => {
     // A forced kill skips the WAV finalization: stop an active recording first, through the engine.
+    // Bounded: a hung engine (the very case for a restart) must not block the recovery.
     try {
         const client = await getApiClient();
-        await client.sendCommand({ id: `restart-recording-${Date.now()}`, command: 'audio.recording.stop' });
-    } catch { /* no active recording, or engine not answering: nothing more can be saved */ }
+        let timer;
+        await Promise.race([
+            client.sendCommand({ id: `restart-recording-${Date.now()}`, command: 'audio.recording.stop' }),
+            new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error('timeout')), 3000); })
+        ]).finally(() => clearTimeout(timer));
+    } catch { /* no active recording, or engine not answering within 3 s: the recording may be truncated */ }
     engineStopping = true;
     try {
         if (apiClient) apiClient.close();

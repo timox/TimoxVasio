@@ -35,6 +35,7 @@ export default function DriverDiagnosisDialog({ diagnose, resetDriver, restartEn
             <button type="button" disabled={!!busy} onClick={() => run('restart', 'Engine restarted.', restartEngine)}>
                 {busy === 'restart' ? 'Restarting engine…' : 'Restart engine'}</button>
         </div>
-        <p className="hint">Restart engine stops and relaunches TimoxVirtualAsioEngine.exe: connected ASIO applications lose audio until they reconnect.</p>
+        <p className="hint">Restart engine stops and relaunches TimoxVirtualAsioEngine.exe: connected ASIO applications lose audio until they reconnect.
+            An active recording is stopped first; if the engine does not answer within 3 seconds, it is ended anyway and the recording may be truncated.</p>
     </ProfileDialogFrame>;
 }
