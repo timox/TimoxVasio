@@ -17,8 +17,7 @@ Exemple avec le pilote TimoxVasio enregistré :
   --peer 10.1.0.101 --seconds 30
 ```
 
-Le pair doit exécuter le backend PWAR PipeWire bidirectionnel. UDP 8321 doit
-être disponible côté Windows : ne pas ouvrir simultanément le pilote ASIO
+Le pair peut être un autre PC Windows équipé du module PWAR ou un relais PWAR sous Linux avec PipeWire. Chaque module Windows envoie et reçoit le son. Sur chaque PC, indiquez l’adresse de l’autre. Le port UDP par défaut est 8321. Évitez d’ouvrir simultanément le pilote ASIO
 PWAR historique, qui utilise le même port. Le client ouvre les canaux ASIO
 1/2 dans chaque direction. Les entrées ASIO vont au réseau ; les paquets reçus
 alimentent les sorties ASIO. Les routes sont celles du graphe Timox existant.

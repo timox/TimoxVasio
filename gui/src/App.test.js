@@ -487,7 +487,7 @@ test('PWAR settings open from the graph menu without changing audio configuratio
             body: { address: '192.168.66.2', port: 8321, exists: false } });
         await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         await chooseContextAction(getByRole(container, 'region', { name: 'Graphical connections' }), 'Manage PWAR client…');
-        expect(document.querySelector('[aria-label="PWAR / PipeWire"]')).not.toBeNull();
+        expect(document.querySelector('[aria-label="PWAR network audio"]')).not.toBeNull();
         expect(window.vasio.getPwarClient).toHaveBeenCalledWith();
         expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
         expect(window.vasio.startTestSignal).not.toHaveBeenCalled();

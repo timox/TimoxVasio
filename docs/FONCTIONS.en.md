@@ -30,6 +30,18 @@ Connections identify a process by PID and creation time. They are not restored w
 
 The profiler shows the master clock and clients, callback cost, wait time and negotiated format mismatches. Wait time does not count as callback load. Transport losses and discarded timing samples are shown separately.
 
-Choose PWAR or RTP L24 in the network client configuration. For RTP, use the PipeWire command provided by the interface and check both machines’ addresses and ports.
+### PWAR between two Windows PCs
+
+Each PWAR module acts as both client and server, sending and receiving audio. No Linux relay or separate server is needed.
+
+1. Install the **PWAR** module on both PCs and set each engine to 48 kHz.
+2. On each PC, right-click the **Routing** background and select **Manage PWAR client…**. Keep **PWAR** as the protocol and enter the other PC’s IPv4 address in **Remote IPv4 address**. Both UDP ports default to 8321.
+3. Click **Start client** on both PCs. In **Routing**, connect your source to PWAR inputs 1 and 2 on the first PC and PWAR outputs 1 and 2 to the speakers on the second. For return audio, repeat in the opposite direction.
+
+If you change the ports, match each PC’s send port to the other PC’s listening port. Check that the firewall allows UDP traffic between the two machines.
+
+### With PipeWire on Linux
+
+Run the PWAR relay on Linux or select **RTP L24** and follow the PipeWire configuration instructions in the dialog.
 
 [Installation](INSTALL.en.md) · [API](API_QUICKSTART.en.md) · [SDK and console](../examples/sdk-console/README.md)

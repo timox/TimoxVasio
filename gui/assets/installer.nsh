@@ -114,7 +114,7 @@
     ${If} $PwarSelected == ${BST_CHECKED}
       ${NSD_Check} $PwarOption
     ${EndIf}
-    ${NSD_CreateLabel} 12u 80u 95% 26u "PWAR requires a Linux PipeWire relay and UDP port 8321. Enter the peer address in TimoxVasio after setup."
+    ${NSD_CreateLabel} 12u 80u 95% 26u "PWAR sends and receives audio with another Windows PC or a Linux relay. Enter the peer IP after setup. Default UDP port 8321."
     Pop $0
     ${NSD_CreateCheckbox} 0 106u 100% 16u "TimoxConsole - guided command-line audio setup"
     Pop $ConsoleOption

@@ -58,7 +58,7 @@ test('PWAR can be selected independently and removed on upgrade', () => {
     assert.match(installer, /Delete "\$INSTDIR\\resources\\backend\\PwarAsioClient\.exe"/);
     assert.ok(!config.build.extraResources.find(resource => resource.to === 'backend').filter.includes('PwarAsioClient.exe'));
     assert.match(installer, /FileExists\} "\$WINDIR\\Sysnative\\ftd2xx\.dll"[\s\S]*?D2XX \(64-bit\) detected[\s\S]*?D2XX \(64-bit\) not detected/);
-    assert.match(installer, /Linux PipeWire relay and UDP port 8321/);
+    assert.match(installer, /another Windows PC or a Linux relay.*UDP port 8321/);
 });
 
 test('the 1.3 Setup refuses a registered stable 1.2.7 before module selection', () => {

@@ -128,8 +128,8 @@ export default function PwarDialog({ connected = true, locked, onClose }) {
         .catch(reason => { setMessage(''); setError(`Copy failed: ${reason.message}`); });
 
     return createPortal(<div className="routing-dialog-backdrop"><div ref={dialog}
-        className="routing-dialog" role="dialog" aria-modal="true" aria-label="PWAR / PipeWire">
-        <div className="routing-dialog-heading"><h2>PWAR / PipeWire</h2><button onClick={onClose}>Close</button></div>
+        className="routing-dialog" role="dialog" aria-modal="true" aria-label="PWAR network audio">
+        <div className="routing-dialog-heading"><h2>PWAR network audio</h2><button onClick={onClose}>Close</button></div>
         <div className="pwar-client-state" role="status"><span className={`pwar-state-dot ${clientState === 'running' && clientRunning ? 'running' : clientState === 'error' ? 'error' : ''}`} />
             <strong>{clientState}</strong>{connected && clientStatus?.pid && <span>PID {clientStatus.pid}</span>}
             {clientStatus?.error && <span role="alert">{clientStatus.error}</span>}
@@ -141,13 +141,15 @@ export default function PwarDialog({ connected = true, locked, onClose }) {
             <div className="pwar-network-grid">
                 {field('Local IPv4 address', 'localAddress', { inputMode: 'decimal', list: 'pwar-local-addresses' })}
                 {field('Local UDP port (listen)', 'localPort', { type: 'number', min: 1, max: 65535 })}
-                {field('Remote IPv4 address (Linux)', 'peerAddress', { inputMode: 'decimal' })}
+                {field('Remote IPv4 address', 'peerAddress', { inputMode: 'decimal' })}
                 {field('Remote UDP port (send)', 'peerPort', { type: 'number', min: 1, max: 65535 })}
             </div>
             <datalist id="pwar-local-addresses"><option value="0.0.0.0">All interfaces</option>
                 {windowsAddresses.map(({ name, address }) => <option key={`${name}-${address}`} value={address}>{name}</option>)}</datalist>
             {field('Maximum queued audio age (ms)', 'maxQueueMs', { type: 'number', min: 1, max: 2000 })}
-            <p className="hint">On Linux, send to this PC on the local port and listen on the remote port. The ASIO stream must run at 48 kHz in float32.</p>
+            <p className="hint">{form.protocol === 'pwar'
+                ? 'Each PWAR module sends and receives audio. On two Windows PCs, enter the other PC’s IPv4 address on each.'
+                : 'Send to this PC’s local port and listen on the remote port.'} The ASIO stream must run at 48 kHz in float32.</p>
             {rtpConfig && <div className="pwar-pipewire-config"><h3>PipeWire configuration (Linux)</h3><pre>{rtpConfig}</pre>
                 {windowsIp === '<WINDOWS_IP>' && <p role="alert">Replace &lt;WINDOWS_IP&gt; with this PC's address on the Linux network, or enter it as the local address.</p>}
                 <button disabled={!navigator.clipboard} onClick={copyConfig}>Copy</button>
@@ -165,7 +167,7 @@ export default function PwarDialog({ connected = true, locked, onClose }) {
             <div><dt>Invalid packets</dt><dd>{counters.invalid_packets ?? '—'}</dd></div>
         </dl>}
         {clientState === 'running' && clientRunning && counters?.tx_packets > 0 && counters.rx_blocks === 0 &&
-            <p role="status">Packets are sent but none are received. Check the Linux side sends to {form.localAddress === '0.0.0.0' ? 'this PC' : form.localAddress}:{form.localPort} and the Windows firewall.</p>}
+            <p role="status">Packets are sent but none are received. Check that the other device sends to {form.localAddress === '0.0.0.0' ? 'this PC' : form.localAddress}:{form.localPort} and that the firewall allows UDP traffic.</p>}
         <section className="pwar-log" aria-label="PWAR client log">
             <h3>Log</h3>
             {log.length ? <ol>{log.map((entry, index) => <li key={`${entry.timestamp}-${index}`} className={`log-level-${entry.level}`}>
