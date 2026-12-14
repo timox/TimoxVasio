@@ -2,7 +2,7 @@
 
 [Français](FONCTIONS.md) | **English**
 
-This guide describes the interface of [TimoxVasio 1.3.5](https://github.com/timox/TimoxVasio/releases/tag/v1.3.5) (see the [changelog](../CHANGELOG.md)). The interface is in English. The icon rail on the left opens the views:
+This guide describes the interface of [TimoxVasio 1.3.12](https://github.com/timox/TimoxVasio/releases/tag/v1.3.12) (see the [changelog](../CHANGELOG.md)). The interface is in English. The icon rail on the left opens the views:
 
 | View | Main use |
 | --- | --- |
@@ -10,6 +10,15 @@ This guide describes the interface of [TimoxVasio 1.3.5](https://github.com/timo
 | Performance | Inspect engine measurements and the graph profiler for each client. |
 | Audio setup | Choose the master device, clock and default channel counts. |
 | Logs | Inspect engine and routing command logs. |
+
+## Choose an output and add bridges
+
+1. Under **Audio setup → Setup assistant**, confirm the only ASIO driver or choose the correct one from the list. For Windows playback, select **Find my Windows output**.
+2. For WASAPI, select an output. Lower the volume, click **Test sound** and choose **I heard both notes here** only if you hear both notes on the intended device. Otherwise, choose **Silent or wrong device** and try another output. The test uses shared mode.
+3. Click **Apply configuration**. The primary bridge provides playback and timing. Avoid adding another playback bridge for the same output.
+4. In **Routing**, connect application outputs 1 and 2 to the chosen left and right channels. To add a microphone, right-click the graph background and select **Add Windows audio bridge…**. Process capture copies the stream. If you hear it twice, check the original output too.
+
+If playback fails, check connections and select **Refresh Windows endpoints**. The engine retains the selected output. **Audio setup → Diagnostic** provides ASIO driver checks and engine reset.
 
 ## Graph profiles
 
@@ -23,4 +32,4 @@ The profiler shows the master clock and clients, callback cost, wait time and ne
 
 Choose PWAR or RTP L24 in the network client configuration. For RTP, use the PipeWire command provided by the interface and check both machines’ addresses and ports.
 
-[1.3.5 release notes](RELEASE_NOTES_v1.3.5.en.md) · [API](API_QUICKSTART.md)
+[Installation](INSTALL.en.md) · [API](API_QUICKSTART.en.md) · [SDK and console](../examples/sdk-console/README.md)

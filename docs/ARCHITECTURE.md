@@ -2,15 +2,11 @@
 
 **Français** | [English](ARCHITECTURE.en.md)
 
-Pour l'évolution ASIO/WASAPI en cours : [guide illustré du moteur commun, des pilotes virtuels et des contraintes du pont](ASIO_WASAPI_GUIDE.md). Le reste de cette page décrit l'architecture ASIO de référence.
+Pour choisir la sortie, consultez le [guide des fonctions](FONCTIONS.md). Le [schéma exploratoire ASIO/WASAPI](ASIO_WASAPI_GUIDE.md) documente aussi des composants envisagés.
 
 ## Objectif
 
-TimoxVasio est un pilote ASIO virtuel Windows x64. La DLL ASIO fournit aux
-applications des canaux virtuels; un moteur distinct transporte et route leur
-audio vers d'autres clients TimoxVasio ou vers un pilote ASIO physique. Le
-pilote physique sélectionné fournit l'horloge maître, la fréquence et la taille
-de bloc effectives.
+Le pilote virtuel ASIO 1.2.8 présente des canaux aux applications Windows x64. Le moteur 1.3.12 transporte les blocs audio et les route vers les autres clients et les périphériques. Un pilote ASIO physique peut imposer sa fréquence et sa taille de bloc au graphe. Un pont WASAPI principal peut aussi assurer la lecture et fournir l’horloge. Une seule source cadence le graphe à la fois.
 
 ## Vue d'ensemble
 
@@ -20,6 +16,8 @@ flowchart LR
     B[Application ASIO B] -->|IASIO / buffers| D
     D <-->|mémoire partagée<br/>jusqu'à 256 canaux par direction| E[TimoxVirtualAsioEngine.exe]
     E -->|callback et buffers ASIO| P[Pilote ASIO physique]
+    E <-->|Ponts WASAPI| W[Périphériques audio Windows]
+    S[Client SDK C++] <-->|Transport v10| E
     C[Interface de contrôle] <-->|HTTP / WebSocket| API[API locale documentée]
     API <--> E
     E -->|profils-graphes enregistrés à la main| F[(profile-graphs.json)]

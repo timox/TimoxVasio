@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.3.12](https://github.com/timox/TimoxVasio/releases/tag/v1.3.12)
+
+- Au premier démarrage, l’[assistant](docs/FONCTIONS.md) propose l’unique pilote ASIO ou demande lequel utiliser. Sans pilote constructeur, l’utilisateur choisit une sortie Windows et confirme l’écoute de deux notes avant de créer le pont WASAPI principal.
+- **Audio setup → Diagnostic** regroupe la réinitialisation du moteur et le diagnostic des pilotes ASIO.
+- [TimoxConsole et le SDK C++ 1.1.0](examples/sdk-console/README.md) sont disponibles comme options indépendantes dans Setup et ensemble dans une archive Windows x64.
+- Interface et moteur 1.3.12, pilote ASIO 1.2.8, API 2.0 et transport audio v10. Le Setup publié ne comprend pas Windows MIDI Services.
+
+[Historique des versions intermédiaires jusqu’à la 1.3.11](https://github.com/timox/TimoxVasio/compare/v1.3.5...v1.3.11)
+
 ## 1.3.5
 
 - Développement client : cible CMake `TimoxVasio::Client` dans `sdk/client`, compilant le transport canonique du moteur (v10), sans copie indépendante. Les clients peuvent épingler une révision du dépôt ; le contrôle HTTP/WebSocket reste décrit par le contrat API.
