@@ -922,6 +922,8 @@ if(WIN32)
     get_target_property(controller_test_sources AudioControllerClockTests SOURCES)
     list(REMOVE_ITEM controller_test_sources "${CMAKE_SOURCE_DIR}/tests/audio_controller_clock_tests.cpp")
     add_executable(AudioControllerWasapiTests tests/audio_controller_wasapi_tests.cpp ${controller_test_sources})
+    target_sources(AudioControllerWasapiTests PRIVATE src/audio_timebase.cpp)
+    target_compile_definitions(AudioControllerWasapiTests PRIVATE TIMOX_ENGINE_MIDI_CLOCK)
     target_include_directories(AudioControllerWasapiTests PRIVATE ${INCLUDE_DIR} ${SRC_DIR} ${CMAKE_SOURCE_DIR}/vendor)
     target_link_libraries(AudioControllerWasapiTests PRIVATE ole32 oleaut32 winmm user32)
     add_executable(AudioControllerNativeTests tests/audio_controller_native_tests.cpp ${controller_test_sources})
@@ -985,7 +987,7 @@ if(WIN32)
     foreach(clock_consumer TimoxVirtualAsioEngine AudioControllerClockTests
             AudioControllerPersistenceTests ApplicationProfilesApiTests AudioControllerWasapiTests WasapiBridgeApiTests SdkProofEngineHarness AudioControllerNativeTests
             ProfileGraphApplyTests LegacyProfileBackupsTests)
-        target_sources(${clock_consumer} PRIVATE src/software_clock_host.cpp
+        target_sources(${clock_consumer} PRIVATE src/software_clock_host.cpp src/wasapi_clock_host.cpp
             src/wasapi_bridge_manager.cpp src/wasapi_bridge.cpp src/wasapi_backend.cpp
             src/wasapi_device_enumerator.cpp src/wasapi_sample_conversion.cpp src/drift_resampler.cpp
             src/wasapi_device_notifications.cpp src/audio_session_notifications.cpp

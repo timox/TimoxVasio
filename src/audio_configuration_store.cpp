@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "audio_configuration_store.h"
+#include "wasapi_master.h"
 #include "software_clock_limits.h"
 
 #include "audio_controller.h"
@@ -20,7 +21,9 @@ constexpr DWORD kMaximumConfigurationBytes = 1024 * 1024;
 
 bool validStoredClock(const AudioControllerConfiguration& configuration) {
     if (configuration.clockSource != AudioClockSource::Asio &&
-        configuration.clockSource != AudioClockSource::Software) return false;
+        configuration.clockSource != AudioClockSource::Software && !IsWasapiMaster(configuration.clockSource)) return false;
+    if (IsWasapiMaster(configuration.clockSource) && (!configuration.physicalDriverId ||
+        WasapiMasterEndpoint(*configuration.physicalDriverId).empty())) return false;
     if ((configuration.physicalDriverId && configuration.physicalDriverId->empty()) ||
         (configuration.sampleRate && !*configuration.sampleRate) ||
         (configuration.bufferFrames && !*configuration.bufferFrames)) return false;
@@ -177,7 +180,7 @@ Json encodeConfiguration(const AudioControllerConfiguration& configuration) {
     }
     return Json{
         {"version", kStoreVersion},
-        {"clockSource", {{"kind", configuration.clockSource == AudioClockSource::Software ? "software" : "asio"}}},
+        {"clockSource", {{"kind", AudioClockName(configuration.clockSource)}}},
         {"physicalDriverId", configuration.physicalDriverId
             ? Json(*configuration.physicalDriverId) : Json(nullptr)},
         {"sampleRate", configuration.sampleRate ? Json(*configuration.sampleRate) : Json(nullptr)},
@@ -224,8 +227,7 @@ bool decodeConfiguration(const Json& value, AudioControllerConfiguration& config
         const auto& source = value["clockSource"];
         if (!source.is_object() || source.size() != 1 || !source.contains("kind") ||
             !source["kind"].is_string()) return false;
-        if (source["kind"] == "software") decoded.clockSource = AudioClockSource::Software;
-        else if (source["kind"] != "asio") return false;
+        if (!ParseClockSource(source["kind"].get<std::string>(), decoded.clockSource)) return false;
     }
     if (value["physicalDriverId"].is_string()) {
         decoded.physicalDriverId = value["physicalDriverId"].get<std::string>();

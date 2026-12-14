@@ -1295,7 +1295,7 @@ MidiApplyResult MidiPatchbay::SetEngineClock(std::optional<double> bpm, const st
     if (!transport.empty() && transport != "start" && transport != "stop" && transport != "continue")
         return {false, "transport must be start, stop or continue"};
     if ((transport == "start" || transport == "continue") && !timebase_->Current().referenceRunning)
-        return {false, "No reference clock is running: start audio on an ASIO driver or on the software clock"};
+        return {false, "No reference clock is running: start audio on an ASIO driver, WASAPI output or the software clock"};
     std::lock_guard<std::mutex> lock(controlMutex_);
     if (!backend_) return {false, unavailableReason_};
     if (source && !source->empty() && !transport.empty())
@@ -1585,7 +1585,8 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot() const {
     const auto mapping = timebase_->Current();
     snapshot.referenceClock.running = mapping.referenceRunning;
     snapshot.referenceClock.source = !mapping.referenceRunning ? "none"
-        : mapping.source == AudioTimebaseSource::Software ? "software" : "asio";
+        : mapping.source == AudioTimebaseSource::Software ? "software"
+        : mapping.source == AudioTimebaseSource::Wasapi ? "wasapi" : "asio";
     snapshot.referenceClock.nominalRate = mapping.nominalRate;
     snapshot.referenceClock.measuredRate = mapping.measuredRate;
     snapshot.referenceClock.driftPpm = mapping.spanSeconds > 0 ? mapping.driftPpm : 0;

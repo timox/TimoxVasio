@@ -53,7 +53,19 @@ jobs:
       - name: Configure isolated software engine
         run: cmake -S . -B build/proof-engine -A x64 -DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF
       - name: Build isolated software engine
-        run: cmake --build build/proof-engine --config Release --target SdkProofEngineHarness
+        run: |
+          cmake --build build/proof-engine --config Release --target SdkProofEngineHarness AudioControllerWasapiTests AudioConfigurationStoreTests WasapiRoutingRuntimeTests --parallel 3 2>&1 | ForEach-Object {
+            Write-Host $_
+            if ($_ -match 'error (C|LNK)[0-9]+') { Write-Host "::error::$_" }
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check master clock selection and WASAPI rendering without hardware
+        run: |
+          & ./build/proof-engine/Release/AudioControllerWasapiTests.exe --master
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./build/proof-engine/Release/WasapiRoutingRuntimeTests.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./build/proof-engine/Release/AudioConfigurationStoreTests.exe
       - name: Exercise SDK clients through the real API and audio graph
         run: node examples/sdk-proof/run.cjs build/proof-engine/Release/SdkProofEngineHarness.exe build/proof-clients/Release --audio-only
       - uses: actions/upload-artifact@v4

@@ -104,7 +104,7 @@ Exemple : **100 ppm d'écart relatif** à 48 kHz représentent **4,8 trames par 
 
 Le SRC (*sample rate converter*, rééchantillonneur) ajuste très légèrement le débit pour maintenir le FIFO près de son niveau cible. Il sert aussi aux conversions 44,1↔48 kHz. La correction de dérive actuellement prévue est bornée à ±0,2 % autour du ratio nominal. Ce n'est pas une garantie de récupération de n'importe quel décrochage.
 
-**Un seul maître cadence le graphe** : horloge ASIO dans le mode matériel, ou horloge logicielle sans carte. Chaque flux WASAPI raccordé suit cette cadence via son pont ; il ne recadence pas le graphe.
+**Un seul maître cadence le graphe.** ASIO reste prioritaire. Sans pilote ASIO externe, la sortie Windows peut fournir la référence en mode partagé ou exclusif. L’horloge logicielle reste disponible pour le routage entre applications. Les ponts suivent la référence choisie.
 
 ### Latence : un coût à mesurer par trajet
 
@@ -158,7 +158,7 @@ En cas de capture refusée, vérifier dans Windows l'accès au microphone pour l
 | Activation Control/API et reconnexion | Implémentées ; GUI vérifiée visuellement avec simulation. Un premier trajet réel ASIO→WASAPI→loopback→ASIO détecte le signal attendu. Mesures prolongées et parcours complet Electron à terminer. |
 | Notre pilote virtuel Windows | Conception et validation du protocole initial disponibles ; aucun endpoint ou pilote noyau encore livré. |
 | Copie audio par processus (process loopback) | Implémentée dans cette branche ; crée une source indépendante à partir du son partagé du processus et de ses enfants, sans remplacer la lecture originale. Qualification réelle complète en attente. |
-| Exclusif et maître WASAPI matériel | Travaux ultérieurs non livrés dans cette tranche. |
+| Sortie WASAPI principale | Partagée par défaut sans ASIO externe, exclusive sur demande. Validation matérielle en attente. |
 
 Mesurer séparément le coût du rééchantillonnage des ponts et les performances du trajet ASIO sans pont.
 

@@ -37,7 +37,27 @@ class AudioFileRecording;
 struct VasioClientSnapshot;
 struct ClientIdentity;
 
-enum class AudioClockSource { Asio, Software };
+enum class AudioClockSource { Asio, Software, WasapiShared, WasapiExclusive };
+
+inline bool IsWasapiMaster(AudioClockSource source) noexcept {
+    return source == AudioClockSource::WasapiShared || source == AudioClockSource::WasapiExclusive;
+}
+inline const char* AudioClockName(AudioClockSource source) noexcept {
+    switch (source) {
+    case AudioClockSource::Asio: return "asio";
+    case AudioClockSource::Software: return "software";
+    case AudioClockSource::WasapiShared: return "wasapiShared";
+    case AudioClockSource::WasapiExclusive: return "wasapiExclusive";
+    default: return "";
+    }
+}
+inline bool ParseClockSource(const std::string& kind, AudioClockSource& result) {
+    for (auto source : {AudioClockSource::Asio, AudioClockSource::Software,
+                        AudioClockSource::WasapiShared, AudioClockSource::WasapiExclusive}) {
+        if (kind == AudioClockName(source)) { result = source; return true; }
+    }
+    return false;
+}
 
 // Channel count announced to every ASIO client that has no override of its own.
 struct DefaultClientChannels {
@@ -177,7 +197,8 @@ public:
         ClockHostFactory clockHostFactory = {},
         WasapiBridge::BackendFactory wasapiBackendFactory = {},
         WasapiBridgeManager::EndpointResolver wasapiEndpointResolver = {},
-        NativeAudioManager::TransportFactory nativeTransportFactory = {});
+        NativeAudioManager::TransportFactory nativeTransportFactory = {},
+        std::function<std::wstring()> firstRunOutput = {});
     ~AudioController();
     AudioController(const AudioController&) = delete;
     AudioController& operator=(const AudioController&) = delete;
@@ -341,6 +362,7 @@ private:
     std::vector<PendingProfile> pendingProfiles_;   // Controller worker only.
     std::deque<std::string> profileProposals_;      // Controller worker only: the last issued, bounded.
     AudioControllerConfiguration desiredConfiguration_;
+    bool automaticPlayback_ = false;
     std::uint64_t configurationRevision_ = 0; // Controller worker only.
     mutable std::mutex churnMutex_;
     ConnectionChurn::Tracker churn_;
@@ -362,6 +384,7 @@ private:
     HANDLE startupEvent_ = nullptr;
     HWND hostWindow_ = nullptr;
     ClockHostFactory clockHostFactory_;
+    std::function<std::wstring()> firstRunOutput_;
     std::unique_ptr<AudioClockHost> physicalHost_;
     AudioClockSource hostClockSource_ = AudioClockSource::Asio;
     std::unique_ptr<AudioRoutingRuntime> runtime_;
@@ -406,6 +429,7 @@ private:
     std::function<void()> statusListener_;
     mutable std::mutex physicalDriversMutex_;
     std::vector<PhysicalAsioDriverInfo> physicalDrivers_;
+    bool NoAsioDriverOnWorker() const;
     void RefreshPhysicalDriversOnWorker();
     void ObserveBridgesLocked();
     void Log(bool error, const std::string& line) const { if (log_) log_(error, line); }

@@ -16,6 +16,8 @@ struct WasapiOpenConfig {
     std::wstring processImagePath;
     std::wstring processName;
     std::int64_t bufferDuration100ns = 0; // 0 requests the shared engine default; maximum one second.
+    bool masterRender = false;
+    bool exclusiveRender = false; // Only the WASAPI master sets this.
 };
 
 struct WasapiStreamInfo {
@@ -86,6 +88,7 @@ public:
     // Invalid frame counts preserve the lease so callers can release correctly.
     virtual HRESULT ReleaseCapture(std::uint32_t framesRead) noexcept = 0;
 
+    virtual HRESULT RenderPosition(std::uint64_t&, std::int64_t&) noexcept { return E_NOTIMPL; }
     virtual HRESULT RenderWritableFrames(std::uint32_t& frames) noexcept = 0;
     virtual HRESULT AcquireRender(std::uint32_t frames, std::uint8_t*& data) noexcept = 0;
     // Release the requested frame count or zero (cancel). Silent submits native
@@ -96,5 +99,5 @@ public:
 
 // Control/worker setup allocation only. Windows shared-mode implementation uses
 // IAudioClient, native GetMixFormat, EVENTCALLBACK and endpoint LOOPBACK only.
-// No automatic conversion, exclusive mode, IAudioClient3 or graph ownership.
+// Exclusive render is opt-in. No automatic conversion or graph ownership.
 std::unique_ptr<IWasapiBackend> CreateWasapiBackend();

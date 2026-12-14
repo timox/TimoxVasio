@@ -32,7 +32,7 @@ WASAPI comble cette séparation.
 | Écouter la visioconférence sur les moniteurs de la carte ASIO | Capture loopback | Sorties de la carte ASIO physique |
 | Envoyer le mix d'un DAW vers une visioconférence | Sorties virtuelles TimoxVasio | Endpoint virtuel TimoxVasio (phase 3, lorsqu'il sera qualifié) |
 | Utiliser le micro d'un casque USB sans pilote ASIO | Périphérique de capture WASAPI | Entrées virtuelles TimoxVasio |
-| Faire tourner TimoxVasio sur un PC sans carte ASIO | Périphérique WASAPI en mode exclusif comme horloge maître | Tout le graphe |
+| Faire tourner TimoxVasio sur un PC sans carte ASIO | Sortie WASAPI partagée ou exclusive comme référence | Tout le graphe |
 
 ## 2. Périmètre et phases
 
@@ -42,7 +42,7 @@ utilisable seule.
 | Phase | Contenu | Horloge | Composant kernel |
 |---|---|---|---|
 | 1 | Ponts WASAPI esclaves : capture, loopback (périphérique ou processus), rendu. La carte ASIO physique reste l'horloge. | ASIO | Aucun |
-| 2 | Pont WASAPI exclusif comme horloge maître. TimoxVasio fonctionne sans pilote ASIO physique. | WASAPI exclusif | Aucun |
+| 2 | Sortie principale WASAPI sans pilote ASIO externe. | WASAPI partagé ou exclusif | Aucun |
 | 3 | Endpoint audio virtuel TimoxVasio visible par Windows comme périphérique de lecture et d'enregistrement. | Inchangée | Pilote KS/PortCls signé |
 
 Ce document décrit la conception cible des phases 1 et 2. L'implémentation
@@ -295,46 +295,14 @@ flux Windows, suspension), le pont vide l'anneau, le remplit de silence
 jusqu'à la consigne et incrémente `resyncs`. Le callback ASIO n'est jamais
 informé : il lit des zéros pendant la reprise.
 
-### 6.2 Rôle `master` (phase 2)
+### 6.2 Sortie principale sans pilote ASIO externe
 
-Un pont `clockRole: "master"` remplace la carte ASIO physique comme source de
-cadence. Conditions :
+Une sortie de lecture peut cadencer le graphe si aucun pilote ASIO externe n’est enregistré. Les ponts restent esclaves. Les applications ASIO ouvrent toujours le pilote virtuel TimoxVasio.
 
-- `shareMode` vaut `exclusive` et `kind` vaut `render` ou `capture` ; un
-  loopback ne peut pas être maître.
-- `physicalDriverId` vaut `null` dans la configuration. Un pilote physique
-  et un pont maître simultanés sont refusés avec `INVALID_CONFIGURATION`.
-- Un seul pont maître. Les autres ponts restent esclaves et se synchronisent
-  sur lui par le mécanisme de 6.1.
-- `sampleRate` et `bufferFrames` de la configuration deviennent la fréquence
-  et la période exclusives demandées à `IAudioClient::Initialize`. La période
-  minimale et l'alignement sont lus avec `GetDevicePeriod` et, après un
-  `AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED`, recalculés comme le prescrit
-  Microsoft. La taille effective est publiée dans `engine.bufferFrames`,
-  comme pour un pilote ASIO qui impose sa taille préférée.
-
-Le moteur abstrait la source de cadence :
-
-```cpp
-// include/clock_host.h
-class ClockHost {
-public:
-    virtual ~ClockHost() = default;
-    virtual bool start(std::uint32_t bufferFrames,
-                       const std::vector<std::uint32_t>& inputChannels,
-                       const std::vector<std::uint32_t>& outputChannels,
-                       PhysicalAsioProcessCallback callback, void* context,
-                       std::string& error) = 0;
-    virtual void stop() noexcept = 0;
-    virtual PhysicalAsioTimingCounters consumeTimingCounters() noexcept = 0;
-};
-```
-
-`PhysicalAsioHost` et `WasapiExclusiveHost` l'implémentent. La signature du
-callback est celle d'aujourd'hui : les entrées et sorties « physiques » du
-graphe sont alors les canaux du pont maître, et `AudioRoutingRuntime` ne
-change pas. Le callback tourne sur le thread du pont maître, enregistré
-auprès de MMCSS en tâche `Pro Audio`.
+- `clockSource.kind` vaut `wasapiShared` ou `wasapiExclusive`. Utiliser le `physicalDriverId` publié dans `physicalDrivers` pour la sortie Windows choisie.
+- Envoyer `sampleRate` et `bufferFrames` à `null`. Le moteur publie le format négocié et la taille de bloc effective.
+- `WasapiClockHost` utilise les événements de rendu pour alimenter la sortie. Les blocs restent fixes pour les clients ASIO. La position et le temps de lecture proviennent de `IAudioClock`.
+- Une capture en boucle de cette même sortie ne peut pas lui être renvoyée directement.
 
 ### 6.3 Latence par défaut et capacité des anneaux
 
@@ -703,7 +671,7 @@ La règle d'interface d'`AGENTS.md` s'applique sans exception.
 | Ponts partagés, loopback de périphérique, rendu, capture | Windows 10 1703 ou Windows 11 (`IAudioClient3` pour les petites périodes ; repli `IAudioClient` sur Windows 10 antérieur) |
 | Loopback par processus | Windows 10 build 20348 ou ultérieur |
 | Mode exclusif | Autorisé dans les propriétés du périphérique Windows (« Autoriser les applications à prendre le contrôle exclusif ») |
-| Pont maître (phase 2) | Même prérequis que le mode exclusif ; aucun pilote ASIO physique sélectionné |
+| Sortie principale (§ 6.2) | Aucun pilote ASIO externe enregistré |
 
 Le moteur doit être initialisé en COM `COINIT_MULTITHREADED` sur le thread
 du pont ; le thread de contrôle existant n'est pas modifié. Les threads de

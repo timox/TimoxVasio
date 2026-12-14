@@ -105,7 +105,7 @@ For example, **100 ppm of relative clock difference** at 48 kHz represents **4.8
 
 The SRC (*sample rate converter*) adjusts the rate slightly to keep the FIFO near its target level. It also handles conversions between 44.1 and 48 kHz. The currently planned drift correction is limited to ±0.2% around the nominal ratio. This does not guarantee recovery from any possible interruption.
 
-**Only one master schedules the graph**: the ASIO clock in hardware mode, or the software clock without a card. Each connected WASAPI stream follows this cadence through its bridge; it does not set the graph clock.
+**Only one master schedules the graph.** ASIO takes priority. Without an external ASIO driver, shared or exclusive Windows playback can supply the reference. Software timing remains available for application routing. Bridges follow the selected reference.
 
 ### Latency: a cost to measure for each path
 
@@ -159,7 +159,7 @@ If capture is denied, check Windows microphone access for the device and desktop
 | Control/API activation and reconnection | Implemented; GUI visually checked with simulation. A first real ASIO→WASAPI→loopback→ASIO path detects the expected signal. Extended measurements and the complete Electron workflow remain to qualify. |
 | Our virtual Windows driver | Design and initial packet validation are available; no endpoint or kernel driver has shipped yet. |
 | App audio copy (process loopback) from shared Windows playback | Implemented in this branch; it creates an independent graph source from a copy of the target process tree's shared audio. Runtime qualification remains. It does not include ASIO or WASAPI-exclusive streams, and the process list does not identify which API an application selected. |
-| Exclusive mode, WASAPI hardware master | Later work, not delivered in this increment. |
+| WASAPI playback master | Shared by default without external ASIO, exclusive on request. Hardware validation pending. |
 
 Measure the cost of resampling in the bridges separately from ASIO performance with bridges disabled.
 

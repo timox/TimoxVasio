@@ -58,7 +58,7 @@ test('clicking content keeps help open while Close and the backdrop dismiss it',
 });
 
 test.each([
-    ['clock', 'not MIDI tempo', 'WASAPI is not a selectable master'],
+    ['clock', 'not MIDI tempo', 'Windows playback (WASAPI) can supply the clock'],
     ['wasapi', 'audio disabled', 'not bit-perfect'],
     ['asio', 'autonomous virtual ASIO driver', 'opens ASIO again'],
     ['performance', 'all logical processors', 'End-to-end latency is not measured'],

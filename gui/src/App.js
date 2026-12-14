@@ -53,7 +53,10 @@ function App() {
     const midiPatchbayAvailable = apiState?.capabilities?.midiPatchbay === true && engineClient.supports('getMidi');
     const { darkMode, toggleTheme } = useAppTheme();
     useEffect(() => { document.title = applicationProductName; }, []);
-    const softwareClock = configuration?.clockSource?.kind === 'software';
+    const clockKind = configuration?.clockSource?.kind || 'asio';
+    const softwareClock = clockKind === 'software';
+    const wasapiClock = clockKind === 'wasapiShared' || clockKind === 'wasapiExclusive';
+    const invalidWasapiOutput = wasapiClock && !configuration.physicalDriverId?.startsWith('wasapi-');
     const runningSoftwareClock = engine?.clockSource?.kind === 'software';
     const routingCapabilities = apiState?.capabilities?.routing;
     const endpointIndex = useMemo(() => indexAudioEndpoints(apiState), [apiState]);
@@ -464,16 +467,22 @@ function App() {
         finally { setApplying(false); }
     };
     const applyConfigurationDraft = () => applyConfiguration({
-        hardwareTransfer, invalidSoftwareFormat: invalidSoftwareFormat || invalidClientChannels, incompatiblePhysicalRoutes, onApplied: async () => {}
+        hardwareTransfer, invalidSoftwareFormat: invalidSoftwareFormat || invalidWasapiOutput || invalidClientChannels, incompatiblePhysicalRoutes, onApplied: async () => {}
     });
 
     const physicalDrivers = apiState?.physicalDrivers || [];
+    const windowsOutputs = physicalDrivers.filter(driver => driver.id.startsWith('wasapi-'));
+    const asioDrivers = physicalDrivers.filter(driver => !driver.id.startsWith('wasapi-'));
     const selectPhysicalDriver = driverId => updateDraft(current => ({
-        ...current, ...(current.clockSource ? { clockSource: { kind: 'asio' } } : {}),
+        ...current, ...(current.clockSource ? { clockSource: {
+            kind: driverId?.startsWith('wasapi-') ? (wasapiClock ? clockKind : 'wasapiShared') : 'asio'
+        } } : {}),
         physicalDriverId: driverId || null, sampleRate: null, bufferFrames: null
     }));
     const selectClockSource = kind => updateDraft(current => ({ ...current, clockSource: { kind },
-        physicalDriverId: kind === 'software' ? null : engine?.physicalDriverId || null,
+        physicalDriverId: kind === 'software' ? null : kind === 'asio'
+            ? asioDrivers.find(driver => driver.id === engine?.physicalDriverId)?.id || null
+            : windowsOutputs.find(driver => driver.id === current.physicalDriverId)?.id || windowsOutputs[0]?.id || null,
         sampleRate: kind === 'software' ? 48000 : null,
         bufferFrames: kind === 'software' ? 256 : null }));
     const dormantPhysicalRoutes = softwareClock ? (configuration?.routes || []).filter(route =>
@@ -502,7 +511,7 @@ function App() {
     const transferTarget = physicalDrivers.find(driver => driver.id === hardwareTransfer?.targetDriverId);
     const transferMissingPorts = hardwareTransfer && transferTarget?.capabilitiesKnown
         ? transferRoutesToDriver(hardwareTransfer.routes, transferTarget, endpointIndex).missing : [];
-    const clockSourceChangePending = softwareClock !== runningSoftwareClock;
+    const clockSourceChangePending = clockKind !== (engine?.clockSource?.kind || 'asio');
     const physicalDriverChangePending = configuration?.physicalDriverId !== engine?.physicalDriverId || clockSourceChangePending;
     const availableRates = selectedPhysical?.sampleRates || [];
     const bufferSizes = suggestedBufferSizes(selectedPhysical?.bufferSizes);
@@ -860,7 +869,7 @@ function App() {
                                     <small>From publication to reading the same complete block; not acoustic latency.</small>
                                     <small>Discarded blocks: {client.ringWaitDiscardedBlocks}</small>
                                 </div>) : <span>—</span>}</div></li>
-                        <li><strong>{runningSoftwareClock ? 'Application inputs receive the routed block' : 'Physical ASIO driver receives the block'}</strong><span>{runningSoftwareClock ? 'The engine delivers the routed samples through virtual application channels.' : 'The routed output is handed to the selected card; hardware conversion adds its own delay.'}</span>
+                        <li><strong>{runningSoftwareClock ? 'Application inputs receive the routed block' : engine?.clockSource?.kind?.startsWith('wasapi') ? 'Windows output receives the block' : 'Physical ASIO driver receives the block'}</strong><span>{runningSoftwareClock ? 'The engine delivers the routed samples through virtual application channels.' : 'The routed output is handed to the selected card; hardware conversion adds its own delay.'}</span>
                             <div className="stage-measurements">
                                 {stageDuration('Client read', hasApplicationPath ? measurementWindow?.physical.clientRead : null)}
                                 {stageDuration('Routing', hasApplicationPath ? measurementWindow?.physical.routing : null)}
@@ -950,11 +959,16 @@ function App() {
                 {activeView === 'configuration' && <section className="section setup-physical setup-panel" id="setup-clock" role="tabpanel" aria-labelledby="setup-tab-clock" hidden={setupTab !== 'clock'}>
                     <div className="setup-heading"><div><h2>Master audio clock</h2></div>
                         <span className={`setup-state ${physicalSettingsPending ? 'pending' : 'applied'}`}>{physicalSettingsPending ? 'Changes pending' : engine?.physicalDriverId || runningSoftwareClock ? 'Configured' : 'No driver selected'}</span></div>
-                    <p className="setup-description">Master audio timing · MIDI Clock is separate.</p>
+                    <p className="setup-description">The audio clock also provides the timing reference for MIDI Clock.</p>
                     <div className="clock-settings">
                     <label className="field">Clock source<select aria-label="Clock source" disabled={configurationLocked || !!hardwareTransfer}
-                        value={softwareClock ? 'software' : 'asio'} onChange={event => selectClockSource(event.target.value)}>
-                        <option value="asio">Physical ASIO driver</option><option value="software">Software clock (no audio card required)</option>
+                        value={clockKind} onChange={event => selectClockSource(event.target.value)}>
+                        <option value="asio">Physical ASIO driver</option>
+                        {((!asioDrivers.length && windowsOutputs.length > 0) || wasapiClock) && <>
+                            <option value="wasapiShared">Windows playback (WASAPI shared)</option>
+                            <option value="wasapiExclusive">Windows playback (WASAPI exclusive)</option>
+                        </>}
+                        <option value="software">Software clock (no audio card required)</option>
                     </select></label>
                     {clockSourceChangePending && !incompatiblePhysicalRoutes.length && <button type="button" onClick={keepRunningPhysicalDriver}>Keep running clock</button>}
                     {(engine?.physicalDriverId || runningSoftwareClock) && <div className="analysis-actions engine-reset-action"><button type="button" className="engine-reset"
@@ -968,8 +982,20 @@ function App() {
                             disabled={configurationLocked} value={configuration.bufferFrames ?? ''} onChange={event => updateConfiguration('bufferFrames', Number(event.target.value))} /></label>
                         <p className="hint">Routes between ASIO applications run without a physical audio card. Default: 48000 Hz / 256 frames.</p>
                         {invalidSoftwareFormat && <p role="alert">Use an integer rate from {rateLimits.minimum} to {rateLimits.maximum} Hz and quantum from {quantumLimits.minimum} to {quantumLimits.maximum} frames.</p>}
+                    </> : wasapiClock ? <>
+                        <label className="field">Windows playback device
+                            <select aria-label="Windows playback device" disabled={configurationLocked || !!hardwareTransfer}
+                                value={selectedPhysical?.id || ''} onChange={event => selectPhysicalDriver(event.target.value)}>
+                                {!selectedPhysical && <option value="">Select an available output</option>}
+                                {windowsOutputs.map(driver => <option key={driver.id} value={driver.id}>{driver.name}</option>)}
+                            </select>
+                        </label>
+                        <p className="hint">Windows sets the sample rate and block size.
+                            {!physicalDriverChangePending && engine?.sampleRate && ` ${engine.sampleRate} Hz / ${engine.bufferFrames} frames.`}
+                            {clockKind === 'wasapiExclusive' && ' Exclusive access prevents other applications from playing directly on this output.'}
+                        </p>
                     </> : <p className="hint">ASIO master: {selectedPhysical?.name || 'No driver selected'}. <button type="button" onClick={() => setSetupTab('asio')}>Choose ASIO driver</button></p>}
-                    {configuration?.physicalDriverId && <>
+                    {!wasapiClock && configuration?.physicalDriverId && <>
                         <label className="field">Physical sample rate
                             <select disabled={configurationLocked} value={configuration.sampleRate || ''} onChange={event => updateConfiguration('sampleRate', event.target.value ? Number(event.target.value) : null)}>
                                 <option value="">Current driver rate</option>
@@ -990,14 +1016,35 @@ function App() {
 
                 {activeView === 'configuration' && <section className="section setup-profiles setup-panel" id="setup-asio" role="tabpanel" aria-labelledby="setup-tab-asio" hidden={setupTab !== 'asio'}>
                     <h2>ASIO devices</h2>
+                    {Array.isArray(apiState?.physicalDrivers) && !asioDrivers.length ? <div className="notice" role="region" aria-label="Windows audio setup">
+                        <strong>No external ASIO driver detected</strong>
+                        {wasapiClock && engine?.state === 'running' && !physicalDriverChangePending
+                            ? <p>{runningPhysical?.name || 'Windows playback'} is driving the engine. Select TimoxVasio in your ASIO application.</p>
+                            : <p>{windowsOutputs.length ? 'Choose a Windows output and apply the configuration to start the engine.'
+                                : 'Connect a Windows playback device to use it as the master clock.'}</p>}
+                        <p>For a microphone or an app without ASIO, open Routing, right-click the graph background and choose <strong>Add Windows audio bridge…</strong>. A process copy keeps the original playback active.</p>
+                        <div className="analysis-actions">
+                            {windowsOutputs.length > 0 && <button type="button" disabled={configurationLocked || !!hardwareTransfer}
+                                onClick={() => {
+                                    if (!wasapiClock) selectClockSource('wasapiShared');
+                                    setSetupTab('clock');
+                                }}>Choose Windows output</button>}
+                            <button type="button" disabled={configurationLocked || !!hardwareTransfer}
+                                onClick={() => {
+                                    setActiveView('channels');
+                                    refreshBridgeInventory();
+                                }}>Open Routing for WASAPI</button>
+                        </div>
+                    </div> : <>
                     <p className="setup-description">Choose the physical interface used by the routing engine.</p>
-                    {softwareClock ? <p>Software clock selected. <button type="button" onClick={() => setSetupTab('clock')}>Configure master clock</button></p> :
+                    {(softwareClock || wasapiClock) ? <p>{softwareClock ? 'Software clock' : 'Windows playback'} selected. <button type="button" onClick={() => setSetupTab('clock')}>Configure master clock</button></p> :
                         incompatiblePhysicalRoutes.length > 0 ? <p className="hint">Choose the replacement driver in the warning above, or keep the running driver.</p> :
                         <label className="field">Selected driver<select aria-label="Physical ASIO driver" disabled={configurationLocked} value={configuration?.physicalDriverId || ''}
                             onChange={event => selectPhysicalDriver(event.target.value)}><option value="">None (engine stopped)</option>
-                            {physicalDrivers.map(driver => <option key={driver.id} value={driver.id}>{driver.name}</option>)}
+                            {asioDrivers.map(driver => <option key={driver.id} value={driver.id}>{driver.name}</option>)}
                         </select></label>}
-                    {!softwareClock && <p className="hint">Set sample rate and block size in <button type="button" onClick={() => setSetupTab('clock')}>Clock</button>.</p>}
+                    {!softwareClock && !wasapiClock && <p className="hint">Set sample rate and block size in <button type="button" onClick={() => setSetupTab('clock')}>Clock</button>.</p>}
+                    </>}
                     <div className="setup-heading"><div><h3>ASIO client channels</h3></div></div>
                     <p className="setup-description">Channels each ASIO application opens by default. A profile applied by hand can impose others.</p>
                     {configuration?.defaultClientChannels && <div className="clock-settings">
@@ -1162,7 +1209,7 @@ function App() {
                     }} />}
                 {activeView === 'configuration' && <div className="analysis-actions setup-footer">{configurationDirty && <>
                     <button className="apply-configuration" onClick={applyConfigurationDraft}
-                        disabled={!apiState || !configuration || configurationLocked || !!hardwareTransfer || invalidSoftwareFormat || invalidClientChannels || incompatiblePhysicalRoutes.length > 0}>Apply configuration</button>
+                        disabled={!apiState || !configuration || configurationLocked || !!hardwareTransfer || invalidSoftwareFormat || invalidWasapiOutput || invalidClientChannels || incompatiblePhysicalRoutes.length > 0}>Apply configuration</button>
                     <button type="button" className="discard-draft" onClick={discardDraft}
                         disabled={configurationLocked || !!hardwareTransfer}>Discard pending edits</button>
                 </>}

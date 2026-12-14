@@ -57,6 +57,15 @@ I wanted to route Mixxx and Renoise into SuperCollider on Windows, each on its o
 
 So I wrote a driver that each application sees as a normal ASIO device, plus an engine that does the routing and can be controlled through an API.
 
+## PCs without an external ASIO driver (development branch)
+
+On first launch with no saved settings, TimoxVasio starts on the default Windows output in shared mode. Select **TimoxVasio** in your ASIO application. Its first two outputs connect to the speakers until you save your own routing.
+
+- **Audio setup → ASIO → Choose Windows output** selects different speakers or headphones. Click **Apply configuration** to start playback. Exclusive mode reserves the output.
+- To connect a microphone or copy playback from an app without ASIO, click **Open Routing for WASAPI**, right-click the graph background and choose **Add Windows audio bridge…**. The original keeps playing, so avoid sending the copy back to the same speakers.
+
+An installed external ASIO driver takes priority even when idle. Open failures never trigger a switch.
+
 ## How it works
 
 ```text
@@ -106,7 +115,7 @@ Since 1.3.4, routing changes apply immediately, with no **Apply configuration** 
 
 - **Windows 10 or 11 x64** and **64-bit ASIO applications**. Administrator rights are required to install and register the virtual driver.
 - **Microsoft Visual C++ v14 Redistributable (x64)**. Install or update the runtime before running Setup. Driver 1.2.8 loads `MSVCP140.dll`, `VCRUNTIME140.dll` and `VCRUNTIME140_1.dll` when an ASIO application opens it. [Download the x64 runtime from Microsoft](https://aka.ms/vc14/vc_redist.x64.exe).
-- **Physical audio I/O** requires an audio interface with its manufacturer's x64 ASIO driver installed. For routing between applications only, TimoxVasio also offers a software clock.
+- **Physical ASIO I/O** requires an audio interface with its manufacturer's x64 ASIO driver installed. For routing between applications only, TimoxVasio also offers a software clock.
 - **Optional modules** have their own requirements. SSL 12 Direct Control requires an SSL 12 and the 64-bit FTDI D2XX driver on Windows. PWAR requires a Linux machine running PipeWire and the PWAR relay.
 
 Download the Windows x64 Setup and `SHA256SUMS.txt` from the [latest release](https://github.com/timox/TimoxVasio/releases/latest). The Setup installs the interface, the engine and the ASIO driver. The driver is also published as a separate archive.

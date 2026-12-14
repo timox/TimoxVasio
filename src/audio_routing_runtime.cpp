@@ -1,4 +1,5 @@
 #include "audio_routing_runtime.h"
+#include "wasapi_master.h"
 #include "spsc_audio_ring.h"
 #include "native_audio_backend.h"
 
@@ -222,13 +223,17 @@ std::unique_ptr<AudioRoutingRuntime> AudioRoutingRuntime::Create(AudioRoutingLay
             bridgeEndpoints.emplace(id, &binding);
         }
     }
+    const auto masterOutput = WasapiMasterEndpoint(layout.physicalDriverId);
     for (const auto& route : layout.routes) {
         const auto source = bridgeEndpoints.find(route.sourceEndpointId);
         const auto destination = bridgeEndpoints.find(route.destinationEndpointId);
-        if (source != bridgeEndpoints.end() && destination != bridgeEndpoints.end() &&
-            source->second->endpointLoopback &&
-            destination->second->io->Format().direction == WasapiBridgeDirection::Render &&
-            source->second->resolvedEndpointId == destination->second->resolvedEndpointId) {
+        if (source == bridgeEndpoints.end() || !source->second->endpointLoopback) continue;
+        const auto& captured = source->second->resolvedEndpointId;
+        if ((!masterOutput.empty() && captured == masterOutput &&
+                route.destinationEndpointId.rfind("physical:" + layout.physicalDriverId + ":output:", 0) == 0) ||
+            (destination != bridgeEndpoints.end() &&
+                destination->second->io->Format().direction == WasapiBridgeDirection::Render &&
+                captured == destination->second->resolvedEndpointId)) {
             error = "Direct endpoint loopback to its own render device is not supported";
             return {};
         }

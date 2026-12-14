@@ -145,6 +145,8 @@ test('widgets are kept in local storage and invalid data is ignored', () => {
 });
 
 test('the reference clock label names the sound card or software clock frequency and drift', () => {
+    expect(referenceClockLabel({ source: 'wasapi', nominalSampleRate: 48000, driftPpm: null }))
+        .toBe('Reference clock: WASAPI playback 48000 Hz, measuring…');
     expect(referenceClockLabel({ source: 'none' })).toBe('Reference clock: not running (start audio)');
     expect(referenceClockLabel({ source: 'asio', nominalSampleRate: 48000, driftPpm: null })).toBe('Reference clock: sound card 48000 Hz, measuring…');
     expect(referenceClockLabel({ source: 'asio', measuredSampleRate: 47999.04, driftPpm: -20 }))
