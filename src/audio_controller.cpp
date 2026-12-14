@@ -1033,6 +1033,13 @@ AudioControllerResult AudioController::ResetAudio() {
                 Sleep(300);
             }
             if (result.success) {audioStoppedByCommand_ = false;ReconcileNativeOnWorker();}
+            else {
+                // The previous runtime is gone: never leave a stale « running » state behind.
+                auto failed = Snapshot();
+                failed.state = "error";
+                failed.lastError = result.error;
+                SetStatus(failed);
+            }
             return result;
         });
     } catch (const std::exception& exception) {
@@ -1047,10 +1054,10 @@ std::vector<AsioDriverDiagnosticStep> AudioController::DiagnoseDriver(const std:
             if (id.empty() || id.rfind("wasapi-", 0) == 0)
                 return std::vector<AsioDriverDiagnosticStep>{{"Physical ASIO driver", false,
                     id.empty() ? "no physical ASIO driver is configured" : "the clock is a Windows output, not an ASIO driver"}};
-            const auto status = Snapshot();
-            const bool inUse = hostClockSource_ == AudioClockSource::Asio && status.state == "running" &&
-                status.physicalDriverId == id;
-            return DiagnoseAsioDriver(std::wstring(id.begin(), id.end()), hostWindow_, inUse);
+            // The engine holds the driver as soon as its session is open, running or idle: never init() it twice.
+            const std::wstring wide(id.begin(), id.end());
+            const bool inUse = physicalHost_ && _wcsicmp(physicalHost_->openDriverId().c_str(), wide.c_str()) == 0;
+            return DiagnoseAsioDriver(wide, hostWindow_, inUse);
         }, {{"Diagnosis", false, "the audio thread did not answer within 5 s"}});
     } catch (const std::exception& exception) {
         return {{"Diagnosis", false, exception.what()}};

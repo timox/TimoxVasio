@@ -133,6 +133,7 @@ void resolveKnownPhysicalChannelNames(const std::string& driverName,
 struct PhysicalAsioHost::Session {
     AsioDriverList drivers;
     int driverIndex = -1;
+    std::wstring driverId;
     std::string physicalDriverName;
     IASIO* driver = nullptr;
     bool initialized = false;
@@ -502,6 +503,7 @@ bool PhysicalAsioHost::open(const std::wstring& id, void* systemHandle,
     for (const auto rate : candidates)
         if (pending->driver->canSampleRate(rate) == ASE_OK) capabilities.supportedSampleRates.push_back(rate);
 
+    pending->driverId = id;
     session_ = std::move(pending);
     return true;
 }
@@ -816,6 +818,8 @@ void PhysicalAsioHost::stop() noexcept {
 
 // Closing also unloads driver DLLs that no longer have objects: the next open() loads a fresh copy,
 // as a newly started process would, instead of reusing the state of a driver that failed.
+std::wstring PhysicalAsioHost::openDriverId() const { return session_ ? session_->driverId : std::wstring(); }
+
 void PhysicalAsioHost::close() noexcept {
     session_.reset();
     CoFreeUnusedLibrariesEx(0, 0);

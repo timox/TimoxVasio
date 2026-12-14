@@ -277,6 +277,11 @@ ipcMain.handle('api:set-diagnostic-level', async (_event, level) => (await getAp
 ipcMain.handle('api:execute-command', async (_event, command) => (await getApiClient()).sendCommand(command));
 // Restart engine: stop the engine process, whoever started it, then launch a fresh one.
 ipcMain.handle('engine:restart', async () => {
+    // A forced kill skips the WAV finalization: stop an active recording first, through the engine.
+    try {
+        const client = await getApiClient();
+        await client.sendCommand({ id: `restart-recording-${Date.now()}`, command: 'audio.recording.stop' });
+    } catch { /* no active recording, or engine not answering: nothing more can be saved */ }
     engineStopping = true;
     try {
         if (apiClient) apiClient.close();

@@ -40,6 +40,7 @@ public:
                PhysicalAsioProcessCallback callback, void* context, std::string& error) override;
     void stop() noexcept override;
     void close() noexcept override;
+    std::wstring openDriverId() const override;
 
 private:
     struct Session;
