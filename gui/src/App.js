@@ -24,6 +24,7 @@ import ProfileCatalogDialog from './ProfileCatalogDialog';
 import ProfileSaveDialog, { graphProfileCandidates } from './ProfileSaveDialog';
 import ProfileApplyDialog from './ProfileApplyDialog';
 import ClientChannelsDialog from './ClientChannelsDialog';
+import DriverDiagnosisDialog from './DriverDiagnosisDialog';
 import BufferTimingDiagram from './BufferTimingDiagram';
 import GraphProfiler from './GraphProfiler';
 import AnalysisTimeline, { LineChart } from './AnalysisTimeline';
@@ -100,6 +101,7 @@ function App() {
     const [diagnosticsError, setDiagnosticsError] = useState('');
     const [diagnosticsLoading, setDiagnosticsLoading] = useState(false);
     const [engineAction, setEngineAction] = useState('');
+    const [diagnosisOpen, setDiagnosisOpen] = useState(false);
     const [consoleMode, setConsoleMode] = useState('websocket');
     const [consoleCommand, setConsoleCommand] = useState('engine.start');
     const [consoleRequest, setConsoleRequest] = useState(() => JSON.stringify({
@@ -974,7 +976,16 @@ function App() {
                     {(engine?.physicalDriverId || runningSoftwareClock) && <div className="analysis-actions engine-reset-action"><button type="button" className="engine-reset"
                         disabled={!!engineAction || applying || configurationLocked}
                         onClick={() => manageEngine('reset')}>{engineAction === 'reset' ? 'Restarting clock…' : runningSoftwareClock ? 'Reset software clock' : 'Reset physical driver'}</button>
-                        <span className="hint">Briefly interrupts audio and reopens the last saved configuration; saved connections are kept.</span></div>}
+                        <span className="hint">Briefly interrupts audio, unloads the driver and reopens the last saved configuration; saved connections are kept.</span></div>}
+                    {configuration?.physicalDriverId && !configuration.physicalDriverId.startsWith('wasapi-') &&
+                        <div className="analysis-actions engine-reset-action"><button type="button" className="driver-diagnose"
+                            disabled={!!engineAction} onClick={() => setDiagnosisOpen(true)}>Diagnose driver</button>
+                            <span className="hint">Checks the driver step by step and offers to reset it or restart the engine.</span></div>}
+                    {diagnosisOpen && <DriverDiagnosisDialog
+                        diagnose={() => engineClient.diagnoseDriver(configuration?.physicalDriverId)}
+                        resetDriver={async () => { await engineClient.resetAudio(); await refreshState(); }}
+                        restartEngine={async () => { await engineClient.restartEngine(); await refreshState(); }}
+                        onClose={() => setDiagnosisOpen(false)} />}
                     {softwareClock ? <>
                         <label className="field">Software sample rate (Hz)<input aria-label="Software sample rate" type="number" min={rateLimits.minimum} max={rateLimits.maximum} step="1"
                             disabled={configurationLocked} value={configuration.sampleRate ?? ''} onChange={event => updateConfiguration('sampleRate', Number(event.target.value))} /></label>

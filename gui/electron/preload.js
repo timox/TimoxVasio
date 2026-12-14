@@ -53,6 +53,8 @@ contextBridge.exposeInMainWorld('vasio', {
     startPwarClient: settings => command('pwar.client.start', settings),
     stopPwarClient: () => command('pwar.client.stop'),
     resetAudio: () => command('engine.reset'),
+    diagnoseDriver: driverId => command('driver.diagnose', driverId ? { driverId } : undefined),
+    restartEngine: () => ipcRenderer.invoke('engine:restart'),
     setPerformanceMeasurements: enabled => command('performance.measurements.set', { enabled }),
     startTestSignal: () => command('audio.testSignal.start'),
     stopTestSignal: () => command('audio.testSignal.stop'),

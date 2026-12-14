@@ -31,3 +31,21 @@ test('engine process keeps running when its launcher exits', async () => {
         process.kill(pid);
     }
 });
+
+test('killEngine stops every engine by image name and reports success', async () => {
+    const { EventEmitter } = require('node:events');
+    const { killEngine } = require('./engine-process');
+    let call;
+    const run = (command, args, options) => {
+        call = { command, args, options };
+        const child = new EventEmitter();
+        setImmediate(() => child.emit('exit', 0));
+        return child;
+    };
+    assert.equal(await killEngine(run), true);
+    assert.equal(call.command, 'taskkill');
+    assert.deepEqual(call.args, ['/IM', 'TimoxVirtualAsioEngine.exe', '/F']);
+    assert.equal(call.options.windowsHide, true);
+    const failing = () => { const child = new EventEmitter(); setImmediate(() => child.emit('error', new Error('no taskkill'))); return child; };
+    assert.equal(await killEngine(failing), false);
+});

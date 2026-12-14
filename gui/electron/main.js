@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { randomUUID } = require('node:crypto');
-const { launchEngine, releaseEngine } = require('./engine-process');
+const { launchEngine, releaseEngine, killEngine } = require('./engine-process');
 const { writeSsl360Log, readSsl360Log } = require('./ssl360-processes');
 const { createSsl12Ownership } = require('./ssl12-ownership');
 const { discoverEngine } = require('./engine-discovery');
@@ -275,6 +275,31 @@ ipcMain.handle('api:get-diagnostics', async (_event, limit = 200) => {
 });
 ipcMain.handle('api:set-diagnostic-level', async (_event, level) => (await getApiClient()).setDiagnosticLevel(level));
 ipcMain.handle('api:execute-command', async (_event, command) => (await getApiClient()).sendCommand(command));
+// Restart engine: stop the engine process, whoever started it, then launch a fresh one.
+ipcMain.handle('engine:restart', async () => {
+    // A forced kill skips the WAV finalization: stop an active recording first, through the engine.
+    // Bounded: a hung engine (the very case for a restart) must not block the recovery.
+    try {
+        const client = await getApiClient();
+        let timer;
+        await Promise.race([
+            client.sendCommand({ id: `restart-recording-${Date.now()}`, command: 'audio.recording.stop' }),
+            new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error('timeout')), 3000); })
+        ]).finally(() => clearTimeout(timer));
+    } catch { /* no active recording, or engine not answering within 3 s: the recording may be truncated */ }
+    engineStopping = true;
+    try {
+        if (apiClient) apiClient.close();
+        apiClient = null;
+        await killEngine();
+        for (let wait = 0; wait < 50 && engineProcess; wait++) await new Promise(resolve => setTimeout(resolve, 100));
+        engineProcess = null;
+        apiPort = undefined;
+    } finally { engineStopping = false; }
+    await startEngine();
+    await getApiClient();
+    return { restarted: true };
+});
 ipcMain.handle('audio:recording-choose-path', async () => {
     if (!mainWindow || mainWindow.isDestroyed()) return null;
     const defaultName = `TimoxVasio-${new Date().toISOString().replace(/[:.]/g, '-')}.wav`;

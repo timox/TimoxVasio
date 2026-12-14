@@ -102,6 +102,8 @@ public:
                AudioClockProcessCallback callback, void* context, std::string& error) = 0;
     virtual void stop() noexcept = 0;
     virtual void close() noexcept = 0;
+    // Identifier of the driver this host currently holds open (initialized), empty when none.
+    virtual std::wstring openDriverId() const { return {}; }
 
 };
 
