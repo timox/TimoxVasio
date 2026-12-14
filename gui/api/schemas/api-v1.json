@@ -18,6 +18,7 @@
     { "$ref": "#/definitions/driverDiagnoseCommand" },
     { "$ref": "#/definitions/correlationStartCommand" },
     { "$ref": "#/definitions/correlationStopCommand" },
+    { "$ref": "#/definitions/wasapiOutputTestCommand" },
     { "$ref": "#/definitions/testSignalStartCommand" },
     { "$ref": "#/definitions/testSignalStopCommand" },
     { "$ref": "#/definitions/recordingStartCommand" },
@@ -1628,6 +1629,18 @@
       "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "command": { "const": "audio.correlation.stop" } },
       "additionalProperties": false
     },
+    "wasapiOutputTestCommand": {
+      "type": "object", "additionalProperties": false, "required": ["id", "command", "payload"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "command": { "const": "wasapi.output.test" },
+        "payload": {
+          "type": "object", "additionalProperties": false, "required": ["driverId"],
+          "properties": { "driverId": { "type": "string", "pattern": "^wasapi-([0-9a-f]{4})+$", "maxLength": 16391 } }
+        }
+      },
+      "description": "Plays two quiet notes on an active Windows playback ID from physicalDrivers in shared mode. Returns result.driverId after playback. Does not change routes or configuration."
+    },
     "testSignalStartCommand": {
       "type": "object", "required": ["id", "command"],
       "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "command": { "const": "audio.testSignal.start" } },
@@ -1786,6 +1799,7 @@
         { "$ref": "#/definitions/engineResetCommand" },
         { "$ref": "#/definitions/correlationStartCommand" },
         { "$ref": "#/definitions/correlationStopCommand" },
+        { "$ref": "#/definitions/wasapiOutputTestCommand" },
         { "$ref": "#/definitions/testSignalStartCommand" },
         { "$ref": "#/definitions/testSignalStopCommand" },
         { "$ref": "#/definitions/recordingStartCommand" },

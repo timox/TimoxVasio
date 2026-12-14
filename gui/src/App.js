@@ -15,6 +15,7 @@ import MidiWorkspace from './MidiWorkspace';
 import RoutingPatchbay, { TEST_SIGNAL_SOURCE_ID } from './RoutingPatchbay';
 import NativeAudioDialog from './NativeAudioDialog';
 import PwarDialog from './PwarDialog';
+import { SetupAssistant, useSetupAssistant, OutputTest, useOutputTest, UnavailableOutputs } from './AudioSetupAssistant';
 import WasapiDeviceTree from './WasapiDeviceTree';
 import WasapiProcessList from './WasapiProcessList';
 import WasapiEndpointPicker from './WasapiEndpointPicker';
@@ -62,6 +63,11 @@ function App() {
     const windowsOutputs = physicalDrivers.filter(driver => driver.id.startsWith('wasapi-'));
     const asioDrivers = physicalDrivers.filter(driver => !driver.id.startsWith('wasapi-'));
     const invalidWasapiOutput = wasapiClock && !windowsOutputs.some(driver => driver.id === configuration.physicalDriverId);
+    const assistant = useSetupAssistant({ apiState, engine, configurationDirty });
+    const outputTest = useOutputTest(wasapiClock && !invalidWasapiOutput ? configuration.physicalDriverId : null);
+    const needsOutputTest = wasapiClock && configuration.physicalDriverId !== engine?.physicalDriverId &&
+        outputTest.phase !== 'confirmed';
+    const blockOutputApply = invalidWasapiOutput || needsOutputTest || outputTest.phase === 'playing';
     const runningSoftwareClock = engine?.clockSource?.kind === 'software';
     const runningWasapiClock = engine?.clockSource?.kind?.startsWith('wasapi');
     const routingCapabilities = apiState?.capabilities?.routing;
@@ -413,7 +419,7 @@ function App() {
             : `${result.routes.length} hardware ${result.routes.length === 1 ? 'connection' : 'connections'} transferred to ${driver.name}.`);
     };
     const migrateHardwareConnections = async () => {
-        if (!configuration?.physicalDriverId || configurationLocked || !incompatiblePhysicalRoutes.length) return;
+        if (blockOutputApply || !configuration?.physicalDriverId || configurationLocked || !incompatiblePhysicalRoutes.length) return;
         setApplying(true);
         setNotice('Saving the existing audio configuration before opening the selected driver…');
         try {
@@ -475,7 +481,7 @@ function App() {
         finally { setApplying(false); }
     };
     const applyConfigurationDraft = () => applyConfiguration({
-        hardwareTransfer, invalidSoftwareFormat: invalidSoftwareFormat || invalidWasapiOutput || invalidClientChannels, incompatiblePhysicalRoutes, onApplied: async () => {}
+        hardwareTransfer, invalidSoftwareFormat: invalidSoftwareFormat || blockOutputApply || invalidClientChannels, incompatiblePhysicalRoutes, onApplied: async () => {}
     });
 
     const selectPhysicalDriver = driverId => updateDraft(current => ({
@@ -491,6 +497,7 @@ function App() {
         sampleRate: kind === 'software' ? 48000 : null,
         bufferFrames: kind === 'software' ? 256 : null }));
     const openPrimaryBridge = () => {
+        if (assistant.stage) assistant.setStage('windows');
         if (!wasapiClock) selectClockSource('wasapiShared');
         setWasapiTab('devices');
         setSetupTab('wasapi');
@@ -932,7 +939,7 @@ function App() {
                         {physicalDrivers.every(driver => driver.id === engine?.physicalDriverId) &&
                             <p>No other physical ASIO driver is detected. Connect or install the replacement driver first.</p>}
                         <div className="driver-change-actions">
-                            <button type="button" className="migrate-hardware-routes" disabled={configurationLocked || !!hardwareTransfer || !selectedPhysical}
+                            <button type="button" className="migrate-hardware-routes" disabled={blockOutputApply || configurationLocked || !!hardwareTransfer || !selectedPhysical}
                                 onClick={migrateHardwareConnections}>{selectedPhysical ? 'Back up and apply driver configuration' : 'Choose a replacement driver first'}</button>
                             {physicalDriverChangePending && <button type="button" onClick={keepRunningPhysicalDriver}>Keep running driver</button>}
                         </div>
@@ -956,7 +963,20 @@ function App() {
                     </div>}
 
                 {activeView === 'configuration' && <div className="workspace-heading"><div><h2>Audio setup</h2><p>Devices and master clock</p></div>
+                    {!assistant.stage && <button type="button" disabled={!apiState} onClick={() => assistant.setStage('welcome')}>Setup assistant</button>}
                     <button className="workspace-help" type="button" onClick={() => setHelpTopic(setupTab === 'wasapi' && wasapiTab === 'status' ? 'wasapi-status' : setupTab)} aria-label={'Help with ' + setupTabs[setupTab]}>? <span>Help</span></button></div>}
+                {activeView === 'configuration' && <SetupAssistant assistant={assistant} asioDrivers={asioDrivers}
+                    locked={configurationLocked || !!hardwareTransfer} onWindows={openPrimaryBridge}
+                    onAsio={() => {
+                        if (wasapiClock || softwareClock) selectClockSource('asio');
+                        assistant.setStage('asio');
+                        setSetupTab('asio');
+                    }}
+                    onConfigure={() => assistant.stage === 'windows' ? openPrimaryBridge() : setSetupTab('asio')}
+                    ready={!!runningPhysical && !physicalDriverChangePending && !configurationDirty && !hardwareTransfer &&
+                        (assistant.stage === 'windows' ? runningWasapiClock && engine.state === 'running'
+                            : !runningWasapiClock && ['idle', 'running'].includes(engine.state))}
+                    onRouting={() => { assistant.dismiss(); setActiveView('channels'); }} />}
                 <div className={activeView === 'configuration' ? 'setup-workspace' : 'routing-content'}>
                 {activeView === 'configuration' && <div className="setup-tabs" role="tablist" aria-label="Audio setup categories">
                     {Object.keys(setupTabs).map(id => <button key={id} id={`setup-tab-${id}`} type="button" role="tab"
@@ -1075,23 +1095,31 @@ function App() {
                     <div className="subtopic-panel" id="wasapi-panel-devices" role="tabpanel" aria-labelledby="wasapi-tab-devices" hidden={wasapiTab !== 'devices'}>
                     {wasapiClock && <section className="clock-settings primary-bridge" aria-label="Primary WASAPI bridge">
                         <h3>Primary WASAPI bridge</h3>
-                        <p>In Windows Settings → System → Sound, test the speakers or headphones you hear. Match their name below. The multimedia default is a hint. HDMI, Bluetooth and virtual outputs can be active but silent.</p>
+                        <p>Choose your speakers or headphones. The Windows multimedia default is a starting point. HDMI, Bluetooth and virtual outputs may be silent.</p>
                         <label className="field">Windows playback device
-                            <select aria-label="Windows playback device" disabled={configurationLocked || !!hardwareTransfer || !windowsOutputs.length}
+                            <select aria-label="Windows playback device" disabled={configurationLocked || !!hardwareTransfer || !windowsOutputs.length || outputTest.phase === 'playing'}
                                 value={selectedPhysical?.id || ''} onChange={event => selectPhysicalDriver(event.target.value)}>
                                 {!selectedPhysical && <option value="">Select an available output</option>}
                                 {windowsOutputs.map(driver => <option key={driver.id} value={driver.id}>{driver.name}</option>)}
                             </select>
                         </label>
+                        <UnavailableOutputs devices={apiState.wasapiDevices} />
                         {!windowsOutputs.length ? <p role="alert">No usable playback output. Connect or enable a sound card, test it in Windows and refresh Windows endpoints.</p>
                             : invalidWasapiOutput && <p role="alert">{configuration.physicalDriverId ? 'The saved output is unavailable. Reconnect it or choose another output.' : 'Select an output to create the primary bridge.'}</p>}
                         <p className="hint">{clockKind === 'wasapiExclusive' ? 'Exclusive mode reserves this output. If it is busy, switch to shared mode in Clock.' : 'Shared mode lets other applications use this output.'}</p>
-                        {!invalidWasapiOutput && (engine?.state === 'running' && !physicalDriverChangePending
+                        {!invalidWasapiOutput && <OutputTest name={selectedPhysical.name} test={outputTest}
+                            disabled={configurationLocked || !!hardwareTransfer} />}
+                        {!blockOutputApply && (engine?.state === 'running' && !physicalDriverChangePending
                             ? <p role="status">Primary bridge running. Select TimoxVasio in your ASIO app and connect its outputs to this device in Routing.</p>
                             : incompatiblePhysicalRoutes.length ? <p>Choose the output, then use Back up and apply driver configuration above to transfer existing connections.</p>
                             : configurationDirty ? <p>Click Apply configuration to open this output as the master clock. Then connect the application channels in Routing.</p>
-                            : <p>Playback is stopped. Test this output in Windows, then use Diagnostic to reset it.</p>)}
+                            : <p>Playback is stopped. Use Diagnostic to reset this output.</p>)}
                     </section>}
+                    <div className="analysis-actions">
+                        <button type="button" disabled={bridgeInventoryBusy || outputTest.phase === 'playing' || !engineClient.supports('getWasapiDevices')} onClick={refreshBridgeInventory}>Refresh Windows endpoints</button>
+                    </div>
+                    {apiState.wasapiInventoryError && <p role="alert">Windows endpoint discovery: {apiState.wasapiInventoryError}</p>}
+                    {assistant.stage === 'windows' && wasapiClock ? <p className="hint">Close the guide to configure additional bridges for microphones and applications.</p> : <>
                     {wasapiClock && <>
                         <h3>Additional bridges</h3>
                         <p className="hint">Use these for microphones, other outputs or application audio. The primary output needs no additional bridge.</p>
@@ -1099,8 +1127,7 @@ function App() {
                     <div className="analysis-actions">
                         <button type="button" onClick={() => setActiveView('channels')}>Open Routing for Windows audio</button>
                         <button type="button" disabled={configurationLocked || !!hardwareTransfer} onClick={() => setBridgeDialog({ kind: 'add' })}>Create bridge</button>
-                        <button type="button" disabled={bridgeInventoryBusy || !engineClient.supports('getWasapiDevices')} onClick={refreshBridgeInventory}>Refresh Windows endpoints</button></div>
-                    {apiState.wasapiInventoryError && <p role="alert">Windows endpoint discovery: {apiState.wasapiInventoryError}</p>}
+                    </div>
                     {!(configuration?.wasapiBridges || []).length && <p>{wasapiClock ? 'No additional bridges configured.' : 'No Windows audio bridges configured.'}</p>}
                     {(configuration?.wasapiBridges || []).map(bridge => <article className="application-channel-card" key={bridge.id}>
                         <h3>{bridge.id} · {wasapiBridgeLabel(bridge.kind)}</h3><BridgeStatus compact bridge={bridge} runtime={apiState.wasapiBridges?.find(item => item.id === bridge.id)} devices={apiState.wasapiDevices || []} />
@@ -1127,6 +1154,7 @@ function App() {
                                     processName: process.processName, bufferDuration100ns: 0 } });
                             }} />
                         : <div className="notice" role="status"><strong>Process copies are unavailable in the connected engine.</strong> This engine does not advertise Windows process-copy support. Save audio work, stop the older engine, then reopen this application to start its bundled engine.</div>}
+                    </>}
                     </div>
                     <div className="subtopic-panel" id="wasapi-panel-status" role="tabpanel" aria-labelledby="wasapi-tab-status" hidden={wasapiTab !== 'status'}>
                         <div className="section-heading"><h3>Stream monitoring</h3><ContextHelp topic="wasapi-status" onOpen={setHelpTopic} label="Read the stream counters" /></div>
@@ -1244,7 +1272,7 @@ function App() {
                     }} />}
                 {activeView === 'configuration' && <div className="analysis-actions setup-footer">{configurationDirty && <>
                     <button className="apply-configuration" onClick={applyConfigurationDraft}
-                        disabled={!apiState || !configuration || configurationLocked || !!hardwareTransfer || invalidSoftwareFormat || invalidWasapiOutput || invalidClientChannels || incompatiblePhysicalRoutes.length > 0}>Apply configuration</button>
+                        disabled={!apiState || !configuration || configurationLocked || !!hardwareTransfer || invalidSoftwareFormat || blockOutputApply || invalidClientChannels || incompatiblePhysicalRoutes.length > 0}>Apply configuration</button>
                     <button type="button" className="discard-draft" onClick={discardDraft}
                         disabled={configurationLocked || !!hardwareTransfer}>Discard pending edits</button>
                 </>}

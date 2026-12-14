@@ -83,9 +83,9 @@ int wmain(int argc, wchar_t** argv) {
     const bool connected = static_cast<bool>(ws.connect());
     check(connected, "API 2.0 retains v1 WebSocket subprotocol");
     unsigned serial = 0;
-    auto apply = [&](const Json& payload) {
+    auto apply = [&](const Json& payload, const char* command = "configuration.apply") {
         const auto id = "bridge-test-" + std::to_string(++serial);
-        if (!ws.send(Json{{"id", id}, {"command", "configuration.apply"}, {"payload", payload}}.dump())) return Json::object();
+        if (!ws.send(Json{{"id", id}, {"command", command}, {"payload", payload}}.dump())) return Json::object();
         std::string message;
         for (int i = 0; i < 40; ++i) {
             if (ws.read(message) != httplib::ws::Text) break;
@@ -95,6 +95,13 @@ int wmain(int argc, wchar_t** argv) {
         return Json::object();
     };
     if (connected) {
+        check(!apply(Json{{"defaultRole", "multimedia"}}, "wasapi.output.test").value("success", true),
+            "audition must never use a default role");
+        const auto missing = apply(Json{{"driverId", "wasapi-0000"}}, "wasapi.output.test");
+        check(!missing.value("success", true) && missing.at("error").value("code", "") == "OUTPUT_UNAVAILABLE",
+            "audition rejects unknown outputs without opening a device");
+        check(state().at("configurationRevision") == initial.at("configurationRevision"),
+            "audition leaves configuration unchanged");
         Json payload{{"physicalDriverId", nullptr}, {"sampleRate", 48000}, {"bufferFrames", 256},
             {"clockSource", {{"kind", "software"}}}, {"routes", Json::array()},
             {"wasapiBridges", Json::array({{{"id", "capture_a"}, {"enabled", false}, {"kind", "capture"}, {"defaultRole", "communications"}},

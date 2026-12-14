@@ -2,6 +2,7 @@
 #include "audio_controller.h"
 #include "wasapi_clock_host.h"
 #include "wasapi_master.h"
+#include "wasapi_audition.h"
 #include "persistent_routes.h"
 #include "audio_timebase.h"
 #include "vasio_client_manager.h"
@@ -29,6 +30,7 @@ struct NativeState {
     std::atomic<bool> wrongThread{false},mismatch{false},offline{false},defaultCollision{false};
     std::atomic<unsigned> writes{0};
     std::atomic<bool> exclusive{false},broken{false};
+    bool audition=false;
     bool verifyRamp=false;
     unsigned rate=48000,bufferFrames=128;
     bool growSecondBuffer=false;
@@ -41,6 +43,8 @@ public:
     HRESULT Open(const WasapiOpenConfig& config) noexcept override{
         Check();++s->opens;
         master=config.masterRender;
+        if(s->audition && (master || config.exclusiveRender || config.defaultRole ||
+                config.endpointId!=L"audition" || config.kind!=WasapiStreamKind::Render))s->broken=true;
         if(master){s->exclusive=config.exclusiveRender;info.defaultPeriod100ns=10000;}
         if(s->offline || config.endpointId==L"missing")return AUDCLNT_E_DEVICE_INVALIDATED;
         info.kind=config.kind;info.endpointId=config.endpointId.empty()?(s->defaultCollision?L"render":L"default"):config.endpointId;
@@ -56,6 +60,7 @@ public:
     WasapiWaitResult Wait(HANDLE stop,DWORD timeout)noexcept override{
         Check();
         if(serial<=s->invalidateThrough)return {WasapiWaitKind::Failed,AUDCLNT_E_DEVICE_INVALIDATED};
+        if(s->audition)return {WasapiWaitKind::Audio,S_OK};
         if(master)return {WaitForSingleObject(stop,2)==WAIT_OBJECT_0?WasapiWaitKind::Stop:WasapiWaitKind::Audio,S_OK};
         return WaitForSingleObject(stop,(std::min)(timeout,DWORD{10}))==WAIT_OBJECT_0
             ?WasapiWaitResult{WasapiWaitKind::Stop,S_OK}:WasapiWaitResult{WasapiWaitKind::Timeout,S_OK};
@@ -69,9 +74,9 @@ public:
     HRESULT RenderPosition(std::uint64_t& frames,std::int64_t& ns)noexcept override {
         frames=consumed; ns=1000000000LL+frames*1000000000LL/s->rate;return S_OK;
     }
-    HRESULT RenderWritableFrames(std::uint32_t& n)noexcept override{n=master?(consumed%2?61:35):0;return S_OK;}
+    HRESULT RenderWritableFrames(std::uint32_t& n)noexcept override{n=s->audition?info.bufferFrames:master?(consumed%2?61:35):0;return S_OK;}
     HRESULT AcquireRender(std::uint32_t n,std::uint8_t*& p)noexcept override{
-        Check();p=reinterpret_cast<std::uint8_t*>(samples);return master && n<=128?S_OK:E_FAIL;
+        Check();p=reinterpret_cast<std::uint8_t*>(samples);return (master || s->audition) && n<=128?S_OK:E_FAIL;
     }
     HRESULT ReleaseRender(std::uint32_t n,bool silent)noexcept override{
         Check();
@@ -486,6 +491,21 @@ void ActiveDefaultFollowsRole(const std::wstring& path) {
 }
 }
 void TestMaster(const std::wstring& path) {
+    {
+        auto state=std::make_shared<NativeState>();
+        state->audition=true;
+        Backend output(state);
+        Require(WasapiAudition::Play(output,L"audition").empty(),"output audition failed");
+        Require(!state->broken && !state->wrongThread && state->starts==1 && state->closes==1 &&
+            output.consumed==33600,"shared audition must close after exactly 700 ms");
+        state->offline=true;
+        Require(!WasapiAudition::Play(output,L"audition").empty() && state->starts==1 &&
+            state->closes==2,"failed open must not play another output");
+        state->offline=false;
+        state->invalidateThrough=state->serial.load();
+        Require(!WasapiAudition::Play(output,L"audition").empty() && state->closes==3,
+            "device loss during audition must close stream");
+    }
     const auto id=WasapiMasterId(L"render:{a}");
     Require(WasapiMasterEndpoint(id)==L"render:{a}" && WasapiMasterEndpoint("wasapi-0000").empty(),"endpoint identity");
     for(bool exclusive:{false,true}){

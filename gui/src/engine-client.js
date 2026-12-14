@@ -30,6 +30,7 @@ export const engineClient = {
     startAudio: () => window.vasio.startAudio(),
     stopAudio: () => window.vasio.stopAudio(),
     resetAudio: () => window.vasio.resetAudio(),
+    testWasapiOutput: driverId => window.vasio.testWasapiOutput(driverId),
     diagnoseDriver: driverId => window.vasio.diagnoseDriver(driverId),
     restartEngine: () => window.vasio.restartEngine(),
     setPerformanceMeasurements: enabled => window.vasio.setPerformanceMeasurements(enabled),

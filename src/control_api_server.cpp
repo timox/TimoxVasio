@@ -2,6 +2,8 @@
 #include <nlohmann/json.hpp>
 
 #include "wasapi_original_output.h"
+#include "wasapi_audition.h"
+#include "wasapi_master.h"
 #include "control_api_server.h"
 #if defined(TIMOX_ENGINE_MIDI)
 #include "midi_patchbay.h"
@@ -609,6 +611,7 @@ struct ControlApiServer::Impl {
     std::string openApiDocument;
     std::string schemaDocument;
     struct CorrelationSelection { std::string id, leftEndpointId, rightEndpointId; };
+    std::mutex auditionMutex;
     std::mutex correlationMutex;
     std::optional<CorrelationSelection> correlationSelection;
     std::atomic<bool> testSignalActive{false};
@@ -1826,6 +1829,24 @@ struct ControlApiServer::Impl {
                     request["command"] == "engine.start" ? "Audio engine start requested through the API" :
                         "Audio engine stop requested through the API");
             return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
+        }
+        if (request["command"] == "wasapi.output.test") {
+            if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object() ||
+                request["payload"].size() != 1 || !request["payload"].contains("driverId") ||
+                !request["payload"]["driverId"].is_string())
+                return errorEnvelope(id, "INVALID_COMMAND", "Expected payload.driverId", "validate");
+            const auto driverId = request["payload"]["driverId"].get<std::string>();
+            const auto endpoint = WasapiMasterEndpoint(driverId);
+            const auto inventory = controller.Snapshot();
+            if (endpoint.empty() || std::none_of(inventory.wasapiDevices.begin(), inventory.wasapiDevices.end(),
+                    [&](const auto& device) { return device.id == endpoint && IsUsableWasapiOutput(device); }))
+                return errorEnvelope(id, "OUTPUT_UNAVAILABLE", "Output unavailable. Refresh Windows endpoints.", "validate");
+            std::unique_lock<std::mutex> lock(auditionMutex, std::try_to_lock);
+            if (!lock.owns_lock())
+                return errorEnvelope(id, "OUTPUT_TEST_BUSY", "Another playback test is in progress.", "test");
+            const auto error = WasapiAudition::TestOutput(endpoint);
+            if (!error.empty()) return errorEnvelope(id, "OUTPUT_TEST_FAILED", error, "test");
+            return Json{{"id", id}, {"success", true}, {"result", {{"driverId", driverId}}}};
         }
         if (request["command"] == "driver.diagnose") {
             // Optional payload.driverId: the configured physical driver when absent.
