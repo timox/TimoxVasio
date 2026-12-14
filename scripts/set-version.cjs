@@ -60,7 +60,5 @@ editText('cmake/EngineVersion.cmake', [
     [/set\(TIMOX_ENGINE_FILE_VERSION "[^"]*"\)/, `set(TIMOX_ENGINE_FILE_VERSION "${major},${minor},${patch},${fileBuild}")`],
     [/set\(TIMOX_ENGINE_FILE_VERSION_STRING "[^"]*"\)/, `set(TIMOX_ENGINE_FILE_VERSION_STRING "${major}.${minor}.${patch}.${fileBuild}")`]
 ]);
-editText('gui/src/release-info.js', [
-    [/(id: 'engine',[^}]*?version: ')[^']*(')/, `$1${version}$2`]
-]);
+// gui/src/release-info.js reads every component version from gui/artifacts.lock.json (updated above).
 console.log(`Version ${current} -> ${version} (${stable ? 'stable' : 'alpha'}).`);
