@@ -72,6 +72,13 @@ async function main(args=process.argv.slice(2)) {
       const response=await fetch(`${base}/${route}`,{signal:AbortSignal.timeout(route.startsWith('midi')?15000:5000)});
       assert.equal(response.status,200);return response.json();}
     let state=await get('state');assert.equal(state.apiVersion,'2.0');report.engine=state.engine;
+    if (process.env.TIMOX_CONSOLE_EXE) {
+      report.console = provenance(path.resolve(process.env.TIMOX_CONSOLE_EXE));
+      const query = spawnSync(report.console.path, ['--port', String(port), 'show', 'state'],
+        { encoding: 'utf8', windowsHide: true, timeout: 10000 });
+      assert.equal(query.status, 0, query.stderr);
+      assert.equal(JSON.parse(query.stdout).clockSource.kind, state.engine.clockSource.kind);
+    }
     socket=new WebSocket(`ws://127.0.0.1:${port}/api/v1/ws`,'vasio.api.v1');
     await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('WebSocket open timeout')),5000);
       socket.onopen=()=>{clearTimeout(timer);resolve();};socket.onerror=e=>{clearTimeout(timer);reject(e);};});

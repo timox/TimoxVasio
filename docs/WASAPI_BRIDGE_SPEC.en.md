@@ -41,7 +41,7 @@ Delivery happens in three independent phases. Each phase is usable alone.
 | Phase | Content | Clock | Kernel component |
 |---|---|---|---|
 | 1 | Slave WASAPI bridges: capture, loopback (device or process), render. The physical ASIO card remains the clock. | ASIO | None |
-| 2 | WASAPI playback master without an external ASIO driver. | Shared or exclusive WASAPI | None |
+| 2 | Built-in primary WASAPI bridge. | Shared or exclusive WASAPI | None |
 | 3 | TimoxVasio virtual audio endpoint visible to Windows as a playback and a recording device. | Unchanged | Signed KS/PortCls driver |
 
 This document describes the target design for phases 1 and 2. The current
@@ -288,9 +288,9 @@ stream cut, suspend), the bridge empties the ring, fills it with silence up
 to the setpoint and increments `resyncs`. The ASIO callback is never
 informed: it reads zeros during recovery.
 
-### 6.2 Playback master without external ASIO
+### 6.2 Primary WASAPI bridge
 
-In the absence of an external ASIO driver, a Windows output can pace the graph. Bridges follow that reference. ASIO applications continue to open the TimoxVasio virtual driver.
+The user explicitly selects a Windows output to pace the graph, even with ASIO drivers installed. The primary bridge uses `WasapiClockHost`. Only additional bridges appear in `wasapiBridges` and follow this reference. ASIO applications continue to open the TimoxVasio virtual driver.
 
 - Choose `wasapiShared` or `wasapiExclusive` in `clockSource.kind`. Use the Windows output ID from `physicalDrivers` as `physicalDriverId`.
 - Send `null` for `sampleRate` and `bufferFrames`. The engine reports the negotiated rate and block size.

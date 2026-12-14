@@ -1,4 +1,5 @@
 #pragma once
+#include "wasapi_device_enumerator.h"
 #include <string>
 #include <string_view>
 
@@ -27,4 +28,13 @@ inline std::wstring WasapiMasterEndpoint(std::string_view id) {
         result += static_cast<wchar_t>(value);
     }
     return result;
+}
+
+// Discovery cannot establish audibility or exclusive access. Opening the
+// selected stream remains the final check before committing configuration.
+inline bool IsUsableWasapiOutput(const WasapiDeviceInfo& device) {
+    constexpr std::uint32_t active = 1; // Windows DEVICE_STATE_ACTIVE
+    return device.flow == WasapiDataFlow::Render && device.state == active &&
+        !device.id.empty() && device.id.size() <= 4096 && device.formatError.empty() &&
+        device.mixFormat && device.mixFormat->channels && device.mixFormat->sampleRate;
 }

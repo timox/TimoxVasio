@@ -65,14 +65,15 @@ Dans la capture ci-dessous, le bloc `scsynth.exe` correspond au serveur audio de
 
 ![Graphe de routage de TimoxVasio avec le serveur audio scsynth.exe utilisé par SCMixer](https://github.com/user-attachments/assets/12fc4afe-6450-4907-98c4-0a6025620aaa)
 
-## Sur un PC sans pilote ASIO externe (branche de développement)
+## Utiliser une carte son Windows sans pilote ASIO dédié
 
-Au premier lancement sans configuration, TimoxVasio démarre avec la sortie Windows par défaut en mode partagé. Dans une application ASIO, choisissez **TimoxVasio**. Ses sorties 1 et 2 sont reliées aux haut-parleurs tant que vous n’avez pas enregistré de routage personnalisé.
+1. Au premier démarrage sans configuration, l’assistant propose directement le seul pilote ASIO détecté. S’il en détecte plusieurs, choisissez celui de la carte qui alimente votre casque ou vos enceintes. Validez avec **Apply configuration**. Pour la lecture Windows, choisissez **Find my Windows output**. Pour le rouvrir, cliquez sur **Audio setup → Setup assistant**.
+2. Choisissez **Find my Windows output** ou **ASIO → TimoxVasio · WASAPI primary bridge**. Dans **WASAPI**, sélectionnez un casque ou des haut-parleurs. La mention *Windows multimedia default* est un repère. Si la sortie manque, reconnectez la carte et cliquez sur **Refresh Windows endpoints**.
+3. Baissez le volume puis cliquez sur **Test sound**. Deux notes douces sont jouées sur cette seule sortie en mode partagé. Si vous les entendez au bon endroit, cliquez sur **I heard both notes here**. Sinon, choisissez **Silent or wrong device**, vérifiez le mélangeur de volume de Windows ou essayez une autre sortie. Le test ne modifie aucun routage et ne garantit pas la disponibilité du mode exclusif.
+4. Cliquez sur **Apply configuration**. Si des connexions doivent changer de carte, vérifiez l’avertissement et utilisez **Back up and apply driver configuration**. Le pont principal fournit l’horloge et la sortie. Inutile de créer un second pont de lecture pour cette sortie.
+5. Sélectionnez **TimoxVasio** dans votre application ASIO. Dans **Routing**, reliez ses canaux aux sorties voulues. Pour ajouter un micro, faites un clic droit sur le fond du graphe et choisissez **Add Windows audio bridge…**.
 
-- **Audio setup → ASIO → Choose Windows output** permet de choisir un autre casque ou des haut-parleurs. Validez avec **Apply configuration**. Le mode exclusif réserve la sortie.
-- Pour raccorder un micro ou copier le son d’une application sans ASIO, cliquez sur **Open Routing for WASAPI**, puis faites un clic droit sur le fond du graphe et choisissez **Add Windows audio bridge…**. Une copie laisse la lecture d’origine active. Évitez de la renvoyer en double vers les mêmes haut-parleurs.
-
-Un pilote ASIO externe enregistré garde la priorité, même au repos. Une erreur d’ouverture ne déclenche aucune bascule.
+Au premier lancement, le moteur attend votre choix. Il conserve ensuite l’identifiant de la sortie, même si le périphérique par défaut de Windows change. Si l’ouverture échoue, aucune autre sortie n’est choisie automatiquement. **Audio setup → Diagnostic** regroupe la réinitialisation du moteur audio et le diagnostic des pilotes ASIO physiques.
 
 ## Fonctionnement
 
@@ -142,7 +143,7 @@ L’API REST locale du moteur permet de consulter les clients connectés, les ca
 
 - [Prise en main avec des exemples PowerShell et Node.js](docs/API_QUICKSTART.md)
 - [Référence de l’API](docs/API.md) et [contrat OpenAPI](api/openapi-v1.json)
-- [SDK client C++/CMake](sdk/client/README.md) : transport audio Windows partagé avec le moteur, utilisable depuis d’autres applications avec une révision épinglée.
+- [SDK client 1.1 et console guidée](examples/sdk-console/README.md) — archive Windows x64 séparée avec TimoxConsole, contrôle HTTP/WebSocket et transport audio partagé.
 
 ## Compiler à partir des sources
 

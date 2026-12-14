@@ -203,6 +203,14 @@ const topics = {
             ]]
         ]
     },
+    diagnostic: {
+        title: 'Driver diagnostic',
+        intro: 'Reset reopens the saved configuration and briefly interrupts audio.',
+        sections: [['Choose a check', [
+            'Diagnose driver checks the physical ASIO driver selected in ASIO. Reset acts on the current engine.',
+            'For WASAPI, test the output in Windows Sound settings, then refresh Windows endpoints in WASAPI.'
+        ]]]
+    },
     clock: {
         title: 'Audio clock',
         intro: 'The master clock sets the pace of audio processing. It is not MIDI tempo.',
@@ -210,7 +218,7 @@ const topics = {
             ['Choose a master', [
                 'ASIO: choose your physical interface when using its inputs or outputs. Its callbacks pace the graph.',
                 'Software: use this for application routing or WASAPI devices without a physical ASIO interface. Timing depends on Windows scheduling.',
-                'Without an external ASIO driver, Windows playback (WASAPI) can supply the clock. Shared mode lets other applications use the output. Exclusive mode reserves it.'
+                'Windows playback (WASAPI) can supply the clock. Shared mode lets other applications use the output. Exclusive mode reserves it.'
             ]],
             ['Rate and block size', [
                 'Sample rate is the number of samples per second. Block size is the number processed at once. At 48,000 Hz, 256 frames represent 5.33 ms per block; this is not the total input-to-output latency.',
@@ -261,7 +269,7 @@ const topics = {
         sections: [
             ['Virtual and physical drivers', [
                 'TimoxVasio.dll remains an autonomous virtual ASIO driver. A physical ASIO driver supplies hardware inputs and outputs and can provide the master audio clock.',
-                'Choose the physical driver in ASIO. Set its sample rate and block size in Clock. Software clock lets application routing run without a physical ASIO card.'
+                'Choose the physical driver or the built-in WASAPI primary bridge in ASIO. Set its sample rate and block size in Clock. Software clock lets application routing run without a physical ASIO card.'
             ]],
             ['Application channel profiles', [
                 'A profile defines the channel capacity offered to an application. Assign a profile from the process block in Routing. Changes take effect when the application opens ASIO again.',

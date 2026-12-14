@@ -198,8 +198,7 @@ public:
         ClockHostFactory clockHostFactory = {},
         WasapiBridge::BackendFactory wasapiBackendFactory = {},
         WasapiBridgeManager::EndpointResolver wasapiEndpointResolver = {},
-        NativeAudioManager::TransportFactory nativeTransportFactory = {},
-        std::function<std::wstring()> firstRunOutput = {});
+        NativeAudioManager::TransportFactory nativeTransportFactory = {});
     ~AudioController();
     AudioController(const AudioController&) = delete;
     AudioController& operator=(const AudioController&) = delete;
@@ -367,7 +366,6 @@ private:
     std::vector<PendingProfile> pendingProfiles_;   // Controller worker only.
     std::deque<std::string> profileProposals_;      // Controller worker only: the last issued, bounded.
     AudioControllerConfiguration desiredConfiguration_;
-    bool automaticPlayback_ = false;
     std::uint64_t configurationRevision_ = 0; // Controller worker only.
     mutable std::mutex churnMutex_;
     ConnectionChurn::Tracker churn_;
@@ -389,7 +387,6 @@ private:
     HANDLE startupEvent_ = nullptr;
     HWND hostWindow_ = nullptr;
     ClockHostFactory clockHostFactory_;
-    std::function<std::wstring()> firstRunOutput_;
     std::unique_ptr<AudioClockHost> physicalHost_;
     AudioClockSource hostClockSource_ = AudioClockSource::Asio;
     std::unique_ptr<AudioRoutingRuntime> runtime_;
@@ -434,7 +431,7 @@ private:
     std::function<void()> statusListener_;
     mutable std::mutex physicalDriversMutex_;
     std::vector<PhysicalAsioDriverInfo> physicalDrivers_;
-    bool NoAsioDriverOnWorker() const;
+    std::vector<PhysicalAsioDriverInfo> windowsOutputs_;
     void RefreshPhysicalDriversOnWorker();
     void ObserveBridgesLocked();
     void Log(bool error, const std::string& line) const { if (log_) log_(error, line); }
@@ -458,6 +455,5 @@ private:
     std::vector<WasapiProcessInfo> wasapiProcesses_;
     std::string wasapiProcessInventoryError_;
     std::string deviceNotificationsError_; // Worker only; shown with the WASAPI inventory.
-    bool wasapiInventoryObserved_=false; // Worker only; subscribe after first inventory request.
     void RefreshWasapiInventoryOnWorker();
 };

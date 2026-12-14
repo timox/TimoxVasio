@@ -2,6 +2,7 @@
 #include "audio_controller.h"
 #include "wasapi_clock_host.h"
 #include "wasapi_master.h"
+#include "wasapi_audition.h"
 #include "persistent_routes.h"
 #include "audio_timebase.h"
 #include "vasio_client_manager.h"
@@ -29,6 +30,7 @@ struct NativeState {
     std::atomic<bool> wrongThread{false},mismatch{false},offline{false},defaultCollision{false};
     std::atomic<unsigned> writes{0};
     std::atomic<bool> exclusive{false},broken{false};
+    bool audition=false;
     bool verifyRamp=false;
     unsigned rate=48000,bufferFrames=128;
     bool growSecondBuffer=false;
@@ -41,6 +43,8 @@ public:
     HRESULT Open(const WasapiOpenConfig& config) noexcept override{
         Check();++s->opens;
         master=config.masterRender;
+        if(s->audition && (master || config.exclusiveRender || config.defaultRole ||
+                config.endpointId!=L"audition" || config.kind!=WasapiStreamKind::Render))s->broken=true;
         if(master){s->exclusive=config.exclusiveRender;info.defaultPeriod100ns=10000;}
         if(s->offline || config.endpointId==L"missing")return AUDCLNT_E_DEVICE_INVALIDATED;
         info.kind=config.kind;info.endpointId=config.endpointId.empty()?(s->defaultCollision?L"render":L"default"):config.endpointId;
@@ -56,6 +60,7 @@ public:
     WasapiWaitResult Wait(HANDLE stop,DWORD timeout)noexcept override{
         Check();
         if(serial<=s->invalidateThrough)return {WasapiWaitKind::Failed,AUDCLNT_E_DEVICE_INVALIDATED};
+        if(s->audition)return {WasapiWaitKind::Audio,S_OK};
         if(master)return {WaitForSingleObject(stop,2)==WAIT_OBJECT_0?WasapiWaitKind::Stop:WasapiWaitKind::Audio,S_OK};
         return WaitForSingleObject(stop,(std::min)(timeout,DWORD{10}))==WAIT_OBJECT_0
             ?WasapiWaitResult{WasapiWaitKind::Stop,S_OK}:WasapiWaitResult{WasapiWaitKind::Timeout,S_OK};
@@ -69,9 +74,9 @@ public:
     HRESULT RenderPosition(std::uint64_t& frames,std::int64_t& ns)noexcept override {
         frames=consumed; ns=1000000000LL+frames*1000000000LL/s->rate;return S_OK;
     }
-    HRESULT RenderWritableFrames(std::uint32_t& n)noexcept override{n=master?(consumed%2?61:35):0;return S_OK;}
+    HRESULT RenderWritableFrames(std::uint32_t& n)noexcept override{n=s->audition?info.bufferFrames:master?(consumed%2?61:35):0;return S_OK;}
     HRESULT AcquireRender(std::uint32_t n,std::uint8_t*& p)noexcept override{
-        Check();p=reinterpret_cast<std::uint8_t*>(samples);return master && n<=128?S_OK:E_FAIL;
+        Check();p=reinterpret_cast<std::uint8_t*>(samples);return (master || s->audition) && n<=128?S_OK:E_FAIL;
     }
     HRESULT ReleaseRender(std::uint32_t n,bool silent)noexcept override{
         Check();
@@ -486,6 +491,21 @@ void ActiveDefaultFollowsRole(const std::wstring& path) {
 }
 }
 void TestMaster(const std::wstring& path) {
+    {
+        auto state=std::make_shared<NativeState>();
+        state->audition=true;
+        Backend output(state);
+        Require(WasapiAudition::Play(output,L"audition").empty(),"output audition failed");
+        Require(!state->broken && !state->wrongThread && state->starts==1 && state->closes==1 &&
+            output.consumed==33600,"shared audition must close after exactly 700 ms");
+        state->offline=true;
+        Require(!WasapiAudition::Play(output,L"audition").empty() && state->starts==1 &&
+            state->closes==2,"failed open must not play another output");
+        state->offline=false;
+        state->invalidateThrough=state->serial.load();
+        Require(!WasapiAudition::Play(output,L"audition").empty() && state->closes==3,
+            "device loss during audition must close stream");
+    }
     const auto id=WasapiMasterId(L"render:{a}");
     Require(WasapiMasterEndpoint(id)==L"render:{a}" && WasapiMasterEndpoint("wasapi-0000").empty(),"endpoint identity");
     for(bool exclusive:{false,true}){
@@ -511,50 +531,31 @@ void TestMaster(const std::wstring& path) {
         Require(!AudioTimebase::Shared().Update().referenceRunning,"MIDI reference after invalidation");
         Require(!state->broken && !state->wrongThread && state->exclusive==exclusive,"continuous stereo render");
     }
-    {
-        const auto pid=GetCurrentProcessId();
-        auto mapping=AudioClientMapping::CreateClient(1,pid,48000,256);
-        Require(!!mapping,"create virtual ASIO client");
-        mapping->SetEngineAttached(true);
-        AudioClientMapping::ChannelMask inputs{},outputs{};
-        outputs[0]=7;
-        Require(mapping->SetActiveChannels(inputs,outputs),"open virtual outputs");
-        VasioClientSnapshot client{{1,pid,L"Player"},std::shared_ptr<AudioClientMapping>(std::move(mapping))};
-        const auto routes=PersistentRoutes::DefaultPlayback({client},id,2);
-        const auto active=PersistentRoutes::ResolveForClock(routes,{client},id);
-        Require(active.size()==2 && active[0].sourceEndpointId=="virtual:TimoxVasio:"+std::to_string(pid)+":output:1" &&
-            active[1].destinationEndpointId=="physical:"+id+":output:2","default stereo playback");
-        Require(PersistentRoutes::DefaultPlayback({client},id,1).size()==1,"mono output");
-        client.mapping->SetEngineAttached(false);
-        Require(PersistentRoutes::DefaultPlayback({client},id,2).empty(),"skip detached clients");
-    }
     auto state=std::make_shared<NativeState>();
     VasioClientManager clients;
     AudioControllerConfiguration config;
     config.clockSource=AudioClockSource::WasapiExclusive;config.physicalDriverId=id;
-    unsigned resolutions=0;
-    for(bool asio:{true,false,true}){
+    DeleteFileW(path.c_str());
+    for (int pass=0; pass<3; ++pass) {
         AudioController controller(clients,path,path+L".profiles",
-            [asio]{return std::make_unique<Clock>(nullptr,asio);},
-            [state]{return std::make_unique<Backend>(state);},{},{},[&]{++resolutions;return L"render:{a}";});
+            [pass]{return std::make_unique<Clock>(nullptr,pass!=0);},
+            [state]{return std::make_unique<Backend>(state);});
         Require(controller.Start(),"controller start");
         auto snapshot=controller.Snapshot();
-        if(asio){
-            Require(resolutions==(state->opens?1u:0u) && snapshot.state!="running","ASIO blocks default and saved WASAPI");
-            AudioControllerConfiguration physical;physical.physicalDriverId="fake";
-            Require(controller.ApplyConfiguration(physical).success,"configure idle ASIO");
-            Require(!controller.ApplyConfiguration(config).success && controller.Snapshot().physicalDriverId==physical.physicalDriverId,
-                "cannot demote idle ASIO");
-        }else{
-            Require(resolutions==1 && snapshot.clockSource==AudioClockSource::WasapiShared &&
-                snapshot.physicalDriverId==id && snapshot.state=="running","default shared output");
-            Require(controller.ApplyConfiguration(config).success && state->exclusive,"exclusive selection");
+        if (pass<2) {
+            Require(snapshot.state!="running" && !snapshot.physicalDriverId && snapshot.configuredRoutes.empty()
+                && snapshot.configuredWasapiBridges.empty() && !state->opens,"first run waits for user selection");
+        } else {
+            Require(snapshot.physicalDriverId==id && snapshot.state=="running","restore explicit WASAPI with ASIO installed");
+        }
+        if (pass==1) {
+            Require(controller.ApplyConfiguration(config).success && state->exclusive,"explicit exclusive selection");
             auto invalid=config;invalid.physicalDriverId=WasapiMasterId(L"missing");
             Require(!controller.ApplyConfiguration(invalid).success && controller.Snapshot().state=="running" &&
                 controller.Snapshot().physicalDriverId==id,"restore previous output");
         }
         controller.Stop();
-        if(asio)DeleteFileW(path.c_str());
+        if(pass==2)DeleteFileW(path.c_str());
     }
 }
 

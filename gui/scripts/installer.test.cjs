@@ -67,3 +67,17 @@ test('the 1.3 Setup refuses a registered stable 1.2.7 before module selection', 
     assert.match(initialization, /ReadRegStr \$0 HKLM [^\n]+abad1ceb-07c8-5fb9-8615-9e424666aab6[^\n]+DisplayVersion/);
     assert.match(initialization, /\$\{If\} \$0 == "1\.2\.7"[\s\S]*?SetErrorLevel 1\s+Quit[\s\S]*?SSL12PreviouslyInstalled/);
 });
+
+test('console and SDK are independent optional payloads from the verified ZIP', () => {
+    const installer = fs.readFileSync(path.join(__dirname, '../assets/installer.nsh'), 'utf8');
+    for (const name of ['Console', 'Sdk']) {
+        assert.ok(installer.includes('StrCpy $' + name + 'Selected ${BST_UNCHECKED}'));
+        assert.ok(installer.includes('StrCpy $' + name + 'Selected ${BST_CHECKED}'));
+        assert.ok(installer.includes('${NSD_GetState} $' + name + 'Option $' + name + 'Selected'));
+    }
+    assert.match(installer, /\$ConsoleSelected == \$\{BST_CHECKED\}\s+SetOutPath .*?\n\s+File .*TimoxConsole\.exe"/);
+    assert.match(installer, /\$SdkSelected == \$\{BST_CHECKED\}\s+SetOutPath .*?\n\s+File \/r \/x bin /);
+    assert.match(installer, /Delete .*TimoxConsole\.lnk/);
+    const build = fs.readFileSync(path.join(__dirname, '../../scripts/build-unified-preview.ps1'), 'utf8');
+    assert.match(build, /build-client-sdk\.ps1[\s\S]*Expand-Archive[\s\S]*consoleSHA256[\s\S]*'run', 'dist'/);
+});

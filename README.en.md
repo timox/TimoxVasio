@@ -57,14 +57,15 @@ I wanted to route Mixxx and Renoise into SuperCollider on Windows, each on its o
 
 So I wrote a driver that each application sees as a normal ASIO device, plus an engine that does the routing and can be controlled through an API.
 
-## PCs without an external ASIO driver (development branch)
+## Use a Windows sound card without a dedicated ASIO driver
 
-On first launch with no saved settings, TimoxVasio starts on the default Windows output in shared mode. Select **TimoxVasio** in your ASIO application. Its first two outputs connect to the speakers until you save your own routing.
+1. On first startup without a configuration, the assistant offers the sole ASIO driver directly. If several drivers are available, choose the one connected to your headphones or speakers. Click **Apply configuration** to confirm. For Windows playback choose **Find my Windows output**. Reopen the guide from **Audio setup → Setup assistant**.
+2. Choose **Find my Windows output** or **ASIO → TimoxVasio · WASAPI primary bridge**. In **WASAPI**, choose speakers or headphones. *Windows multimedia default* is a hint. If an output is missing, reconnect it and click **Refresh Windows endpoints**.
+3. Lower your volume and click **Test sound**. Two soft notes play on this output alone in shared mode. Select **I heard both notes here** if you heard them on the intended device. Otherwise select **Silent or wrong device**, check the Windows volume mixer or try another output. The test leaves routing unchanged and cannot verify exclusive access.
+4. Click **Apply configuration**. If connections need transferring, review the warning and use **Back up and apply driver configuration**. The primary bridge provides playback and timing. It needs no additional playback bridge.
+5. Select **TimoxVasio** in your ASIO app and connect its channels to the desired outputs in **Routing**. To add a microphone, right-click the graph background and choose **Add Windows audio bridge…**.
 
-- **Audio setup → ASIO → Choose Windows output** selects different speakers or headphones. Click **Apply configuration** to start playback. Exclusive mode reserves the output.
-- To connect a microphone or copy playback from an app without ASIO, click **Open Routing for WASAPI**, right-click the graph background and choose **Add Windows audio bridge…**. The original keeps playing, so avoid sending the copy back to the same speakers.
-
-An installed external ASIO driver takes priority even when idle. Open failures never trigger a switch.
+The engine waits for your choice on first launch. It remembers that output ID across Windows default changes and never substitutes another output on failure. **Audio setup → Diagnostic** contains audio reset and physical ASIO driver checks.
 
 ## How it works
 
@@ -134,7 +135,7 @@ The engine has a local REST API that lists clients, allocated channels, saved ro
 
 - [Quick start with PowerShell and Node.js examples](docs/API_QUICKSTART.md)
 - [API reference](docs/API.en.md) and [OpenAPI contract](api/openapi-v1.json)
-- [C++/CMake client SDK](sdk/client/README.md): the engine's Windows shared-memory audio transport, reusable by other applications at a pinned revision.
+- [Client SDK 1.1 and guided console](examples/sdk-console/README.md) — separate Windows x64 ZIP containing TimoxConsole, HTTP/WebSocket control and shared audio transport.
 
 ## Build from source
 

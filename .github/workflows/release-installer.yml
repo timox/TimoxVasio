@@ -86,6 +86,9 @@ jobs:
           $out = New-Item -ItemType Directory -Force -Path release-assets
           Copy-Item "gui/dist/TimoxVasio-$version-Setup.exe" $out
           Copy-Item "gui/dist/TimoxVasio Driver $driverVersion.zip" (Join-Path $out "TimoxVasio-Driver-$driverVersion.zip")
+          $sdk = @(Get-ChildItem gui/dist/TimoxVasio-SDK-*-win-x64.zip -File)
+          if ($sdk.Count -ne 1) { throw "Une archive du SDK client est attendue." }
+          Copy-Item $sdk[0].FullName $out
           Copy-Item gui/build/release-manifest.json $out
           Push-Location $out
           $sums = Get-ChildItem -File | Sort-Object Name | ForEach-Object {

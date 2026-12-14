@@ -226,7 +226,9 @@ The engine does not bind external network interfaces. It accepts local WebSocket
 
 ## Engine clock source
 
-`engine.clockSource.kind` is `asio`, `software`, `wasapiShared` or `wasapiExclusive`. `engine.clockCapabilities` describes supported sample rates and buffer sizes, or is `null` when no clock is configured. Without an external ASIO driver, `physicalDrivers` lists active Windows outputs. Send the opaque output ID as `physicalDriverId`, the WASAPI mode in `clockSource.kind` and `null` for `sampleRate` and `bufferFrames`. The engine starts even without an attached client.
+`engine.clockSource.kind` is `asio`, `software`, `wasapiShared` or `wasapiExclusive`. `engine.clockCapabilities` describes supported sample rates and buffer sizes, or is `null` when no clock is configured. `physicalDrivers` lists ASIO drivers and active Windows outputs with a readable format. Selecting an output is explicit and creates no routes. Send the opaque output ID as `physicalDriverId`, the WASAPI mode in `clockSource.kind` and `null` for `sampleRate` and `bufferFrames`. The engine starts even without an attached client.
+
+The WebSocket command `wasapi.output.test` takes `payload.driverId`, the opaque ID of an available WASAPI output in `physicalDrivers`. It plays two notes at −30 dBFS in shared mode over 700 ms, then returns `result.driverId`. Only the listener can confirm audibility. The test creates no bridge or route and leaves volume unchanged.
 
 `configuration.apply.payload.clockSource` is optional: omission preserves the current source inside the transaction checked by `expectedConfigurationRevision`. Legacy persisted configurations without this field retain ASIO mode. Existing fields remain required. Software mode requires `physicalDriverId: null`, integer `sampleRate` between 8000 and 384000 and `bufferFrames` between 16 and 8192. It clocks the graph without a physical device. Routes to unselected hardware stay saved but inactive.
 

@@ -367,7 +367,7 @@ test('API 1.1 bridges create, edit, disable and remove through context actions a
 test('Audio Setup separates ASIO, Clock and WASAPI and keeps pending clock edits between tabs', async () => {
     await withClockApp({ ...state, apiVersion: '2.0', configuredWasapiBridges: [], wasapiBridges: [], wasapiDevices: [] }, async container => {
         const tabs = () => [...container.querySelectorAll('[role="tablist"][aria-label="Audio setup categories"] [role="tab"]')];
-        expect(tabs().map(tab => tab.textContent)).toEqual(['ASIO', 'Clock', 'WASAPI']);
+        expect(tabs().map(tab => tab.textContent)).toEqual(['ASIO', 'Clock', 'WASAPI', 'Diagnostic']);
         expect(container.querySelector('#setup-asio').hidden).toBe(false);
         expect(container.querySelector('#setup-clock').hidden).toBe(true);
         await act(async () => Simulate.click(tabs()[1]));
@@ -516,17 +516,180 @@ test('without ASIO the setup shortcut opens Routing and only the graph menu open
     });
 });
 
-test('Windows playback is available only without external ASIO and preserves the endpoint across modes', async () => {
-    await withClockApp(state, async container => {
-        expect(container.querySelector('option[value="wasapiShared"]')).toBeNull();
-        expect(container.textContent).not.toContain('Open Routing for WASAPI');
+test('primary bridge without a sound card explains how to recover and cannot start', async () => {
+    await withClockApp({ ...state, physicalDrivers: [], wasapiDevices: [
+        { id: 'phones', flow: 'render', name: 'USB headphones', state: 8 },
+        { id: 'input', flow: 'capture', name: 'Mic', state: 2 }
+    ], engine: { ...state.engine, physicalDriverId: null } }, async container => {
+        await act(async () => Simulate.change(container.querySelector('[aria-label="Physical ASIO driver"]'),
+            { target: { value: 'primary-bridge' } }));
+        expect(container.textContent).toContain('No usable playback output');
+        expect(container.textContent).toContain('Unavailable outputs (1)');
+        expect(container.textContent).toContain('USB headphones · Unplugged');
+        expect(applyButton(container).disabled).toBe(true);
+        expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
     });
+});
+
+test('first startup offers both paths without applying settings and can be reopened', async () => {
+    await withClockApp({ ...state, configurationRevision: 0, engine: { ...state.engine, state: 'idle', physicalDriverId: null } }, async container => {
+        expect(button(container, 'Find my Windows output')).not.toBeNull();
+        await act(async () => Simulate.click(button(container, 'Close guide')));
+        expect(queryByRole(container, 'button', { name: 'Find my Windows output' })).toBeNull();
+        await act(async () => Simulate.click(button(container, 'Setup assistant')));
+        expect(container.textContent).toContain('One ASIO driver detected');
+        await act(async () => Simulate.click(button(container, 'Use Interface réelle')));
+        expect(container.querySelector('[aria-label="Physical ASIO driver"]').value).toBe('interface-1');
+        expect(container.querySelector('#setup-asio').hidden).toBe(false);
+        expect(container.textContent).toContain('2 · Set up your device');
+        expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
+    });
+});
+
+test('first startup asks which ASIO interface to use, excluding Windows outputs', async () => {
+    const driver = state.physicalDrivers[0];
+    const physicalDrivers = [driver, { ...driver, id: 'wasapi-0078', name: 'HDMI' },
+        { ...driver, id: 'usb', name: 'USB interface' }];
+    await withClockApp({ ...state, physicalDrivers, engine: { ...state.engine, state: 'idle', physicalDriverId: null } }, async container => {
+        const picker = container.querySelector('[aria-label="Physical ASIO driver"]');
+        expect(container.textContent).toContain('2 ASIO drivers detected');
+        expect(queryByRole(container, 'button', { name: 'Use HDMI' })).toBeNull();
+        expect(picker.value).toBe('');
+        expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
+        await act(async () => Simulate.click(button(container, 'Use USB interface')));
+        expect(picker.value).toBe('usb');
+        expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
+        await act(async () => Simulate.click(applyButton(container)));
+        expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({ physicalDriverId: 'usb' }));
+    });
+});
+
+test('reopening the guide keeps the configured ASIO device and its format', async () => {
+    await withClockApp(state, async container => {
+        await act(async () => Simulate.click(button(container, 'Setup assistant')));
+        await act(async () => Simulate.click(button(container, 'Use Interface réelle')));
+        expect(queryByRole(container, 'button', { name: 'Apply configuration' })).toBeNull();
+        expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
+    });
+});
+
+test('first startup explains a silent output, rejects playback errors and requires a new confirmation after switching', async () => {
+    const outputs = ['wasapi-0078', 'wasapi-0079'].map(id => ({ ...state.physicalDrivers[0], id, name: 'USB' }));
+    const testWasapiOutput = jest.fn().mockRejectedValueOnce(new Error('Output busy'))
+        .mockImplementation(async driverId => ({ driverId }));
+    await withClockApp({ ...state, physicalDrivers: outputs, engine: { ...state.engine, state: 'idle', physicalDriverId: null } }, async container => {
+        expect(button(container, 'Choose an ASIO interface').disabled).toBe(true);
+        await act(async () => Simulate.click(button(container, 'Find my Windows output')));
+        const choose = value => act(async () => Simulate.change(container.querySelector('[aria-label="Windows playback device"]'), { target: { value } }));
+        const click = label => act(async () => Simulate.click(button(container, label)));
+        await choose(outputs[0].id);
+        expect(testWasapiOutput).not.toHaveBeenCalled();
+        await click('Test sound');
+        expect(container.textContent).toContain('Output busy');
+        expect(applyButton(container).disabled).toBe(true);
+        await click('Test sound');
+        await click('Silent or wrong device');
+        expect(container.textContent).toContain('Windows volume mixer');
+        expect(applyButton(container).disabled).toBe(true);
+        await click('Test sound');
+        await click('I heard both notes here');
+        expect(applyButton(container).disabled).toBe(false);
+        await choose(outputs[1].id);
+        expect(applyButton(container).disabled).toBe(true);
+        expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
+    }, { testWasapiOutput });
+});
+
+test('a late test reply cannot confirm another output after a device change', async () => {
+    let finish;
+    const testWasapiOutput = jest.fn(() => new Promise(resolve => { finish = resolve; }));
+    const output = { ...state.physicalDrivers[0], id: 'wasapi-0078' };
+    await withClockApp({ ...state, physicalDrivers: [...state.physicalDrivers, output] }, async container => {
+        expect(queryByRole(container, 'button', { name: 'Find my Windows output' })).toBeNull();
+        await act(async () => Simulate.change(container.querySelector('[aria-label="Physical ASIO driver"]'),
+            { target: { value: 'primary-bridge' } }));
+        await act(async () => Simulate.change(container.querySelector('[aria-label="Windows playback device"]'),
+            { target: { value: output.id } }));
+        await act(async () => Simulate.click(button(container, 'Test sound')));
+        expect(button(container, 'Playing…').disabled).toBe(true);
+        await act(async () => Simulate.click(button(container, 'Discard pending edits')));
+        await act(async () => finish({ driverId: output.id }));
+        expect(container.textContent).not.toContain('I heard both notes here');
+        expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
+    }, { testWasapiOutput });
+});
+
+test('first run leads to routing only once the engine confirms playback', async () => {
+    const output = { ...state.physicalDrivers[0], id: 'wasapi-0078' };
+    const initial = { ...state, physicalDrivers: [output], configurationRevision: 0,
+        engine: { ...state.engine, state: 'idle', physicalDriverId: null, clockSource: { kind: 'asio' } } };
+    let current = initial;
+    await withClockApp(initial, async container => {
+        const click = label => act(async () => Simulate.click(button(container, label)));
+        await click('Find my Windows output');
+        await act(async () => Simulate.change(container.querySelector('[aria-label="Windows playback device"]'),
+            { target: { value: output.id } }));
+        await click('Test sound');
+        await click('I heard both notes here');
+        expect(container.textContent).not.toContain('3 · Connect your application');
+        await click('Apply configuration');
+        expect(container.textContent).toContain('3 · Connect your application');
+        await click('Open Routing');
+        expect(graph(container)).not.toBeNull();
+    }, {
+        testWasapiOutput: async driverId => ({ driverId }),
+        getState: jest.fn(async () => current),
+        applyConfiguration: jest.fn(async config => {
+            current = { ...initial, configurationRevision: 1, engine: { ...initial.engine, state: 'running',
+                physicalDriverId: config.physicalDriverId, clockSource: config.clockSource } };
+        })
+    });
+});
+
+test('primary bridge requires an explicit output even with ASIO and a Windows default', async () => {
+    const output = { ...state.physicalDrivers[0], id: 'wasapi-0078', name: 'Speakers (Windows multimedia default)' };
+    const other = { ...output, id: 'wasapi-0079', name: 'HDMI' };
+    await withClockApp({ ...state, physicalDrivers: [...state.physicalDrivers, other, output], configuredWasapiBridges: [] }, async container => {
+        await act(async () => Simulate.change(container.querySelector('[aria-label="Physical ASIO driver"]'),
+            { target: { value: 'primary-bridge' } }));
+        expect(container.querySelector('#setup-wasapi').hidden).toBe(false);
+        const picker = container.querySelector('[aria-label="Windows playback device"]');
+        expect(picker.value).toBe('');
+        expect(applyButton(container).disabled).toBe(true);
+        await act(async () => Simulate.change(picker, { target: { value: output.id } }));
+        expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
+        expect(applyButton(container).disabled).toBe(true);
+        await act(async () => Simulate.click(button(container, 'Test sound')));
+        expect(window.vasio.testWasapiOutput).toHaveBeenCalledWith(output.id);
+        expect(applyButton(container).disabled).toBe(true);
+        await act(async () => Simulate.click(button(container, 'I heard both notes here')));
+        expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
+        expect(applyButton(container).disabled).toBe(false);
+        await act(async () => Simulate.click(applyButton(container)));
+        expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({
+            physicalDriverId: output.id, clockSource: { kind: 'wasapiShared' }, wasapiBridges: [], routes: [] }));
+    }, { testWasapiOutput: jest.fn(async driverId => ({ driverId })) });
+});
+
+test('missing primary output never falls back to another device', async () => {
+    const clockSource = { kind: 'wasapiShared' };
+    await withClockApp({ ...state, physicalDrivers: [{ ...state.physicalDrivers[0], id: 'wasapi-0079' }],
+        engine: { ...state.engine, clockSource, physicalDriverId: 'wasapi-0078' } }, async container => {
+        await activateTab(container, 'WASAPI');
+        expect(container.textContent).toContain('The saved output is unavailable');
+        expect(container.querySelector('[aria-label="Windows playback device"]').value).toBe('');
+        expect(queryByRole(container, 'button', { name: 'Apply configuration' })).toBeNull();
+        expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
+    });
+});
+
+test('Windows playback preserves the chosen endpoint across modes', async () => {
     const output = { ...state.physicalDrivers[0], id: 'wasapi-0078', name: 'Speakers' };
     const windows = { ...state, physicalDrivers: [output], engine: { ...state.engine, state: 'running',
         physicalDriverId: output.id, clockSource: { kind: 'wasapiShared' } } };
     await withClockApp(windows, async container => {
         const source = container.querySelector('[aria-label="Clock source"]');
-        await act(async () => Simulate.click(button(container, 'Choose Windows output')));
+        await act(async () => Simulate.click(button(container, 'Configure primary bridge')));
         expect(source.value).toBe('wasapiShared');
         expect(container.querySelector('[aria-label="Windows playback device"]').value).toBe(output.id);
         await act(async () => Simulate.change(source, { target: { value: 'wasapiExclusive' } }));
@@ -577,7 +740,7 @@ test('software clock applies with hardware routes preserved dormant and can keep
 test('running software clock exposes reset and stop and excludes hardware from routing', async () => {
     await withClockApp({ ...state, engine: { ...state.engine, state: 'running', physicalDriverId: null,
         clockSource: { kind: 'software' } }, virtualDrivers: [{ ...state.virtualDrivers[0], clients: [] }] }, async container => {
-        await activateTab(container, 'Clock');
+        await activateTab(container, 'Diagnostic');
         expect(button(container, /Reset (software clock|physical driver)|Restarting clock/)).not.toBeNull();
         await act(async () => { Simulate.click(button(container, /Reset (software clock|physical driver)|Restarting clock/)); await new Promise(resolve => setTimeout(resolve, 170)); });
         expect(window.vasio.resetAudio).toHaveBeenCalledWith();
@@ -725,7 +888,9 @@ test('resetting the physical driver keeps the saved configuration and does not a
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await activateTab(container, 'Clock');
+        await activateTab(container, 'Diagnostic');
+        expect(container.querySelector('#setup-clock .engine-reset')).toBeNull();
+        expect(button(container, 'Diagnose driver')).not.toBeNull();
         const reset = button(container, /Reset (software clock|physical driver)|Restarting clock/);
         expect(reset).not.toBeNull();
         await act(async () => { Simulate.click(reset); await new Promise(resolve => setTimeout(resolve, 200)); });
@@ -1217,7 +1382,7 @@ test('the GUI waits for API inventory and renders only the returned drivers and 
     const root = createRoot(container);
     try {
         await act(async () => { root.render(<App />); });
-        expect(within(getByRole(container, 'combobox', { name: 'Physical ASIO driver' })).getAllByRole('option').map(option => option.value)).toEqual(['']);
+        expect(within(getByRole(container, 'combobox', { name: 'Physical ASIO driver' })).getAllByRole('option').map(option => option.value)).toEqual(['', 'primary-bridge']);
         expect(queryByRole(container, 'button', { name: 'Apply configuration' })).toBeNull();
 
         await act(async () => {

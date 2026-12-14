@@ -151,13 +151,28 @@ $archiveScript = Join-Path $gui 'scripts\build-driver-archive.ps1'
 & $archiveScript
 if ($Package) {
     Write-Output "Preview components built from $revision; packaging the verified installer."
-    Push-Location $gui
+    # Build once. NSIS reads the same archive that we publish alongside Setup.
+    # Keep it outside gui/build (packed in app.asar) and gui/dist (cleaned by builder).
+    $sdkOut = Join-Path $repo "build/client-distribution/$revision/release"
+    & (Join-Path $PSScriptRoot 'build-client-sdk.ps1') -Destination $sdkOut
+    $archives = @(Get-ChildItem -LiteralPath $sdkOut -Filter 'TimoxVasio-SDK-*-win-x64.zip' -File)
+    if ($archives.Count -ne 1) { throw 'Expected one verified client SDK archive.' }
+    $stage = Join-Path $repo 'build/installer-client'
+    New-Item -ItemType Directory -Path $stage -ErrorAction Stop | Out-Null
     try {
-        Invoke-Checked 'npm' @('ci')
-        Invoke-Checked 'npm' @('run', 'dist')
-    } finally {
-        Pop-Location
-    }
+        Expand-Archive -LiteralPath $archives[0].FullName -DestinationPath $stage
+        $manifest = Get-Content -Raw -LiteralPath "$stage/manifest.json" | ConvertFrom-Json
+        if ($manifest.revision -ne $revision -or
+            (Get-FileHash "$stage/bin/TimoxConsole.exe").Hash -ne $manifest.consoleSHA256) {
+            throw 'Unexpected console binary or SDK revision.'
+        }
+        Push-Location $gui
+        try {
+            Invoke-Checked 'npm' @('ci')
+            Invoke-Checked 'npm' @('run', 'dist')
+        } finally { Pop-Location }
+        Copy-Item -LiteralPath $archives[0].FullName -Destination (Join-Path $gui 'dist')
+    } finally { Remove-Item -LiteralPath $stage -Recurse -Force }
     Write-Output "Verified installer: $(Join-Path $gui "dist\TimoxVasio-$($lock.release.guiVersion)-Setup.exe")"
 } else {
     Write-Output "Preview components built from $revision. Artifacts and API schemas are staged in gui; commit them before packaging."
