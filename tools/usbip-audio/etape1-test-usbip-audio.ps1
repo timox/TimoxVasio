@@ -12,6 +12,8 @@ New-Item -ItemType Directory -Force -Path $Work | Out-Null
 Set-Location $Work
 "Rapport etape 1 - $(Get-Date -Format s)" | Set-Content $Report
 function Log($m) { Write-Host $m; Add-Content $Report $m }
+# Commande native : stderr ne doit pas arreter le script sous PowerShell 5.1
+function Invoke-Native([scriptblock]$sb) { $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'; try { & $sb 2>&1 | ForEach-Object { "$_" } } finally { $ErrorActionPreference = $old } }
 
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')) {
     throw "Lance ce script dans un PowerShell ouvert en tant qu'administrateur."
@@ -42,7 +44,7 @@ $usbipExe  = Get-Command usbip.exe -ErrorAction SilentlyContinue
 if ((Test-Path $udeSys) -and $usbipExe) {
     Log "usbip-win2 deja installe : $($usbipExe.Source)"
 } else {
-    $setup = Get-ReleaseAsset 'vadimgrn/usbip-win2' $UsbipTag '*x64*Release*.exe'
+    $setup = Get-ReleaseAsset 'vadimgrn/usbip-win2' $UsbipTag 'USBip-*-x64*.exe'
     Log "Signature de l'installeur :"
     $s = Show-Sig $setup
     if ($s.Status -ne 'Valid') { throw "Installeur non signe ou signature invalide : arret." }
@@ -90,7 +92,7 @@ $hs = [Text.Encoding]::ASCII.GetBytes("bus/$bus/$dev`0"); $ctl.GetStream().Write
 
 Log "Attente de l'enumeration Windows (20 s)..."
 Start-Sleep 20
-Log "Etat usbip :"; (usbip.exe port 2>&1 | Out-String).Trim() -split "`n" | ForEach-Object { Log "  $_" }
+Log "Etat usbip :"; (Invoke-Native { usbip.exe port } | Out-String).Trim() -split "`n" | ForEach-Object { Log "  $_" }
 
 # --- 3. Points de terminaison audio ----------------------------------------
 $eps = Get-PnpDevice -Class AudioEndpoint -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -match 'DualSense|Wireless Controller' }
@@ -118,7 +120,7 @@ for ($i = 0; $i -lt 480; $i++) { $v = [int16](8000 * [Math]::Sin(2 * [Math]::PI 
 $ffmpeg = Get-Command ffmpeg -ErrorAction SilentlyContinue
 $micName = $null
 if ($ffmpeg) {
-    $list = & $ffmpeg.Source -hide_banner -list_devices true -f dshow -i dummy 2>&1 | Out-String
+    $list = Invoke-Native { & $ffmpeg.Source -hide_banner -list_devices true -f dshow -i dummy } | Out-String
     $micName = ([regex]'"([^"]*(DualSense|Wireless Controller)[^"]*)"\s*\(audio\)').Match($list).Groups[1].Value
 }
 $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -132,7 +134,7 @@ Start-Process control.exe mmsys.cpl
 Log "15 s de test : pendant ce temps, tu peux cliquer sur Tester pour le haut-parleur DualSense dans Panneau Son (mmsys.cpl)."
 while ($sw.Elapsed.TotalSeconds -lt 15) { $as.Write($frame, 0, $frame.Length); Start-Sleep -Milliseconds 10 }
 if ($rec) { $rec.WaitForExit(15000) | Out-Null
-    $stats = & $ffmpeg.Source -hide_banner -i $wav -af volumedetect -f null NUL 2>&1 | Out-String
+    $stats = Invoke-Native { & $ffmpeg.Source -hide_banner -i $wav -af volumedetect -f null NUL } | Out-String
     $dur = ([regex]'Duration: ([\d:.]+)').Match($stats).Groups[1].Value
     $mean = ([regex]'mean_volume: ([-\d.]+ dB)').Match($stats).Groups[1].Value
     Log "Test micro : enregistrement '$micName' duree $dur, volume moyen $mean (attendu : ~10 s et environ -15 dB)"
