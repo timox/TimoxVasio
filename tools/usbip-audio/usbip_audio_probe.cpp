@@ -1,5 +1,5 @@
 // Sonde de l'étape 2 : sert la carte son « TimoxVasio » en USB/IP et mesure les flux.
-// Usage : UsbipAudioProbe [secondes]   (0 ou absent = jusqu'à Ctrl+C)
+// Usage : UsbipAudioProbe [secondes] [tonalite]   (0 ou absent = jusqu'à Ctrl+C)
 // Sortie Windows -> sonde : octets reçus et crête. Sonde -> micro Windows : tonalité 440 Hz.
 
 #include "usbip_audio_device.h"
@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
+#include <string>
 #include <thread>
 
 int main(int argc, char** argv) {
@@ -27,7 +28,8 @@ int main(int argc, char** argv) {
         peak = p;
         playedFrames += frames;
     };
-    cb.capture = [&](int16_t* s, size_t frames) {
+    // Sans argument « tonalite », le micro rend ce qui est joué sur « Retour micro ».
+    if (argc > 2 && std::string(argv[2]) == "tonalite") cb.capture = [&](int16_t* s, size_t frames) {
         for (size_t i = 0; i < frames; ++i) {
             const int16_t v = static_cast<int16_t>(8000 * std::sin(phase));
             phase += 2 * 3.14159265358979 * 440 / 48000;
