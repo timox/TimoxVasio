@@ -33,6 +33,11 @@ function verify(root, packaged = false) {
             }
         }
     }
+    for (const item of lock.thirdParty || []) {
+        if (!/^[a-f0-9]{64}$/.test(item.sha256 || '') || /^0+$/.test(item.sha256)) throw new Error(`Unpinned third-party installer: ${item.path}`);
+        if (hash(path.join(root, item.path)) !== item.sha256) throw new Error(`Third-party installer hash mismatch: ${item.path}`);
+        if (!fs.existsSync(path.join(root, item.licenseFile || ''))) throw new Error(`Missing third-party licence: ${item.component}`);
+    }
     for (const name of ['api/openapi-v1.json', 'api/schemas/api-v1.json']) {
         const item = lock.schemas?.find(entry => entry.path === name);
         if (!/^[a-f0-9]{64}$/.test(item?.sha256 || '')) throw new Error(`Unpinned schema: ${name}`);
