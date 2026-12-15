@@ -24,6 +24,7 @@
 #include "pwar_configuration_store.h"
 #include "pwar_client_supervisor.h"
 #include "pwar_start_request.h"
+#include "virtual_sound_card.h"
 
 #include <windows.h>
 #include <winternl.h>
@@ -596,6 +597,7 @@ struct ControlApiServer::Impl {
     AudioController& controller;
     PwarConfigurationStore pwarConfiguration;
     PwarClientSupervisor pwarClient;
+    VirtualSoundCard virtualSoundCard;
     ConnectionRecoveryStore connectionRecovery;
     std::atomic<std::uint64_t> connectionRecoveryRevision{0};
     EngineDiagnostics& diagnostics;
@@ -888,12 +890,18 @@ struct ControlApiServer::Impl {
         pwarClient.SetLogger([this](bool error, const std::string& message) {
             diagnostics.Write(error ? EngineDiagnostics::Level::Error : EngineDiagnostics::Level::Info, "pwar-client", message);
         });
+        virtualSoundCard.SetChangeListener([this] { Trigger(); });
+        virtualSoundCard.SetLogger([this](bool error, const std::string& message) {
+            diagnostics.Write(error ? EngineDiagnostics::Level::Error : EngineDiagnostics::Level::Info, "virtual-sound-card", message);
+        });
     }
     void StopDispatcher() noexcept {
         controller.SetStatusListener({});
         clients.SetChangeListener({});
         pwarClient.SetChangeListener({});
         pwarClient.SetLogger({});
+        virtualSoundCard.SetChangeListener({});
+        virtualSoundCard.SetLogger({});
         { std::lock_guard<std::mutex> lock(triggerMutex); dispatcherStopping = true; }
         triggerChanged.notify_one();
         if (dispatcher.joinable()) dispatcher.join();
@@ -2214,6 +2222,34 @@ struct ControlApiServer::Impl {
                 response.set_content(Json{{"code", "INVALID_PWAR_CONFIGURATION"}, {"message", "Expected an IPv4 address and an integer port from 1 to 65535"}}.dump(), "application/json; charset=utf-8");
             }
         });
+        server.Get("/api/v1/virtual-sound-card", [this](const httplib::Request& request, httplib::Response& response) {
+            setCors(request, response);
+            response.set_content(virtualSoundCard.Snapshot().dump(), "application/json; charset=utf-8");
+        });
+        server.Put("/api/v1/virtual-sound-card", [this](const httplib::Request& request, httplib::Response& response) {
+            setCors(request, response);
+            bool enabled = false;
+            try {
+                const auto body = Json::parse(request.body);
+                if (!body.is_object() || body.size() != 1 || !body.contains("enabled") || !body["enabled"].is_boolean())
+                    throw std::invalid_argument("Invalid virtual sound card settings");
+                enabled = body["enabled"].get<bool>();
+            } catch (const std::exception&) {
+                response.status = 400;
+                response.set_content(Json{{"code", "INVALID_VIRTUAL_SOUND_CARD"}, {"message", "Expected {\"enabled\": true|false}"}}.dump(), "application/json; charset=utf-8");
+                return;
+            }
+            std::string error; bool saved = false;
+            if (!virtualSoundCard.SetEnabled(enabled, error, &saved)) {
+                if (!saved) {
+                    response.status = 500;
+                    response.set_content(Json{{"code", "VIRTUAL_SOUND_CARD_SETTING_FAILED"}, {"message", error}}.dump(), "application/json; charset=utf-8");
+                    return;
+                }
+                response.status = 409;
+            }
+            response.set_content(virtualSoundCard.Snapshot().dump(), "application/json; charset=utf-8");
+        });
         server.Get("/api/v1/pwar/client", [this](const httplib::Request& request, httplib::Response& response) {
             setCors(request, response);
             // A read asks the running client for fresh counters; a stopped client keeps its last snapshot.
@@ -2376,6 +2412,7 @@ struct ControlApiServer::Impl {
         server.Options("/api/v1/windows-audio-applications/original-output", optionsHandler);
         server.Options("/api/v1/connection-recovery", optionsHandler);
         server.Options("/api/v1/pwar", optionsHandler);
+        server.Options("/api/v1/virtual-sound-card", optionsHandler);
         server.Options("/api/v1/diagnostics", optionsHandler);
 #if defined(TIMOX_ENGINE_MIDI)
         for (const auto* route : {"/api/v1/midi", "/api/v1/midi/configuration", "/api/v1/midi/clock", "/api/v1/midi/clock/learn"})
@@ -2512,6 +2549,10 @@ struct ControlApiServer::Impl {
             if (request.method != "GET") Trigger();
         });
         StartDispatcher();
+#if defined(TIMOX_ENGINE_VIRTUAL_SOUND_CARD)
+        // Seul le moteur relit le réglage de l'utilisateur : les tests d'API n'attachent aucune carte réelle.
+        virtualSoundCard.Start();
+#endif
         try { controller.EnumerateWasapiDevices(); }
         catch (const std::exception& exception) { error = exception.what(); return false; }
         const int selectedPort = requestedPort == 0
@@ -2538,6 +2579,7 @@ struct ControlApiServer::Impl {
     }
 
     void Stop() noexcept {
+        virtualSoundCard.Stop(); // retire la carte et refuse toute nouvelle attache avant l'arrêt de l'API
         StopDispatcher();
         // Exit callbacks reach this object: unregister them before it is destroyed.
         { std::lock_guard<std::mutex> lock(clientRoutingMutex); clientRoutings.clear(); }

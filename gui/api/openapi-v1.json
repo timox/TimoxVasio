@@ -355,6 +355,31 @@
         }
       }
     },
+    "/api/v1/virtual-sound-card": {
+      "get": {
+        "operationId": "getVirtualSoundCard",
+        "summary": "Read the state of the TimoxVasio Windows sound card served over USB/IP",
+        "description": "The engine serves a USB Audio Class 1 card (stereo, 48 kHz, 16-bit) on 127.0.0.1:3240 and attaches it with usbip.exe from usbip-win2, whose drivers are Microsoft-signed. Windows exposes it through usbaudio.sys as Speakers (TimoxVasio), Mic return (TimoxVasio) and Microphone (TimoxVasio). Audio played on Mic return is sent unchanged to Microphone; WASAPI bridges connect these endpoints to the graph.",
+        "responses": {
+          "200": {"description": "Saved setting and current attachment state", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VirtualSoundCard"}}}}
+        }
+      },
+      "put": {
+        "operationId": "setVirtualSoundCard",
+        "summary": "Enable or disable the TimoxVasio Windows sound card",
+        "description": "Saves the setting in %LOCALAPPDATA%\\TimoxVasio\\virtual-sound-card.json, then serves and attaches the card (up to 15 s) or removes it. An enabled card is attached again when the engine starts. A card reported as detached (USB/IP session ended) is attached again by another PUT with enabled true. Requires usbip-win2. 500 means the setting was not saved.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "additionalProperties": false, "required": ["enabled"],
+          "properties": {"enabled": {"type": "boolean"}}
+        }}}},
+        "responses": {
+          "200": {"description": "Setting saved and applied", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VirtualSoundCard"}}}},
+          "400": {"description": "Invalid request shape"},
+          "409": {"description": "Setting saved but the card could not be attached (usbip-win2 missing, port in use or attach failure); see error", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VirtualSoundCard"}}}},
+          "500": {"$ref": "#/components/responses/ServerError"}
+        }
+      }
+    },
     "/api/v1/wasapi-devices": {
       "get": {
         "operationId":"refreshWasapiDevices",
@@ -511,6 +536,18 @@
   },
   "components": {
     "schemas": {
+      "VirtualSoundCard": {
+        "type": "object",
+        "required": ["enabled", "state", "error", "usbipPath", "port", "busId"],
+        "properties": {
+          "enabled": {"type": "boolean"},
+          "state": {"enum": ["disabled", "starting", "attached", "detached", "failed"]},
+          "error": {"type": ["string", "null"]},
+          "usbipPath": {"type": ["string", "null"]},
+          "port": {"type": "integer"},
+          "busId": {"type": "string"}
+        }
+      },
       "MidiPatchbay": { "$ref": "./schemas/api-v1.json#/definitions/midiPatchbay" },
       "MidiConfiguration": { "$ref": "./schemas/api-v1.json#/definitions/midiConfiguration" },
       "State": { "$ref": "./schemas/api-v1.json#/definitions/state" },

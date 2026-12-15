@@ -49,6 +49,17 @@ Depuis l'étape 3, la carte a une seconde sortie, « Retour micro (TimoxVasio) �
 
 Le VID/PID `1209:0001` est l'identifiant de test de pid.codes : il faudra en demander un avant toute diffusion.
 
+## Étape 4 : la carte démarre avec le moteur
+
+Le moteur `TimoxVirtualAsioEngine` sert lui-même la carte et l'attache avec `usbip.exe`, sans la sonde. Le réglage est désactivé par défaut et se change par l'API locale :
+
+```powershell
+Invoke-RestMethod -Method Put http://127.0.0.1:52525/api/v1/virtual-sound-card -ContentType application/json -Body '{"enabled":true}'
+Invoke-RestMethod http://127.0.0.1:52525/api/v1/virtual-sound-card
+```
+
+Une carte activée est rattachée à chaque démarrage du moteur, et retirée de Windows à son arrêt. Le réglage est enregistré dans `%LOCALAPPDATA%\TimoxVasio\virtual-sound-card.json`. Les erreurs (usbip-win2 absent, port 3240 occupé, échec de l'attache) sont renvoyées dans `error` et écrites dans le journal du moteur sous `virtual-sound-card`.
+
 ## Licences
 
 usbip-win2 est sous licence BSD 2 clauses depuis la 0.9.7.0. VIIPER est sous GPL-3.0 : il ne sert qu'à ce test et n'est pas destiné à être distribué avec TimoxVasio.

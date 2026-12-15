@@ -393,8 +393,10 @@ struct UsbipAudioServer::Impl {
                 if (ok) putExportedDevice(b, false);
                 if (sendAll(s, b) && ok) {
                     log("carte son attachee");
+                    if (cb.attachment) cb.attachment(true);
                     Session(s, cb).run();
                     log("carte son detachee");
+                    if (cb.attachment) cb.attachment(false);
                 }
                 if (ok) attached = false;
             }

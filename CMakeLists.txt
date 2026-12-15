@@ -392,6 +392,8 @@ if(WIN32)
         ${CMAKE_SOURCE_DIR}/native-windows-audio/broker/socket_discovery.cpp
         ${CMAKE_SOURCE_DIR}/native-windows-audio/broker/socket_discovery_win32.cpp
         ${CMAKE_SOURCE_DIR}/native-windows-audio/broker/socket_discovery_root_win32.cpp
+        ${SRC_DIR}/usbip_audio_device.cpp
+        ${SRC_DIR}/virtual_sound_card.cpp
     )
 
     add_executable(TimoxVirtualAsioEngine ${SOURCES})
@@ -536,7 +538,8 @@ if(WIN32)
         ${CMAKE_SOURCE_DIR}/vendor/cpp-httplib
         ${CMAKE_SOURCE_DIR}/vendor
     )
-    target_compile_definitions(TimoxVirtualAsioEngine PRIVATE CPPHTTPLIB_WEBSOCKET_MAX_PAYLOAD_LENGTH=1048576)
+    target_compile_definitions(TimoxVirtualAsioEngine PRIVATE CPPHTTPLIB_WEBSOCKET_MAX_PAYLOAD_LENGTH=1048576
+        TIMOX_ENGINE_VIRTUAL_SOUND_CARD)
 
     if(VASIO_ENABLE_CRASH_DUMP)
         target_compile_definitions(TimoxVirtualAsioEngine PRIVATE VASIO_ENABLE_CRASH_DUMP=1)
@@ -923,6 +926,8 @@ if(WIN32)
     target_sources(ApplicationProfilesApiTests PRIVATE
         ${SRC_DIR}/pwar_client_supervisor.cpp
         ${SRC_DIR}/audio_transport_status_reader.cpp
+        ${SRC_DIR}/usbip_audio_device.cpp
+        ${SRC_DIR}/virtual_sound_card.cpp
     )
 
     get_target_property(controller_test_sources AudioControllerClockTests SOURCES)
