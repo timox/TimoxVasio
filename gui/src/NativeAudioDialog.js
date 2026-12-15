@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 const states = {
@@ -11,10 +11,34 @@ const states = {
     removed: ['Device removed', 'The native device is no longer available.'],
     failed: ['Failed', 'The native audio stream stopped after an error.']
 };
+const cardStates = {
+    disabled: 'Off', starting: 'Connecting to Windows…', attached: 'Connected to Windows',
+    detached: 'Detached from Windows', failed: 'Failed'
+};
 const count = value => Number.isFinite(value) && value >= 0 ? value.toLocaleString() : '—';
 
-export default function NativeAudioDialog({ status, connected, onClose }) {
+export default function NativeAudioDialog({ status, connected, onClose, cardClient }) {
     const closeButton = useRef(null);
+    const dialogRef = useRef(null);
+    const [card, setCard] = useState(null);
+    const [cardBusy, setCardBusy] = useState(false);
+    const [cardError, setCardError] = useState('');
+    useEffect(() => {
+        if (!cardClient || !connected) return undefined;
+        let live = true;
+        cardClient.get().then(value => { if (live) { setCard(value); setCardError(''); } })
+            .catch(error => { if (live) setCardError(error.message); });
+        return () => { live = false; };
+    }, [cardClient, connected]);
+    const toggleCard = async () => {
+        setCardBusy(true); setCardError('');
+        try {
+            const value = await cardClient.setEnabled(!card?.enabled);
+            setCard(value);
+            if (value?.error) setCardError(value.error);
+        } catch (error) { setCardError(error.message); }
+        finally { setCardBusy(false); }
+    };
     const close = useRef(onClose);
     close.current = onClose;
     useEffect(() => {
@@ -22,8 +46,12 @@ export default function NativeAudioDialog({ status, connected, onClose }) {
         closeButton.current?.focus();
         const keydown = event => {
             if (event.key === 'Escape') { event.preventDefault(); close.current(); }
-            // Close is the only interactive control in this read-only dialog.
-            if (event.key === 'Tab') { event.preventDefault(); closeButton.current?.focus(); }
+            if (event.key === 'Tab') {
+                event.preventDefault();
+                const buttons = [...(dialogRef.current?.querySelectorAll('button:not([disabled])') || [])];
+                const index = buttons.indexOf(document.activeElement);
+                (buttons[(index + (event.shiftKey ? buttons.length - 1 : 1)) % buttons.length] || closeButton.current)?.focus();
+            }
         };
         document.addEventListener('keydown', keydown);
         return () => {
@@ -41,11 +69,17 @@ export default function NativeAudioDialog({ status, connected, onClose }) {
     const health = current && status.health;
     return createPortal(<div className="routing-dialog-backdrop" onMouseDown={event => {
         if (event.target === event.currentTarget) onClose();
-    }}><div className="routing-dialog native-audio-dialog" role="dialog" aria-modal="true" aria-label="Native Windows audio">
-        <div className="routing-dialog-heading"><h2>Native Windows audio</h2>
+    }}><div className="routing-dialog native-audio-dialog" role="dialog" aria-modal="true" aria-label="TimoxVasio virtual sound card" ref={dialogRef}>
+        <div className="routing-dialog-heading"><h2>TimoxVasio virtual sound card</h2>
             <button type="button" ref={closeButton} onClick={onClose}>Close</button></div>
         <p role="status"><strong>{label}</strong> — {description}</p>
-        <p>Windows applications can send audio to the graph and receive audio from it through the native device.</p>
+        <p>Windows applications play to the TimoxVasio speakers and record from the TimoxVasio microphone. In the graph, the card is the Windows node: connect its outputs to your interface outputs, and your inputs to its microphone channels.</p>
+        {cardClient && <div className="native-audio-card">
+            <p><strong>Card</strong> — {!connected ? '—' : card ? (cardStates[card.state] || card.state) : cardError ? 'Status unavailable' : 'Reading…'}</p>
+            <button type="button" disabled={!connected || !card || cardBusy} onClick={toggleCard}>
+                {card?.enabled ? 'Disable the card' : 'Enable the card'}</button>
+            {cardError && <p className="wasapi-unavailable">{cardError}</p>}
+        </div>}
         <dl className="native-audio-details">
             <dt>Requested state</dt><dd>{current ? (status.enabled ? 'Enabled' : 'Disabled') : '—'}</dd>
             <dt>Native stream format</dt><dd>{native ? `${native.sampleRate} Hz · ${native.channels} channels · PCM32` : '—'}</dd>
@@ -57,6 +91,6 @@ export default function NativeAudioDialog({ status, connected, onClose }) {
             <dt>Graph to Windows: dropped frames</dt><dd>{count(health.kernelCaptureDroppedNativeFrames)}</dd>
             <dt>Discontinuities</dt><dd>{count(health.discontinuities)}</dd>
         </dl><p className="hint">Frame counts use the native sample rate. Observations may remain after the stream stops.</p></>}
-        <p className="hint">Status only. Activation is not available in this version.</p>
+        {!cardClient && <p className="hint">Status only. Activation is not available in this version.</p>}
     </div></div>, document.body);
 }

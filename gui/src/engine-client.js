@@ -41,6 +41,17 @@ export const engineClient = {
     chooseRecordingPath: () => window.vasio.chooseRecordingPath(),
     startRecording: selection => window.vasio.startRecording(selection),
     stopRecording: () => window.vasio.stopRecording(),
+    // 409: the setting is saved but Windows did not attach the card; the body is the card state with its error.
+    getVirtualSoundCard: async () => {
+        const { status, body } = await window.vasio.getVirtualSoundCard();
+        if (status !== 200) throw new Error(body?.message || `Virtual sound card request failed: HTTP ${status}`);
+        return body;
+    },
+    setVirtualSoundCardEnabled: async enabled => {
+        const { status, body } = await window.vasio.setVirtualSoundCard({ enabled });
+        if (status !== 200 && status !== 409) throw new Error(body?.message || `Virtual sound card request failed: HTTP ${status}`);
+        return body;
+    },
     getPwarSettings: () => window.vasio.getPwarSettings(),
     setPwarSettings: settings => window.vasio.setPwarSettings(settings),
     getPwarClient: () => window.vasio.getPwarClient(),

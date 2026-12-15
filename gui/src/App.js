@@ -1255,7 +1255,8 @@ function App() {
                     connected={!connectionError} locked={configurationLocked || !!hardwareTransfer}
                     onClose={() => setPwarDialogOpen(false)} />}
                 {activeView === 'channels' && nativeDialogOpen && <NativeAudioDialog status={apiState?.nativeAudio}
-                    connected={!connectionError} onClose={() => setNativeDialogOpen(false)} />}
+                    connected={!connectionError} onClose={() => setNativeDialogOpen(false)}
+                    cardClient={engineClient.supports('getVirtualSoundCard') ? virtualSoundCardClient : undefined} />}
                 {bridgeDialog && <BridgeDialog key={`${bridgeDialog.kind}:${bridgeDialog.bridge?.id || ''}`} dialog={bridgeDialog}
                     bridges={configuration?.wasapiBridges || []} routes={configuration?.routes || []}
                     devices={apiState?.wasapiDevices || []} endpointIndex={endpointIndex} runtime={apiState?.wasapiBridges?.find(item => item.id === bridgeDialog.bridge?.id)}
@@ -1470,6 +1471,11 @@ const engineStateLabels = {
     error: 'Engine error'
 };
 const engineStateLabel = state => engineStateLabels[state] || `Engine: ${state || 'pending'}`;
+
+const virtualSoundCardClient = {
+    get: () => engineClient.getVirtualSoundCard(),
+    setEnabled: enabled => engineClient.setVirtualSoundCardEnabled(enabled)
+};
 
 export default function AppWithEngine() {
     return <EngineClientProvider applicationProductName={applicationProductName}><App /></EngineClientProvider>;

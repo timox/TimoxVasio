@@ -47,6 +47,8 @@ contextBridge.exposeInMainWorld('vasio', {
     getDiagnostics: limit => ipcRenderer.invoke('api:get-diagnostics', limit),
     setDiagnosticLevel: level => ipcRenderer.invoke('api:set-diagnostic-level', level),
     console: { httpRequest, executeCommand },
+    getVirtualSoundCard: () => httpRequest('GET', '/api/v1/virtual-sound-card'),
+    setVirtualSoundCard: settings => httpRequest('PUT', '/api/v1/virtual-sound-card', settings),
     getPwarSettings: () => httpRequest('GET', '/api/v1/pwar'),
     setPwarSettings: settings => httpRequest('PUT', '/api/v1/pwar', settings),
     getPwarClient: () => httpRequest('GET', '/api/v1/pwar/client'),

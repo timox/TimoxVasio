@@ -367,7 +367,7 @@
       "put": {
         "operationId": "setVirtualSoundCard",
         "summary": "Enable or disable the TimoxVasio Windows sound card",
-        "description": "Saves the setting in %LOCALAPPDATA%\\TimoxVasio\\virtual-sound-card.json, then serves and attaches the card (up to 15 s) or removes it. An enabled card is attached again when the engine starts. A card reported as detached (USB/IP session ended) is attached again by another PUT with enabled true. Requires usbip-win2. 500 means the setting was not saved.",
+        "description": "Saves the setting in %LOCALAPPDATA%\\TimoxVasio\\virtual-sound-card.json, then serves and attaches the card (up to 15 s) or removes it. An enabled card is attached again when the engine starts. A card reported as detached (USB/IP session ended) is attached again by another PUT with enabled true. The card's audio is the Windows node of the routing graph (native stream, nativeAudio in the state): the same PUT adds or removes that node, so apps playing to the TimoxVasio speakers reach the graph and the graph feeds the TimoxVasio microphone. Requires usbip-win2. 500 means the setting was not saved.",
         "requestBody": {"required": true, "content": {"application/json": {"schema": {
           "type": "object", "additionalProperties": false, "required": ["enabled"],
           "properties": {"enabled": {"type": "boolean"}}

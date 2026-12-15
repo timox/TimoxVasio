@@ -1,16 +1,17 @@
 import React from 'react';
 import EndpointStatus from './EndpointStatus';
 
-const parentName = device => {
-    const name = device.name || device.id;
-    return /\(([^()]*)\)$/.exec(name)?.[1] || name;
-};
+// The engine falls back to the endpoint ID when Windows reports no name (often a removed device).
+const named = device => !!device.name && device.name !== device.id;
+const UNNAMED_GROUP = 'Unnamed Windows devices';
+const parentName = device => named(device) ? /\(([^()]*)\)$/.exec(device.name)?.[1] || device.name : UNNAMED_GROUP;
 
-const endpointName = device => (device.name || device.id).replace(/\s+\([^()]*\)$/, '');
+const endpointName = device => named(device) ? device.name.replace(/\s+\([^()]*\)$/, '') : 'Unnamed endpoint';
+const NOT_PRESENT = 4; // DEVICE_STATE_NOTPRESENT: the endpoint belongs to a removed device
 
 export default function WasapiEndpointPicker({ devices = [], selectableFlow, selectedId = '', disabled = false, onSelect }) {
     const groups = new Map();
-    for (const device of devices) {
+    for (const device of devices.filter(item => !(item.state & NOT_PRESENT) || item.id === selectedId)) {
         const key = device.containerId ? `container:${device.containerId}` : `name:${parentName(device)}`;
         if (!groups.has(key)) groups.set(key, { label: parentName(device), devices: [] });
         groups.get(key).devices.push(device);
@@ -37,6 +38,7 @@ export default function WasapiEndpointPicker({ devices = [], selectableFlow, sel
                             channels ? `${channels} channels` : null,
                             sampleRate ? `${sampleRate} Hz` : null
                         ].filter(Boolean).join(' · ') || 'Format unavailable'}</small>
+                            {!named(device) && <small className="wasapi-endpoint-id">{device.id}</small>}
                             {device.error && <small className="wasapi-unavailable">{device.error}</small>}</span>
                         <EndpointStatus active={device.state === 1} /></>;
                     return <li key={device.id}>{selectable ? <label className="wasapi-picker-endpoint">

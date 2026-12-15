@@ -598,6 +598,13 @@ struct ControlApiServer::Impl {
     PwarConfigurationStore pwarConfiguration;
     PwarClientSupervisor pwarClient;
     VirtualSoundCard virtualSoundCard;
+    // Le nœud « Windows » du graphe (flux natif) suit l'activation de la carte son virtuelle.
+    void syncVirtualSoundCardNode(bool enabled) {
+        const auto result = controller.SetNativeAudioEnabled(enabled);
+        diagnostics.Write(result.success ? EngineDiagnostics::Level::Info : EngineDiagnostics::Level::Error, "virtual-sound-card",
+            result.success ? std::string(enabled ? "Nœud Windows ajouté au graphe" : "Nœud Windows retiré du graphe")
+                           : "Nœud Windows du graphe : " + result.error);
+    }
     ConnectionRecoveryStore connectionRecovery;
     std::atomic<std::uint64_t> connectionRecoveryRevision{0};
     EngineDiagnostics& diagnostics;
@@ -2240,7 +2247,9 @@ struct ControlApiServer::Impl {
                 return;
             }
             std::string error; bool saved = false;
-            if (!virtualSoundCard.SetEnabled(enabled, error, &saved)) {
+            const bool attached = virtualSoundCard.SetEnabled(enabled, error, &saved);
+            if (saved) syncVirtualSoundCardNode(enabled);
+            if (!attached) {
                 if (!saved) {
                     response.status = 500;
                     response.set_content(Json{{"code", "VIRTUAL_SOUND_CARD_SETTING_FAILED"}, {"message", error}}.dump(), "application/json; charset=utf-8");
@@ -2552,6 +2561,8 @@ struct ControlApiServer::Impl {
 #if defined(TIMOX_ENGINE_VIRTUAL_SOUND_CARD)
         // Seul le moteur relit le réglage de l'utilisateur : les tests d'API n'attachent aucune carte réelle.
         virtualSoundCard.Start();
+        // Carte activée (par l'installeur ou avant un redémarrage) : son nœud « Windows » doit être dans le graphe.
+        if (virtualSoundCard.Snapshot().value("enabled", false)) syncVirtualSoundCardNode(true);
 #endif
         try { controller.EnumerateWasapiDevices(); }
         catch (const std::exception& exception) { error = exception.what(); return false; }
