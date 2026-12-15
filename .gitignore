@@ -27,5 +27,6 @@
 /vendor/mixxx-2.7-256/
 /vendor/mixxx-2.7-256-source.zip
 
-# Local checkout of the separate public release repository
-legacy/ASIOHost.vcxproj.user
+# Notes de reprise locales
+/REPRISE*.md
+/docs/REPRISE*.md
