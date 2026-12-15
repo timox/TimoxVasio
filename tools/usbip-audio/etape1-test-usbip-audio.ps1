@@ -38,11 +38,11 @@ function Show-Sig($path) {
 }
 
 # --- 1. usbip-win2 ---------------------------------------------------------
-# Les pilotes sont installes dans le DriverStore, pas dans System32\drivers
-function Find-Sys($name) { $f = Get-ChildItem "$env:SystemRoot\System32\DriverStore\FileRepository" -Recurse -Filter $name -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($f) { $f.FullName } else { "DriverStore\$name" } }
+# Pilote reellement utilise : chemin du service Windows (dans le DriverStore), pas un fichier pris au hasard
+function Find-Sys($service) { $d = Get-CimInstance Win32_SystemDriver -Filter "Name='$service'" -ErrorAction SilentlyContinue
+    if ($d -and $d.PathName) { $d.PathName -replace '^\\\?\?\\', '' } else { "service $service absent" } }
 $env:Path += ";$env:ProgramFiles\USBip"
-$udeSys    = Find-Sys 'usbip2_ude.sys'
+$udeSys    = Find-Sys 'usbip2_ude'
 $usbipExe  = Get-Command usbip.exe -ErrorAction SilentlyContinue
 if ((Test-Path $udeSys) -and $usbipExe) {
     Log "usbip-win2 deja installe : $($usbipExe.Source)"
@@ -57,13 +57,14 @@ if ((Test-Path $udeSys) -and $usbipExe) {
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
 }
 
-$udeSys    = Find-Sys 'usbip2_ude.sys'
-$filterSys = Find-Sys 'usbip2_filter.sys'
+$udeSys    = Find-Sys 'usbip2_ude'
+$filterSys = Find-Sys 'usbip2_filter'
 Log "Signature des pilotes installes :"
 $driversOk = $true
 foreach ($sys in @($udeSys, $filterSys)) {
     if (-not (Test-Path $sys)) { Log "  MANQUANT : $sys"; $driversOk = $false; continue }
     $s = Show-Sig $sys
+    Log "    $sys | SHA-256 $((Get-FileHash $sys -Algorithm SHA256).Hash)"
     if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'Microsoft') { $driversOk = $false }
 }
 $ts = (bcdedit /enum '{current}' | Select-String testsigning)
@@ -75,6 +76,10 @@ $pending = Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component 
 Log "  Redemarrage en attente : $pending"
 
 # --- 2. VIIPER + DualSense virtuelle ---------------------------------------
+# Une vraie DualSense deja branchee rendrait le test ambigu (meme nom de point de terminaison)
+if (Get-PnpDevice -Class AudioEndpoint -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -match 'DualSense|Wireless Controller' }) {
+    throw "Une DualSense est deja presente : debranche-la avant le test."
+}
 $viiper = Get-ReleaseAsset 'Alia5/VIIPER' $null 'viiper-windows-amd64.exe'
 Log "Signature de VIIPER :"; Show-Sig $viiper | Out-Null
 Get-Process viiper-windows-amd64 -ErrorAction SilentlyContinue | Stop-Process -Force
