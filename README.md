@@ -16,7 +16,7 @@ Sous Windows, faire circuler le son oblige à jouer avec des limites matérielle
 
 TimoxVasio **unifie aussi les couches audio de Windows**. Un pilote ASIO, un casque ou un micro vu par WASAPI, le son capté d’une application Windows et une application ASIO deviennent tous des nœuds du même graphe, avec les mêmes canaux, la même horloge et les mêmes câbles. Vous n’avez plus à vous demander quelle API utilise chaque logiciel.
 
-## Architecture
+## Implémentation
 
 La surcouche repose sur deux pièces : un **moteur**, programme central qui tourne en permanence, et un **pilote virtuel**, chargé dans chaque application audio. Le moteur se pilote par une **API**, que l’interface, la console, le SDK et vos scripts utilisent de la même façon.
 

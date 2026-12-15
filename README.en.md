@@ -16,7 +16,7 @@ On Windows, moving audio around means juggling hardware and protocol limits. The
 
 TimoxVasio **also unifies the Windows audio layers**. An ASIO driver, headphones or a microphone seen through WASAPI, audio captured from a Windows application, and an ASIO application all become nodes of the same graph, with the same channels, the same clock and the same cables. You no longer have to care which API each program uses.
 
-## Architecture
+## Implementation
 
 The overlay rests on two pieces: an **engine**, a central program that keeps running, and a **virtual driver**, loaded into each audio application. The engine is controlled through an **API**, used in the same way by the interface, the console, the SDK and your scripts.
 
