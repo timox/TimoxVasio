@@ -8,6 +8,7 @@ Le SDK ASIO propose la GPLv3 ou une licence propriétaire Steinberg. Ses fichier
 
 - **SSL 12.** Le protocole public et les captures de Douze sont sous CC0 1.0. Le code de Douze est sous AGPL-3.0-or-later. L’en-tête TimoxVasio `include/ssl12_protocol.h` cite `tools/sslctl.py` pour l’adaptation des fonctions de mixage. [Protocole Douze](https://github.com/xenicle/douze/blob/main/PROTOCOL.md) · [Code cité](https://github.com/xenicle/douze/blob/main/tools/sslctl.py) · [Avis de licence Douze](https://github.com/xenicle/douze/blob/main/COPYING.md).
 - **PWAR.** PipeWire ASIO Relay est un projet GPLv3. Le manifeste d’import TimoxVasio consigne la révision amont et les empreintes des fichiers repris. [Projet PWAR](https://github.com/ripxorip/PWAR) · [Dépôt TimoxVasio](https://github.com/timox/TimoxVasio).
+- **usbip-win2 (carte son virtuelle).** Si l’option est cochée, l’installeur lance l’installeur officiel de usbip-win2 0.9.8.1, livré tel quel avec ses pilotes signés par Microsoft. usbip-win2 est distribué sous licence BSD à 2 clauses (copyright Vadym Hrynchyshyn). [Avis de licence livré avec l’application](usbip-win2-LICENSE.txt) · [Projet usbip-win2](https://github.com/vadimgrn/usbip-win2).
 
 ## Nom du produit
 

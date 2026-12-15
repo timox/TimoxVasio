@@ -110,5 +110,19 @@
       "executable": "TimoxSsl12Module.exe"
     },
     "testOnly": false
-  }
+  },
+  "thirdParty": [
+    {
+      "component": "usbip-win2",
+      "repository": "vadimgrn/usbip-win2",
+      "version": "0.9.8.1",
+      "tag": "v.0.9.8.1",
+      "asset": "USBip-0.9.8.1-x64.exe",
+      "path": "artifacts/usbip/USBip-0.9.8.1-x64.exe",
+      "sha256": "38cad6d4432b52d5bb9409d9ad03b72fdffc4ada4cd3a48fbeca1a2752a8518a",
+      "signerSubject": "*",
+      "license": "BSD-2-Clause",
+      "licenseFile": "legal/usbip-win2-LICENSE.txt"
+    }
+  ]
 }

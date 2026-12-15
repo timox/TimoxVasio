@@ -1,4 +1,5 @@
 !include nsDialogs.nsh
+!define TIMOX_USBIP_SETUP "USBip-0.9.8.1-x64.exe"
 !define TIMOX_DRIVER_SHA256 "a7de19f3a51a40cfed3d8b42c8e5046a3f30712d3347bd1c4a81ce6a9b04b830"
 
 !ifndef BUILD_UNINSTALLER
@@ -12,6 +13,8 @@
   Var ConsoleSelected
   Var SdkOption
   Var SdkSelected
+  Var VirtualCardOption
+  Var VirtualCardSelected
 !endif
 
 !macro customInit
@@ -48,6 +51,19 @@
     ${EndIf}
     ${If} ${FileExists} "$perMachineInstallationFolder\SDK\manifest.json"
       StrCpy $SdkSelected ${BST_CHECKED}
+    ${EndIf}
+  ${EndIf}
+  ; Keep the virtual sound card when the engine setting of the installing user enables it.
+  StrCpy $VirtualCardSelected ${BST_UNCHECKED}
+  ExpandEnvStrings $R5 "%LOCALAPPDATA%"
+  ClearErrors
+  FileOpen $R6 "$R5\TimoxVasio\virtual-sound-card.json" r
+  ${IfNot} ${Errors}
+    FileRead $R6 $R7
+    FileClose $R6
+    StrCpy $R7 $R7 16
+    ${If} $R7 == '{"enabled":true}'
+      StrCpy $VirtualCardSelected ${BST_CHECKED}
     ${EndIf}
   ${EndIf}
 !macroend
@@ -92,7 +108,7 @@
     ${If} $0 == error
       Abort
     ${EndIf}
-    ${NSD_CreateCheckbox} 0 12u 100% 14u "$1"
+    ${NSD_CreateCheckbox} 0 0u 100% 12u "$1"
     Pop $SSL12Option
     ${If} $SSL12Selected == ${BST_CHECKED}
       ${NSD_Check} $SSL12Option
@@ -102,26 +118,31 @@
     ${Else}
       StrCpy $1 "FTDI D2XX (64-bit) not detected. You can install the module now, but install the SSL 12 driver before enabling direct control."
     ${EndIf}
-    ${NSD_CreateLabel} 12u 30u 95% 26u "$1"
+    ${NSD_CreateLabel} 12u 13u 95% 18u "$1"
     Pop $0
     ${If} $PwarPreviouslyInstalled == 1
       StrCpy $1 "Keep the PWAR network audio module"
     ${Else}
       StrCpy $1 "Install the PWAR network audio module"
     ${EndIf}
-    ${NSD_CreateCheckbox} 0 62u 100% 14u "$1"
+    ${NSD_CreateCheckbox} 0 33u 100% 12u "$1"
     Pop $PwarOption
     ${If} $PwarSelected == ${BST_CHECKED}
       ${NSD_Check} $PwarOption
     ${EndIf}
-    ${NSD_CreateLabel} 12u 80u 95% 26u "PWAR sends and receives audio with another Windows PC or a Linux relay. Enter the peer IP after setup. Default UDP port 8321."
+    ${NSD_CreateLabel} 12u 46u 95% 18u "PWAR sends and receives audio with another Windows PC or a Linux relay. Enter the peer IP after setup. Default UDP port 8321."
     Pop $0
-    ${NSD_CreateCheckbox} 0 106u 100% 16u "TimoxConsole - guided command-line audio setup"
+    ${NSD_CreateCheckbox} 0 66u 100% 12u "TimoxConsole - guided command-line audio setup"
     Pop $ConsoleOption
     ${NSD_SetState} $ConsoleOption $ConsoleSelected
-    ${NSD_CreateCheckbox} 0 124u 100% 16u "C++ client SDK - headers, documentation and example sources"
+    ${NSD_CreateCheckbox} 0 80u 100% 12u "C++ client SDK - headers, documentation and example sources"
     Pop $SdkOption
     ${NSD_SetState} $SdkOption $SdkSelected
+    ${NSD_CreateCheckbox} 0 96u 100% 12u "Virtual sound card - TimoxVasio speakers and microphone for Zoom, Discord, OBS"
+    Pop $VirtualCardOption
+    ${NSD_SetState} $VirtualCardOption $VirtualCardSelected
+    ${NSD_CreateLabel} 12u 109u 95% 26u "Installs USBip 0.9.8.1 (BSD-2, Microsoft-signed drivers) if it is missing. USB devices reset briefly and Windows asks for a restart at the end."
+    Pop $0
     nsDialogs::Show
   FunctionEnd
 
@@ -130,6 +151,7 @@
     ${NSD_GetState} $PwarOption $PwarSelected
     ${NSD_GetState} $ConsoleOption $ConsoleSelected
     ${NSD_GetState} $SdkOption $SdkSelected
+    ${NSD_GetState} $VirtualCardOption $VirtualCardSelected
   FunctionEnd
 !macroend
 
@@ -228,6 +250,39 @@
       MessageBox MB_ICONSTOP "Unable to update TimoxConsole or the client SDK. Close any open files and try again."
     ${EndIf}
     Abort
+  ${EndIf}
+  ; Virtual sound card: the official, signed USBip installer is run as shipped, only when missing.
+  ExpandEnvStrings $R5 "%LOCALAPPDATA%"
+  ${If} $VirtualCardSelected == ${BST_CHECKED}
+    StrCpy $R8 0
+    ${IfNot} ${FileExists} "$PROGRAMFILES64\USBip\usbip.exe"
+      InitPluginsDir
+      File /oname=$PLUGINSDIR\${TIMOX_USBIP_SETUP} "${PROJECT_DIR}\artifacts\usbip\${TIMOX_USBIP_SETUP}"
+      DetailPrint "Installing USBip 0.9.8.1..."
+      StrCpy $R8 "not started"
+      ExecWait '"$PLUGINSDIR\${TIMOX_USBIP_SETUP}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /COMPONENTS=main,client' $R8
+      Delete "$PLUGINSDIR\${TIMOX_USBIP_SETUP}"
+      ${If} $R8 == 0
+        SetRebootFlag true
+        ${IfNot} ${FileExists} "$PROGRAMFILES64\USBip\usbip.exe"
+          StrCpy $R8 "usbip.exe missing"
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+    ${If} $R8 == 0
+      CreateDirectory "$R5\TimoxVasio"
+      FileOpen $R6 "$R5\TimoxVasio\virtual-sound-card.json" w
+      FileWrite $R6 '{"enabled":true}$\n'
+      FileClose $R6
+    ${Else}
+      ${IfNot} ${Silent}
+        MessageBox MB_ICONEXCLAMATION "USBip could not be installed (code $R8). TimoxVasio is installed without the virtual sound card."
+      ${EndIf}
+    ${EndIf}
+  ${ElseIf} ${FileExists} "$R5\TimoxVasio\virtual-sound-card.json"
+    FileOpen $R6 "$R5\TimoxVasio\virtual-sound-card.json" w
+    FileWrite $R6 '{"enabled":false}$\n'
+    FileClose $R6
   ${EndIf}
 !macroend
 

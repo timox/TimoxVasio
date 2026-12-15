@@ -81,3 +81,25 @@ test('console and SDK are independent optional payloads from the verified ZIP', 
     const build = fs.readFileSync(path.join(__dirname, '../../scripts/build-unified-preview.ps1'), 'utf8');
     assert.match(build, /build-client-sdk\.ps1[\s\S]*Expand-Archive[\s\S]*consoleSHA256[\s\S]*'run', 'dist'/);
 });
+
+test('virtual sound card runs the pinned, signed USBip installer only when missing', () => {
+    const root = path.join(__dirname, '..');
+    const installer = fs.readFileSync(path.join(root, 'assets/installer.nsh'), 'utf8');
+    const lock = JSON.parse(fs.readFileSync(path.join(root, 'artifacts.lock.json'), 'utf8'));
+    const usbip = lock.thirdParty.find(item => item.component === 'usbip-win2');
+    assert.equal(usbip.version, '0.9.8.1');
+    assert.equal(usbip.license, 'BSD-2-Clause');
+    assert.match(fs.readFileSync(path.join(root, usbip.licenseFile), 'utf8'), /BSD 2-Clause License/);
+    assert.match(fs.readFileSync(path.join(root, 'legal/LICENSING.md'), 'utf8'), /usbip-win2-LICENSE\.txt/);
+    assert.equal(usbip.path, `artifacts/usbip/${usbip.asset}`);
+    assert.ok(installer.includes(`!define TIMOX_USBIP_SETUP "${usbip.asset}"`));
+    assert.match(installer, /StrCpy \$VirtualCardSelected \$\{BST_UNCHECKED\}/);
+    assert.match(installer, /\$\{NSD_GetState\} \$VirtualCardOption \$VirtualCardSelected/);
+    assert.match(installer, /\$\{IfNot\} \$\{FileExists\} "\$PROGRAMFILES64\\USBip\\usbip\.exe"\s+InitPluginsDir\s+File /);
+    assert.match(installer, /\/VERYSILENT \/SUPPRESSMSGBOXES \/NORESTART \/COMPONENTS=main,client' \$R8/);
+    assert.match(installer, /SetRebootFlag true/);
+    assert.match(installer, /virtual-sound-card\.json" w\s+FileWrite \$R6 '\{"enabled":true\}/);
+    assert.match(installer, /FileWrite \$R6 '\{"enabled":false\}/);
+    const build = fs.readFileSync(path.join(root, '../scripts/build-unified-preview.ps1'), 'utf8');
+    assert.match(build, /fetch-usbip-win2\.ps1[\s\S]*'run', 'dist'/);
+});

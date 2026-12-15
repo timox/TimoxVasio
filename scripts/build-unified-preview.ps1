@@ -157,6 +157,8 @@ if ($Package) {
     & (Join-Path $PSScriptRoot 'build-client-sdk.ps1') -Destination $sdkOut
     $archives = @(Get-ChildItem -LiteralPath $sdkOut -Filter 'TimoxVasio-SDK-*-win-x64.zip' -File)
     if ($archives.Count -ne 1) { throw 'Expected one verified client SDK archive.' }
+    # Official, signed USBip installer for the virtual sound card option (pinned SHA-256 and signer).
+    & (Join-Path $PSScriptRoot 'fetch-usbip-win2.ps1')
     $stage = Join-Path $repo 'build/installer-client'
     New-Item -ItemType Directory -Path $stage -ErrorAction Stop | Out-Null
     try {
