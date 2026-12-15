@@ -38,8 +38,11 @@ function Show-Sig($path) {
 }
 
 # --- 1. usbip-win2 ---------------------------------------------------------
-$udeSys    = "$env:SystemRoot\System32\drivers\usbip2_ude.sys"
-$filterSys = "$env:SystemRoot\System32\drivers\usbip2_filter.sys"
+# Pilote reellement utilise : chemin du service Windows (dans le DriverStore), pas un fichier pris au hasard
+function Find-Sys($service) { $d = Get-CimInstance Win32_SystemDriver -Filter "Name='$service'" -ErrorAction SilentlyContinue
+    if ($d -and $d.PathName) { $d.PathName -replace '^\\\?\?\\', '' } else { "service $service absent" } }
+$env:Path += ";$env:ProgramFiles\USBip"
+$udeSys    = Find-Sys 'usbip2_ude'
 $usbipExe  = Get-Command usbip.exe -ErrorAction SilentlyContinue
 if ((Test-Path $udeSys) -and $usbipExe) {
     Log "usbip-win2 deja installe : $($usbipExe.Source)"
@@ -54,11 +57,14 @@ if ((Test-Path $udeSys) -and $usbipExe) {
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
 }
 
+$udeSys    = Find-Sys 'usbip2_ude'
+$filterSys = Find-Sys 'usbip2_filter'
 Log "Signature des pilotes installes :"
 $driversOk = $true
 foreach ($sys in @($udeSys, $filterSys)) {
     if (-not (Test-Path $sys)) { Log "  MANQUANT : $sys"; $driversOk = $false; continue }
     $s = Show-Sig $sys
+    Log "    $sys | SHA-256 $((Get-FileHash $sys -Algorithm SHA256).Hash)"
     if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'Microsoft') { $driversOk = $false }
 }
 $ts = (bcdedit /enum '{current}' | Select-String testsigning)
@@ -70,6 +76,10 @@ $pending = Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component 
 Log "  Redemarrage en attente : $pending"
 
 # --- 2. VIIPER + DualSense virtuelle ---------------------------------------
+# Une vraie DualSense deja branchee rendrait le test ambigu (meme nom de point de terminaison)
+if (Get-PnpDevice -Class AudioEndpoint -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -match 'DualSense|Wireless Controller' }) {
+    throw "Une DualSense est deja presente : debranche-la avant le test."
+}
 $viiper = Get-ReleaseAsset 'Alia5/VIIPER' $null 'viiper-windows-amd64.exe'
 Log "Signature de VIIPER :"; Show-Sig $viiper | Out-Null
 Get-Process viiper-windows-amd64 -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -130,16 +140,56 @@ if ($micName) {
     $rec = Start-Process $ffmpeg.Source -ArgumentList "-hide_banner -y -f dshow -i audio=`"$micName`" -t 10 `"$wav`"" -PassThru `
            -RedirectStandardError (Join-Path $Work 'ffmpeg-rec.log')
 }
-Start-Process control.exe mmsys.cpl
-Log "15 s de test : pendant ce temps, tu peux cliquer sur Tester pour le haut-parleur DualSense dans Panneau Son (mmsys.cpl)."
+# Sortie : tonalite 880 Hz jouee par Windows sur le haut-parleur DualSense (waveOut)
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class TonePlayer {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct CAPS { public ushort mid, pid; public uint ver; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string name; public uint formats; public ushort channels, reserved; public uint support; }
+  [StructLayout(LayoutKind.Sequential)] struct FMT { public ushort tag, ch; public uint rate, bps; public ushort align, bits, cb; }
+  [StructLayout(LayoutKind.Sequential)] struct HDR { public IntPtr data; public uint len, rec; public IntPtr user; public uint flags, loops; public IntPtr next, res; }
+  [DllImport("winmm.dll")] static extern uint waveOutGetNumDevs();
+  [DllImport("winmm.dll", CharSet = CharSet.Unicode)] static extern uint waveOutGetDevCapsW(UIntPtr id, ref CAPS c, uint sz);
+  [DllImport("winmm.dll")] static extern uint waveOutOpen(out IntPtr h, UIntPtr id, ref FMT f, IntPtr cb, IntPtr inst, uint fl);
+  [DllImport("winmm.dll")] static extern uint waveOutPrepareHeader(IntPtr h, IntPtr hdr, uint sz);
+  [DllImport("winmm.dll")] static extern uint waveOutUnprepareHeader(IntPtr h, IntPtr hdr, uint sz);
+  [DllImport("winmm.dll")] static extern uint waveOutWrite(IntPtr h, IntPtr hdr, uint sz);
+  [DllImport("winmm.dll")] static extern uint waveOutReset(IntPtr h);
+  [DllImport("winmm.dll")] static extern uint waveOutClose(IntPtr h);
+  static IntPtr h, hdr, data;
+  public static string Start(string match, int seconds) {
+    int dev = -1; string name = null;
+    for (uint i = 0; i < waveOutGetNumDevs(); i++) { var c = new CAPS(); waveOutGetDevCapsW((UIntPtr)i, ref c, (uint)Marshal.SizeOf(c));
+      if (c.name.Contains(match)) { dev = (int)i; name = c.name; break; } }
+    if (dev < 0) return null;
+    var f = new FMT { tag = 1, ch = 2, rate = 48000, bits = 16, align = 4, bps = 192000 };
+    if (waveOutOpen(out h, (UIntPtr)(uint)dev, ref f, IntPtr.Zero, IntPtr.Zero, 0) != 0) return null;
+    int n = 48000 * seconds; var pcm = new short[n * 2];
+    for (int i = 0; i < n; i++) pcm[2*i] = pcm[2*i+1] = (short)(8000 * Math.Sin(2 * Math.PI * 880 * i / 48000.0));
+    data = Marshal.AllocHGlobal(pcm.Length * 2); Marshal.Copy(pcm, 0, data, pcm.Length);
+    var hd = new HDR { data = data, len = (uint)(pcm.Length * 2) };
+    hdr = Marshal.AllocHGlobal(Marshal.SizeOf(hd)); Marshal.StructureToPtr(hd, hdr, false);
+    uint sz = (uint)Marshal.SizeOf(hd); waveOutPrepareHeader(h, hdr, sz); waveOutWrite(h, hdr, sz);
+    return name;
+  }
+  public static void Stop() {
+    if (h == IntPtr.Zero) return;
+    waveOutReset(h); waveOutUnprepareHeader(h, hdr, (uint)Marshal.SizeOf(typeof(HDR))); waveOutClose(h);
+    Marshal.FreeHGlobal(hdr); Marshal.FreeHGlobal(data); h = IntPtr.Zero;
+  }
+}
+'@
+$spk = [TonePlayer]::Start('DualSense', 12)
+Log "Lecture tonalite 880 Hz sur : $(if ($spk) { $spk } else { 'haut-parleur DualSense introuvable dans waveOut' })"
 while ($sw.Elapsed.TotalSeconds -lt 15) { $as.Write($frame, 0, $frame.Length); Start-Sleep -Milliseconds 10 }
+[TonePlayer]::Stop()
 if ($rec) { $rec.WaitForExit(15000) | Out-Null
     $stats = Invoke-Native { & $ffmpeg.Source -hide_banner -i $wav -af volumedetect -f null NUL } | Out-String
     $dur = ([regex]'Duration: ([\d:.]+)').Match($stats).Groups[1].Value
     $mean = ([regex]'mean_volume: ([-\d.]+ dB)').Match($stats).Groups[1].Value
     Log "Test micro : enregistrement '$micName' duree $dur, volume moyen $mean (attendu : ~10 s et environ -15 dB)"
 } else { Log "Test micro : ffmpeg absent ou micro DualSense introuvable dans dshow, test non fait." }
-Log ("Test sortie : {0} octets recus de Windows sur le port audio en 15 s (0 = aucune appli ne jouait sur la DualSense)" -f $rx.Value)
+Log ("Test sortie : {0} octets recus de Windows sur le port audio en 15 s (attendu : > 0 pendant la lecture)" -f $rx.Value)
 
 # --- 5. Nettoyage (usbip-win2 reste installe) ------------------------------
 $audio.Close(); $ctl.Close()
