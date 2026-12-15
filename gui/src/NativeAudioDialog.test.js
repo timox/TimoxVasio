@@ -16,7 +16,7 @@ async function withDialog(check) {
     const onClose = jest.fn();
     const show = async (status = running, connected = true) => {
         await act(async () => root.render(<NativeAudioDialog status={status} connected={connected} onClose={onClose} />));
-        return document.querySelector('[aria-label="Native Windows audio"]');
+        return document.querySelector('[aria-label="TimoxVasio virtual sound card"]');
     };
     try { await check({ show, onClose, origin }); }
     finally { await act(async () => root.unmount()); expect(document.activeElement).toBe(origin); origin.remove(); container.remove(); }
@@ -73,4 +73,46 @@ test('native dialog supports older engines and traps focus until dismissed', asy
         await act(async () => Simulate.mouseDown(dialog.parentElement, { target: dialog.parentElement }));
         expect(onClose).toHaveBeenCalledTimes(2);
     });
+});
+
+test('virtual sound card can be enabled from the dialog and reports attach errors', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    const cardClient = {
+        get: jest.fn().mockResolvedValue({ enabled: false, state: 'disabled', error: '' }),
+        setEnabled: jest.fn().mockResolvedValue({ enabled: true, state: 'failed', error: 'usbip-win2 is not installed' })
+    };
+    try {
+        await act(async () => root.render(<NativeAudioDialog status={running} connected onClose={() => {}} cardClient={cardClient} />));
+        const dialog = document.querySelector('[aria-label="TimoxVasio virtual sound card"]');
+        expect(dialog.textContent).toContain('Off');
+        expect(dialog.textContent).not.toContain('Activation is not available');
+        const toggle = [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Enable the card');
+        await act(async () => Simulate.click(toggle));
+        expect(cardClient.setEnabled).toHaveBeenCalledWith(true);
+        expect(dialog.textContent).toContain('Failed');
+        expect(dialog.textContent).toContain('usbip-win2 is not installed');
+        expect([...dialog.querySelectorAll('button')].some(button => button.textContent === 'Disable the card')).toBe(true);
+    } finally { await act(async () => root.unmount()); container.remove(); }
+});
+
+test('virtual sound card state refreshes while the dialog stays open', async () => {
+    jest.useFakeTimers();
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    const cardClient = {
+        get: jest.fn().mockResolvedValueOnce({ enabled: true, state: 'starting', error: '' })
+            .mockResolvedValue({ enabled: true, state: 'attached', error: '' }),
+        setEnabled: jest.fn()
+    };
+    try {
+        await act(async () => root.render(<NativeAudioDialog status={running} connected onClose={() => {}} cardClient={cardClient} />));
+        expect(container.ownerDocument.body.textContent).toContain('Connecting to Windows');
+        await act(async () => { jest.advanceTimersByTime(2000); });
+        expect(container.ownerDocument.body.textContent).toContain('Connected to Windows');
+    } finally { await act(async () => root.unmount()); container.remove(); jest.useRealTimers(); }
 });

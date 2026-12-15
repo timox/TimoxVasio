@@ -1,5 +1,6 @@
 #include "virtual_sound_card.h"
 #include "usbip_audio_device.h"
+#include "usbip_native_transport.h"
 
 #define NOMINMAX
 #include <windows.h>
@@ -155,6 +156,7 @@ struct VirtualSoundCard::Impl {
     // Fin de session USB/IP non demandée (usbip-win2 détaché, Windows en veille...) : la carte n'est plus visible.
     void onAttachment(bool attachedNow) {
         sessionAttached = attachedNow;
+        timox::usbip_audio::AudioExchange::Instance().SetAttached(attachedNow);
         if (!attachedNow && !detaching) publish("detached", "la carte a été détachée de Windows ; réactivez-la pour la rattacher");
     }
 
@@ -173,6 +175,13 @@ struct VirtualSoundCard::Impl {
         timox::usbip_audio::DeviceCallbacks callbacks;
         callbacks.log = [this](const std::string& message) { log(false, "usbip-audio : " + message); };
         callbacks.attachment = [this](bool attachedNow) { onAttachment(attachedNow); };
+        // Audio relié au nœud « Windows » du graphe dès que le flux natif est ouvert.
+        callbacks.playback = [](const int16_t* interleaved, size_t frames) {
+            timox::usbip_audio::AudioExchange::Instance().PushPlayback(interleaved, frames);
+        };
+        callbacks.capture = [](int16_t* interleaved, size_t frames) {
+            return timox::usbip_audio::AudioExchange::Instance().PullCapture(interleaved, frames);
+        };
         auto candidate = std::make_unique<UsbipAudioServer>(std::move(callbacks));
         if (!candidate->start(UsbipAudioServer::kDefaultPort)) {
             error = "le port 127.0.0.1:" + std::to_string(UsbipAudioServer::kDefaultPort) + " est déjà utilisé";
@@ -206,6 +215,7 @@ struct VirtualSoundCard::Impl {
         server.reset();
         detaching = false;
         sessionAttached = false;
+        timox::usbip_audio::AudioExchange::Instance().SetAttached(false);
         log(false, "Carte son virtuelle retirée");
     }
 

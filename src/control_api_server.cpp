@@ -598,6 +598,17 @@ struct ControlApiServer::Impl {
     PwarConfigurationStore pwarConfiguration;
     PwarClientSupervisor pwarClient;
     VirtualSoundCard virtualSoundCard;
+    // Le nœud « Windows » du graphe (flux natif) suit l'activation de la carte son virtuelle.
+    // Tenu pendant la modification de la carte ET la synchronisation du nœud : leur ordre reste le même.
+    std::mutex virtualSoundCardMutex;
+    // Rend l'erreur (vide si le nœud suit la carte).
+    std::string syncVirtualSoundCardNode(bool enabled) {
+        const auto result = controller.SetNativeAudioEnabled(enabled);
+        const std::string error = result.success ? std::string{} : "Nœud Windows du graphe : " + result.error;
+        diagnostics.Write(result.success ? EngineDiagnostics::Level::Info : EngineDiagnostics::Level::Error, "virtual-sound-card",
+            result.success ? std::string(enabled ? "Nœud Windows ajouté au graphe" : "Nœud Windows retiré du graphe") : error);
+        return error;
+    }
     ConnectionRecoveryStore connectionRecovery;
     std::atomic<std::uint64_t> connectionRecoveryRevision{0};
     EngineDiagnostics& diagnostics;
@@ -2240,7 +2251,18 @@ struct ControlApiServer::Impl {
                 return;
             }
             std::string error; bool saved = false;
-            if (!virtualSoundCard.SetEnabled(enabled, error, &saved)) {
+            std::unique_lock<std::mutex> cardLock(virtualSoundCardMutex);
+            const bool attached = virtualSoundCard.SetEnabled(enabled, error, &saved);
+            const std::string graphError = saved ? syncVirtualSoundCardNode(enabled) : std::string{};
+            if (attached && !graphError.empty()) {
+                // Carte attachée mais audio non relié au graphe : ne pas annoncer une activation réussie.
+                response.status = 409;
+                auto snapshot = virtualSoundCard.Snapshot();
+                snapshot["error"] = graphError;
+                response.set_content(snapshot.dump(), "application/json; charset=utf-8");
+                return;
+            }
+            if (!attached) {
                 if (!saved) {
                     response.status = 500;
                     response.set_content(Json{{"code", "VIRTUAL_SOUND_CARD_SETTING_FAILED"}, {"message", error}}.dump(), "application/json; charset=utf-8");
@@ -2552,6 +2574,11 @@ struct ControlApiServer::Impl {
 #if defined(TIMOX_ENGINE_VIRTUAL_SOUND_CARD)
         // Seul le moteur relit le réglage de l'utilisateur : les tests d'API n'attachent aucune carte réelle.
         virtualSoundCard.Start();
+        // Carte activée (par l'installeur ou avant un redémarrage) : son nœud « Windows » doit être dans le graphe.
+        {
+            std::lock_guard<std::mutex> cardLock(virtualSoundCardMutex);
+            if (virtualSoundCard.Snapshot().value("enabled", false)) syncVirtualSoundCardNode(true);
+        }
 #endif
         try { controller.EnumerateWasapiDevices(); }
         catch (const std::exception& exception) { error = exception.what(); return false; }

@@ -323,8 +323,8 @@ private:
                 const size_t start = data.size();
                 data.resize(start + frames * kBytesPerFrame, 0);
                 auto* out = reinterpret_cast<int16_t*>(data.data() + start);
-                if (cb_.capture) {
-                    if (frames) cb_.capture(out, frames);
+                if (cb_.capture && (!frames || cb_.capture(out, frames))) {
+                    returnRing_.clear(); // le graphe alimente le micro : le renvoi n'a plus d'objet
                 } else { // le micro rend ce que le graphe a joué sur « Retour micro » ; silence s'il manque
                     // Retour arrêté depuis plus de 100 ms : ne pas rejouer un ancien flux à l'ouverture du micro.
                     if (Clock::now() - returnAt_ > kMaxReturnAge) returnRing_.clear();

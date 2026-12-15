@@ -215,6 +215,8 @@ public:
         bool preserveClockSource = false, bool preserveWasapiBridges = false,
         bool preserveNativeAudio = true, bool preserveDefaultClientChannels = true,
         const ConnectionChurn::Origin& origin = {});
+    // Turns the native Windows node of the graph on or off, keeping the rest of the saved configuration.
+    AudioControllerResult SetNativeAudioEnabled(bool enabled, const ConnectionChurn::Origin& origin = {});
     // Appends the connections absent from the saved configuration (compared canonically) in one new
     // revision; none absent, no revision. The caller has validated their ends.
     AudioControllerResult AddConnections(const std::vector<AudioRoute>& routes,

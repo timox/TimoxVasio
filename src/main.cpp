@@ -5,6 +5,7 @@
 #include "engine_diagnostics.h"
 #include "engine_instance_guard.h"
 #include "native_audio_installed_transport_win32.h"
+#include "usbip_native_transport.h"
 #include "audio_configuration_store.h"
 #if defined(TIMOX_ENGINE_MIDI)
 #include "midi_patchbay.h"
@@ -121,7 +122,10 @@ int wmain(int argc, wchar_t** argv) {
     }
     AudioController controller(clients,
         AudioConfigurationStore::DefaultPath(),ProfileGraphStore::DefaultPath(),
-        {},{},{},[] {return CreateInstalledNativeAudioTransport();});
+        {},{},{},[] {
+            // Flux natif servi par la carte son virtuelle USB/IP (pilotes Microsoft et usbip-win2 déjà signés).
+            return timox::usbip_audio::CreateUsbipNativeAudioTransport();
+        });
     controller.SetEventSink([&diagnostics](bool error, const std::string& line) {
         diagnostics.Write(error ? EngineDiagnostics::Level::Error : EngineDiagnostics::Level::Info, "audio", line);
     });

@@ -179,6 +179,11 @@ bool WasapiDeviceEnumerator::enumerate(std::vector<WasapiDeviceInfo>& devices, s
                     property.value.vt == VT_LPWSTR && property.value.pwszVal && *property.value.pwszVal)
                     info.name = property.value.pwszVal;
                 PropVariantClear(&property.value);
+                // No friendly name (often a removed device): the endpoint description still reads better than its ID.
+                if (info.name == info.id && SUCCEEDED(properties->GetValue(PKEY_Device_DeviceDesc, &property.value)) &&
+                    property.value.vt == VT_LPWSTR && property.value.pwszVal && *property.value.pwszVal)
+                    info.name = property.value.pwszVal;
+                PropVariantClear(&property.value);
                 if (SUCCEEDED(properties->GetValue(PKEY_Device_ContainerId, &property.value)) &&
                     property.value.vt == VT_CLSID && property.value.puuid) {
                     wchar_t containerId[39]{};

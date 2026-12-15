@@ -19,8 +19,8 @@ namespace timox::usbip_audio {
 struct DeviceCallbacks {
     // Windows -> TimoxVasio : audio joué sur « Haut-parleurs (TimoxVasio) ».
     std::function<void(const int16_t* interleaved, size_t frames)> playback;
-    // Remplace le renvoi « Retour micro » -> « Microphone » (sonde de test). Laisser vide en usage normal.
-    std::function<void(int16_t* interleaved, size_t frames)> capture;
+    // Remplit « Microphone (TimoxVasio) ». Rend false pour garder le renvoi « Retour micro » -> « Microphone ».
+    std::function<bool(int16_t* interleaved, size_t frames)> capture;
     // Appelé après chaque paquet rendu à « Microphone (TimoxVasio) », quelle que soit sa source (mesure).
     std::function<void(size_t frames)> captured;
     std::function<void(const std::string&)> log;

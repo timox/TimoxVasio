@@ -784,6 +784,20 @@ AudioControllerResult AudioController::AddConnections(const std::vector<AudioRou
     }
 }
 
+AudioControllerResult AudioController::SetNativeAudioEnabled(bool enabled, const ConnectionChurn::Origin& origin) {
+    try {
+        return InvokeDriver([this, enabled, origin] {
+            if (!blockingError_.empty()) return AudioControllerResult{false, blockingError_};
+            if (desiredConfiguration_.nativeAudio.enabled == enabled) return AudioControllerResult{true, {}};
+            auto effective = desiredConfiguration_;
+            effective.nativeAudio.enabled = enabled;
+            return ApplyOnWorker(effective, true, origin);
+        });
+    } catch (const std::exception& exception) {
+        return {false, exception.what()};
+    }
+}
+
 AudioControllerResult AudioController::AddConnectionsOnWorker(const std::vector<AudioRoute>& routes,
         const ConnectionChurn::Origin& origin, bool generateIds) {
     std::vector<DeclaredCables::Cable> cables;

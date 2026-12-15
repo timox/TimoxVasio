@@ -288,10 +288,10 @@ test('native audio status opens only from graph menu and never sends configurati
         nativeFormat: { sampleRate: 48000, channels: 2, sampleType: 'pcm32' }, graphFormat: null,
         systemError: 5, health: {} };
     await withClockApp({ ...state, apiVersion: '2.0', nativeAudio }, async container => {
-        expect(document.querySelector('[aria-label="Native Windows audio"]')).toBeNull();
+        expect(document.querySelector('[aria-label="TimoxVasio virtual sound card"]')).toBeNull();
         await act(async () => Simulate.click(sectionButton(container, 'Routing')));
-        await chooseContextAction(getByRole(container, 'region', { name: 'Graphical connections' }), 'Native Windows audio status…');
-        const dialog = document.querySelector('[role="dialog"][aria-label="Native Windows audio"]');
+        await chooseContextAction(getByRole(container, 'region', { name: 'Graphical connections' }), 'TimoxVasio virtual sound card…');
+        const dialog = document.querySelector('[role="dialog"][aria-label="TimoxVasio virtual sound card"]');
         expect(dialog).not.toBeNull();
         expect(dialog.textContent).toContain('Access denied');
         expect(dialog.textContent).toContain('48000 Hz');
@@ -300,7 +300,7 @@ test('native audio status opens only from graph menu and never sends configurati
         expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
         expect(window.vasio.startTestSignal).not.toHaveBeenCalled();
         await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
-        expect(document.querySelector('[aria-label="Native Windows audio"]')).toBeNull();
+        expect(document.querySelector('[aria-label="TimoxVasio virtual sound card"]')).toBeNull();
     });
 });
 
@@ -309,8 +309,8 @@ test('native status waits for a fresh snapshot after reconnection', async () => 
         nativeFormat: { sampleRate: 48000, channels: 2 }, graphFormat: { sampleRate: 44100, channels: 2, maxQuantum: 128 } } };
     await withClockApp(initial, async container => {
         await act(async () => Simulate.click(sectionButton(container, 'Routing')));
-        await chooseContextAction(getByRole(container, 'region', { name: 'Graphical connections' }), 'Native Windows audio status…');
-        const dialog = () => document.querySelector('[aria-label="Native Windows audio"]');
+        await chooseContextAction(getByRole(container, 'region', { name: 'Graphical connections' }), 'TimoxVasio virtual sound card…');
+        const dialog = () => document.querySelector('[aria-label="TimoxVasio virtual sound card"]');
         expect(dialog().textContent).toContain('44100 Hz');
         await act(async () => window.vasio.onDisconnect.mock.calls[0][0]());
         expect(dialog().textContent).toContain('Connection lost');
