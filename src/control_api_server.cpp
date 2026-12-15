@@ -599,6 +599,8 @@ struct ControlApiServer::Impl {
     PwarClientSupervisor pwarClient;
     VirtualSoundCard virtualSoundCard;
     // Le nœud « Windows » du graphe (flux natif) suit l'activation de la carte son virtuelle.
+    // Tenu pendant la modification de la carte ET la synchronisation du nœud : leur ordre reste le même.
+    std::mutex virtualSoundCardMutex;
     // Rend l'erreur (vide si le nœud suit la carte).
     std::string syncVirtualSoundCardNode(bool enabled) {
         const auto result = controller.SetNativeAudioEnabled(enabled);
@@ -2249,6 +2251,7 @@ struct ControlApiServer::Impl {
                 return;
             }
             std::string error; bool saved = false;
+            std::unique_lock<std::mutex> cardLock(virtualSoundCardMutex);
             const bool attached = virtualSoundCard.SetEnabled(enabled, error, &saved);
             const std::string graphError = saved ? syncVirtualSoundCardNode(enabled) : std::string{};
             if (attached && !graphError.empty()) {
@@ -2572,7 +2575,10 @@ struct ControlApiServer::Impl {
         // Seul le moteur relit le réglage de l'utilisateur : les tests d'API n'attachent aucune carte réelle.
         virtualSoundCard.Start();
         // Carte activée (par l'installeur ou avant un redémarrage) : son nœud « Windows » doit être dans le graphe.
-        if (virtualSoundCard.Snapshot().value("enabled", false)) syncVirtualSoundCardNode(true);
+        {
+            std::lock_guard<std::mutex> cardLock(virtualSoundCardMutex);
+            if (virtualSoundCard.Snapshot().value("enabled", false)) syncVirtualSoundCardNode(true);
+        }
 #endif
         try { controller.EnumerateWasapiDevices(); }
         catch (const std::exception& exception) { error = exception.what(); return false; }

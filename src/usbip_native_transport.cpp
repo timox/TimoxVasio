@@ -82,8 +82,13 @@ std::size_t AudioExchange::ReadPlayback(int16_t* interleaved, std::size_t maxFra
 
 bool AudioExchange::WriteCapture(const int16_t* interleaved, std::size_t frames) {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (capture_.size() + frames * 2 > kMaxBufferedFrames * 2) return false;
+    // Jamais de contre-pression vers le graphe : micro inactif, on garde seulement les 200 ms les plus récentes.
     capture_.insert(capture_.end(), interleaved, interleaved + frames * 2);
+    if (capture_.size() > kMaxBufferedFrames * 2) {
+        const auto excess = capture_.size() - kMaxBufferedFrames * 2;
+        capture_.erase(capture_.begin(), capture_.begin() + excess);
+        captureDropped_ += excess / 2;
+    }
     return true;
 }
 
