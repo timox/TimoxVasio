@@ -14,7 +14,9 @@ Sous Windows, faire circuler le son oblige à jouer avec des limites matérielle
 
 TimoxVasio **unifie aussi les couches audio de Windows**. Un pilote ASIO, un casque ou un micro vu par WASAPI, le son capté d’une application Windows et une application ASIO deviennent tous des nœuds du même graphe, avec les mêmes canaux, la même horloge et les mêmes câbles. Vous n’avez plus à vous demander quelle API utilise chaque logiciel.
 
-Concrètement, la surcouche repose sur un **moteur**, seul à ouvrir la carte son. Les applications, elles, ouvrent un **pilote virtuel** qui les relie au moteur. Le moteur fait ensuite passer le son d’une application à l’autre, ou vers la carte, selon les câbles que vous tirez dans l’**interface**.
+## Architecture
+
+La surcouche repose sur deux pièces : un **moteur**, programme central qui tourne en permanence, et un **pilote virtuel**, chargé dans chaque application audio. Le moteur se pilote par une **API**, que l’interface, la console, le SDK et vos scripts utilisent de la même façon.
 
 ```mermaid
 flowchart LR
@@ -38,7 +40,25 @@ flowchart LR
     M --- E
 ```
 
-## Les parties du système
+Chaque limite est levée par un mécanisme précis :
+
+1. **Un seul programme parle au matériel.** Le moteur ouvre le pilote ASIO de la carte, ou une sortie Windows par WASAPI. Aucune application ne l’ouvre directement, donc la règle « une application par pilote » ne s’applique plus.
+2. **Chaque application voit un périphérique ASIO ordinaire.** `TimoxVasio.dll` est enregistré dans Windows comme pilote ASIO. Une application qui le choisit le charge dans son propre processus. La DLL ne touche pas au matériel : elle échange ses blocs audio avec le moteur par une zone de mémoire partagée réservée à ce processus.
+3. **Les canaux sont des emplacements en mémoire, pas des prises.** Le moteur annonce à chaque application un nombre de canaux : 8 entrées et 8 sorties par défaut, jusqu’à 256. Ce nombre est sans rapport avec les prises de la carte.
+4. **ASIO et WASAPI deviennent des nœuds du même graphe.** Le moteur traduit chaque protocole dans un format interne commun : des blocs d’échantillons en virgule flottante 32 bits. Pilote de la carte, applications ASIO, clients SDK, casque, micro ou son capté d’une application Windows : chacun devient un nœud avec des ports d’entrée et de sortie. Un câble relie un port de sortie à un port d’entrée.
+5. **Une seule horloge cadence tout.** Une source maître donne le rythme : le pilote ASIO de la carte, la sortie Windows principale ou, sans carte, une horloge logicielle. À chaque cycle, le moteur lit les sorties de tous les nœuds et les recopie vers les entrées selon les câbles. La fréquence et la taille de bloc du maître valent pour tout le graphe. Les autres périphériques Windows ont leur propre oscillateur : un tampon et un rééchantillonneur adaptatif compensent leur dérive, dans une marge de ±0,2 %.
+6. **Tout se pilote par une API.** Le moteur écoute en local, sur `127.0.0.1`, en HTTP et WebSocket. L’interface n’a aucun accès privilégié : ce qu’elle fait, un script peut le faire.
+
+**Trajet d’un son de Renoise vers SuperCollider**
+
+1. Renoise remplit son tampon de sortie, comme avec n’importe quel pilote ASIO.
+2. La DLL chargée dans Renoise copie ce bloc dans la mémoire partagée du moteur.
+3. Au cycle suivant de l’horloge maître, le moteur suit le câble « Renoise sortie 1-2 → SuperCollider entrée 3-4 » et recopie le bloc dans la mémoire partagée de SuperCollider.
+4. La DLL chargée dans SuperCollider remet ce bloc à SuperCollider comme s’il venait d’une carte son.
+
+La carte n’intervient pas : elle ne reçoit que ce que vous câblez vers elle.
+
+## Composants
 
 | Partie | Fichier | Rôle | Livraison |
 |---|---|---|---|
@@ -55,7 +75,33 @@ Le moteur fonctionne sans les modules facultatifs. En développement et non livr
 
 [Architecture détaillée](docs/ARCHITECTURE.md) · [Modules facultatifs](docs/MODULES.md) · [Structure du dépôt](docs/STRUCTURE.md)
 
-## Ce que ça permet, concrètement
+## État de l’implémentation
+
+Chaque mécanisme correspond à du code précis. Le tableau indique où il se trouve et ce qui a réellement été vérifié.
+
+| Mécanisme | Code | État |
+|---|---|---|
+| Pilote virtuel ASIO | [`src/vasio_driver.cpp`](src/vasio_driver.cpp), [`src/vasio_driver_factory.cpp`](src/vasio_driver_factory.cpp) | Livré (1.2.8). Testé avec Ableton Live, Renoise et Mixxx. Le test de reconfiguration à chaud de `vasio-probe` n’a pas été rejoué depuis la 1.2.1. |
+| Mémoire partagée entre DLL et moteur | [`src/audio_transport.cpp`](src/audio_transport.cpp), [`src/spsc_audio_ring.h`](src/spsc_audio_ring.h) | Livré, transport v10. Une zone par processus client. |
+| Ouverture du pilote ASIO de la carte | [`src/physical_asio_host.cpp`](src/physical_asio_host.cpp), [`src/asio_host.cpp`](src/asio_host.cpp) | Livré. Validé sur la SSL 12 uniquement. |
+| Graphe de routage | [`src/routing_graph.cpp`](src/routing_graph.cpp), [`src/audio_routing_runtime.cpp`](src/audio_routing_runtime.cpp), [`src/graph_loops.h`](src/graph_loops.h) | Livré. Les câbles s’appliquent à chaud, les boucles sont détectées. |
+| Horloge logicielle (sans carte) | [`src/software_clock_host.cpp`](src/software_clock_host.cpp) | Implémentée. Un trajet réel entre deux applications ASIO a réussi à 48 kHz et 2048 trames. Autres formats et longue durée à qualifier. |
+| Sortie Windows principale (WASAPI) | [`src/wasapi_clock_host.cpp`](src/wasapi_clock_host.cpp) | Livrée avec l’assistant de la 1.3.12. Mode partagé par défaut, exclusif sur demande. Validation matérielle en attente. |
+| Ponts WASAPI et compensation de dérive | [`src/wasapi_bridge.cpp`](src/wasapi_bridge.cpp), [`src/drift_resampler.cpp`](src/drift_resampler.cpp) | Implémentés et testés en unitaire. Qualification matérielle de la dérive en cours. |
+| Capture du son d’une application Windows | [`src/wasapi_backend.cpp`](src/wasapi_backend.cpp) | Implémentée. Qualification réelle complète en attente. |
+| API locale | [`src/control_api_server.cpp`](src/control_api_server.cpp), [`api/openapi-v1.json`](api/openapi-v1.json) | Livrée, API 2.0. |
+| Profils de graphe | [`src/profile_graph_store.cpp`](src/profile_graph_store.cpp), [`src/profile_graph_apply.cpp`](src/profile_graph_apply.cpp) | Livrés. Application manuelle, nœud par nœud. |
+| Interface | [`gui/`](gui/README.md) (Electron) | Livrée. |
+| SDK C++ | [`sdk/client/`](sdk/client/README.md) | Livré (1.1.0). |
+| SSL 12 Direct Control | [`src/ssl12_control.cpp`](src/ssl12_control.cpp), [`src/ssl12_module_main.cpp`](src/ssl12_module_main.cpp) | Module facultatif livré. |
+| PWAR | [`pwar/`](pwar/README.md), [`src/pwar_client_supervisor.cpp`](src/pwar_client_supervisor.cpp) | Alpha (0.1.0-alpha.1). |
+| MIDI | [`src/midi_patchbay.cpp`](src/midi_patchbay.cpp), [`src/windows_midi_services_backend.cpp`](src/windows_midi_services_backend.cpp) | Code présent, désactivé dans le build publié. |
+| Pilote audio Windows natif | [`native-windows-audio/`](native-windows-audio/README.md) | Prototype compilé, non signé, non livré. |
+| Carte son virtuelle USB | [`tools/usbip-audio/`](tools/usbip-audio/README.md) | Expérimentation. |
+
+Les tests sont dans [`tests/`](tests/) : tests unitaires C++, sondes et scripts PowerShell. GitHub Actions compile le moteur, le SDK et l’installateur. [Vérifications effectuées](docs/TEST_VERIFICATION.md).
+
+## Usages
 
 - **Plusieurs applications ASIO en même temps**, chacune avec ses propres canaux (jusqu’à 256 entrées et 256 sorties), même si la carte n’a que deux prises.
 - **Brancher les applications entre elles** : la sortie de Renoise vers une entrée de SuperCollider, par exemple.
@@ -76,7 +122,7 @@ flowchart LR
 
 [Guide des fonctions](docs/FONCTIONS.md) · [Guide illustré](docs/guide-illustre.md)
 
-## Pourquoi ce projet ?
+## Origine du projet
 
 Je voulais envoyer le son de Mixxx et de Renoise dans SuperCollider sous Windows, chacun sur ses propres canaux. **JACK** était instable sur ma configuration, **ReaRoute** oblige à laisser Reaper ouvert, et les outils **VB-Audio** ne me donnaient pas d’API de routage. J’ai donc écrit un pilote que chaque application voit comme un périphérique ASIO classique, et un moteur dont je pilote les routes par API. Le modèle de routage s’inspire de [PipeWire](https://pipewire.org/) sous Linux.
 
@@ -116,7 +162,7 @@ Les deux effets SC-VST demandent **SuperCollider 3.14.1 x64** installé séparé
 - Essais matériels sur la **SSL 12** uniquement, avec Ableton Live, Renoise et Mixxx. Aucune mesure de latence de référence publiée ([`vasio-bench`](tools/vasio-bench/README.md)).
 - MIDI désactivé dans la 1.3.12. Binaires non signés : SmartScreen peut avertir.
 
-## API, SDK et console
+## API et SDK
 
 L’API **2.0** garde les chemins `/api/v1/`. Le SDK a son propre numéro de version.
 

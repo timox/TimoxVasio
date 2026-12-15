@@ -14,7 +14,9 @@ On Windows, moving audio around means juggling hardware and protocol limits. The
 
 TimoxVasio **also unifies the Windows audio layers**. An ASIO driver, headphones or a microphone seen through WASAPI, audio captured from a Windows application, and an ASIO application all become nodes of the same graph, with the same channels, the same clock and the same cables. You no longer have to care which API each program uses.
 
-Concretely, the overlay relies on an **engine**, the only one that opens the audio interface. Applications open a **virtual driver** that connects them to the engine. The engine then carries audio from one application to another, or to the interface, following the cables you draw in the **control interface**.
+## Architecture
+
+The overlay rests on two pieces: an **engine**, a central program that keeps running, and a **virtual driver**, loaded into each audio application. The engine is controlled through an **API**, used in the same way by the interface, the console, the SDK and your scripts.
 
 ```mermaid
 flowchart LR
@@ -38,7 +40,25 @@ flowchart LR
     M --- E
 ```
 
-## System parts
+Each limit is lifted by a specific mechanism:
+
+1. **Only one program talks to the hardware.** The engine opens the interface's ASIO driver, or a Windows output through WASAPI. No application opens it directly, so the "one application per driver" rule no longer applies.
+2. **Each application sees an ordinary ASIO device.** `TimoxVasio.dll` is registered in Windows as an ASIO driver. An application that picks it loads it into its own process. The DLL does not touch the hardware: it exchanges audio blocks with the engine through a shared-memory area reserved for that process.
+3. **Channels are slots in memory, not jacks.** The engine announces a channel count to each application: 8 inputs and 8 outputs by default, up to 256. That count has nothing to do with the interface's jacks.
+4. **ASIO and WASAPI become nodes of the same graph.** The engine translates each protocol into one internal format: blocks of 32-bit floating-point samples. Interface driver, ASIO applications, SDK clients, headphones, microphone or audio captured from a Windows application: each becomes a node with input and output ports. A cable connects an output port to an input port.
+5. **One clock drives everything.** A master source sets the pace: the interface's ASIO driver, the main Windows output or, with no interface, a software clock. On each cycle, the engine reads the outputs of every node and copies them to inputs following the cables. The master's sample rate and block size apply to the whole graph. Other Windows devices have their own oscillator: a buffer and an adaptive resampler compensate for their drift, within ±0.2 %.
+6. **Everything is controlled through an API.** The engine listens locally, on `127.0.0.1`, over HTTP and WebSocket. The interface has no privileged access: anything it does, a script can do.
+
+**Path of a sound from Renoise to SuperCollider**
+
+1. Renoise fills its output buffer, as with any ASIO driver.
+2. The DLL loaded in Renoise copies that block into the engine's shared memory.
+3. On the next master-clock cycle, the engine follows the cable "Renoise output 1-2 → SuperCollider input 3-4" and copies the block into SuperCollider's shared memory.
+4. The DLL loaded in SuperCollider hands that block to SuperCollider as if it came from an audio interface.
+
+The interface is not involved: it only receives what you cable to it.
+
+## Components
 
 | Part | File | Role | Delivery |
 |---|---|---|---|
@@ -55,7 +75,33 @@ The engine runs without the optional modules. In development and not shipped: a 
 
 [Detailed architecture](docs/ARCHITECTURE.en.md) · [Optional modules](docs/MODULES.md) · [Repository layout](docs/STRUCTURE.en.md)
 
-## What it does, concretely
+## Implementation status
+
+Each mechanism maps to specific code. The table shows where it lives and what has actually been verified.
+
+| Mechanism | Code | Status |
+|---|---|---|
+| Virtual ASIO driver | [`src/vasio_driver.cpp`](src/vasio_driver.cpp), [`src/vasio_driver_factory.cpp`](src/vasio_driver_factory.cpp) | Shipped (1.2.8). Tested with Ableton Live, Renoise and Mixxx. The `vasio-probe` live-reconfiguration test has not been re-run since 1.2.1. |
+| Shared memory between DLL and engine | [`src/audio_transport.cpp`](src/audio_transport.cpp), [`src/spsc_audio_ring.h`](src/spsc_audio_ring.h) | Shipped, transport v10. One area per client process. |
+| Opening the interface's ASIO driver | [`src/physical_asio_host.cpp`](src/physical_asio_host.cpp), [`src/asio_host.cpp`](src/asio_host.cpp) | Shipped. Validated on the SSL 12 only. |
+| Routing graph | [`src/routing_graph.cpp`](src/routing_graph.cpp), [`src/audio_routing_runtime.cpp`](src/audio_routing_runtime.cpp), [`src/graph_loops.h`](src/graph_loops.h) | Shipped. Cables apply live, loops are detected. |
+| Software clock (no interface) | [`src/software_clock_host.cpp`](src/software_clock_host.cpp) | Implemented. A real path between two ASIO applications succeeded at 48 kHz and 2048 frames. Other formats and long runs still to qualify. |
+| Main Windows output (WASAPI) | [`src/wasapi_clock_host.cpp`](src/wasapi_clock_host.cpp) | Shipped with the 1.3.12 assistant. Shared mode by default, exclusive on request. Hardware validation pending. |
+| WASAPI bridges and drift compensation | [`src/wasapi_bridge.cpp`](src/wasapi_bridge.cpp), [`src/drift_resampler.cpp`](src/drift_resampler.cpp) | Implemented and unit-tested. Hardware drift qualification in progress. |
+| Capturing a Windows application's audio | [`src/wasapi_backend.cpp`](src/wasapi_backend.cpp) | Implemented. Full real-world qualification pending. |
+| Local API | [`src/control_api_server.cpp`](src/control_api_server.cpp), [`api/openapi-v1.json`](api/openapi-v1.json) | Shipped, API 2.0. |
+| Graph profiles | [`src/profile_graph_store.cpp`](src/profile_graph_store.cpp), [`src/profile_graph_apply.cpp`](src/profile_graph_apply.cpp) | Shipped. Applied manually, node by node. |
+| Interface | [`gui/`](gui/README.en.md) (Electron) | Shipped. |
+| C++ SDK | [`sdk/client/`](sdk/client/README.md) | Shipped (1.1.0). |
+| SSL 12 Direct Control | [`src/ssl12_control.cpp`](src/ssl12_control.cpp), [`src/ssl12_module_main.cpp`](src/ssl12_module_main.cpp) | Optional module, shipped. |
+| PWAR | [`pwar/`](pwar/README.md), [`src/pwar_client_supervisor.cpp`](src/pwar_client_supervisor.cpp) | Alpha (0.1.0-alpha.1). |
+| MIDI | [`src/midi_patchbay.cpp`](src/midi_patchbay.cpp), [`src/windows_midi_services_backend.cpp`](src/windows_midi_services_backend.cpp) | Code present, disabled in the published build. |
+| Native Windows audio driver | [`native-windows-audio/`](native-windows-audio/README.md) | Compiled prototype, unsigned, not shipped. |
+| Virtual USB sound card | [`tools/usbip-audio/`](tools/usbip-audio/README.md) | Experiment. |
+
+Tests live in [`tests/`](tests/): C++ unit tests, probes and PowerShell scripts. GitHub Actions builds the engine, the SDK and the installer. [Verification record](docs/TEST_VERIFICATION.en.md).
+
+## Uses
 
 - **Several ASIO applications at once**, each with its own channels (up to 256 inputs and 256 outputs), even if the interface has only two jacks.
 - **Connect applications to each other**: Renoise's output into a SuperCollider input, for example.
@@ -76,7 +122,7 @@ flowchart LR
 
 [Feature guide](docs/FONCTIONS.en.md) · [Illustrated guide](docs/guide-illustre.md)
 
-## Why this project?
+## Project origin
 
 I wanted to send audio from Mixxx and Renoise into SuperCollider on Windows, each on its own channels. **JACK** was unstable on my setup, **ReaRoute** requires Reaper to stay open, and **VB-Audio** tools did not give me a routing API. So I wrote a driver that every application sees as a regular ASIO device, and an engine whose routes I control through an API. The routing model is inspired by [PipeWire](https://pipewire.org/) on Linux.
 
@@ -116,7 +162,7 @@ Both SC-VST effects require **SuperCollider 3.14.1 x64**, installed separately.
 - Hardware testing on the **SSL 12** only, with Ableton Live, Renoise and Mixxx. No reference latency measurement published ([`vasio-bench`](tools/vasio-bench/README.md)).
 - MIDI disabled in 1.3.12. Binaries are unsigned: SmartScreen may warn.
 
-## API, SDK and console
+## API and SDK
 
 API **2.0** keeps the `/api/v1/` paths. The SDK has its own version number.
 
