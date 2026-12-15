@@ -1,5 +1,7 @@
 # TimoxVasio
 
+[Guide illustré : démarrage, ASIO, WASAPI, routage, diagnostic et console](docs/guide-illustre.md)
+
 **Français** · [English](README.en.md)
 
 **TimoxVasio vous permet de brancher des logiciels audio entre eux sous Windows, comme avec des câbles, sans ajouter de prises à votre carte son.**
