@@ -45,6 +45,8 @@ cmake --build build_usbip_probe --config Release
 
 Résultat mesuré le 15 déc. 2026 : les deux points de terminaison sont présents avec le statut `OK`. La lecture arrive à 48 000 trames par seconde, crête 8001 pour une tonalité jouée à 8000. L'enregistrement dure 9,99 s, avec un volume moyen de -16,1 dB. À l'arrêt de la sonde, la carte disparaît de Windows.
 
+Depuis l'étape 3, la carte a une seconde sortie, « Retour micro (TimoxVasio) ». Le serveur renvoie tel quel vers « Microphone (TimoxVasio) » ce qu'il reçoit sur cette sortie. Les trois points de terminaison sont des périphériques Windows ordinaires, donc les ponts WASAPI existants peuvent les utiliser : un pont loopback sur les haut-parleurs et un pont de rendu vers le retour micro. Testé : une tonalité jouée sur « Retour micro » ressort dans le micro sans coupure (`UsbipAudioProbe 45` ; l'argument `tonalite` remplace ce renvoi par une tonalité de 440 Hz). Le micro baisse lentement de niveau en enregistrement partagé : c'est le traitement de capture de Windows, qu'on retrouve aussi avec la tonalité directe.
+
 Le VID/PID `1209:0001` est l'identifiant de test de pid.codes : il faudra en demander un avant toute diffusion.
 
 ## Licences

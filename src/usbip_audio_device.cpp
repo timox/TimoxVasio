@@ -12,6 +12,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -40,9 +41,13 @@ constexpr size_t kBytesPerFrame = 4;
 constexpr size_t kFramesPerPacket = 48; // 1 ms à 48 kHz
 constexpr uint32_t kMaxPacketSize = 192; // wMaxPacketSize des deux points de terminaison
 constexpr auto kMaxQueuedAudio = std::chrono::seconds(2); // file isochrone bornée par direction
-constexpr uint32_t kPlaybackEp = 1;     // 0x01, isochrone adaptatif
-constexpr uint32_t kCaptureEp = 2;      // 0x82, isochrone asynchrone
-constexpr uint8_t kInterfaceCount = 3;  // contrôle, sortie, entrée
+constexpr uint32_t kPlaybackEp = 1;     // 0x01 « Haut-parleurs », isochrone adaptatif
+constexpr uint32_t kCaptureEp = 2;      // 0x82 « Microphone », isochrone asynchrone
+constexpr uint32_t kReturnEp = 3;       // 0x03 « Retour micro », renvoyé tel quel vers le micro
+constexpr uint32_t kEndpointCount = 4;
+constexpr size_t kMaxReturnFrames = 4800; // 100 ms d'avance au plus entre retour et micro
+constexpr auto kMaxReturnAge = std::chrono::milliseconds(100); // retour plus ancien : jeté, le micro rend du silence
+constexpr uint8_t kInterfaceCount = 4;  // contrôle, sortie, entrée, retour micro
 
 // VID 0x1209 / PID 0x0001 : identifiant de test pid.codes, à remplacer avant diffusion.
 const Bytes kDeviceDescriptor = {
@@ -52,15 +57,17 @@ const Bytes kDeviceDescriptor = {
 };
 
 const Bytes kConfigDescriptor = {
-    // Configuration : 174 octets, 3 interfaces, alimentée par le bus, 100 mA
-    9, 0x02, 174, 0, kInterfaceCount, 1, 0, 0x80, 50,
+    // Configuration : 248 octets, 4 interfaces, alimentée par le bus, 100 mA
+    9, 0x02, 248, 0, kInterfaceCount, 1, 0, 0x80, 50,
     // Interface 0 : Audio Control
     9, 0x04, 0, 0, 0, 0x01, 0x01, 0, 0,
-    10, 0x24, 0x01, 0x00, 0x01, 52, 0, 2, 1, 2,              // en-tête AC, 2 interfaces de flux
+    11, 0x24, 0x01, 0x00, 0x01, 74, 0, 3, 1, 2, 3,           // en-tête AC, 3 interfaces de flux
     12, 0x24, 0x02, 1, 0x01, 0x01, 0, 2, 0x03, 0x00, 0, 0,   // IT1 : flux USB (sortie Windows)
     9, 0x24, 0x03, 2, 0x01, 0x03, 0, 1, 0,                   // OT2 : haut-parleur
     12, 0x24, 0x02, 3, 0x01, 0x02, 0, 2, 0x03, 0x00, 0, 0,   // IT3 : microphone
     9, 0x24, 0x03, 4, 0x01, 0x01, 0, 3, 0,                   // OT4 : flux USB (micro Windows)
+    12, 0x24, 0x02, 5, 0x01, 0x01, 0, 2, 0x03, 0x00, 0, 0,   // IT5 : flux USB (retour micro)
+    9, 0x24, 0x03, 6, 0x03, 0x06, 0, 5, 4,                   // OT6 : connecteur de ligne « Retour micro »
     // Interface 1 : flux de lecture (Windows -> TimoxVasio)
     9, 0x04, 1, 0, 0, 0x01, 0x02, 0, 0,
     9, 0x04, 1, 1, 1, 0x01, 0x02, 0, 0,
@@ -75,11 +82,19 @@ const Bytes kConfigDescriptor = {
     11, 0x24, 0x02, 0x01, 2, 2, 16, 1, 0x80, 0xBB, 0x00,
     9, 0x05, 0x82, 0x05, 192, 0, 1, 0, 0,                    // EP 0x82 iso asynchrone, 192 octets, 1 ms
     7, 0x25, 0x01, 0x00, 0, 0, 0,
+    // Interface 3 : retour micro (graphe TimoxVasio -> Microphone)
+    9, 0x04, 3, 0, 0, 0x01, 0x02, 0, 0,
+    9, 0x04, 3, 1, 1, 0x01, 0x02, 0, 0,
+    7, 0x24, 0x01, 5, 1, 0x01, 0x00,                         // lié à IT5, PCM
+    11, 0x24, 0x02, 0x01, 2, 2, 16, 1, 0x80, 0xBB, 0x00,
+    9, 0x05, 0x03, 0x09, 192, 0, 1, 0, 0,                    // EP 0x03 iso adaptatif
+    7, 0x25, 0x01, 0x00, 0, 0, 0,
 };
 
 Bytes stringDescriptor(uint8_t index) {
     if (index == 0) return {4, 0x03, 0x09, 0x04};
-    const char* text = index == 1 ? "Timox" : index == 2 ? "TimoxVasio" : index == 3 ? "TVUSB0001" : nullptr;
+    const char* text = index == 1 ? "Timox" : index == 2 ? "TimoxVasio" : index == 3 ? "TVUSB0001" :
+                       index == 4 ? "Retour micro" : nullptr;
     if (!text) return {};
     Bytes d{0, 0x03};
     for (const char* c = text; *c; ++c) { d.push_back(static_cast<uint8_t>(*c)); d.push_back(0); }
@@ -108,6 +123,7 @@ void putExportedDevice(Bytes& b, bool withInterfaces) {
     b.insert(b.end(), {0, 0, 0, 1, 1, kInterfaceCount});
     if (withInterfaces) {
         b.insert(b.end(), {0x01, 0x01, 0, 0});
+        b.insert(b.end(), {0x01, 0x02, 0, 0});
         b.insert(b.end(), {0x01, 0x02, 0, 0});
         b.insert(b.end(), {0x01, 0x02, 0, 0});
     }
@@ -154,7 +170,7 @@ public:
     }
 
 private:
-    struct IsoUrb { uint32_t dir = 0, packets = 0, xferLen = 0; Bytes payload, desc; Clock::time_point due; };
+    struct IsoUrb { uint32_t ep = 0, dir = 0, packets = 0, xferLen = 0; Bytes payload, desc; Clock::time_point due; };
 
     void log(const std::string& m) { if (cb_.log) cb_.log(m); }
 
@@ -162,7 +178,8 @@ private:
         const uint32_t seq = get32(h + 4), dir = get32(h + 12), ep = get32(h + 16);
         const uint32_t xferLen = get32(h + 24), packets = get32(h + 32);
         if (dir > kDirIn) { log("direction USB/IP invalide " + std::to_string(dir)); return false; }
-        if (ep != 0 && ep != (dir == kDirOut ? kPlaybackEp : kCaptureEp)) { log("point de terminaison inconnu " + std::to_string(ep)); return false; }
+        const bool knownEp = ep == 0 || (dir == kDirOut ? (ep == kPlaybackEp || ep == kReturnEp) : ep == kCaptureEp);
+        if (!knownEp) { log("point de terminaison inconnu " + std::to_string(ep)); return false; }
         if (ep != 0 && (packets == 0 || packets > kMaxIsoPackets)) { log("nombre de paquets isochrones invalide"); return false; }
         if (xferLen > (ep == 0 ? 0xFFFFu : packets * kMaxPacketSize)) { log("longueur de transfert invalide " + std::to_string(xferLen)); return false; }
         Bytes payload;
@@ -172,7 +189,7 @@ private:
         }
         if (ep == 0) return control(seq, h + 40, payload);
 
-        IsoUrb u{dir, packets, xferLen, std::move(payload), Bytes(packets * kIsoDescSize), {}};
+        IsoUrb u{ep, dir, packets, xferLen, std::move(payload), Bytes(packets * kIsoDescSize), {}};
         if (!recvAll(sock_, u.desc.data(), u.desc.size())) return false;
         uint64_t total = 0;
         for (uint32_t i = 0; i < packets; ++i) {
@@ -186,7 +203,7 @@ private:
         {
             // Cadence réelle : chaque paquet dure 1 ms, l'URB se termine après tous ses paquets.
             std::lock_guard<std::mutex> l(qMu_);
-            Clock::time_point& due = due_[dir];
+            Clock::time_point& due = due_[ep]; // cadence propre à chaque point de terminaison
             const Clock::time_point now = Clock::now();
             if (due > now + kMaxQueuedAudio) { log("file audio pleine : session fermee"); return false; }
             due = std::max(due, now) + std::chrono::milliseconds(packets);
@@ -234,13 +251,13 @@ private:
             std::lock_guard<std::mutex> l(qMu_);
             auto it = pending_.find(target);
             if (it != pending_.end()) {
-                const uint32_t dir = it->second.dir;
+                const uint32_t ep = it->second.ep;
                 pending_.erase(it);
                 status = kStatusUnlinked;
                 // L'échéance du flux repart des URB restants, pas du retard annulé.
                 Clock::time_point last{};
-                for (const auto& p : pending_) if (p.second.dir == dir) last = std::max(last, p.second.due);
-                due_[dir] = last;
+                for (const auto& p : pending_) if (p.second.ep == ep) last = std::max(last, p.second.due);
+                due_[ep] = last;
             }
         }
         Bytes b;
@@ -290,14 +307,32 @@ private:
             uint8_t* d = u.desc.data() + i * kIsoDescSize;
             const uint32_t offset = get32(d), length = get32(d + 4);
             if (u.dir == kDirOut) {
-                if (uint64_t(offset) + length <= u.payload.size() && cb_.playback)
-                    cb_.playback(reinterpret_cast<const int16_t*>(u.payload.data() + offset), length / kBytesPerFrame);
+                const auto* pcm = reinterpret_cast<const int16_t*>(u.payload.data() + offset);
+                const size_t frames = length / kBytesPerFrame;
+                if (u.ep == kReturnEp) {
+                    returnRing_.insert(returnRing_.end(), pcm, pcm + frames * 2);
+                    returnAt_ = Clock::now();
+                    if (returnRing_.size() > kMaxReturnFrames * 2)
+                        returnRing_.erase(returnRing_.begin(), returnRing_.end() - kMaxReturnFrames * 2);
+                } else if (cb_.playback) {
+                    cb_.playback(pcm, frames);
+                }
                 set32(d + 8, length);
             } else {
                 const size_t frames = std::min<size_t>(kFramesPerPacket, length / kBytesPerFrame);
                 const size_t start = data.size();
                 data.resize(start + frames * kBytesPerFrame, 0);
-                if (cb_.capture && frames) cb_.capture(reinterpret_cast<int16_t*>(data.data() + start), frames);
+                auto* out = reinterpret_cast<int16_t*>(data.data() + start);
+                if (cb_.capture) {
+                    if (frames) cb_.capture(out, frames);
+                } else { // le micro rend ce que le graphe a joué sur « Retour micro » ; silence s'il manque
+                    // Retour arrêté depuis plus de 100 ms : ne pas rejouer un ancien flux à l'ouverture du micro.
+                    if (Clock::now() - returnAt_ > kMaxReturnAge) returnRing_.clear();
+                    const size_t n = std::min(frames * 2, returnRing_.size());
+                    std::copy(returnRing_.begin(), returnRing_.begin() + n, out);
+                    returnRing_.erase(returnRing_.begin(), returnRing_.begin() + n);
+                }
+                if (cb_.captured && frames) cb_.captured(frames);
                 set32(d + 8, static_cast<uint32_t>(frames * kBytesPerFrame));
             }
             set32(d + 12, 0);
@@ -311,7 +346,9 @@ private:
     std::mutex writeMu_, qMu_;
     std::condition_variable qCv_;
     std::map<uint32_t, IsoUrb> pending_;
-    Clock::time_point due_[2]{};
+    Clock::time_point due_[kEndpointCount]{};
+    std::deque<int16_t> returnRing_; // fil de l'ordonnanceur uniquement
+    Clock::time_point returnAt_{};   // dernier paquet reçu sur « Retour micro » (même fil)
     bool closing_ = false;
     uint8_t alt_[kInterfaceCount]{};
 };
