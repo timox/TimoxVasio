@@ -15,7 +15,7 @@ function Log($m) { Write-Host $m; Add-Content $Report $m }
 # Commande native : stderr ne doit pas arreter le script sous PowerShell 5.1
 function Invoke-Native([scriptblock]$sb) { $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'; try { & $sb 2>&1 | ForEach-Object { "$_" } } finally { $ErrorActionPreference = $old } }
 
-if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')) {
+if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw "Lance ce script dans un PowerShell ouvert en tant qu'administrateur."
 }
 
