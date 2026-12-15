@@ -39,6 +39,7 @@ constexpr uint32_t kSpeedFull = 2;
 constexpr size_t kBytesPerFrame = 4;
 constexpr size_t kFramesPerPacket = 48; // 1 ms à 48 kHz
 constexpr uint32_t kMaxPacketSize = 192; // wMaxPacketSize des deux points de terminaison
+constexpr auto kMaxQueuedAudio = std::chrono::seconds(2); // file isochrone bornée par direction
 constexpr uint32_t kPlaybackEp = 1;     // 0x01, isochrone adaptatif
 constexpr uint32_t kCaptureEp = 2;      // 0x82, isochrone asynchrone
 constexpr uint8_t kInterfaceCount = 3;  // contrôle, sortie, entrée
@@ -173,11 +174,22 @@ private:
 
         IsoUrb u{dir, packets, xferLen, std::move(payload), Bytes(packets * kIsoDescSize), {}};
         if (!recvAll(sock_, u.desc.data(), u.desc.size())) return false;
+        uint64_t total = 0;
+        for (uint32_t i = 0; i < packets; ++i) {
+            const uint8_t* d = u.desc.data() + i * kIsoDescSize;
+            const uint32_t offset = get32(d), length = get32(d + 4);
+            total += length;
+            if (length > kMaxPacketSize || uint64_t(offset) + length > xferLen || total > xferLen) {
+                log("descripteur de paquet isochrone invalide"); return false;
+            }
+        }
         {
             // Cadence réelle : chaque paquet dure 1 ms, l'URB se termine après tous ses paquets.
             std::lock_guard<std::mutex> l(qMu_);
             Clock::time_point& due = due_[dir];
-            due = std::max(due, Clock::now()) + std::chrono::milliseconds(packets);
+            const Clock::time_point now = Clock::now();
+            if (due > now + kMaxQueuedAudio) { log("file audio pleine : session fermee"); return false; }
+            due = std::max(due, now) + std::chrono::milliseconds(packets);
             u.due = due;
             pending_.emplace(seq, std::move(u));
         }
