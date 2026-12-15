@@ -38,6 +38,8 @@ ne sont pas implémentés.
 | `POST /api/v1/profiles/{id}/apply` | Application d’un profil avec des liaisons explicites nœud → processus ou pilote |
 | `GET /api/v1/pwar` | Adresse réseau PWAR enregistrée dans `pwarASIO.cfg` |
 | `PUT /api/v1/pwar` | Enregistre l’adresse et le port de destination PWAR sous Windows |
+| `GET /api/v1/virtual-sound-card` | État de la carte son Windows « TimoxVasio » servie en USB/IP (activée, attachée, erreur) |
+| `PUT /api/v1/virtual-sound-card` | Active ou retire la carte son Windows `{"enabled": true\|false}` ; nécessite usbip-win2 |
 | `ws://127.0.0.1:<port>/api/v1/ws` | Commandes de configuration et événements d’état/audio |
 
 I/O Mode contourne la matrice du mixer SSL 12 et impose son routage direct ; il ne coupe pas le flux audio. Timox ne bloque donc pas les commandes de mixage sur la seule valeur I/O Mode. En I/O Mode, l’application des commandes de matrice par la carte n’est pas garantie : les valeurs de faders et de sends affichées sont les dernières valeurs envoyées par Timox, pas une confirmation matérielle. Le mode permet notamment aux sorties de fonctionner à 176,4/192 kHz sans downsampling.

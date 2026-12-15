@@ -32,6 +32,8 @@ I/O Mode bypasses the SSL 12 mixer's routing matrix and fixes direct routing; it
 | `POST /api/v1/profiles/{id}/apply` | Apply a profile with explicit node → process or driver bindings |
 | `GET /api/v1/pwar` | PWAR network settings saved in `pwarASIO.cfg` |
 | `PUT /api/v1/pwar` | Saves the Windows PWAR destination address and port |
+| `GET /api/v1/virtual-sound-card` | State of the "TimoxVasio" Windows sound card served over USB/IP (enabled, attached, error) |
+| `PUT /api/v1/virtual-sound-card` | Enables or removes the Windows sound card `{"enabled": true\|false}`; requires usbip-win2 |
 | `ws://127.0.0.1:<port>/api/v1/ws` | Configuration commands and state/audio events |
 
 These two routes manage only saved Windows network settings. `PUT` returns
