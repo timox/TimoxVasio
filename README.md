@@ -6,8 +6,6 @@
 
 [**Télécharger TimoxVasio 1.3.12 pour Windows x64**](https://github.com/timox/TimoxVasio/releases/download/v1.3.12/TimoxVasio-1.3.12-Setup.exe) · [Installation](#installation) · [Guide illustré](docs/guide-illustre.md) · [Limites](#limites-connues)
 
-## Qu’est-ce que c’est ?
-
 TimoxVasio n’est pas un seul programme. C’est un système de gestion du son virtualisé, fait de **plusieurs parties** qui travaillent ensemble : un pilote, un moteur, une interface, une API avec son SDK, des modules et des utilitaires.
 
 Sous Windows, faire circuler le son oblige à jouer entre des contraintes matérielles et logicielles. La carte n’a que quelques prises. Son pilote ASIO n’accepte souvent qu’une application à la fois. Certains logiciels passent par ASIO, d’autres par WASAPI, et chacun choisit son périphérique. **Au lieu de composer avec ces contraintes, TimoxVasio crée une surcouche qui les gère toutes.** Les applications s’adressent à la surcouche, et seule la surcouche s’adresse au matériel.
