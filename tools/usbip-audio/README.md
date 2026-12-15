@@ -47,6 +47,8 @@ Résultat mesuré le 15 déc. 2026 : les deux points de terminaison sont présen
 
 Depuis l'étape 3, la carte a une seconde sortie, « Retour micro (TimoxVasio) ». Le serveur renvoie tel quel vers « Microphone (TimoxVasio) » ce qu'il reçoit sur cette sortie. Les trois points de terminaison sont des périphériques Windows ordinaires, donc les ponts WASAPI existants peuvent les utiliser : un pont loopback sur les haut-parleurs et un pont de rendu vers le retour micro. Testé : une tonalité jouée sur « Retour micro » ressort dans le micro sans coupure (`UsbipAudioProbe 45` ; l'argument `tonalite` remplace ce renvoi par une tonalité de 440 Hz). Le micro baisse lentement de niveau en enregistrement partagé : c'est le traitement de capture de Windows, qu'on retrouve aussi avec la tonalité directe.
 
+Depuis la version 1.4, la sortie « Retour micro » n'existe plus. La carte est le nœud « Windows » du graphe : ses entrées alimentent directement « Microphone (TimoxVasio) ». Windows ne voit donc plus que « Haut-parleurs » et « Microphone ». La carte annonce bcdDevice 2.00 et le numéro de série TVUSB0002, pour que Windows ne réutilise pas l'ancienne carte à trois points de terminaison. Sans flux ouvert, le micro rend du silence (`UsbipAudioProbe` sans `tonalite`).
+
 Le VID/PID `1209:0001` est l'identifiant de test de pid.codes : il faudra en demander un avant toute diffusion.
 
 ## Étape 4 : la carte démarre avec le moteur

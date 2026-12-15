@@ -28,7 +28,7 @@ int main(int argc, char** argv) {
         peak = p;
         playedFrames += frames;
     };
-    // Sans argument « tonalite », le micro rend ce qui est joué sur « Retour micro ».
+    // Sans argument « tonalite », le micro rend du silence.
     if (argc > 2 && std::string(argv[2]) == "tonalite") cb.capture = [&](int16_t* s, size_t frames) {
         for (size_t i = 0; i < frames; ++i) {
             const int16_t v = static_cast<int16_t>(8000 * std::sin(phase));
@@ -38,7 +38,7 @@ int main(int argc, char** argv) {
         }
         return true;
     };
-    // Compté dans les deux modes : tonalité ou renvoi « Retour micro ».
+    // Compté dans les deux modes : tonalité ou silence.
     cb.captured = [&](size_t frames) { capturedFrames += frames; };
     cb.log = [&](const std::string& m) {
         std::lock_guard<std::mutex> l(logMu);
