@@ -36,8 +36,9 @@ int main(int argc, char** argv) {
             if (phase > 2 * 3.14159265358979) phase -= 2 * 3.14159265358979;
             s[2 * i] = s[2 * i + 1] = v;
         }
-        capturedFrames += frames;
     };
+    // Compté dans les deux modes : tonalité ou renvoi « Retour micro ».
+    cb.captured = [&](size_t frames) { capturedFrames += frames; };
     cb.log = [&](const std::string& m) {
         std::lock_guard<std::mutex> l(logMu);
         std::printf("[usbip] %s\n", m.c_str());

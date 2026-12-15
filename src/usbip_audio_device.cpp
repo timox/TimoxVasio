@@ -46,6 +46,7 @@ constexpr uint32_t kCaptureEp = 2;      // 0x82 « Microphone », isochrone asyn
 constexpr uint32_t kReturnEp = 3;       // 0x03 « Retour micro », renvoyé tel quel vers le micro
 constexpr uint32_t kEndpointCount = 4;
 constexpr size_t kMaxReturnFrames = 4800; // 100 ms d'avance au plus entre retour et micro
+constexpr auto kMaxReturnAge = std::chrono::milliseconds(100); // retour plus ancien : jeté, le micro rend du silence
 constexpr uint8_t kInterfaceCount = 4;  // contrôle, sortie, entrée, retour micro
 
 // VID 0x1209 / PID 0x0001 : identifiant de test pid.codes, à remplacer avant diffusion.
@@ -310,6 +311,7 @@ private:
                 const size_t frames = length / kBytesPerFrame;
                 if (u.ep == kReturnEp) {
                     returnRing_.insert(returnRing_.end(), pcm, pcm + frames * 2);
+                    returnAt_ = Clock::now();
                     if (returnRing_.size() > kMaxReturnFrames * 2)
                         returnRing_.erase(returnRing_.begin(), returnRing_.end() - kMaxReturnFrames * 2);
                 } else if (cb_.playback) {
@@ -324,10 +326,13 @@ private:
                 if (cb_.capture) {
                     if (frames) cb_.capture(out, frames);
                 } else { // le micro rend ce que le graphe a joué sur « Retour micro » ; silence s'il manque
+                    // Retour arrêté depuis plus de 100 ms : ne pas rejouer un ancien flux à l'ouverture du micro.
+                    if (Clock::now() - returnAt_ > kMaxReturnAge) returnRing_.clear();
                     const size_t n = std::min(frames * 2, returnRing_.size());
                     std::copy(returnRing_.begin(), returnRing_.begin() + n, out);
                     returnRing_.erase(returnRing_.begin(), returnRing_.begin() + n);
                 }
+                if (cb_.captured && frames) cb_.captured(frames);
                 set32(d + 8, static_cast<uint32_t>(frames * kBytesPerFrame));
             }
             set32(d + 12, 0);
@@ -343,6 +348,7 @@ private:
     std::map<uint32_t, IsoUrb> pending_;
     Clock::time_point due_[kEndpointCount]{};
     std::deque<int16_t> returnRing_; // fil de l'ordonnanceur uniquement
+    Clock::time_point returnAt_{};   // dernier paquet reçu sur « Retour micro » (même fil)
     bool closing_ = false;
     uint8_t alt_[kInterfaceCount]{};
 };
