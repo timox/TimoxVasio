@@ -159,6 +159,8 @@ private:
     bool submit(const uint8_t* h) {
         const uint32_t seq = get32(h + 4), dir = get32(h + 12), ep = get32(h + 16);
         const uint32_t xferLen = get32(h + 24), packets = get32(h + 32);
+        if (dir > kDirIn) { log("direction USB/IP invalide " + std::to_string(dir)); return false; }
+        if (ep != 0 && ep != (dir == kDirOut ? kPlaybackEp : kCaptureEp)) { log("point de terminaison inconnu " + std::to_string(ep)); return false; }
         Bytes payload;
         if (dir == kDirOut && xferLen) {
             payload.resize(xferLen);
@@ -247,7 +249,8 @@ private:
             if (pending_.empty()) { qCv_.wait(l); continue; }
             auto next = std::min_element(pending_.begin(), pending_.end(),
                                          [](const auto& a, const auto& b) { return a.second.due < b.second.due; });
-            if (Clock::now() < next->second.due) { qCv_.wait_until(l, next->second.due); continue; }
+            const Clock::time_point due = next->second.due; // copie : unlink() peut effacer l'URB pendant l'attente
+            if (Clock::now() < due) { qCv_.wait_until(l, due); continue; }
             const uint32_t seq = next->first;
             IsoUrb u = std::move(next->second);
             pending_.erase(next);
@@ -299,8 +302,16 @@ struct UsbipAudioServer::Impl {
     std::thread acceptor;
     std::mutex mu;
     std::vector<SOCKET> clients;
-    std::vector<std::thread> workers;
+    struct Worker { std::shared_ptr<std::atomic<bool>> done; std::thread thread; };
+    std::vector<Worker> workers;
     std::atomic<bool> attached{false};
+
+    // Appelé sous mu : rejoint les connexions terminées (les requêtes de liste sont courtes).
+    void reapFinished() {
+        for (auto it = workers.begin(); it != workers.end();) {
+            if (it->done->load()) { it->thread.join(); it = workers.erase(it); } else ++it;
+        }
+    }
 
     void log(const std::string& m) { if (cb.log) cb.log(m); }
 
@@ -328,9 +339,10 @@ struct UsbipAudioServer::Impl {
                 if (ok) attached = false;
             }
         }
-        closesocket(s);
+        // Fermeture et retrait ensemble : accept() pourrait sinon réutiliser le handle avant le retrait.
         std::lock_guard<std::mutex> l(mu);
         clients.erase(std::remove(clients.begin(), clients.end(), s), clients.end());
+        closesocket(s);
     }
 };
 
@@ -364,7 +376,9 @@ bool UsbipAudioServer::start(uint16_t port) {
             setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nodelay), sizeof nodelay);
             std::lock_guard<std::mutex> g(impl->mu);
             impl->clients.push_back(s);
-            impl->workers.emplace_back([impl, s] { impl->serve(s); });
+            impl->reapFinished();
+            auto done = std::make_shared<std::atomic<bool>>(false);
+            impl->workers.push_back({done, std::thread([impl, s, done] { impl->serve(s); *done = true; })});
         }
     });
     impl_->log("serveur USB/IP pret sur 127.0.0.1:" + std::to_string(port) + ", busid " + kBusId);
@@ -376,13 +390,13 @@ void UsbipAudioServer::stop() {
     closesocket(impl_->listener);
     impl_->listener = INVALID_SOCKET;
     impl_->acceptor.join();
-    std::vector<std::thread> workers;
+    std::vector<Impl::Worker> workers;
     {
         std::lock_guard<std::mutex> l(impl_->mu);
         for (SOCKET s : impl_->clients) shutdown(s, SD_BOTH);
         workers.swap(impl_->workers);
     }
-    for (auto& t : workers) t.join();
+    for (auto& w : workers) w.thread.join();
     timeEndPeriod(1);
     WSACleanup();
 }
