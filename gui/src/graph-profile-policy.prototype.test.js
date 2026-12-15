@@ -1,7 +1,4 @@
-// PROTOTYPE tests. They check the scenarios of
-//   docs/plans/2026-12-10-choix-entre-profils.md (S1-S12) and the edge cases of
-//   docs/plans/2026-12-10-conditions-application-automatique-profils.md (cases 1-5, revised 2026-12-10),
-// on the feat/profile-graphs model: clients are (pid, processStart), profiles are graphs.
+// Test-only prototype. Scenarios and expected decisions in docs/graph-profile-policy-prototype.md.
 import { ANCHOR, anchorLevel, choose, decide, evaluateProfile, journalLine, mergeEdges, overlap } from './graph-profile-policy.prototype';
 
 const REAPER = 'C:\\Program Files\\REAPER (x64)\\reaper.exe';

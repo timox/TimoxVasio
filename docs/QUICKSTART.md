@@ -41,6 +41,6 @@ Voir [INSTALL.md](INSTALL.md) pour l’installation et [BUILD_DRIVERS.md](BUILD_
 
 ## Démarrer et router
 
-Lancer TimoxVasio pour démarrer le moteur. Dans **Audio setup → ASIO**, choisir le pilote physique, la fréquence et la taille de bloc. Dans **Routing**, relier les ports : la connexion s'applique aussitôt (jusqu'à la 1.3.3, cliquer ensuite sur **Apply configuration**). Pour piloter le routage depuis la console, voir le [démarrage rapide de l’API](API_QUICKSTART.md).
+Ouvrez **Audio setup → Setup assistant**. Si votre interface dispose d’un pilote ASIO, choisissez-le et réglez la fréquence et la taille de tampon. Sans pilote ASIO matériel, sélectionnez **Find my Windows output**, baissez le volume et testez votre casque ou vos enceintes. Confirmez uniquement si vous entendez les deux notes sur la bonne sortie. Ce pont WASAPI principal fournit alors la sortie et l’horloge.
 
-La validation complète doit être effectuée avec un hôte ASIO réel et un signal observé sur le matériel. Voir [TEST_VERIFICATION.md](TEST_VERIFICATION.md).
+Cliquez sur **Apply configuration**. Dans **Routing**, reliez les sorties de l’application aux canaux de lecture. Les connexions s’appliquent immédiatement. Consultez le [guide des fonctions](FONCTIONS.md), le [démarrage rapide de l’API](API_QUICKSTART.md) et les [tests de validation sur matériel](TEST_VERIFICATION.md).

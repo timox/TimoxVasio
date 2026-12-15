@@ -81,7 +81,7 @@ Les trois se combinent : A peut servir de base, avec les couloirs et Pairs de B,
 
 ## MIDI · bridge temporel et domaine synchronisé
 
-Trois maquettes d'agent (11 décembre 2026) décrivaient le bridge de trois façons. `MidiBridgeMap` et `MidiBridgeAssign` les remplacent et suivent la spécification `docs/superpowers/specs/2026-12-11-midi-virtual-router-design.md` :
+`MidiBridgeMap` et `MidiBridgeAssign` suivent la spécification `docs/midi-virtual-router.md` :
 
 | Problème dans les maquettes d'agent | Ce que font les maquettes du système |
 |---|---|

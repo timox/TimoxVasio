@@ -21,7 +21,7 @@
 - Interface : zone de dépôt étendue sur les ports de destination autorisés pendant le tracé d’un câble ; vu-mètres avec crête courante et crête mémorisée. L’état du moteur distingue l’attente sans client et les erreurs.
 - CI : récupération des changements distants et rebase du commit de version avant le push, pour corriger le rejet lorsque la branche a avancé. Le pilote ASIO reste en **1.2.8** ; moteur et interface passent en **1.3.5**.
 
-[Notes 1.3.5 en français](docs/RELEASE_NOTES_v1.3.5.md) · [English release notes](docs/RELEASE_NOTES_v1.3.5.en.md)
+[Notes 1.3.5 en français](https://github.com/timox/TimoxVasio/blob/eb959be6c9ae2e751606cb5601f25750b62b90d1/docs/RELEASE_NOTES_v1.3.5.md) · [English release notes](https://github.com/timox/TimoxVasio/blob/eb959be6c9ae2e751606cb5601f25750b62b90d1/docs/RELEASE_NOTES_v1.3.5.en.md)
 
 
 ## 1.3.4
@@ -33,4 +33,4 @@
 - CI : workflow GitHub Actions manuel **Installeur Windows (manuel)** qui construit le Setup, l'archive du pilote et `SHA256SUMS.txt`, avec numéro de version saisi au lancement (`scripts/set-version.cjs`) et release brouillon en option ([build](docs/BUILD_UNIFIED_PREVIEW.md#build-on-github-actions)).
 - Dépôt : suppression de l'instantané autonome `engine/` (ses scripts CMake, sources MIDI et tests utilisés par le build sont déplacés dans `cmake/`, `src/`, `include/` et `tests/`), de `patches/pwar` (déjà appliqué dans `pwar/`), des manifestes d'import, des plans d'agents et des documents obsolètes. README, guide des fonctions et descriptions des threads mis à jour.
 
-[Notes 1.3.4 en français](docs/RELEASE_NOTES_v1.3.4.md) · [English release notes](docs/RELEASE_NOTES_v1.3.4.en.md) · [Comparaison v1.3.3…v1.3.4](https://github.com/timox/TimoxVasio/compare/v1.3.3...v1.3.4)
+[Notes 1.3.4 en français](https://github.com/timox/TimoxVasio/blob/eb959be6c9ae2e751606cb5601f25750b62b90d1/docs/RELEASE_NOTES_v1.3.4.md) · [English release notes](https://github.com/timox/TimoxVasio/blob/eb959be6c9ae2e751606cb5601f25750b62b90d1/docs/RELEASE_NOTES_v1.3.4.en.md) · [Comparaison v1.3.3…v1.3.4](https://github.com/timox/TimoxVasio/compare/v1.3.3...v1.3.4)
