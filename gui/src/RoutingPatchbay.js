@@ -144,6 +144,7 @@ const graphNodes = (sources, destinations) => {
         if (group.clientRoutingNodeKey) return group.clientRoutingNodeKey;
         if (group.nativeNodeKey) return group.nativeNodeKey;
         if (group.clientRoutingProcessKey) return `process:${group.clientRoutingProcessKey}`;
+        if (group.wasapiDeviceKey) return group.wasapiDeviceKey;
         if (group.bridgeId) return `wasapi:${group.bridgeId}`;
         if (group.physicalDriverId) return `physical:${group.physicalDriverId}`;
         return group.kind.startsWith('virtual') ? `process:${runtimeKey(group)}` : `physical:${group.id}`;
@@ -154,11 +155,14 @@ const graphNodes = (sources, destinations) => {
     const nodes = new Map();
     const add = (group, side) => {
         const key = nodeKey(group);
-        if (!nodes.has(key)) nodes.set(key, { key, label: group.physicalDriverName || group.label, type: group.clientRoutingNodeKey ? 'scmixer' :
+        if (!nodes.has(key)) nodes.set(key, { key, label: group.physicalDriverName || group.wasapiDeviceName || group.label, type: group.clientRoutingNodeKey ? 'scmixer' :
             group.badgeType || (group.bridgeId ? 'wasapi' : group.kind.startsWith('physical') ? 'physical' : 'process'),
             bridgeId: group.bridgeId, bridgeKind: group.bridgeKind, physicalDriverId: group.physicalDriverId, healthId: healthId(group),
+            wasapiDevice: !!group.wasapiDeviceKey, bridges: [], healthIds: [],
             readOnly: !!group.readOnly, inputs: [], outputs: [] });
         const node = nodes.get(key);
+        if (group.bridgeId) node.bridges.push({ id: group.bridgeId, kind: group.bridgeKind });
+        if (healthId(group)) node.healthIds.push(healthId(group));
         node.readOnly ||= !!group.readOnly && !group.clientRoutingProcessKey;
         node[side === 'source' ? 'outputs' : 'inputs'].push(group);
     };
@@ -529,7 +533,8 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         const fullNode = allNodesByKey.get(nodeKey) || node;
         return <PatchbayNode node={node} fullNode={fullNode} layout={layout} collapsed={collapsed} pwarClient={pwarClient}
             palette={blockPalette(blockAppearanceFor(nodeKey)?.palette)}
-            routes={routes} focusedRoutes={focusedRoutes} health={nodeHealthById.get(fullNode.healthId)}
+            routes={routes} focusedRoutes={focusedRoutes} health={(fullNode.healthIds?.length ? fullNode.healthIds : [fullNode.healthId])
+                .map(id => nodeHealthById.get(id)).find(item => item && item.state !== 'alive') || nodeHealthById.get(fullNode.healthId)}
             filtering={!!(sourceSearch.trim() || destinationSearch.trim())}
             unusedCount={portPresentation.get(nodeKey).unusedCount} showPortDisclosure={showPortDisclosure}
             onToggleCollapsed={endpointIds => {
@@ -598,11 +603,16 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
             }
             if (type === 'physical') items.push({ label: 'Add a connection…', action: onCreateConnection });
             if (type === 'testSignal') items.push({ label: 'Select as source', action: () => selectSource(TEST_SIGNAL_SOURCE_ID) });
-            if (['wasapi', 'wasapiApp'].includes(type)) items.push(
-                { label: 'Configure Windows audio bridge…', disabled, action: () => onEditBridge(bridgeId) },
-                { label: 'Remove Windows audio bridge…', disabled, action: () => onRemoveBridge(bridgeId) },
-                { label: 'Add a connection…', action: onCreateConnection }
-            );
+            if (['wasapi', 'wasapiApp'].includes(type)) {
+                // A device block holds its input bridge and its output bridge: one entry per bridge.
+                const bridges = contextNode.bridges?.length > 1 ? contextNode.bridges : [{ id: bridgeId }];
+                const side = bridge => bridges.length > 1 ? ` (${bridge.kind === 'render' ? 'output' : 'input'} · ${bridge.id})` : '';
+                items.push(
+                    ...bridges.map(bridge => ({ label: `Configure Windows audio bridge${side(bridge)}…`, disabled, action: () => onEditBridge(bridge.id) })),
+                    ...bridges.map(bridge => ({ label: `Remove Windows audio bridge${side(bridge)}…`, disabled, action: () => onRemoveBridge(bridge.id) })),
+                    { label: 'Add a connection…', action: onCreateConnection }
+                );
+            }
         }
         contextMenuSections.push({ heading: label, description: readOnly ? 'Internal routing reported by SCMixer.' : '', items });
         // A process block leaves the graph with all its connections, in a single configuration change.
@@ -660,7 +670,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     const defaultNodeWidth = patchbayNodeWidth();
     const flowNodes = nodes.filter(node => !cardHost.has(node.key)).map(node => {
         const fullNode = allNodesByKey.get(node.key);
-        const duplexDriver = fullNode.physicalDriverId && fullNode.inputs.length && fullNode.outputs.length;
+        const duplexDriver = (fullNode.physicalDriverId || fullNode.wasapiDevice) && fullNode.inputs.length && fullNode.outputs.length;
         const column = !duplexDriver && ['physical', 'wasapi', 'wasapiApp', 'testSignal'].includes(node.type)
             ? fullNode.outputs.length ? 0 : 2 : 1;
         const groups = [...node.inputs, ...node.outputs];

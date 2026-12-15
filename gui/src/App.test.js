@@ -476,6 +476,36 @@ test.each([0, 1, 123456, 10000000])('Windows bridge duration shows milliseconds 
     });
 });
 
+test('input and output bridges of one Windows device share a block; a copy keeps its own', async () => {
+    const desired = [
+        { id: 'mic', kind: 'capture', endpointId: 'box-in', enabled: true, bufferDuration100ns: 0 },
+        { id: 'out', kind: 'render', endpointId: 'box-out', enabled: true, bufferDuration100ns: 0 },
+        { id: 'copy', kind: 'endpointLoopback', endpointId: 'box-out', enabled: true, bufferDuration100ns: 0 }];
+    const runtime = desired.map(bridge => {
+        const capture = bridge.kind !== 'render', direction = capture ? 'input' : 'output';
+        return { id: bridge.id, state: 'running', effectiveInfo: { endpointId: bridge.endpointId },
+            [capture ? 'inputEndpoints' : 'outputEndpoints']: [{ id: `wasapi:${bridge.id}:${direction}:1`, name: bridge.id, direction, channel: 1 }] };
+    });
+    const wasapiDevices = [
+        { id: 'box-in', name: 'Microphone (USB Box)', flow: 'capture', state: 1, containerId: '{box}' },
+        { id: 'box-out', name: 'Speakers (USB Box)', flow: 'render', state: 1, containerId: '{box}' }];
+    await withClockApp({ ...state, apiVersion: '2.0', configuredWasapiBridges: desired, wasapiBridges: runtime, wasapiDevices }, async container => {
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
+        expect(container.querySelector('[data-node-key="wasapi:mic"]')).toBeNull();
+        expect(container.querySelector('[data-node-key="wasapi:out"]')).toBeNull();
+        const node = container.querySelector('[data-node-key="wasapi-device:{box}"]');
+        expect(node).not.toBeNull();
+        expect(node.getAttribute('aria-label')).toBe('USB Box');
+        await act(async () => Simulate.click(node.querySelector('.patchbay-unused-ports')));
+        expect([...node.querySelectorAll('.patchbay-port-heading')].map(item => item.textContent)).toEqual(['Hardware outputs', 'Hardware inputs']);
+        expect(node.querySelector('[data-port-id="wasapi:out:output:1"][data-side="destination"]')).not.toBeNull();
+        expect(node.querySelector('[data-port-id="wasapi:mic:input:1"][data-side="source"]')).not.toBeNull();
+        expect(container.querySelector('[data-node-key="wasapi:copy"]')).not.toBeNull();
+        await chooseContextAction(node, 'Configure Windows audio bridge (output · out)…');
+        expect(document.querySelector('[aria-label="Bridge ID"]').value).toBe('out');
+    });
+});
+
 test('WASAPI capture and render routes apply stable ports while loopback self-render and disabled capture are unavailable', async () => {
     const desired = [
         { id: 'mic', kind: 'capture', endpointId: 'microphone', enabled: true, bufferDuration100ns: 0 },

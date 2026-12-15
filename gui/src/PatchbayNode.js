@@ -37,10 +37,11 @@ export default function PatchbayNode({ node, fullNode, layout, palette, routes, 
     const report = [...fullNode.inputs, ...fullNode.outputs].find(group => group.report)?.report;
     // Like a hardware device: on the left what goes out to it, on the right what comes in from it.
     const isWindows = node.type === 'windows';
-    const destinationHeading = isPhysicalDriver ? 'Hardware outputs' : isWindows ? 'Sorties vers Windows' : 'Inputs';
-    const sourceHeading = isPhysicalDriver ? 'Hardware inputs' : isWindows ? 'Entrées depuis Windows' : 'Outputs';
-    const inputCapacity = isPhysicalDriver ? outputs : inputs;
-    const outputCapacity = isPhysicalDriver ? inputs : outputs;
+    const isDevice = isPhysicalDriver || node.wasapiDevice;
+    const destinationHeading = isDevice ? 'Hardware outputs' : isWindows ? 'Sorties vers Windows' : 'Inputs';
+    const sourceHeading = isDevice ? 'Hardware inputs' : isWindows ? 'Entrées depuis Windows' : 'Outputs';
+    const inputCapacity = isDevice ? outputs : inputs;
+    const outputCapacity = isDevice ? inputs : outputs;
     const client = [...fullNode.inputs, ...fullNode.outputs].find(group => group.clientPid != null);
     const activity = client?.activity;
     const observed = activity?.available && activity.stable;
@@ -58,7 +59,7 @@ export default function PatchbayNode({ node, fullNode, layout, palette, routes, 
             disabled={filtering}
             onClick={() => onToggleCollapsed(endpointIds)}>{collapsed ? '▸' : '▾'}</button>
             <RoutingTypeBadge type={node.type} direction={node.type === 'wasapiApp' ? 'copyIntoTimox' :
-                node.type === 'wasapi' ? node.bridgeKind === 'render' ? 'outOfTimox' :
+                node.type === 'wasapi' ? fullNode.inputs.length && fullNode.outputs.length ? 'duplex' : node.bridgeKind === 'render' ? 'outOfTimox' :
                     node.bridgeKind === 'endpointLoopback' ? 'copyIntoTimox' : 'inputIntoTimox' :
                     ['physical', 'process', 'windows'].includes(node.type) ? 'duplex' : undefined} />
             <strong title={layout.label || report?.displayName || node.label}>{layout.label || report?.displayName || node.label}</strong>
