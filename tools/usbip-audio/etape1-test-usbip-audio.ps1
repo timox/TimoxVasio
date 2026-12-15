@@ -1,0 +1,146 @@
+# Vasio - Etape 1 : test de faisabilite carte son USB virtuelle via usbip-win2
+# A lancer dans PowerShell "Executer en tant qu'administrateur" :
+#   powershell -ExecutionPolicy Bypass -File .\etape1-test-usbip-audio.ps1
+# Ne touche pas a TimoxVasio. Ne redemarre pas le PC. Rapport ecrit dans rapport-etape1.txt.
+
+$ErrorActionPreference = 'Stop'
+$UsbipTag   = 'v.0.9.8.1'
+$Work       = Join-Path $env:USERPROFILE 'source\vasio-uac-test'
+$Report     = Join-Path $Work 'rapport-etape1.txt'
+$AudioPort  = 5000
+New-Item -ItemType Directory -Force -Path $Work | Out-Null
+Set-Location $Work
+"Rapport etape 1 - $(Get-Date -Format s)" | Set-Content $Report
+function Log($m) { Write-Host $m; Add-Content $Report $m }
+
+if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')) {
+    throw "Lance ce script dans un PowerShell ouvert en tant qu'administrateur."
+}
+
+function Get-ReleaseAsset($repo, $tag, $pattern) {
+    $url = if ($tag) { "https://api.github.com/repos/$repo/releases/tags/$tag" } else { "https://api.github.com/repos/$repo/releases/latest" }
+    $rel = Invoke-RestMethod -Uri $url -Headers @{ 'User-Agent' = 'vasio-test' }
+    $a = $rel.assets | Where-Object { $_.name -like $pattern } | Select-Object -First 1
+    if (-not $a) { throw "Aucun fichier '$pattern' dans $repo $($rel.tag_name) : $($rel.assets.name -join ', ')" }
+    $dst = Join-Path $Work $a.name
+    if (-not (Test-Path $dst)) { Invoke-WebRequest -Uri $a.browser_download_url -OutFile $dst -UseBasicParsing }
+    Log "Telecharge : $($a.name) ($($rel.tag_name))"
+    return $dst
+}
+
+function Show-Sig($path) {
+    $s = Get-AuthenticodeSignature $path
+    $signer = if ($s.SignerCertificate) { $s.SignerCertificate.Subject } else { '(aucun)' }
+    Log ("  {0} : {1} | {2}" -f (Split-Path $path -Leaf), $s.Status, $signer)
+    return $s
+}
+
+# --- 1. usbip-win2 ---------------------------------------------------------
+$udeSys    = "$env:SystemRoot\System32\drivers\usbip2_ude.sys"
+$filterSys = "$env:SystemRoot\System32\drivers\usbip2_filter.sys"
+$usbipExe  = Get-Command usbip.exe -ErrorAction SilentlyContinue
+if ((Test-Path $udeSys) -and $usbipExe) {
+    Log "usbip-win2 deja installe : $($usbipExe.Source)"
+} else {
+    $setup = Get-ReleaseAsset 'vadimgrn/usbip-win2' $UsbipTag '*x64*Release*.exe'
+    Log "Signature de l'installeur :"
+    $s = Show-Sig $setup
+    if ($s.Status -ne 'Valid') { throw "Installeur non signe ou signature invalide : arret." }
+    Log "Installation silencieuse (composants main + client)..."
+    $p = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/COMPONENTS=main,client' -Wait -PassThru
+    Log "  code retour installeur : $($p.ExitCode)"
+    $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+}
+
+Log "Signature des pilotes installes :"
+$driversOk = $true
+foreach ($sys in @($udeSys, $filterSys)) {
+    if (-not (Test-Path $sys)) { Log "  MANQUANT : $sys"; $driversOk = $false; continue }
+    $s = Show-Sig $sys
+    if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'Microsoft') { $driversOk = $false }
+}
+$ts = (bcdedit /enum '{current}' | Select-String testsigning)
+Log "  Mode test-signing : $(if ($ts) { $ts.Line.Trim() } else { 'non active' })"
+$rootCa = Get-ChildItem Cert:\LocalMachine\Root | Where-Object { $_.Subject -match 'USBip' }
+Log "  Certificat de test USBip dans les racines de confiance : $(if ($rootCa) { 'OUI (a retirer)' } else { 'non' })"
+if (-not $driversOk) { throw "Pilotes absents ou non signes par Microsoft : arret avant tout test (rien d'autre n'a ete modifie)." }
+$pending = Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending'
+Log "  Redemarrage en attente : $pending"
+
+# --- 2. VIIPER + DualSense virtuelle ---------------------------------------
+$viiper = Get-ReleaseAsset 'Alia5/VIIPER' $null 'viiper-windows-amd64.exe'
+Log "Signature de VIIPER :"; Show-Sig $viiper | Out-Null
+Get-Process viiper-windows-amd64 -ErrorAction SilentlyContinue | Stop-Process -Force
+$srv = Start-Process $viiper -ArgumentList 'server' -PassThru `
+        -RedirectStandardOutput (Join-Path $Work 'viiper.out.log') -RedirectStandardError (Join-Path $Work 'viiper.err.log')
+Start-Sleep 3
+
+function Api($cmd) {
+    $c = [Net.Sockets.TcpClient]::new('127.0.0.1', 3242); $st = $c.GetStream()
+    $b = [Text.Encoding]::UTF8.GetBytes("$cmd`0"); $st.Write($b, 0, $b.Length)
+    $r = [IO.StreamReader]::new($st).ReadLine(); $c.Close(); return $r
+}
+$bus = (Api 'bus/create' | ConvertFrom-Json).busId
+$add = Api ("bus/$bus/add " + (@{ type = 'dualsense_full'; deviceSpecific = @{ audio_port = $AudioPort } } | ConvertTo-Json -Compress))
+Log "Appareil cree : $add"
+$dev = ($add | ConvertFrom-Json).devId
+# Flux de controle a garder ouvert, sinon VIIPER retire l'appareil apres 5 s
+$ctl = [Net.Sockets.TcpClient]::new('127.0.0.1', 3242)
+$hs = [Text.Encoding]::ASCII.GetBytes("bus/$bus/$dev`0"); $ctl.GetStream().Write($hs, 0, $hs.Length)
+
+Log "Attente de l'enumeration Windows (20 s)..."
+Start-Sleep 20
+Log "Etat usbip :"; (usbip.exe port 2>&1 | Out-String).Trim() -split "`n" | ForEach-Object { Log "  $_" }
+
+# --- 3. Points de terminaison audio ----------------------------------------
+$eps = Get-PnpDevice -Class AudioEndpoint -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -match 'DualSense|Wireless Controller' }
+$media = Get-PnpDevice -Class MEDIA -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -match 'DualSense|Wireless Controller|USB Audio' }
+Log "Peripheriques audio vus :"
+foreach ($d in @($media) + @($eps)) { if ($d) {
+    $svc = (Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName DEVPKEY_Device_Service -ErrorAction SilentlyContinue).Data
+    Log ("  [{0}] {1} | statut {2} | service {3}" -f $d.Class, $d.FriendlyName, $d.Status, $svc) } }
+if (-not $eps) { Log "  AUCUN point de terminaison audio DualSense trouve." }
+
+# --- 4. Test micro (VIIPER -> Windows) et sortie (Windows -> VIIPER) -------
+$audio = [Net.Sockets.TcpClient]::new('127.0.0.1', $AudioPort); $as = $audio.GetStream()
+$rx = [ref]0L
+$reader = [powershell]::Create().AddScript({
+    param($s, $rx) $buf = New-Object byte[] 65536
+    while ($true) { try { $n = $s.Read($buf, 0, $buf.Length) } catch { break }; if ($n -le 0) { break }; $rx.Value += $n }
+}).AddArgument($as).AddArgument($rx)
+$h = $reader.BeginInvoke()
+
+# Tonalite 440 Hz stereo 48 kHz 16 bits envoyee comme micro pendant 15 s
+$sr = 48000; $frame = New-Object byte[] (480 * 4)
+for ($i = 0; $i -lt 480; $i++) { $v = [int16](8000 * [Math]::Sin(2 * [Math]::PI * 440 * $i / $sr))
+    $lo = [byte]($v -band 0xFF); $hi = [byte](($v -shr 8) -band 0xFF)
+    $frame[4*$i] = $lo; $frame[4*$i+1] = $hi; $frame[4*$i+2] = $lo; $frame[4*$i+3] = $hi }
+$ffmpeg = Get-Command ffmpeg -ErrorAction SilentlyContinue
+$micName = $null
+if ($ffmpeg) {
+    $list = & $ffmpeg.Source -hide_banner -list_devices true -f dshow -i dummy 2>&1 | Out-String
+    $micName = ([regex]'"([^"]*(DualSense|Wireless Controller)[^"]*)"\s*\(audio\)').Match($list).Groups[1].Value
+}
+$sw = [Diagnostics.Stopwatch]::StartNew()
+$rec = $null
+if ($micName) {
+    $wav = Join-Path $Work 'micro-dualsense.wav'
+    $rec = Start-Process $ffmpeg.Source -ArgumentList "-hide_banner -y -f dshow -i audio=`"$micName`" -t 10 `"$wav`"" -PassThru `
+           -RedirectStandardError (Join-Path $Work 'ffmpeg-rec.log')
+}
+Start-Process control.exe mmsys.cpl
+Log "15 s de test : pendant ce temps, tu peux cliquer sur Tester pour le haut-parleur DualSense dans Panneau Son (mmsys.cpl)."
+while ($sw.Elapsed.TotalSeconds -lt 15) { $as.Write($frame, 0, $frame.Length); Start-Sleep -Milliseconds 10 }
+if ($rec) { $rec.WaitForExit(15000) | Out-Null
+    $stats = & $ffmpeg.Source -hide_banner -i $wav -af volumedetect -f null NUL 2>&1 | Out-String
+    $dur = ([regex]'Duration: ([\d:.]+)').Match($stats).Groups[1].Value
+    $mean = ([regex]'mean_volume: ([-\d.]+ dB)').Match($stats).Groups[1].Value
+    Log "Test micro : enregistrement '$micName' duree $dur, volume moyen $mean (attendu : ~10 s et environ -15 dB)"
+} else { Log "Test micro : ffmpeg absent ou micro DualSense introuvable dans dshow, test non fait." }
+Log ("Test sortie : {0} octets recus de Windows sur le port audio en 15 s (0 = aucune appli ne jouait sur la DualSense)" -f $rx.Value)
+
+# --- 5. Nettoyage (usbip-win2 reste installe) ------------------------------
+$audio.Close(); $ctl.Close()
+try { Api "bus/remove $bus" | Out-Null } catch {}
+Start-Sleep 2; Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
+Log "Termine. Rapport : $Report"
