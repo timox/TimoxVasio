@@ -29,6 +29,24 @@ Le rapport est écrit dans `%USERPROFILE%\source\vasio-uac-test\rapport-etape1.t
 - Un enregistrement d'environ 10 s, volume moyen autour de -15 dB.
 - Un nombre d'octets reçus supérieur à 0 : environ 4,7 Mo en 12 s de lecture, car le haut-parleur DualSense a 4 canaux à 48 kHz en 16 bits.
 
+## Étape 2 : carte son « TimoxVasio »
+
+`src/usbip_audio_device.cpp` est un serveur USB/IP écrit pour TimoxVasio, sans code tiers. Il écoute sur 127.0.0.1:3240 et présente une carte son USB Audio Class 1 (stéréo, 48 kHz, 16 bits, full-speed). Windows la prend en charge avec `usbaudio.sys` : elle apparaît comme « Haut-parleurs (TimoxVasio) » et « Microphone (TimoxVasio) ». Les paquets isochrones sont rendus au rythme réel de 1 ms par paquet.
+
+`UsbipAudioProbe` sert la carte, compte les trames reçues de Windows et envoie une tonalité de 440 Hz dans le micro :
+
+```powershell
+cmake -S tools\usbip-audio -B build_usbip_probe -G "Visual Studio 18 2026" -A x64
+cmake --build build_usbip_probe --config Release
+.\build_usbip_probe\Release\UsbipAudioProbe.exe 90
+# dans un autre PowerShell :
+& "$env:ProgramFiles\USBip\usbip.exe" attach -r 127.0.0.1 -b 1-1
+```
+
+Résultat mesuré le 15 déc. 2026 : les deux points de terminaison sont présents avec le statut `OK`. La lecture arrive à 48 000 trames par seconde, crête 8001 pour une tonalité jouée à 8000. L'enregistrement dure 9,99 s, avec un volume moyen de -16,1 dB. À l'arrêt de la sonde, la carte disparaît de Windows.
+
+Le VID/PID `1209:0001` est l'identifiant de test de pid.codes : il faudra en demander un avant toute diffusion.
+
 ## Licences
 
 usbip-win2 est sous licence BSD 2 clauses depuis la 0.9.7.0. VIIPER est sous GPL-3.0 : il ne sert qu'à ce test et n'est pas destiné à être distribué avec TimoxVasio.
