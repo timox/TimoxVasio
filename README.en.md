@@ -2,147 +2,200 @@
 
 [Français](README.md) · **English**
 
-**TimoxVasio connects audio applications on Windows like patch cables, without adding physical inputs or outputs to your audio interface.**
+**TimoxVasio is a virtual audio management system for Windows. It frees you from hardware and protocol limits: you connect audio applications to each other and to your devices like patch cables, whatever the number of jacks on your interface and whether those applications use ASIO or WASAPI.**
 
-[**Download TimoxVasio 1.3.12 for Windows x64**](https://github.com/timox/TimoxVasio/releases/download/v1.3.12/TimoxVasio-1.3.12-Setup.exe) · [Install](#install) · [SDK 1.1.0](https://github.com/timox/TimoxVasio/releases/download/v1.3.12/TimoxVasio-SDK-1.1.0-win-x64.zip) · [Limitations](#known-limitations)
+[**Download TimoxVasio 1.3.12 for Windows x64**](https://github.com/timox/TimoxVasio/releases/download/v1.3.12/TimoxVasio-1.3.12-Setup.exe) · [Install](#install) · [Illustrated guide](docs/guide-illustre.md) · [Limitations](#known-limitations)
 
-## Features
+## Concept: virtual audio management system
 
-- **Multi-client ASIO.** Choose the **TimoxVasio** virtual driver in each 64-bit application. In ASIO mode, the engine opens the physical interface and shares its sample rate and buffer size. Each application has its own channels, up to 256 virtual inputs and 256 virtual outputs.
-- **WASAPI bridges.** Use Windows headphones or speakers as the main output and clock without a third-party ASIO driver. Add a microphone, another output or a copy of a Windows application's audio to the graph.
-- **Routing and profiles.** Connect channels in **Routing**. Changes take effect immediately. Open a cable’s context menu to edit its channel matrix. Save the graph as a profile and assign its nodes to processes and devices when loading it.
-- **Measurements and diagnostics.** Check the signal path with a generator, meters, stereo correlation and float32 stereo WAV recording. **Performance** shows processing time, waits and losses. **Audio setup → Diagnostic** provides engine reset and ASIO diagnostics.
-- **[Local API 2.0](docs/API.en.md).** Query clients and routes over REST, control the engine and follow events over WebSocket. The interface includes Swagger and an API console.
-- **[C++17 SDK 1.1.0](sdk/client/README.md).** Configure the engine with `TimoxVasio::Control` or exchange audio blocks through shared memory with `TimoxVasio::Client` (transport v10). [TimoxConsole](examples/sdk-console/README.md) demonstrates interactive configuration.
-- **[Optional modules](docs/MODULES.md).** Control an SSL 12 with **SSL 12 Direct Control**. Exchange audio between two Windows PCs or with PipeWire on Linux using **PWAR** (alpha). Each PWAR module acts as both client and server.
+TimoxVasio is not a single program. It is a set of **several parts** that work together: a driver, an engine, an interface, an API with its SDK, modules and utilities.
 
-[Feature guide](docs/FONCTIONS.en.md) · [Architecture](docs/ARCHITECTURE.en.md) · [Release files and checksums](https://github.com/timox/TimoxVasio/releases/tag/v1.3.12)
+On Windows, moving audio around means juggling hardware and protocol limits. The interface has only a few jacks. Its ASIO driver often accepts only one application at a time. Some programs use ASIO, others WASAPI, and each picks its own device. **Instead of working around these limits, TimoxVasio creates an overlay that handles all of them.** Applications talk to the overlay, and only the overlay talks to the hardware.
 
-## Which project do I need?
+**Virtual** means: existing without physical substance. Here, channels, connections and audio processing exist in software, with no physical jack or cable. An application can have 16 outputs even if the interface has only two jacks, and audio moves from one application to another without ever touching the interface. Hardware only comes in at the end of the chain, to play the result or capture a microphone.
+
+TimoxVasio **also unifies the Windows audio layers**. An ASIO driver, headphones or a microphone seen through WASAPI, audio captured from a Windows application, and an ASIO application all become nodes of the same graph, with the same channels, the same clock and the same cables. You no longer have to care which API each program uses.
+
+## Architecture
+
+TimoxVasio is organized around a central **engine**, `TimoxVirtualAsioEngine.exe`. The other components sit around it:
+
+- **On the application side**, the **virtual driver** `TimoxVasio.dll` is loaded into each ASIO application. Programs written with the **SDK** connect to the engine directly.
+- **On the hardware side**, only the engine opens the audio interface (through ASIO) and Windows devices (through WASAPI).
+- **On the control side**, the engine exposes a **local API**. The **interface**, **TimoxConsole** and your scripts all go through it.
+- **At the edge**, the **optional modules** (SSL 12, PWAR) run in separate processes. The **diagnostic utilities** are independent. The engine runs without them.
+
+Two flows coexist. **Audio** travels between applications and the engine through shared memory, at the pace of the audio clock. **Commands** (create a cable, choose the output, read the state) go through the API, outside real time. The interface does not carry audio: it commands the engine and displays what it measures.
+
+```mermaid
+flowchart LR
+    subgraph Applications
+        A["Renoise, Mixxx,<br/>Ableton…"]
+        S["C++ SDK client"]
+    end
+    subgraph TimoxVasio
+        D["Virtual driver<br/>TimoxVasio.dll"]
+        E["Engine<br/>TimoxVirtualAsioEngine.exe"]
+        API["Local API<br/>HTTP / WebSocket"]
+        G["Interface<br/>Timox VASIO Control"]
+        M["Optional modules<br/>SSL 12 · PWAR"]
+    end
+    A <--> D
+    D <-->|shared memory| E
+    S <-->|shared memory| E
+    E <-->|ASIO or WASAPI| C["Audio interface,<br/>headphones, mic"]
+    E --- API
+    G --> API
+    M --- E
+```
+
+| Part | File | Role | Delivery |
+|---|---|---|---|
+| **Virtual ASIO driver** (1.2.8) | `TimoxVasio.dll` | Shows up as an ASIO device named **TimoxVasio** in every 64-bit application. It produces no sound itself: it passes audio blocks to the engine. | Setup, or ZIP for manual install |
+| **Audio engine** (1.3.12) | `TimoxVirtualAsioEngine.exe` | The core. Opens the real output (the interface's ASIO driver, or a Windows output through WASAPI), provides the clock, applies the routing graph, stores profiles and serves the API. | Setup |
+| **Control interface** | Timox VASIO Control | Desktop application: output selection, cable graph, measurements, diagnostics. It starts the engine and talks to it only through the API. | Setup |
+| **Local API 2.0** | — | REST and WebSocket on `127.0.0.1`. Anything the interface does, a script can do. | Built into the engine |
+| **C++17 SDK 1.1.0 and TimoxConsole** | `TimoxConsole.exe`, sources | Control the engine from a program, or exchange audio with it without going through ASIO. TimoxConsole is a command-line assistant. | Setup option, or separate ZIP |
+| **SSL 12 Direct Control** | `TimoxSsl12Module.exe` | Controls the hardware settings of an SSL 12 without SSL 360°. | Setup option |
+| **PWAR** (alpha) | `PwarAsioClient.exe` | Sends and receives audio over the network, between two Windows PCs or with PipeWire on Linux. | Setup option |
+| **Diagnostic tools** | `vasio-doctor`, `vasio-probe`, `vasio-status`, `vasio-bench` | Inventory of installed ASIO drivers, conformance tests, state readout, latency measurement. | Sources in [`tools/`](tools/), build yourself |
+
+The engine runs without the optional modules. In development and not shipped: a native Windows audio driver ([`native-windows-audio/`](native-windows-audio/README.md)), MIDI routing ([MIDI](docs/MIDI_PATCHBAY.en.md)) and a virtual USB sound card ([`tools/usbip-audio/`](tools/usbip-audio/README.md)).
+
+[Detailed architecture](docs/ARCHITECTURE.en.md) · [Optional modules](docs/MODULES.md) · [Repository layout](docs/STRUCTURE.en.md)
+
+## Implementation
+
+The engine and the driver are written in C++17 for Windows x64. The interface is an Electron and React application.
+
+**Virtual driver.** `TimoxVasio.dll` is a COM server loaded into the application's process. It implements the `IASIO` interface of Steinberg's ASIO SDK. The installer registers it as an ASIO driver from `C:\Program Files\Steinberg\VirtualASIO\1.2.8\`. This versioned folder lets a new version install while an application still holds the old DLL open.
+
+**Attaching to the engine.** On `init()`, the DLL creates a shared-memory area named after the application's PID (`Local\VASIO-…`) and waits for the engine. The engine writes the channel counts to announce, then raises the `engineAttached` flag. The count is 8/8 by default (`defaultClientChannels`), or the one from a profile applied to that process. It is never derived from the executable name. On `createBuffers()`, the DLL checks the requested channels (bounds, duplicates) and publishes the channels actually opened to the engine.
+
+**Audio transport (v10).** Each area holds two lock-free single-producer, single-consumer rings: `clientToEngine` and `engineToClient`. Each holds 16,384 frames × 256 channels of 32-bit floats, aligned on 64 bytes. Underrun and overrun counters per direction are read by the API. The DLL's callback thread runs at MMCSS "Pro Audio" priority. The ASIO `systemTime` comes from `QueryPerformanceCounter`. If the engine changes sample rate or block size, the DLL sends `kAsioResetRequest` to the application, which then reopens the driver.
+
+**Master clock.** Three classes can drive the graph, one at a time: `PhysicalAsioHost` (the interface driver's `bufferSwitch` callback), `WasapiClockHost` (main Windows output, shared or exclusive mode) and `SoftwareClockHost` (timer-paced MMCSS thread, no interface). The master's callback runs the graph. ASIO clients are never resampled: an application asking for another sample rate is refused.
+
+**Routing graph.** `AudioRoutingRuntime` is built outside real time from validated routes. In the callback, the engine loads the current graph with an atomic read, then copies blocks along the cables, with no lock or allocation. To change cables, the controller builds a new graph on its own thread, publishes it atomically and destroys the old one only after in-flight callbacks finish (`TryHotSwapRoutes`). If the interface, sample rate or opened physical channels change, the engine reopens the interface. Loops are detected. A route identifies a process by its PID and creation time (`processStart`). When the process exits, its routes are destroyed.
+
+**WASAPI bridges.** Each bridge runs in a separate worker: device, PCM conversion, FIFO, resampler, graph. The graph callback never waits for the device. If the FIFO is empty or full, it produces silence or drops frames, and counts them. The resampler is a polyphase FIR filter (256 taps, 2048 phases). Its ratio follows the FIFO fill level, within ±0.2 %, to compensate for drift between oscillators. It also converts 44.1 ↔ 48 kHz. Capturing an application's audio uses `ActivateAudioInterfaceAsync` with `VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK`, which includes child processes.
+
+**API and persistence.** `control_api_server.cpp` listens only on `127.0.0.1`, on a port chosen at startup (`0` for any free port). REST routes are under `/api/v1/`. The `/api/v1/ws` WebSocket carries commands and events. The contract is described in OpenAPI. The engine stores its configuration in `%LOCALAPPDATA%\TimoxVasio\configuration.json` and profiles in `profile-graphs.json`.
+
+**Path of a block from Renoise to SuperCollider**
+
+1. The callback thread of the DLL loaded in Renoise calls `bufferSwitch`. Renoise fills its output buffers, which the DLL copies into `clientToEngine`.
+2. On the next master cycle, the engine reads that block, follows the route "Renoise outputs 1-2 → SuperCollider inputs 3-4" and writes it into SuperCollider's `engineToClient`.
+3. On SuperCollider's next callback, its DLL copies that block into its ASIO input buffers.
+
+The interface is not involved: it only receives what is cabled to it.
+
+### Code and status
+
+Each mechanism maps to specific code. The table shows where it lives and what has actually been verified.
+
+| Mechanism | Code | Status |
+|---|---|---|
+| Virtual ASIO driver | [`src/vasio_driver.cpp`](src/vasio_driver.cpp), [`src/vasio_driver_factory.cpp`](src/vasio_driver_factory.cpp) | Shipped (1.2.8). Tested with Ableton Live, Renoise and Mixxx. The `vasio-probe` live-reconfiguration test has not been re-run since 1.2.1. |
+| Shared memory between DLL and engine | [`src/audio_transport.cpp`](src/audio_transport.cpp), [`src/spsc_audio_ring.h`](src/spsc_audio_ring.h) | Shipped, transport v10. One area per client process. |
+| Opening the interface's ASIO driver | [`src/physical_asio_host.cpp`](src/physical_asio_host.cpp), [`src/asio_host.cpp`](src/asio_host.cpp) | Shipped. Validated on the SSL 12 only. |
+| Routing graph | [`src/routing_graph.cpp`](src/routing_graph.cpp), [`src/audio_routing_runtime.cpp`](src/audio_routing_runtime.cpp), [`src/graph_loops.h`](src/graph_loops.h) | Shipped. Cables apply live, loops are detected. |
+| Software clock (no interface) | [`src/software_clock_host.cpp`](src/software_clock_host.cpp) | Implemented. A real path between two ASIO applications succeeded at 48 kHz and 2048 frames. Other formats and long runs still to qualify. |
+| Main Windows output (WASAPI) | [`src/wasapi_clock_host.cpp`](src/wasapi_clock_host.cpp) | Shipped with the 1.3.12 assistant. Shared mode by default, exclusive on request. Hardware validation pending. |
+| WASAPI bridges and drift compensation | [`src/wasapi_bridge.cpp`](src/wasapi_bridge.cpp), [`src/drift_resampler.cpp`](src/drift_resampler.cpp) | Implemented and unit-tested. Hardware drift qualification in progress. |
+| Capturing a Windows application's audio | [`src/wasapi_backend.cpp`](src/wasapi_backend.cpp) | Implemented. Full real-world qualification pending. |
+| Local API | [`src/control_api_server.cpp`](src/control_api_server.cpp), [`api/openapi-v1.json`](api/openapi-v1.json) | Shipped, API 2.0. |
+| Graph profiles | [`src/profile_graph_store.cpp`](src/profile_graph_store.cpp), [`src/profile_graph_apply.cpp`](src/profile_graph_apply.cpp) | Shipped. Applied manually, node by node. |
+| Interface | [`gui/`](gui/README.en.md) (Electron) | Shipped. |
+| C++ SDK | [`sdk/client/`](sdk/client/README.md) | Shipped (1.1.0). |
+| SSL 12 Direct Control | [`src/ssl12_control.cpp`](src/ssl12_control.cpp), [`src/ssl12_module_main.cpp`](src/ssl12_module_main.cpp) | Optional module, shipped. |
+| PWAR | [`pwar/`](pwar/README.md), [`src/pwar_client_supervisor.cpp`](src/pwar_client_supervisor.cpp) | Alpha (0.1.0-alpha.1). |
+| MIDI | [`src/midi_patchbay.cpp`](src/midi_patchbay.cpp), [`src/windows_midi_services_backend.cpp`](src/windows_midi_services_backend.cpp) | Code present, disabled in the published build. |
+| Native Windows audio driver | [`native-windows-audio/`](native-windows-audio/README.md) | Compiled prototype, unsigned, not shipped. |
+| Virtual USB sound card | [`tools/usbip-audio/`](tools/usbip-audio/README.md) | Experiment. |
+
+Tests live in [`tests/`](tests/): C++ unit tests, probes and PowerShell scripts. GitHub Actions builds the engine, the SDK and the installer. [Verification record](docs/TEST_VERIFICATION.en.md).
+
+## Uses
+
+- **Several ASIO applications at once**, each with its own channels (up to 256 inputs and 256 outputs), even if the interface has only two jacks.
+- **Connect applications to each other**: Renoise's output into a SuperCollider input, for example.
+- **Use an ordinary Windows output** (headphones, speakers) as the main output, without a manufacturer ASIO driver. A microphone or the audio of a Windows application (Firefox…) can also enter the graph: these are **WASAPI bridges**.
+- **Check the signal path**: generator, meters, WAV recording, processing time and losses per client.
+- **Save a wiring** as a profile and apply it again.
+
+Example: I want to process Mixxx and Renoise in SuperCollider, each on its own channels. All three applications choose **TimoxVasio** as their ASIO device. The engine opens the SSL 12. In the interface, I connect Mixxx to SuperCollider inputs 1-2, Renoise to inputs 3-4, and SuperCollider's outputs to the interface.
+
+```mermaid
+flowchart LR
+    X["Mixxx"] -->|1-2| SC["SuperCollider"]
+    R["Renoise"] -->|3-4| SC
+    SC --> C["SSL 12"]
+```
+
+![TimoxVasio routing graph with the scsynth.exe audio server used by SCMixer](https://github.com/user-attachments/assets/12fc4afe-6450-4907-98c4-0a6025620aaa)
+
+[Feature guide](docs/FONCTIONS.en.md) · [Illustrated guide](docs/guide-illustre.md)
+
+## Project origin
+
+I wanted to send audio from Mixxx and Renoise into SuperCollider on Windows, each on its own channels. **JACK** was unstable on my setup, **ReaRoute** requires Reaper to stay open, and **VB-Audio** tools did not give me a routing API. So I wrote a driver that every application sees as a regular ASIO device, and an engine whose routes I control through an API. The routing model is inspired by [PipeWire](https://pipewire.org/) on Linux.
+
+## Related projects
 
 | Goal | Project | Requirements |
 |---|---|---|
-| Mix several applications, process tracks and monitor a cue mix | [SCMixer](https://github.com/timox/SCMixer) · [0.2.14](https://github.com/timox/SCMixer/releases/tag/v0.2.14) | TimoxVasio ≥ 1.3.5 with API 2.0 and Node.js ≥ 22. SuperCollider is bundled. |
-| Process a track inside a VST3 host without external routing | [SC-VST](https://github.com/timox/SC-VST) · **Timox SC FX Direct** [1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | Works without TimoxVasio. |
-| Connect a VST3 insert to other applications | [SC-VST](https://github.com/timox/SC-VST) · **TimoxVasio SC FX** [1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | TimoxVasio ≥ 1.3.5, API 2.0 and transport v10. The plug-in relay appears under its host in the graph. |
+| Mix several applications and process their tracks | [SCMixer](https://github.com/timox/SCMixer) · [0.2.14](https://github.com/timox/SCMixer/releases/tag/v0.2.14) | TimoxVasio ≥ 1.3.5, Node.js ≥ 22. SuperCollider bundled. |
+| Process a track inside a VST3 host | [SC-VST](https://github.com/timox/SC-VST) · **Timox SC FX Direct** [1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | Works without TimoxVasio. |
+| Connect a VST3 insert to other applications | [SC-VST](https://github.com/timox/SC-VST) · **TimoxVasio SC FX** [1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | TimoxVasio ≥ 1.3.5, transport v10. |
 
-These projects are optional. Both SC-VST effects require a separate installation of **SuperCollider 3.14.1 x64**, even with SCMixer installed. Use **TimoxVasio 1.3.12** for the Windows output assistant.
-
-## Routing example
-
-### Without TimoxVasio · listening to two applications
-
-You play a video in Firefox and music in a separate player. In this setup, Windows mixes both sounds before sending them to your headphones.
-
-```mermaid
-flowchart LR
-    F["Firefox"] --> W["Windows mixer"]
-    M["Music player"] --> W
-    W --> H["Headphones"]
-```
-
-### With TimoxVasio · make speech clearer without changing the music
-
-TimoxVasio sends a copy of each application’s audio to a separate input in **SCMixer**. You can now adjust the video’s EQ and turn down the music independently.
-
-```mermaid
-flowchart LR
-    F["Firefox"] --> T["TimoxVasio"]
-    M["Music player"] --> T
-    T -->|Video| A["SCMixer · EQ"]
-    T -->|Music| B["SCMixer · volume"]
-    A --> S["Final mix"]
-    B --> S
-    S --> H["Headphones"]
-```
-
-To hear only the final mix, avoid sending the original audio to the same headphones. WASAPI bridges capture audio from Windows applications. ASIO applications can select the TimoxVasio virtual driver directly.
-
-## Why it exists
-
-I wanted to route Mixxx and Renoise into SuperCollider on Windows, each on its own channels. None of the existing options did what I needed:
-
-- **JACK** was unstable on my setup.
-- **ReaRoute** only works while Reaper is running.
-- **VB-Audio** tools didn't give me the routing API I needed for this setup.
-
-So I wrote a driver that each application sees as a normal ASIO device, plus an engine that does the routing and can be controlled through an API.
-
-## First launch with ASIO or WASAPI
-
-Open **Audio setup → Setup assistant** to return to the first-run guide.
-
-**With a physical ASIO driver**, confirm the suggested driver if it is the only one. If several are listed, select the interface connected to your speakers. Choose a supported sample rate and buffer size, click **Apply configuration**.
-
-**With a Windows output**, follow these steps.
-
-1. Lower the volume and connect the headphones or speakers you want to identify.
-2. Choose **Find my Windows output** or **ASIO → TimoxVasio · WASAPI primary bridge**. In **WASAPI**, choose speakers or headphones. *Windows multimedia default* is a hint. If an output is missing, reconnect it and click **Refresh Windows endpoints**.
-3. Click **Test sound**. Two soft notes play on this output alone in shared mode. Select **I heard both notes here** if you heard them on the intended device. Otherwise select **Silent or wrong device**, check the Windows volume mixer or try another output. The test leaves routing unchanged and cannot verify exclusive access.
-4. Click **Apply configuration**. If connections need transferring, review the warning and use **Back up and apply driver configuration**. The primary bridge provides playback and timing. It needs no additional playback bridge.
-
-**In either case**, select **TimoxVasio** in your ASIO app and connect its channels to the desired outputs in **Routing**. To add a microphone, right-click the graph background and choose **Add Windows audio bridge…**.
-
-The engine waits for your choice on first launch. It remembers that output ID across Windows default changes and never substitutes another output on failure. **Audio setup → Diagnostic** contains audio reset and physical ASIO driver checks.
-
-## Known limitations
-
-- Listening requires a working output. A software clock alone can time audio exchange between applications. The ASIO driver creates no virtual Windows speaker or microphone.
-- The sound test checks shared mode. Exclusive access depends on the device, requested format and other applications using it. Process capture requires the engine’s `wasapiProcessLoopback` capability.
-- Routes identify processes by PID and start time. After restarting an application, reassign it in a profile. Its executable name alone is insufficient.
-- Physical ASIO testing has been limited to the **SSL 12**. Tested applications include Ableton Live, Renoise and Mixxx. No reference latency figures have been published. [Benchmark tool](tools/vasio-bench/README.md).
-- The [1.3.12 manifest](https://github.com/timox/TimoxVasio/releases/download/v1.3.12/release-manifest.json) shows **Windows MIDI Services is disabled**. The binaries are unsigned and SmartScreen may display a warning.
+Both SC-VST effects require **SuperCollider 3.14.1 x64**, installed separately.
 
 ## Install
 
-### Requirements
+**Requirements**
 
-- **Windows 10 or 11 x64** and **64-bit ASIO applications**. Administrator rights are required to install and register the virtual driver.
-- **Microsoft Visual C++ v14 Redistributable (x64)**. Install or update the runtime before running Setup. Driver 1.2.8 loads `MSVCP140.dll`, `VCRUNTIME140.dll` and `VCRUNTIME140_1.dll` when an ASIO application opens it. [Download the x64 runtime from Microsoft](https://aka.ms/vc14/vc_redist.x64.exe).
-- **Physical ASIO I/O** requires an audio interface with its manufacturer's x64 ASIO driver installed. For routing between applications only, TimoxVasio also offers a software clock.
-- **Optional modules** have their own requirements. SSL 12 Direct Control requires an SSL 12 and the 64-bit FTDI D2XX driver on Windows. To [connect two Windows PCs](docs/FONCTIONS.en.md#pwar-between-two-windows-pcs), install **PWAR** on both and enter the other PC’s IP address on each. No separate server is needed.
+- Windows 10 or 11 x64, 64-bit ASIO applications and administrator rights.
+- [Microsoft Visual C++ Redistributable v14 x64](https://aka.ms/vc14/vc_redist.x64.exe), required by the driver.
+- To go through your interface's ASIO driver: that driver, x64 version. Otherwise, a Windows output is enough.
 
-Download the Windows x64 Setup and `SHA256SUMS.txt` from the [1.3.12 release](https://github.com/timox/TimoxVasio/releases/tag/v1.3.12). The Setup installs the interface, the engine and the ASIO driver. The driver is also published as a separate archive.
+**Steps**
 
-1. Close every ASIO application.
-2. If Timox VASIO Control 1.2.7 is installed, uninstall it first.
-3. Check the Setup against `SHA256SUMS.txt`, then run it. When you upgrade, the modules you already have are preselected.
-4. In the assistant, confirm your ASIO interface or test a Windows output before creating the primary WASAPI bridge.
-5. In each application, choose **TimoxVasio** as the ASIO device, then set up the routes in the interface.
+1. Download the installer and `SHA256SUMS.txt` from the [1.3.12 release page](https://github.com/timox/TimoxVasio/releases/tag/v1.3.12), and check the hash.
+2. Close ASIO applications. If **Timox VASIO Control 1.2.7** is installed, uninstall it first.
+3. Run the installer. It installs the interface, the engine and the driver, and registers the driver in `C:\Program Files\Steinberg\VirtualASIO\1.2.8\`. Tick the modules you want.
+4. On first launch, the assistant asks you to choose the output: your interface's ASIO driver, or a Windows output with a sound test.
+5. In each application, choose **TimoxVasio** as the ASIO device, then connect its channels in **Routing**.
 
-[Installation guide](docs/INSTALL.en.md) · [Changelog](CHANGELOG.md)
+[Install guide](docs/INSTALL.en.md) · [First start, step by step](docs/FONCTIONS.en.md) · [Changelog](CHANGELOG.md)
 
-## API, SDK and console
+## Known limitations
 
-The **1.3.12** interface and engine use ASIO driver **1.2.8**. API **2.0** keeps the `/api/v1/` paths. The SDK has its own version number.
+- You need a real audio output to hear the result. The virtual driver creates no speaker or microphone in Windows.
+- A route identifies a process by its PID and start time. After restarting an application, apply the profile again.
+- One sample rate and one buffer size for the whole graph, set by the main output. No implicit sample-rate conversion.
+- Hardware testing on the **SSL 12** only, with Ableton Live, Renoise and Mixxx. No reference latency measurement published ([`vasio-bench`](tools/vasio-bench/README.md)).
+- MIDI disabled in 1.3.12. Binaries are unsigned: SmartScreen may warn.
 
-Select **TimoxConsole** in Setup for a guided Start menu shortcut or **C++ client SDK** for sources, examples and documentation. You can select both. With the console installed and the engine running, use these commands from the installation directory or the root of the extracted ZIP.
+## API and SDK
+
+API **2.0** keeps the `/api/v1/` paths. The SDK has its own version number.
 
 ```powershell
 .\bin\TimoxConsole.exe show devices
 .\bin\TimoxConsole.exe setup
 ```
 
-- [Quick start with PowerShell and Node.js examples](docs/API_QUICKSTART.en.md)
-- [API reference](docs/API.en.md) and [OpenAPI contract](api/openapi-v1.json)
-- [Client SDK 1.1.0 and guided console](examples/sdk-console/README.md) — separate Windows x64 ZIP containing TimoxConsole, HTTP/WebSocket control and shared audio transport.
+[API quickstart](docs/API_QUICKSTART.en.md) · [Reference](docs/API.en.md) · [OpenAPI contract](api/openapi-v1.json) · [Client SDK](sdk/client/README.md) · [TimoxConsole](examples/sdk-console/README.md)
 
 ## Build from source
 
-See the [Windows build guide](docs/COMPILATION.en.md) and [ASIO driver build instructions](docs/BUILD_DRIVERS.en.md).
+[Building on Windows](docs/COMPILATION.en.md) · [ASIO driver](docs/BUILD_DRIVERS.en.md) · [Installer build](docs/BUILD_UNIFIED_PREVIEW.md)
 
-The [unified build](docs/BUILD_UNIFIED_PREVIEW.md) produces the installer, locally or with the manual GitHub Actions workflow **Installeur Windows (manuel)**. To measure the driver's latency and performance, build the [`vasio-bench`](tools/vasio-bench/README.md) tool (documentation in French).
+## Contributing
 
-## Help wanted
-
-What helps most right now is **testing on other hardware**. If you try TimoxVasio with another audio interface, please open an issue whether it works or not. Include:
-
-- the interface and its ASIO driver version
-- the sample rate and buffer size
-- the applications you connected
-
-Bug reports, routing use cases I haven't thought of, and pull requests are welcome too.
+**Tests on other audio interfaces** help most. [Open an issue](https://github.com/timox/TimoxVasio/issues/new), even if everything works, with the interface model and its ASIO driver version, the sample rate and buffer size, and the connected applications. Bug reports and routing ideas are welcome too.
 
 ## License
 
-The original code is GPL-3.0-only. The ASIO SDK and third-party dependencies keep their own licenses. See [licensing details](docs/LICENSING.en.md).
+Original code under GPL-3.0-only. The ASIO SDK and third-party dependencies keep their own licenses. [Details](docs/LICENSING.en.md).
