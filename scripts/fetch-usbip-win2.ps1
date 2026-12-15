@@ -12,7 +12,9 @@ if ($item.Count -ne 1) { throw 'artifacts.lock.json doit épingler exactement un
 $item = $item[0]
 
 $headers = @{ 'User-Agent' = 'timoxvasio-build' }
-if ($env:GH_TOKEN) { $headers.Authorization = "Bearer $env:GH_TOKEN" }
+# TIMOX_GITHUB_TOKEN : ne pas exposer GH_TOKEN à electron-builder, qui en déduirait une publication GitHub.
+$token = if ($env:TIMOX_GITHUB_TOKEN) { $env:TIMOX_GITHUB_TOKEN } else { $env:GH_TOKEN }
+if ($token) { $headers.Authorization = "Bearer $token" }
 $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$($item.repository)/releases/tags/$($item.tag)" -Headers $headers
 $asset = @($release.assets | Where-Object name -eq $item.asset)
 if ($asset.Count -ne 1) {

@@ -29,7 +29,7 @@ jobs:
       - name: Vérifier l'installeur usbip-win2 épinglé
         shell: pwsh
         env:
-          GH_TOKEN: ${{ github.token }}
+          TIMOX_GITHUB_TOKEN: ${{ github.token }}
         run: ./scripts/fetch-usbip-win2.ps1
       - name: Build UsbipAudioProbe
         shell: pwsh
