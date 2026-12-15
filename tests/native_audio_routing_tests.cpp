@@ -81,8 +81,7 @@ void Validation(){
     bad=valid;bad.wasapiBindings={{"alias",generation->windowsRenderSource,L"alias",false}};reject(bad);
     Check(RoutingGraph::SupportsLink(RoutingEndpointType::NativeSource,RoutingEndpointType::VirtualInput)&&
         RoutingGraph::SupportsLink(RoutingEndpointType::VirtualOutput,RoutingEndpointType::NativeDestination),"native virtual-ASIO directions absent");
-    Check(!RoutingGraph::SupportsLink(RoutingEndpointType::PhysicalInput,RoutingEndpointType::PhysicalOutput)&&
-        !RoutingGraph::SupportsLink(RoutingEndpointType::NativeDestination,RoutingEndpointType::NativeSource),"forbidden directions enabled");
+    Check(!RoutingGraph::SupportsLink(RoutingEndpointType::NativeDestination,RoutingEndpointType::NativeSource),"forbidden directions enabled");
 }
 void VirtualTransfer(){
     const auto pid=GetCurrentProcessId();

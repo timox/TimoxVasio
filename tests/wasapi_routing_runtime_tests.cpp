@@ -87,7 +87,7 @@ static void PhysicalDirections() {
     runtime->Process(inputs,outputs,16,true);
     Require(render->ReadRenderInterleaved(rendered,16,32)==16,"physical render missing");
     for(unsigned n=0;n<16;++n) Require(Near(output[n],0.3f)&&Near(rendered[2*n],0.6f)&&rendered[2*n+1]==0,"physical/WASAPI bridge values");
-    Require(!RoutingGraph::SupportsLink(RoutingEndpointType::PhysicalInput,RoutingEndpointType::PhysicalOutput),"legacy forbidden link enabled");
+    Require(RoutingGraph::SupportsLink(RoutingEndpointType::PhysicalInput,RoutingEndpointType::PhysicalOutput),"direct monitoring link missing");
     Require(RoutingGraph::SupportsLink(RoutingEndpointType::VirtualOutput,RoutingEndpointType::VirtualInput)&&
         RoutingGraph::SupportsLink(RoutingEndpointType::VirtualOutput,RoutingEndpointType::PhysicalOutput)&&
         RoutingGraph::SupportsLink(RoutingEndpointType::PhysicalInput,RoutingEndpointType::VirtualInput),"legacy allowed links changed");

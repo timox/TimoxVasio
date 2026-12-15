@@ -25,7 +25,9 @@ bool RoutingGraph::SupportsLink(RoutingEndpointType source, RoutingEndpointType 
         return source == RoutingEndpointType::VirtualOutput || source == RoutingEndpointType::PhysicalInput;
     return (source == RoutingEndpointType::VirtualOutput && destination == RoutingEndpointType::VirtualInput) ||
            (source == RoutingEndpointType::VirtualOutput && destination == RoutingEndpointType::PhysicalOutput) ||
-           (source == RoutingEndpointType::PhysicalInput && destination == RoutingEndpointType::VirtualInput);
+           (source == RoutingEndpointType::PhysicalInput && destination == RoutingEndpointType::VirtualInput) ||
+           // Direct monitoring: an interface input heard on its own outputs in the same ASIO block.
+           (source == RoutingEndpointType::PhysicalInput && destination == RoutingEndpointType::PhysicalOutput);
 }
 
 std::unique_ptr<RoutingGraph> RoutingGraph::Create(const std::vector<RoutingEndpoint>& endpoints,
