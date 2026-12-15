@@ -10,7 +10,7 @@
 
 TimoxVasio n’est pas un seul programme. C’est un système de gestion du son virtualisé, fait de **plusieurs parties** qui travaillent ensemble : un pilote, un moteur, une interface, une API avec son SDK, des modules et des utilitaires.
 
-**Virtualisé** veut dire que les canaux, les connexions et le traitement du son existent dans le logiciel, sans dépendre du matériel. Une application peut avoir 16 sorties même si la carte n’a que deux prises, et le son passe d’une application à l’autre sans jamais toucher la carte. Le matériel n’intervient qu’au bout de la chaîne, pour faire entendre le résultat ou capter un micro.
+**Virtuel** veut dire : qui existe sans matérialité. Ici, les canaux, les connexions et le traitement du son existent dans le logiciel, sans prise ni câble physique. Une application peut avoir 16 sorties même si la carte n’a que deux prises, et le son passe d’une application à l’autre sans jamais toucher la carte. Le matériel n’intervient qu’au bout de la chaîne, pour faire entendre le résultat ou capter un micro.
 
 TimoxVasio **unifie aussi les couches audio de Windows**. Un pilote ASIO, un casque ou un micro vu par WASAPI, le son capté d’une application Windows et une application ASIO deviennent tous des nœuds du même graphe, avec les mêmes canaux, la même horloge et les mêmes câbles. Vous n’avez plus à vous demander quelle API utilise chaque logiciel.
 

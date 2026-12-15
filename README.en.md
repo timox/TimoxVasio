@@ -10,7 +10,7 @@
 
 TimoxVasio is not a single program. It is a virtualized audio management system made of **several parts** that work together: a driver, an engine, an interface, an API with its SDK, modules and utilities.
 
-**Virtualized** means that channels, connections and audio processing live in software, independent of the hardware. An application can have 16 outputs even if the interface has only two jacks, and audio moves from one application to another without ever touching the interface. Hardware only comes in at the end of the chain, to play the result or capture a microphone.
+**Virtual** means: existing without physical substance. Here, channels, connections and audio processing exist in software, with no physical jack or cable. An application can have 16 outputs even if the interface has only two jacks, and audio moves from one application to another without ever touching the interface. Hardware only comes in at the end of the chain, to play the result or capture a microphone.
 
 TimoxVasio **also unifies the Windows audio layers**. An ASIO driver, headphones or a microphone seen through WASAPI, audio captured from a Windows application, and an ASIO application all become nodes of the same graph, with the same channels, the same clock and the same cables. You no longer have to care which API each program uses.
 
