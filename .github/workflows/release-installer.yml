@@ -72,7 +72,8 @@ jobs:
 
       - name: Construire les composants et l'installeur
         env:
-          GH_TOKEN: ${{ github.token }}
+          # Pas GH_TOKEN : electron-builder activerait alors la publication GitHub et échouerait.
+          TIMOX_GITHUB_TOKEN: ${{ github.token }}
         run: |
           $buildArgs = @('-NoProfile', '-File', './scripts/build-unified-preview.ps1', '-Package')
           if ('${{ inputs.use_pinned_driver }}' -eq 'true') { $buildArgs += '-UsePinnedDriver' }
