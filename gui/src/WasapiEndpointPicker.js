@@ -8,16 +8,21 @@ const parentName = device => named(device) ? /\(([^()]*)\)$/.exec(device.name)?.
 
 const endpointName = device => named(device) ? device.name.replace(/\s+\([^()]*\)$/, '') : 'Unnamed endpoint';
 const NOT_PRESENT = 4; // DEVICE_STATE_NOTPRESENT: the endpoint belongs to a removed device
+// The TimoxVasio virtual sound card is already the graph's Windows block: a bridge on it would loop
+// back into Timox the wrong way round.
+const timoxCard = device => named(device) && /\(TimoxVasio[^()]*\)$/i.test(device.name);
 
 export default function WasapiEndpointPicker({ devices = [], selectableFlow, selectedId = '', disabled = false, onSelect }) {
     const groups = new Map();
-    for (const device of devices.filter(item => !(item.state & NOT_PRESENT) || item.id === selectedId)) {
+    const hiddenCard = devices.some(item => timoxCard(item) && item.id !== selectedId);
+    for (const device of devices.filter(item => (!(item.state & NOT_PRESENT) && !timoxCard(item)) || item.id === selectedId)) {
         const key = device.containerId ? `container:${device.containerId}` : `name:${parentName(device)}`;
         if (!groups.has(key)) groups.set(key, { label: parentName(device), devices: [] });
         groups.get(key).devices.push(device);
     }
 
     return <fieldset className="wasapi-endpoint-picker" aria-label="Windows device endpoints" disabled={disabled}>
+        {hiddenCard && <p className="hint">La carte son virtuelle TimoxVasio n'est pas proposée ici : utilise le bloc « Windows » du graphe (clic droit › TimoxVasio virtual sound card…).</p>}
         <legend className="sr-only">Select a Windows audio endpoint</legend>
         {selectedId && !devices.some(device => device.id === selectedId) && <label className="wasapi-picker-endpoint wasapi-picker-orphan">
             <input type="radio" name="wasapi-endpoint" value={selectedId} checked onChange={() => onSelect(selectedId)} />
