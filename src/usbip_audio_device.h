@@ -3,10 +3,9 @@
 // Carte son USB Audio Class 1 servie en USB/IP sur 127.0.0.1.
 // Windows la voit via usbip-win2 (pilotes signés Microsoft) et usbaudio.sys :
 // TimoxVasio n'a aucun pilote à signer. Format fixe : stéréo, 48 kHz, 16 bits.
-// Windows voit trois points de terminaison ordinaires, utilisables par les ponts WASAPI :
-//   « Haut-parleurs (TimoxVasio) »  : les applications y jouent ; un pont loopback le copie dans le graphe.
-//   « Retour micro (TimoxVasio) »   : un pont de rendu y envoie le graphe ; le serveur le renvoie tel quel...
-//   « Microphone (TimoxVasio) »     : ...vers ce micro, que Discord, Zoom ou OBS sélectionnent.
+// Windows voit deux points de terminaison, reliés au nœud « Windows » du graphe :
+//   « Haut-parleurs (TimoxVasio) »  : les applications y jouent ; le son sort du nœud Windows.
+//   « Microphone (TimoxVasio) »     : ce qui entre dans le nœud Windows ; Discord, Zoom ou OBS le sélectionnent.
 
 #include <cstddef>
 #include <cstdint>
@@ -19,7 +18,7 @@ namespace timox::usbip_audio {
 struct DeviceCallbacks {
     // Windows -> TimoxVasio : audio joué sur « Haut-parleurs (TimoxVasio) ».
     std::function<void(const int16_t* interleaved, size_t frames)> playback;
-    // Remplit « Microphone (TimoxVasio) ». Rend false pour garder le renvoi « Retour micro » -> « Microphone ».
+    // Remplit « Microphone (TimoxVasio) ». Rend false sans flux : le micro rend alors du silence.
     std::function<bool(int16_t* interleaved, size_t frames)> capture;
     // Appelé après chaque paquet rendu à « Microphone (TimoxVasio) », quelle que soit sa source (mesure).
     std::function<void(size_t frames)> captured;
