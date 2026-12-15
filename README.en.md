@@ -10,11 +10,13 @@
 
 TimoxVasio is not a single program. It is a virtualized audio management system made of **several parts** that work together: a driver, an engine, an interface, an API with its SDK, modules and utilities.
 
+On Windows, moving audio around means juggling hardware and software constraints. The interface has only a few jacks. Its ASIO driver often accepts only one application at a time. Some programs use ASIO, others WASAPI, and each picks its own device. **Instead of working around these constraints, TimoxVasio creates an overlay that handles all of them.** Applications talk to the overlay, and only the overlay talks to the hardware.
+
 **Virtual** means: existing without physical substance. Here, channels, connections and audio processing exist in software, with no physical jack or cable. An application can have 16 outputs even if the interface has only two jacks, and audio moves from one application to another without ever touching the interface. Hardware only comes in at the end of the chain, to play the result or capture a microphone.
 
 TimoxVasio **also unifies the Windows audio layers**. An ASIO driver, headphones or a microphone seen through WASAPI, audio captured from a Windows application, and an ASIO application all become nodes of the same graph, with the same channels, the same clock and the same cables. You no longer have to care which API each program uses.
 
-The idea: normally, an ASIO application opens the audio interface driver directly, and many drivers accept only one application at a time. TimoxVasio puts an **engine** in the middle. The engine is the only one that opens the audio interface. Applications open a **virtual driver** that connects them to the engine. The engine then carries audio from one application to another, or to the interface, following the cables you draw in the **control interface**.
+Concretely, the overlay relies on an **engine**, the only one that opens the audio interface. Applications open a **virtual driver** that connects them to the engine. The engine then carries audio from one application to another, or to the interface, following the cables you draw in the **control interface**.
 
 ```mermaid
 flowchart LR
