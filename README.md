@@ -2,13 +2,13 @@
 
 **Français** · [English](README.en.md)
 
-**TimoxVasio est un système complet de gestion du son virtualisé pour Windows : il relie les logiciels audio entre eux et à vos périphériques, comme avec des câbles, sans ajouter de prises à votre carte son.**
+**TimoxVasio est un système de gestion du son virtuel pour Windows. Il permet de s’affranchir des limites matérielles et protocolaires : vous reliez les logiciels audio entre eux et à vos périphériques, comme avec des câbles, quel que soit le nombre de prises de votre carte et que ces logiciels passent par ASIO ou par WASAPI.**
 
 [**Télécharger TimoxVasio 1.3.12 pour Windows x64**](https://github.com/timox/TimoxVasio/releases/download/v1.3.12/TimoxVasio-1.3.12-Setup.exe) · [Installation](#installation) · [Guide illustré](docs/guide-illustre.md) · [Limites](#limites-connues)
 
-TimoxVasio n’est pas un seul programme. C’est un système de gestion du son virtualisé, fait de **plusieurs parties** qui travaillent ensemble : un pilote, un moteur, une interface, une API avec son SDK, des modules et des utilitaires.
+TimoxVasio n’est pas un seul programme. C’est un ensemble de **plusieurs parties** qui travaillent ensemble : un pilote, un moteur, une interface, une API avec son SDK, des modules et des utilitaires.
 
-Sous Windows, faire circuler le son oblige à jouer entre des contraintes matérielles et logicielles. La carte n’a que quelques prises. Son pilote ASIO n’accepte souvent qu’une application à la fois. Certains logiciels passent par ASIO, d’autres par WASAPI, et chacun choisit son périphérique. **Au lieu de composer avec ces contraintes, TimoxVasio crée une surcouche qui les gère toutes.** Les applications s’adressent à la surcouche, et seule la surcouche s’adresse au matériel.
+Sous Windows, faire circuler le son oblige à jouer avec des limites matérielles et protocolaires. La carte n’a que quelques prises. Son pilote ASIO n’accepte souvent qu’une application à la fois. Certains logiciels passent par ASIO, d’autres par WASAPI, et chacun choisit son périphérique. **Au lieu de composer avec ces limites, TimoxVasio crée une surcouche qui les gère toutes.** Les applications s’adressent à la surcouche, et seule la surcouche s’adresse au matériel.
 
 **Virtuel** veut dire : qui existe sans matérialité. Ici, les canaux, les connexions et le traitement du son existent dans le logiciel, sans prise ni câble physique. Une application peut avoir 16 sorties même si la carte n’a que deux prises, et le son passe d’une application à l’autre sans jamais toucher la carte. Le matériel n’intervient qu’au bout de la chaîne, pour faire entendre le résultat ou capter un micro.
 

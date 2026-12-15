@@ -2,13 +2,13 @@
 
 [Français](README.md) · **English**
 
-**TimoxVasio is a complete virtualized audio management system for Windows: it connects audio applications to each other and to your devices like patch cables, without adding physical inputs or outputs to your audio interface.**
+**TimoxVasio is a virtual audio management system for Windows. It frees you from hardware and protocol limits: you connect audio applications to each other and to your devices like patch cables, whatever the number of jacks on your interface and whether those applications use ASIO or WASAPI.**
 
 [**Download TimoxVasio 1.3.12 for Windows x64**](https://github.com/timox/TimoxVasio/releases/download/v1.3.12/TimoxVasio-1.3.12-Setup.exe) · [Install](#install) · [Illustrated guide](docs/guide-illustre.md) · [Limitations](#known-limitations)
 
-TimoxVasio is not a single program. It is a virtualized audio management system made of **several parts** that work together: a driver, an engine, an interface, an API with its SDK, modules and utilities.
+TimoxVasio is not a single program. It is a set of **several parts** that work together: a driver, an engine, an interface, an API with its SDK, modules and utilities.
 
-On Windows, moving audio around means juggling hardware and software constraints. The interface has only a few jacks. Its ASIO driver often accepts only one application at a time. Some programs use ASIO, others WASAPI, and each picks its own device. **Instead of working around these constraints, TimoxVasio creates an overlay that handles all of them.** Applications talk to the overlay, and only the overlay talks to the hardware.
+On Windows, moving audio around means juggling hardware and protocol limits. The interface has only a few jacks. Its ASIO driver often accepts only one application at a time. Some programs use ASIO, others WASAPI, and each picks its own device. **Instead of working around these limits, TimoxVasio creates an overlay that handles all of them.** Applications talk to the overlay, and only the overlay talks to the hardware.
 
 **Virtual** means: existing without physical substance. Here, channels, connections and audio processing exist in software, with no physical jack or cable. An application can have 16 outputs even if the interface has only two jacks, and audio moves from one application to another without ever touching the interface. Hardware only comes in at the end of the chain, to play the result or capture a microphone.
 
