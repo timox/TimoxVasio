@@ -538,7 +538,8 @@ if(WIN32)
         ${CMAKE_SOURCE_DIR}/vendor/cpp-httplib
         ${CMAKE_SOURCE_DIR}/vendor
     )
-    target_compile_definitions(TimoxVirtualAsioEngine PRIVATE CPPHTTPLIB_WEBSOCKET_MAX_PAYLOAD_LENGTH=1048576)
+    target_compile_definitions(TimoxVirtualAsioEngine PRIVATE CPPHTTPLIB_WEBSOCKET_MAX_PAYLOAD_LENGTH=1048576
+        TIMOX_ENGINE_VIRTUAL_SOUND_CARD)
 
     if(VASIO_ENABLE_CRASH_DUMP)
         target_compile_definitions(TimoxVirtualAsioEngine PRIVATE VASIO_ENABLE_CRASH_DUMP=1)

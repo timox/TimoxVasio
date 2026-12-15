@@ -104,6 +104,7 @@ struct VirtualSoundCard::Impl {
     std::unique_ptr<UsbipAudioServer> server;
     std::atomic<bool> sessionAttached{false}; // vrai entre l'import par Windows et la fin de la session USB/IP
     std::atomic<bool> detaching{false};       // arrêt volontaire : la fin de session n'est pas une perte
+    bool stopping = false;                    // après Stop() : plus aucune attache (operationMutex)
     std::mutex starterMutex;                  // propriété du fil de démarrage (jamais tenu pendant un join)
     std::thread starter;
 
@@ -236,6 +237,7 @@ void VirtualSoundCard::SetChangeListener(ChangeListener listener) { impl_->liste
 
 void VirtualSoundCard::Start() {
     std::lock_guard<std::mutex> operation(impl_->operationMutex);
+    impl_->stopping = false;
     const bool enabled = impl_->loadEnabled();
     { std::lock_guard<std::mutex> lock(impl_->stateMutex); impl_->enabled = enabled; }
     std::lock_guard<std::mutex> starterLock(impl_->starterMutex);
@@ -244,7 +246,7 @@ void VirtualSoundCard::Start() {
     impl_->starter = std::thread([this] {
         std::lock_guard<std::mutex> worker(impl_->operationMutex);
         bool stillEnabled = false;
-        { std::lock_guard<std::mutex> lock(impl_->stateMutex); stillEnabled = impl_->enabled; }
+        { std::lock_guard<std::mutex> lock(impl_->stateMutex); stillEnabled = impl_->enabled && !impl_->stopping; }
         std::string ignored;
         if (stillEnabled) impl_->attachLocked(ignored);
     });
@@ -254,6 +256,7 @@ void VirtualSoundCard::Stop() noexcept {
     if (!impl_) return;
     impl_->joinStarter();
     std::lock_guard<std::mutex> operation(impl_->operationMutex);
+    impl_->stopping = true; // une requête PUT encore en vol ne peut plus recréer la carte
     impl_->detachLocked();
 }
 
@@ -262,6 +265,7 @@ bool VirtualSoundCard::SetEnabled(bool enabled, std::string& error, bool* settin
     if (settingSaved) *settingSaved = false;
     impl_->joinStarter();
     std::lock_guard<std::mutex> operation(impl_->operationMutex);
+    if (impl_->stopping) { error = "le moteur s'arrête"; return false; }
     if (!impl_->saveEnabled(enabled, error)) return false;
     if (settingSaved) *settingSaved = true;
     { std::lock_guard<std::mutex> lock(impl_->stateMutex); impl_->enabled = enabled; }

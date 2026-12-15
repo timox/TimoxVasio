@@ -2549,7 +2549,10 @@ struct ControlApiServer::Impl {
             if (request.method != "GET") Trigger();
         });
         StartDispatcher();
+#if defined(TIMOX_ENGINE_VIRTUAL_SOUND_CARD)
+        // Seul le moteur relit le réglage de l'utilisateur : les tests d'API n'attachent aucune carte réelle.
         virtualSoundCard.Start();
+#endif
         try { controller.EnumerateWasapiDevices(); }
         catch (const std::exception& exception) { error = exception.what(); return false; }
         const int selectedPort = requestedPort == 0
@@ -2576,7 +2579,7 @@ struct ControlApiServer::Impl {
     }
 
     void Stop() noexcept {
-        virtualSoundCard.Stop(); // retire la carte de Windows avant l'arrêt du moteur
+        virtualSoundCard.Stop(); // retire la carte et refuse toute nouvelle attache avant l'arrêt de l'API
         StopDispatcher();
         // Exit callbacks reach this object: unregister them before it is destroyed.
         { std::lock_guard<std::mutex> lock(clientRoutingMutex); clientRoutings.clear(); }
