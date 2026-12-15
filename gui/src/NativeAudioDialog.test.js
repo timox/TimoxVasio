@@ -97,3 +97,22 @@ test('virtual sound card can be enabled from the dialog and reports attach error
         expect([...dialog.querySelectorAll('button')].some(button => button.textContent === 'Disable the card')).toBe(true);
     } finally { await act(async () => root.unmount()); container.remove(); }
 });
+
+test('virtual sound card state refreshes while the dialog stays open', async () => {
+    jest.useFakeTimers();
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    const cardClient = {
+        get: jest.fn().mockResolvedValueOnce({ enabled: true, state: 'starting', error: '' })
+            .mockResolvedValue({ enabled: true, state: 'attached', error: '' }),
+        setEnabled: jest.fn()
+    };
+    try {
+        await act(async () => root.render(<NativeAudioDialog status={running} connected onClose={() => {}} cardClient={cardClient} />));
+        expect(container.ownerDocument.body.textContent).toContain('Connecting to Windows');
+        await act(async () => { jest.advanceTimersByTime(2000); });
+        expect(container.ownerDocument.body.textContent).toContain('Connected to Windows');
+    } finally { await act(async () => root.unmount()); container.remove(); jest.useRealTimers(); }
+});

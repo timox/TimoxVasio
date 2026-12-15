@@ -599,11 +599,13 @@ struct ControlApiServer::Impl {
     PwarClientSupervisor pwarClient;
     VirtualSoundCard virtualSoundCard;
     // Le nœud « Windows » du graphe (flux natif) suit l'activation de la carte son virtuelle.
-    void syncVirtualSoundCardNode(bool enabled) {
+    // Rend l'erreur (vide si le nœud suit la carte).
+    std::string syncVirtualSoundCardNode(bool enabled) {
         const auto result = controller.SetNativeAudioEnabled(enabled);
+        const std::string error = result.success ? std::string{} : "Nœud Windows du graphe : " + result.error;
         diagnostics.Write(result.success ? EngineDiagnostics::Level::Info : EngineDiagnostics::Level::Error, "virtual-sound-card",
-            result.success ? std::string(enabled ? "Nœud Windows ajouté au graphe" : "Nœud Windows retiré du graphe")
-                           : "Nœud Windows du graphe : " + result.error);
+            result.success ? std::string(enabled ? "Nœud Windows ajouté au graphe" : "Nœud Windows retiré du graphe") : error);
+        return error;
     }
     ConnectionRecoveryStore connectionRecovery;
     std::atomic<std::uint64_t> connectionRecoveryRevision{0};
@@ -2248,7 +2250,15 @@ struct ControlApiServer::Impl {
             }
             std::string error; bool saved = false;
             const bool attached = virtualSoundCard.SetEnabled(enabled, error, &saved);
-            if (saved) syncVirtualSoundCardNode(enabled);
+            const std::string graphError = saved ? syncVirtualSoundCardNode(enabled) : std::string{};
+            if (attached && !graphError.empty()) {
+                // Carte attachée mais audio non relié au graphe : ne pas annoncer une activation réussie.
+                response.status = 409;
+                auto snapshot = virtualSoundCard.Snapshot();
+                snapshot["error"] = graphError;
+                response.set_content(snapshot.dump(), "application/json; charset=utf-8");
+                return;
+            }
             if (!attached) {
                 if (!saved) {
                     response.status = 500;
