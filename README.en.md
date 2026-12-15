@@ -6,6 +6,8 @@
 
 [**Download TimoxVasio 1.3.12 for Windows x64**](https://github.com/timox/TimoxVasio/releases/download/v1.3.12/TimoxVasio-1.3.12-Setup.exe) · [Install](#install) · [Illustrated guide](docs/guide-illustre.md) · [Limitations](#known-limitations)
 
+## Concept: virtual audio management system
+
 TimoxVasio is not a single program. It is a set of **several parts** that work together: a driver, an engine, an interface, an API with its SDK, modules and utilities.
 
 On Windows, moving audio around means juggling hardware and protocol limits. The interface has only a few jacks. Its ASIO driver often accepts only one application at a time. Some programs use ASIO, others WASAPI, and each picks its own device. **Instead of working around these limits, TimoxVasio creates an overlay that handles all of them.** Applications talk to the overlay, and only the overlay talks to the hardware.
