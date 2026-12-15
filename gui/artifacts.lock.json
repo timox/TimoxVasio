@@ -60,7 +60,7 @@
   "schemas": [
     {
       "path": "api/openapi-v1.json",
-      "sha256": "3efcd3a4972420675a899e76d32cff4d9e28459921429093f1fa6c5005387768"
+      "sha256": "b5722d77c6e4a4459559d1b8339437ef14d4b75d777b200de5e95ae6af7f0aeb"
     },
     {
       "path": "api/schemas/api-v1.json",
