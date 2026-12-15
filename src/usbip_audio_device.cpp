@@ -38,6 +38,7 @@ constexpr uint32_t kSpeedFull = 2;
 // --- Carte son UAC1 : stéréo, 48 kHz, 16 bits, full-speed -------------------
 constexpr size_t kBytesPerFrame = 4;
 constexpr size_t kFramesPerPacket = 48; // 1 ms à 48 kHz
+constexpr uint32_t kMaxPacketSize = 192; // wMaxPacketSize des deux points de terminaison
 constexpr uint32_t kPlaybackEp = 1;     // 0x01, isochrone adaptatif
 constexpr uint32_t kCaptureEp = 2;      // 0x82, isochrone asynchrone
 constexpr uint8_t kInterfaceCount = 3;  // contrôle, sortie, entrée
@@ -161,6 +162,8 @@ private:
         const uint32_t xferLen = get32(h + 24), packets = get32(h + 32);
         if (dir > kDirIn) { log("direction USB/IP invalide " + std::to_string(dir)); return false; }
         if (ep != 0 && ep != (dir == kDirOut ? kPlaybackEp : kCaptureEp)) { log("point de terminaison inconnu " + std::to_string(ep)); return false; }
+        if (ep != 0 && (packets == 0 || packets > kMaxIsoPackets)) { log("nombre de paquets isochrones invalide"); return false; }
+        if (xferLen > (ep == 0 ? 0xFFFFu : packets * kMaxPacketSize)) { log("longueur de transfert invalide " + std::to_string(xferLen)); return false; }
         Bytes payload;
         if (dir == kDirOut && xferLen) {
             payload.resize(xferLen);
@@ -168,7 +171,6 @@ private:
         }
         if (ep == 0) return control(seq, h + 40, payload);
 
-        if (packets == 0 || packets > kMaxIsoPackets) { log("URB non isochrone inattendu sur EP " + std::to_string(ep)); return false; }
         IsoUrb u{dir, packets, xferLen, std::move(payload), Bytes(packets * kIsoDescSize), {}};
         if (!recvAll(sock_, u.desc.data(), u.desc.size())) return false;
         {
@@ -218,7 +220,16 @@ private:
         int32_t status = 0;
         {
             std::lock_guard<std::mutex> l(qMu_);
-            if (pending_.erase(target)) status = kStatusUnlinked;
+            auto it = pending_.find(target);
+            if (it != pending_.end()) {
+                const uint32_t dir = it->second.dir;
+                pending_.erase(it);
+                status = kStatusUnlinked;
+                // L'échéance du flux repart des URB restants, pas du retard annulé.
+                Clock::time_point last{};
+                for (const auto& p : pending_) if (p.second.dir == dir) last = std::max(last, p.second.due);
+                due_[dir] = last;
+            }
         }
         Bytes b;
         put32(b, kRetUnlink); put32(b, seq); put32(b, 0); put32(b, 0); put32(b, 0);
