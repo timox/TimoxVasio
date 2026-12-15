@@ -16,9 +16,16 @@ Sous Windows, faire circuler le son oblige à jouer avec des limites matérielle
 
 TimoxVasio **unifie aussi les couches audio de Windows**. Un pilote ASIO, un casque ou un micro vu par WASAPI, le son capté d’une application Windows et une application ASIO deviennent tous des nœuds du même graphe, avec les mêmes canaux, la même horloge et les mêmes câbles. Vous n’avez plus à vous demander quelle API utilise chaque logiciel.
 
-## Implémentation
+## Architecture
 
-La surcouche repose sur deux pièces : un **moteur**, programme central qui tourne en permanence, et un **pilote virtuel**, chargé dans chaque application audio. Le moteur se pilote par une **API**, que l’interface, la console, le SDK et vos scripts utilisent de la même façon.
+TimoxVasio s’organise autour d’un **moteur** central, `TimoxVirtualAsioEngine.exe`. Les autres composants se placent par rapport à lui :
+
+- **Côté applications**, le **pilote virtuel** `TimoxVasio.dll` est chargé dans chaque application ASIO. Les programmes écrits avec le **SDK** se branchent directement sur le moteur.
+- **Côté matériel**, seul le moteur ouvre la carte son (par ASIO) et les périphériques Windows (par WASAPI).
+- **Côté contrôle**, le moteur expose une **API locale**. L’**interface**, **TimoxConsole** et vos scripts passent tous par elle.
+- **En périphérie**, les **modules facultatifs** (SSL 12, PWAR) tournent dans des processus séparés. Les **utilitaires de diagnostic** sont indépendants. Le moteur fonctionne sans eux.
+
+Deux circulations coexistent. Le **son** passe des applications au moteur par mémoire partagée, au rythme de l’horloge audio. Les **commandes** (créer un câble, choisir la sortie, lire l’état) passent par l’API, hors du temps réel. L’interface ne transporte pas le son : elle commande le moteur et affiche ce qu’il mesure.
 
 ```mermaid
 flowchart LR
@@ -42,26 +49,6 @@ flowchart LR
     M --- E
 ```
 
-Chaque limite est levée par un mécanisme précis :
-
-1. **Un seul programme parle au matériel.** Le moteur ouvre le pilote ASIO de la carte, ou une sortie Windows par WASAPI. Aucune application ne l’ouvre directement, donc la règle « une application par pilote » ne s’applique plus.
-2. **Chaque application voit un périphérique ASIO ordinaire.** `TimoxVasio.dll` est enregistré dans Windows comme pilote ASIO. Une application qui le choisit le charge dans son propre processus. La DLL ne touche pas au matériel : elle échange ses blocs audio avec le moteur par une zone de mémoire partagée réservée à ce processus.
-3. **Les canaux sont des emplacements en mémoire, pas des prises.** Le moteur annonce à chaque application un nombre de canaux : 8 entrées et 8 sorties par défaut, jusqu’à 256. Ce nombre est sans rapport avec les prises de la carte.
-4. **ASIO et WASAPI deviennent des nœuds du même graphe.** Le moteur traduit chaque protocole dans un format interne commun : des blocs d’échantillons en virgule flottante 32 bits. Pilote de la carte, applications ASIO, clients SDK, casque, micro ou son capté d’une application Windows : chacun devient un nœud avec des ports d’entrée et de sortie. Un câble relie un port de sortie à un port d’entrée.
-5. **Une seule horloge cadence tout.** Une source maître donne le rythme : le pilote ASIO de la carte, la sortie Windows principale ou, sans carte, une horloge logicielle. À chaque cycle, le moteur lit les sorties de tous les nœuds et les recopie vers les entrées selon les câbles. La fréquence et la taille de bloc du maître valent pour tout le graphe. Les autres périphériques Windows ont leur propre oscillateur : un tampon et un rééchantillonneur adaptatif compensent leur dérive, dans une marge de ±0,2 %.
-6. **Tout se pilote par une API.** Le moteur écoute en local, sur `127.0.0.1`, en HTTP et WebSocket. L’interface n’a aucun accès privilégié : ce qu’elle fait, un script peut le faire.
-
-**Trajet d’un son de Renoise vers SuperCollider**
-
-1. Renoise remplit son tampon de sortie, comme avec n’importe quel pilote ASIO.
-2. La DLL chargée dans Renoise copie ce bloc dans la mémoire partagée du moteur.
-3. Au cycle suivant de l’horloge maître, le moteur suit le câble « Renoise sortie 1-2 → SuperCollider entrée 3-4 » et recopie le bloc dans la mémoire partagée de SuperCollider.
-4. La DLL chargée dans SuperCollider remet ce bloc à SuperCollider comme s’il venait d’une carte son.
-
-La carte n’intervient pas : elle ne reçoit que ce que vous câblez vers elle.
-
-## Composants
-
 | Partie | Fichier | Rôle | Livraison |
 |---|---|---|---|
 | **Pilote virtuel ASIO** (1.2.8) | `TimoxVasio.dll` | Apparaît comme un périphérique ASIO nommé **TimoxVasio** dans chaque application 64 bits. Ne produit pas de son lui-même : il transmet les blocs audio au moteur. | Setup, ou ZIP pour une installation manuelle |
@@ -77,7 +64,33 @@ Le moteur fonctionne sans les modules facultatifs. En développement et non livr
 
 [Architecture détaillée](docs/ARCHITECTURE.md) · [Modules facultatifs](docs/MODULES.md) · [Structure du dépôt](docs/STRUCTURE.md)
 
-## État de l’implémentation
+## Implémentation
+
+Le moteur et le pilote sont écrits en C++17 pour Windows x64. L’interface est une application Electron et React.
+
+**Pilote virtuel.** `TimoxVasio.dll` est un serveur COM chargé dans le processus de l’application. Il implémente l’interface `IASIO` du SDK ASIO de Steinberg. L’installateur l’enregistre comme pilote ASIO depuis `C:\Program Files\Steinberg\VirtualASIO\1.2.8\`. Ce dossier versionné permet d’installer une nouvelle version pendant qu’une application garde l’ancienne DLL ouverte.
+
+**Attachement au moteur.** À `init()`, la DLL crée une zone de mémoire partagée nommée d’après le PID de l’application (`Local\VASIO-…`) et attend le moteur. Le moteur y écrit le nombre de canaux à annoncer, puis lève le drapeau `engineAttached`. Ce nombre vaut 8/8 par défaut (`defaultClientChannels`), ou celui d’un profil appliqué à ce processus. Il n’est jamais déduit du nom de l’exécutable. À `createBuffers()`, la DLL vérifie les canaux demandés (bornes, doublons) et publie au moteur les canaux réellement ouverts.
+
+**Transport audio (v10).** Chaque zone contient deux anneaux sans verrou, à un producteur et un consommateur : `clientToEngine` et `engineToClient`. Chacun fait 16 384 trames × 256 canaux en flottants 32 bits, alignés sur 64 octets. Des compteurs de sous-alimentation et de débordement par direction sont lus par l’API. Le thread de callback de la DLL passe en priorité MMCSS « Pro Audio ». Le `systemTime` ASIO vient de `QueryPerformanceCounter`. Si le moteur change de fréquence ou de taille de bloc, la DLL envoie `kAsioResetRequest` à l’application, qui rouvre alors le pilote.
+
+**Horloge maître.** Trois classes peuvent cadencer le graphe, une seule à la fois : `PhysicalAsioHost` (callback `bufferSwitch` du pilote de la carte), `WasapiClockHost` (sortie Windows principale, mode partagé ou exclusif) et `SoftwareClockHost` (thread MMCSS cadencé par minuteur, sans carte). Le callback du maître exécute le graphe. Les clients ASIO ne sont jamais rééchantillonnés : une application qui demande une autre fréquence est refusée.
+
+**Graphe de routage.** `AudioRoutingRuntime` est construit hors du temps réel à partir des routes validées. Dans le callback, le moteur charge le graphe courant par une lecture atomique, puis recopie les blocs selon les câbles, sans verrou ni allocation. Pour changer les câbles, le contrôleur construit un nouveau graphe sur son propre thread, le publie atomiquement et ne détruit l’ancien qu’après la fin des callbacks en cours (`TryHotSwapRoutes`). Si la carte, la fréquence ou les voies physiques ouvertes changent, le moteur rouvre la carte. Les boucles sont détectées. Une route désigne un processus par son PID et son heure de création (`processStart`). Quand le processus se termine, ses routes sont détruites.
+
+**Ponts WASAPI.** Chaque pont tourne dans un worker séparé : périphérique, conversion PCM, file d’attente (FIFO), rééchantillonneur, graphe. Le callback du graphe n’attend jamais le périphérique. Si la file est vide ou pleine, il produit du silence ou rejette des trames, et le compte. Le rééchantillonneur est un filtre FIR polyphasé (256 coefficients, 2048 phases). Son ratio suit le remplissage de la file, dans une marge de ±0,2 %, pour compenser la dérive entre oscillateurs. Il convertit aussi 44,1 ↔ 48 kHz. La capture du son d’une application utilise `ActivateAudioInterfaceAsync` avec `VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK`, qui inclut les processus enfants.
+
+**API et persistance.** `control_api_server.cpp` écoute uniquement sur `127.0.0.1`, sur un port choisi au démarrage (`0` pour un port libre). Les routes REST sont sous `/api/v1/`. Le WebSocket `/api/v1/ws` porte les commandes et les événements. Le contrat est décrit en OpenAPI. Le moteur enregistre sa configuration dans `%LOCALAPPDATA%\TimoxVasio\configuration.json` et les profils dans `profile-graphs.json`.
+
+**Trajet d’un bloc de Renoise vers SuperCollider**
+
+1. Le thread de callback de la DLL chargée dans Renoise appelle `bufferSwitch`. Renoise remplit ses tampons de sortie, que la DLL copie dans `clientToEngine`.
+2. Au cycle suivant du maître, le moteur lit ce bloc, suit la route « Renoise sorties 1-2 → SuperCollider entrées 3-4 » et l’écrit dans `engineToClient` de SuperCollider.
+3. Au callback suivant de SuperCollider, sa DLL copie ce bloc dans ses tampons d’entrée ASIO.
+
+La carte n’intervient pas : elle ne reçoit que ce qui est câblé vers elle.
+
+### Code et état
 
 Chaque mécanisme correspond à du code précis. Le tableau indique où il se trouve et ce qui a réellement été vérifié.
 

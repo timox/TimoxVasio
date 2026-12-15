@@ -16,9 +16,16 @@ On Windows, moving audio around means juggling hardware and protocol limits. The
 
 TimoxVasio **also unifies the Windows audio layers**. An ASIO driver, headphones or a microphone seen through WASAPI, audio captured from a Windows application, and an ASIO application all become nodes of the same graph, with the same channels, the same clock and the same cables. You no longer have to care which API each program uses.
 
-## Implementation
+## Architecture
 
-The overlay rests on two pieces: an **engine**, a central program that keeps running, and a **virtual driver**, loaded into each audio application. The engine is controlled through an **API**, used in the same way by the interface, the console, the SDK and your scripts.
+TimoxVasio is organized around a central **engine**, `TimoxVirtualAsioEngine.exe`. The other components sit around it:
+
+- **On the application side**, the **virtual driver** `TimoxVasio.dll` is loaded into each ASIO application. Programs written with the **SDK** connect to the engine directly.
+- **On the hardware side**, only the engine opens the audio interface (through ASIO) and Windows devices (through WASAPI).
+- **On the control side**, the engine exposes a **local API**. The **interface**, **TimoxConsole** and your scripts all go through it.
+- **At the edge**, the **optional modules** (SSL 12, PWAR) run in separate processes. The **diagnostic utilities** are independent. The engine runs without them.
+
+Two flows coexist. **Audio** travels between applications and the engine through shared memory, at the pace of the audio clock. **Commands** (create a cable, choose the output, read the state) go through the API, outside real time. The interface does not carry audio: it commands the engine and displays what it measures.
 
 ```mermaid
 flowchart LR
@@ -42,26 +49,6 @@ flowchart LR
     M --- E
 ```
 
-Each limit is lifted by a specific mechanism:
-
-1. **Only one program talks to the hardware.** The engine opens the interface's ASIO driver, or a Windows output through WASAPI. No application opens it directly, so the "one application per driver" rule no longer applies.
-2. **Each application sees an ordinary ASIO device.** `TimoxVasio.dll` is registered in Windows as an ASIO driver. An application that picks it loads it into its own process. The DLL does not touch the hardware: it exchanges audio blocks with the engine through a shared-memory area reserved for that process.
-3. **Channels are slots in memory, not jacks.** The engine announces a channel count to each application: 8 inputs and 8 outputs by default, up to 256. That count has nothing to do with the interface's jacks.
-4. **ASIO and WASAPI become nodes of the same graph.** The engine translates each protocol into one internal format: blocks of 32-bit floating-point samples. Interface driver, ASIO applications, SDK clients, headphones, microphone or audio captured from a Windows application: each becomes a node with input and output ports. A cable connects an output port to an input port.
-5. **One clock drives everything.** A master source sets the pace: the interface's ASIO driver, the main Windows output or, with no interface, a software clock. On each cycle, the engine reads the outputs of every node and copies them to inputs following the cables. The master's sample rate and block size apply to the whole graph. Other Windows devices have their own oscillator: a buffer and an adaptive resampler compensate for their drift, within ±0.2 %.
-6. **Everything is controlled through an API.** The engine listens locally, on `127.0.0.1`, over HTTP and WebSocket. The interface has no privileged access: anything it does, a script can do.
-
-**Path of a sound from Renoise to SuperCollider**
-
-1. Renoise fills its output buffer, as with any ASIO driver.
-2. The DLL loaded in Renoise copies that block into the engine's shared memory.
-3. On the next master-clock cycle, the engine follows the cable "Renoise output 1-2 → SuperCollider input 3-4" and copies the block into SuperCollider's shared memory.
-4. The DLL loaded in SuperCollider hands that block to SuperCollider as if it came from an audio interface.
-
-The interface is not involved: it only receives what you cable to it.
-
-## Components
-
 | Part | File | Role | Delivery |
 |---|---|---|---|
 | **Virtual ASIO driver** (1.2.8) | `TimoxVasio.dll` | Shows up as an ASIO device named **TimoxVasio** in every 64-bit application. It produces no sound itself: it passes audio blocks to the engine. | Setup, or ZIP for manual install |
@@ -77,7 +64,33 @@ The engine runs without the optional modules. In development and not shipped: a 
 
 [Detailed architecture](docs/ARCHITECTURE.en.md) · [Optional modules](docs/MODULES.md) · [Repository layout](docs/STRUCTURE.en.md)
 
-## Implementation status
+## Implementation
+
+The engine and the driver are written in C++17 for Windows x64. The interface is an Electron and React application.
+
+**Virtual driver.** `TimoxVasio.dll` is a COM server loaded into the application's process. It implements the `IASIO` interface of Steinberg's ASIO SDK. The installer registers it as an ASIO driver from `C:\Program Files\Steinberg\VirtualASIO\1.2.8\`. This versioned folder lets a new version install while an application still holds the old DLL open.
+
+**Attaching to the engine.** On `init()`, the DLL creates a shared-memory area named after the application's PID (`Local\VASIO-…`) and waits for the engine. The engine writes the channel counts to announce, then raises the `engineAttached` flag. The count is 8/8 by default (`defaultClientChannels`), or the one from a profile applied to that process. It is never derived from the executable name. On `createBuffers()`, the DLL checks the requested channels (bounds, duplicates) and publishes the channels actually opened to the engine.
+
+**Audio transport (v10).** Each area holds two lock-free single-producer, single-consumer rings: `clientToEngine` and `engineToClient`. Each holds 16,384 frames × 256 channels of 32-bit floats, aligned on 64 bytes. Underrun and overrun counters per direction are read by the API. The DLL's callback thread runs at MMCSS "Pro Audio" priority. The ASIO `systemTime` comes from `QueryPerformanceCounter`. If the engine changes sample rate or block size, the DLL sends `kAsioResetRequest` to the application, which then reopens the driver.
+
+**Master clock.** Three classes can drive the graph, one at a time: `PhysicalAsioHost` (the interface driver's `bufferSwitch` callback), `WasapiClockHost` (main Windows output, shared or exclusive mode) and `SoftwareClockHost` (timer-paced MMCSS thread, no interface). The master's callback runs the graph. ASIO clients are never resampled: an application asking for another sample rate is refused.
+
+**Routing graph.** `AudioRoutingRuntime` is built outside real time from validated routes. In the callback, the engine loads the current graph with an atomic read, then copies blocks along the cables, with no lock or allocation. To change cables, the controller builds a new graph on its own thread, publishes it atomically and destroys the old one only after in-flight callbacks finish (`TryHotSwapRoutes`). If the interface, sample rate or opened physical channels change, the engine reopens the interface. Loops are detected. A route identifies a process by its PID and creation time (`processStart`). When the process exits, its routes are destroyed.
+
+**WASAPI bridges.** Each bridge runs in a separate worker: device, PCM conversion, FIFO, resampler, graph. The graph callback never waits for the device. If the FIFO is empty or full, it produces silence or drops frames, and counts them. The resampler is a polyphase FIR filter (256 taps, 2048 phases). Its ratio follows the FIFO fill level, within ±0.2 %, to compensate for drift between oscillators. It also converts 44.1 ↔ 48 kHz. Capturing an application's audio uses `ActivateAudioInterfaceAsync` with `VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK`, which includes child processes.
+
+**API and persistence.** `control_api_server.cpp` listens only on `127.0.0.1`, on a port chosen at startup (`0` for any free port). REST routes are under `/api/v1/`. The `/api/v1/ws` WebSocket carries commands and events. The contract is described in OpenAPI. The engine stores its configuration in `%LOCALAPPDATA%\TimoxVasio\configuration.json` and profiles in `profile-graphs.json`.
+
+**Path of a block from Renoise to SuperCollider**
+
+1. The callback thread of the DLL loaded in Renoise calls `bufferSwitch`. Renoise fills its output buffers, which the DLL copies into `clientToEngine`.
+2. On the next master cycle, the engine reads that block, follows the route "Renoise outputs 1-2 → SuperCollider inputs 3-4" and writes it into SuperCollider's `engineToClient`.
+3. On SuperCollider's next callback, its DLL copies that block into its ASIO input buffers.
+
+The interface is not involved: it only receives what is cabled to it.
+
+### Code and status
 
 Each mechanism maps to specific code. The table shows where it lives and what has actually been verified.
 
