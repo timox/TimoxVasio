@@ -41,4 +41,6 @@ See [Installation](INSTALL.en.md) and [BUILD_DRIVERS.en.md](BUILD_DRIVERS.en.md)
 
 ## Start and route
 
-Launch TimoxVasio to start the engine. Under **Audio setup → ASIO**, choose a physical driver, sample rate and buffer size. Connect the ports in **Routing**: the connection applies immediately (up to 1.3.3, then click **Apply configuration**). For console operation, see the [API quick start](API_QUICKSTART.en.md). Validate the full path with a real ASIO host and an observed signal on the hardware. [Test verification](TEST_VERIFICATION.en.md)
+Open **Audio setup → Setup assistant**. If your interface has a hardware ASIO driver, select it and set the sample rate and buffer size. Without a hardware ASIO driver, choose **Find my Windows output**, lower the volume and test your headphones or speakers. Confirm only if both notes play on the intended device. The primary WASAPI bridge provides playback and timing.
+
+Click **Apply configuration**. In **Routing**, connect the application's outputs to the playback channels. Connections take effect immediately. See the [feature guide](FONCTIONS.en.md), [API quick start](API_QUICKSTART.en.md) and [hardware verification](TEST_VERIFICATION.en.md).

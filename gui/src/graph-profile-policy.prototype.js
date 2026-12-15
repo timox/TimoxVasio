@@ -1,9 +1,6 @@
-// PROTOTYPE, not production code. It is imported only by its test and imports nothing.
-// It models the rules proposed in
-//   docs/plans/2026-12-10-conditions-application-automatique-profils.md (one profile, revised 2026-12-10) and
-//   docs/plans/2026-12-10-choix-entre-profils.md (choice between several profiles of one application),
-// on the model of branch feat/profile-graphs: a client is (pid, processStart); a profile is a graph
-// (include/profile_graph.h) extended with the fields proposed by the study (revision, automatic, priority,
+// Test-only prototype. Scenarios and expected decisions in docs/graph-profile-policy-prototype.md.
+// A client is (pid, processStart); a profile is a graph
+// (include/profile_graph.h) extended with the experimental fields (revision, automatic, priority,
 // anchorNodeId, format, node.match, node.physicalDriverId, node.endpointId, node.required).
 // Nothing here exists in the engine yet: it is a model to check the scenarios without Windows.
 

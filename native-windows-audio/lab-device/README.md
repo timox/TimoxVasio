@@ -60,5 +60,4 @@ Code 0 : succès/dry-run ; 2 : refus/arguments ; 3 : erreur Windows/récupérati
 3010 : redémarrage requis, jamais déclenché automatiquement. Conserver JSON et
 instance affichée. La commande de retrait ne supprime pas le paquet DriverStore :
 après retrait confirmé, PnPUtil utilise exclusivement le nom `oemNN.inf` enregistré
-lors de l'installation. Voir le plan
-`docs/superpowers/plans/2026-10-22-native-audio-vm-lab-package.md`.
+lors de l'installation. Voir le [guide du laboratoire en VM](../../docs/native-audio-vm-lab-runbook.md).

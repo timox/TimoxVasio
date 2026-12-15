@@ -1,6 +1,6 @@
 # MidiBridgeMap
 
-Graphe MIDI avec le bridge temporel et le domaine synchronisé, dessiné d'après `docs/superpowers/specs/2026-12-11-midi-virtual-router-design.md` et `docs/MIDI_PATCHBAY.md` (section « Bridge temporel audio–MIDI »). Synthèse des trois maquettes d'agent du 11 décembre 2026.
+Graphe MIDI avec le bridge temporel et le domaine synchronisé, dessiné d'après `docs/midi-virtual-router.md` et `docs/MIDI_PATCHBAY.md` (section « Bridge temporel audio–MIDI »). Synthèse des trois maquettes d'agent du 11 décembre 2026.
 
 ## Lecture
 - **Ports ordinaires** à l'extérieur (périphériques, ports d'application `midi:virtual:`), dessinés comme aujourd'hui (`GraphNode` : liseré, en-tête teinté, accroches sur le bord extérieur, au pas de 34px). Le liseré suit la catégorie : `routing-midi-device` ou `routing-midi-loopback`.

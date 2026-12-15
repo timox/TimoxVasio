@@ -10,7 +10,7 @@
 |---|---|---|---|
 | `TimoxVasio.dll` | ASIO driver loaded by applications | `build_driver_110\Release\TimoxVasio.dll` | Embedded in Setup and available in `gui\dist\TimoxVasio Driver 1.2.8.zip` |
 | `TimoxVirtualAsioEngine.exe` | Audio engine and API server | `build_codex_110\Release\TimoxVirtualAsioEngine.exe` | Embedded under `resources\backend\` in both Electron executables |
-| `Timox VASIO Control` | Electron interface | Sources in `gui\` | `gui\dist\TimoxVasio-1.3.3-Setup.exe` |
+| `Timox VASIO Control` | Electron interface | Sources in `gui\` | `gui\dist\TimoxVasio-<version>-Setup.exe` |
 
 Electron uses the engine in `build_codex_110\Release` during development and packaging. The packaged application launches it from `process.resourcesPath\backend`. Electron Setup installs the interface, engine, and ASIO DLL, and registers the driver with administrator rights. The ZIP remains available for manual driver installation.
 
