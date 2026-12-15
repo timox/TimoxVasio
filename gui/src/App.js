@@ -203,11 +203,17 @@ function App() {
         const appName = bridge.kind === 'processLoopback'
             ? bridge.processName || (bridge.processImagePath || '').split(/[\\/]/).pop() : '';
         const endpointId = runtime?.effectiveInfo?.endpointId || bridge.endpointId;
-        const deviceName = (apiState?.wasapiDevices || []).find(item => item.id === endpointId)?.name;
+        const device = (apiState?.wasapiDevices || []).find(item => item.id === endpointId);
+        const deviceName = device?.name;
+        // Input and output bridges of one Windows device share a block, like an ASIO interface. Copies
+        // (loopback) stay apart: they read what Windows plays, they are not the device's own I/O.
+        const sharedDevice = ['capture', 'render'].includes(bridge.kind) && device?.containerId;
         return { id: `wasapi:${bridge.id}`, bridgeId: bridge.id,
             badgeType: bridge.kind === 'processLoopback' ? 'wasapiApp' : 'wasapi', kind: capture ? 'wasapi-capture' : 'wasapi-render',
             label: `${appName || deviceName || bridge.id} · ${bridge.enabled === false ? 'disabled' : runtime?.state || 'pending'}`,
             bridgeKind: bridge.kind, enabled: bridge.enabled !== false,
+            ...(sharedDevice ? { wasapiDeviceKey: `wasapi-device:${device.containerId}`,
+                wasapiDeviceName: /\(([^()]*)\)$/.exec(deviceName || '')?.[1] || deviceName } : {}),
             // Processes this copy captures: a plug-in host's zone may sit under this block.
             processIds: runtime?.matchedProcessIds || (bridge.processId ? [bridge.processId] : []),
             resolvedEndpointId: endpointId || null,
@@ -1367,7 +1373,7 @@ function BridgeDialog({ dialog, bridges, routes, devices, endpointIndex, runtime
     const modeLocked = dialog.kind !== 'add' && usedRoutes.length > 0;
     const canUseProcessLoopback = processLoopbackSupported || dialog.bridge?.kind === 'processLoopback';
     const deviceModes = [
-        { id: 'capture', title: 'Windows input → Timox', description: 'Microphone or line input enters the graph.', icon: 'input' },
+        { id: 'capture', title: 'Windows input → Timox', description: 'Microphone or line input enters the graph. Shared: other apps keep using it, so this is already a copy.', icon: 'input' },
         { id: 'endpointLoopback', title: 'Copy Windows output → Timox', description: 'Duplicate all shared playback from one output.', icon: 'copy' },
         { id: 'render', title: 'Timox → Windows output', description: 'Send graph audio to a Windows playback device.', icon: 'output' }
     ];
