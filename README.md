@@ -10,9 +10,9 @@
 
 ## Fonctionnalités
 
-- **ASIO multiclient.** Choisissez le pilote virtuel **TimoxVasio** dans chaque application 64 bits. En mode ASIO, le moteur ouvre l’interface physique et partage sa fréquence et sa taille de tampon. Chaque application dispose de ses propres canaux, jusqu’à 256 entrées et 256 sorties virtuelles.
+- **ASIO multiclient.** Choisissez le pilote virtuel **TimoxVasio** dans chaque application 64 bits. En mode ASIO, le moteur ouvre l’interface physique et partage sa fréquence et sa taille de tampon. Chaque application dispose de ses propres canaux, dans la limite de 256 entrées et 256 sorties virtuelles.
 - **Ponts WASAPI.** Utilisez un casque ou des haut-parleurs Windows comme sortie principale et source d’horloge, sans pilote ASIO tiers. Ajoutez un micro, une autre sortie ou une copie du son d’une application Windows au graphe.
-- **Routage et profils.** Reliez les canaux dans **Routing**. Les modifications prennent effet immédiatement. Ouvrez le menu contextuel d’un câble pour régler sa matrice. Enregistrez le graphe dans un profil et réassociez ses nœuds aux processus et périphériques au chargement.
+- **Routage et profils.** Reliez les canaux dans **Routing**. LEs liens etre processus et périphériques se configurent via un graphe.
 - **Mesures et diagnostic.** Vérifiez le trajet du son avec le générateur, les vu-mètres, la corrélation stéréo et l’enregistrement WAV stéréo float32. **Performance** détaille le temps de calcul, les attentes et les pertes. **Audio setup → Diagnostic** regroupe la réinitialisation du moteur et le diagnostic ASIO.
 - **[API locale 2.0](docs/API.md).** Consultez les clients et les routes en REST, pilotez le moteur et suivez ses événements par WebSocket. L’interface inclut Swagger et une console API.
 - **[SDK C++17 1.1.0](sdk/client/README.md).** Configurez le moteur avec `TimoxVasio::Control` ou échangez des blocs audio en mémoire partagée avec `TimoxVasio::Client` (transport v10). [TimoxConsole](examples/sdk-console/README.md) fournit un exemple interactif de configuration.
