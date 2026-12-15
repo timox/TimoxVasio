@@ -1455,6 +1455,12 @@ struct ControlApiServer::Impl {
         for (const auto& route : routes) {
             for (const auto& endpoint : {route.sourceEndpointId, route.destinationEndpointId}) {
                 if (endpointTypes.find(endpoint) != endpointTypes.end()) continue;
+                // The Windows node (virtual sound card) has fixed ports; a connection stays dormant
+                // until the card streams, like a hardware route whose device is absent.
+                if (const auto native = PersistentRoutes::NativeEndpointType(endpoint)) {
+                    endpointTypes.emplace(endpoint, *native);
+                    continue;
+                }
                 auto type = PersistentRoutes::OpenVirtualEndpointType(endpoint, attachedClients);
                 // A saved connection of a process that released the driver without exiting stays editable.
                 if (!type) type = PersistentRoutes::SavedVirtualEndpointType(endpoint, savedRoutes);

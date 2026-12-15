@@ -98,6 +98,31 @@ const withClockApp = async (initialState, check, bridge = {}) => {
     }
 };
 
+test('virtual sound card shows a Windows block whose microphone accepts a graph source', async () => {
+    const nativeAudio = { enabled: true, state: 'running', attached: true, masterRunning: true, health: {} };
+    await withClockApp({ ...state, apiVersion: '2.0', nativeAudio, testSignal: { active: false, frequencyHz: 1000, levelDbfs: -30 } }, async container => {
+        await act(async () => Simulate.click(sectionButton(container, 'Routing')));
+        const node = container.querySelector('[data-node-key="native:windows"]');
+        expect(node).not.toBeNull();
+        expect([...node.querySelectorAll('[data-side="destination"]')].map(port => port.dataset.portId))
+            .toEqual(['native:windows:output:1', 'native:windows:output:2']);
+        expect([...node.querySelectorAll('[data-side="source"]')].map(port => port.dataset.portId))
+            .toEqual(['native:windows:input:1', 'native:windows:input:2']);
+        expect(node.textContent).toContain('→ Micro des applis L');
+        expect(node.textContent).toContain('Son des applis L');
+        expect([...node.querySelectorAll('.patchbay-port-heading')].map(item => item.textContent))
+            .toEqual(['Sorties vers Windows', 'Entrées depuis Windows']);
+        await chooseContextAction(getByRole(container, 'region', { name: 'Graphical connections' }), 'Add signal generator');
+        await act(async () => container.querySelector('[data-port-id="test-signal:source"]').click());
+        const microphone = container.querySelector('[data-port-id="native:windows:output:1"]');
+        expect(microphone.disabled).toBe(false);
+        await act(async () => microphone.click());
+        expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({
+            routes: [expect.objectContaining({ sourceEndpointId: 'test-signal:source', destinationEndpointId: 'native:windows:output:1' })]
+        }));
+    });
+});
+
 test('ASIO graph shows all configured process I/O even when the host has opened no inputs', async () => {
     const driver = state.virtualDrivers[0];
     await withClockApp({ ...state, virtualDrivers: [{ ...driver, inputEndpoints: [],

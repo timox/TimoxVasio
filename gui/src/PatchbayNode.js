@@ -35,8 +35,10 @@ export default function PatchbayNode({ node, fullNode, layout, palette, routes, 
     const outputs = capacity('outputs', 'sourceEndpointId');
     const isPhysicalDriver = !!node.physicalDriverId;
     const report = [...fullNode.inputs, ...fullNode.outputs].find(group => group.report)?.report;
-    const destinationHeading = isPhysicalDriver ? 'Hardware outputs' : 'Inputs';
-    const sourceHeading = isPhysicalDriver ? 'Hardware inputs' : 'Outputs';
+    // Like a hardware device: on the left what goes out to it, on the right what comes in from it.
+    const isWindows = node.type === 'windows';
+    const destinationHeading = isPhysicalDriver ? 'Hardware outputs' : isWindows ? 'Sorties vers Windows' : 'Inputs';
+    const sourceHeading = isPhysicalDriver ? 'Hardware inputs' : isWindows ? 'Entrées depuis Windows' : 'Outputs';
     const inputCapacity = isPhysicalDriver ? outputs : inputs;
     const outputCapacity = isPhysicalDriver ? inputs : outputs;
     const client = [...fullNode.inputs, ...fullNode.outputs].find(group => group.clientPid != null);
@@ -58,7 +60,7 @@ export default function PatchbayNode({ node, fullNode, layout, palette, routes, 
             <RoutingTypeBadge type={node.type} direction={node.type === 'wasapiApp' ? 'copyIntoTimox' :
                 node.type === 'wasapi' ? node.bridgeKind === 'render' ? 'outOfTimox' :
                     node.bridgeKind === 'endpointLoopback' ? 'copyIntoTimox' : 'inputIntoTimox' :
-                    ['physical', 'process'].includes(node.type) ? 'duplex' : undefined} />
+                    ['physical', 'process', 'windows'].includes(node.type) ? 'duplex' : undefined} />
             <strong title={layout.label || report?.displayName || node.label}>{layout.label || report?.displayName || node.label}</strong>
             {client && onShowClientPerformance && <button type="button" className={`patchbay-activity nodrag nopan${receivingCallbacks ? ' active' : ''}`}
                 aria-label={`Open Performance for ${layout.label || node.label} (${activityLabel})`}

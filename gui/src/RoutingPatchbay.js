@@ -142,6 +142,7 @@ const runtimeKey = group => group.id.endsWith(':input') || group.id.endsWith(':o
 const graphNodes = (sources, destinations) => {
     const nodeKey = group => {
         if (group.clientRoutingNodeKey) return group.clientRoutingNodeKey;
+        if (group.nativeNodeKey) return group.nativeNodeKey;
         if (group.clientRoutingProcessKey) return `process:${group.clientRoutingProcessKey}`;
         if (group.bridgeId) return `wasapi:${group.bridgeId}`;
         if (group.physicalDriverId) return `physical:${group.physicalDriverId}`;

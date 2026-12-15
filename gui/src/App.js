@@ -285,8 +285,22 @@ function App() {
             }
             return groups;
         };
+        // The TimoxVasio virtual sound card: one "Windows" block. Its outputs carry what Windows apps play
+        // into the card's speakers; its inputs feed the card's microphone. Shown while the card is on or a
+        // saved connection still uses it.
+        const nativeUsed = apiState.nativeAudio?.enabled || (configuration?.routes || []).some(route =>
+            [route.sourceEndpointId, route.destinationEndpointId].some(id => /^native:windows:/.test(id)));
+        const nativeGroup = source => ({
+            id: `native:windows:${source ? 'input' : 'output'}`, nativeNodeKey: 'native:windows',
+            label: 'Windows · carte son TimoxVasio', kind: source ? 'native-source' : 'native-destination',
+            badgeType: 'windows', alwaysVisible: true,
+            endpoints: [1, 2].map(channel => ({ id: `native:windows:${source ? 'input' : 'output'}:${channel}`,
+                name: `${source ? 'Son des applis' : '→ Micro des applis'} ${channel === 1 ? 'L' : 'R'}`, nameSource: 'timox',
+                direction: source ? 'output' : 'input', channel }))
+        });
         return {
             sources: [
+                ...(nativeUsed ? [nativeGroup(true)] : []),
                 ...bridgeGroups.filter(group => group.kind === 'wasapi-capture'),
                 ...virtualGroups('output'),
                 ...physical.filter(driver => driver.inputEndpoints.length).map(driver => ({
@@ -301,6 +315,7 @@ function App() {
                     endpoints: [{ id: TEST_SIGNAL_SOURCE_ID, name: 'Fixed sine · 1 kHz / −30 dBFS', direction: 'output', channel: 1 }] }] : [])
             ],
             destinations: [
+                ...(nativeUsed ? [nativeGroup(false)] : []),
                 ...bridgeGroups.filter(group => group.kind === 'wasapi-render'),
                 ...physical.filter(driver => driver.outputEndpoints.length).map(driver => ({
                     id: `${driver.id}:output`, label: `${driver.name} · Outputs`, kind: 'physical-output',
