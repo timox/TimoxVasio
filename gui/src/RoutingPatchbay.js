@@ -606,7 +606,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
             if (['wasapi', 'wasapiApp'].includes(type)) {
                 // A device block holds its input bridge and its output bridge: one entry per bridge.
                 const bridges = contextNode.bridges?.length > 1 ? contextNode.bridges : [{ id: bridgeId }];
-                const side = bridge => bridges.length > 1 ? (bridge.kind === 'render' ? ' (output)' : ' (input)') : '';
+                const side = bridge => bridges.length > 1 ? ` (${bridge.kind === 'render' ? 'output' : 'input'} · ${bridge.id})` : '';
                 items.push(
                     ...bridges.map(bridge => ({ label: `Configure Windows audio bridge${side(bridge)}…`, disabled, action: () => onEditBridge(bridge.id) })),
                     ...bridges.map(bridge => ({ label: `Remove Windows audio bridge${side(bridge)}…`, disabled, action: () => onRemoveBridge(bridge.id) })),

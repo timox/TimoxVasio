@@ -501,7 +501,7 @@ test('input and output bridges of one Windows device share a block; a copy keeps
         expect(node.querySelector('[data-port-id="wasapi:out:output:1"][data-side="destination"]')).not.toBeNull();
         expect(node.querySelector('[data-port-id="wasapi:mic:input:1"][data-side="source"]')).not.toBeNull();
         expect(container.querySelector('[data-node-key="wasapi:copy"]')).not.toBeNull();
-        await chooseContextAction(node, 'Configure Windows audio bridge (output)…');
+        await chooseContextAction(node, 'Configure Windows audio bridge (output · out)…');
         expect(document.querySelector('[aria-label="Bridge ID"]').value).toBe('out');
     });
 });
