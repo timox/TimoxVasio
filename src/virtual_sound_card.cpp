@@ -102,6 +102,9 @@ struct VirtualSoundCard::Impl {
 
     std::mutex operationMutex;            // sérialise démarrage, activation et arrêt
     std::unique_ptr<UsbipAudioServer> server;
+    std::atomic<bool> sessionAttached{false}; // vrai entre l'import par Windows et la fin de la session USB/IP
+    std::atomic<bool> detaching{false};       // arrêt volontaire : la fin de session n'est pas une perte
+    std::mutex starterMutex;                  // propriété du fil de démarrage (jamais tenu pendant un join)
     std::thread starter;
 
     mutable std::mutex stateMutex;        // protège les champs publiés par Snapshot
@@ -148,9 +151,16 @@ struct VirtualSoundCard::Impl {
         return true;
     }
 
+    // Fin de session USB/IP non demandée (usbip-win2 détaché, Windows en veille...) : la carte n'est plus visible.
+    void onAttachment(bool attachedNow) {
+        sessionAttached = attachedNow;
+        if (!attachedNow && !detaching) publish("detached", "la carte a été détachée de Windows ; réactivez-la pour la rattacher");
+    }
+
     // operationMutex tenu par l'appelant.
     bool attachLocked(std::string& error) {
-        if (server) return true;
+        if (server && sessionAttached) { publish("attached", {}); return true; }
+        if (server) detachLocked(); // serveur sans session : on repart d'une carte neuve
         const auto tool = findUsbipTool();
         { std::lock_guard<std::mutex> lock(stateMutex); usbipPath = tool; }
         if (tool.empty()) {
@@ -161,6 +171,7 @@ struct VirtualSoundCard::Impl {
         publish("starting", {});
         timox::usbip_audio::DeviceCallbacks callbacks;
         callbacks.log = [this](const std::string& message) { log(false, "usbip-audio : " + message); };
+        callbacks.attachment = [this](bool attachedNow) { onAttachment(attachedNow); };
         auto candidate = std::make_unique<UsbipAudioServer>(std::move(callbacks));
         if (!candidate->start(UsbipAudioServer::kDefaultPort)) {
             error = "le port 127.0.0.1:" + std::to_string(UsbipAudioServer::kDefaultPort) + " est déjà utilisé";
@@ -171,7 +182,10 @@ struct VirtualSoundCard::Impl {
         const std::wstring arguments = L"attach -r 127.0.0.1 -b " + std::wstring(UsbipAudioServer::kBusId,
             UsbipAudioServer::kBusId + strlen(UsbipAudioServer::kBusId));
         if (!runTool(tool, arguments, exitCode, output, runError) || exitCode != 0) {
+            detaching = true;
             candidate->stop();
+            detaching = false;
+            sessionAttached = false;
             error = runError.empty() ? "usbip attach a échoué (code " + std::to_string(exitCode) + ")" : runError;
             if (!output.empty()) error += " : " + output;
             publish("failed", error);
@@ -186,12 +200,24 @@ struct VirtualSoundCard::Impl {
     // operationMutex tenu par l'appelant. Arrêter le serveur ferme la session USB/IP : Windows retire la carte.
     void detachLocked() {
         if (!server) return;
+        detaching = true;
         server->stop();
         server.reset();
+        detaching = false;
+        sessionAttached = false;
         log(false, "Carte son virtuelle retirée");
     }
 
-    void joinStarter() { if (starter.joinable() && starter.get_id() != std::this_thread::get_id()) starter.join(); }
+    // Un seul appelant récupère le fil puis le rejoint hors verrou : jamais deux join sur le même std::thread.
+    void joinStarter() {
+        std::thread finished;
+        {
+            std::lock_guard<std::mutex> lock(starterMutex);
+            if (!starter.joinable() || starter.get_id() == std::this_thread::get_id()) return;
+            finished = std::move(starter);
+        }
+        finished.join();
+    }
 };
 
 VirtualSoundCard::VirtualSoundCard(std::wstring settingsPath) : impl_(std::make_unique<Impl>()) {
@@ -212,6 +238,7 @@ void VirtualSoundCard::Start() {
     std::lock_guard<std::mutex> operation(impl_->operationMutex);
     const bool enabled = impl_->loadEnabled();
     { std::lock_guard<std::mutex> lock(impl_->stateMutex); impl_->enabled = enabled; }
+    std::lock_guard<std::mutex> starterLock(impl_->starterMutex);
     if (!enabled || impl_->starter.joinable()) return;
     // L'attache prend quelques secondes : elle ne retarde pas l'ouverture de l'API.
     impl_->starter = std::thread([this] {
@@ -230,11 +257,13 @@ void VirtualSoundCard::Stop() noexcept {
     impl_->detachLocked();
 }
 
-bool VirtualSoundCard::SetEnabled(bool enabled, std::string& error) {
+bool VirtualSoundCard::SetEnabled(bool enabled, std::string& error, bool* settingSaved) {
     error.clear();
+    if (settingSaved) *settingSaved = false;
     impl_->joinStarter();
     std::lock_guard<std::mutex> operation(impl_->operationMutex);
     if (!impl_->saveEnabled(enabled, error)) return false;
+    if (settingSaved) *settingSaved = true;
     { std::lock_guard<std::mutex> lock(impl_->stateMutex); impl_->enabled = enabled; }
     if (!enabled) {
         impl_->detachLocked();

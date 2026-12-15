@@ -32,9 +32,11 @@ public:
     // Détache la carte (arrêt du serveur) sans modifier le réglage enregistré.
     void Stop() noexcept;
     // Enregistre le réglage puis sert/attache ou retire la carte. Bloque le temps de l'attache (15 s au plus).
-    bool SetEnabled(bool enabled, std::string& error);
+    // settingSaved distingue un réglage non enregistré d'un réglage enregistré dont l'attache a échoué.
+    // Une carte activée mais détachée est rattachée par un nouvel appel avec enabled = true.
+    bool SetEnabled(bool enabled, std::string& error, bool* settingSaved = nullptr);
 
-    // { enabled, state: disabled|starting|attached|failed, error, usbipPath, port, busId }
+    // { enabled, state: disabled|starting|attached|detached|failed, error, usbipPath, port, busId }
     nlohmann::json Snapshot() const;
 
 private:

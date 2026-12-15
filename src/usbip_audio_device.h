@@ -24,6 +24,8 @@ struct DeviceCallbacks {
     // Appelé après chaque paquet rendu à « Microphone (TimoxVasio) », quelle que soit sa source (mesure).
     std::function<void(size_t frames)> captured;
     std::function<void(const std::string&)> log;
+    // Appelé quand Windows importe la carte (true) puis quand la session USB/IP se termine (false).
+    std::function<void(bool attached)> attachment;
 };
 
 class UsbipAudioServer {

@@ -367,7 +367,7 @@
       "put": {
         "operationId": "setVirtualSoundCard",
         "summary": "Enable or disable the TimoxVasio Windows sound card",
-        "description": "Saves the setting in %LOCALAPPDATA%\\TimoxVasio\\virtual-sound-card.json, then serves and attaches the card (up to 15 s) or removes it. An enabled card is attached again when the engine starts. Requires usbip-win2.",
+        "description": "Saves the setting in %LOCALAPPDATA%\\TimoxVasio\\virtual-sound-card.json, then serves and attaches the card (up to 15 s) or removes it. An enabled card is attached again when the engine starts. A card reported as detached (USB/IP session ended) is attached again by another PUT with enabled true. Requires usbip-win2. 500 means the setting was not saved.",
         "requestBody": {"required": true, "content": {"application/json": {"schema": {
           "type": "object", "additionalProperties": false, "required": ["enabled"],
           "properties": {"enabled": {"type": "boolean"}}
@@ -375,7 +375,8 @@
         "responses": {
           "200": {"description": "Setting saved and applied", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VirtualSoundCard"}}}},
           "400": {"description": "Invalid request shape"},
-          "409": {"description": "Setting saved but the card could not be attached (usbip-win2 missing, port in use or attach failure); see error", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VirtualSoundCard"}}}}
+          "409": {"description": "Setting saved but the card could not be attached (usbip-win2 missing, port in use or attach failure); see error", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VirtualSoundCard"}}}},
+          "500": {"$ref": "#/components/responses/ServerError"}
         }
       }
     },
@@ -540,7 +541,7 @@
         "required": ["enabled", "state", "error", "usbipPath", "port", "busId"],
         "properties": {
           "enabled": {"type": "boolean"},
-          "state": {"enum": ["disabled", "starting", "attached", "failed"]},
+          "state": {"enum": ["disabled", "starting", "attached", "detached", "failed"]},
           "error": {"type": ["string", "null"]},
           "usbipPath": {"type": ["string", "null"]},
           "port": {"type": "integer"},

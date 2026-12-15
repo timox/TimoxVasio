@@ -2239,8 +2239,15 @@ struct ControlApiServer::Impl {
                 response.set_content(Json{{"code", "INVALID_VIRTUAL_SOUND_CARD"}, {"message", "Expected {\"enabled\": true|false}"}}.dump(), "application/json; charset=utf-8");
                 return;
             }
-            std::string error;
-            if (!virtualSoundCard.SetEnabled(enabled, error)) response.status = 409;
+            std::string error; bool saved = false;
+            if (!virtualSoundCard.SetEnabled(enabled, error, &saved)) {
+                if (!saved) {
+                    response.status = 500;
+                    response.set_content(Json{{"code", "VIRTUAL_SOUND_CARD_SETTING_FAILED"}, {"message", error}}.dump(), "application/json; charset=utf-8");
+                    return;
+                }
+                response.status = 409;
+            }
             response.set_content(virtualSoundCard.Snapshot().dump(), "application/json; charset=utf-8");
         });
         server.Get("/api/v1/pwar/client", [this](const httplib::Request& request, httplib::Response& response) {
