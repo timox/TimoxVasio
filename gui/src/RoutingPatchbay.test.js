@@ -675,7 +675,7 @@ test('a selected source connects to a compatible destination and existing links 
     }
 });
 
-test('a physical input cannot connect to a physical output', async () => {
+test('a physical input connects to a physical output for direct monitoring', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const onToggleRoute = jest.fn();
     const container = document.createElement('div');
@@ -686,9 +686,9 @@ test('a physical input cannot connect to a physical output', async () => {
             destinationGroups={destinationGroups} routes={[{ id: 'one', sourceEndpointId: sourceGroups[0].endpoints[0].id, destinationEndpointId: destinationGroups[0].endpoints[0].id }, { id: 'two', sourceEndpointId: sourceGroups[1].endpoints[0].id, destinationEndpointId: destinationGroups[1].endpoints[0].id }]} onToggleRoute={onToggleRoute} />));
         await act(async () => Simulate.click(within(getByRole(container, 'group', { name: 'Routing graph controls' })).getByRole('button', { name: 'Expand all' })));
         await act(async () => Simulate.click(container.querySelector('[data-port-id="physical:device:input:1"]')));
-        expect(container.querySelector('[data-port-id="physical:device:output:1"]').disabled).toBe(true);
-        await act(async () => Simulate.click(container.querySelector('[data-port-id="virtual:TimoxVasio:42:input:1"]')));
-        expect(onToggleRoute).toHaveBeenCalledWith('physical:device:input:1', 'virtual:TimoxVasio:42:input:1');
+        expect(container.querySelector('[data-port-id="physical:device:output:1"]').disabled).toBe(false);
+        await act(async () => Simulate.click(container.querySelector('[data-port-id="physical:device:output:1"]')));
+        expect(onToggleRoute).toHaveBeenCalledWith('physical:device:input:1', 'physical:device:output:1');
     } finally {
         await act(async () => root.unmount());
         container.remove();

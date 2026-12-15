@@ -157,7 +157,7 @@ int wmain(int argc, wchar_t** argv) {
         passed = require(state.at("apiVersion") == "2.0" &&
             routing.at("softwareClock").at("sampleRate").at("minimum") == 8000 &&
             std::find(destinations.begin(), destinations.end(), "virtual-input") != destinations.end() &&
-            std::find(destinations.begin(), destinations.end(), "physical-output") == destinations.end(),
+            std::find(destinations.begin(), destinations.end(), "physical-output") != destinations.end(),
             "GET state advertises software limits and supported route directions under API 2.0") && passed;
     }
     // This mode exercises the HTTP contract without attaching the shared ASIO client manager.

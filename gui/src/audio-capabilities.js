@@ -6,7 +6,7 @@ const legacyClock = {
 };
 const legacyMeter = { presenceDbfs: -90, floorDbfs: -90, ceilingDbfs: 0, floorLufs: -60, ceilingLufs: 0 };
 const legacyRoutes = {
-    'physical-input': ['virtual-input', 'wasapi-render', 'native-destination'],
+    'physical-input': ['virtual-input', 'physical-output', 'wasapi-render', 'native-destination'],
     'virtual-output': ['virtual-input', 'physical-output', 'wasapi-render', 'native-destination'],
     'wasapi-capture': ['virtual-input', 'physical-output', 'wasapi-render', 'native-destination'],
     'native-source': ['virtual-input', 'physical-output', 'wasapi-render', 'native-destination']
