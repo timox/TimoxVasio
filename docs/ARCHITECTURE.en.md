@@ -6,7 +6,7 @@ See the [feature guide](FONCTIONS.en.md) to choose an output. The [exploratory A
 
 ## Purpose
 
-Virtual ASIO driver 1.2.8 exposes channels to Windows x64 applications. Engine 1.4.4 transports audio blocks and routes them to other clients and devices. A physical ASIO driver can set the graph’s sample rate and block size. A primary WASAPI bridge can also provide playback and timing. One clock drives the graph at a time.
+Virtual ASIO driver 1.2.8 exposes channels to Windows x64 applications. Engine 1.4.5 transports audio blocks and routes them to other clients and devices. A physical ASIO driver can set the graph’s sample rate and block size. A primary WASAPI bridge can also provide playback and timing. One clock drives the graph at a time.
 
 ## Overview
 

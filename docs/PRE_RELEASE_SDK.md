@@ -1,6 +1,6 @@
 # SDK client 1.1.0 et tests autonomes
 
-Le [SDK 1.1.0 publié avec TimoxVasio 1.4.4](https://github.com/timox/TimoxVasio/releases/tag/v1.4.4) inclut les sources du banc de test. L’exécutable fourni dans le ZIP est [TimoxConsole](../examples/sdk-console/README.md). Le Setup propose séparément la console et les fichiers de développement. Windows MIDI Services est désactivé dans le moteur livré. Les essais MIDI ci-dessous nécessitent une compilation compatible.
+Le [SDK 1.1.0 publié avec TimoxVasio 1.4.5](https://github.com/timox/TimoxVasio/releases/tag/v1.4.5) inclut les sources du banc de test. L’exécutable fourni dans le ZIP est [TimoxConsole](../examples/sdk-console/README.md). Le Setup propose séparément la console et les fichiers de développement. Windows MIDI Services est désactivé dans le moteur livré. Les essais MIDI ci-dessous nécessitent une compilation compatible.
 
 ## Banc de test
 

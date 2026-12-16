@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.4.5](https://github.com/timox/TimoxVasio/releases/tag/v1.4.5)
+
+- L’interface et le moteur passent en 1.4.5. Le pilote ASIO reste en 1.2.8 et le SDK en 1.1.0.
+- La [carte son virtuelle Windows](docs/FONCTIONS.md#carte-son-virtuelle-et-monitoring-direct) est une option stable du Setup. Elle fournit des haut-parleurs et un microphone stéréo via USB/IP.
+
 ## [1.4.4](https://github.com/timox/TimoxVasio/releases/tag/v1.4.4)
 
 - Le [monitoring direct](docs/FONCTIONS.md#carte-son-virtuelle-et-monitoring-direct) permet de relier une entrée physique à une sortie physique via le moteur.

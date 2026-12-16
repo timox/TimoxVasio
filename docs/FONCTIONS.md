@@ -2,7 +2,7 @@
 
 **Français** | [English](FONCTIONS.en.md)
 
-Cette page décrit l'interface de [TimoxVasio 1.4.4](https://github.com/timox/TimoxVasio/releases/tag/v1.4.4) (voir le [changelog](../CHANGELOG.md)). L'interface est en anglais. Le rail d'icônes à gauche donne accès aux vues :
+Cette page décrit l'interface de [TimoxVasio 1.4.5](https://github.com/timox/TimoxVasio/releases/tag/v1.4.5) (voir le [changelog](../CHANGELOG.md)). L'interface est en anglais. Le rail d'icônes à gauche donne accès aux vues :
 
 | Vue | Usage principal |
 | --- | --- |
@@ -21,6 +21,8 @@ Cette page décrit l'interface de [TimoxVasio 1.4.4](https://github.com/timox/Ti
 En cas d’échec, vérifiez le branchement et utilisez **Refresh Windows endpoints**. Le moteur conserve la sortie choisie. **Audio setup → Diagnostic** permet de vérifier les pilotes ASIO et de réinitialiser le moteur.
 
 ## Carte son virtuelle et monitoring direct
+
+La carte son virtuelle Windows est une option stable de TimoxVasio. Elle utilise USB/IP.
 
 Pour écouter le mix sur les haut-parleurs du PC, utilisez le pont WASAPI principal décrit plus haut. Pour échanger du son avec une application qui utilise les périphériques de lecture ou d’enregistrement de Windows, cochez **Virtual sound card** dans le [Setup](INSTALL.md).
 

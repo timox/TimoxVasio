@@ -2,13 +2,13 @@
 
 **Français** | [English](INSTALL.en.md)
 
-Le [Setup 1.4.4](https://github.com/timox/TimoxVasio/releases/tag/v1.4.4) installe l’interface et le moteur 1.4.4 ainsi que le pilote virtuel ASIO 1.2.8.
+Le [Setup 1.4.5](https://github.com/timox/TimoxVasio/releases/tag/v1.4.5) installe l’interface et le moteur 1.4.5 ainsi que le pilote virtuel ASIO 1.2.8.
 
 Utilisez Windows 10 ou 11 x64, des applications ASIO 64 bits et le [redistribuable Visual C++ v14 x64](https://aka.ms/vc14/vc_redist.x64.exe). L’enregistrement du pilote nécessite les droits administrateur. Pour écouter le résultat, branchez une interface ASIO ou utilisez une sortie Windows fonctionnelle via WASAPI.
 
 ## Installer depuis une release
 
-1. Téléchargez `TimoxVasio-1.4.4-Setup.exe` et vérifiez son empreinte dans `SHA256SUMS.txt` sur la page de cette version.
+1. Téléchargez `TimoxVasio-1.4.5-Setup.exe` et vérifiez son empreinte dans `SHA256SUMS.txt` sur la page de cette version.
 2. Fermez les applications ASIO. Le Setup bloque tant que **Timox VASIO Control 1.2.7** est installé. Retirez cette ancienne version depuis **Paramètres → Applications → Applications installées**.
 3. Lancez le Setup et acceptez l’élévation Windows. Il enregistre le pilote ASIO sous `C:\Program Files\Steinberg\VirtualASIO\1.2.8\TimoxVasio.dll`.
 4. Démarrez TimoxVasio avant de rouvrir les applications ASIO.
@@ -17,7 +17,7 @@ Les options sont indépendantes et décochées à la première installation. Lor
 
 - **Virtual sound card** ajoute les haut-parleurs et le microphone TimoxVasio pour les applications Windows. Si USBip manque, le Setup installe la version 0.9.8.1. Les périphériques USB peuvent se déconnecter brièvement. Enregistrez votre travail et redémarrez Windows si demandé. Un pont WASAPI principal fonctionne sans cette option. [Relier le bloc Windows](FONCTIONS.md#carte-son-virtuelle-et-monitoring-direct).
 - **TimoxConsole** ajoute `bin/TimoxConsole.exe` et le raccourci du menu Démarrer qui lance `setup`. Démarrez d’abord le moteur.
-- **C++ client SDK** installe les en-têtes, les sources des exemples et la documentation dans `SDK`. Copiez ce dossier dans un emplacement accessible en écriture avant de compiler. Le [ZIP 1.1.0](https://github.com/timox/TimoxVasio/releases/download/v1.4.4/TimoxVasio-SDK-1.1.0-win-x64.zip) regroupe SDK et console, sans moteur ni pilote.
+- **C++ client SDK** installe les en-têtes, les sources des exemples et la documentation dans `SDK`. Copiez ce dossier dans un emplacement accessible en écriture avant de compiler. Le [ZIP 1.1.0](https://github.com/timox/TimoxVasio/releases/download/v1.4.5/TimoxVasio-SDK-1.1.0-win-x64.zip) regroupe SDK et console, sans moteur ni pilote.
 - [SSL 12 Direct Control et PWAR](MODULES.md) ajoutent le contrôle matériel et le client réseau.
 
 Pour une installation manuelle du pilote, extraire `TimoxVasio-Driver-1.2.8.zip` livré avec cette release et exécuter `Installer TimoxVasio.bat` en administrateur.

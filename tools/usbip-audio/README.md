@@ -1,5 +1,7 @@
 # Carte son virtuelle via usbip-win2 : étape 1
 
+La carte son virtuelle Windows est désormais une option stable du [Setup](../../docs/INSTALL.md). Pour utiliser les haut-parleurs et le microphone TimoxVasio, suivez le [guide de routage](../../docs/FONCTIONS.md#carte-son-virtuelle-et-monitoring-direct). Les tests historiques ci-dessous ne sont pas nécessaires à l’installation.
+
 Ce dossier teste si Windows peut voir une carte son USB émulée en mode utilisateur, sans que TimoxVasio signe de pilote. Le test passe par usbip-win2, dont les pilotes sont signés par Microsoft, et par le pilote audio USB intégré à Windows (`usbaudio.sys`).
 
 Le plan complet est dans le document [Carte son virtuelle TimoxVasio via usbip-win2](https://claude.ai/artifact/RRsoi69MKuNzpH5tbHTsEV).

@@ -9,7 +9,7 @@ des erreurs, voir la [référence API](API.md), le
 [schémas JSON](../api/schemas/api-v1.json). Les vues et mesures de Timox VASIO Control
 sont illustrées dans le [guide des fonctions](FONCTIONS.md).
 
-Avec **TimoxVasio 1.4.4**, le contrat **API 2.0** conserve les chemins `/api/v1/`. Pour essayer le [SDK 1.1.0](../sdk/client/README.md), démarrez le moteur et lancez `.\bin\TimoxConsole.exe show devices` depuis le dossier d’installation avec la console ou la racine du ZIP extrait. La commande `.\bin\TimoxConsole.exe setup` guide le choix ASIO ou WASAPI. Le schéma ci-dessous illustre le cas d’une interface ASIO physique. Le [pont WASAPI principal](FONCTIONS.md) peut aussi fournir l’horloge et la sortie.
+Avec **TimoxVasio 1.4.5**, le contrat **API 2.0** conserve les chemins `/api/v1/`. Pour essayer le [SDK 1.1.0](../sdk/client/README.md), démarrez le moteur et lancez `.\bin\TimoxConsole.exe show devices` depuis le dossier d’installation avec la console ou la racine du ZIP extrait. La commande `.\bin\TimoxConsole.exe setup` guide le choix ASIO ou WASAPI. Le schéma ci-dessous illustre le cas d’une interface ASIO physique. Le [pont WASAPI principal](FONCTIONS.md) peut aussi fournir l’horloge et la sortie.
 
 ## Architecture complète
 
