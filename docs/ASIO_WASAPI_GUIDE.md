@@ -2,7 +2,7 @@
 
 **Français** | [English](ASIO_WASAPI_GUIDE.en.md)
 
-> **TimoxVasio 1.4.4** — Les schémas présentent le projet initial. La carte son Windows facultative utilise USB/IP. Le [guide des fonctions](FONCTIONS.md) explique le bloc Windows et le pont WASAPI principal.
+> **TimoxVasio 1.4.5** — Les schémas présentent le projet initial. La carte son Windows facultative utilise USB/IP. Le [guide des fonctions](FONCTIONS.md) explique le bloc Windows et le pont WASAPI principal.
 
 État au 22 octobre 2026. Ce document explique la cible et les contraintes ; les schémas ne signifient pas que tous les composants sont déjà livrés.
 

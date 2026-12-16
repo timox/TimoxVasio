@@ -2,7 +2,7 @@
 
 [Français](FONCTIONS.md) | **English**
 
-This guide describes the interface of [TimoxVasio 1.4.4](https://github.com/timox/TimoxVasio/releases/tag/v1.4.4) (see the [changelog](../CHANGELOG.md)). The interface is in English. The icon rail on the left opens the views:
+This guide describes the interface of [TimoxVasio 1.4.5](https://github.com/timox/TimoxVasio/releases/tag/v1.4.5) (see the [changelog](../CHANGELOG.md)). The interface is in English. The icon rail on the left opens the views:
 
 | View | Main use |
 | --- | --- |
@@ -21,6 +21,8 @@ This guide describes the interface of [TimoxVasio 1.4.4](https://github.com/timo
 If playback fails, check connections and select **Refresh Windows endpoints**. The engine retains the selected output. **Audio setup → Diagnostic** provides ASIO driver checks and engine reset.
 
 ## Virtual sound card and direct monitoring
+
+The Windows virtual sound card is a stable, optional feature of TimoxVasio. It uses USB/IP.
 
 To hear your mix through ordinary Windows speakers, use the primary WASAPI bridge above. To send audio between the graph and an application that uses Windows playback or recording devices, select **Virtual sound card** in [Setup](INSTALL.en.md).
 
