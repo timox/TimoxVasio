@@ -1,6 +1,6 @@
 # TimoxVasio client SDK 1.1.0
 
-TimoxVasio 1.3.12 Setup offers the C++ client SDK and TimoxConsole independently. Select both to install the console binary alongside the developer files. Copy the installed `SDK` directory to a writable workspace before building examples. The [standalone ZIP](https://github.com/timox/TimoxVasio/releases/download/v1.3.12/TimoxVasio-SDK-1.1.0-win-x64.zip) includes both options and requires a separately installed engine. Extract the entire ZIP to keep the relative paths intact. See [TimoxConsole](../../examples/sdk-console/README.md) for a guided control client.
+TimoxVasio 1.4.4 Setup offers the C++ client SDK and TimoxConsole independently. Select both to install the console binary alongside the developer files. Copy the installed `SDK` directory to a writable workspace before building examples. The [standalone ZIP](https://github.com/timox/TimoxVasio/releases/download/v1.4.4/TimoxVasio-SDK-1.1.0-win-x64.zip) includes both options and requires a separately installed engine. Extract the entire ZIP to keep the relative paths intact. See [TimoxConsole](../../examples/sdk-console/README.md) for a guided control client.
 
 Windows x64, C++17, API 2.0 and shared-memory transport v10.
 `TimoxVasio::Client` compiles the engine’s transport source. For control alone, link `TimoxVasio::Control`.

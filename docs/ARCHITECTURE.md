@@ -6,7 +6,7 @@ Pour choisir la sortie, consultez le [guide des fonctions](FONCTIONS.md). Le [sc
 
 ## Objectif
 
-Le pilote virtuel ASIO 1.2.8 présente des canaux aux applications Windows x64. Le moteur 1.3.12 transporte les blocs audio et les route vers les autres clients et les périphériques. Un pilote ASIO physique peut imposer sa fréquence et sa taille de bloc au graphe. Un pont WASAPI principal peut aussi assurer la lecture et fournir l’horloge. Une seule source cadence le graphe à la fois.
+Le pilote virtuel ASIO 1.2.8 présente des canaux aux applications Windows x64. Le moteur 1.4.4 transporte les blocs audio et les route vers les autres clients et les périphériques. Un pilote ASIO physique peut imposer sa fréquence et sa taille de bloc au graphe. Un pont WASAPI principal peut aussi assurer la lecture et fournir l’horloge. Une seule source cadence le graphe à la fois.
 
 ## Vue d'ensemble
 
@@ -53,6 +53,9 @@ Le moteur applique les routes validées par l'API dans un graphe audio commun :
 1. sortie virtuelle d'un processus vers entrée virtuelle d'un autre;
 2. sortie virtuelle vers sortie du pilote physique;
 3. entrée du pilote physique vers entrée virtuelle.
+4. entrée physique vers sortie physique via le moteur.
+
+La carte USB/IP facultative échange un flux stéréo PCM32 à 48 kHz avec le bloc Windows. Le moteur compense la dérive entre les horloges.
 
 Une connexion désigne un processus par son PID et son heure de création
 (`processStart`), jamais par son nom d'exécutable. Quand ce processus se
@@ -60,7 +63,7 @@ termine, le moteur détruit ses connexions. Un profil-graphe enregistré
 s'applique à la main, nœud par nœud, à des processus que l'utilisateur
 désigne ; le moteur contrôle la concordance et refuse en disant pourquoi.
 
-La fréquence et la taille de bloc du moteur suivent le pilote physique choisi.
+La fréquence et la taille de bloc du moteur suivent l’horloge principale choisie.
 Une application virtuelle qui demande d'autres valeurs est refusée; aucune
 conversion implicite de fréquence n'est effectuée.
 

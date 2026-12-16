@@ -1,10 +1,12 @@
 # Choisir sa sortie et relier ses applications
 
-TimoxVasio relie les canaux des applications et du matériel. **Le pilote virtuel** est sélectionné dans les logiciels ASIO ; **le moteur** ouvre la carte physique ou le pont principal ; **l’interface** permet de configurer ces choix. Les [versions publiées](https://github.com/timox/TimoxVasio/releases/tag/v1.3.12) et les numéros des composants sont distincts.
+TimoxVasio relie les canaux des applications et du matériel. **Le pilote virtuel** est sélectionné dans les logiciels ASIO ; **le moteur** ouvre la carte physique ou le pont principal ; **l’interface** permet de configurer ces choix. La [version 1.4.4](https://github.com/timox/TimoxVasio/releases/tag/v1.4.4) associe l’interface et le moteur 1.4.4 au pilote ASIO 1.2.8 et au SDK 1.1.0.
 
 Les captures ont été réalisées sous Windows le 15 décembre 2026 avec l’interface et le moteur **1.3.12**, le pilote **1.2.8**, une SSL et une boucle Renoise reçue dans SCMixer. Elles sont réelles, sans signal simulé. Cliquez sur une image pour ouvrir sa pleine résolution.
 
 L’outil a fourni des acquisitions JPEG de 1920 × 1032 pixels. Les copies de ce guide sont converties en PNG sans nouvelle compression avec perte, sans retoucher les données affichées. Ce ne sont pas des acquisitions PNG natives.
+
+Pour la **1.4.4**, consultez aussi [le routage du son Windows et le monitoring direct](FONCTIONS.md#carte-son-virtuelle-et-monitoring-direct). Les captures ci-dessous précèdent ces ajouts.
 
 ## Première utilisation
 
@@ -36,7 +38,7 @@ Il faut une carte son ou une sortie Windows fonctionnelle et des applications co
 
 ## Avec une carte Windows sans ASIO matériel
 
-L’utilisateur peut utiliser une sortie Windows via un **pont WASAPI principal**, sans installer ASIO4ALL ou un pilote ASIO tiers de substitution. Une sortie physique fonctionnelle reste indispensable. Ce parcours est disponible dans la 1.3.12, mais son application n’a pas été testée pendant cette campagne, afin de préserver la session ASIO.
+L’utilisateur peut utiliser une sortie Windows via un **pont WASAPI principal**, sans installer ASIO4ALL ou un pilote ASIO tiers de substitution. Une sortie physique fonctionnelle reste indispensable. Ce parcours est disponible depuis la 1.3.12, mais son application n’a pas été testée pendant cette campagne, afin de préserver la session ASIO.
 
 [![Inventaire WASAPI des périphériques Windows disponibles](images/timoxvasio-wasapi-peripheriques.png)](images/timoxvasio-wasapi-peripheriques.png)
 

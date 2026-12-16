@@ -2,7 +2,7 @@
 
 [Français](FONCTIONS.md) | **English**
 
-This guide describes the interface of [TimoxVasio 1.3.12](https://github.com/timox/TimoxVasio/releases/tag/v1.3.12) (see the [changelog](../CHANGELOG.md)). The interface is in English. The icon rail on the left opens the views:
+This guide describes the interface of [TimoxVasio 1.4.4](https://github.com/timox/TimoxVasio/releases/tag/v1.4.4) (see the [changelog](../CHANGELOG.md)). The interface is in English. The icon rail on the left opens the views:
 
 | View | Main use |
 | --- | --- |
@@ -19,6 +19,18 @@ This guide describes the interface of [TimoxVasio 1.3.12](https://github.com/tim
 4. In **Routing**, connect application outputs 1 and 2 to the chosen left and right channels. To add a microphone, right-click the graph background and select **Add Windows audio bridge…**. Process capture copies the stream. If you hear it twice, check the original output too.
 
 If playback fails, check connections and select **Refresh Windows endpoints**. The engine retains the selected output. **Audio setup → Diagnostic** provides ASIO driver checks and engine reset.
+
+## Virtual sound card and direct monitoring
+
+To hear your mix through ordinary Windows speakers, use the primary WASAPI bridge above. To send audio between the graph and an application that uses Windows playback or recording devices, select **Virtual sound card** in [Setup](INSTALL.en.md).
+
+1. In **Routing**, right-click the graph background and open **TimoxVasio virtual sound card**. Check **Card** and click **Enable the card** if needed.
+2. **Listen to an application.** Select the TimoxVasio speakers in that application. Connect the outputs of the **Windows** node to your interface outputs.
+3. **Record a mix.** Connect the desired sources to the microphone inputs of **Windows**. In OBS, for example, select the TimoxVasio microphone. Check its meter before recording.
+
+These endpoints connect directly to the graph. No extra WASAPI bridge or “Retour micro” device is required. The WASAPI picker hides the TimoxVasio card to prevent feedback. Each Windows device has its own block in the graph.
+
+**Direct monitoring.** Start with the headphone volume low. Connect a physical input to the desired physical outputs in **Routing**. The engine processes this route without an intermediate application. Avoid routing a loopback output to its own input. If you hear an echo, check whether your interface is also monitoring that input.
 
 ## Graph profiles
 

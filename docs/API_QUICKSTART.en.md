@@ -4,7 +4,7 @@
 
 This guide introduces the components and first requests for integrating a tool with the engine. For the complete contract, schemas, and errors, see the [API reference](API.en.md), [OpenAPI contract](../api/openapi-v1.json), and [JSON schemas](../api/schemas/api-v1.json). The [feature guide](FONCTIONS.en.md) illustrates views and measurements.
 
-With **TimoxVasio 1.3.12**, **API 2.0** retains the `/api/v1/` paths. To try the [1.1.0 SDK](../sdk/client/README.md), start the engine and run `.\bin\TimoxConsole.exe show devices` from the installation directory or extracted ZIP root. Use `.\bin\TimoxConsole.exe setup` for guided ASIO or WASAPI selection. The diagram below shows a physical ASIO interface. A [primary WASAPI bridge](FONCTIONS.en.md) can also provide playback and timing.
+With **TimoxVasio 1.4.4**, **API 2.0** retains the `/api/v1/` paths. To try the [1.1.0 SDK](../sdk/client/README.md), start the engine and run `.\bin\TimoxConsole.exe show devices` from the installation directory or extracted ZIP root. Use `.\bin\TimoxConsole.exe setup` for guided ASIO or WASAPI selection. The diagram below shows a physical ASIO interface. A [primary WASAPI bridge](FONCTIONS.en.md) can also provide playback and timing.
 
 ## Full architecture
 
