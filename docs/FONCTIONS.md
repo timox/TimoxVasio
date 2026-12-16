@@ -2,7 +2,7 @@
 
 **Français** | [English](FONCTIONS.en.md)
 
-Cette page décrit l'interface de [TimoxVasio 1.3.12](https://github.com/timox/TimoxVasio/releases/tag/v1.3.12) (voir le [changelog](../CHANGELOG.md)). L'interface est en anglais. Le rail d'icônes à gauche donne accès aux vues :
+Cette page décrit l'interface de [TimoxVasio 1.4.4](https://github.com/timox/TimoxVasio/releases/tag/v1.4.4) (voir le [changelog](../CHANGELOG.md)). L'interface est en anglais. Le rail d'icônes à gauche donne accès aux vues :
 
 | Vue | Usage principal |
 | --- | --- |
@@ -19,6 +19,18 @@ Cette page décrit l'interface de [TimoxVasio 1.3.12](https://github.com/timox/T
 4. Dans **Routing**, connectez les sorties 1 et 2 de l’application aux canaux gauche et droit choisis. Pour ajouter un micro, ouvrez le menu du fond du graphe et choisissez **Add Windows audio bridge…**. Une capture par processus copie le flux. Si vous entendez un doublon, vérifiez aussi la sortie d’origine.
 
 En cas d’échec, vérifiez le branchement et utilisez **Refresh Windows endpoints**. Le moteur conserve la sortie choisie. **Audio setup → Diagnostic** permet de vérifier les pilotes ASIO et de réinitialiser le moteur.
+
+## Carte son virtuelle et monitoring direct
+
+Pour écouter le mix sur les haut-parleurs du PC, utilisez le pont WASAPI principal décrit plus haut. Pour échanger du son avec une application qui utilise les périphériques de lecture ou d’enregistrement de Windows, cochez **Virtual sound card** dans le [Setup](INSTALL.md).
+
+1. Dans **Routing**, faites un clic droit sur le fond du graphe et ouvrez **TimoxVasio virtual sound card**. Vérifiez l’état **Card** et cliquez sur **Enable the card** si nécessaire.
+2. **Écouter une application.** Sélectionnez les haut-parleurs TimoxVasio dans cette application. Reliez les sorties du bloc **Windows** aux sorties de votre interface audio.
+3. **Enregistrer un mix.** Reliez les sources choisies aux entrées micro du bloc **Windows**. Dans OBS, par exemple, sélectionnez le microphone TimoxVasio et vérifiez son vu-mètre avant d’enregistrer.
+
+Ces deux périphériques communiquent directement avec le graphe, sans pont WASAPI supplémentaire. Pour éviter une boucle, le sélecteur WASAPI masque la carte TimoxVasio. L’ancienne sortie « Retour micro » a été supprimée. Le graphe regroupe les canaux de chaque périphérique Windows dans un seul bloc.
+
+**Monitoring direct.** Baissez d’abord le volume du casque. Dans **Routing**, reliez une entrée physique aux sorties physiques voulues. Le moteur traite ce trajet sans application intermédiaire. Évitez de renvoyer une sortie vers sa propre entrée via le loopback. En cas d’écho, vérifiez si la carte assure déjà une écoute directe de cette entrée.
 
 ## Profils de graphe
 

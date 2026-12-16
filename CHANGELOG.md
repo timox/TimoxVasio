@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.4](https://github.com/timox/TimoxVasio/releases/tag/v1.4.4)
+
+- Le [monitoring direct](docs/FONCTIONS.md#carte-son-virtuelle-et-monitoring-direct) permet de relier une entrée physique à une sortie physique via le moteur.
+- Le [Setup](docs/INSTALL.md) propose la carte son virtuelle Windows et installe USBip 0.9.8.1 si nécessaire. Les haut-parleurs et le microphone TimoxVasio sont reliés au bloc Windows. La sortie « Retour micro » a été supprimée.
+- Le graphe regroupe les canaux de chaque périphérique Windows dans un seul bloc.
+- Interface et moteur 1.4.4, pilote ASIO 1.2.8, SDK 1.1.0, API 2.0 et transport v10.
+
 ## [1.3.12](https://github.com/timox/TimoxVasio/releases/tag/v1.3.12)
 
 - Au premier démarrage, l’[assistant](docs/FONCTIONS.md) propose l’unique pilote ASIO ou demande lequel utiliser. Sans pilote constructeur, l’utilisateur choisit une sortie Windows et confirme l’écoute de deux notes avant de créer le pont WASAPI principal.

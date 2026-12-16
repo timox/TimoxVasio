@@ -2,7 +2,7 @@
 
 [Français](ASIO_WASAPI_GUIDE.md) | **English**
 
-> **TimoxVasio 1.3.12** — See the [feature guide](FONCTIONS.en.md) to set up a primary bridge. The diagrams below describe the original design. The illustrated virtual Windows driver remains a proposal. Setup ships the virtual ASIO driver and uses existing Windows devices via WASAPI.
+> **TimoxVasio 1.4.4** — The diagrams show the original design. The optional Windows sound card uses USB/IP. See the [feature guide](FONCTIONS.en.md) for the Windows node and the primary WASAPI bridge.
 
 Status as of October 22, 2026. This document explains the intended architecture and its constraints; the diagrams do not mean that every component has already shipped.
 
