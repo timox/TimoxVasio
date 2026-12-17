@@ -595,7 +595,7 @@ function App() {
     };
     const activeClockDriver = runningSoftwareClock ? 'Software clock' : runningPhysical?.name || (runningWasapiClock ? 'Windows playback' : 'Selected physical ASIO driver');
     const sessions = usePerformanceSessions(!connectionError && engine?.state === 'running',
-        `${activeClockDriver} · ${engine?.sampleRate ?? '—'} Hz · ${engine?.bufferFrames ?? '—'} frames`);
+        `${activeClockDriver} · ${engine?.sampleRate ?? '—'} Hz · ${engine?.bufferFrames ?? '—'} frames`, apiState);
     const blockMs = bufferHealth ? (bufferHealth.blockPeriodNs / 1000000).toFixed(2) : null;
     const worstMs = bufferHealth ? (bufferHealth.worstProcessingNs / 1000000).toFixed(2) : null;
     const worstDisplay = bufferHealth?.worstProcessingNs < 1000000

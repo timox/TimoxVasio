@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { LineChart } from './AnalysisTimeline';
 import { physicalBlockPercent } from './audio-capabilities';
 import { engineClient } from './engine-client';
@@ -23,19 +23,33 @@ function loadSessions() {
     } catch { return {}; }
 }
 
-function sample(payload, time) {
-    const health = payload.bufferHealth;
+// The engine sends both windows whenever either changes, without sequence IDs.
+function windowKeys(state) {
+    return [JSON.stringify(state?.bufferHealth), JSON.stringify(state?.performanceMeasurements)];
+}
+
+function sample(payload, previous, [healthKey, stageKey]) {
+    const point = {};
+    if (healthKey !== previous[0] && payload.bufferHealth?.callbackCount) {
+        const health = payload.bufferHealth;
+        point.load = physicalBlockPercent(health);
+        point.delayed = health.delayedStartCount;
+        point.overruns = health.processingOverrunCount;
+    }
     const stages = payload.performanceMeasurements;
-    const physical = stages?.enabled && stages.window?.clients?.length ? stages.window.physical : null;
-    const micros = value => value?.samples > 0 && Number.isFinite(value.worstNs) ? value.worstNs / 1000 : null;
-    return { time, load: health?.callbackCount ? physicalBlockPercent(health) : null,
-        delayed: health?.callbackCount ? health.delayedStartCount : null,
-        overruns: health?.callbackCount ? health.processingOverrunCount : null,
-        read: micros(physical?.clientRead), routing: micros(physical?.routing), copy: micros(physical?.outputCopy) };
+    if (stageKey !== previous[1] && stages?.enabled && stages.window?.clients?.length) {
+        const physical = stages.window.physical;
+        const micros = value => value?.samples > 0 && Number.isFinite(value.worstNs) ? value.worstNs / 1000 : null;
+        point.read = micros(physical?.clientRead);
+        point.routing = micros(physical?.routing);
+        point.copy = micros(physical?.outputCopy);
+    }
+    return point;
 }
 
 // Subscribe only while recording. A state refresh is not a new measurement window.
-export function usePerformanceSessions(running, format) {
+export function usePerformanceSessions(running, format, initialState) {
+    const previous = useRef();
     const [saved, setSaved] = useState(loadSessions);
     const [active, setActive] = useState(null);
     const [notice, setNotice] = useState('');
@@ -57,12 +71,14 @@ export function usePerformanceSessions(running, format) {
         if (!id) return;
         return engineClient.subscribeEvents(({ event, payload }) => {
             if (event !== 'audio.performance' || !payload) return;
+            const keys = windowKeys(payload);
+            const point = sample(payload, previous.current, keys);
+            previous.current = keys;
+            if (!Object.values(point).some(Number.isFinite)) return;
             const now = Date.now();
             setActive(current => {
                 if (current?.id !== id || current.samples.length >= 1800) return current;
-                const point = sample(payload, now - current.start);
-                if (!Object.keys(metrics).some(key => Number.isFinite(point[key]))) return current;
-                return { ...current, samples: [...current.samples, point] };
+                return { ...current, samples: [...current.samples, { time: now - current.start, ...point }] };
             });
         });
     }, [id]);
@@ -71,6 +87,7 @@ export function usePerformanceSessions(running, format) {
             stop('Recording ended because the engine stopped, the audio format changed or the sample limit was reached.');
     });
     const start = slot => {
+        previous.current = windowKeys(initialState);
         setNotice('');
         setActive({ id: slot, start: Date.now(), format, samples: [] });
     };
@@ -84,7 +101,7 @@ export function PerformanceSessions({ sessions, stagesEnabled }) {
     const [title, unit, color] = metrics[metric];
     const records = slots.map(id => active?.id === id ? active : saved[id]);
     const duration = Math.max(0, ...records.map(record => record?.samples.at(-1)?.time || 0));
-    const series = records.map(record => (record?.samples || []).map((s, i, samples) => ({
+    const series = records.map(record => (record?.samples || []).filter(s => s[metric] !== undefined).map((s, i, samples) => ({
         time: s.time, value: s[metric], breakLine: i > 0 && s.time - samples[i - 1].time > 7500
     })));
     const ceiling = Math.ceil(Math.max(1, ...series.flatMap(points => points.map(p => Number.isFinite(p.value) ? p.value : 0))));
