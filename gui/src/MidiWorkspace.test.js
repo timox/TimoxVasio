@@ -424,7 +424,11 @@ test('a synchronized cable stays editable when an endpoint is hidden', async () 
         await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
         expect(globalThis.__midiFlow.edges).toHaveLength(0);
         await act(async () => getByRole(view.container, 'button', { name: 'Connections…' }).click());
-        expect(getByRole(document.body, 'dialog').textContent).toContain('UM-ONE In → TimoxVasio');
+        const item = within(getByRole(document.body, 'dialog')).getByRole('button', { name: /UM-ONE In → TimoxVasio/ });
+        await act(async () => item.click());
+        expect(document.querySelector('[role="dialog"]')).toBeNull();
+        await act(async () => menuItem('Connection properties…').click());
+        expect(getByRole(document.body, 'dialog', { name: 'MIDI connection properties' })).toBeTruthy();
         expect(api.replaceMidiConfiguration).toHaveBeenCalledTimes(1);
     } finally { await view.unmount(); }
 });

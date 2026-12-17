@@ -170,8 +170,17 @@ export function withRoute(configuration, source, destination, now) {
     return { ...current, routes: [...current.routes, { id: newRouteId(current, now), source, destination, enabled: true }] };
 }
 
-export const withoutRoute = (configuration, routeId) =>
-    ({ ...configuration, routes: configuration.routes.filter(route => route.id !== routeId) });
+function usedBindings(bridge, routes) {
+    const ids = new Set(routes.flatMap(route => [route.source, route.destination]));
+    return bridge.ports.filter(port => ids.has(BRIDGE_PREFIX + port.id));
+}
+
+export function withoutRoute(configuration, routeId) {
+    const routes = configuration.routes.filter(route => route.id !== routeId);
+    const { bridge } = configuration;
+    if (!bridge) return { ...configuration, routes };
+    return { ...configuration, routes, bridge: { ...bridge, ports: usedBindings(bridge, routes) } };
+}
 
 export const withUpdatedRoute = (configuration, route) =>
     ({ ...configuration, routes: configuration.routes.map(item => item.id === route.id ? route : item) });
@@ -231,7 +240,7 @@ export function connectEndpoints(config, source, destination, ports) {
     if (config.routes.some(route => actualPort(bridge, route.source) === source &&
         actualPort(bridge, route.destination) === destination)) return config;
     if (!bridge?.enabled) return withRoute(config, source, destination);
-    const bindings = [...bridge.ports];
+    const bindings = usedBindings(bridge, config.routes);
     const bind = portId => {
         if (portId === ENGINE_CLOCK_PORT) return portId;
         const existing = bindings.find(binding => binding.portId === portId);

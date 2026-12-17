@@ -696,7 +696,12 @@ function MidiGraph({ api = getMidiClient(),
         {dialog?.kind === 'routes' && <Modal label="MIDI connections" onClose={() => setDialog(null)}>
             <p>Hiding a device leaves its connections unchanged.</p>
             {!routes.length && <p>No connections</p>}
-            {configuration.routes.map(route => <div key={route.id}><button type="button" onClick={() => setDialog({ kind: 'route', route })}>
+            {configuration.routes.map(route => <div key={route.id}><button type="button" aria-haspopup="menu"
+                onClick={event => {
+                    const { left, bottom } = event.currentTarget.getBoundingClientRect();
+                    setDialog(null);
+                    openMenu({ clientX: left, clientY: bottom }, 'edge', `route:${route.id}`);
+                }}>
                 {portLabel(route.source)} → {portLabel(route.destination)} · {route.destination.startsWith(BRIDGE_PREFIX) ? 'Audio sync' : 'Direct'}
                 {statusById[route.id]?.active ? '' : ' · Inactive'}</button></div>)}
         </Modal>}
