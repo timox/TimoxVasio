@@ -2,6 +2,8 @@
 
 [Français](MIDI_PATCHBAY.md) | [English](MIDI_PATCHBAY.en.md)
 
+Afficher un appareil ne crée aucune connexion. Si Ableton envoie directement à la SSL 12, TimoxVasio ne filtre ni ne recale ce trajet. Si vous ajoutez un trajet parallèle via TimoxVasio, seule cette copie suit les règles de la table. Pour éviter les doublons, choisissez un seul trajet.
+
 Le moteur relie des ports MIDI 1.0 entre eux, comme un patch bay matériel. Il s'appuie sur **Windows MIDI Services** (préversion 12) mais reste **exclusivement MIDI 1.0** : seuls les appareils MIDI 1.0 sont listés, les endpoints MIDI 2.0 sont ignorés, et seuls les messages MIDI 1.0 circulent. ASIO ne transporte pas le MIDI : ces ports sont distincts du pilote audio.
 
 ## TimoxVasio dans Windows

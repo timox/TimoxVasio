@@ -48,7 +48,7 @@ function Modal({ label, onClose, children }) {
     </div>, document.body);
 }
 
-function RouteDialog({ route, title, status, onSave, onDelete, onClose }) {
+function RouteDialog({ supportsRouteActions, route, title, status, onSave, onDelete, onClose }) {
     const [enabled, setEnabled] = useState(route.enabled !== false);
     const [deny, setDeny] = useState(route.action === 'deny');
     const [reclock, setReclock] = useState(route.reclock === true);
@@ -78,12 +78,12 @@ function RouteDialog({ route, title, status, onSave, onDelete, onClose }) {
     return <Modal label="MIDI connection properties" onClose={onClose}>
         <p className="hint">{title}</p>
         {status && <p className="hint">{formatRouteStatus(route, status)}</p>}
-        <label className="field">Filter action
+        {supportsRouteActions ? <label className="field">Filter action
             <select value={deny ? 'deny' : 'allow'} onChange={event => setDeny(event.target.value === 'deny')}>
                 <option value="allow">Allow only selected messages</option>
                 <option value="deny">Deny selected messages</option>
             </select>
-        </label>
+        </label> : <p className="hint">Update the MIDI module to use deny filters.</p>}
         <p className="hint">{deny ? 'Matches are dropped. Other messages pass through.' :
             'Only matches pass through. Other messages are dropped.'} This rule applies to this connection only.</p>
         <label className="checkbox"><input type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)} />
@@ -440,7 +440,12 @@ function MidiGraph({ api = getMidiClient(),
     }, [menu]);
 
     const configuration = useMemo(() => midi?.configuration || emptyConfiguration(), [midi?.configuration]);
+    const supportsRouteActions = midi?.supportsRouteActions === true;
     const apply = async next => {
+        if (!supportsRouteActions && next.routes?.some(route => route.action)) {
+            setError('Update the MIDI module to use route actions.');
+            return false;
+        }
         if (!api?.replaceMidiConfiguration) return false;
         setBusy(true);
         try {
@@ -743,7 +748,7 @@ function MidiGraph({ api = getMidiClient(),
             </table></div>}
             <p className="hint">Channels apply to channel messages only. Clock and transport are independent of channel.</p>
         </Modal>}
-        {dialog?.kind === 'route' && <RouteDialog route={dialog.route}
+        {dialog?.kind === 'route' && <RouteDialog route={dialog.route} supportsRouteActions={supportsRouteActions}
             status={statusById[dialog.route.id]}
             title={dialog.draft ? ['source', 'destination'].map(side =>
                 portLabel(actualPort(dialog.draft.bridge, dialog.route[side]))).join(' → ') :

@@ -1201,6 +1201,8 @@ bool testRouteActions() {
     state.endpoints.push_back({"timox-bridge", "TimoxVasio", "Virtual", {{0,"TimoxVasio",true,true}}});
     MidiPatchbay bay(std::make_unique<FakeBackend>(state), {}, {}, MidiPatchbay::Ports::ExistingOnly);
     CHECK(bay.Start().success);
+    bay.Refresh(false);
+    CHECK(state.open.empty() && state.sent.empty());
     MidiPatchbayConfiguration config;
     std::string error;
     CHECK(!midi_patchbay_json::Decode(R"({"virtualPorts":[],"routes":[

@@ -824,6 +824,7 @@
         "engineClock"
       ],
       "properties": {
+        "supportsRouteActions": { "type": "boolean", "description": "Send route.action only when true. Older modules support allow lists only." },
         "available": {
           "type": "boolean"
         },

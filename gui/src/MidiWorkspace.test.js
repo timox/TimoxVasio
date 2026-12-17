@@ -32,7 +32,7 @@ jest.mock('@xyflow/react', () => ({
 
 const NOW = 1_700_000_000_000;
 const document_ = (configuration, extra = {}) => ({
-    available: true, backend: 'windows-midi-services', error: null, configuration,
+    available: true, supportsRouteActions: true, backend: 'windows-midi-services', error: null, configuration,
     ports: [
         ...configuration.virtualPorts.map(port => ({ id: `midi:virtual:${port.id}`, name: port.name, kind: 'virtual',
             source: port.input !== false, destination: port.output !== false, online: true, open: true,
@@ -483,6 +483,20 @@ test('routing the existing engine clock never starts transport or doubles an exi
             source: 'midi:clock:engine', messages: ['clock'], reclock: false
         });
         expect(api.setMidiClock).not.toHaveBeenCalled();
+    } finally { await view.unmount(); }
+});
+
+test('an older MIDI module only offers allow lists', async () => {
+    const api = fakeApi(document_({ virtualPorts: [], routes: [] }, { supportsRouteActions: undefined }));
+    const view = await mount(api);
+    try {
+        await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
+        await act(async () => globalThis.__midiFlow.onConnect({
+            sourceHandle: 'out:midi:port:1:usb', targetHandle: 'in:midi:port:1:timox-bridge' }));
+        await act(async () => menuItem('Set message filter…').click());
+        const editor = within(getByRole(document.body, 'dialog'));
+        expect(editor.queryByRole('combobox', { name: 'Filter action' })).toBeNull();
+        expect(editor.getByText(/Update the MIDI module/)).toBeTruthy();
     } finally { await view.unmount(); }
 });
 

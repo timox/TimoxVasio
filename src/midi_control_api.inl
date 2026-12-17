@@ -52,7 +52,7 @@
                 {"dominantChannelMessages", route.dominantChannelMessages}, {"dominantChannelTie", route.dominantChannelTie}});
         auto configuration = Json::parse(midi_patchbay_json::Encode(snapshot.configuration));
         configuration.erase("version");
-        return Json{{"available", snapshot.available},
+        return Json{{"available", snapshot.available}, {"supportsRouteActions", true},
             {"backend", snapshot.backend.empty() ? Json(nullptr) : Json(snapshot.backend)},
             {"error", snapshot.error.empty() ? Json(nullptr) : Json(snapshot.error)},
             {"configuration", std::move(configuration)}, {"ports", std::move(ports)},
