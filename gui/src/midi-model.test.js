@@ -20,7 +20,7 @@ const midi = {
 };
 
 test('formats route health and processing details for the graph', () => {
-    expect(formatRouteStatus({ enabled: true, channels: [1, 2], messages: ['notes'], reclock: true },
+    expect(formatRouteStatus({ enabled: true, channels: [1, 2], messages: ['clock'], reclock: true },
         { active: true, forwarded: 1245, filtered: 12 })).toBe('Active · 1,245 messages · 12 filtered · channels 1–2 · reclocking');
     expect(formatRouteStatus({ enabled: false }, { active: false, forwarded: 0, filtered: 0 })).toBe('Disabled · 0 messages');
     expect(formatRouteStatus({ channels: [1, 2] }, { active: true, forwarded: 12, dominantChannel: 2 }))

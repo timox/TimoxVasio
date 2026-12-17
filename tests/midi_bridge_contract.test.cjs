@@ -44,3 +44,13 @@ test('TimoxVasio is a single bidirectional endpoint and loopback creation is dis
     config.routes[0].destination = 'midi:virtual:proof';
     assert.equal(validate(config), false);
 });
+
+test('route filters accept only explicit allow or deny actions', () => {
+    const config = configuration();
+    config.routes = [{ id: 'to-live', source: 'midi:port:1:usb-keys', destination: 'midi:port:1:timox-bridge',
+        channels: [4], messages: ['controlChange'] }];
+    for (const action of ['allow', 'deny', 'unknown', 0, null]) {
+        config.routes[0].action = action;
+        assert.equal(validate(config), action === 'allow' || action === 'deny');
+    }
+});

@@ -1,6 +1,6 @@
 import { MarkerType } from '@xyflow/react';
 import { inHandle, outHandle } from './MidiGraphNodes';
-import { isActive, portObservation } from './midi-model';
+import { isActive, portObservation, passesClock } from './midi-model';
 import { midiLinkStyle, midiPalette } from './midi-graph-appearance';
 import { cableColor } from './routing-appearance';
 import { readThemeNumber } from './theme/read-theme-token';
@@ -16,7 +16,7 @@ export function makeMidiGraphEdges({ routes, portOwner, portById, portLabel, sta
             const flowing = active && isActive(portObservation(portById.get(route.source) || {}, observations)
                 .activity?.lastUnixMs, now);
             const channel = (!routeStatus?.dominantChannelTie && routeStatus?.dominantChannel)
-                || (route.channels?.length === 1 ? route.channels[0] : null);
+                || (route.action !== 'deny' && route.channels?.length === 1 ? route.channels[0] : null);
             const block = blocks[from.id];
             const visual = cables[route.id];
             const palette = midiPalette(from.kind, block?.palette);
@@ -26,7 +26,7 @@ export function makeMidiGraphEdges({ routes, portOwner, portById, portLabel, sta
                 : visual?.color || visual?.variant !== undefined ? cableColor(palette, visual)
                     : synchronized ? 'var(--cable-midi-timed)' : 'var(--cable-midi)';
             const label = [visual?.label?.trim() || 'MIDI', disabled ? 'Disabled' : !active ? 'Inactive' : null,
-                synchronized && 'Audio sync', channel && `Ch ${channel}`, route.reclock && 'Reclocking'].filter(Boolean).join(' · ');
+                synchronized && 'Audio sync', channel && `Ch ${channel}`, route.action === 'deny' && 'Deny filter', route.reclock && passesClock(route) && 'Clock correction'].filter(Boolean).join(' · ');
             return { id: `route:${route.id}`, source: from.id, target: to.id, type: 'circuit',
                 sourceHandle: outHandle(route.source), targetHandle: inHandle(route.destination),
                 interactionWidth: readThemeNumber('--cable-hit-width'),

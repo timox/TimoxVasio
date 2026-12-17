@@ -18,6 +18,7 @@ try {
     if (!$state.capabilities.midiPatchbay) { throw "MIDI module unavailable: $($state.capabilities.midiModule)" }
     $snapshot = Invoke-RestMethod "$base/midi?observe=1" -TimeoutSec 15
     if ($null -eq $snapshot.configuration) { throw 'No snapshot from companion' }
+    if ($snapshot.supportsRouteActions -ne $true) { throw "Missing MIDI route actions" }
     $invalid = '{"virtualPorts":[{"id":"test","name":"Test"}],"routes":[]}'
     $response = Invoke-WebRequest "$base/midi/configuration" -Method Put -ContentType 'application/json' -Body $invalid -SkipHttpErrorCheck
     if ($response.StatusCode -ne 400 -or ($response.Content | ConvertFrom-Json).code -ne 'INVALID_MIDI_CONFIGURATION') {

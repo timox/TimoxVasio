@@ -89,3 +89,11 @@
     border-color: var(--accent-strong);
 }
 .midi-clock-outputs { display: grid; gap: var(--space-2); max-height: var(--length-200); overflow: auto; }
+
+.midi-dialog:has(.midi-rule-list) { width: min(var(--length-900), 100%); }
+.midi-rule-list { overflow-x: auto; }
+.midi-rule-list table { width: 100%; border-collapse: collapse; font-size: var(--text-control); }
+.midi-rule-list :is(th, td) { padding: var(--space-2); text-align: left; border-bottom: var(--length-1) solid var(--border-subtle); }
+.midi-rule-list th { background: var(--surface-inset); }
+.midi-rule-list td button { white-space: normal; text-align: left; }
+.midi-rule-list small { display: block; color: var(--text-secondary); }

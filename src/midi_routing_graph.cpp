@@ -24,7 +24,7 @@ bool MidiRoutingGraph::ValidateRoute(const MidiRoute& route, std::string& error)
         return false;
     }
     if (route.channelMask == 0) {
-        error = "MIDI route " + route.id + " must accept at least one channel";
+        error = "MIDI route " + route.id + " must select at least one channel";
         return false;
     }
     if (route.messages == 0 || (route.messages & ~static_cast<std::uint32_t>(midi_ump::AllCategories)) != 0) {
@@ -81,7 +81,7 @@ std::unique_ptr<MidiRoutingGraph> MidiRoutingGraph::Create(const std::vector<std
         if (!route.enabled || source == portIndices.end() || destination == portIndices.end()) continue;
         graph->active_[i] = true;
         graph->bySource_[source->second].push_back({i, destination->second,
-            route.channelMask, route.messages,
+            route.channelMask, route.AllowedTypes(), route.deny ? std::uint32_t(midi_ump::AllCategories) : 0u,
             route.outputChannel ? static_cast<int>(*route.outputChannel) : -1,
             route.transpose, route.reclock});
     }
@@ -113,11 +113,12 @@ void MidiRoutingGraph::ProcessMessage(std::size_t sourceIndex, const std::uint32
     const bool channelVoice = midi_ump::IsChannelVoice(word0);
     const bool hasNote = midi_ump::CarriesNoteNumber(word0);
 
-    std::array<std::uint32_t, 4> output{};
+    // System events have no channel and always use the selected type mask.
+    const auto channel = channelVoice ? (1u << midi_ump::Channel(word0)) : 0xFFFFu;
     for (const auto& route : routes) {
-        bool pass = (route.messages & category) != 0;
+        const auto allowed = (route.channelMask & channel) ? route.selectedTypes : route.otherTypes;
+        bool pass = (allowed & category) != 0;
         if (pass && category == midi_ump::Clock && route.reclock) continue;  // re-emitted on the card grid
-        if (pass && channelVoice) pass = (route.channelMask >> midi_ump::Channel(word0)) & 1u;
         std::uint32_t first = word0;
         if (pass && hasNote && route.transpose != 0) {
             const int note = static_cast<int>(midi_ump::NoteNumber(word0)) + route.transpose;
@@ -132,9 +133,8 @@ void MidiRoutingGraph::ProcessMessage(std::size_t sourceIndex, const std::uint32
         }
         if (channelVoice && route.outputChannel >= 0)
             first = midi_ump::WithChannel(first, static_cast<std::uint8_t>(route.outputChannel));
-        output[0] = first;
-        for (std::size_t i = 1; i < count; ++i) output[i] = words[i];
-        if (!sink.Send(route.destinationIndex, output.data(), count)) continue;
+        // Only single-word MIDI 1.0 channel messages can be rewritten.
+        if (!sink.Send(route.destinationIndex, first == word0 ? words : &first, count)) continue;
         forwarded_[route.routeIndex].fetch_add(1, std::memory_order_relaxed);
         if (channelVoice)
             channelForwarded_[route.routeIndex][midi_ump::Channel(word0)].fetch_add(1, std::memory_order_relaxed);

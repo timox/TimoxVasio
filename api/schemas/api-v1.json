@@ -318,6 +318,12 @@
           "type": "boolean",
           "default": true
         },
+        "action": {
+          "type": "string",
+          "enum": ["allow", "deny"],
+          "default": "allow",
+          "description": "Allow only matches, or deny matches and pass other MIDI 1.0 events on this route. System messages ignore the channel selection. Clock filtering precedes clock correction."
+        },
         "channels": {
           "type": "array",
           "items": {
@@ -328,7 +334,7 @@
           "minItems": 1,
           "maxItems": 16,
           "uniqueItems": true,
-          "description": "Accepted source channels for channel voice messages; default all."
+          "description": "Source channels matched by the action. Defaults to all channels."
         },
         "messages": {
           "type": "array",
@@ -362,7 +368,7 @@
               "nrpn"
             ]
           },
-          "description": "Accepted MIDI 1.0 categories; default all. Legacy groups remain valid: notes includes noteOff and noteOn, controlChange includes ordinaryControlChange, rpn and nrpn, systemCommon includes quarterFrame, songPosition, songSelect and tuneRequest, and systemRealtime includes clock, start, continue, stop, activeSensing and systemReset."
+          "description": "MIDI 1.0 categories matched by the action. Defaults to all types. Legacy groups remain valid: notes includes noteOff and noteOn, controlChange includes ordinaryControlChange, rpn and nrpn, systemCommon includes quarterFrame, songPosition, songSelect and tuneRequest, and systemRealtime includes clock, start, continue, stop, activeSensing and systemReset."
         },
         "outputChannel": {
           "oneOf": [
@@ -387,7 +393,7 @@
         "reclock": {
           "type": "boolean",
           "default": false,
-          "description": "Re-emit the source's timing clock (F8) on a regular grid in reference clock samples instead of forwarding each tick as it arrives. One tick out per tick in: the source tempo and beat position are kept, arrival jitter is removed. Without a running reference clock, ticks pass through. Ignored when the source is midi:clock:engine."
+          "description": "Re-emit the source's timing clock (F8) on a regular grid in reference clock samples instead of forwarding each tick as it arrives. Only allowed ticks are eligible. Without a running reference clock, direct routes pass ticks through and synchronized routes wait for audio. Ignored when the source is midi:clock:engine."
         }
       }
     },
@@ -818,6 +824,7 @@
         "engineClock"
       ],
       "properties": {
+        "supportsRouteActions": { "type": "boolean", "description": "Send route.action only when true. Older modules support allow lists only." },
         "available": {
           "type": "boolean"
         },

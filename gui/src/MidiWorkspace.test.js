@@ -32,7 +32,7 @@ jest.mock('@xyflow/react', () => ({
 
 const NOW = 1_700_000_000_000;
 const document_ = (configuration, extra = {}) => ({
-    available: true, backend: 'windows-midi-services', error: null, configuration,
+    available: true, supportsRouteActions: true, backend: 'windows-midi-services', error: null, configuration,
     ports: [
         ...configuration.virtualPorts.map(port => ({ id: `midi:virtual:${port.id}`, name: port.name, kind: 'virtual',
             source: port.input !== false, destination: port.output !== false, online: true, open: true,
@@ -137,6 +137,8 @@ test('drawing a cable creates a MIDI route and its context menu deletes it', asy
         expect(flow.isValidConnection({ sourceHandle: 'out:midi:port:1:timox-bridge', targetHandle: 'in:midi:port:1:timox-bridge' })).toBe(false);
         await act(async () => flow.onConnect({ source: 'midi-router', target: 'midi-device:usb',
             sourceHandle: 'out:midi:port:1:timox-bridge', targetHandle: 'in:midi:port:2:usb' }));
+        expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
+        await act(async () => menuItem('Allow all messages').click());
         const sent = api.replaceMidiConfiguration.mock.calls[0][0];
         expect(sent.routes).toEqual([expect.objectContaining({ source: 'midi:port:1:timox-bridge', destination: 'midi:port:2:usb', enabled: true })]);
         const edge = view.container.querySelector(`[data-flow-edge="route:${sent.routes[0].id}"]`);
@@ -418,6 +420,7 @@ test('a synchronized cable stays editable when an endpoint is hidden', async () 
         await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
         await act(async () => globalThis.__midiFlow.onConnect({
             sourceHandle: 'out:midi:port:1:usb', targetHandle: 'in:midi:port:1:timox-bridge' }));
+        await act(async () => menuItem('Allow all messages').click());
         expect(globalThis.__midiFlow.edges).toHaveLength(1);
         expect(globalThis.__midiFlow.edges[0]).toMatchObject({ source: 'midi-device:usb', target: 'midi-router' });
         expect(api.replaceMidiConfiguration.mock.calls[0][0].bridge.ports).toHaveLength(2);
@@ -480,5 +483,49 @@ test('routing the existing engine clock never starts transport or doubles an exi
             source: 'midi:clock:engine', messages: ['clock'], reclock: false
         });
         expect(api.setMidiClock).not.toHaveBeenCalled();
+    } finally { await view.unmount(); }
+});
+
+test('an older MIDI module only offers allow lists', async () => {
+    const api = fakeApi(document_({ virtualPorts: [], routes: [] }, { supportsRouteActions: undefined }));
+    const view = await mount(api);
+    try {
+        await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
+        await act(async () => globalThis.__midiFlow.onConnect({
+            sourceHandle: 'out:midi:port:1:usb', targetHandle: 'in:midi:port:1:timox-bridge' }));
+        await act(async () => menuItem('Set message filter…').click());
+        const editor = within(getByRole(document.body, 'dialog'));
+        expect(editor.queryByRole('combobox', { name: 'Filter action' })).toBeNull();
+        expect(editor.getByText(/Update the MIDI module/)).toBeTruthy();
+    } finally { await view.unmount(); }
+});
+
+test('denying controllers on channel 4 starts with the filter already applied', async () => {
+    const api = fakeApi(document_({ virtualPorts: [], routes: [] }));
+    const view = await mount(api);
+    try {
+        await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
+        await act(async () => globalThis.__midiFlow.onConnect({
+            sourceHandle: 'out:midi:port:1:usb', targetHandle: 'in:midi:port:1:timox-bridge' }));
+        await act(async () => menuItem('Set message filter…').click());
+        const editor = within(getByRole(document.body, 'dialog'));
+        await act(async () => Simulate.change(editor.getByRole('combobox', { name: 'Filter action' }), { target: { value: 'deny' } }));
+        await act(async () => dialogButton('Clock only').click());
+        expect(editor.getByRole('checkbox', { name: /Reclock/ }).disabled).toBe(true);
+        await act(async () => dialogButton('CC + RPN + NRPN').click());
+        await act(async () => dialogButton('Clear channel selection').click());
+        await act(async () => editor.getByRole('checkbox', { name: '4' }).click());
+        expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
+        await act(async () => dialogButton('Save').click());
+        expect(api.replaceMidiConfiguration).toHaveBeenCalledTimes(1);
+        expect(api.replaceMidiConfiguration.mock.calls[0][0].routes).toEqual([expect.objectContaining({
+            source: 'midi:port:1:usb', destination: 'midi:port:1:timox-bridge', action: 'deny',
+            messages: ['ordinaryControlChange', 'rpn', 'nrpn'], channels: [4]
+        })]);
+        await act(async () => getByRole(view.container, 'button', { name: 'Connections…' }).click());
+        const table = within(getByRole(document.body, 'table', { name: 'MIDI routing table' }));
+        expect(table.getByText('Deny')).toBeTruthy();
+        expect(table.getByText('Control change, RPN, NRPN')).toBeTruthy();
+        expect(table.getByText('Direct')).toBeTruthy();
     } finally { await view.unmount(); }
 });
