@@ -197,6 +197,18 @@ test('MIDI navigation is shown only when the engine advertises the patchbay', as
     }, { getMidi });
 });
 
+test('MIDI navigation follows companion startup and exit without reconnecting the engine', async () => {
+    await withClockApp({ ...state, capabilities: { midiModule: 'starting', midiPatchbay: false } }, async container => {
+        const notify = window.vasio.subscribeEvents.mock.calls[0][0];
+        for (const midiModule of ['running', 'stopped']) {
+            await act(async () => notify({ event: 'devices.changed', payload: {
+                midiModule, physicalDrivers: [], virtualDrivers: [], stereoPairs: []
+            } }));
+            expect(Boolean(applicationSections(container).queryByRole('button', { name: 'MIDI' }))).toBe(midiModule === 'running');
+        }
+    }, { getMidi: jest.fn() });
+});
+
 test('SSL 12 keeps its process check and direct control when switching sections', async () => {
     const getSsl360Processes = jest.fn().mockResolvedValue([]);
     const getSsl12State = jest.fn().mockResolvedValue({ status: 200, body: { enabled: false } });

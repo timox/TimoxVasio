@@ -6,6 +6,9 @@
   Var SSL12Option
   Var SSL12Selected
   Var SSL12PreviouslyInstalled
+  Var MidiOption
+  Var MidiSelected
+  Var MidiPreviouslyInstalled
   Var PwarOption
   Var PwarSelected
   Var PwarPreviouslyInstalled
@@ -35,6 +38,13 @@
   ${AndIf} ${FileExists} "$perMachineInstallationFolder\resources\ssl12\TimoxSsl12Module.exe"
     StrCpy $SSL12PreviouslyInstalled 1
     StrCpy $SSL12Selected ${BST_CHECKED}
+  ${EndIf}
+  StrCpy $MidiPreviouslyInstalled 0
+  StrCpy $MidiSelected ${BST_UNCHECKED}
+  ${If} $perMachineInstallationFolder != ""
+  ${AndIf} ${FileExists} "$perMachineInstallationFolder\resources\backend\midi\TimoxMidiModule.exe"
+    StrCpy $MidiPreviouslyInstalled 1
+    StrCpy $MidiSelected ${BST_CHECKED}
   ${EndIf}
   StrCpy $PwarPreviouslyInstalled 0
   StrCpy $PwarSelected ${BST_UNCHECKED}
@@ -138,16 +148,25 @@
     ${NSD_CreateCheckbox} 0 80u 100% 12u "C++ client SDK - headers, documentation and example sources"
     Pop $SdkOption
     ${NSD_SetState} $SdkOption $SdkSelected
-    ${NSD_CreateCheckbox} 0 96u 100% 12u "Virtual sound card - TimoxVasio speakers and microphone for Zoom, Discord, OBS"
+    ${If} $MidiPreviouslyInstalled == 1
+      StrCpy $1 "Keep MIDI routing and clock sync (requires Windows MIDI Services)"
+    ${Else}
+      StrCpy $1 "Install MIDI routing and clock sync (requires Windows MIDI Services)"
+    ${EndIf}
+    ${NSD_CreateCheckbox} 0 94u 100% 12u "$1"
+    Pop $MidiOption
+    ${NSD_SetState} $MidiOption $MidiSelected
+    ${NSD_CreateCheckbox} 0 108u 100% 12u "Virtual sound card - TimoxVasio speakers and microphone for Zoom, Discord, OBS"
     Pop $VirtualCardOption
     ${NSD_SetState} $VirtualCardOption $VirtualCardSelected
-    ${NSD_CreateLabel} 12u 109u 95% 26u "Installs USBip 0.9.8.1 (BSD-2, Microsoft-signed drivers) if it is missing. USB devices reset briefly and Windows asks for a restart at the end."
+    ${NSD_CreateLabel} 12u 121u 95% 22u "Installs USBip 0.9.8.1 (BSD-2, Microsoft-signed drivers) if it is missing. USB devices reset briefly and Windows asks for a restart at the end."
     Pop $0
     nsDialogs::Show
   FunctionEnd
 
   Function ssl12OptionsLeave
     ${NSD_GetState} $SSL12Option $SSL12Selected
+    ${NSD_GetState} $MidiOption $MidiSelected
     ${NSD_GetState} $PwarOption $PwarSelected
     ${NSD_GetState} $ConsoleOption $ConsoleSelected
     ${NSD_GetState} $SdkOption $SdkSelected
@@ -210,6 +229,31 @@
     SetOutPath "$INSTDIR\resources\ssl12"
     File "${PROJECT_DIR}\artifacts\backend\TimoxSsl12Module.exe"
     SetOutPath "$INSTDIR"
+  ${EndIf}
+  ClearErrors
+  ${If} $MidiSelected == ${BST_CHECKED}
+    SetOutPath "$INSTDIR\resources\backend\midi"
+    File "${PROJECT_DIR}\artifacts\backend\TimoxMidiModule.exe"
+    File "${PROJECT_DIR}\artifacts\backend\Windows.Devices.Midi2.dll"
+    File "${PROJECT_DIR}\artifacts\backend\Windows.Devices.Midi2.pri"
+    SetOutPath "$INSTDIR"
+  ${Else}
+    Delete "$INSTDIR\resources\backend\midi\TimoxMidiModule.exe"
+    Delete "$INSTDIR\resources\backend\midi\Windows.Devices.Midi2.dll"
+    Delete "$INSTDIR\resources\backend\midi\Windows.Devices.Midi2.pri"
+    RMDir "$INSTDIR\resources\backend\midi"
+    ClearErrors
+    ${If} ${FileExists} "$INSTDIR\resources\backend\midi\TimoxMidiModule.exe"
+    ${OrIf} ${FileExists} "$INSTDIR\resources\backend\midi\Windows.Devices.Midi2.dll"
+    ${OrIf} ${FileExists} "$INSTDIR\resources\backend\midi\Windows.Devices.Midi2.pri"
+      SetErrors
+    ${EndIf}
+  ${EndIf}
+  ${If} ${Errors}
+    ${IfNot} ${Silent}
+      MessageBox MB_ICONSTOP "Unable to install or remove the MIDI module. Close TimoxVasio and try again."
+    ${EndIf}
+    Abort
   ${EndIf}
   ClearErrors
   ${If} $PwarSelected == ${BST_CHECKED}

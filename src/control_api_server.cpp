@@ -1111,8 +1111,12 @@ struct ControlApiServer::Impl {
     }
 
     Json driversJson() const {
-        return Json{{"physicalDrivers", physicalDriversJson()}, {"virtualDrivers", virtualDriversJson()},
+        Json inventory{{"physicalDrivers", physicalDriversJson()}, {"virtualDrivers", virtualDriversJson()},
             {"stereoPairs", stereoPairsJson()}};
+#if defined(TIMOX_MIDI_COMPANION)
+        inventory["midiModule"] = module ? module->State() : "absent";
+#endif
+        return inventory;
     }
 
     Json stereoPairsJson() const {

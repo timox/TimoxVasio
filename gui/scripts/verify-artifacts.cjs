@@ -8,6 +8,7 @@ const required = [
     'artifacts/backend/TimoxSsl12Module.exe'
 ];
 const optionalRuntime = [
+    'artifacts/backend/TimoxMidiModule.exe',
     'artifacts/backend/Windows.Devices.Midi2.dll',
     'artifacts/backend/Windows.Devices.Midi2.pri'
 ];
@@ -18,15 +19,24 @@ function verify(root, packaged = false) {
         require('./release-metadata.cjs').checkEngine(root, lock);
         require('./release-metadata.cjs').checkPwar(root, lock);
     }
-    const runtimeFiles = lock.release?.engine.windowsMidiServices ? optionalRuntime : [];
-    for (const name of [...required, ...runtimeFiles]) {
+    const moduleInfo = lock.release?.midiModule;
+    const midi = lock.artifacts.find(item => item.component === 'midi');
+    if (lock.release && (!moduleInfo?.optional || moduleInfo.defaultSelected !== false || moduleInfo.protocol !== 1 ||
+        !lock.release.engine.windowsMidiServices || moduleInfo.version !== lock.release.engine.version ||
+        moduleInfo.revision !== lock.release.engine.revision || midi?.revision !== moduleInfo.revision ||
+        midi.path !== optionalRuntime[0] || moduleInfo.executable !== path.basename(midi.path)))
+        throw new Error('Missing or incompatible optional MIDI module');
+    for (const name of [...required, ...(lock.release ? optionalRuntime : [])]) {
         const item = lock.artifacts.find(entry => entry.path === name);
         if (!item?.revision || !/^[a-f0-9]{64}$/.test(item.sha256 || '')) throw new Error(`Unpinned artifact: ${name}`);
         const file = path.join(root, name);
         if (hash(file) !== item.sha256) throw new Error(`Artifact hash mismatch: ${name}`);
         if (packaged && name.startsWith('artifacts/backend/')) {
             const packagedPath = path.join(root, 'dist/win-unpacked/resources/backend', path.basename(name));
-            if (path.basename(name) === 'PwarAsioClient.exe') {
+            if (optionalRuntime.includes(name)) {
+                if (fs.existsSync(packagedPath) || fs.existsSync(path.join(path.dirname(packagedPath), 'midi', path.basename(name))))
+                    throw new Error('MIDI payload must only be installed by the optional NSIS section');
+            } else if (path.basename(name) === 'PwarAsioClient.exe') {
                 if (fs.existsSync(packagedPath)) throw new Error('Unconditional PWAR payload must not appear in the unpacked application');
             } else if (path.basename(name) !== 'TimoxSsl12Module.exe' && hash(packagedPath) !== item.sha256) {
                 throw new Error(`Packaged artifact hash mismatch: ${name}`);

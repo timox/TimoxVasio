@@ -7,6 +7,7 @@ on:
       - scripts/prepare-midi-sdk.ps1
       - src/**
       - tests/midi_module_tests.cpp
+      - tests/midi_module_smoke.ps1
       - include/**
       - cmake/**
       - CMakeLists.txt
@@ -65,6 +66,7 @@ jobs:
           ./MidiModuleTests.exe invalid
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Move-Item -Force original.pri midi/Windows.Devices.Midi2.pri
+          & "$env:GITHUB_WORKSPACE/tests/midi_module_smoke.ps1"
       - uses: actions/upload-artifact@v4
         with:
           name: TimoxVasio-engine

@@ -181,7 +181,10 @@ export function EngineClientProvider({ applicationProductName, children }) {
                 setApiState(current => current && ({ ...current, ...message.payload }));
             if (message.event === 'devices.changed') {
                 updateMeterTopology(message.payload);
-                setApiState(current => current && ({ ...current, ...message.payload }));
+                const { midiModule, ...inventory } = message.payload;
+                setApiState(current => current && ({ ...current, ...inventory,
+                    ...(midiModule && { capabilities: { ...current.capabilities, midiModule, midiPatchbay: midiModule === 'running' } })
+                }));
             }
             if (message.event === 'supervision.observations')
                 setApiState(current => mergeClientObservations(current, message.payload));
