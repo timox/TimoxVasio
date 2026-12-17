@@ -44,6 +44,10 @@ import { blockPeriod, callbackBlockPercent, clientChannelEndpoints, describeEndp
     isPhysicalEndpoint, physicalBlockPercent, softwareClockLimits, suggestedBufferSizes } from './audio-capabilities';
 const { configurationFromState } = require('./api-contract');
 const openApiDocument = require('./openapi-spec.generated');
+const midiModuleLabels = {
+    absent: 'Non installé', starting: 'Démarrage…', running: 'Actif', stopped: 'Arrêté',
+    invalid: 'Fichiers incompatibles ou incomplets', unavailable: 'Échec du démarrage'
+};
 const setupTabs = { asio: 'ASIO', clock: 'Clock', wasapi: 'WASAPI', diagnostic: 'Diagnostic' };
 const applicationProductName = process.env.REACT_APP_PRODUCT_NAME || 'TimoxVasio';
 function App() {
@@ -709,6 +713,9 @@ function App() {
                             {component.revision && <code title={component.revision}>révision {component.revision.slice(0, 8)}</code>}
                         </article>)}
                     </div>
+                    {apiState?.capabilities?.midiModule && <p className="hint" role="status">
+                        Module MIDI · {midiModuleLabels[apiState.capabilities.midiModule]}
+                    </p>}
                     <dl className="about-contracts"><div><dt>Version GUI</dt><dd>{releaseInfo.product.version}</dd></div><div><dt>API requise</dt><dd>{releaseInfo.apiVersion}</dd></div></dl>
                 </section>
             </main> : activeView === 'ssl12' ? null

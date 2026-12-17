@@ -5,7 +5,9 @@
 #include "wasapi_audition.h"
 #include "wasapi_master.h"
 #include "control_api_server.h"
-#if defined(TIMOX_ENGINE_MIDI)
+#if defined(TIMOX_MIDI_COMPANION)
+#include "midi_module.h"
+#elif defined(TIMOX_ENGINE_MIDI)
 #include "midi_patchbay.h"
 #endif
 #include "native_audio_api.h"
@@ -612,7 +614,9 @@ struct ControlApiServer::Impl {
     ConnectionRecoveryStore connectionRecovery;
     std::atomic<std::uint64_t> connectionRecoveryRevision{0};
     EngineDiagnostics& diagnostics;
-#if defined(TIMOX_ENGINE_MIDI)
+#if defined(TIMOX_MIDI_COMPANION)
+    MidiModuleHost* module = nullptr;
+#elif defined(TIMOX_ENGINE_MIDI)
     MidiPatchbay* midi = nullptr;
 #endif
     std::function<void()> stopRequest;
@@ -1107,8 +1111,12 @@ struct ControlApiServer::Impl {
     }
 
     Json driversJson() const {
-        return Json{{"physicalDrivers", physicalDriversJson()}, {"virtualDrivers", virtualDriversJson()},
+        Json inventory{{"physicalDrivers", physicalDriversJson()}, {"virtualDrivers", virtualDriversJson()},
             {"stereoPairs", stereoPairsJson()}};
+#if defined(TIMOX_MIDI_COMPANION)
+        inventory["midiModule"] = module ? module->State() : "absent";
+#endif
+        return inventory;
     }
 
     Json stereoPairsJson() const {
@@ -1344,7 +1352,11 @@ struct ControlApiServer::Impl {
         describeRoutePorts(state.configuredRoutes);
         describeRoutePorts(state.routes);
         Json capabilities{{"wasapiProcessLoopback", supportsWasapiProcessLoopback()}, {"routing", routingCapabilities()}};
-#if defined(TIMOX_ENGINE_MIDI)
+#if defined(TIMOX_MIDI_COMPANION)
+        const std::string moduleState = module ? module->State() : "absent";
+        capabilities["midiModule"] = moduleState;
+        capabilities["midiPatchbay"] = moduleState == "running";
+#elif defined(TIMOX_ENGINE_MIDI)
         capabilities["midiPatchbay"] = midi != nullptr;
 #endif
         Json result{{"apiVersion", "2.0"}, {"configurationRevision", state.configurationRevision},
@@ -2199,7 +2211,23 @@ struct ControlApiServer::Impl {
         });
     }
 
-#if defined(TIMOX_ENGINE_MIDI)
+#if defined(TIMOX_MIDI_COMPANION)
+    void configureMidiRoutes() {
+        auto forward = [this](const httplib::Request& request, httplib::Response& response) {
+            setCors(request, response);
+            Json params = Json::array();
+            for (const auto& param : request.params) params.push_back(Json::array({param.first, param.second}));
+            const Json command{{"path", request.path}, {"params", std::move(params)}, {"body", request.body}};
+            std::string body;
+            response.status = module ? module->Request(command.dump(), body) : 503;
+            if (body.empty()) body = Json{{"code", "MIDI_UNAVAILABLE"}, {"message", "MIDI module unavailable"}}.dump();
+            response.set_content(std::move(body), "application/json; charset=utf-8");
+        };
+        server.Get("/api/v1/midi", forward);
+        for (const auto* path : {"/api/v1/midi/configuration", "/api/v1/midi/clock", "/api/v1/midi/clock/learn"})
+            server.Put(path, forward);
+    }
+#elif defined(TIMOX_ENGINE_MIDI)
 #include "midi_control_api.inl"
 #endif
 
@@ -2415,7 +2443,7 @@ struct ControlApiServer::Impl {
             }
         });
         configureProfileRoutes();
-#if defined(TIMOX_ENGINE_MIDI)
+#if defined(TIMOX_ENGINE_MIDI) || defined(TIMOX_MIDI_COMPANION)
         configureMidiRoutes();
 #endif
         const auto optionsHandler = [](const httplib::Request& request, httplib::Response& response) {
@@ -2442,7 +2470,7 @@ struct ControlApiServer::Impl {
         server.Options("/api/v1/pwar", optionsHandler);
         server.Options("/api/v1/virtual-sound-card", optionsHandler);
         server.Options("/api/v1/diagnostics", optionsHandler);
-#if defined(TIMOX_ENGINE_MIDI)
+#if defined(TIMOX_ENGINE_MIDI) || defined(TIMOX_MIDI_COMPANION)
         for (const auto* route : {"/api/v1/midi", "/api/v1/midi/configuration", "/api/v1/midi/clock", "/api/v1/midi/clock/learn"})
             server.Options(route, optionsHandler);
 #endif
@@ -2629,7 +2657,11 @@ ControlApiServer::ControlApiServer(VasioClientManager& clients, AudioController&
     : impl_(std::make_unique<Impl>(clients, controller, diagnostics, std::move(stopRequest))) {}
 ControlApiServer::~ControlApiServer() = default;
 
-#if defined(TIMOX_ENGINE_MIDI)
+#if defined(TIMOX_MIDI_COMPANION)
+void ControlApiServer::AttachMidiModule(MidiModuleHost* module) noexcept {
+    impl_->module = module;
+}
+#elif defined(TIMOX_ENGINE_MIDI)
 void ControlApiServer::AttachMidiPatchbay(MidiPatchbay* patchbay) noexcept {
     impl_->midi = patchbay;
 }

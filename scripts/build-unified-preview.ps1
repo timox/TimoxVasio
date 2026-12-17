@@ -1,8 +1,7 @@
 param(
     [string]$BuildRoot,
     [switch]$Package,
-    [switch]$UsePinnedDriver,
-    [switch]$MidiQualification
+    [switch]$UsePinnedDriver
 )
 
 $ErrorActionPreference = 'Stop'
@@ -10,7 +9,6 @@ $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $gui = Join-Path $repo 'gui'
 $lockPath = Join-Path $gui 'artifacts.lock.json'
 $lock = Get-Content -LiteralPath $lockPath -Raw | ConvertFrom-Json
-$midiOptions = @('-DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF')
 
 $revision = (& git -C $repo rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0) { throw 'Cannot identify the monorepo revision.' }
@@ -37,18 +35,14 @@ function Invoke-Checked([string]$Exe, [string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "$Exe failed with exit code $LASTEXITCODE" }
 }
 
-if ($MidiQualification) {
-    $version = (Get-Content -LiteralPath (Join-Path $gui 'package.json') -Raw | ConvertFrom-Json).version
-    if ($Package -and $version -notmatch '-alpha\.\d+$') { throw 'MIDI qualification packages require an alpha version.' }
-    & (Join-Path $PSScriptRoot 'prepare-midi-sdk.ps1')
-    $cpp = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/cppwinrt.exe" |
-        Sort-Object FullName -Descending | Select-Object -First 1
-    if (!$cpp) { throw 'Missing Windows SDK cppwinrt' }
-    $midiOptions = @('-DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=ON',
-        "-DTIMOX_CPPWINRT=$($cpp.FullName)",
-        "-DTIMOX_MIDI2_WINMD=$repo/build/midi-sdk/ref/native/Windows.Devices.Midi2.winmd",
-        "-DTIMOX_MIDI2_RUNTIME_DIR=$repo/build/midi-sdk/runtimes/win-x64/native")
-}
+& (Join-Path $PSScriptRoot 'prepare-midi-sdk.ps1')
+$cpp = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/cppwinrt.exe" |
+    Sort-Object FullName -Descending | Select-Object -First 1
+if (!$cpp) { throw 'Missing Windows SDK cppwinrt' }
+$midiOptions = @('-DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=ON', '-DTIMOX_MIDI_COMPANION=ON',
+    "-DTIMOX_CPPWINRT=$($cpp.FullName)",
+    "-DTIMOX_MIDI2_WINMD=$repo/build/midi-sdk/ref/native/Windows.Devices.Midi2.winmd",
+    "-DTIMOX_MIDI2_RUNTIME_DIR=$repo/build/midi-sdk/runtimes/win-x64/native")
 
 $pwarBuild = Join-Path $build 'pwar'
 $engineBuild = Join-Path $repo 'build_codex_110'
@@ -97,31 +91,23 @@ foreach ($name in @('openapi-v1.json', 'schemas\api-v1.json')) {
     Copy-Item -LiteralPath (Join-Path $repo "api\$name") -Destination (Join-Path $gui "api\$name") -Force
 }
 $receipt = Get-Content -LiteralPath (Join-Path $backend 'engine-build.json') -Raw | ConvertFrom-Json
-if ($receipt.windowsMidiServices -isnot [bool] -or $receipt.windowsMidiServices -ne $MidiQualification.IsPresent) {
-    throw 'Engine MIDI capability does not match the requested build profile.'
+if ($receipt.windowsMidiServices -isnot [bool] -or !$receipt.windowsMidiServices) {
+    throw 'Missing Windows MIDI Services support.'
 }
-$lock.release.engine.windowsMidiServices = $receipt.windowsMidiServices
-if (-not $lock.release.engine.windowsMidiServices) {
-    $openApiPath = Join-Path $gui 'api\openapi-v1.json'
-    $openApi = Get-Content -LiteralPath $openApiPath -Raw | ConvertFrom-Json
-    foreach ($route in @('/api/v1/midi', '/api/v1/midi/configuration', '/api/v1/midi/clock', '/api/v1/midi/clock/learn')) {
-        $openApi.paths.PSObject.Properties.Remove($route)
+$lock.release.engine.windowsMidiServices = $true
+$lock.release | Add-Member -NotePropertyName midiModule -NotePropertyValue ([pscustomobject]@{
+    optional = $true; defaultSelected = $false; executable = 'TimoxMidiModule.exe'
+    version = $receipt.version; revision = $revision; protocol = 1
+}) -Force
+$midiDir = Join-Path $engineBuild 'Release/midi'
+Copy-Item -LiteralPath (Join-Path $midiDir 'TimoxMidiModule.exe') -Destination $backend -Force
+foreach ($runtime in $lock.artifacts | Where-Object component -eq 'midi-runtime') {
+    if ((Get-FileHash (Join-Path $midiDir (Split-Path $runtime.path -Leaf))).Hash -ne $runtime.sha256) {
+        throw 'Companion runtime does not match the pinned SDK.'
     }
-    foreach ($name in @('MidiPatchbay', 'MidiConfiguration')) {
-        $openApi.components.schemas.PSObject.Properties.Remove($name)
-    }
-    [IO.File]::WriteAllText($openApiPath, (($openApi | ConvertTo-Json -Depth 100) + "`n"), [Text.UTF8Encoding]::new($false))
-    $schemaPath = Join-Path $gui 'api\schemas\api-v1.json'
-    $schema = Get-Content -LiteralPath $schemaPath -Raw | ConvertFrom-Json
-    $schema.oneOf = @($schema.oneOf | Where-Object { $_.'$ref' -notmatch '#/definitions/midi' })
-    foreach ($name in @($schema.definitions.PSObject.Properties.Name | Where-Object { $_ -like 'midi*' })) {
-        $schema.definitions.PSObject.Properties.Remove($name)
-    }
-    [IO.File]::WriteAllText($schemaPath, (($schema | ConvertTo-Json -Depth 100) + "`n"), [Text.UTF8Encoding]::new($false))
-    Copy-Item -LiteralPath $openApiPath -Destination (Join-Path $engineBuild 'Release\openapi-v1.json') -Force
-    Copy-Item -LiteralPath $schemaPath -Destination (Join-Path $engineBuild 'Release\schemas\api-v1.json') -Force
 }
 $files = @(
+    @{ Path = 'artifacts/backend/TimoxMidiModule.exe'; Component = 'midi' },
     @{ Path = 'artifacts/driver/TimoxVasio.dll'; Component = 'driver' },
     @{ Path = 'artifacts/backend/TimoxVirtualAsioEngine.exe'; Component = 'engine' },
     @{ Path = 'artifacts/backend/TimoxSsl12Module.exe'; Component = 'ssl12' },
@@ -141,6 +127,7 @@ foreach ($file in $files) {
     $item.sourcePath = switch ($file.Component) {
         'driver' { 'build_driver_110/Release/TimoxVasio.dll' }
         'engine' { 'build_codex_110/Release/TimoxVirtualAsioEngine.exe' }
+        'midi' { 'build_codex_110/Release/midi/TimoxMidiModule.exe' }
         'ssl12' { 'build_codex_110/Release/TimoxSsl12Module.exe' }
         'pwar' { "$relativeBuildRoot/pwar/Release/PwarAsioClient.exe" }
     }

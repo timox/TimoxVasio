@@ -110,8 +110,21 @@ bool testConcurrentPublishUpdateAndRead() {
     return true;
 }
 
+bool testAnchorExpiry() {
+    AudioTimebase clock;
+    clock.Begin(48000, AudioTimebaseSource::Asio);
+    clock.Publish(0, 1000000000);
+    CHECK(clock.Update(1001000000).referenceRunning);
+    CHECK(!clock.Update(1600000000).referenceRunning);
+    clock.Publish(29000, 1604000000);
+    CHECK(clock.Update(1605000000).referenceRunning);
+    clock.End();
+    CHECK(!clock.Update(1606000000).referenceRunning);
+    return true;
+}
+
 int main() {
-    bool ok = true;
+    bool ok = testAnchorExpiry();
     ok &= testMeasuresCardDriftAgainstHostClock();
     ok &= testRestartForgetsThePreviousCard();
     ok &= testDropoutsDoNotLookLikeDrift();

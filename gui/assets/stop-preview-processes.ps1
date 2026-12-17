@@ -6,6 +6,7 @@ $executables = @(
     'TimoxVasio.exe',
     'bin\TimoxConsole.exe',
     'resources\backend\TimoxVirtualAsioEngine.exe',
+    'resources\backend\midi\TimoxMidiModule.exe',
     'resources\backend\PwarAsioClient.exe',
     'resources\ssl12\TimoxSsl12Module.exe'
 )

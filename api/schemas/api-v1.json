@@ -1302,7 +1302,7 @@
       "properties": {
         "apiVersion": { "enum": ["2.0"] },
         "configurationRevision": { "type": "integer", "minimum": 0 },
-        "capabilities": { "type": "object", "properties": { "wasapiProcessLoopback": { "type": "boolean", "description": "Whether the engine can create a separate graph source from one Windows process tree's shared audio." }, "midiPatchbay": { "type": "boolean", "description": "Whether the engine exposes the optional MIDI patchbay API." }, "routing": { "$ref": "#/definitions/routingCapabilities" } }, "additionalProperties": false },
+        "capabilities": { "type": "object", "properties": { "wasapiProcessLoopback": { "type": "boolean", "description": "Whether the engine can create a separate graph source from one Windows process tree's shared audio." }, "midiModule": { "type": "string", "enum": ["absent", "starting", "running", "stopped", "invalid", "unavailable"] }, "midiPatchbay": { "type": "boolean", "description": "Whether the engine exposes the optional MIDI patchbay API." }, "routing": { "$ref": "#/definitions/routingCapabilities" } }, "additionalProperties": false },
         "routeEndpoints": {"type":"object","description":"Metadata for active or saved route ports, including absent devices and clients.","additionalProperties":{"$ref":"#/definitions/routingEndpointMetadata"}},
         "engine": { "$ref": "#/definitions/engine" },
         "physicalDrivers": { "type": "array", "items": { "$ref": "#/definitions/physicalDriver" } },
@@ -1410,6 +1410,7 @@
       "type": "object",
       "required": ["physicalDrivers", "virtualDrivers", "stereoPairs"],
       "properties": {
+        "midiModule": { "type": "string", "enum": ["absent", "starting", "running", "stopped", "invalid", "unavailable"] },
         "physicalDrivers": { "type": "array", "items": { "$ref": "#/definitions/physicalDriver" } },
         "virtualDrivers": { "type": "array", "items": { "$ref": "#/definitions/virtualDriver" } },
         "stereoPairs": { "type": "array", "items": { "$ref": "#/definitions/stereoPair" } }
