@@ -18,7 +18,7 @@ import {
     BRIDGE_PREFIX, validMidiRoute, ENGINE_CLOCK_PORT, MESSAGE_CATEGORIES, MIDI_CHANNELS,
     referenceClockLabel, midiPortUsageTags, midiEndpointBadge, emptyConfiguration, actualPort, connectEndpoints, liveMidiPort, midiMap,
     formatBpm, formatMidiWords, formatRouteStatus, loadLayout, observationsByPort, portObservation, routeStatusById,
-    saveLayout, selectedMidiMessages, withRoute, withUpdatedRoute, withoutRoute
+    saveLayout, selectedMidiMessages, passesClock, ruleSummary, clockTreatment, withRoute, withUpdatedRoute, withoutRoute
 } from './midi-model';
 
 function Modal({ label, onClose, children }) {
@@ -50,10 +50,12 @@ function Modal({ label, onClose, children }) {
 
 function RouteDialog({ route, title, status, onSave, onDelete, onClose }) {
     const [enabled, setEnabled] = useState(route.enabled !== false);
+    const [deny, setDeny] = useState(route.action === 'deny');
     const [reclock, setReclock] = useState(route.reclock === true);
     const fromEngineClock = route.source === ENGINE_CLOCK_PORT;
     const [channels, setChannels] = useState(() => new Set(route.channels || MIDI_CHANNELS));
     const [messages, setMessages] = useState(() => selectedMidiMessages(route.messages));
+    const allowTick = messages.has('clock') !== deny;
     const [outputChannel, setOutputChannel] = useState(route.outputChannel ?? '');
     const [transpose, setTranspose] = useState(route.transpose ?? 0);
     const toggle = (setter, value) => setter(current => {
@@ -69,20 +71,29 @@ function RouteDialog({ route, title, status, onSave, onDelete, onClose }) {
         if (messages.size < MESSAGE_CATEGORIES.length) next.messages = MESSAGE_CATEGORIES.map(([id]) => id).filter(id => messages.has(id));
         if (outputChannel !== '') next.outputChannel = Number(outputChannel);
         if (Number(transpose) !== 0) next.transpose = Number(transpose);
-        if (reclock && !fromEngineClock) next.reclock = true;
+        if (deny) next.action = 'deny';
+        if (allowTick && reclock && !fromEngineClock) next.reclock = true;
         onSave(next);
     };
     return <Modal label="MIDI connection properties" onClose={onClose}>
         <p className="hint">{title}</p>
-        <p className="hint">{formatRouteStatus(route, status || { active: false })}</p>
+        {status && <p className="hint">{formatRouteStatus(route, status)}</p>}
+        <label className="field">Filter action
+            <select value={deny ? 'deny' : 'allow'} onChange={event => setDeny(event.target.value === 'deny')}>
+                <option value="allow">Allow only selected messages</option>
+                <option value="deny">Deny selected messages</option>
+            </select>
+        </label>
+        <p className="hint">{deny ? 'Matches are dropped. Other messages pass through.' :
+            'Only matches pass through. Other messages are dropped.'} This rule applies to this connection only.</p>
         <label className="checkbox"><input type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)} />
             Connection enabled</label>
-        {!fromEngineClock && <label className="checkbox"><input type="checkbox" checked={reclock}
+        {!fromEngineClock && <label className="checkbox"><input type="checkbox" checked={allowTick && reclock} disabled={!allowTick}
             onChange={event => setReclock(event.target.checked)} />
-            Reclock on the reference clock: re-emit clock ticks on a regular grid in reference clock samples (removes jitter, keeps the source tempo)</label>}
+            Reclock MIDI ticks using the audio reference when available</label>}
         <fieldset className="midi-channel-grid"><legend>Source channels</legend>
             <div className="midi-filter-controls">
-                <button type="button" onClick={() => setChannels(new Set(MIDI_CHANNELS))}>Allow all channels</button>
+                <button type="button" onClick={() => setChannels(new Set(MIDI_CHANNELS))}>Select all channels</button>
                 <button type="button" onClick={() => setChannels(new Set())}>Clear channel selection</button>
             </div>
             {MIDI_CHANNELS.map(channel =>
@@ -92,23 +103,30 @@ function RouteDialog({ route, title, status, onSave, onDelete, onClose }) {
         </fieldset>
         <fieldset className="midi-message-grid"><legend>Messages</legend>
             <div className="midi-filter-controls">
-                <button type="button" onClick={() => setMessages(selectedMidiMessages())}>Allow all messages</button>
+                <button type="button" onClick={() => setMessages(selectedMidiMessages())}>Select all messages</button>
                 <button type="button" onClick={() => setMessages(new Set())}>Clear message selection</button>
+                <button type="button" onClick={() => setMessages(selectedMidiMessages(['notes']))}>Notes only</button>
+                <button type="button" onClick={() => setMessages(selectedMidiMessages(['controlChange']))}>CC + RPN + NRPN</button>
+                <button type="button" onClick={() => setMessages(selectedMidiMessages(['clock']))}>Clock only</button>
+                <button type="button" onClick={() => setMessages(selectedMidiMessages(['start', 'continue', 'stop']))}>Transport only</button>
             </div>
             {MESSAGE_CATEGORIES.map(([id, label]) =>
                 <label key={id}><input type="checkbox" checked={messages.has(id)}
                     onChange={() => toggle(setMessages, id)} />{label}</label>)}
         </fieldset>
-        <label className="field">Send on channel
-            <select value={outputChannel} onChange={event => setOutputChannel(event.target.value)}>
-                <option value="">Unchanged</option>
-                {MIDI_CHANNELS.map(channel => <option key={channel} value={channel}>{channel}</option>)}
-            </select></label>
-        <label className="field">Transpose (semitones)
-            <input type="number" min="-127" max="127" value={transpose} onChange={event => setTranspose(event.target.value)} /></label>
+        <details open={route.outputChannel != null || !!route.transpose}>
+            <summary>Output channel and transposition</summary>
+            <label className="field">Send on channel
+                <select value={outputChannel} onChange={event => setOutputChannel(event.target.value)}>
+                    <option value="">Unchanged</option>
+                    {MIDI_CHANNELS.map(channel => <option key={channel} value={channel}>{channel}</option>)}
+                </select></label>
+            <label className="field">Transpose (semitones)
+                <input type="number" min="-127" max="127" value={transpose} onChange={event => setTranspose(event.target.value)} /></label>
+        </details>
         {!valid && <p className="midi-dialog-error">Select at least one channel and one message type. Transpose must be between −127 and 127 semitones.</p>}
         <div className="dialog-actions">
-            <button type="button" className="danger" onClick={onDelete}>Delete connection</button>
+            {onDelete && <button type="button" className="danger" onClick={onDelete}>Delete connection</button>}
             <button type="button" onClick={onClose}>Cancel</button>
             <button type="button" className="primary" disabled={!valid} onClick={save}>Save</button>
         </div>
@@ -140,12 +158,12 @@ function ClockOutputs({ midi, configuration, reference, engineClock, busy, error
     const simulated = source === ENGINE_CLOCK_PORT;
     const manual = engineClock && (!engineClock.mode || engineClock.mode === 'manual');
     const ready = simulated ? manual && reference?.source && reference.source !== 'none'
-        : detected?.clock.bpm > 0 && !detected.clock.echoSuspected && reference?.source === 'asio';
-    const label = port => [port.endpointName, port.name].filter(Boolean).join(' · ');
+        : detected?.clock.bpm > 0 && !detected.clock.echoSuspected;
+    const label = port => [...new Set([port.endpointName, port.name].filter(Boolean))].join(' · ');
     const binding = id => configuration.bridge?.ports?.find(item => BRIDGE_PREFIX + item.id === id)?.portId || id;
     const destinations = ordinary.filter(port => port.destination && port.id !== source);
     const conflict = id => configuration.routes.some(route => binding(route.destination) === id &&
-        (binding(route.source) === source || (route.enabled !== false && selectedMidiMessages(route.messages).has('clock'))));
+        (binding(route.source) === source || (route.enabled !== false && passesClock(route))));
     const selected = destinations.filter(port => outputs.includes(port.id) && !conflict(port.id));
     const save = () => {
         let next = configuration;
@@ -167,10 +185,10 @@ function ClockOutputs({ midi, configuration, reference, engineClock, busy, error
                 {manual && <option value={ENGINE_CLOCK_PORT}>Engine clock · {engineClock.bpm} BPM (simulation)</option>}
             </select>
         </label>
-        {simulated ? <p className="hint">Use Set tempo and Start clock on the Engine clock block. These controls affect all its outputs.</p>
-            : <p className="hint">Incoming timestamps are aligned to one ASIO sample grid for every selected output. The source sets the tempo. Allow 2 ms for scheduling after eight ticks.</p>}
+        {simulated ? <p className="hint">Use Set tempo and Start clock on the TimoxVasio block. These controls affect all its outputs.</p>
+            : <p className="hint">When audio is running, all selected outputs follow its sample clock. The source sets the tempo. Allow 2 ms for scheduling after eight ticks.</p>}
         {detected?.clock.echoSuspected && <p role="alert">Possible clock echo. Check the return path before routing.</p>}
-        {(!simulated && reference?.source !== 'asio') && <p role="status">Start an ASIO reference to correct incoming ticks.</p>}
+        {(!simulated && (!reference?.source || reference.source === 'none')) && <p role="status">Ticks pass through directly until the audio clock starts.</p>}
         <fieldset className="midi-clock-outputs"><legend>Clock destinations</legend>
             {destinations.map(port => <label key={port.id} className="checkbox">
                 <input type="checkbox" disabled={!source || conflict(port.id) || busy}
@@ -521,7 +539,11 @@ function MidiGraph({ api = getMidiClient(),
     const onConnect = connection => {
         if (!isValidConnection(connection) || busy) return;
         const next = connectEndpoints(configuration, connection.sourceHandle.slice(4), connection.targetHandle.slice(3), portById);
-        if (next !== configuration) apply(next);
+        if (next === configuration) return;
+        const bounds = graphRef.current.getBoundingClientRect();
+        menuTrigger.current = graphRef.current;
+        setMenu({ kind: 'new-route', route: next.routes.at(-1), next,
+            x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 });
     };
 
     // The menu is fixed-positioned, like the audio patchbay menu.
@@ -618,6 +640,13 @@ function MidiGraph({ api = getMidiClient(),
                     : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
                 items[next]?.focus();
             }}>
+            {menu.kind === 'new-route' && <>
+                <strong>New connection</strong>
+                <button type="button" role="menuitem" onClick={() => menuAction(() =>
+                    setDialog({ kind: 'route', route: menu.route, draft: menu.next }))}>Set message filter…</button>
+                <button type="button" role="menuitem" onClick={() => menuAction(() => apply(menu.next))}>Allow all messages</button>
+                <button type="button" role="menuitem" onClick={() => setMenu(null)}>Cancel</button>
+            </>}
             {menu.kind === 'pane' && <>
                 <button type="button" role="menuitem" onClick={() => menuAction(refresh)}>Refresh MIDI ports</button>
             </>}
@@ -696,21 +725,32 @@ function MidiGraph({ api = getMidiClient(),
         {dialog?.kind === 'routes' && <Modal label="MIDI connections" onClose={() => setDialog(null)}>
             <p>Hiding a device leaves its connections unchanged.</p>
             {!routes.length && <p>No connections</p>}
-            {configuration.routes.map(route => <div key={route.id}><button type="button" aria-haspopup="menu"
-                onClick={event => {
-                    const { left, bottom } = event.currentTarget.getBoundingClientRect();
-                    setDialog(null);
-                    openMenu({ clientX: left, clientY: bottom }, 'edge', `route:${route.id}`);
-                }}>
-                {portLabel(route.source)} → {portLabel(route.destination)} · {route.destination.startsWith(BRIDGE_PREFIX) ? 'Audio sync' : 'Direct'}
-                {statusById[route.id]?.active ? '' : ' · Inactive'}</button></div>)}
+            {routes.length > 0 && <div className="midi-rule-list"><table aria-label="MIDI routing table">
+                <thead><tr><th>Source → destination</th><th>Action</th><th>Message types</th><th>Channels</th><th>Clock</th></tr></thead>
+                <tbody>{configuration.routes.map(route => <tr key={route.id}>
+                    <td><button type="button" aria-haspopup="menu" onClick={event => {
+                        const { left, bottom } = event.currentTarget.getBoundingClientRect();
+                        setDialog(null);
+                        openMenu({ clientX: left, clientY: bottom }, 'edge', `route:${route.id}`);
+                    }}>{portLabel(route.source)} → {portLabel(route.destination)}</button>
+                        {!statusById[route.id]?.active && <small>{route.enabled === false ? 'Disabled' : 'Inactive'}</small>}
+                    </td>
+                    <td>{route.action === 'deny' ? 'Deny' : 'Allow only'}</td>
+                    <td>{ruleSummary(route)}</td>
+                    <td>{!route.channels || route.channels.length === 16 ? 'All' : route.channels.join(', ')}</td>
+                    <td>{clockTreatment(route, referenceClock)}</td>
+                </tr>)}</tbody>
+            </table></div>}
+            <p className="hint">Channels apply to channel messages only. Clock and transport are independent of channel.</p>
         </Modal>}
         {dialog?.kind === 'route' && <RouteDialog route={dialog.route}
             status={statusById[dialog.route.id]}
-            title={`${portLabel(dialog.route.source)} → ${portLabel(dialog.route.destination)}`}
+            title={dialog.draft ? ['source', 'destination'].map(side =>
+                portLabel(actualPort(dialog.draft.bridge, dialog.route[side]))).join(' → ') :
+                `${portLabel(dialog.route.source)} → ${portLabel(dialog.route.destination)}`}
             onClose={() => setDialog(null)}
-            onDelete={() => { setDialog(null); apply(withoutRoute(configuration, dialog.route.id)); }}
-            onSave={route => { setDialog(null); apply(withUpdatedRoute(configuration, route)); }} />}
+            onDelete={dialog.draft ? null : () => { setDialog(null); apply(withoutRoute(configuration, dialog.route.id)); }}
+            onSave={route => { setDialog(null); apply(withUpdatedRoute(dialog.draft || configuration, route)); }} />}
         {dialog?.kind === 'tempo' && <TempoDialog bpm={engineClock?.bpm} onClose={() => setDialog(null)}
             onSave={bpm => { setDialog(null); setClock({ bpm }); }} />}
         {dialog?.kind === 'clock-source' && <ClockSourceDialog ports={midi?.ports || []} source={engineClock?.mode === 'link' ? 'link'

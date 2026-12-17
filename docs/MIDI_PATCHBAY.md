@@ -13,12 +13,17 @@ Le module MIDI optionnel publie un seul périphérique bidirectionnel **TimoxVas
 - **MIDI endpoints** modifie uniquement la visibilité. **Connections…** donne accès à toutes les routes, même masquées. Le clic droit sur TimoxVasio ouvre les commandes d’horloge. Les câbles représentent uniquement les routes.
 - Une route directe fonctionne indépendamment de l’audio. Activer la synchronisation audio l’applique aux nouveaux câbles et réactive les routes synchronisées quand la référence tourne. Les routes directes existantes restent directes.
 
-## Routes
+## Routes et filtres
 
-Une route relie un port source à un port destination. Plusieurs routes peuvent partir d'une même source (duplication) ou arriver sur une même destination (fusion). Options, toutes facultatives :
+Tracer un câble, puis choisir **Set message filter…** ou **Allow all messages**. Aucun message ne passe sur le nouveau câble avant validation. **Connections…** présente les règles, y compris celles des appareils masqués. Ouvrir le menu de la ligne puis **Connection properties…** pour modifier la règle.
 
-- `channels` : canaux source acceptés (1 à 16, tous par défaut) ;
-- `messages` : types acceptés par la connexion. Le menu du câble ouvre « MIDI connection properties », où choisir les canaux 1 à 16 et les messages séparément. La liste comprend Note Off, Note On, pression polyphonique, Control Change, Program Change, pression de canal, Pitch Bend, SysEx, MTC Quarter Frame, position et sélection de morceau, Tune Request, Clock, Start, Continue, Stop, Active Sensing, System Reset, RPN et NRPN ;
+Une règle relie une source à une destination et sélectionne des types de messages et des canaux. Chaque câble est indépendant. Un refus sur un câble ne bloque pas une autre route. Sans route, aucun envoi.
+
+- `action: "allow"` laisse passer uniquement la sélection. C’est le comportement par défaut des routes existantes.
+- `action: "deny"` bloque la sélection et laisse passer les autres messages pris en charge.
+- `channels` sélectionne les canaux 1 à 16. L’horloge, le transport et les SysEx ignorent ce champ.
+- `messages` sélectionne les types. Son absence sélectionne tous les types. `notes` regroupe le début et la fin des notes. `controlChange` regroupe les CC ordinaires, RPN et NRPN. Les ticks sont filtrés avant toute correction.
+
 - `outputChannel` : réécrit le canal ;
 - `transpose` : décalage en demi-tons. Une note qui sortirait de 0 à 127 est ignorée, à l'enclenchement comme au relâchement, pour qu'aucune note ne reste bloquée ;
 - `enabled` : désactive la route sans la supprimer.
@@ -104,8 +109,10 @@ Utiliser `midi:port:1:timox-bridge` dans les deux sens. L’identifiant client W
 {
   "virtualPorts": [],
   "routes": [
-    {"id": "keys-to-live", "source": "midi:port:1:keys", "destination": "midi:port:1:timox-bridge"},
-    {"id": "live-to-synth", "source": "midi:port:1:timox-bridge", "destination": "midi:port:1:synth"}
+    {"id": "keys-to-live", "source": "midi:port:1:keys", "destination": "midi:port:1:timox-bridge",
+     "action": "deny", "channels": [4], "messages": ["controlChange", "clock"]},
+    {"id": "keys-to-synth", "source": "midi:port:1:keys", "destination": "midi:port:1:synth",
+     "action": "allow", "messages": ["clock"], "reclock": true}
   ]
 }
 ```

@@ -16,6 +16,12 @@ Un périphérique bidirectionnel ne doit jamais recopier automatiquement son ent
 - L'horloge MIDI F8 donne 24 impulsions par noire, soit 48 par seconde à 120 BPM. L'horloge audio fournit une position en échantillons. PipeWire exprime un événement par son décalage dans le cycle audio sur un port de contrôle distinct. TimoxVasio dispose d'une position et d'une génération d'horloge. Les messages ordinaires ne requièrent aucune quantification musicale.
 - Le réglage explicite de régularisation des ticks utilise une marge de 2 ms après estimation du tempo. Une échéance de sortie dépassée se traduit par un envoi immédiat. La génération d'horloge constitue une fonction distincte.
 
+## Filtres
+
+Le [mélangeur de contrôles de PipeWire](https://github.com/PipeWire/pipewire/blob/faa770f32ab6a405ebc850c4299a019b49cf816c/spa/plugins/control/mixer.c#L696-L702) teste les types par masque. Il [conserve la position des événements](https://github.com/PipeWire/pipewire/blob/faa770f32ab6a405ebc850c4299a019b49cf816c/spa/plugins/control/mixer.c#L815-L848) pendant les conversions MIDI et UMP.
+
+TimoxVasio prépare deux masques par route lors de la configuration, pour les canaux sélectionnés et les autres. Le moteur consulte uniquement les routes de la source. Les messages système utilisent le premier masque indépendamment du canal. Le même masque détermine si une sortie reçoit les ticks corrigés. Un message accepté sans transformation conserve ses mots UMP et son horodatage. Ces règles de filtrage sont propres à TimoxVasio.
+
 ## Limites à vérifier sous Windows
 
 Le SDK désactive par défaut WaitForEndpointReceiptOnSend. Dans le code Microsoft inbox-preview-11, MidiXProc peut cependant attendre de la place dans le tampon partagé. La constante de délai d'une attente vaut 1 000 ms. Ce chiffre ne prédit ni le délai courant ni une borne globale sur la durée d'un appel. La version effective du service installé intervient aussi.

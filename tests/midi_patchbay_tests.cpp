@@ -1195,6 +1195,44 @@ bool testVirtualRouterBridge() {
     return true;
 }
 
+bool testRouteActions() {
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    state.endpoints.push_back({"timox-bridge", "TimoxVasio", "Virtual", {{0,"TimoxVasio",true,true}}});
+    MidiPatchbay bay(std::make_unique<FakeBackend>(state), {}, {}, MidiPatchbay::Ports::ExistingOnly);
+    CHECK(bay.Start().success);
+    MidiPatchbayConfiguration config;
+    std::string error;
+    CHECK(!midi_patchbay_json::Decode(R"({"virtualPorts":[],"routes":[
+        {"id":"bad","source":"a","destination":"b","action":"other"}]})", config, error));
+    CHECK(midi_patchbay_json::Decode(R"({"virtualPorts":[],"routes":[
+        {"id":"clock-a","source":"midi:port:1:usb-keys","destination":"midi:port:1:usb-synth",
+         "action":"allow","messages":["clock"],"reclock":true},
+        {"id":"clock-b","source":"midi:port:1:usb-keys","destination":"midi:port:2:usb-multi","messages":["clock"]},
+        {"id":"app","source":"midi:port:1:usb-keys","destination":"midi:port:1:timox-bridge",
+         "action":"deny","channels":[4],"messages":["clock","controlChange"],"reclock":true}]})", config, error));
+    const auto json = midi_patchbay_json::Encode(config);
+    CHECK(midi_patchbay_json::Decode(json, config, error));
+    CHECK(config.routes.back().deny && !config.routes[1].deny && bay.Apply(config,false).success);
+    const auto keys = cookieOf(state,"usb-keys"), app = cookieOf(state,"timox-bridge");
+    const std::uint32_t tick = 0x10F80000u;
+    state.handler(keys, &tick, 1, 0);
+    CHECK(state.sent.size() == 2 && state.sent[0].first != app && state.sent[1].first != app);
+    CHECK(state.sent[0].first != state.sent[1].first);
+    const std::uint32_t commands[] = {0x20B31340u, 0x20B36301u, 0x20B30601u, 0x20B41340u, 0x20933C40u, 0x20833C00u};
+    state.handler(keys, commands, 6, 0);
+    CHECK(state.sent.size() == 5);
+    for (int i = 0; i < 3; ++i)
+        CHECK(state.sent[i+2].first == app && state.sent[i+2].second[0] == commands[i+3]);
+    CHECK(bay.Snapshot().routes.back().filtered == 4);
+    // Excluding controllers must still allow corrected F8, with direct fallback without audio.
+    config.routes.back().messages = midi_ump::ControlChange;
+    CHECK(bay.Apply(config,false).success);
+    state.handler(keys, &tick, 1, 0);
+    CHECK(state.sent.size() == 8 && state.sent.back().first == app && state.sentAt.back() == 0);
+    return true;
+}
+
 bool testBidirectionalApplicationDevice() {
     FakeBackend::State state;
     state.endpoints = endpoints();
@@ -1260,6 +1298,7 @@ bool testExistingPortsOnly() {
 
 int main() {
     bool ok = true;
+    ok &= testRouteActions();
     ok &= testBidirectionalApplicationDevice();
     ok &= testExistingPortsOnly();
     ok &= testVirtualRouterBridge();

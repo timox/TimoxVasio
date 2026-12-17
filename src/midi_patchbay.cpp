@@ -109,7 +109,7 @@ bool decodeOptionalNumber(const Json& value, std::optional<std::uint8_t>& result
 
 bool decodeRoute(const Json& item, MidiRoute& route, std::string& error) {
     static const std::set<std::string> allowed{"id", "source", "destination", "enabled",
-        "channels", "messages", "outputChannel", "transpose", "reclock"};
+        "channels", "messages", "outputChannel", "transpose", "reclock", "action"};
     if (!item.is_object()) { error = "Each MIDI route must be an object"; return false; }
     for (const auto& entry : item.items())
         if (!allowed.count(entry.key())) { error = "Unknown MIDI route field " + entry.key(); return false; }
@@ -119,6 +119,13 @@ bool decodeRoute(const Json& item, MidiRoute& route, std::string& error) {
             return false;
         }
     route = MidiRoute{};
+    if (item.contains("action")) {
+        if (item["action"] != "allow" && item["action"] != "deny") {
+            error = "MIDI route action must be allow or deny";
+            return false;
+        }
+        route.deny = item["action"] == "deny";
+    }
     route.id = item["id"].get<std::string>();
     route.sourcePortId = item["source"].get<std::string>();
     route.destinationPortId = item["destination"].get<std::string>();
@@ -171,7 +178,7 @@ Json encodeRoute(const MidiRoute& route) {
     for (const auto& category : kCategories)
         if (remaining & category.bit) messages.push_back(category.name);
     return Json{{"id", route.id}, {"source", route.sourcePortId}, {"destination", route.destinationPortId},
-        {"enabled", route.enabled},
+        {"enabled", route.enabled}, {"action", route.deny ? "deny" : "allow"},
         {"channels", encodeMask(route.channelMask)}, {"messages", std::move(messages)},
         {"outputChannel", route.outputChannel ? Json(*route.outputChannel + 1) : Json(nullptr)},
         {"transpose", route.transpose}, {"reclock", route.reclock}};
@@ -1097,7 +1104,7 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
     std::set<std::string> reclockIds;
     for (std::size_t i = 0; i < routes.size(); ++i) {
         const auto& route = routes[i];
-        if (!route.enabled || !route.reclock || !(route.messages & midi_ump::Clock) ||
+        if (!route.enabled || !route.reclock || !(route.AllowedTypes() & midi_ump::Clock) ||
             route.sourcePortId == kEngineClockPort) continue;  // the engine clock is already on the card grid
         auto& sent = reclocked_[route.id];
         if (!sent) sent = std::make_shared<std::atomic<std::uint64_t>>(0);

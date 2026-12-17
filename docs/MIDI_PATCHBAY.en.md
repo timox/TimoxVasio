@@ -13,12 +13,17 @@ The optional MIDI module publishes one bidirectional **TimoxVasio** device throu
 - **MIDI endpoints** changes visibility only. **Connections…** lists all routes, including hidden ones. Right-click TimoxVasio for clock settings. The map shows only actual routes.
 - A direct route works independently of audio. Enabling audio sync applies to new cables and resumes synchronized routes when the reference is running. Existing direct cables remain direct.
 
-## Routes
+## Routes and filters
 
-A route links a source port to a destination port. Several routes can leave one source (split) or reach one destination (merge). Options, all optional:
+Drag a cable, then choose **Set message filter…** or **Allow all messages**. No traffic is forwarded on the new cable before confirmation. **Connections…** lists rules including hidden endpoints. Open a row’s menu and choose **Connection properties…** to edit it.
 
-- `channels`: accepted source channels (1 to 16, all by default);
-- `messages`: accepted categories: `notes`, `polyPressure`, `controlChange`, `programChange`, `channelPressure`, `pitchBend`, `systemRealtime` (clock, start/stop), `systemCommon`, `sysex`;
+Each route matches one source, a set of message types and, for channel messages, a set of input channels. It affects only its destination. Routes are independent. A deny rule on one cable does not override another cable. Without a route, nothing is sent.
+
+- `action: "allow"` passes only matches. This is the default for existing routes.
+- `action: "deny"` drops matches and passes everything else supported by the route.
+- `channels` selects input channels 1–16. Clock, transport and SysEx ignore this field.
+- `messages` selects types. Omission selects all. `notes` includes note-on and note-off. `controlChange` includes ordinary CC, RPN and NRPN. Clock ticks are filtered before optional correction.
+
 - `outputChannel`: rewrites the channel;
 - `transpose`: semitone offset. A note moved outside 0 to 127 is dropped, for note on and note off alike, so no note hangs;
 - `enabled`: turns the route off without deleting it.
@@ -98,8 +103,10 @@ Use the stable port ID `midi:port:1:timox-bridge` for TimoxVasio in both directi
 {
   "virtualPorts": [],
   "routes": [
-    {"id": "keys-to-live", "source": "midi:port:1:keys", "destination": "midi:port:1:timox-bridge"},
-    {"id": "live-to-synth", "source": "midi:port:1:timox-bridge", "destination": "midi:port:1:synth"}
+    {"id": "keys-to-live", "source": "midi:port:1:keys", "destination": "midi:port:1:timox-bridge",
+     "action": "deny", "channels": [4], "messages": ["controlChange", "clock"]},
+    {"id": "keys-to-synth", "source": "midi:port:1:keys", "destination": "midi:port:1:synth",
+     "action": "allow", "messages": ["clock"], "reclock": true}
   ]
 }
 ```

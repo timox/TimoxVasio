@@ -26,6 +26,24 @@ export function selectedMidiMessages(messages) {
     return new Set(messages ? messages.flatMap(id => LEGACY_MESSAGE_CATEGORIES[id] || [id])
         : MESSAGE_CATEGORIES.map(([id]) => id));
 }
+
+export const passesClock = route => selectedMidiMessages(route.messages).has('clock') !== (route.action === 'deny');
+
+export function ruleSummary(route) {
+    const types = selectedMidiMessages(route.messages);
+    if (types.size === MESSAGE_CATEGORIES.length) return 'All messages';
+    return MESSAGE_CATEGORIES.filter(([id]) => types.has(id)).map(([, name]) => name).join(', ');
+}
+
+export function clockTreatment(route, reference) {
+    if (!passesClock(route)) return 'Blocked';
+    if (route.source === ENGINE_CLOCK_PORT) return 'Generated';
+    const synchronized = route.destination.startsWith(BRIDGE_PREFIX);
+    if (!reference?.source || reference.source === 'none')
+        return synchronized ? 'Waiting for audio' : 'Direct';
+    return route.reclock ? 'Correction on' : synchronized ? 'Audio sync' : 'Direct';
+}
+
 export const ACTIVITY_WINDOW_MS = 300;
 export const LAYOUT_STORAGE_KEY = 'timox-vssc.midi.layout';
 
@@ -115,11 +133,12 @@ export function formatRouteStatus(route, status = {}) {
     if (filtered) parts.push(`${filtered.toLocaleString('en-US')} filtered`);
     if (route?.channels?.length) {
         const channels = [...route.channels].sort((a, b) => a - b);
-        parts.push(`channels ${channels.length === 1 ? channels[0] : `${channels[0]}–${channels[channels.length - 1]}`}`);
+        const contiguous = channels.at(-1) - channels[0] + 1 === channels.length;
+        parts.push(`channels ${contiguous && channels.length > 1 ? `${channels[0]}–${channels.at(-1)}` : channels.join(', ')}`);
     }
     if (Number.isInteger(status.dominantChannel) && !status.dominantChannelTie)
         parts.push(`dominant channel ${status.dominantChannel}`);
-    if (route?.reclock) parts.push('reclocking');
+    if (route?.reclock && passesClock(route)) parts.push('reclocking');
     return parts.join(' · ');
 }
 

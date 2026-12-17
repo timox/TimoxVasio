@@ -23,6 +23,11 @@ struct MidiRoute {
     // Timing clock (F8) is not forwarded as received: the patchbay re-emits it
     // on a regular grid timed by the sound card (see MidiPatchbay).
     bool reclock = false;
+    bool deny = false;  // reject the selected types on selected channels, pass the rest
+
+    std::uint32_t AllowedTypes() const noexcept {
+        return deny ? (midi_ump::AllCategories ^ messages) : messages;
+    }
 };
 
 class MidiOutputSink {
@@ -68,7 +73,8 @@ private:
         std::size_t routeIndex;
         std::size_t destinationIndex;
         std::uint16_t channelMask;
-        std::uint32_t messages;
+        std::uint32_t selectedTypes;
+        std::uint32_t otherTypes;
         int outputChannel;  // -1 = unchanged
         int transpose;
         bool reclock;
