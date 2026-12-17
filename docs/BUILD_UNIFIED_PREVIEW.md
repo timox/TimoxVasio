@@ -8,7 +8,7 @@ From the repository root, run:
 pwsh -NoProfile -File .\scripts\build-unified-preview.ps1 -Package
 ```
 
-The script builds PWAR, the audio engine, the separate SSL 12 control module and the ASIO driver. The build excludes MIDI. It stages component receipts and hashes, runs `npm ci` with the committed lockfile, and creates the per-machine NSIS installer. On a fresh install, SSL 12, PWAR, TimoxConsole and the C++ SDK are unchecked. The console installs to `bin/TimoxConsole.exe` with a Start menu shortcut that runs `setup`. The independent SDK option installs sources, headers, examples and documentation under `SDK/`. Copy the SDK to a writable directory before building examples. On upgrade, installed modules are preselected and clearing a checkbox removes the corresponding module.
+The script builds PWAR, the audio engine, the separate SSL 12 control module and the ASIO driver. The default build excludes MIDI. It stages component receipts and hashes, runs `npm ci` with the committed lockfile, and creates the per-machine NSIS installer. On a fresh install, SSL 12, PWAR, TimoxConsole and the C++ SDK are unchecked. The console installs to `bin/TimoxConsole.exe` with a Start menu shortcut that runs `setup`. The independent SDK option installs sources, headers, examples and documentation under `SDK/`. Copy the SDK to a writable directory before building examples. On upgrade, installed modules are preselected and clearing a checkbox removes the corresponding module.
 
 The installer is built and verified but not installed or launched. Run the script without `-Package` to build and stage the native components only; commit the refreshed artifact lock before packaging in a separate command.
 
@@ -26,6 +26,10 @@ The **Installeur Windows (manuel)** workflow (`.github/workflows/release-install
 Download the files from the successful run’s **Summary > Artifacts**, in `TimoxVasio-<version>-<sha>`. They only appear under **Releases** if `draft_release` was selected; publish that draft to make the release public.
 
 The artifact lock refreshed by the run is not committed back. The release manifest in the artifact records the exact revisions and hashes.
+
+## MIDI qualification
+
+For an alpha draft, select both `draft_release` and `midi_qualification` in the installer workflow. Locally, use `-MidiQualification` on a clean checkout with an alpha version when packaging. This restores the pinned Windows MIDI SDK, checks the engine receipt before selecting the API schemas and verifies the packaged runtime. The integrated engine is for testing only. Follow [module policy](MODULES.md) for standard releases.
 
 ## Refresh the MIDI-enabled Electron engine
 
