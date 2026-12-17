@@ -24,6 +24,7 @@ public:
         std::vector<std::int64_t> sentAt;  // 0 = sent immediately
         std::set<std::string> failOpen;
         bool failVirtual = false;
+        bool rejectSend = false;
         std::function<void()> afterSend;
         ReceiveHandler handler;
     };
@@ -51,13 +52,13 @@ public:
         state_.sent.push_back({cookie, std::vector<std::uint32_t>(words, words + count)});
         state_.sentAt.push_back(0);
         if (state_.afterSend) state_.afterSend();
-        return true;
+        return !state_.rejectSend;
     }
     bool SendAt(std::uint64_t cookie, const std::uint32_t* words, std::size_t count, std::int64_t at) noexcept override {
         state_.sent.push_back({cookie, std::vector<std::uint32_t>(words, words + count)});
         state_.sentAt.push_back(at);
         if (state_.afterSend) state_.afterSend();
-        return true;
+        return !state_.rejectSend;
     }
 private:
     State& state_;
@@ -159,7 +160,7 @@ bool testApplyRoutesAndPersists() {
     // and everything delivered.
     for (const auto& port : snapshot.ports) {
         if (port.id == "midi:virtual:daw") CHECK(port.received == 2 && port.sent == 2 && port.lastSentUnixMs > 0 &&
-            port.recentMessages.size() == 2 && port.recentMessages.front().words[0] == ch1);
+            port.recentMessages.empty());
         if (port.id == "midi:port:1:usb-keys") CHECK(port.received == 2 && port.sent == 0 && port.lastReceivedUnixMs > 0);
         if (port.id == "midi:port:1:usb-synth") CHECK(port.sent == 1 && port.received == 0);
     }
@@ -843,7 +844,7 @@ bool testSharedClockJoiningInProgress() {
     for (int i = 0; i < 48; ++i) {
         const auto timestamp = 1100000000LL + i * 1000000000LL / 48;
         // Variable Windows callback delay, regular service timestamps at 120 BPM.
-        gSteadyNs = timestamp + (i % 5) * 250000;
+        gSteadyNs = timestamp + (i % 6 == 5 ? 3000000 : (i % 6) * 250000);
         card.Advance(gSteadyNs);
         bay.PumpClock(gSteadyNs);
         if (i == 12) CHECK(bay.Apply(config, false).success);
@@ -859,7 +860,7 @@ bool testSharedClockJoiningInProgress() {
         state.handler(keys, &tick, 1, timestamp);
         CHECK(state.sent.size() == before + (i < 12 ? 0u : i < 24 ? 1u : 2u));
         if (i < 12) continue;
-        if (timestamp < gSteadyNs) CHECK(state.sentAt[before] == 0);
+        if (timestamp + 2000000 < gSteadyNs) CHECK(state.sentAt[before] == 0);
         else CHECK(std::abs(state.sentAt[before] - timestamp - 2000000) < 11000);
         if (i >= 24) {
             CHECK(state.sentAt[before] == state.sentAt[before + 1]);
@@ -1218,6 +1219,12 @@ bool testBidirectionalApplicationDevice() {
     state.handler(device, &note, 1, 0);
     state.handler(cookieOf(state, "usb-keys"), &note, 1, 0);
     CHECK(state.sent.size() == 2 && state.sent[0].first == cookieOf(state, "usb-synth") && state.sent[1].first == device);
+    state.rejectSend = true;
+    state.handler(device, &note, 1, 0);
+    CHECK(state.sent.size() == 3 && bay.Snapshot().routes.front().forwarded == 1);
+    state.rejectSend = false;
+    state.handler(device, &note, 1, 0);
+    CHECK(state.sent.size() == 4 && bay.Snapshot().routes.front().forwarded == 2);
     return true;
 }
 

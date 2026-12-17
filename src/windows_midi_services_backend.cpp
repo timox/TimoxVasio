@@ -194,7 +194,7 @@ public:
                     const bool midi1 = MidiEndpointDeviceInformation::DeviceMatchesFilter(device,
                             MidiEndpointDeviceInformationFilters::StandardNativeMidi1ByteFormat);
                     const bool basicLoopback = transport && utf8(transport.TransportCode()) == "BLOOP";
-                    if (!midi1 || basicLoopback) continue;
+                    if (!midi1 && !basicLoopback) continue;
                     MidiEndpointInfo endpoint{utf8(id), utf8(device.Name()),
                         transport ? utf8(transport.TransportCode()) : std::string{}, Midi1Ports(device)};
                     endpoint.framework = "windows-midi-services";
@@ -234,7 +234,7 @@ public:
                 const auto published = published_.find(endpointId);
                 connection->published = published != published_.end();
                 connection->connection = connection->published ? published->second.connection :
-                    session_.CreateEndpointConnection(wide(endpointId));
+                    session_.CreateEndpointConnection(wide(endpointId), MidiEndpointConnectionSettings(false));
                 if (!connection->connection) { error = "Unknown MIDI endpoint"; return; }
                 Subscribe(cookie, *connection);
                 if (!connection->published && !connection->connection.Open()) {
@@ -407,13 +407,13 @@ private:
         block.Name(wide(name));
         block.IsActive(true);
         block.Direction(MidiFunctionBlockDirection::Bidirectional);
-        block.FirstGroup(MidiGroup(0));
+        block.FirstGroup(MidiGroup(std::uint8_t{0}));
         block.GroupCount(1);
         config.FunctionBlocks().Append(block);
         publicationError_ = "Could not publish " + name + " in Windows MIDI Services";
         auto plugin = MidiVirtualDeviceManager::CreateVirtualDevice(config);
         if (!plugin) return;
-        auto connection = session_.CreateEndpointConnection(plugin.DeviceEndpointDeviceId());
+        auto connection = session_.CreateEndpointConnection(plugin.DeviceEndpointDeviceId(), MidiEndpointConnectionSettings(false));
         if (!connection) return;
         if (connection.AddMessageProcessingPlugin(plugin) != MidiMessageProcessingPluginAddResult::Succeeded ||
             !connection.Open()) {
@@ -441,37 +441,8 @@ private:
             }
             if (!handler || !*handler) return;
             std::uint32_t words[4]{};
-            std::size_t count = 0;
-            const auto packet = args.GetMessagePacket();
-            switch (packet.PacketType()) {
-            case MidiPacketType::UniversalMidiPacket32: {
-                const auto message = packet.as<MidiMessage32>();
-                words[0] = message.Word0();
-                count = 1;
-                break;
-            }
-            case MidiPacketType::UniversalMidiPacket64: {
-                const auto message = packet.as<MidiMessage64>();
-                words[0] = message.Word0(); words[1] = message.Word1();
-                count = 2;
-                break;
-            }
-            case MidiPacketType::UniversalMidiPacket96: {
-                const auto message = packet.as<MidiMessage96>();
-                words[0] = message.Word0(); words[1] = message.Word1(); words[2] = message.Word2();
-                count = 3;
-                break;
-            }
-            case MidiPacketType::UniversalMidiPacket128: {
-                const auto message = packet.as<MidiMessage128>();
-                words[0] = message.Word0(); words[1] = message.Word1();
-                words[2] = message.Word2(); words[3] = message.Word3();
-                count = 4;
-                break;
-            }
-            default:
-                return;
-            }
+            const auto count = args.FillWords(words[0], words[1], words[2], words[3]);
+            if (count == 0 || count > 4) return;
             // MIDI Services and steady_clock share the Windows QPC time origin.
             const auto ns = MidiClock::ConvertTimestampTicksToNanoseconds(args.Timestamp());
             const auto hostNs = ns > 0 && ns < static_cast<double>((std::numeric_limits<std::int64_t>::max)())
@@ -490,7 +461,7 @@ private:
                 if (!connection.published) session_.DisconnectEndpointConnection(connection.connection.ConnectionId());
             }
         } catch (...) {}
-        connection.connection = nullptr;
+        // In-flight sends hold a shared reference. Leave its WinRT handle immutable.
     }
 
     MtaWorker worker_;

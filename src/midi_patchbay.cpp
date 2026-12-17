@@ -219,20 +219,18 @@ bool matchesLearnBinding(const MidiClockLearnBinding& binding, std::uint32_t wor
 struct MidiPatchbay::PortCounters {
     static constexpr std::size_t kRecentMessages = 64;
     mutable std::mutex messagesMutex;
-    // Allocate on the control thread. The receive path only writes fixed-size slots.
-    std::vector<MidiMessageSnapshot> messages = std::vector<MidiMessageSnapshot>(kRecentMessages);
+    std::atomic<bool> monitoring{false};
+    std::vector<MidiMessageSnapshot> messages;
     std::uint64_t nextMessageSequence = 1;
     std::size_t retained = 0;
 
     void SetMonitoring(bool enabled) {
-        const auto capacity = enabled ? 1024u : kRecentMessages;
-        if (messages.size() == capacity) return;
-        std::vector<MidiMessageSnapshot> resized(capacity);
+        if (monitoring.load(std::memory_order_relaxed) == enabled) return;
+        std::vector<MidiMessageSnapshot> slots(enabled ? 1024 : 0);
         std::lock_guard<std::mutex> lock(messagesMutex);
-        retained = std::min(retained, capacity);
-        for (auto seq = nextMessageSequence - retained; seq < nextMessageSequence; ++seq)
-            resized[seq % capacity] = messages[seq % messages.size()];
-        messages.swap(resized);
+        messages.swap(slots);
+        retained = 0;
+        monitoring.store(enabled, std::memory_order_release);
     }
 
     void ReadMessages(std::vector<MidiMessageSnapshot>& output, std::optional<std::uint64_t> after) const {
@@ -304,18 +302,21 @@ struct MidiPatchbay::PortCounters {
     // tempo is the tempo the audio hears.
     double Observe(const std::uint32_t* words, std::size_t count, std::int64_t steadyNs, std::int64_t unixMs, double cardSeconds,
                  bool fromService, std::optional<double> frame, std::uint64_t generation) noexcept {
-        {
-            std::lock_guard<std::mutex> lock(messagesMutex);
-            auto& packet = messages[nextMessageSequence % messages.size()];
-            packet.sequence = nextMessageSequence++;
-            packet.unixMs = unixMs;
-            packet.eventNs = steadyNs;
-            packet.fromService = fromService;
-            packet.frame = frame;
-            packet.generation = generation;
-            packet.wordCount = static_cast<std::uint8_t>(count);
-            std::copy_n(words, count, packet.words.begin());
-            retained = std::min(retained + 1, messages.size());
+        // A slow reader may miss a display sample but never holds up routing.
+        if (monitoring.load(std::memory_order_acquire)) {
+            std::unique_lock<std::mutex> lock(messagesMutex, std::try_to_lock);
+            if (lock && !messages.empty()) {
+                auto& packet = messages[nextMessageSequence % messages.size()];
+                packet.sequence = nextMessageSequence++;
+                packet.unixMs = unixMs;
+                packet.eventNs = steadyNs;
+                packet.fromService = fromService;
+                packet.frame = frame;
+                packet.generation = generation;
+                packet.wordCount = static_cast<std::uint8_t>(count);
+                std::copy_n(words, count, packet.words.begin());
+                retained = std::min(retained + 1, messages.size());
+            }
         }
         const auto word0 = words[0];
         received.fetch_add(1, std::memory_order_relaxed);
@@ -371,10 +372,7 @@ public:
                 const std::vector<bool>* bridgePorts = nullptr)
         : backend_(backend), targets_(targets), steadyNs_(steadyNs), unixMs_(unixMs), atHostNs_(atHostNs),
           timebase_(timebase), event_(event), bridgePorts_(bridgePorts) {}
-    void Send(std::size_t destinationIndex, const std::uint32_t* words, std::size_t count) noexcept override {
-        TrySend(destinationIndex, words, count);
-    }
-    bool TrySend(std::size_t destinationIndex, const std::uint32_t* words, std::size_t count) noexcept {
+    bool Send(std::size_t destinationIndex, const std::uint32_t* words, std::size_t count) noexcept override {
         if (destinationIndex >= targets_.size() || !targets_[destinationIndex].destination || count == 0 || count > 4)
             return false;
         std::uint32_t message[4];
@@ -1232,13 +1230,13 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
     // bridge aliases. Never reinterpret an old frame on a restarted clock.
     const FrameEvent tick{std::round(tickTime * mapping.nominalRate), mapping.generation};
     // Do not introduce a fractional-sample wait on the first or a late tick.
-    const auto at = eventNs < steady || (tickTime == card && eventNs == steady) ? 0 : mapping.HostNs(tick.frame / mapping.nominalRate);
+    const auto at = tickTime == card && eventNs <= steady ? 0 : mapping.HostNs(tick.frame / mapping.nominalRate);
     BackendSink<PortCounters> timed(*backend_, runtime.targets, steady, wall, at > steady ? at : 0);
     const auto sendTick = [&](std::size_t index) {
         for (const auto& target : runtime.reclocks[index]) {
             const auto current = timebase_->Current();
             if (!current.referenceRunning || current.generation != tick.generation) return;
-            if (timed.TrySend(target.destination, words, 1))
+            if (timed.Send(target.destination, words, 1))
                 target.sent->fetch_add(1, std::memory_order_relaxed);
         }
     };
