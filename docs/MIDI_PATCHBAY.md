@@ -57,6 +57,14 @@ Le routage s'exécute sur les threads de réception de Windows MIDI Services, ja
 
 ## Observation et topologie
 
+### Distribuer une horloge à plusieurs sorties MIDI
+
+Les cartes MIDI et audio restent séparées. Seule la référence temporelle passe du moteur audio au MIDI. Démarrez ASIO sur la carte de votre choix. Dans MIDI, ouvrez **Detect MIDI clocks…** pour écouter les entrées MIDI 1.0 partagées ou déjà ouvertes. Choisissez une source active dont le tempo est mesuré, cochez les sorties puis cliquez sur **Route corrected clock**. Fermer la fenêtre libère l’écoute temporaire. Les routes et moniteurs déjà actifs sont conservés.
+
+Chaque nouvelle liaison transporte uniquement MIDI Clock (F8, 24 ticks par noire). Vérifiez qu’une autre application n’envoie pas déjà son horloge à la sortie. Si une liaison existe, utilisez les propriétés du câble. La source conserve un seul historique temporel pour tous les participants. Chaque tick reçoit une position en échantillons et une échéance communes, y compris pour une sortie qui rejoint le groupe en cours de jeu. Un redémarrage de l’horloge réinitialise cet historique. La latence physique des appareils et des câbles peut encore varier.
+
+Pour simuler une source, choisissez **Engine clock** en mode manuel puis **Route engine clock**. Réglez le tempo et commandez le démarrage ou l’arrêt depuis le bloc Engine clock. Le générateur suit la référence active et fonctionne aussi avec l’horloge logicielle. Ajouter une liaison ne démarre pas le générateur.
+
 ### Capture passive
 
 Sur une source MIDI 1.0 existante, choisir **Monitor incoming MIDI…** dans le menu contextuel. Le moteur ouvre ou réutilise son entrée. Aucune route, aucun loopback ni aucune horloge audio ne sont nécessaires. Les autres applications peuvent continuer à utiliser le port s’il accepte le partage. Un lien de session indique l’ouverture du port. Il ne permet ni d’attribuer un paquet à un processus, ni de lire les envois privés vers une sortie.
@@ -112,7 +120,7 @@ Une carte a sa propre fréquence réelle, légèrement différente de sa valeur 
 - **Horloge entrante recalée** (`reclock: true` sur une route).
   - Les ticks reçus d'une appli ou d'un appareil ne sont plus transmis à leur arrivée : le patch bay les réémet sur une grille régulière en échantillons de l'horloge de référence.
   - Une régression sur les 48 derniers ticks (deux temps) prédit la place de chaque tick ; il est envoyé à cet instant plus 2 ms de marge.
-  - Il y a exactement un tick en sortie par tick en entrée : le tempo et la position des temps de la source sont conservés, seule la gigue (USB, Windows) disparaît.
+  - Il y a exactement un tick en sortie par tick en entrée : le tempo et la position des temps de la source sont conservés, la correction vise à réduire la gigue USB et Windows.
   - Start, stop et continue passent tels quels et remettent la grille à zéro.
   - Sans horloge de référence en marche, les ticks sont transmis tels quels.
 - **Mesure du tempo.** Le tempo affiché pour un port est mesuré en échantillons de l'horloge de référence, par régression sur les 48 derniers ticks : c'est le tempo que l'enregistrement audio montrera.

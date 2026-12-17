@@ -241,7 +241,6 @@ public:
 private:
     struct Runtime;
     struct PortCounters;
-    struct Reclocker;
     struct OpenConnection {
         std::uint64_t cookie = 0;
         std::string endpointId;        // virtual port loopbacks only
@@ -275,7 +274,7 @@ private:
     TimeSource unixMs_;
     AudioTimebase* timebase_ = &AudioTimebase::Shared();
     // By route id; kept across configuration changes.
-    std::map<std::string, std::shared_ptr<Reclocker>> reclockers_;
+    std::map<std::string, std::shared_ptr<std::atomic<std::uint64_t>>> reclocked_;
 
     // Engine clock (clockMutex_). Times are card seconds.
     mutable std::mutex clockMutex_;

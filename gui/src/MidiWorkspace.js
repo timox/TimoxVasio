@@ -202,6 +202,66 @@ function TempoDialog({ bpm, onSave, onClose }) {
     </Modal>;
 }
 
+function ClockOutputs({ midi, configuration, reference, engineClock, busy, error, onSave, onClose }) {
+    const [source, setSource] = useState('');
+    const [outputs, setOutputs] = useState([]);
+    const ordinary = midi.ports.filter(port => port.online && !port.id.startsWith(BRIDGE_PREFIX) && port.id !== ENGINE_CLOCK_PORT);
+    const inputs = ordinary.filter(port => port.source && port.open && port.clock?.running);
+    const detected = inputs.find(port => port.id === source);
+    const simulated = source === ENGINE_CLOCK_PORT;
+    const manual = engineClock && (!engineClock.mode || engineClock.mode === 'manual');
+    const ready = simulated ? manual && reference?.source && reference.source !== 'none'
+        : detected?.clock.bpm > 0 && !detected.clock.echoSuspected && reference?.source === 'asio';
+    const label = port => [port.endpointName, port.name].filter(Boolean).join(' · ');
+    const binding = id => configuration.bridge?.ports?.find(item => BRIDGE_PREFIX + item.id === id)?.portId || id;
+    const destinations = ordinary.filter(port => port.destination && port.id !== source);
+    const conflict = id => configuration.routes.some(route => binding(route.destination) === id &&
+        (binding(route.source) === source || (route.enabled !== false && selectedMidiMessages(route.messages).has('clock'))));
+    const selected = destinations.filter(port => outputs.includes(port.id) && !conflict(port.id));
+    const save = () => {
+        let next = configuration;
+        for (const port of selected) {
+            next = withRoute(next, source, port.id);
+            const route = next.routes.at(-1);
+            next = withUpdatedRoute(next, { ...route, messages: ['clock'], reclock: !simulated });
+        }
+        onSave(next);
+    };
+    return <Modal label="Detect MIDI clocks" onClose={onClose}>
+        <p className="hint">Listening for F8 ticks on shared and already open inputs. Close to end the scan.</p>
+        <p>{referenceClockLabel(reference)}</p>
+        <label className="field">Clock source
+            <select value={source} onChange={event => { setSource(event.target.value); setOutputs([]); }}>
+                <option value="">{inputs.length ? 'Choose a clock' : 'Waiting for incoming ticks…'}</option>
+                {inputs.map(port => <option key={port.id} value={port.id}>{label(port)} · {formatBpm(port.clock)} BPM{port.clock.echoSuspected ? ' · Possible echo' : ''}</option>)}
+                {source && !simulated && !detected && <option value={source} disabled>Clock stopped</option>}
+                {manual && <option value={ENGINE_CLOCK_PORT}>Engine clock · {engineClock.bpm} BPM (simulation)</option>}
+            </select>
+        </label>
+        {simulated ? <p className="hint">Use Set tempo and Start clock on the Engine clock block. These controls affect all its outputs.</p>
+            : <p className="hint">Incoming timestamps are aligned to one ASIO sample grid for every selected output. The source sets the tempo. Allow 2 ms for scheduling after eight ticks.</p>}
+        {detected?.clock.echoSuspected && <p role="alert">Possible clock echo. Check the return path before routing.</p>}
+        {(!simulated && reference?.source !== 'asio') && <p role="status">Start an ASIO reference to correct incoming ticks.</p>}
+        <fieldset className="midi-clock-outputs"><legend>Clock destinations</legend>
+            {destinations.map(port => <label key={port.id} className="checkbox">
+                <input type="checkbox" disabled={!source || conflict(port.id) || busy}
+                    checked={selected.includes(port)} onChange={event => setOutputs(event.target.checked ?
+                        [...outputs, port.id] : outputs.filter(id => id !== port.id))} />
+                {label(port)}{conflict(port.id) && ' · Check existing connection'}
+            </label>)}
+            {!destinations.length && <p>No MIDI output available.</p>}
+        </fieldset>
+        <p className="hint">Adds saved clock-only connections. Notes and transport stay on their current routes. Check that no other application sends clock to these outputs.</p>
+        {!simulated && <p className="hint">Correction follows the active audio reference. If audio stops, direct connections pass the original ticks through.</p>}
+        {error && <p role="alert" className="midi-dialog-error">{error}</p>}
+        <div className="dialog-actions">
+            <button type="button" onClick={onClose}>Cancel</button>
+            <button type="button" className="primary" disabled={!ready || busy || !selected.length || selected.length !== outputs.length}
+                onClick={save}>{simulated ? 'Route engine clock' : 'Route corrected clock'}</button>
+        </div>
+    </Modal>;
+}
+
 function ClockSourceDialog({ ports, source, onSave, onClose }) {
     const [value, setValue] = useState(source || '');
     const choices = ports.filter(port => port.kind === 'port' && port.source && port.online);
@@ -370,6 +430,9 @@ function MidiGraph({ api = getMidiClient(),
     const graphRef = useRef(null);
     const menuRef = useRef(null);
     const menuTrigger = useRef(null);
+    const scanning = dialog?.kind === 'clock-outputs';
+    const scanIds = scanning ? JSON.stringify((midi?.ports || []).filter(port => port.source && port.online &&
+        port.kind === 'port' && (port.supportsMultiClient || port.open)).map(port => port.id)) : '';
     const dialogOpen = !!dialog;
     useEffect(() => {
         if (!dialogOpen) return;
@@ -393,12 +456,13 @@ function MidiGraph({ api = getMidiClient(),
         if (!api?.observeMidi || busy) return undefined;
         let cancelled = false;
         let timer;
-        const interval = monitorPorts.length > 0 ? 250 : 1500;
+        const interval = monitorPorts.length > 0 || scanIds ? 250 : 1500;
         const observe = async () => {
             try {
                 const after = Object.fromEntries(monitorPorts.map(port => [port.id,
                     history.current.get(port)?.cursor ?? port.recentMessages?.at(-1)?.sequence ?? 0]));
-                const next = monitorPorts.length ? await api.observeMidi(Object.keys(after), after) : await api.observeMidi([]);
+                const ids = [...new Set([...Object.keys(after), ...(scanIds ? JSON.parse(scanIds) : [])])];
+                const next = monitorPorts.length ? await api.observeMidi(ids, after) : await api.observeMidi(ids);
                 if (cancelled) return;
                 const updated = new Map();
                 for (const port of monitorPorts) {
@@ -414,7 +478,7 @@ function MidiGraph({ api = getMidiClient(),
         };
         observe();
         return () => { cancelled = true; window.clearTimeout(timer); };
-    }, [api, busy, monitorPorts]);
+    }, [api, busy, monitorPorts, scanIds]);
     useEffect(() => () => { api?.observeMidi?.([]).catch(() => {}); }, [api]);
     useEffect(() => {
         if (!api?.subscribeEvents) return undefined;
@@ -688,6 +752,7 @@ function MidiGraph({ api = getMidiClient(),
             </div></div>
         {error && <p className="notice midi-error" role="alert">{error}</p>}
         <MidiGraphToolbar endpoints={endpoints} profileCount={preferences.profiles.length}
+            onClocks={midi?.available && !busy ? event => { menuTrigger.current = event.currentTarget; setDialog({ kind: 'clock-outputs' }); } : null}
             onProfiles={event => { menuTrigger.current = event.currentTarget; setDialog({ kind: 'profiles' }); }} onToggle={toggleEndpoint} onRefresh={refresh}
             viewport={{ hasNodes: flowNodes.length > 0, onZoomOut: () => zoomOut(), onZoomIn: () => zoomIn(),
                 onRecenter: () => fitView(midiFitOptions), onAutoArrange: autoArrange }} />
@@ -812,6 +877,9 @@ function MidiGraph({ api = getMidiClient(),
             {contextWidgetEdge && <button type="button" role="menuitem"
                 onClick={() => menuAction(() => assignWidget(contextWidgetEdge.id, ''))}>Unassign BPM display</button>}
         </div>, document.body)}
+        {scanning && midi && <ClockOutputs midi={midi} configuration={configuration} reference={referenceClock}
+            engineClock={engineClock} busy={busy} error={error} onClose={() => setDialog(null)}
+            onSave={async next => { if (await apply(next)) setDialog(null); }} />}
         {dialog?.kind === 'profiles' && <Modal label="MIDI graph profiles" onClose={() => setDialog(null)}>
             <MidiGraphProfiles profiles={preferences.profiles} onSave={saveProfile} onLoad={loadProfile}
                 onShowPreset={all => {

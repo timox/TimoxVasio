@@ -119,3 +119,4 @@
 .midi-assignment-category { display: inline-block; width: var(--length-8); height: var(--length-8); margin-inline-end: var(--space-1); border-radius: var(--spacing-2px); background: var(--routing-midi-device); }
 .midi-assignment-category.loopback { background: var(--routing-midi-loopback); }
 .midi-assignment-actions > span { flex: 1; min-width: 180px; color: var(--text-secondary); font-size: var(--text-caption); }
+.midi-clock-outputs { display: grid; gap: var(--space-2); max-height: var(--length-200); overflow: auto; }

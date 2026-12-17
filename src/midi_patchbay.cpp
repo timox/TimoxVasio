@@ -257,25 +257,40 @@ struct MidiPatchbay::PortCounters {
     // Last tick arrivals in sound card seconds; the tempo is a linear fit over
     // them (two beats), which removes most arrival jitter.
     static constexpr std::size_t kTempoHistory = 48;
-    std::array<std::atomic<double>, kTempoHistory> tickCardSeconds{};
-    std::atomic<std::uint64_t> tickRun{0};  // ticks since the clock (re)started
+    std::array<double, kTempoHistory> tickCardSeconds{};
+    std::mutex tickMutex;
+    std::uint64_t tickRun = 0;
+    std::optional<std::uint64_t> tickGeneration;
+    double predicted = 0, lastOutput = 0, period = 0;
+    std::atomic<double> measuredBpm{0};
 
-    // Reader side (any thread): tempo from the recorded ticks, 0 if unknown.
-    double MeasuredBpm() const noexcept {
-        const auto run = tickRun.load(std::memory_order_acquire);
-        const auto n = static_cast<std::size_t>(std::min<std::uint64_t>(run, kTempoHistory));
-        if (n < 3) return 0;
-        const auto first = run - n;
-        const double origin = tickCardSeconds[first % kTempoHistory].load(std::memory_order_relaxed);
+    // Fit once per input, including while only listening. New destinations immediately
+    // share the existing phase. Keep the 2 ms scheduling margin after eight ticks.
+    double ObserveTick(double arrival, std::int64_t eventNs, std::optional<std::uint64_t> generation) noexcept {
+        std::lock_guard<std::mutex> lock(tickMutex);
+        const auto previous = lastClockSteadyNs.exchange(eventNs, std::memory_order_relaxed);
+        if (!previous || eventNs < previous || eventNs - previous > kClockTimeoutNs || generation != tickGeneration)
+            tickRun = 0;
+        tickGeneration = generation;
+        double output = arrival;
+        if (tickRun >= 8 && period > 0)
+            output = std::max({arrival, predicted + 0.002, lastOutput + period / 2});
+        lastOutput = output;
+        tickCardSeconds[tickRun++ % kTempoHistory] = arrival;
+        const auto n = static_cast<std::size_t>(std::min<std::uint64_t>(tickRun, kTempoHistory));
+        const auto first = tickRun - n;
+        const double origin = tickCardSeconds[first % kTempoHistory];
         double sx = 0, sy = 0, sxx = 0, sxy = 0;
         for (std::size_t i = 0; i < n; ++i) {
             const double x = static_cast<double>(i);
-            const double y = tickCardSeconds[(first + i) % kTempoHistory].load(std::memory_order_relaxed) - origin;
+            const double y = tickCardSeconds[(first + i) % kTempoHistory] - origin;
             sx += x; sy += y; sxx += x * x; sxy += x * y;
         }
         const double denominator = static_cast<double>(n) * sxx - sx * sx;
-        const double period = denominator > 0 ? (static_cast<double>(n) * sxy - sx * sy) / denominator : 0;
-        return period > 0 ? 60.0 / (24.0 * period) : 0;  // 24 ticks per quarter note
+        period = denominator > 0 ? (n * sxy - sx * sy) / denominator : 0;
+        predicted = origin + (sy - period * sx) / n + period * n;
+        measuredBpm.store(n >= 3 && period > 0 ? 60.0 / (24.0 * period) : 0, std::memory_order_relaxed);
+        return output;
     }
     std::atomic<std::int64_t> lastClockSentSteadyNs{0};
     std::atomic<int> transport{TransportNone};
@@ -287,7 +302,7 @@ struct MidiPatchbay::PortCounters {
     // atomics are enough; a rare race only skews one tempo sample.
     // cardSeconds: event time on the sound card timebase, so the measured
     // tempo is the tempo the audio hears.
-    void Observe(const std::uint32_t* words, std::size_t count, std::int64_t steadyNs, std::int64_t unixMs, double cardSeconds,
+    double Observe(const std::uint32_t* words, std::size_t count, std::int64_t steadyNs, std::int64_t unixMs, double cardSeconds,
                  bool fromService, std::optional<double> frame, std::uint64_t generation) noexcept {
         {
             std::lock_guard<std::mutex> lock(messagesMutex);
@@ -309,84 +324,24 @@ struct MidiPatchbay::PortCounters {
         if (status == 0xF8) {
             clockTicks.fetch_add(1, std::memory_order_relaxed);
             lastClockUnixMs.store(unixMs, std::memory_order_relaxed);
-            const auto previous = lastClockSteadyNs.exchange(steadyNs, std::memory_order_relaxed);
-            auto run = tickRun.load(std::memory_order_relaxed);
-            if (previous == 0 || steadyNs - previous > kClockTimeoutNs) run = 0;  // (re)starting: tempo unknown
-            tickCardSeconds[run % kTempoHistory].store(cardSeconds, std::memory_order_relaxed);
-            tickRun.store(run + 1, std::memory_order_release);
-            return;
+            return ObserveTick(cardSeconds, steadyNs, frame ? std::optional<std::uint64_t>(generation) : std::nullopt);
         }
         if (status == 0xFE) {
             activeSensing.fetch_add(1, std::memory_order_relaxed);
             lastActiveSensingUnixMs.store(unixMs, std::memory_order_relaxed);
-            return;
+            return cardSeconds;
         }
         if (status == 0xFA || status == 0xFB || status == 0xFC) {
+            std::lock_guard<std::mutex> lock(tickMutex);
+            tickRun = 0;
+            measuredBpm.store(0, std::memory_order_relaxed);
             transport.store(status == 0xFA ? TransportStart : status == 0xFB ? TransportContinue : TransportStop,
                 std::memory_order_relaxed);
             transportUnixMs.store(unixMs, std::memory_order_relaxed);
         }
         activity.fetch_add(1, std::memory_order_relaxed);
         lastActivityUnixMs.store(unixMs, std::memory_order_relaxed);
-    }
-};
-
-// Re-emits an incoming clock on a regular grid in sound card time. A linear
-// fit over the last ticks predicts where each tick belongs; the tick is sent
-// at that point (plus a small margin) instead of when it happened to arrive.
-// One tick out for each tick in: the tempo and the beat position of the source
-// are kept, only Windows and transport jitter is removed.
-struct MidiPatchbay::Reclocker {
-    static constexpr std::size_t kHistory = 48;      // two beats
-    static constexpr std::size_t kMinimumHistory = 8;
-    static constexpr double kMarginSeconds = 0.002;  // scheduling margin
-    static constexpr double kGapSeconds = 1.0;       // longer pause: the clock restarted
-
-    std::mutex mutex;
-    std::array<double, kHistory> arrivals{};
-    std::uint64_t count = 0;
-    double lastArrival = -1;
-    double lastOutput = -1;
-    std::atomic<std::uint64_t> emitted{0};
-
-    void Reset() noexcept {
-        std::lock_guard<std::mutex> lock(mutex);
-        count = 0;
-        lastArrival = lastOutput = -1;
-    }
-
-    // arrival and result in card seconds.
-    double OnTick(double arrival) noexcept {
-        std::lock_guard<std::mutex> lock(mutex);
-        if (lastArrival >= 0 && (arrival - lastArrival > kGapSeconds || arrival < lastArrival)) {
-            count = 0;
-            lastOutput = -1;
-        }
-        double output = arrival;
-        const auto n = static_cast<std::size_t>(std::min<std::uint64_t>(count, kHistory));
-        if (n >= kMinimumHistory) {
-            const auto first = count - n;
-            const double origin = arrivals[first % kHistory];
-            double sx = 0, sy = 0, sxx = 0, sxy = 0;
-            for (std::size_t i = 0; i < n; ++i) {
-                const double x = static_cast<double>(i), y = arrivals[(first + i) % kHistory] - origin;
-                sx += x; sy += y; sxx += x * x; sxy += x * y;
-            }
-            const double denominator = n * sxx - sx * sx;
-            const double period = denominator > 0 ? (n * sxy - sx * sy) / denominator : 0;
-            const double intercept = (sy - period * sx) / static_cast<double>(n);
-            if (period > 0) {
-                const double predicted = origin + intercept + period * static_cast<double>(n);
-                output = std::max(arrival, predicted + kMarginSeconds);
-                if (lastOutput >= 0) output = std::max(output, lastOutput + period / 2);
-            }
-        }
-        arrivals[count % kHistory] = arrival;
-        ++count;
-        lastArrival = arrival;
-        lastOutput = output;
-        emitted.fetch_add(1, std::memory_order_relaxed);
-        return output;
+        return cardSeconds;
     }
 };
 
@@ -417,18 +372,21 @@ public:
         : backend_(backend), targets_(targets), steadyNs_(steadyNs), unixMs_(unixMs), atHostNs_(atHostNs),
           timebase_(timebase), event_(event), bridgePorts_(bridgePorts) {}
     void Send(std::size_t destinationIndex, const std::uint32_t* words, std::size_t count) noexcept override {
+        TrySend(destinationIndex, words, count);
+    }
+    bool TrySend(std::size_t destinationIndex, const std::uint32_t* words, std::size_t count) noexcept {
         if (destinationIndex >= targets_.size() || !targets_[destinationIndex].destination || count == 0 || count > 4)
-            return;
+            return false;
         std::uint32_t message[4];
         for (std::size_t i = 0; i < count; ++i) message[i] = words[i];
         message[0] = midi_ump::WithGroup(message[0], targets_[destinationIndex].group);
         const auto cookie = targets_[destinationIndex].cookie;
         auto deadline = atHostNs_;
         const bool synchronized = !bridgePorts_ || (destinationIndex < bridgePorts_->size() && (*bridgePorts_)[destinationIndex]);
-        if (bridgePorts_ && synchronized && !event_) return;
+        if (bridgePorts_ && synchronized && !event_) return false;
         if (event_ && synchronized) {
             const auto mapping = timebase_->Current();
-            if (!mapping.referenceRunning || mapping.generation != event_->generation) return;
+            if (!mapping.referenceRunning || mapping.generation != event_->generation) return false;
             deadline = mapping.HostNs(event_->frame / mapping.nominalRate);
             if (deadline <= steadyNs_) deadline = 0;
         }
@@ -441,6 +399,7 @@ public:
             // Recognize a clock echoed back by a receiving application.
             if (isClockTick(message[0])) counters->lastClockSentSteadyNs.store(steadyNs_, std::memory_order_relaxed);
         }
+        return sent;
     }
 private:
     MidiBackend& backend_;
@@ -615,7 +574,7 @@ struct MidiPatchbay::Runtime {
     std::vector<bool> bridgePorts;
     bool bridgeEnabled = false;
     std::size_t engineClockIndex = 0;
-    struct ReclockTarget { std::size_t destination; std::shared_ptr<Reclocker> reclocker; };
+    struct ReclockTarget { std::size_t destination; std::shared_ptr<std::atomic<std::uint64_t>> sent; };
     std::vector<std::vector<ReclockTarget>> reclocks;               // by source port index
 };
 
@@ -1091,13 +1050,13 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
         const auto& route = routes[i];
         if (!route.enabled || !route.reclock || !(route.messages & midi_ump::Clock) ||
             route.sourcePortId == kEngineClockPort) continue;  // the engine clock is already on the card grid
-        auto& reclocker = reclockers_[route.id];
-        if (!reclocker) reclocker = std::make_shared<Reclocker>();
-        runtime->reclocks[indexOf(route.sourcePortId)].push_back({indexOf(route.destinationPortId), reclocker});
+        auto& sent = reclocked_[route.id];
+        if (!sent) sent = std::make_shared<std::atomic<std::uint64_t>>(0);
+        runtime->reclocks[indexOf(route.sourcePortId)].push_back({indexOf(route.destinationPortId), sent});
         reclockIds.insert(route.id);
     }
-    for (auto it = reclockers_.begin(); it != reclockers_.end();)
-        it = reclockIds.count(it->first) ? std::next(it) : reclockers_.erase(it);
+    for (auto it = reclocked_.begin(); it != reclocked_.end();)
+        it = reclockIds.count(it->first) ? std::next(it) : reclocked_.erase(it);
 
     {
         std::lock_guard<std::mutex> runtimeLock(runtimeMutex_);
@@ -1167,7 +1126,7 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
     auto& sourceCounters = runtime.counters[sourceIndex];
     const std::optional<double> frame = mapping.referenceRunning
         ? std::optional<double>(std::round(card * mapping.nominalRate)) : std::nullopt;
-    sourceCounters->Observe(words, count, eventNs, wall, card, hostNs > 0, frame, mapping.generation);
+    const double tickTime = sourceCounters->Observe(words, count, eventNs, wall, card, hostNs > 0, frame, mapping.generation);
     if (learningArmed_.load(std::memory_order_relaxed) && sourceIndex < runtime.portIds.size()) {
         std::lock_guard<std::mutex> lock(learnMutex_);
         if (runtime.portIds[sourceIndex] == learningPortId_ && !learningSlot_.empty() && !pendingLearn_)
@@ -1191,7 +1150,7 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
             const auto previous = externalClockPreviousTickNs_.exchange(eventNs, std::memory_order_relaxed);
             externalClockLastTickNs_.store(eventNs, std::memory_order_relaxed);
             const auto bpm = learned && previous > 0 ? 60'000'000'000.0 / static_cast<double>(eventNs - previous)
-                : sourceCounters->MeasuredBpm();
+                : sourceCounters->measuredBpm.load(std::memory_order_relaxed);
             if (bpm >= 20.0 && bpm <= 300.0) externalClockBpm_.store(bpm, std::memory_order_relaxed);
         } else if (!echoed && (start || continueClock || stop)) {
             const bool running = !stop;
@@ -1210,38 +1169,30 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
         const FrameEvent event{*frame, mapping.generation};
         BackendSink<PortCounters> synchronized(*backend_, runtime.targets, steady, wall, 0, timebase_, &event);
         runtime.graph->Process(alias->second, words, count, synchronized);
-        if (midi_ump::Type(words[0]) == 0x1) {
-            const auto status = (words[0] >> 16) & 0xFF;
-            for (const auto& target : runtime.reclocks[alias->second]) {
-                if (status == 0xFA || status == 0xFB || status == 0xFC) target.reclocker->Reset();
-                else if (status == 0xF8) {
-                    const FrameEvent tick{std::round(target.reclocker->OnTick(card) * mapping.nominalRate), mapping.generation};
-                    BackendSink<PortCounters> timed(*backend_, runtime.targets, steady, wall, 0, timebase_, &tick);
-                    timed.Send(target.destination, words, 1);
-                }
-            }
-        }
+    }
+    if (!isClockTick(words[0])) return;
+    if (!frame) {
+        // Preserve the direct route fallback. The synchronized domain waits for audio.
+        for (const auto& target : runtime.reclocks[sourceIndex]) sink.Send(target.destination, words, 1);
+        return;
     }
 
-    const auto& reclocks = runtime.reclocks[sourceIndex];
-    if (reclocks.empty() || midi_ump::Type(words[0]) != 0x1) return;
-    if (!mapping.referenceRunning) {
-        // No reference clock to reclock on: pass ticks through as they arrive.
-        if (((words[0] >> 16) & 0xFF) == 0xF8)
-            for (const auto& target : reclocks) sink.Send(target.destination, words, 1);
-        return;
-    }
-    const auto status = (words[0] >> 16) & 0xFF;
-    if (status == 0xFA || status == 0xFB || status == 0xFC) {
-        for (const auto& target : reclocks) target.reclocker->Reset();
-        return;
-    }
-    if (status != 0xF8) return;
-    for (const auto& target : reclocks) {
-        const auto at = mapping.HostNs(target.reclocker->OnTick(card));
-        BackendSink<PortCounters> timed(*backend_, runtime.targets, steady, wall, at > steady ? at : 0);
-        timed.Send(target.destination, words, 1);
-    }
+    // One sample position and one host deadline for every participant, including
+    // bridge aliases. Never reinterpret an old frame on a restarted clock.
+    const FrameEvent tick{std::round(tickTime * mapping.nominalRate), mapping.generation};
+    // Do not introduce a fractional-sample wait on the first or a late tick.
+    const auto at = tickTime == card && eventNs <= steady ? 0 : mapping.HostNs(tick.frame / mapping.nominalRate);
+    BackendSink<PortCounters> timed(*backend_, runtime.targets, steady, wall, at > steady ? at : 0);
+    const auto sendTick = [&](std::size_t index) {
+        for (const auto& target : runtime.reclocks[index]) {
+            const auto current = timebase_->Current();
+            if (!current.referenceRunning || current.generation != tick.generation) return;
+            if (timed.TrySend(target.destination, words, 1))
+                target.sent->fetch_add(1, std::memory_order_relaxed);
+        }
+    };
+    sendTick(sourceIndex);
+    if (runtime.bridgeEnabled && alias != runtime.bridgeSources.end()) sendTick(alias->second);
 }
 
 void MidiPatchbay::EmitEngineClock(const Runtime& runtime, std::uint32_t word, std::int64_t atHostNs) noexcept {
@@ -1599,7 +1550,7 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot(const std::map<std::string, std::uin
         const auto lastTick = c.lastClockSteadyNs.load(std::memory_order_relaxed);
         status.clockRunning = lastTick != 0 && now - lastTick <= kClockTimeoutNs;
         // Measured in sound card time.
-        if (status.clockRunning) status.clockBpm = std::round(c.MeasuredBpm() * 100.0) / 100.0;
+        if (status.clockRunning) status.clockBpm = std::round(c.measuredBpm.load(std::memory_order_relaxed) * 100.0) / 100.0;
         const auto lastClockSent = c.lastClockSentSteadyNs.load(std::memory_order_relaxed);
         status.clockEchoSuspected = status.clockRunning && lastClockSent != 0 && now - lastClockSent <= kClockTimeoutNs;
         switch (c.transport.load(std::memory_order_relaxed)) {
@@ -1691,8 +1642,8 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot(const std::map<std::string, std::uin
             status.dominantChannelTie = tie;
             if (tie) status.dominantChannel.reset();
         }
-        const auto reclocker = reclockers_.find(status.id);
-        if (reclocker != reclockers_.end()) status.reclocked = reclocker->second->emitted.load(std::memory_order_relaxed);
+        const auto sent = reclocked_.find(status.id);
+        if (sent != reclocked_.end()) status.reclocked = sent->second->load(std::memory_order_relaxed);
         snapshot.routes.push_back(std::move(status));
     }
     return snapshot;

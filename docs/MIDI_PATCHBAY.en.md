@@ -53,6 +53,14 @@ Routing runs on Windows MIDI Services receive threads, never in the audio callba
 
 ## Observation and topology
 
+### Distribute a clock to several MIDI outputs
+
+The MIDI and audio maps stay separate. Only the time reference crosses between them. Start ASIO with the desired audio interface. In MIDI, open **Detect MIDI clocks…** to listen on shared or already open MIDI 1.0 inputs. Choose an active source with a measured BPM, select the outputs and click **Route corrected clock**. Closing the dialog releases temporary monitoring. Existing routes and explicit monitors remain in place.
+
+Each new connection carries only MIDI Clock (F8, 24 ticks per quarter note). Check for another clock sent directly by other software. Use the existing cable properties when the destination already has a clock connection. The source keeps one timing history across participants. Each tick gets one sample position and deadline, including for a newly joined output. A clock restart discards the timing history. Device and cable latency may still differ.
+
+To simulate a source, choose **Engine clock** in manual mode and use **Route engine clock**. Set tempo and start or stop from the Engine clock block. The generator follows the current reference and also works with the software clock. It does not start when adding a route.
+
 ### Passive capture
 
 Right-click an existing MIDI 1.0 source and choose **Monitor incoming MIDI…**. The engine opens or reuses its input. No route, loopback or audio clock is required. Other applications can continue using the endpoint if it supports sharing. A session link identifies an open endpoint. It cannot attribute a packet to a process or reveal private writes to an output.
@@ -112,7 +120,7 @@ A card has its own real frequency, slightly different from its nominal value (48
   - Without a running reference clock, ticks pass through unchanged.
 - **Tempo measurement.** The tempo shown for a port is measured in reference clock samples, by a fit over the last 48 ticks: it is the tempo the audio recording will show.
 
-An incoming clock whose oscillator is independent of the reference clock (a drum machine with its own crystal) keeps its own tempo: reclocking removes its jitter, not the frequency offset between the two oscillators. The engine clock is built on the reference clock and has no such offset.
+An incoming clock whose oscillator is independent of the reference clock (a drum machine with its own crystal) keeps its own tempo: reclocking reduces jitter while preserving the frequency offset between the two oscillators. The engine clock is built on the reference clock and has no such offset.
 
 ## API
 
