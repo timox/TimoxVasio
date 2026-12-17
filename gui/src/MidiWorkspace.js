@@ -19,7 +19,7 @@ import {
     referenceClockLabel, buildMidiAppNodes, midiPortUsageTags, midiEndpointBadge, defaultPosition, emptyConfiguration,
     formatBpm, formatMidiWords, formatRouteStatus, loadLayout, loadWidgets, observationsByPort, portObservation, routeStatusById,
     saveLayout, saveWidgets, selectedMidiMessages, slugify, sourcePorts, suggestedClockPort, validPortName, widgetNodeId,
-    withApplicationPort, withRoute, withUpdatedRoute, withoutApplicationPort, withoutRoute
+    loopbackInUse, withApplicationPort, withRoute, withUpdatedRoute, withoutApplicationPort, withoutRoute
 } from './midi-model';
 
 function Modal({ label, onClose, children }) {
@@ -855,8 +855,13 @@ function MidiGraph({ api = getMidiClient(),
                     })}>Monitor incoming MIDI…</button>}
                 {firstSource(contextNode) && <button type="button" role="menuitem"
                     onClick={() => menuAction(() => addWidget(firstSource(contextNode)))}>Add BPM display for this block…</button>}
-                {contextVirtual && <button type="button" role="menuitem" disabled={busy}
-                    onClick={() => menuAction(() => apply(withoutApplicationPort(configuration, contextVirtual.id)))}>Remove MIDI loopback</button>}
+                {contextVirtual && <button type="button" role="menuitem" disabled={busy || !contextPort}
+                    onClick={() => menuAction(async () => {
+                        const reason = loopbackInUse(configuration, contextPort, monitorPorts, widgets);
+                        if (reason) { setError(reason); return; }
+                        if (await apply(withoutApplicationPort(configuration, contextVirtual.id)))
+                            toggleEndpoint(applicationNodeId(contextVirtual.id), false);
+                    })}>Remove MIDI loopback</button>}
             </>}
             {contextWidget && <>
                 <strong>BPM display</strong>

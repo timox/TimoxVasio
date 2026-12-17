@@ -130,6 +130,28 @@ test('hidden MIDI endpoints do not push a newly selected device down the map', a
     expect(await positionWith(30)).toEqual(await positionWith(0));
 });
 
+test.each([false, true])('removing a virtual port checks bridge routes (connected: %s)', async connected => {
+    const other = { id: 'keys', name: 'Keys', portId: 'midi:port:1:usb' };
+    const configuration = {
+        virtualPorts: [{ id: 'ret', name: 'Return', input: false, output: true }],
+        bridge: { enabled: true, ports: [other, { id: 'return', name: 'Return', portId: 'midi:virtual:ret' }] },
+        routes: connected ? [{ id: 'keep', source: 'midi:bridge:keys', destination: 'midi:bridge:return' }] : []
+    };
+    const api = fakeApi(document_(configuration));
+    const view = await mount(api);
+    try {
+        await choose(view.container.querySelector('[data-flow-node="midi-application:ret"]'), 'Remove MIDI loopback');
+        if (connected) {
+            expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
+            expect(getByRole(view.container, 'alert').textContent).toContain('Disconnect the MIDI route');
+        } else {
+            expect(api.replaceMidiConfiguration).toHaveBeenCalledWith({
+                virtualPorts: [], routes: [], bridge: { enabled: true, ports: [other] }
+            });
+        }
+    } finally { await view.unmount(); }
+});
+
 test('drawing a cable creates a MIDI route and its context menu deletes it', async () => {
     const api = fakeApi(document_({ virtualPorts: [{ id: 'bitwig', name: 'Bitwig', input: true, output: true }], routes: [] }));
     const view = await mount(api);

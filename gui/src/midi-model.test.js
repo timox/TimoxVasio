@@ -173,6 +173,7 @@ test('configuration edits preserve the optional router and refuse cross-domain r
 test('engine endpoint clients are usage tags rather than process nodes', () => {
     const port = { ...midi.ports[1], clients: [
         { processName: 'C:\\Program Files\\TimoxVasio\\TimoxVirtualAsioEngine.EXE', processId: 10 },
+        { processName: 'TimoxMidiModule.exe', processId: 11 },
         { processName: 'Renoise.exe', processId: 20 }
     ] };
     expect(buildMidiAppNodes(buildMidiNodes({ ports: [port] })).map(app => app.label)).toEqual(['Renoise.exe']);

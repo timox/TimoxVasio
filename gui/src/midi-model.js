@@ -143,7 +143,7 @@ export function midiEndpointBadge(node, roleOverride) {
     return 'Device';
 }
 
-const isEngineClient = client => /^timoxvirtualasioengine(?:\.exe)?$/i.test((client.processName || '').split(/[\\/]/).pop());
+const isEngineClient = client => /^timox(?:virtualasioengine|midimodule)(?:\.exe)?$/i.test((client.processName || '').split(/[\\/]/).pop());
 
 export function midiPortUsageTags(port, midi, monitoredIds = []) {
     if (!['port', 'virtual'].includes(port.kind)) return [];
@@ -295,9 +295,31 @@ export function withApplicationPort(configuration, port) {
         : [...current.virtualPorts, port] };
 }
 
+export function loopbackInUse(configuration, port, monitored, widgets) {
+    const id = port.id;
+    const binding = configuration.bridge?.ports?.find(item => item.portId === id);
+    const matches = value => value === id || (binding && value === BRIDGE_PREFIX + binding.id);
+    if (configuration.routes.some(route => matches(route.source) || matches(route.destination)))
+        return 'Disconnect the MIDI route before removing this port.';
+    const clock = configuration.engineClock;
+    if (matches(clock?.source) || Object.values(clock?.learn || {}).some(signal => matches(signal?.port)))
+        return 'Change the clock source or MIDI Learn assignment before removing this port.';
+    if (monitored.some(item => matches(item.id)) || widgets.some(item => matches(item.portId)))
+        return 'Remove the monitor or BPM display using this port first.';
+    if (port.clock?.running) return 'Stop the incoming MIDI clock before removing this port.';
+    if (port.clients?.some(client => !isEngineClient(client)))
+        return 'Close the MIDI port in the connected application first.';
+    return '';
+}
+
 export function withoutApplicationPort(configuration, id) {
     const portId = VIRTUAL_PREFIX + id;
+    const bridge = configuration.bridge;
+    const binding = bridge?.ports?.find(item => item.portId === portId);
+    if (binding && configuration.routes.some(route => route.source === BRIDGE_PREFIX + binding.id ||
+        route.destination === BRIDGE_PREFIX + binding.id)) return configuration;
     return { ...configuration, virtualPorts: configuration.virtualPorts.filter(port => port.id !== id),
+        ...(binding && { bridge: { ...bridge, ports: bridge.ports.filter(item => item !== binding) } }),
         routes: configuration.routes.filter(route => route.source !== portId && route.destination !== portId) };
 }
 
