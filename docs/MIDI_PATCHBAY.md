@@ -55,9 +55,7 @@ Pour une lecture incrémentale, utiliser `GET /api/v1/midi?observe=1&monitor=mid
 
 ### Activité et horloge
 
-Le moteur lui-même n'est pas dessiné comme une application reliée aux appareils : ce rattachement indiquait seulement qu'il avait ouvert leur endpoint, et pouvait être confondu avec une route. Des tags sur les ports indiquent les usages connus : `Timox · Monitor`, `Timox · Route source`, `Timox · Route destination`, `Timox · Clock route`, entrée de tempo/MIDI Learn, ou `Bridge assigned`. Source et destination sont affichées du côté correspondant du port. Une route inactive est indiquée comme configurée, et une affectation ne signifie pas que le bridge transmet des messages.
-
-Si l'API signale seulement une ouverture sans permettre d'en préciser le motif, le tag reste `Timox · Port open`. On ne déduit jamais « Monitor » d'une simple ouverture. Les autres applications conservent leurs liens de session observés ; le survol d'un tag en explique la portée.
+Les étiquettes distinguent la surveillance, l’horloge et le routage. Une session signalée par l’API indique seulement qu’un client a ouvert le port. Elle ne crée aucun câble à l’écran. Un moniteur occupé peut manquer des messages sans affecter le routage.
 
 Une horloge MIDI envoie 24 ticks (F8) par noire, soit 48 messages par seconde à 120 BPM : compter tous les messages ferait croire qu'un port joue en permanence. Le moteur sépare donc, pour chaque port :
 
@@ -88,14 +86,11 @@ Une carte a sa propre fréquence réelle, légèrement différente de sa valeur 
   - `start` et `continue` exigent une horloge de référence en marche (`409 NO_REFERENCE_CLOCK`).
   - Si l'horloge de référence s'arrête, l'horloge du moteur attend (`waitingForReferenceClock`) sans envoyer de tick, puis repart dès qu'elle revient.
 - **Horloge entrante recalée** (`reclock: true` sur une route).
-  - Les ticks reçus d'une appli ou d'un appareil ne sont plus transmis à leur arrivée : le patch bay les réémet sur une grille régulière en échantillons de l'horloge de référence.
-  - Une régression sur les 48 derniers ticks (deux temps) prédit la place de chaque tick ; il est envoyé à cet instant plus 2 ms de marge.
-  - Il y a exactement un tick en sortie par tick en entrée : le tempo et la position des temps de la source sont conservés, la correction vise à réduire la gigue USB et Windows.
-  - Start, stop et continue passent tels quels et remettent la grille à zéro.
-  - Sans horloge de référence en marche, les ticks sont transmis tels quels.
+  - La correction facultative estime la période sur 48 ticks au maximum et prévoit une marge de 2 ms. Les premiers ticks et ceux dont l’échéance est dépassée partent immédiatement. Un tick perdu reste perdu.
+  - Start, stop et continue réinitialisent l’estimation. Sans référence audio, les routes directes transmettent les ticks et les routes synchronisées attendent la reprise de l’audio.
 - **Mesure du tempo.** Le tempo affiché pour un port est mesuré en échantillons de l'horloge de référence, par régression sur les 48 derniers ticks : c'est le tempo que l'enregistrement audio montrera.
 
-Une horloge entrante dont l'oscillateur est indépendant de l'horloge de référence (une boîte à rythmes avec son propre quartz) garde son propre tempo : le recalage supprime sa gigue, pas l'écart de fréquence entre les deux oscillateurs. L'horloge du moteur, elle, est construite sur l'horloge de référence et n'a pas cet écart.
+Une horloge entrante dont l'oscillateur est indépendant de l'horloge de référence (une boîte à rythmes avec son propre quartz) garde son propre tempo : le recalage vise à réduire la gigue et conserve l’écart de fréquence entre les deux oscillateurs. L'horloge du moteur, elle, est construite sur l'horloge de référence et n'a pas cet écart.
 
 ## API
 

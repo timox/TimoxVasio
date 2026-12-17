@@ -134,7 +134,7 @@ function TempoDialog({ bpm, onSave, onClose }) {
 function ClockOutputs({ midi, configuration, reference, engineClock, busy, error, onSave, onClose }) {
     const [source, setSource] = useState('');
     const [outputs, setOutputs] = useState([]);
-    const ordinary = midi.ports.filter(port => liveMidiPort(port));
+    const ordinary = midi.ports.filter(liveMidiPort);
     const inputs = ordinary.filter(port => port.source && port.open && port.clock?.running);
     const detected = inputs.find(port => port.id === source);
     const simulated = source === ENGINE_CLOCK_PORT;
@@ -193,7 +193,7 @@ function ClockOutputs({ midi, configuration, reference, engineClock, busy, error
 
 function ClockSourceDialog({ ports, source, onSave, onClose }) {
     const [value, setValue] = useState(source || '');
-    const choices = ports.filter(port => port.kind === 'port' && port.source && port.online);
+    const choices = ports.filter(port => liveMidiPort(port) && port.source);
     return <Modal label="MIDI clock source" onClose={onClose}>
         <p className="hint">Choose what drives the clock. Link sends MIDI ticks to the engine clock’s routed outputs. Mixxx publishes its MIDI for light beats and BPM to Link.</p>
         <label className="field">Source port
@@ -202,7 +202,7 @@ function ClockSourceDialog({ ports, source, onSave, onClose }) {
                 <option value="link">Ableton Link → MIDI Clock</option>
                 {choices.map(port => <option key={port.id} value={port.id}>{port.name} · {port.endpointName || port.endpointId}</option>)}
                 <optgroup label="Mixxx MIDI for light → Ableton Link">
-                    {ports.filter(port => port.source && port.online && liveMidiPort(port)).map(port => <option key={port.id} value={`mixxx-link:${port.id}`}>{port.name} · {port.endpointName || port.endpointId}</option>)}
+                    {choices.map(port => <option key={port.id} value={`mixxx-link:${port.id}`}>{port.name} · {port.endpointName || port.endpointId}</option>)}
                 </optgroup>
             </select>
         </label>
@@ -216,7 +216,7 @@ function ClockSourceDialog({ ports, source, onSave, onClose }) {
 
 function MidiLearnDialog({ api, engineClock, ports, onChanged, onClose }) {
     const [slot, setSlot] = useState('beat');
-    const sourcePorts = ports.filter(port => liveMidiPort(port) && port.source && port.online);
+    const sourcePorts = ports.filter(port => liveMidiPort(port) && port.source);
     const [port, setPort] = useState(sourcePorts[0]?.id || '');
     const [state, setState] = useState(engineClock || {});
     const [busy, setBusy] = useState(false);
@@ -341,8 +341,8 @@ function MidiGraph({ api = getMidiClient(),
     const menuRef = useRef(null);
     const menuTrigger = useRef(null);
     const scanning = dialog?.kind === 'clock-outputs';
-    const scanIds = scanning ? JSON.stringify((midi?.ports || []).filter(port => port.source && port.online &&
-        port.kind === 'port' && (port.supportsMultiClient || port.open)).map(port => port.id)) : '';
+    const scanIds = scanning ? JSON.stringify((midi?.ports || []).filter(port => port.source && liveMidiPort(port) &&
+        (port.supportsMultiClient || port.open)).map(port => port.id)) : '';
     const dialogOpen = !!dialog;
     useEffect(() => {
         if (!dialogOpen) return;

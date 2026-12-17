@@ -70,12 +70,8 @@ public:
 
     virtual bool OpenEndpoint(std::uint64_t cookie, const std::string& endpointId, std::string& error) = 0;
 
-    // Creates one plain MIDI 1.0 port (never MIDI 2.0) for an application:
-    // "<displayName> In" (ToEngine) or "<displayName> Out" (FromEngine).
-    // stableId stays the same across engine restarts so applications find the
-    // same port again. A ToEngine port delivers what applications send through
-    // the receive handler with this cookie and refuses Send(); a FromEngine
-    // port delivers Send() to applications and is never read.
+    // Legacy test fixture only. Windows publishes the bidirectional device
+    // once per module session and rejects per-direction creation requests.
     virtual bool CreateVirtualPort(std::uint64_t cookie, const std::string& stableId,
         const std::string& displayName, MidiVirtualDirection direction, std::string& endpointId,
         std::string& error) = 0;

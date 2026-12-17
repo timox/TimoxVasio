@@ -737,7 +737,7 @@ bool MidiPatchbay::Validate(const MidiPatchbayConfiguration& configuration, std:
                 std::uint8_t group = 0;
                 std::string endpointId;
                 if (!ParsePortId(*portId, group, endpointId)) {
-                    error = "MIDI route " + route.id + " port ids must be midi:virtual:<id>, midi:port:<1-16>:<endpoint id> or midi:clock:engine";
+                    error = "MIDI route " + route.id + " requires an existing MIDI port ID or the engine clock as a source";
                     return false;
                 }
             }

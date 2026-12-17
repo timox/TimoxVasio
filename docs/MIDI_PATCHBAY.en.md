@@ -51,9 +51,7 @@ For incremental reads use `GET /api/v1/midi?observe=1&monitor=midi:port:1:usb&af
 
 ### Activity and clock
 
-The engine itself is not drawn as an application attached to devices: that attachment only meant it had their endpoint open and could be mistaken for a route. Port tags show known uses: `Timox · Monitor`, `Timox · Route source`, `Timox · Route destination`, `Timox · Clock route`, tempo/MIDI Learn input, or `Bridge assigned`. Source and destination tags appear on their respective sides. An inactive route is labelled configured; an assignment does not imply the bridge is sending messages.
-
-When the API reports an open endpoint without a more precise purpose, the tag remains `Timox · Port open`. An open port alone never implies monitoring. Other applications retain their observed session links; tag tooltips explain their scope.
+Port labels distinguish monitoring, clock, and routing. A session reported by the API only means that a client has opened the port. It creates no cable on the map. A busy monitor may miss messages without affecting routing.
 
 MIDI clock sends 24 ticks (F8) per quarter note, 48 messages per second at 120 BPM: counting every message would make a port look busy all the time. Per port the engine therefore separates:
 
@@ -83,11 +81,8 @@ A card has its own real frequency, slightly different from its nominal value (48
   - `start` and `continue` require a running reference clock (`409 NO_REFERENCE_CLOCK`).
   - If the reference clock stops, the engine clock waits (`waitingForReferenceClock`) without sending ticks, then resumes when it returns.
 - **Reclocked incoming clock** (`reclock: true` on a route).
-  - Ticks received from an application or device are no longer forwarded as they arrive: the patchbay re-emits them on a regular grid in reference clock samples.
-  - A fit over the last 48 ticks (two beats) predicts where each tick belongs; it is sent at that time plus a 2 ms margin.
-  - Exactly one tick goes out per tick in: the source tempo and beat position are kept, only jitter (USB, Windows) disappears.
-  - Start, stop and continue pass through and reset the grid.
-  - Without a running reference clock, ticks pass through unchanged.
+  - The optional clock correction estimates the period from up to 48 ticks and allows a 2 ms scheduling margin. The first ticks pass through immediately. An expired deadline sends immediately. No lost tick is replayed.
+  - Start, stop and continue reset the estimate. Without an audio reference, direct routes pass ticks through and synchronized routes wait for audio.
 - **Tempo measurement.** The tempo shown for a port is measured in reference clock samples, by a fit over the last 48 ticks: it is the tempo the audio recording will show.
 
 An incoming clock whose oscillator is independent of the reference clock (a drum machine with its own crystal) keeps its own tempo: reclocking reduces jitter while preserving the frequency offset between the two oscillators. The engine clock is built on the reference clock and has no such offset.
