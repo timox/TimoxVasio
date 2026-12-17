@@ -70,19 +70,31 @@ const PatchbayHandleLayoutUpdater = ({ modelNodes }) => {
     return null;
 };
 const graphFitOptions = { padding: 0.15, maxZoom: 1, duration: 0 };
-const PatchbayAutoFit = ({ visibleKey }) => {
+const PatchbayAutoFit = ({ visibleKey, autoFit, graphRef }) => {
     const { fitView } = useReactFlow();
     const previousKey = useRef(visibleKey);
     React.useEffect(() => {
+        let timer;
+        const observer = new ResizeObserver(() => {
+            window.clearTimeout(timer);
+            timer = window.setTimeout(() => {
+                if (autoFit.current) fitView(graphFitOptions);
+            }, 100);
+        });
+        observer.observe(graphRef.current);
+        return () => { observer.disconnect(); window.clearTimeout(timer); };
+    }, [autoFit, fitView, graphRef]);
+    React.useEffect(() => {
         if (previousKey.current === visibleKey) return undefined;
         previousKey.current = visibleKey;
+        autoFit.current = true;
         if (!visibleKey) return undefined;
         const timer = window.setTimeout(() => fitView(graphFitOptions), 50);
         return () => window.clearTimeout(timer);
-    }, [visibleKey, fitView]);
+    }, [visibleKey, fitView, autoFit]);
     return null;
 };
-const PatchbayCanvas = ({ modelNodes, edges, visibleKey, layoutResetVersion, onSavePosition,
+const PatchbayCanvas = ({ autoFit, graphRef, modelNodes, edges, visibleKey, layoutResetVersion, onSavePosition,
     disabled, validConnection, onConnect, onConnectStart, onConnectEnd, onReconnect, onEdgeClick, onPaneContextMenu,
     onNodeContextMenu, onEdgeContextMenu }) => {
     const [nodes, setNodes, applyNodeChanges] = useNodesState(() => placeNewBlocks(placeAttachmentZones(modelNodes)));
@@ -116,6 +128,7 @@ const PatchbayCanvas = ({ modelNodes, edges, visibleKey, layoutResetVersion, onS
     }, [nodes, setNodes, onSavePosition]);
     return <ReactFlow nodes={nodes} edges={edges} nodeTypes={flowNodeTypes} edgeTypes={flowEdgeTypes}
         fitView fitViewOptions={graphFitOptions} minZoom={0.45} maxZoom={2}
+        onMoveStart={event => { if (event) autoFit.current = false; }}
         panOnDrag zoomOnScroll={false} zoomOnPinch zoomOnDoubleClick={false}
         deleteKeyCode={null} selectionKeyCode={null} nodesConnectable={!disabled}
         edgesReconnectable={!disabled} isValidConnection={validConnection}
@@ -133,7 +146,7 @@ const PatchbayCanvas = ({ modelNodes, edges, visibleKey, layoutResetVersion, onS
             style={{ width: readThemeNumber('--routing-map-width') || undefined,
                 height: readThemeNumber('--routing-map-height') || undefined }}
             maskStrokeWidth={readThemeNumber('--routing-map-viewport-stroke') || undefined} />}
-        <PatchbayAutoFit visibleKey={visibleKey ? `${visibleKey}:${layoutResetVersion}` : ''} />
+        <PatchbayAutoFit autoFit={autoFit} graphRef={graphRef} visibleKey={visibleKey ? `${visibleKey}:${layoutResetVersion}` : ''} />
     </ReactFlow>;
 };
 
@@ -232,6 +245,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     const matrixCloseRef = useRef(null);
     const matrixTriggerRef = useRef(null);
     const graphRef = useRef(null);
+    const autoFit = useRef(true);
     useCableLabelLayout(graphRef, getNodes);
     const [nodeLayout, setNodeLayout] = usePatchbayLayout();
     const [blockAppearance, setBlockAppearance] = useState(readBlockAppearance);
@@ -866,7 +880,9 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
             onRevealConnection={routes.length ? () => revealRoute(selectedRoute || routes[0], true) : undefined}
             hasSelection={Boolean(selectedSourceId)} onCancelSelection={() => selectSource(null)}
             onResetLayout={Object.keys(nodeLayout).length ? () => { setNodeLayout({}); setLayoutResetVersion(current => current + 1); } : undefined}
-            onZoomOut={() => zoomOut()} onZoomIn={() => zoomIn()} onRecenter={() => fitView(graphFitOptions)}
+            onZoomOut={() => { autoFit.current = false; zoomOut(); }}
+            onZoomIn={() => { autoFit.current = false; zoomIn(); }}
+            onRecenter={() => { autoFit.current = true; fitView(graphFitOptions); }}
             onAutoArrange={autoArrange} hasNodes={flowNodes.length > 0}>
             <ChannelSearch label="Search sources" groups={searchableSources} value={sourceSearch} onChange={setSourceSearch} />
             <ChannelSearch label="Search destinations" groups={searchableDestinations} value={destinationSearch} onChange={setDestinationSearch} />
@@ -919,7 +935,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                     }
                 }
             }}>
-            <PatchbayCanvas modelNodes={zoneNodes.length ? [...flowNodes, ...zoneNodes, ...cardNodes] : flowNodes} edges={flowEdges}
+            <PatchbayCanvas autoFit={autoFit} graphRef={graphRef} modelNodes={zoneNodes.length ? [...flowNodes, ...zoneNodes, ...cardNodes] : flowNodes} edges={flowEdges}
                 visibleKey={flowNodes.length ? visibleKey : ''} layoutResetVersion={layoutResetVersion}
                 disabled={disabled} validConnection={validFlowConnection}
                 onSavePosition={saveNodePosition}

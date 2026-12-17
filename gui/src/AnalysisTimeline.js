@@ -3,11 +3,11 @@ import { blockPeriod, callbackBlockPercent, describeEndpoint, physicalBlockPerce
 
 const timeLabel = time => new Date(time).toLocaleTimeString();
 
-export function LineChart({ points, title, color = 'var(--chart-physical)', unit = '%', limit = 100, emptyMessage, gapColor }) {
+export function LineChart({ points, title, color = 'var(--chart-physical)', unit = '%', limit = 100, emptyMessage, gapColor, duration, ceiling = 0, precision = 1 }) {
     const values = points.filter(point => Number.isFinite(point.value));
-    const maximum = Math.max(limit ?? 1, ...values.map(point => point.value));
-    const first = points[0]?.time || 0;
-    const last = points[points.length - 1]?.time || first + 1;
+    const maximum = Math.max(ceiling, limit ?? 1, ...values.map(point => point.value));
+    const first = duration == null ? points[0]?.time : 0;
+    const last = duration ?? points.at(-1)?.time;
     const x = time => 42 + (time - first) * 534 / Math.max(1, last - first);
     const y = value => 126 - Math.min(maximum, Math.max(0, value)) * 104 / maximum;
     const runs = [];
@@ -15,6 +15,11 @@ export function LineChart({ points, title, color = 'var(--chart-physical)', unit
     let run = [];
     let gapStart;
     points.forEach(point => {
+        if (point.breakLine && run.length) {
+            runs.push(run);
+            run = [];
+            gapStart = undefined;
+        }
         if (Number.isFinite(point.value)) {
             const position = `${x(point.time)},${y(point.value)}`;
             if (gapStart) gaps.push(`${gapStart} ${position}`);
@@ -30,10 +35,10 @@ export function LineChart({ points, title, color = 'var(--chart-physical)', unit
         }
     });
     if (run.length) runs.push(run);
-    const latest = values[values.length - 1];
+    const latest = values.at(-1);
     return <div className="analysis-chart">
-        <div className="analysis-chart-heading"><h3>{title}</h3><strong>{latest ? `${latest.value.toFixed(1)}${unit}` : 'No sample yet'}</strong></div>
-        {emptyMessage && !values.length ? <p className="hint">{emptyMessage}</p> : <svg viewBox="0 0 600 160" role="img" aria-label={`${title} over time`}>
+        <div className="analysis-chart-heading"><h3>{title}</h3><strong>{latest ? `${latest.value.toFixed(precision)}${unit}` : 'No sample yet'}</strong></div>
+        {!values.length ? <p className="hint">{emptyMessage || 'Run audio and wait for a complete measurement window.'}</p> : <svg viewBox="0 0 600 160" role="img" aria-label={`${title} over time`}>
             <line x1="42" x2="576" y1="126" y2="126" className="analysis-grid" />
             {limit !== null && <line x1="42" x2="576" y1={y(limit)} y2={y(limit)} className="analysis-limit" />}
             <text x="2" y="27">{maximum.toFixed(0)}{limit === null ? '' : unit}</text><text x="8" y="130">0</text>
@@ -45,8 +50,8 @@ export function LineChart({ points, title, color = 'var(--chart-physical)', unit
                 }
                 return <polyline key={index} points={line.join(' ')} fill="none" stroke={color} strokeWidth="var(--chart-series-width)" strokeLinejoin="round" />;
             })}
-            <text x="42" y="152">{first ? timeLabel(first) : '—'}</text>
-            <text x="516" y="152">{last > first ? timeLabel(last) : '—'}</text>
+            <text x="42" y="152">{duration == null ? timeLabel(first) : '0 s'}</text>
+            <text x="576" y="152" textAnchor="end">{duration != null ? `${(duration / 1000).toFixed(1)} s` : last > first ? timeLabel(last) : ''}</text>
         </svg>}
     </div>;
 }
@@ -75,7 +80,7 @@ export default function AnalysisTimeline({ performanceHistory, transportHistory,
     const key = transportKeys.includes(selectedTransport) ? selectedTransport : transportKeys[0];
     const deltas = useMemo(() => transportDeltas(transportHistory, key), [transportHistory, key]);
     const visibleDeltas = deltas.filter(item => span === 0 || item.time >= now - span);
-    const physicalPoints = performance.map(item => ({ time: item.time, value: physicalBlockPercent(item.bufferHealth) }));
+    const physicalPoints = performance.map(item => ({ time: item.time, value: item.bufferHealth?.callbackCount === 0 ? null : physicalBlockPercent(item.bufferHealth) }));
     const cpuPoints = performance.map(item => ({ time: item.time,
         value: item.clients.find(client => client.pid === pid)?.cpuPercent ?? null }));
     const callbackFor = client => client?.hostCallback ?? { worstNs: client?.callbackWorstNs };
@@ -131,8 +136,8 @@ export default function AnalysisTimeline({ performanceHistory, transportHistory,
                     <label>Routed application <select value={pid || ''} onChange={event => setSelectedPid(event.target.value)}>
                         {pids.map(([clientPid, name]) => <option key={clientPid} value={clientPid}>{name} · PID {clientPid}</option>)}
                     </select></label>
-                    <LineChart points={cpuPoints} title="Application CPU (all logical processors)" color="var(--chart-cpu)" />
-                    <LineChart points={callbackPoints} title="Slowest host callback / block" color="var(--chart-callback)" />
+                    <LineChart points={cpuPoints} title="Application CPU (all logical processors)" emptyMessage="Route an application and wait for its CPU measurement." color="var(--chart-cpu)" />
+                    <LineChart points={callbackPoints} title="Slowest host callback / block" emptyMessage="Route an application and enable Measure stages in Performance." color="var(--chart-callback)" />
                 </div>
             </div>
         </section>

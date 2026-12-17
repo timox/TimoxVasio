@@ -153,6 +153,20 @@ const topics = {
             ]]
         ]
     },
+    'performance-sessions': {
+        title: 'Compare performance sessions',
+        intro: 'Record A, stop, change one setting and record B with the same workload.',
+        sections: [
+            ['Choose what to measure', [
+                'Callback timing comes from the engine. For stage timings, enable Measure stages before each recording and keep an ASIO path active. Recording never changes that setting.',
+                'Only changed measurement windows received after Start are stored. No audio or MIDI messages are saved.'
+            ]],
+            ['Compare the charts', [
+                'Both plots start at elapsed time zero and share the same scale. The dashed line marks 100% of the block budget. Counts describe each observed window. Missing updates do not imply zero load.',
+                'Stop before closing Control to save locally. The previous recording remains if no observations arrive.'
+            ]]
+        ]
+    },
     'performance-stages': {
         title: 'Stage measurements',
         intro: 'Enable Measure stages to observe where time is spent along the ASIO application path.',
@@ -337,7 +351,7 @@ topics.api = {
         ...topics['api-console'].sections
     ]
 };
-topics.performance.sections.push(...topics['performance-stages'].sections);
+topics.performance.sections.push(...topics['performance-stages'].sections, ...topics['performance-sessions'].sections);
 
 const contentFor = topic => Object.prototype.hasOwnProperty.call(topics, topic) ? topics[topic] : topics.clock;
 

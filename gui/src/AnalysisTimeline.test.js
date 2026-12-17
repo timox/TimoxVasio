@@ -25,6 +25,7 @@ test('analysis distinguishes cumulative transport counters from incidents and re
             engine={{ state: 'running' }} onClear={() => {}} />));
         expect(container.querySelector('.analysis-chart-heading')?.textContent).toContain('120.0%');
         expect(container.querySelectorAll('.analysis-chart')[2].textContent).toContain('No sample yet');
+        expect(container.querySelectorAll('.analysis-chart')[2].querySelector('svg')).toBeNull();
         expect(container.querySelector('.incident-legend').textContent).toContain('2 / 1 incidents');
         expect(container.querySelector('.analysis-channel-card').textContent).toContain('1 configured · 2 open · 1 routed now');
         expect(container.querySelector('.analysis-transport .hint').textContent).toContain('First sample is the baseline');

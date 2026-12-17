@@ -62,7 +62,7 @@ export function MidiEndpointNode({ node, engineClock, referenceClock, observatio
             <div className="patchbay-interface-title midi-node-heading"><span className="routing-type-badge">Module</span><strong>MIDI bridge</strong>
                 <span className={`midi-bridge-state ${state}`}>{label}</span></div>
             <div className="midi-node-summary midi-bridge-reference">Reference · {reference}{referenceClock?.nominalSampleRate ? ` · ${referenceClock.nominalSampleRate} Hz` : ''}</div>
-            <div className="midi-node-footer">{bridge?.ports?.length || 0} ports assigned</div>
+            <div className="midi-node-footer">{bridge?.ports?.length || 0} port{bridge?.ports?.length === 1 ? '' : 's'} assigned</div>
         </div>;
     }
 
