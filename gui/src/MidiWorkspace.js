@@ -488,7 +488,7 @@ function MidiGraph({ api = getMidiClient(),
     const flowNodes = useMemo(() => [
         ...[...visibleNodes, ...appNodes].map(node => ({ id: node.id, type: 'midi',
             ariaLabel: node.kind === 'linkBridge' ? 'Ableton Link bridge' : node.kind === 'engineClock' ? 'Engine clock' : `MIDI ${node.kind === 'process' ? 'application' : node.kind === 'application' ? 'loopback' : 'device'} ${node.label}`,
-            position: layout[node.id] || defaultPosition(node, node.kind === 'process' ? appNodes.indexOf(node) : node.kind === 'bridge' ? graphNodes.filter(item => item.kind === 'bridge' && item.ports.some(port => port.side === 'source') === node.ports.some(port => port.side === 'source')).indexOf(node) : graphNodes.indexOf(node)), data: { model: node, render: () => <MidiEndpointNode node={node} engineClock={engineClock} referenceClock={referenceClock}
+            position: layout[node.id] || defaultPosition(node, node.kind === 'process' ? appNodes.indexOf(node) : node.kind === 'bridge' ? graphNodes.filter(item => item.kind === 'bridge' && item.ports.some(port => port.side === 'source') === node.ports.some(port => port.side === 'source')).indexOf(node) : visibleNodes.indexOf(node)), data: { model: node, render: () => <MidiEndpointNode node={node} engineClock={engineClock} referenceClock={referenceClock}
                 boundPortLabel={node.kind === 'bridge' ? portLabel(bridge.ports.find(binding => BRIDGE_PREFIX + binding.id === node.ports[0]?.id)?.portId) : undefined}
                 bridge={bridge} available={midi?.available} observations={observations} now={now} usageByPort={usageByPort} roleOverride={preferences.blocks[node.id]?.role}
                 tint={midiPalette(node.kind, preferences.blocks[node.id]?.palette).cable} /> } })),

@@ -116,6 +116,20 @@ test('the MIDI tab adds a MIDI loopback from the graph context menu', async () =
     } finally { await view.unmount(); }
 });
 
+test('hidden MIDI endpoints do not push a newly selected device down the map', async () => {
+    const positionWith = async count => {
+        const doc = document_({ virtualPorts: [], routes: [] });
+        const hidden = Array.from({ length: count }, (_, i) => ({ ...doc.ports[0],
+            id: 'midi:port:1:other' + i, endpointId: 'other' + i, endpointName: 'AAA ' + i }));
+        const view = await mount(fakeApi({ ...doc, ports: [...hidden, ...doc.ports] }));
+        try {
+            await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
+            return globalThis.__midiFlow.nodes.find(node => node.id === 'midi-device:usb').position;
+        } finally { await view.unmount(); }
+    };
+    expect(await positionWith(30)).toEqual(await positionWith(0));
+});
+
 test('drawing a cable creates a MIDI route and its context menu deletes it', async () => {
     const api = fakeApi(document_({ virtualPorts: [{ id: 'bitwig', name: 'Bitwig', input: true, output: true }], routes: [] }));
     const view = await mount(api);
