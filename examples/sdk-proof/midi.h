@@ -31,13 +31,14 @@ public:
         std::string error;backend=CreateWindowsMidiServicesBackend(error);
         if(!backend)throw std::runtime_error(error);
         backend->SetReceiveHandler([this](std::uint64_t cookie,const std::uint32_t* words,std::size_t count,std::int64_t timestamp) {
-            if(cookie!=2 || !words)return;
+            if(cookie!=1 || !words)return;
             std::lock_guard<std::mutex> lock(mutex);
             if(count!=1){++events.errors;return;}
             events.observe(words[0],timestamp>0?timestamp:nowNs());
             if(!sender && !echo.push(words[0]))++queueDrops;
         });
-        if(!backend->OpenEndpoint(1,outId,error) || !backend->OpenEndpoint(2,inId,error))throw std::runtime_error(error);
+        if(outId!=inId)throw std::runtime_error("expected a bidirectional device");
+        if(!backend->OpenEndpoint(1,outId,error))throw std::runtime_error(error);
 #else
         throw std::runtime_error("MIDI was requested but this SDK consumer was built without TIMOX_CLIENT_MIDI");
 #endif
@@ -65,7 +66,7 @@ public:
     void close() {
         stop=true;if(thread.joinable())thread.join();
 #if defined(TIMOX_PROOF_NATIVE_MIDI)
-        if(backend){backend->Close(2);backend->Close(1);backend.reset();}
+        if(backend){backend->Close(1);backend.reset();}
 #endif
     }
     MidiTrace trace(){std::lock_guard<std::mutex> lock(mutex);return events;}

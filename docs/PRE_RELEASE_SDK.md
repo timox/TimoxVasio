@@ -51,7 +51,7 @@ aux licences du SDK. Leur ajout dans l'installeur standard n'est pas réalisé i
 - [ ] Exécuter `run.cjs ... --audio-only` : deux formats, intégrité aller-retour,
   commandes invalides refusées et nettoyage des connexions/processus.
 - [ ] Exécuter `run.cjs ... --require-midi` sur une machine équipée de Windows MIDI
-  Services et du transport Basic MIDI 1.0 Loopback. Une absence de service doit
+  Services et du transport Virtual Device. Une absence de service doit
   échouer dans ce mode ; elle ne vaut pas validation MIDI.
 - [ ] Reconstruire et exécuter les suites pertinentes ASIO/WASAPI/MIDI.
 - [ ] Vérifier les archives publiées, leurs dépendances et leurs hashes ; associer

@@ -207,6 +207,7 @@ public:
     MidiApplyResult Start();
     void Stop() noexcept;
 
+    bool ValidateConfiguration(const MidiPatchbayConfiguration& configuration, std::string& error) const;
     static bool Validate(const MidiPatchbayConfiguration& configuration, std::string& error);
 
     // Validates, applies and (when persist is true) saves the configuration.

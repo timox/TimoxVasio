@@ -37,6 +37,7 @@ struct MidiEndpointInfo {
     bool supportsMultiClient = false;
     std::optional<std::uint32_t> activeClients;
     std::vector<MidiEndpointClientInfo> clients;
+    std::string applicationEndpointId; // Windows client side of a published device
 };
 
 // Platform MIDI access used by MidiPatchbay. Every connection is identified by
@@ -57,6 +58,7 @@ public:
         std::size_t count, std::int64_t hostNs)>;
 
     virtual ~MidiBackend() = default;
+    virtual std::string PublicationError() const { return {}; }
     virtual std::string Name() const = 0;
 
     // Set once, before any endpoint is opened.

@@ -18,6 +18,11 @@ try {
     if (!$state.capabilities.midiPatchbay) { throw "MIDI module unavailable: $($state.capabilities.midiModule)" }
     $snapshot = Invoke-RestMethod "$base/midi?observe=1" -TimeoutSec 15
     if ($null -eq $snapshot.configuration) { throw 'No snapshot from companion' }
+    $invalid = '{"virtualPorts":[{"id":"test","name":"Test"}],"routes":[]}'
+    $response = Invoke-WebRequest "$base/midi/configuration" -Method Put -ContentType 'application/json' -Body $invalid -SkipHttpErrorCheck
+    if ($response.StatusCode -ne 400 -or ($response.Content | ConvertFrom-Json).code -ne 'INVALID_MIDI_CONFIGURATION') {
+        throw 'Loopback request was not rejected by the MIDI API'
+    }
     $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($engine.Id) AND Name = 'TimoxMidiModule.exe'")
     if ($children.Count -ne 1) { throw 'Expected one MIDI companion' }
     Stop-Process -Id $children[0].ProcessId -Force

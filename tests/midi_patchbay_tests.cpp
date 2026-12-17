@@ -859,8 +859,8 @@ bool testSharedClockJoiningInProgress() {
         state.handler(keys, &tick, 1, timestamp);
         CHECK(state.sent.size() == before + (i < 12 ? 0u : i < 24 ? 1u : 2u));
         if (i < 12) continue;
-        CHECK(state.sentAt[before] > gSteadyNs);
-        CHECK(std::abs(state.sentAt[before] - timestamp - 2000000) < 11000);
+        if (timestamp < gSteadyNs) CHECK(state.sentAt[before] == 0);
+        else CHECK(std::abs(state.sentAt[before] - timestamp - 2000000) < 11000);
         if (i >= 24) {
             CHECK(state.sentAt[before] == state.sentAt[before + 1]);
             CHECK(state.sent[before].second[0] == tick && state.sent[before+1].second[0] == 0x11F80000u);
@@ -1194,6 +1194,33 @@ bool testVirtualRouterBridge() {
     return true;
 }
 
+bool testBidirectionalApplicationDevice() {
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    state.endpoints.push_back({"timox-bridge", "TimoxVasio", "Virtual", {{0,"TimoxVasio",true,true}}});
+    state.endpoints.back().applicationEndpointId = "windows-client";
+    state.failVirtual = true;
+    MidiPatchbay bay(std::make_unique<FakeBackend>(state), {}, {}, MidiPatchbay::Ports::ExistingOnly);
+    CHECK(bay.Start().success);
+    MidiPatchbayConfiguration config;
+    std::string error;
+    CHECK(midi_patchbay_json::Decode(R"({"virtualPorts":[],"routes":[
+        {"id":"out","source":"midi:port:1:timox-bridge","destination":"midi:port:1:usb-synth"},
+        {"id":"in","source":"midi:port:1:usb-keys","destination":"midi:port:1:timox-bridge"}]})", config, error));
+    CHECK(bay.Apply(config, false).success);
+    const auto snapshot = bay.Snapshot();
+    const auto port = findPort(snapshot, "midi:port:1:timox-bridge");
+    CHECK(port && port->source && port->destination && port->inputEndpointId == "windows-client" &&
+          port->outputEndpointId == port->inputEndpointId);
+    const auto device = cookieOf(state, "timox-bridge");
+    CHECK(device && state.open.size() == 3);
+    const std::uint32_t note = 0x20903C64u;
+    state.handler(device, &note, 1, 0);
+    state.handler(cookieOf(state, "usb-keys"), &note, 1, 0);
+    CHECK(state.sent.size() == 2 && state.sent[0].first == cookieOf(state, "usb-synth") && state.sent[1].first == device);
+    return true;
+}
+
 bool testExistingPortsOnly() {
     FakeBackend::State state;
     state.endpoints = endpoints();
@@ -1226,6 +1253,7 @@ bool testExistingPortsOnly() {
 
 int main() {
     bool ok = true;
+    ok &= testBidirectionalApplicationDevice();
     ok &= testExistingPortsOnly();
     ok &= testVirtualRouterBridge();
     ok &= testMidiClockUsesEventTimeInsteadOfCallbackJitter();

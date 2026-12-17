@@ -2,18 +2,14 @@
 
 #if !defined(TIMOX_ENABLE_WINDOWS_MIDI_SERVICES)
 
-std::unique_ptr<MidiBackend> CreateWindowsMidiServicesBackend(std::string& unavailableReason) {
+std::unique_ptr<MidiBackend> CreateWindowsMidiServicesBackend(std::string& unavailableReason, bool) {
     unavailableReason = "This engine was built without Windows MIDI Services support";
     return nullptr;
 }
 
 #else
 
-// MIDI 1.0 only: only native MIDI 1.0 (byte format) endpoints are listed, each
-// presented as its MIDI 1.0 ports (one per UMP group); native MIDI 2.0
-// endpoints are ignored. Virtual ports are pairs of Basic MIDI 1.0 Loopback
-// endpoints, never UMP virtual devices: MIDI 2.0 ports crash some MIDI 1.0
-// applications.
+// Publish one bidirectional MIDI 1.0 device. SDK clients only open existing devices.
 // Built against the Windows.Devices.Midi2 NuGet metadata 0.99.92-preview.11,
 // which is the API for the Windows MIDI Services preview 12 runtime
 // (Tools 0.99.94-preview.12, Transports 1.0.43-preview.12). The using
@@ -25,7 +21,7 @@ std::unique_ptr<MidiBackend> CreateWindowsMidiServicesBackend(std::string& unava
 #include <winrt/Windows.Devices.Midi2.h>
 #include <winrt/Windows.Devices.Midi2.Enumeration.h>
 #include <winrt/Windows.Devices.Midi2.Reporting.h>
-#include <winrt/Windows.Devices.Midi2.Transports.BasicLoopback.h>
+#include <winrt/Windows.Devices.Midi2.Transports.Virtual.h>
 
 #include <condition_variable>
 #include <cstdio>
@@ -47,7 +43,7 @@ namespace {
 // compiler find them in whichever namespace the metadata declares.
 using namespace winrt::Windows::Devices::Midi2;
 using namespace winrt::Windows::Devices::Midi2::Enumeration;
-using namespace winrt::Windows::Devices::Midi2::Transports::BasicLoopback;
+using namespace winrt::Windows::Devices::Midi2::Transports::Virtual;
 
 std::string utf8(std::wstring_view value) {
     if (value.empty()) return {};
@@ -137,12 +133,13 @@ public:
             std::unordered_map<std::uint64_t, std::shared_ptr<Connection>> remaining;
             { std::lock_guard<std::mutex> lock(mutex_); remaining.swap(connections_); }
             for (auto& entry : remaining) Disconnect(*entry.second);
+            published_.clear();
             try { if (session_) session_.Close(); } catch (...) {}
             session_ = nullptr;
         });
     }
 
-    bool Initialize(std::string& reason) {
+    bool Initialize(std::string& reason, bool publishTimox) {
         bool ok = false;
         worker_.Run([&] {
             try {
@@ -150,17 +147,26 @@ public:
                     reason = "The Windows MIDI Services service is not running or not installed";
                     return;
                 }
-                loopbackAvailable_ = MidiBasicLoopbackManager::IsTransportAvailable();
                 session_ = MidiSession::Create(L"Timox MIDI patchbay");
                 ok = session_ != nullptr;
                 if (!ok) reason = "Unable to create a Windows MIDI Services session";
             } catch (const winrt::hresult_error& error) {
                 reason = "Windows MIDI Services is unavailable: " + describe(error);
             }
+            if (!ok || !publishTimox) return;
+            try {
+                Publish("timox-bridge", "TimoxVasio");
+#ifdef TIMOX_SDK_TEST_PEER
+                Publish("test-peer", "Test peer");
+#endif
+            } catch (const winrt::hresult_error& error) {
+                publicationError_ = "TimoxVasio MIDI device unavailable: " + describe(error);
+            }
         });
         return ok;
     }
 
+    std::string PublicationError() const override { return publicationError_; }
     std::string Name() const override { return "windows-midi-services"; }
 
     void SetReceiveHandler(ReceiveHandler handler) override {
@@ -172,22 +178,23 @@ public:
         bool ok = false;
         worker_.Run([&] {
             try {
-                std::set<std::wstring> ownClients;
-                {
-                    std::lock_guard<std::mutex> lock(mutex_);
-                    for (const auto& entry : connections_)
-                        if (!entry.second->loopbackEndpointId.empty()) ownClients.insert(entry.second->loopbackEndpointId);
-                }
                 endpoints.clear();
+                for (const auto& item : published_) {
+                    const auto& device = item.second;
+                    MidiEndpointInfo endpoint{item.first, device.name, "Virtual", {{0, device.name, true, true}}};
+                    endpoint.supportsMultiClient = true;
+                    endpoint.applicationEndpointId = utf8(MidiVirtualDeviceManager::GetAssociatedClientEndpointDeviceId(
+                        device.plugin.AssociationId()));
+                    endpoints.push_back(std::move(endpoint));
+                }
                 for (const auto& device : MidiEndpointDeviceInformation::FindAll()) {
                     const std::wstring id{device.EndpointDeviceId()};
-                    const bool ownLoopback = ownClients.count(id) != 0;
                     const auto transport = device.GetTransportSuppliedInfo();
                     // Basic MIDI 1.0 loopbacks are reported as UMP endpoints by Windows MIDI Services.
                     const bool midi1 = MidiEndpointDeviceInformation::DeviceMatchesFilter(device,
                             MidiEndpointDeviceInformationFilters::StandardNativeMidi1ByteFormat);
                     const bool basicLoopback = transport && utf8(transport.TransportCode()) == "BLOOP";
-                    if (!midi1 && !basicLoopback) continue;
+                    if (!midi1 || basicLoopback) continue;
                     MidiEndpointInfo endpoint{utf8(id), utf8(device.Name()),
                         transport ? utf8(transport.TransportCode()) : std::string{}, Midi1Ports(device)};
                     endpoint.framework = "windows-midi-services";
@@ -209,9 +216,7 @@ public:
                         endpoint.activeClients = std::nullopt;
                         endpoint.clients.clear();
                     }
-                    // Report sessions on our loopbacks without advertising duplicate routable ports.
-                    if (ownLoopback) endpoint.ports.clear();
-                    if (ownLoopback || !endpoint.ports.empty()) endpoints.push_back(std::move(endpoint));
+                    if (!endpoint.ports.empty()) endpoints.push_back(std::move(endpoint));
                 }
                 ok = true;
             } catch (const winrt::hresult_error& failure) {
@@ -226,9 +231,13 @@ public:
         worker_.Run([&] {
             auto connection = std::make_shared<Connection>();
             try {
-                connection->connection = session_.CreateEndpointConnection(wide(endpointId));
+                const auto published = published_.find(endpointId);
+                connection->published = published != published_.end();
+                connection->connection = connection->published ? published->second.connection :
+                    session_.CreateEndpointConnection(wide(endpointId));
+                if (!connection->connection) { error = "Unknown MIDI endpoint"; return; }
                 Subscribe(cookie, *connection);
-                if (!connection->connection.Open()) {
+                if (!connection->published && !connection->connection.Open()) {
                     error = "The MIDI endpoint could not be opened";
                     Disconnect(*connection);
                     return;
@@ -245,49 +254,10 @@ public:
         return ok;
     }
 
-    // An application port direction is one Basic MIDI 1.0 Loopback:
-    //   ToEngine   "<name> In":  applications send to it, the engine only reads it;
-    //   FromEngine "<name> Out": the engine only writes to it, applications read it.
-    // A basic loopback echoes what is sent to it back to its readers, so one
-    // direction per loopback keeps the engine from receiving its own output.
-    bool CreateVirtualPort(std::uint64_t cookie, const std::string& stableId, const std::string& displayName,
-                           MidiVirtualDirection direction, std::string& endpointId,
-                           std::string& error) override {
-        bool ok = false;
-        worker_.Run([&] {
-            if (!loopbackAvailable_) {
-                error = "The Basic MIDI 1.0 Loopback transport is not installed or is turned off";
-                return;
-            }
-            const bool toEngine = direction == MidiVirtualDirection::ToEngine;
-            auto connection = std::make_shared<Connection>();
-            connection->receiveOnly = toEngine;
-            try {
-                winrt::guid association{};
-                // Stable unique ids: applications find the same port after a restart.
-                if (!CreateLoopback(wide("tx-" + stableId + (toEngine ? "-in" : "-out")),
-                        wide(displayName) + (toEngine ? L" In" : L" Out"),
-                        connection->loopbackEndpointId, association, error)) return;
-                connection->loopbacks.push_back(association);
-                connection->connection = session_.CreateEndpointConnection(connection->loopbackEndpointId);
-                // The Out loopback's echo is never subscribed: it is not routed.
-                if (toEngine) Subscribe(cookie, *connection);
-                if (!connection->connection.Open()) {
-                    error = "The MIDI 1.0 loopback port could not be opened";
-                    Disconnect(*connection);
-                    return;
-                }
-            } catch (const winrt::hresult_error& failure) {
-                error = describe(failure);
-                Disconnect(*connection);
-                return;
-            }
-            endpointId = utf8(connection->loopbackEndpointId);
-            std::lock_guard<std::mutex> lock(mutex_);
-            connections_[cookie] = std::move(connection);
-            ok = true;
-        });
-        return ok;
+    bool CreateVirtualPort(std::uint64_t, const std::string&, const std::string&,
+                           MidiVirtualDirection, std::string&, std::string& error) override {
+        error = "Use the TimoxVasio MIDI endpoint";
+        return false;
     }
 
     void Close(std::uint64_t cookie) noexcept override {
@@ -387,7 +357,7 @@ private:
         {
             std::lock_guard<std::mutex> lock(mutex_);
             const auto found = connections_.find(cookie);
-            if (found == connections_.end() || found->second->receiveOnly) return false;
+            if (found == connections_.end()) return false;
             connection = found->second;
         }
         try {
@@ -407,43 +377,52 @@ private:
     }
 
     struct Connection {
-        MidiEndpointConnection connection{nullptr};  // endpoint, or one application port loopback
+        MidiEndpointConnection connection{nullptr};
         winrt::event_token token{};
-        bool receiveOnly = false;                    // "<name> In": never sent to
-        std::vector<winrt::guid> loopbacks;          // transient loopbacks this engine created
-        std::wstring loopbackEndpointId;
+        bool published = false;
     };
 
-    static std::wstring lower(std::wstring value) {
-        for (auto& c : value) c = static_cast<wchar_t>(towlower(c));
-        return value;
-    }
+    struct PublishedDevice {
+        std::string name;
+        MidiVirtualDevice plugin{nullptr};
+        MidiEndpointConnection connection{nullptr};
+    };
 
-    // Runs on the worker thread. Transient loopbacks live until the MIDI
-    // service restarts, so one left by a previous engine run is reused.
-    bool CreateLoopback(const std::wstring& uniqueId, const std::wstring& name, std::wstring& endpointId,
-                        winrt::guid& associationId, std::string& error) {
-        const auto wanted = lower(uniqueId);
-        for (const auto& entry : MidiBasicLoopbackManager::GetActiveLoopbackEntries()) {
-            if (lower(std::wstring{entry.EndpointDeviceId()}).find(wanted) == std::wstring::npos) continue;
-            endpointId = entry.EndpointDeviceId();
-            associationId = entry.AssociationId();
-            return true;
+    void Publish(const std::string& id, const std::string& name) {
+        publicationError_ = "Windows MIDI Services Virtual Device transport unavailable";
+        if (!MidiVirtualDeviceManager::IsTransportAvailable()) return;
+        MidiDeclaredEndpointInfo info{};
+        info.Name(wide(name));
+        info.ProductInstanceId(wide(id));
+        info.SpecificationVersionMajor(1);
+        info.SpecificationVersionMinor(1);
+        info.SupportsMidi10Protocol(true);
+        info.SupportsMidi20Protocol(false);
+        info.HasStaticFunctionBlocks(true);
+        info.DeclaredFunctionBlockCount(1);
+        MidiVirtualDeviceCreationConfig config(wide(name), L"MIDI bridge", L"TimoxVasio", info);
+        config.CreateOnlyUmpEndpoints(false);
+        MidiFunctionBlock block{};
+        block.Number(0);
+        block.Name(wide(name));
+        block.IsActive(true);
+        block.Direction(MidiFunctionBlockDirection::Bidirectional);
+        block.FirstGroup(MidiGroup(0));
+        block.GroupCount(1);
+        config.FunctionBlocks().Append(block);
+        publicationError_ = "Could not publish " + name + " in Windows MIDI Services";
+        auto plugin = MidiVirtualDeviceManager::CreateVirtualDevice(config);
+        if (!plugin) return;
+        auto connection = session_.CreateEndpointConnection(plugin.DeviceEndpointDeviceId());
+        if (!connection) return;
+        if (connection.AddMessageProcessingPlugin(plugin) != MidiMessageProcessingPluginAddResult::Succeeded ||
+            !connection.Open()) {
+            session_.DisconnectEndpointConnection(connection.ConnectionId());
+            return;
         }
-        MidiBasicLoopbackEndpointDefinition definition;
-        definition.Name(name);
-        definition.Description(L"TimoxVasio MIDI 1.0 patchbay port");
-        definition.UniqueId(uniqueId);
-        MidiBasicLoopbackCreationConfig config(definition);
-        const auto response = MidiBasicLoopbackManager::CreateTransientLoopback(config);
-        if (!response.Success()) {
-            error = utf8(response.ErrorMessage());
-            if (error.empty()) error = "Windows MIDI Services refused to create the MIDI 1.0 loopback";
-            return false;
-        }
-        endpointId = response.CreatedLoopbackEntry().EndpointDeviceId();
-        associationId = response.CreatedLoopbackEntry().AssociationId();
-        return true;
+        // Keep the device registered even when no route or monitor is subscribed.
+        published_.emplace(id, PublishedDevice{name, plugin, connection});
+        publicationError_.clear();
     }
 
     void Subscribe(std::uint64_t cookie, Connection& connection) {
@@ -508,30 +487,25 @@ private:
         try {
             if (connection.connection) {
                 if (connection.token) connection.connection.MessageReceived(connection.token);
-                session_.DisconnectEndpointConnection(connection.connection.ConnectionId());
+                if (!connection.published) session_.DisconnectEndpointConnection(connection.connection.ConnectionId());
             }
         } catch (...) {}
         connection.connection = nullptr;
-        for (const auto& association : connection.loopbacks) {
-            try {
-                MidiBasicLoopbackManager::RemoveTransientLoopback(MidiBasicLoopbackRemovalConfig(association));
-            } catch (...) {}
-        }
-        connection.loopbacks.clear();
     }
 
     MtaWorker worker_;
     MidiSession session_{nullptr};
-    bool loopbackAvailable_ = false;
+    std::unordered_map<std::string, PublishedDevice> published_;
+    std::string publicationError_;
     std::mutex mutex_;
     std::unordered_map<std::uint64_t, std::shared_ptr<Connection>> connections_;
     std::shared_ptr<ReceiveHandler> handler_;
 };
 }
 
-std::unique_ptr<MidiBackend> CreateWindowsMidiServicesBackend(std::string& unavailableReason) {
+std::unique_ptr<MidiBackend> CreateWindowsMidiServicesBackend(std::string& unavailableReason, bool publishTimox) {
     auto backend = std::make_unique<WindowsMidiServicesBackend>();
-    if (!backend->Initialize(unavailableReason)) return nullptr;
+    if (!backend->Initialize(unavailableReason, publishTimox)) return nullptr;
     return backend;
 }
 

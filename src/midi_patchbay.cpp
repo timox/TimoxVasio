@@ -618,6 +618,19 @@ void MidiPatchbay::SetTimeSourcesForTesting(TimeSource steadyNs, TimeSource unix
     clockThreadEnabled_ = false;
 }
 
+bool MidiPatchbay::ValidateConfiguration(const MidiPatchbayConfiguration& configuration, std::string& error) const {
+    if (ports_ == Ports::ExistingOnly) {
+        bool legacy = !configuration.virtualPorts.empty() || startsWith(configuration.engineClockSource, kVirtualPrefix);
+        for (const auto& signal : configuration.engineClockLearn)
+            legacy |= startsWith(signal.second.portId, kVirtualPrefix);
+        if (legacy) {
+            error = "Use the TimoxVasio endpoint or an existing MIDI device. Loopback creation is disabled.";
+            return false;
+        }
+    }
+    return Validate(configuration, error);
+}
+
 bool MidiPatchbay::Validate(const MidiPatchbayConfiguration& configuration, std::string& error) {
     if (configuration.virtualPorts.size() > kMaximumVirtualPorts) {
         error = "At most 64 virtual MIDI ports are supported";
@@ -783,7 +796,7 @@ MidiApplyResult MidiPatchbay::Start() {
             return {false, "Ignored invalid MIDI patchbay file: " + error};
         const bool migrate = ports_ == Ports::ExistingOnly && !loaded.virtualPorts.empty();
         if (migrate) removeLegacyVirtualPorts(loaded);
-        if (!Validate(loaded, error)) return {false, "Ignored invalid MIDI patchbay file: " + error};
+        if (!ValidateConfiguration(loaded, error)) return {false, "Ignored invalid MIDI patchbay file: " + error};
         if (migrate) {
             input.close();
             auto backup = storePath_;
@@ -833,7 +846,7 @@ void MidiPatchbay::Stop() noexcept {
 
 MidiApplyResult MidiPatchbay::Apply(const MidiPatchbayConfiguration& configuration, bool persist) {
     std::string error;
-    if (!Validate(configuration, error)) return {false, error};
+    if (!ValidateConfiguration(configuration, error)) return {false, error};
     std::lock_guard<std::mutex> lock(controlMutex_);
     if (!backend_) return {false, unavailableReason_};
     auto result = ApplyLocked(configuration);
@@ -869,9 +882,7 @@ void MidiPatchbay::Refresh(bool retryConnections, std::optional<std::set<std::st
 
 MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& configuration, bool onlyMonitorsChanged) {
     std::string error;
-    if (ports_ == Ports::ExistingOnly && !configuration.virtualPorts.empty())
-        return {false, "Select an existing Windows MIDI endpoint. Creating virtual ports is disabled."};
-    if (!Validate(configuration, error)) return {false, error};
+    if (!ValidateConfiguration(configuration, error)) return {false, error};
 
     std::map<std::string, PresentPort> present;
     for (const auto& endpoint : endpoints_)
@@ -1221,7 +1232,7 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
     // bridge aliases. Never reinterpret an old frame on a restarted clock.
     const FrameEvent tick{std::round(tickTime * mapping.nominalRate), mapping.generation};
     // Do not introduce a fractional-sample wait on the first or a late tick.
-    const auto at = tickTime == card && eventNs <= steady ? 0 : mapping.HostNs(tick.frame / mapping.nominalRate);
+    const auto at = eventNs < steady || (tickTime == card && eventNs == steady) ? 0 : mapping.HostNs(tick.frame / mapping.nominalRate);
     BackendSink<PortCounters> timed(*backend_, runtime.targets, steady, wall, at > steady ? at : 0);
     const auto sendTick = [&](std::size_t index) {
         for (const auto& target : runtime.reclocks[index]) {
@@ -1483,6 +1494,7 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot(const std::map<std::string, std::uin
     snapshot.available = backend_ != nullptr;
     snapshot.backend = backend_ ? backend_->Name() : std::string{};
     snapshot.error = backend_ ? enumerationError_ : unavailableReason_;
+    if (backend_ && snapshot.error.empty()) snapshot.error = backend_->PublicationError();
     snapshot.configuration = configuration_;
 
     if (backend_) {
@@ -1522,6 +1534,7 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot(const std::map<std::string, std::uin
             status.name = port.name.empty() ? endpoint.name : port.name;
             status.kind = "port";
             status.endpointId = endpoint.endpointId;
+            status.inputEndpointId = status.outputEndpointId = endpoint.applicationEndpointId;
             status.endpointName = endpoint.name;
             status.framework = endpoint.framework;
             status.endpointTransport = endpoint.transport;

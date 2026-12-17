@@ -991,6 +991,7 @@ if(WIN32)
         target_compile_options(SdkProofEngineHarness PRIVATE /MP2 /bigobj)
     endif()
     target_link_libraries(SdkProofEngineHarness PRIVATE ole32 oleaut32 winmm user32 ws2_32 bcrypt TimoxMidiPatchbay)
+    target_compile_definitions(SdkProofEngineHarness PRIVATE TIMOX_SDK_TEST_PEER)
     timox_configure_windows_midi(SdkProofEngineHarness "${SRC_DIR}/windows_midi_services_backend.cpp")
 
 

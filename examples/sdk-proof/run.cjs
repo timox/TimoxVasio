@@ -97,18 +97,22 @@ async function main(args=process.argv.slice(2)) {
     assert.equal(caps.status,0);const capability=JSON.parse(caps.stdout);assert.equal(capability.protocol,'sdk-proof-client-1');
     const midi=flags.includes('--audio-only')?{available:false}:await get('midi?observe=1');let midiEndpoints;
     if(!flags.includes('--audio-only') && capability.nativeMidi && midi.available){
-      const config={virtualPorts:[],routes:[]};
-      for(const role of ['a','b'])for(const direction of ['tx','rx'])config.virtualPorts.push({
-        id:`p${runId}-${role}-${direction}`,name:`Proof ${runId} ${role} ${direction}`,input:direction==='tx',output:direction==='rx'});
-      for(const [from,to] of [['a','b'],['b','a']])config.routes.push({id:`proof-${from}-${to}`,
-        source:`midi:virtual:p${runId}-${from}-tx`,destination:`midi:virtual:p${runId}-${to}-rx`});
+      const ids={a:'midi:port:1:timox-bridge',b:'midi:port:1:test-peer'};
+      const config={virtualPorts:[],routes:[{id:'a-b',source:ids.a,destination:ids.b},
+        {id:'b-a',source:ids.b,destination:ids.a}]};
       const response=await fetch(`${base}/midi/configuration`,{method:'PUT',headers:{'content-type':'application/json'},
         body:JSON.stringify(config),signal:AbortSignal.timeout(15000)});const confirmed=await response.json();assert.equal(response.status,200,JSON.stringify(confirmed));
-      midiEndpoints={};for(const role of ['a','b']){
-        const tx=confirmed.ports.find(p=>p.id===`midi:virtual:p${runId}-${role}-tx`);
-        const rx=confirmed.ports.find(p=>p.id===`midi:virtual:p${runId}-${role}-rx`);
-        assert(tx?.inputEndpointId&&rx?.outputEndpointId,'MIDI endpoint IDs must come from the API');
-        midiEndpoints[role]={out:tx.inputEndpointId,in:rx.outputEndpointId};
+      let ports=confirmed.ports;
+      for(let attempt=0;attempt<30;++attempt){
+        if(Object.values(ids).every(id=>ports.some(p=>p.id===id&&p.inputEndpointId)))break;
+        await sleep(100);
+        ports=(await get('midi?observe=1')).ports;
+      }
+      midiEndpoints={};
+      for(const role of ['a','b']){
+        const port=ports.find(p=>p.id===ids[role]);
+        assert(port?.inputEndpointId && port.inputEndpointId===port.outputEndpointId,confirmed.error||'Missing Windows device ID');
+        midiEndpoints[role]={out:port.inputEndpointId,in:port.outputEndpointId};
       }
       report.midi={status:'enabled',backend:confirmed.backend};
     }else report.midi={status:'skipped',reason:flags.includes('--audio-only')?'explicit audio-only campaign':
