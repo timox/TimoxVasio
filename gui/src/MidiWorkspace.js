@@ -28,9 +28,19 @@ function Modal({ label, onClose, children }) {
         const dialog = panel.current;
         if (!dialog.contains(document.activeElement)) dialog.focus();
     }, []);
+    const handleKey = event => {
+        if (event.key === 'Escape') { event.preventDefault(); onClose(); return; }
+        if (event.key !== 'Tab') return;
+        const controls = panel.current.querySelectorAll('button:enabled, input:enabled:not([type=hidden]), select:enabled, textarea:enabled, a[href], [tabindex="0"]');
+        const first = controls[0], last = controls[controls.length - 1];
+        if (event.target === panel.current || event.target === (event.shiftKey ? first : last)) {
+            event.preventDefault();
+            (event.shiftKey ? last : first)?.focus();
+        }
+    };
     return createPortal(<div className="routing-dialog-backdrop" onMouseDown={event => {
         if (event.target === event.currentTarget) onClose();
-    }} onKeyDown={event => { if (event.key === 'Escape') onClose(); }}>
+    }} onKeyDown={handleKey}>
         <div className="routing-dialog midi-dialog" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={panel}>
             <div className="routing-dialog-heading"><h2>{label}</h2>
                 <button type="button" onClick={onClose}>Close</button></div>
@@ -344,6 +354,12 @@ function MidiGraph({ api = getMidiClient(),
     const graphRef = useRef(null);
     const menuRef = useRef(null);
     const menuTrigger = useRef(null);
+    const dialogOpen = !!dialog;
+    useEffect(() => {
+        if (!dialogOpen) return;
+        const trigger = menuTrigger.current, graph = graphRef.current;
+        return () => (trigger?.isConnected ? trigger : graph)?.focus();
+    }, [dialogOpen]);
     const { fitView, zoomIn, zoomOut, getNodes } = useReactFlow();
     const getRoutingNodes = React.useCallback(() => getNodes().filter(node =>
         node.id !== 'midi-synchronized-domain' && !node.id.startsWith('midi-boundary:')), [getNodes]);
@@ -633,7 +649,7 @@ function MidiGraph({ api = getMidiClient(),
             <p>MIDI 1.0 endpoints through Windows MIDI Services. Use a source block’s context menu to monitor incoming messages.</p></div>
             <div className="midi-status" role="status">
                 {busy ? 'Applying…' : unavailable ? `MIDI unavailable · ${unavailableMessage}` :
-                    midi ? `${flowNodes.length} blocks · ${flowEdges.length} connections` : 'Loading…'}
+                    midi ? `${flowNodes.length} block${flowNodes.length === 1 ? '' : 's'} · ${configuration.routes.length} connection${configuration.routes.length === 1 ? '' : 's'}` : 'Loading…'}
                 {midi?.available && engineClock && <div className="midi-clock-master">
                     {linkClock ? `${engineClock.mode === 'link' ? 'Ableton Link → MIDI Clock' : `Mixxx (${portLabel(masterPortId)}) → Ableton Link`} · Link peers: ${engineClock.linkPeers ?? 0}`
                         : externalTransport ? `Selected clock input: ${masterPortId ? portLabel(masterPortId) : 'Unknown port'}` : 'MIDI clock master: Engine (manual)'}
@@ -645,7 +661,7 @@ function MidiGraph({ api = getMidiClient(),
             </div></div>
         {error && <p className="notice midi-error" role="alert">{error}</p>}
         <MidiGraphToolbar endpoints={endpoints} profileCount={preferences.profiles.length}
-            onProfiles={() => setDialog({ kind: 'profiles' })} onToggle={toggleEndpoint} onRefresh={refresh}
+            onProfiles={event => { menuTrigger.current = event.currentTarget; setDialog({ kind: 'profiles' }); }} onToggle={toggleEndpoint} onRefresh={refresh}
             viewport={{ hasNodes: flowNodes.length > 0, onZoomOut: () => zoomOut(), onZoomIn: () => zoomIn(),
                 onRecenter: () => fitView(midiFitOptions), onAutoArrange: autoArrange }} />
         <div className="midi-graph-area">

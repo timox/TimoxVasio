@@ -484,6 +484,8 @@ test('router assignments and enable state persist through the MIDI configuration
         expect(view.container.querySelector('[aria-label="Synchronized MIDI domain"]')).not.toBeNull();
         await choose(router(), 'Assign ports…');
         const dialog = document.querySelector('[role="dialog"]');
+        await act(async () => Simulate.keyDown(dialog, { key: 'Tab', shiftKey: true }));
+        expect(document.activeElement).toBe(dialogButton('Apply'));
         await act(async () => Simulate.change(getByRole(dialog, 'textbox', { name: 'Internal name for UM-ONE · UM-ONE In' }), { target: { value: 'Controller' } }));
         await act(async () => getByRole(dialog, 'checkbox', { name: 'Assign UM-ONE · UM-ONE In' }).click());
         await act(async () => Simulate.click(dialogButton('Apply')));
@@ -491,6 +493,7 @@ test('router assignments and enable state persist through the MIDI configuration
             enabled: false, ports: [{ id: 'port', name: 'Controller', portId: 'midi:port:1:usb' }]
         } });
         expect(view.container.querySelector('[data-flow-node="midi-alias:port"]').textContent).toContain('Bound to UM-ONE · UM-ONE In');
+        expect(view.container.querySelector('.midi-status').textContent).toContain('0 connections');
         const assignment = globalThis.__midiFlow.edges.find(edge => edge.id === 'assignment:midi:bridge:port:in');
         expect(assignment).toMatchObject({ selectable: false, deletable: false, source: 'midi-device:usb' });
         await choose(router(), 'Enable bridge');

@@ -28,6 +28,7 @@ import ClientChannelsDialog from './ClientChannelsDialog';
 import DriverDiagnosisDialog from './DriverDiagnosisDialog';
 import BufferTimingDiagram from './BufferTimingDiagram';
 import GraphProfiler from './GraphProfiler';
+import { PerformanceSessions, usePerformanceSessions, CallbackCharts } from './PerformanceSessions';
 import AnalysisTimeline, { LineChart } from './AnalysisTimeline';
 import { clientCounterRates } from './client-counter-rates';
 import AudioRecordingPanel from './AudioRecordingPanel';
@@ -593,6 +594,8 @@ function App() {
         } catch (error) { setNotice(error.message); }
     };
     const activeClockDriver = runningSoftwareClock ? 'Software clock' : runningPhysical?.name || (runningWasapiClock ? 'Windows playback' : 'Selected physical ASIO driver');
+    const sessions = usePerformanceSessions(!connectionError && engine?.state === 'running',
+        `${activeClockDriver} · ${engine?.sampleRate ?? '—'} Hz · ${engine?.bufferFrames ?? '—'} frames`, apiState);
     const blockMs = bufferHealth ? (bufferHealth.blockPeriodNs / 1000000).toFixed(2) : null;
     const worstMs = bufferHealth ? (bufferHealth.worstProcessingNs / 1000000).toFixed(2) : null;
     const worstDisplay = bufferHealth?.worstProcessingNs < 1000000
@@ -696,9 +699,9 @@ function App() {
                 <Ssl12Workspace apiState={apiState} active={activeView === 'ssl12'} />
             </main>}
             {activeView === 'about' ? <main className="main-content api-console about-content">
-                <div className="workspace-heading"><div><h2>À propos de {releaseInfo.product.name}</h2><p>Versions des composants de cette préversion.</p></div></div>
+                <div className="workspace-heading"><div><h2>À propos de {releaseInfo.product.name}</h2></div></div>
                 <section className="section about-panel" aria-labelledby="about-components-title">
-                    <div className="section-heading"><div><h3 id="about-components-title">Composants installés</h3><p className="hint">Ces versions correspondent à l’assemblage verrouillé de cette préversion.</p></div></div>
+                    <div className="section-heading"><div><h3 id="about-components-title">Versions des composants installés</h3></div></div>
                     <div className="about-component-list">
                         {releaseInfo.components.map(component => <article className="about-component" key={component.id}>
                             <div><h4>{component.label}</h4><p>{component.description}</p></div>
@@ -793,9 +796,10 @@ function App() {
                 </section>
                 <section className="section topic-help" id="api-panel-help" role="tabpanel" aria-labelledby="api-tab-help" hidden={apiTab !== 'help'}><AudioHelpContent topic="api" /></section>
             </main> : activeView === 'performance' ? <main className="main-content api-console">
-                <div className="workspace-heading"><div><h2>Performance</h2><p>Live observations · {activeClockDriver}</p></div>
+                <div className="workspace-heading"><div><h2>Performance</h2><p>Live observations · {activeClockDriver}{sessions.active && ` · Recording session ${sessions.active.id}`}</p></div>
                     <button className="workspace-help" type="button" onClick={() => setHelpTopic('performance-' + (performanceTab === 'help' ? 'callback' : performanceTab))}>? <span>Reading these measurements</span></button></div>
-                <SectionTabs id="performance" label="performance topics" value={performanceTab} onChange={setPerformanceTab} tabs={[{"id":"callback","label":"Audio callback"},{"id":"applications","label":"Applications"},{"id":"transport","label":"Transport"},{"id":"stages","label":"Stage measurements"},{"id":"help","label":"Help"}]} />
+                <SectionTabs id="performance" label="performance topics" value={performanceTab} onChange={setPerformanceTab} tabs={[{"id":"callback","label":"Audio callback"},{"id":"applications","label":"Applications"},{"id":"transport","label":"Transport"},{"id":"stages","label":"Stage measurements"},{"id":"sessions","label":"Sessions"},{"id":"help","label":"Help"}]} />
+                {performanceTab === 'sessions' && <PerformanceSessions sessions={sessions} stagesEnabled={measurements?.enabled} />}
                 <section className="section buffer-health" id="performance-panel-callback" role="tabpanel" aria-labelledby="performance-tab-callback" hidden={performanceTab !== 'callback'} aria-label={runningSoftwareClock ? 'Software callback performance' : 'Physical callback performance'}>
                     <h2>{runningSoftwareClock ? 'Software clock callback' : runningWasapiClock ? 'WASAPI playback callback' : 'Physical ASIO callback'}</h2>
                     {!bufferHealth ? <p>No callback observation yet. Open an ASIO application and wait for a five-second window.</p> : <>
@@ -804,6 +808,7 @@ function App() {
                                 ? 'No callbacks arrived from the selected physical ASIO clock during this window. ASIO clients cannot receive timed blocks until that clock sends callbacks.' :
                             bufferHealth.state === 'insufficient' ? 'Insufficient callback data for this window.' :
                                 'No repeated timing incidents in the observed window.'}</p>
+                        {performanceTab === 'callback' && <CallbackCharts history={performanceHistory} />}
                         <div className="performance-metrics" role="group" aria-label="Callback measurements">
                             <div className="performance-metric primary"><span>Slowest callback</span><strong>{worstDisplay}</strong></div>
                             <div className="performance-metric"><span>Time available</span><strong>{blockMs} ms</strong></div>
@@ -984,7 +989,7 @@ function App() {
                     </div>}
 
                 {activeView === 'configuration' && <div className="workspace-heading"><div><h2>Audio setup</h2><p>Devices and master clock</p></div>
-                    {!assistant.stage && <button type="button" disabled={!apiState} onClick={() => assistant.setStage('welcome')}>Setup assistant</button>}
+                    {!assistant.stage && <button type="button" disabled={!apiState} ref={assistant.launcher} onClick={assistant.open}>Setup assistant</button>}
                     <button className="workspace-help" type="button" onClick={() => setHelpTopic(setupTab === 'wasapi' && wasapiTab === 'status' ? 'wasapi-status' : setupTab)} aria-label={'Help with ' + setupTabs[setupTab]}>? <span>Help</span></button></div>}
                 {activeView === 'configuration' && <SetupAssistant assistant={assistant} asioDrivers={asioDrivers}
                     selectedAsio={clockKind === 'asio' ? selectedPhysical : null}

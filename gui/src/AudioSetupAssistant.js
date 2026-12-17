@@ -5,6 +5,17 @@ const dismissedKey = 'timox.audioSetupAssistant.dismissed';
 
 export function useSetupAssistant({ apiState, engine, configurationDirty }) {
     const [stage, setStage] = useState(null);
+    const launcher = useRef(null);
+    const heading = useRef(null);
+    const manual = useRef(false);
+    useEffect(() => {
+        if (!manual.current) return;
+        if (stage) heading.current?.focus();
+        else {
+            launcher.current?.focus();
+            manual.current = false;
+        }
+    }, [stage]);
     const initialized = useRef(false);
     useEffect(() => {
         if (initialized.current || !apiState || !engine) return;
@@ -20,7 +31,7 @@ export function useSetupAssistant({ apiState, engine, configurationDirty }) {
         setStage(null);
         try { window.localStorage.setItem(dismissedKey, '1'); } catch {}
     };
-    return { stage, setStage, dismiss };
+    return { stage, setStage, dismiss, launcher, heading, open: () => { manual.current = true; setStage('welcome'); } };
 }
 
 export function SetupAssistant({ assistant, asioDrivers, selectedAsio, locked, onWindows, onAsio, onRouting, ready, onConfigure }) {
@@ -28,7 +39,7 @@ export function SetupAssistant({ assistant, asioDrivers, selectedAsio, locked, o
     if (!stage) return null;
     return <section className="setup-guide" aria-label="Audio setup assistant">
         <div className="section-heading">
-            <h3>{stage === 'welcome' ? '1 · Where should you hear sound?' :
+            <h3 ref={assistant.heading} tabIndex={-1}>{stage === 'welcome' ? '1 · Where should you hear sound?' :
                 ready ? '3 · Connect your application' : '2 · Set up your device'}</h3>
             <button type="button" onClick={dismiss}>{ready && stage !== 'welcome' ? 'Finish' : 'Close guide'}</button>
         </div>
