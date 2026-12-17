@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { PatchbayViewportControls, ToolbarIcon } from './PatchbayGraphToolbar';
 import './MidiGraphToolbar.css';
 
-export function MidiGraphToolbar({ endpoints, profileCount, onClocks, onProfiles, onToggle, onRefresh, viewport }) {
+export function MidiGraphToolbar({ endpoints, profileCount, onRoutes, onClocks, onProfiles, onToggle, onRefresh, viewport }) {
     const dropdown = useRef(null);
     useEffect(() => {
         const close = event => {
@@ -23,7 +23,7 @@ export function MidiGraphToolbar({ endpoints, profileCount, onClocks, onProfiles
                 <summary className="patchbay-toolbar-control"><ToolbarIcon icon="graph" />MIDI endpoints</summary>
                 <div>
                     <fieldset className="midi-endpoint-list">
-                        <legend>Show on the graph</legend>
+                        <legend>Show on map · routing stays unchanged</legend>
                         {endpoints.map(endpoint => <label key={endpoint.id}>
                             <input type="checkbox" checked={endpoint.visible} disabled={endpoint.required}
                                 onChange={event => onToggle(endpoint.id, event.target.checked)} />
@@ -34,6 +34,7 @@ export function MidiGraphToolbar({ endpoints, profileCount, onClocks, onProfiles
                     <button type="button" onClick={onRefresh}>Refresh MIDI ports</button>
                 </div>
             </details>
+            <button type="button" className="patchbay-toolbar-control" onClick={onRoutes} aria-haspopup="dialog">Connections…</button>
             <button type="button" className="patchbay-toolbar-control" onClick={onClocks} disabled={!onClocks}
                 aria-haspopup="dialog">Detect MIDI clocks…</button>
             <button type="button" className="patchbay-toolbar-control" onClick={onProfiles} aria-haspopup="dialog">
@@ -49,9 +50,9 @@ export function MidiGraphProfiles({ profiles, onSave, onLoad, onRemove, onShowPr
     const trimmed = name.trim();
     const exists = profiles.some(profile => profile.name.toLowerCase() === trimmed.toLowerCase());
     return <>
-        <p className="hint">Profiles save the displayed endpoints, block positions, appearance and BPM displays.</p>
+        <p className="hint">Profiles save the displayed endpoints, block positions, and appearance.</p>
         <div className="patchbay-toolbar-actions" role="group" aria-label="Endpoint presets">
-            <button type="button" onClick={() => onShowPreset(false)}>Show active and connected</button>
+            <button type="button" onClick={() => onShowPreset(false)}>Show TimoxVasio only</button>
             <button type="button" onClick={() => onShowPreset(true)}>Show all endpoints</button>
         </div>
         <form className="midi-profile-form" onSubmit={event => {

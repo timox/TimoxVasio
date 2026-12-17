@@ -11,7 +11,7 @@ const edgesFor = (internal, active) => {
 test('ordinary and synchronized connections use distinct semantic tokens', () => {
     expect(edgesFor(false, true).style.stroke).toBe('var(--cable-midi)');
     expect(edgesFor(true, true).style.stroke).toBe('var(--cable-midi-timed)');
-    expect(edgesFor(true, true).data.ignoreObstacles).toContain('midi-synchronized-domain');
+    expect(edgesFor(true, true).data.ignoreObstacles).toEqual([]);
 });
 
 test('an inactive synchronized connection is visibly cut', () => {

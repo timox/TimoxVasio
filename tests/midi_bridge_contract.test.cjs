@@ -33,3 +33,14 @@ test('MIDI contract rejects nested bindings, malformed module settings and cross
         assert.equal(validate(config), false, JSON.stringify(config));
     }
 });
+
+test('TimoxVasio is a single bidirectional endpoint and loopback creation is disabled', () => {
+    const config = configuration();
+    const app = 'midi:port:1:timox-bridge';
+    config.routes = [{ id: 'to-apps', source: 'midi:port:1:usb-keys', destination: app },
+        { id: 'from-apps', source: app, destination: 'midi:port:1:usb-synth' }];
+    assert.equal(validate(config), true);
+    assert.equal(validate({ ...config, virtualPorts: [{ id: 'proof', name: 'Proof' }] }), false);
+    config.routes[0].destination = 'midi:virtual:proof';
+    assert.equal(validate(config), false);
+});

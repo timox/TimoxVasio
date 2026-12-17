@@ -101,7 +101,7 @@
           }
         ],
         "summary": "Read the MIDI 1.0 patchbay: ports, configuration and route counters",
-        "description": "Re-enumerates the MIDI 1.0 ports (one per group) of native MIDI 1.0 Windows MIDI Services endpoints using the modern Windows.Devices.Midi2 framework; the legacy Windows.Devices.Midi, WinMM and DirectMusic APIs are not used. MIDI 2.0 endpoints are not listed, routed endpoints that came back are reopened and those that disappeared are closed, then the current state is returned. Every MIDI 1.0 port appears whether or not it is routed; routed ports that are absent are listed with online false. Endpoint capability fields such as transport, nativeDataFormat, supportsMultiClient and activeClients are optional because the Windows MIDI Services SDK may not expose every value on every endpoint.",
+        "description": "Read ports and route status. TimoxVasio is one bidirectional Windows MIDI Services device. Use the stable port id midi:port:1:timox-bridge to route messages. Its inputEndpointId and outputEndpointId identify the same Windows client interface when available. Port visibility is local to the GUI. Internal midi:bridge: bindings describe audio synchronization. An open client session does not imply a route.",
         "responses": {
           "200": {
             "description": "Patchbay state",
@@ -129,8 +129,8 @@
     "/api/v1/midi/configuration": {
       "put": {
         "operationId": "replaceMidiConfiguration",
-        "summary": "Replace all application MIDI 1.0 ports and MIDI routes",
-        "description": "Validates, applies and saves the complete MIDI patchbay to %LOCALAPPDATA%\\TimoxVasio\\midi-patchbay.json. Unchanged virtual ports stay open for applications; renamed ports are recreated. Virtual ports require the Basic MIDI 1.0 Loopback transport (Windows MIDI Services preview 12 Transports package). If a virtual port cannot be created the previous configuration stays in effect. An endpoint that cannot be opened only leaves its routes inactive and is reported in ports[].error. Each application port's In and Out loopbacks are created or removed independently; turning one on or off leaves the other open.",
+        "summary": "Replace MIDI routes and clock settings",
+        "description": "Save the complete routing configuration. Send virtualPorts as an empty array. Creating loopbacks returns HTTP 400. Direct routes can use TimoxVasio as either source or destination. The optional bridge settings control synchronized routes independently of device publication.",
         "requestBody": {
           "required": true,
           "content": {

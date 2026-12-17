@@ -274,74 +274,12 @@
       "required": ["port", "status", "channel", "data1", "data2"],
       "additionalProperties": false,
       "properties": {
-        "port": {"type": "string"},
+        "port": {"type": "string", "pattern": "^midi:port:([1-9]|1[0-6]):.+"},
         "status": {"type": "integer", "minimum": 0, "maximum": 255},
         "channel": {"type": ["integer", "null"], "minimum": 0, "maximum": 15},
         "data1": {"type": "integer", "minimum": 0, "maximum": 255},
         "data2": {"type": ["integer", "null"], "minimum": 0, "maximum": 255}
       }
-    },
-    "midiVirtualPort": {
-      "type": "object",
-      "required": [
-        "id",
-        "name"
-      ],
-      "additionalProperties": false,
-      "description": "Application port: a dedicated MIDI 1.0 \"<name> In\" port (the application sends to the patchbay) and \"<name> Out\" port (the patchbay sends to the application). Each direction is its own Windows MIDI Services Basic MIDI 1.0 Loopback and can be turned on or off without touching the other; at least one is required. No MIDI 2.0 port is created. API port id: midi:virtual:<id>.",
-      "properties": {
-        "id": {
-          "type": "string",
-          "pattern": "^[a-z0-9-]{1,24}$"
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 24,
-          "pattern": "^[ -~]*[!-~]$",
-          "description": "Base name; applications see \"<name> In\" and \"<name> Out\"."
-        },
-        "input": {
-          "type": "boolean",
-          "default": true,
-          "description": "Create \"<name> In\"; the port can then be a route source."
-        },
-        "output": {
-          "type": "boolean",
-          "default": true,
-          "description": "Create \"<name> Out\"; the port can then be a route destination."
-        }
-      },
-      "anyOf": [
-        {
-          "properties": {
-            "input": {
-              "const": true
-            }
-          }
-        },
-        {
-          "properties": {
-            "output": {
-              "const": true
-            }
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "input"
-            ]
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "output"
-            ]
-          }
-        }
-      ]
     },
     "midiRoute": {
       "type": "object",
@@ -351,7 +289,7 @@
         "destination"
       ],
       "additionalProperties": false,
-      "description": "Directed MIDI 1.0 link. Ordinary ports use midi:virtual:<id> or midi:port:<group>:<endpoint>. Internal assigned ports use midi:bridge:<binding id> and connect only to other internal ports, with midi:clock:engine also allowed as an internal source. Bindings, not cross-domain route cables, cross the synchronized-domain boundary. Existing ordinary and engine-clock routes remain supported. Channels are 1-based.",
+      "description": "Directed MIDI 1.0 link. Use midi:port:1:timox-bridge as the source for messages from Windows apps or as the destination to send to apps. Other devices use midi:port:<group>:<endpoint>. Internal assigned ports use midi:bridge:<binding id> and connect only to other internal ports, with midi:clock:engine also allowed as an internal source. Bindings, not cross-domain route cables, cross the synchronized-domain boundary. Existing ordinary and engine-clock routes remain supported. Channels are 1-based.",
       "allOf": [{
         "if": { "anyOf": [
           { "properties": { "source": { "pattern": "^midi:bridge:" } }, "required": ["source"] },
@@ -370,11 +308,11 @@
         },
         "source": {
           "type": "string",
-          "pattern": "^midi:((virtual|bridge):[a-z0-9-]{1,24}|port:([1-9]|1[0-6]):.+|clock:engine)$"
+          "pattern": "^midi:(bridge:[a-z0-9-]{1,24}|port:([1-9]|1[0-6]):.+|clock:engine)$"
         },
         "destination": {
           "type": "string",
-          "pattern": "^midi:((virtual|bridge):[a-z0-9-]{1,24}|port:([1-9]|1[0-6]):.+)$"
+          "pattern": "^midi:(bridge:[a-z0-9-]{1,24}|port:([1-9]|1[0-6]):.+)$"
         },
         "enabled": {
           "type": "boolean",
@@ -457,7 +395,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["enabled", "ports"],
-      "description": "Optional virtual MIDI router. Omission preserves legacy direct routing. Bindings expose internal ports without creating OS endpoints. The enabled module requires a running audio reference; direct routes continue independently.",
+      "description": "Optional audio synchronization for routes. Independent of publication of the TimoxVasio device. Omission preserves legacy direct routing. Bindings expose internal ports without creating OS endpoints. The enabled module requires a running audio reference; direct routes continue independently.",
       "properties": {
         "enabled": { "type": "boolean", "default": false },
         "ports": { "type": "array", "maxItems": 64, "items": {
@@ -466,7 +404,7 @@
           "properties": {
             "id": { "type": "string", "pattern": "^[a-z0-9-]{1,24}$" },
             "name": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "^[ -~]*[!-~]$" },
-            "portId": { "type": "string", "pattern": "^midi:(virtual:[a-z0-9-]{1,24}|port:([1-9]|1[0-6]):.+)$" }
+            "portId": { "type": "string", "pattern": "^midi:(port:([1-9]|1[0-6]):.+)$" }
           }
         } }
       }
@@ -484,10 +422,8 @@
         },
         "virtualPorts": {
           "type": "array",
-          "maxItems": 64,
-          "items": {
-            "$ref": "#/definitions/midiVirtualPort"
-          }
+          "maxItems": 0,
+          "description": "Empty compatibility field. The module publishes one TimoxVasio device automatically."
         },
         "routes": {
           "type": "array",
@@ -517,7 +453,7 @@
             },
             "source": {
               "type": ["string", "null"],
-              "pattern": "^midi:(port:([1-9]|1[0-6]):.+|virtual:.+)$"
+              "pattern": "^midi:(port:([1-9]|1[0-6]):.+)$"
             },
             "learn": {
               "type": "object",
@@ -564,7 +500,6 @@
         },
         "kind": {
           "enum": [
-            "virtual",
             "port",
             "bridge",
             "engineClock"
@@ -646,19 +581,19 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 16,
-          "description": "UMP group carrying this MIDI 1.0 port; 1 for virtual ports."
+          "description": "UMP group carrying this MIDI 1.0 port; 1 for TimoxVasio."
         },
         "source": {
           "type": "boolean",
-          "description": "MIDI In: usable as a route source (virtual ports: input enabled)."
+          "description": "MIDI In: usable as a route source."
         },
         "destination": {
           "type": "boolean",
-          "description": "MIDI Out: usable as a route destination (virtual ports: output enabled)."
+          "description": "MIDI Out: usable as a route destination."
         },
         "online": {
           "type": "boolean",
-          "description": "Port present, or virtual port created."
+          "description": "Port present."
         },
         "open": {
           "type": "boolean",
@@ -675,14 +610,14 @@
             "string",
             "null"
           ],
-          "description": "Virtual ports: endpoint of \"<name> In\", or null when input is off."
+          "description": "Windows client endpoint ID for TimoxVasio, identical for both directions when available. Otherwise null."
         },
         "outputEndpointId": {
           "type": [
             "string",
             "null"
           ],
-          "description": "Virtual ports: endpoint of \"<name> Out\", or null when output is off."
+          "description": "Windows client endpoint ID for TimoxVasio, identical for both directions when available. Otherwise null."
         },
         "received": {
           "type": "integer",
@@ -800,6 +735,7 @@
           }
         },
         "recentMessages": {
+          "description": "Optional monitor samples. A busy reader can miss packets independently of routing.",
           "type": "array",
           "maxItems": 1024,
           "items": {

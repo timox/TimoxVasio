@@ -185,6 +185,8 @@ public:
                     endpoint.supportsMultiClient = true;
                     endpoint.applicationEndpointId = utf8(MidiVirtualDeviceManager::GetAssociatedClientEndpointDeviceId(
                         device.plugin.AssociationId()));
+                    if (!endpoint.applicationEndpointId.empty())
+                        ReportClients(endpoint, wide(endpoint.applicationEndpointId));
                     endpoints.push_back(std::move(endpoint));
                 }
                 for (const auto& device : MidiEndpointDeviceInformation::FindAll()) {
@@ -206,16 +208,7 @@ public:
                         endpoint.nativeDataFormat = nativeDataFormat(transport.NativeDataFormat());
                         endpoint.supportsMultiClient = transport.SupportsMultiClient();
                     }
-                    try {
-                        const auto sessions = winrt::Windows::Devices::Midi2::Reporting::MidiReporting::FindAllSessionsWithMatchingOpenUmpEndpoint(id, true);
-                        endpoint.activeClients = static_cast<std::uint32_t>(sessions.Size());
-                        for (const auto& session : sessions) {
-                            endpoint.clients.push_back({session.ProcessId(), utf8(session.ProcessName()), utf8(session.SessionName())});
-                        }
-                    } catch (...) {
-                        endpoint.activeClients = std::nullopt;
-                        endpoint.clients.clear();
-                    }
+                    ReportClients(endpoint, id);
                     if (!endpoint.ports.empty()) endpoints.push_back(std::move(endpoint));
                 }
                 ok = true;
@@ -295,6 +288,19 @@ public:
     }
 
 private:
+    static void ReportClients(MidiEndpointInfo& endpoint, const std::wstring& id) {
+        try {
+            const auto sessions = winrt::Windows::Devices::Midi2::Reporting::MidiReporting::FindAllSessionsWithMatchingOpenUmpEndpoint(id, true);
+            endpoint.activeClients = static_cast<std::uint32_t>(sessions.Size());
+            for (const auto& session : sessions) {
+                endpoint.clients.push_back({session.ProcessId(), utf8(session.ProcessName()), utf8(session.SessionName())});
+            }
+        } catch (...) {
+            endpoint.activeClients = std::nullopt;
+            endpoint.clients.clear();
+        }
+    }
+
     // MIDI 1.0 ports of an endpoint: one per UMP group. Direction comes from
     // the function blocks, or from USB group terminal blocks when the device
     // declares none. Block directions are from the block's point of view:
