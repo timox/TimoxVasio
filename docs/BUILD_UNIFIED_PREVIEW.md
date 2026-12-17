@@ -8,7 +8,7 @@ From the repository root, run:
 pwsh -NoProfile -File .\scripts\build-unified-preview.ps1 -Package
 ```
 
-The script builds PWAR, the audio engine, the separate SSL 12 control module and the ASIO driver. The default build excludes MIDI. It stages component receipts and hashes, runs `npm ci` with the committed lockfile, and creates the per-machine NSIS installer. On a fresh install, SSL 12, PWAR, TimoxConsole and the C++ SDK are unchecked. The console installs to `bin/TimoxConsole.exe` with a Start menu shortcut that runs `setup`. The independent SDK option installs sources, headers, examples and documentation under `SDK/`. Copy the SDK to a writable directory before building examples. On upgrade, installed modules are preselected and clearing a checkbox removes the corresponding module.
+The script builds PWAR, the audio engine, the separate SSL 12 control module and the ASIO driver. It also builds the optional MIDI companion. It stages component receipts and hashes, runs `npm ci` with the committed lockfile, and creates the per-machine NSIS installer. On a fresh install, SSL 12, PWAR, MIDI, TimoxConsole and the C++ SDK are unchecked. The console installs to `bin/TimoxConsole.exe` with a Start menu shortcut that runs `setup`. The independent SDK option installs sources, headers, examples and documentation under `SDK/`. Copy the SDK to a writable directory before building examples. On upgrade, installed modules are preselected and clearing a checkbox removes the corresponding module.
 
 The installer is built and verified but not installed or launched. Run the script without `-Package` to build and stage the native components only; commit the refreshed artifact lock before packaging in a separate command.
 
@@ -27,12 +27,8 @@ Download the files from the successful run’s **Summary > Artifacts**, in `Timo
 
 The artifact lock refreshed by the run is not committed back. The release manifest in the artifact records the exact revisions and hashes.
 
-## MIDI qualification
+## MIDI companion
 
-For an alpha draft, select both `draft_release` and `midi_qualification` in the installer workflow. Locally, use `-MidiQualification` on a clean checkout with an alpha version when packaging. This restores the pinned Windows MIDI SDK, checks the engine receipt before selecting the API schemas and verifies the packaged runtime. The integrated engine is for testing only. Follow [module policy](MODULES.md) for standard releases.
+The unified build restores the pinned Windows MIDI SDK and enables `TIMOX_ENABLE_WINDOWS_MIDI_SERVICES` and `TIMOX_MIDI_COMPANION`. Setup offers MIDI on the optional modules page. Only the selected installation receives `backend/midi/TimoxMidiModule.exe`, `Windows.Devices.Midi2.dll` and `Windows.Devices.Midi2.pri`. The engine verifies their SHA-256 hashes before launch. The OS service is a prerequisite.
 
-## Refresh the MIDI-enabled Electron engine
-
-The **Windows engine for Electron** workflow builds the engine with Windows MIDI Services and the pinned PWAR client metadata. Download the `TimoxVasio-engine` artifact for the intended commit. Verify the SHA-256 and revision against the build log and receipt before copying the executable and receipt into `gui/artifacts/backend/`.
-
-From the repository root, run `pwsh -File ./scripts/prepare-midi-sdk.ps1` to restore the pinned MIDI runtime files. Set `release.engine.revision` in `gui/artifacts.lock.json` to the verified commit. From `gui/`, run `npm run pin-engine` and `npm run release-preflight` before committing the binary, receipt and lock together.
+For development, keep the entire `midi/` directory from the **Windows engine for Electron** artifact beside its matching engine. For packaging, use the unified build above to regenerate the complete manifest and pins. See [module policy](MODULES.md).

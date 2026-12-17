@@ -62,7 +62,7 @@ flowchart LR
 | **PWAR** (alpha) | `PwarAsioClient.exe` | Envoie et reçoit du son par le réseau, entre deux PC Windows ou avec PipeWire sous Linux. | Option de Setup |
 | **Outils de diagnostic** | `vasio-doctor`, `vasio-probe`, `vasio-status`, `vasio-bench` | Inventaire des pilotes ASIO installés, tests de conformité, lecture de l’état, mesure de latence. | Sources dans [`tools/`](tools/), à compiler |
 
-Le moteur fonctionne aussi sans les modules facultatifs. Le [prototype de pilote noyau Windows](native-windows-audio/README.md) et le [routage MIDI](docs/MIDI_PATCHBAY.md) restent exclus du Setup.
+Le moteur fonctionne aussi sans les modules facultatifs. Le [prototype de pilote noyau Windows](native-windows-audio/README.md) reste hors du Setup. Le [routage MIDI](docs/MIDI_PATCHBAY.md), absent du Setup 1.4.5, est proposé en option dans le candidat 1.4.6. Il nécessite Windows MIDI Services.
 
 [Architecture détaillée](docs/ARCHITECTURE.md) · [Modules facultatifs](docs/MODULES.md) · [Structure du dépôt](docs/STRUCTURE.md)
 

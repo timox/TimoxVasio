@@ -62,7 +62,7 @@ flowchart LR
 | **PWAR** (alpha) | `PwarAsioClient.exe` | Sends and receives audio over the network, between two Windows PCs or with PipeWire on Linux. | Setup option |
 | **Diagnostic tools** | `vasio-doctor`, `vasio-probe`, `vasio-status`, `vasio-bench` | Inventory of installed ASIO drivers, conformance tests, state readout, latency measurement. | Sources in [`tools/`](tools/), build yourself |
 
-The engine also runs without the optional modules. The [native kernel driver prototype](native-windows-audio/README.md) and [MIDI routing](docs/MIDI_PATCHBAY.en.md) are excluded from Setup.
+The engine also runs without the optional modules. The [native kernel driver prototype](native-windows-audio/README.md) stays outside Setup. [MIDI routing](docs/MIDI_PATCHBAY.en.md) is absent from 1.4.5 and selectable in the 1.4.6 candidate. It requires Windows MIDI Services.
 
 [Detailed architecture](docs/ARCHITECTURE.en.md) · [Optional modules](docs/MODULES.md) · [Repository layout](docs/STRUCTURE.en.md)
 
