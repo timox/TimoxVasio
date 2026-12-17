@@ -240,7 +240,7 @@ ipcMain.handle('api:diagnostic-show', async (_event, topic) => {
     return require('./diagnostic-console').showDiagnostic(await getApiClient(), executable, topic);
 });
 ipcMain.handle('midi:get-state', async () => (await getApiClient()).getMidi());
-ipcMain.handle('midi:observe', async (_event, ports) => (await getApiClient()).getMidi(true, ports));
+ipcMain.handle('midi:observe', async (_event, ports, after) => (await getApiClient()).getMidi(true, ports, after));
 ipcMain.handle('midi:replace-configuration', async (_event, configuration) =>
     (await getApiClient()).updateMidi('configuration', configuration));
 ipcMain.handle('midi:set-clock', async (_event, settings) =>

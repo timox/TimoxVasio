@@ -801,7 +801,7 @@
         },
         "recentMessages": {
           "type": "array",
-          "maxItems": 64,
+          "maxItems": 1024,
           "items": {
             "type": "object",
             "required": ["sequence", "unixMs", "words"],
@@ -809,6 +809,10 @@
             "properties": {
               "sequence": { "type": "integer", "minimum": 1 },
               "unixMs": { "type": "integer" },
+              "eventNs": { "type": "string", "pattern": "^-?[0-9]+$", "description": "Monotonic host nanoseconds, decimal to retain integer precision." },
+              "timestampSource": { "enum": ["service", "arrival"] },
+              "frame": { "type": ["integer", "null"], "description": "Rounded sample position on the running audio reference, null without a clock." },
+              "generation": { "type": ["integer", "null"], "description": "Audio clock generation of the sample position." },
               "words": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 4294967295 }, "minItems": 1, "maxItems": 4 }
             }
           }

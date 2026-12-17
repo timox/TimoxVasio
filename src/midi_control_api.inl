@@ -36,7 +36,11 @@
                 {"activeSensing", {{"messages", port.activeSensing},
                     {"lastUnixMs", port.lastActiveSensingUnixMs > 0 ? Json(port.lastActiveSensingUnixMs) : Json(nullptr)}}},
                 {"recentMessages", [&] { Json messages = Json::array(); for (const auto& message : port.recentMessages)
-                    messages.push_back({{"sequence", message.sequence}, {"unixMs", message.unixMs}, {"words", message.words}}); return messages; }()},
+                    messages.push_back({{"sequence", message.sequence}, {"unixMs", message.unixMs}, {"words", std::vector<std::uint32_t>(
+                        message.words.begin(), message.words.begin() + message.wordCount)},
+                        {"eventNs", std::to_string(message.eventNs)}, {"timestampSource", message.fromService ? "service" : "arrival"},
+                        {"frame", message.frame ? Json(*message.frame) : Json(nullptr)},
+                        {"generation", message.frame ? Json(message.generation) : Json(nullptr)}}); return messages; }()},
                 {"inputEndpointId", port.inputEndpointId.empty() ? Json(nullptr) : Json(port.inputEndpointId)},
                 {"outputEndpointId", port.outputEndpointId.empty() ? Json(nullptr) : Json(port.outputEndpointId)},
                 {"error", port.error.empty() ? Json(nullptr) : Json(port.error)}});
@@ -89,8 +93,20 @@
                 for (auto it = ports.first; it != ports.second; ++it)
                     if (!it->second.empty()) monitoredPorts->insert(it->second);
             }
+            std::map<std::string, std::uint64_t> after;
+            const auto cursors = request.params.equal_range("after");
+            for (auto it = cursors.first; it != cursors.second; ++it) {
+                const auto& text = it->second;
+                const auto separator = text.find(':');
+                if (separator == std::string::npos || separator + 1 == text.size()) continue;
+                std::uint64_t sequence = 0;
+                const auto end = text.data() + separator;
+                const auto parsed = std::from_chars(text.data(), end, sequence);
+                if (parsed.ec == std::errc{} && parsed.ptr == end)
+                    after[text.substr(separator + 1)] = sequence;
+            }
             midi->Refresh(request.get_param_value("observe") != "1", std::move(monitoredPorts));
-            response.set_content(midiSnapshotJson(midi->Snapshot()).dump(), "application/json; charset=utf-8");
+            response.set_content(midiSnapshotJson(midi->Snapshot(after)).dump(), "application/json; charset=utf-8");
         });
         server.Put("/api/v1/midi/clock", [this](const httplib::Request& request, httplib::Response& response) {
             setCors(request, response);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -68,7 +69,12 @@ struct MidiPatchbayConfiguration {
 struct MidiMessageSnapshot {
     std::uint64_t sequence = 0;
     std::int64_t unixMs = 0;
-    std::vector<std::uint32_t> words;
+    std::array<std::uint32_t, 4> words{};
+    std::uint8_t wordCount = 0;
+    std::int64_t eventNs = 0;
+    bool fromService = false;
+    std::optional<double> frame;
+    std::uint64_t generation = 0;
 };
 
 struct MidiPortStatus {
@@ -223,7 +229,7 @@ public:
     // thread; tests call it directly.
     void PumpClock(std::int64_t hostNs);
 
-    MidiPatchbaySnapshot Snapshot() const;
+    MidiPatchbaySnapshot Snapshot(const std::map<std::string, std::uint64_t>& after = {}) const;
 
     // Tests only: replace the monotonic (ns) and wall (Unix ms) clocks used
     // for traffic timing. Call before any traffic.
@@ -235,7 +241,6 @@ public:
 private:
     struct Runtime;
     struct PortCounters;
-    struct Reclocker;
     struct OpenConnection {
         std::uint64_t cookie = 0;
         std::string endpointId;        // virtual port loopbacks only
@@ -269,7 +274,7 @@ private:
     TimeSource unixMs_;
     AudioTimebase* timebase_ = &AudioTimebase::Shared();
     // By route id; kept across configuration changes.
-    std::map<std::string, std::shared_ptr<Reclocker>> reclockers_;
+    std::map<std::string, std::shared_ptr<std::atomic<std::uint64_t>>> reclocked_;
 
     // Engine clock (clockMutex_). Times are card seconds.
     mutable std::mutex clockMutex_;

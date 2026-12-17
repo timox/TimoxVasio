@@ -24,7 +24,7 @@ La configuration optionnelle est `bridge: { enabled, ports: [{ id, name, portId 
 
 Windows MIDI Services représente chaque port MIDI 1.0 d'un appareil par un **groupe** (1 à 16) de son endpoint. Une interface à 4 ports donne donc `midi:port:1:…` à `midi:port:4:…`. L'API indique pour chaque port son nom (celui affiché aux applications MIDI 1.0), s'il peut servir de source (`source`, MIDI In) et de destination (`destination`, MIDI Out). Le sens vient des blocs de fonction de l'appareil, ou de ses blocs de terminaux de groupe USB.
 
-On dédie un port d'application à chaque application. Chaque sens est un **Basic MIDI 1.0 Loopback** distinct de Windows MIDI Services, un vrai port MIDI 1.0. Le moteur ne crée jamais de port MIDI 2.0 (appareil virtuel UMP) : ces ports font planter certaines applications MIDI 1.0.
+Les ports d’application sont facultatifs. Chaque sens est un **Basic MIDI 1.0 Loopback** distinct de Windows MIDI Services, un vrai port MIDI 1.0. Le moteur ne crée jamais de port MIDI 2.0 (appareil virtuel UMP) : ces ports font planter certaines applications MIDI 1.0.
 
 - « <nom> In » (`input`, activé par défaut) : l'application y envoie, le moteur ne fait que le lire. Le port peut alors servir de source.
 - « <nom> Out » (`output`, activé par défaut) : le moteur y écrit, l'application le lit. Le port peut alors servir de destination.
@@ -57,7 +57,25 @@ Le routage s'exécute sur les threads de réception de Windows MIDI Services, ja
 
 ## Observation et topologie
 
-Les applications gardent leurs propres ports MIDI, hors du patch bay : Windows ne dit pas qui parle à qui. En dédiant un loopback à chaque port d'application, tout le trafic de l'application passe par un point que le moteur lit. Le moteur peut ainsi reconstituer une topologie observable :
+### Distribuer une horloge à plusieurs sorties MIDI
+
+Les cartes MIDI et audio restent séparées. Seule la référence temporelle passe du moteur audio au MIDI. Démarrez ASIO sur la carte de votre choix. Dans MIDI, ouvrez **Detect MIDI clocks…** pour écouter les entrées MIDI 1.0 partagées ou déjà ouvertes. Choisissez une source active dont le tempo est mesuré, cochez les sorties puis cliquez sur **Route corrected clock**. Fermer la fenêtre libère l’écoute temporaire. Les routes et moniteurs déjà actifs sont conservés.
+
+Chaque nouvelle liaison transporte uniquement MIDI Clock (F8, 24 ticks par noire). Vérifiez qu’une autre application n’envoie pas déjà son horloge à la sortie. Si une liaison existe, utilisez les propriétés du câble. La source conserve un seul historique temporel pour tous les participants. Chaque tick reçoit une position en échantillons et une échéance communes, y compris pour une sortie qui rejoint le groupe en cours de jeu. Un redémarrage de l’horloge réinitialise cet historique. La latence physique des appareils et des câbles peut encore varier.
+
+Pour simuler une source, choisissez **Engine clock** en mode manuel puis **Route engine clock**. Réglez le tempo et commandez le démarrage ou l’arrêt depuis le bloc Engine clock. Le générateur suit la référence active et fonctionne aussi avec l’horloge logicielle. Ajouter une liaison ne démarre pas le générateur.
+
+### Capture passive
+
+Sur une source MIDI 1.0 existante, choisir **Monitor incoming MIDI…** dans le menu contextuel. Le moteur ouvre ou réutilise son entrée. Aucune route, aucun loopback ni aucune horloge audio ne sont nécessaires. Les autres applications peuvent continuer à utiliser le port s’il accepte le partage. Un lien de session indique l’ouverture du port. Il ne permet ni d’attribuer un paquet à un processus, ni de lire les envois privés vers une sortie.
+
+**Show timing** affiche l’horodatage de Windows MIDI Services converti en nanosecondes monotones (`service`) ou, à défaut, l’heure monotone locale de réception (`arrival`). Lorsque la référence audio fonctionne, le moniteur et le bridge partagent la même position arrondie en échantillons et la même génération d’horloge. Comparer les positions au sein d’une même génération. Une ligne groupée affiche l’heure du dernier paquet.
+
+Le moteur conserve 1 024 paquets par port surveillé. Control interroge le moteur toutes les 250 ms, même panneau replié. **Remove** arrête la surveillance. Le compteur de pertes signale les paquets écrasés entre deux lectures. Il ne détecte pas les pertes en amont du moteur. L’affichage conserve les 1 024 derniers paquets en mémoire et présente initialement 64 lignes.
+
+Pour une lecture incrémentale, utiliser `GET /api/v1/midi?observe=1&monitor=midi:port:1:usb&after=42:midi:port:1:usb`. Répéter ces paramètres pour chaque source. Commencer à zéro puis reprendre au dernier numéro de séquence par port. Sans `after`, chaque port renvoie jusqu’à 64 paquets. La chaîne décimale `eventNs` préserve la précision. Les champs `frame` et `generation` valent `null` en l’absence de référence audio active.
+
+### Topologie
 
 - chaque port d'application devient un adhérent `application` avec un nœud `midiApplicationPort` ; chaque appareil MIDI 1.0 devient un adhérent `device` avec un nœud `midiDevice` ;
 - chaque route devient un lien `medium=midi` entre deux nœuds, « appliqué » seulement quand la route est active ;
@@ -75,7 +93,7 @@ Une horloge MIDI envoie 24 ticks (F8) par noire, soit 48 messages par seconde à
 - `clock` : nombre de ticks, horloge en marche (un tick il y a moins d'une seconde), tempo mesuré (`bpm`, moyenne glissante sur les intervalles entre ticks), dernier transport reçu (start, continue, stop) ;
 - `activeSensing` : messages de présence envoyés par certains appareils.
 
-**Émetteur d'une horloge.** Une horloge MIDI 1.0 ne contient aucune adresse d'expéditeur : seul le port d'arrivée l'identifie. Comme chaque application a son propre loopback « In », le port sur lequel arrivent les ticks désigne l'application (ou l'appareil) qui les émet. `engine.observations.midi.clockSources` liste ces ports avec leur tempo.
+**Émetteur d'une horloge.** Une horloge MIDI 1.0 ne contient aucune adresse d'expéditeur : seul le port d'arrivée l'identifie. `engine.observations.midi.clockSources` liste ces ports avec leur tempo.
 
 Un cas trompeur reste : le moteur transmet l'horloge d'un port A vers une application B, et B la renvoie sur son « In » (MIDI thru). B ressemble alors à une source. Quand le moteur envoie lui-même de l'horloge à un port qui en émet, il marque ce port `echoSuspected` : c'est probablement un écho, pas une vraie source.
 
@@ -102,7 +120,7 @@ Une carte a sa propre fréquence réelle, légèrement différente de sa valeur 
 - **Horloge entrante recalée** (`reclock: true` sur une route).
   - Les ticks reçus d'une appli ou d'un appareil ne sont plus transmis à leur arrivée : le patch bay les réémet sur une grille régulière en échantillons de l'horloge de référence.
   - Une régression sur les 48 derniers ticks (deux temps) prédit la place de chaque tick ; il est envoyé à cet instant plus 2 ms de marge.
-  - Il y a exactement un tick en sortie par tick en entrée : le tempo et la position des temps de la source sont conservés, seule la gigue (USB, Windows) disparaît.
+  - Il y a exactement un tick en sortie par tick en entrée : le tempo et la position des temps de la source sont conservés, la correction vise à réduire la gigue USB et Windows.
   - Start, stop et continue passent tels quels et remettent la grille à zéro.
   - Sans horloge de référence en marche, les ticks sont transmis tels quels.
 - **Mesure du tempo.** Le tempo affiché pour un port est mesuré en échantillons de l'horloge de référence, par régression sur les 48 derniers ticks : c'est le tempo que l'enregistrement audio montrera.

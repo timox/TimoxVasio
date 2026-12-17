@@ -124,6 +124,7 @@ test('MIDI uses its dedicated HTTP routes and preserves engine errors', async ()
     try {
         assert.deepEqual(await client.getMidi(), { available: true });
         await client.getMidi(true, ['midi:port:1:usb#1', 'midi:port:2:usb#1']);
+        await client.getMidi(true, ['usb#1'], { 'usb#1': 125 });
         await client.getMidi(true, []);
         await client.updateMidi('configuration', { virtualPorts: [], routes: [] });
         await client.updateMidi('clock', { bpm: 120 });
@@ -133,6 +134,7 @@ test('MIDI uses its dedicated HTTP routes and preserves engine errors', async ()
         assert.deepEqual(received, [
             ['GET', '/api/v1/midi', null],
             ['GET', '/api/v1/midi?observe=1&monitor=midi%3Aport%3A1%3Ausb%231&monitor=midi%3Aport%3A2%3Ausb%231', null],
+            ['GET', '/api/v1/midi?observe=1&monitor=usb%231&after=125%3Ausb%231', null],
             ['GET', '/api/v1/midi?observe=1&monitor=', null],
             ['PUT', '/api/v1/midi/configuration', { virtualPorts: [], routes: [] }],
             ['PUT', '/api/v1/midi/clock', { bpm: 120 }],

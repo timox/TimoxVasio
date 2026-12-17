@@ -384,15 +384,19 @@ test('opening an incoming monitor requests its source and displays incoming cloc
     const api = fakeApi(state);
     api.observeMidi = jest.fn(async ids => ({ ...state, ports: [
         { ...source, open: ids.includes(source.id), recentMessages: ids.includes(source.id)
-            ? [{ sequence: 1, unixMs: NOW, words: [0x10F80000] }] : [] }, state.ports[1]
+            ? [{ sequence: 3, unixMs: NOW, words: [0x10F80000], eventNs: '9007199254740993',
+                timestampSource: 'service', frame: 0, generation: 2 }] : [] }, state.ports[1]
     ] }));
     const view = await mount(api);
     try {
         await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
         await choose(view.container.querySelector('[data-flow-node="midi-device:usb"]'), 'Monitor incoming MIDI…');
-        expect(api.observeMidi).toHaveBeenLastCalledWith([source.id]);
+        expect(api.observeMidi).toHaveBeenLastCalledWith([source.id], { [source.id]: 0 });
         expect(view.container.querySelector('.patchbay-port.source').textContent).toContain('Timox · Monitor');
         expect(getByRole(view.container, 'table', { name: 'Received MIDI messages' }).textContent).toMatch(/clock/i);
+        expect(view.container.textContent).toContain('2 packets missed between reads');
+        await act(async () => getByRole(view.container, 'checkbox', { name: 'Show timing' }).click());
+        expect(view.container.textContent).toContain('9007199254740993 ns · service · Frame 0 · Generation 2');
         await act(async () => getByRole(view.container, 'button', { name: 'Remove monitor for UM-ONE In' }).click());
         expect(api.observeMidi).toHaveBeenLastCalledWith([]);
     } finally { await view.unmount(); }
@@ -553,5 +557,55 @@ test('bridge module shows its real reference and opens contextual help', async (
         expect(getByRole(dialog, 'textbox', { name: 'Internal name for UM-ONE · UM-ONE In' }).value).toBe('UM-ONE In');
         await act(async () => Simulate.click(dialogButton('Cancel')));
         expect(document.querySelector('[role="dialog"]')).toBeNull();
+    } finally { await view.unmount(); }
+});
+
+test('clock discovery temporarily listens to shared sources and only routes F8 to selected outputs', async () => {
+    const state = document_({ virtualPorts: [], routes: [] }, { referenceClock: { source: 'asio', nominalSampleRate: 48000 } });
+    const [source, output] = state.ports;
+    Object.assign(source, { open: false, supportsMultiClient: true });
+    const second = { ...output, id: 'midi:port:1:synth', name: 'Synth', endpointName: 'Synthesizer' };
+    state.ports.push(second, { ...source, id: 'midi:port:1:exclusive', name: 'Private', supportsMultiClient: false });
+    const api = fakeApi(state);
+    api.observeMidi = jest.fn(async ids => ids.includes(source.id) ? { ...state, ports: [
+        { ...source, open: true, clock: { running: true, bpm: 120, ticks: 48 } }, ...state.ports.slice(1)] } : state);
+    const view = await mount(api);
+    try {
+        await act(async () => getByRole(view.container, 'button', { name: 'Detect MIDI clocks…' }).click());
+        expect(api.observeMidi).toHaveBeenLastCalledWith([source.id]);
+        const dialog = within(document.querySelector('[role="dialog"]'));
+        const select = dialog.getByRole('combobox');
+        expect(select.textContent).toContain('120.0 BPM');
+        await act(async () => Simulate.change(select, { target: { value: source.id } }));
+        for (const box of dialog.getAllByRole('checkbox')) await act(async () => box.click());
+        expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
+        await act(async () => dialogButton('Route corrected clock').click());
+        const saved = api.replaceMidiConfiguration.mock.calls[0][0];
+        expect(saved.virtualPorts).toEqual([]);
+        expect(saved.routes).toEqual([output, second].map(target => expect.objectContaining({
+            source: source.id, destination: target.id, messages: ['clock'], enabled: true, reclock: true
+        })));
+        expect(api.observeMidi).toHaveBeenLastCalledWith([]);
+    } finally { await view.unmount(); }
+});
+
+test('routing the existing engine clock never starts transport or doubles an existing clock', async () => {
+    const state = document_({ virtualPorts: [], routes: [] }, {
+        referenceClock: { source: 'software', nominalSampleRate: 48000 },
+        engineClock: { mode: 'manual', bpm: 110, running: false }
+    });
+    state.ports.push({ id: 'midi:clock:engine', kind: 'engineClock', source: true, online: true, name: 'Engine clock' });
+    const api = fakeApi(state);
+    const view = await mount(api);
+    try {
+        await act(async () => getByRole(view.container, 'button', { name: 'Detect MIDI clocks…' }).click());
+        const dialog = within(document.querySelector('[role="dialog"]'));
+        await act(async () => Simulate.change(dialog.getByRole('combobox'), { target: { value: 'midi:clock:engine' } }));
+        await act(async () => dialog.getByRole('checkbox').click());
+        await act(async () => dialogButton('Route engine clock').click());
+        expect(api.replaceMidiConfiguration.mock.calls[0][0].routes[0]).toMatchObject({
+            source: 'midi:clock:engine', messages: ['clock'], reclock: false
+        });
+        expect(api.setMidiClock).not.toHaveBeenCalled();
     } finally { await view.unmount(); }
 });

@@ -58,12 +58,14 @@ class ApiClient extends EventEmitter {
         catch { return { status: response.status, body: { message: text } }; }
     }
 
-    getMidi(observe = false, monitoredPorts) {
+    getMidi(observe = false, monitoredPorts, after) {
         if (!observe) return this.getJson('/api/v1/midi');
         const query = new URLSearchParams({ observe: '1' });
         if (monitoredPorts) {
             for (const id of monitoredPorts.length ? monitoredPorts : ['']) query.append('monitor', id);
         }
+        for (const [id, sequence] of Object.entries(after || {}))
+            query.append('after', sequence + ':' + id);
         return this.getJson('/api/v1/midi?' + query);
     }
 
