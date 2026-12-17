@@ -538,9 +538,12 @@ button:disabled { opacity: var(--opacity-1); border-color: var(--button-outline-
 .pwar-client-metrics dt { color: var(--text-secondary); font-size: var(--font-size-point-88-em); }
 .pwar-client-metrics dd { margin: var(--spacing-5px) 0 0; font-variant-numeric: tabular-nums; }
 
-/* Diagnose driver: one line per step, the driver's exact answer under the step name. */
-.driver-diagnosis { display: grid; gap: var(--space-10); margin: 0; padding-left: var(--space-14); }
-.driver-diagnosis li { display: grid; gap: var(--space-3); }
-.driver-diagnosis li[data-ok="true"] strong { color: var(--success); }
-.driver-diagnosis li[data-ok="false"] strong { color: var(--danger); }
-.driver-diagnosis span { overflow-wrap: anywhere; }
+/* Inline diagnostics share the console typography and theme surfaces. */
+.diagnostic-screen { background: var(--surface-inset); border: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-surface); margin-block: var(--space-3); padding: var(--space-3); font-family: var(--font-mono); font-size: var(--text-control); }
+.diagnostic-screen [role="log"] { max-height: var(--length-360); min-height: var(--length-150); overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+.diagnostic-screen [data-kind="command"] { margin-top: var(--space-2); font-weight: bold; }
+.diagnostic-screen [data-kind="success"] { color: var(--success); }
+.diagnostic-screen [data-kind="error"] { color: var(--danger); }
+.diagnostic-screen form, .diagnostic-screen label { display: flex; align-items: center; gap: var(--space-2); }
+.diagnostic-screen form { border-top: var(--length-1) solid var(--border-subtle); padding-top: var(--space-2); }
+.diagnostic-screen label, .diagnostic-screen input { flex: 1; min-width: 0; font: inherit; }

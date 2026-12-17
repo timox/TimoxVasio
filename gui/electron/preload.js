@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('vasio', {
     getSsl360Processes: () => ipcRenderer.invoke('ssl12:ssl360-processes'),
     stopSsl360Processes: () => ipcRenderer.invoke('ssl12:ssl360-action', 'stop'),
     startSsl360Processes: () => ipcRenderer.invoke('ssl12:ssl360-action', 'start'),
+    diagnosticShow: topic => ipcRenderer.invoke('api:diagnostic-show', topic),
     getState: () => ipcRenderer.invoke('api:get-state'),
     getMidi: () => ipcRenderer.invoke('midi:get-state'),
     observeMidi: ports => ipcRenderer.invoke('midi:observe', ports),

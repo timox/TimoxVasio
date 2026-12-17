@@ -25,7 +25,7 @@ import ProfileCatalogDialog from './ProfileCatalogDialog';
 import ProfileSaveDialog, { graphProfileCandidates } from './ProfileSaveDialog';
 import ProfileApplyDialog from './ProfileApplyDialog';
 import ClientChannelsDialog from './ClientChannelsDialog';
-import DriverDiagnosisDialog from './DriverDiagnosisDialog';
+import DiagnosticTerminal from './DiagnosticTerminal';
 import BufferTimingDiagram from './BufferTimingDiagram';
 import GraphProfiler from './GraphProfiler';
 import { PerformanceSessions, usePerformanceSessions, CallbackCharts } from './PerformanceSessions';
@@ -113,7 +113,6 @@ function App() {
     const [diagnosticsError, setDiagnosticsError] = useState('');
     const [diagnosticsLoading, setDiagnosticsLoading] = useState(false);
     const [engineAction, setEngineAction] = useState('');
-    const [diagnosisOpen, setDiagnosisOpen] = useState(false);
     const [consoleMode, setConsoleMode] = useState('websocket');
     const [consoleCommand, setConsoleCommand] = useState('engine.start');
     const [consoleRequest, setConsoleRequest] = useState(() => JSON.stringify({
@@ -174,11 +173,12 @@ function App() {
         try {
             if (action === 'start') await engineClient.startAudio();
             else if (action === 'reset') await engineClient.resetAudio();
+            else if (action === 'restart') await engineClient.restartEngine();
             else await engineClient.stopAudio();
             // The reply comes after the engine has applied the command: the state is current.
             await refreshState();
             if (action === 'reset') setNotice(`${runningSoftwareClock ? 'Software clock restarted' : 'Physical driver reopened'} with the last saved connections. Pending edits were not applied.`);
-        } catch (error) { setDiagnosticsError(error.message); setNotice(error.message); }
+        } catch (error) { setDiagnosticsError(error.message); setNotice(error.message); return error; }
         finally { setEngineAction(''); }
     };
 
@@ -1101,19 +1101,11 @@ function App() {
                     <p className="setup-description">Current engine · {runningSoftwareClock ? 'Software clock' : runningPhysical?.name || engine?.physicalDriverId || 'No active driver'}</p>
                     {selectedPhysical && !wasapiClock ? <p>Driver to diagnose · {selectedPhysical.name}</p> :
                         <p className="hint">Select a physical driver in ASIO to run driver checks.</p>}
-                    {(engine?.physicalDriverId || runningSoftwareClock) && <div className="analysis-actions engine-reset-action"><button type="button" className="engine-reset"
-                        disabled={!!engineAction || applying || configurationLocked}
-                        onClick={() => manageEngine('reset')}>{engineAction === 'reset' ? 'Restarting clock…' : runningSoftwareClock ? 'Reset software clock' : runningWasapiClock ? 'Reset Windows output' : 'Reset physical driver'}</button>
-                        <span className="hint">Briefly interrupts audio, unloads the driver and reopens the last saved configuration; saved connections are kept.</span></div>}
-                    {configuration?.physicalDriverId && !configuration.physicalDriverId.startsWith('wasapi-') &&
-                        <div className="analysis-actions engine-reset-action"><button type="button" className="driver-diagnose"
-                            disabled={!!engineAction} onClick={() => setDiagnosisOpen(true)}>Diagnose driver</button>
-                            <span className="hint">Checks the driver step by step and offers to reset it or restart the engine.</span></div>}
-                    {diagnosisOpen && <DriverDiagnosisDialog
-                        diagnose={() => engineClient.diagnoseDriver(configuration?.physicalDriverId)}
-                        resetDriver={async () => { await engineClient.resetAudio(); await refreshState(); }}
-                        restartEngine={async () => { await engineClient.restartEngine(); await refreshState(); }}
-                        onClose={() => setDiagnosisOpen(false)} />}
+                    <DiagnosticTerminal driverId={wasapiClock ? null : configuration?.physicalDriverId}
+                        resetLabel={!(engine?.physicalDriverId || runningSoftwareClock) ? null : runningSoftwareClock ?
+                            'Reset software clock' : runningWasapiClock ? 'Reset Windows output' : 'Reset physical driver'}
+                        locked={!!engineAction || applying || configurationLocked}
+                        manageEngine={manageEngine} />
                 </section>}
 
                 {activeView === 'configuration' && apiState && <section className="section setup-panel" id="setup-wasapi" role="tabpanel" aria-labelledby="setup-tab-wasapi" hidden={setupTab !== 'wasapi'} aria-label="Windows audio bridges">

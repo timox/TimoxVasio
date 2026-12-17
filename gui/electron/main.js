@@ -235,6 +235,10 @@ function createWindow() {
 }
 
 ipcMain.handle('api:get-state', async () => (await getApiClient()).getState());
+ipcMain.handle('api:diagnostic-show', async (_event, topic) => {
+    const executable = app.isPackaged ? path.join(path.dirname(process.execPath), 'bin', 'TimoxConsole.exe') : null;
+    return require('./diagnostic-console').showDiagnostic(await getApiClient(), executable, topic);
+});
 ipcMain.handle('midi:get-state', async () => (await getApiClient()).getMidi());
 ipcMain.handle('midi:observe', async (_event, ports) => (await getApiClient()).getMidi(true, ports));
 ipcMain.handle('midi:replace-configuration', async (_event, configuration) =>

@@ -9,6 +9,7 @@ export const engineClient = {
     supports: method => typeof window.vasio?.[method] === 'function',
     get ssl12ModuleInstalled() { return window.vasio?.ssl12ModuleInstalled; },
     get pwarModuleInstalled() { return window.vasio?.pwarModuleInstalled; },
+    diagnosticShow: topic => window.vasio.diagnosticShow(topic),
     getState: () => window.vasio.getState(),
     getConnectionRecovery: () => window.vasio.getConnectionRecovery(),
     updateConnectionRecovery: update => window.vasio.updateConnectionRecovery(update),
