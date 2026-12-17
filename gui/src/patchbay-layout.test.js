@@ -1,4 +1,4 @@
-import { arrangePatchbayNodes } from './patchbay-layout';
+import { arrangePatchbayNodes, placeNewBlocks } from './patchbay-layout';
 
 test('measured blocks do not overlap and arranging is repeatable', () => {
     const nodes = [
@@ -67,4 +67,38 @@ test('a large fan-out and a feedback group spread across several lanes', () => {
         expect(height / width).toBeLessThan(1.5);
         expectNoOverlap(arranged);
     }
+});
+
+test('new clients stay with the moved graph, even in a batch with an isolated block', () => {
+    const fixed = [block('left'), block('right'), block('isolated')];
+    fixed[0].position = { x: 4300, y: -2400 };
+    fixed[1].position = { x: 4700, y: -2400 };
+    const existing = new Map(fixed.map(node => [node.id, node]));
+    const added = Array.from({ length: 8 }, (_, i) => block(String(i)));
+    const placed = placeNewBlocks([...added, ...fixed], existing);
+    expect(placed.slice(-3)).toEqual(fixed);
+    expectNoOverlap(placed);
+    for (const { position } of placed.slice(0, 8)) {
+        expect(Math.abs(position.x - 4300)).toBeLessThan(900);
+        expect(Math.abs(position.y + 2400)).toBeLessThan(800);
+    }
+});
+
+test('a saved host reserves its attachment zone and children keep relative coordinates', () => {
+    const host = block('host');
+    host.data.savedPosition = true;
+    const zone = { id: 'zone', type: 'attachment-zone', parentId: 'host',
+        position: { x: -8, y: -8 }, style: { height: 490 } };
+    const card = { id: 'card', parentId: 'zone', position: { x: 12, y: 210 } };
+    const placed = placeNewBlocks([host, zone, card, block('client')]);
+    expect(placed.slice(0, 3)).toEqual([host, zone, card]);
+    expectNoOverlap([{ ...host, measured: { width: 320, height: 482 } }, placed[3]]);
+});
+
+test('a batch arriving on an empty graph stays close to the first block', () => {
+    const batch = Array.from({ length: 10 }, (_, i) => ({ ...block(String(i)), position: { x: 30, y: i * 400 } }));
+    const arranged = placeNewBlocks(batch);
+    expectNoOverlap(arranged);
+    expect(arranged[0].position).toEqual(batch[0].position);
+    expect(Math.max(...arranged.map(node => Math.abs(node.position.y)))).toBeLessThan(800);
 });

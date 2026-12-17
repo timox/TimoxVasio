@@ -6,7 +6,7 @@ import '@xyflow/react/dist/style.css';
 import { readThemeNumber } from './theme/read-theme-token';
 import { routeVisualKey } from './route-visuals';
 import { OUTGOING_LINK_STYLES, blockPalette, cableColor, cableVariant, cableVariants, readBlockAppearance, saveBlockAppearance } from './routing-appearance';
-import { arrangePatchbayNodes, patchbayNodeWidth } from './patchbay-layout';
+import { arrangePatchbayNodes, patchbayNodeWidth, placeNewBlocks } from './patchbay-layout';
 import RoutingEdge from './RoutingEdge';
 import PatchbayNode from './PatchbayNode';
 import PatchbayContextMenu from './PatchbayContextMenu';
@@ -85,7 +85,7 @@ const PatchbayAutoFit = ({ visibleKey }) => {
 const PatchbayCanvas = ({ modelNodes, edges, visibleKey, layoutResetVersion, onSavePosition,
     disabled, validConnection, onConnect, onConnectStart, onConnectEnd, onReconnect, onEdgeClick, onPaneContextMenu,
     onNodeContextMenu, onEdgeContextMenu }) => {
-    const [nodes, setNodes, applyNodeChanges] = useNodesState(modelNodes);
+    const [nodes, setNodes, applyNodeChanges] = useNodesState(() => placeNewBlocks(placeAttachmentZones(modelNodes)));
     // Zones follow the measured size of their block: placed again whenever it changes.
     const onNodesChange = React.useCallback(changes => {
         applyNodeChanges(changes);
@@ -97,12 +97,13 @@ const PatchbayCanvas = ({ modelNodes, edges, visibleKey, layoutResetVersion, onS
         previousResetVersion.current = layoutResetVersion;
         setNodes(current => {
             const existing = new Map(current.map(node => [node.id, node]));
-            return placeAttachmentZones(modelNodes.map(node => {
+            const merged = placeAttachmentZones(modelNodes.map(node => {
                 const old = existing.get(node.id);
                 return old ? { ...old, ...node,
                     position: resetPositions || node.parentId ? node.position : old.position,
                     measured: old.measured } : node;
             }));
+            return resetPositions ? merged : placeNewBlocks(merged, existing);
         });
     }, [modelNodes, layoutResetVersion, setNodes]);
     // A zone that appears, grows or is dropped over blocks pushes them under it; once a drag ends.
@@ -685,6 +686,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
             `${group.id}[${group.endpoints.map(endpoint => endpoint.id).join(',')}]`).join('|');
         return { id: node.key, type: 'patchbay', style: { width: defaultNodeWidth }, position: { x: layout.x ?? base.x + (layout.dx || 0),
             y: layout.y ?? base.y + (layout.dy || 0) }, data: { render: () => renderNode(node, layout, collapsed),
+                savedPosition: layout.x != null || layout.y != null || layout.dx != null || layout.dy != null,
                 layoutColumn: column, layoutHeight: blockHeight, handleLayoutKey },
             draggable: true, selectable: false };
     });

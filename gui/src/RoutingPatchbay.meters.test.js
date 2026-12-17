@@ -7,7 +7,7 @@ jest.mock('@xyflow/react', () => ({
     ReactFlowProvider: ({ children }) => children,
     Background: () => null,
     MiniMap: () => null,
-    useNodesState: nodes => [nodes, () => {}, () => {}],
+    useNodesState: nodes => [...require('react').useState(nodes), () => {}],
     useReactFlow: () => ({ getNodes: () => [], zoomIn: () => {}, zoomOut: () => {}, fitView: () => {} }),
     Position: { Left: 'left', Right: 'right' }
 }));

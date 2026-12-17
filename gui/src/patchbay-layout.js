@@ -7,6 +7,50 @@ export const patchbayNodeWidth = () => readThemeNumber('--patchbay-node-width');
 const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 const positive = (value, fallback) => Number.isFinite(value) && value > 0 ? value : fallback;
 
+// Keep existing and explicitly placed blocks fixed. Work in graph coordinates so
+// zoom and pan cannot send a new client back to the default columns at the origin.
+export function placeNewBlocks(nodes, existing = new Map()) {
+    const fresh = node => !node.parentId && !existing.has(node.id) && !node.data?.savedPosition;
+    if (!nodes.some(fresh)) return nodes;
+    const zones = new Map(nodes.filter(n => n.type === 'attachment-zone').map(n => [n.parentId, n]));
+    const box = node => {
+        const zone = zones.get(node.id);
+        return { ...node.position, width: node.measured?.width || node.style?.width || patchbayNodeWidth(),
+            height: Math.max(node.measured?.height || node.data?.layoutHeight || 150,
+                zone ? zone.position.y + zone.style.height : 0) };
+    };
+    const occupied = nodes.filter(node => !node.parentId && !fresh(node)).map(box);
+    // A new session has no anchor yet. Keep the original three-column layout
+    // for small graphs, and grow larger batches around their first block.
+    if (!occupied.length && nodes.filter(fresh).length <= 3) return nodes;
+    const first = !occupied.length && nodes.find(fresh);
+    if (first) occupied.push(box(first));
+    const median = values => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
+    const cx = median(occupied.map(r => r.x + r.width / 2));
+    const cy = median(occupied.map(r => r.y + r.height / 2));
+    const gap = 36;
+    return nodes.map(node => {
+        if (node === first || !fresh(node)) return node;
+        const { width, height } = box(node);
+        let best, distance = Infinity;
+        const consider = (x, y) => {
+            const score = (x + width / 2 - cx) ** 2 + (y + height / 2 - cy) ** 2;
+            if (score >= distance || occupied.some(r => x < r.x + r.width + gap && x + width + gap > r.x &&
+                y < r.y + r.height + gap && y + height + gap > r.y)) return;
+            best = { x, y };
+            distance = score;
+        };
+        for (const r of occupied) {
+            consider(r.x, r.y + r.height + gap);
+            consider(r.x, r.y - height - gap);
+            consider(r.x + r.width + gap, r.y);
+            consider(r.x - width - gap, r.y);
+        }
+        occupied.push({ ...best, width, height });
+        return { ...node, position: best };
+    });
+}
+
 // Signal chains flow left to right. Feedback cycles share a layer; independent
 // graphs get separate rectangles, packed into shelves instead of one tall pile.
 export const arrangePatchbayNodes = (nodes, edges = []) => {
