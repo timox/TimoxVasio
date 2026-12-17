@@ -1,7 +1,8 @@
 param(
     [string]$BuildRoot,
     [switch]$Package,
-    [switch]$UsePinnedDriver
+    [switch]$UsePinnedDriver,
+    [switch]$MidiQualification
 )
 
 $ErrorActionPreference = 'Stop'
@@ -34,6 +35,19 @@ if ($relativeBuildRoot -eq '..' -or $relativeBuildRoot.StartsWith('../')) { thro
 function Invoke-Checked([string]$Exe, [string[]]$Arguments) {
     & $Exe @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Exe failed with exit code $LASTEXITCODE" }
+}
+
+if ($MidiQualification) {
+    $version = (Get-Content -LiteralPath (Join-Path $gui 'package.json') -Raw | ConvertFrom-Json).version
+    if ($Package -and $version -notmatch '-alpha\.\d+$') { throw 'MIDI qualification packages require an alpha version.' }
+    & (Join-Path $PSScriptRoot 'prepare-midi-sdk.ps1')
+    $cpp = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/cppwinrt.exe" |
+        Sort-Object FullName -Descending | Select-Object -First 1
+    if (!$cpp) { throw 'Missing Windows SDK cppwinrt' }
+    $midiOptions = @('-DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=ON',
+        "-DTIMOX_CPPWINRT=$($cpp.FullName)",
+        "-DTIMOX_MIDI2_WINMD=$repo/build/midi-sdk/ref/native/Windows.Devices.Midi2.winmd",
+        "-DTIMOX_MIDI2_RUNTIME_DIR=$repo/build/midi-sdk/runtimes/win-x64/native")
 }
 
 $pwarBuild = Join-Path $build 'pwar'
@@ -82,6 +96,11 @@ foreach ($output in $outputs) {
 foreach ($name in @('openapi-v1.json', 'schemas\api-v1.json')) {
     Copy-Item -LiteralPath (Join-Path $repo "api\$name") -Destination (Join-Path $gui "api\$name") -Force
 }
+$receipt = Get-Content -LiteralPath (Join-Path $backend 'engine-build.json') -Raw | ConvertFrom-Json
+if ($receipt.windowsMidiServices -isnot [bool] -or $receipt.windowsMidiServices -ne $MidiQualification.IsPresent) {
+    throw 'Engine MIDI capability does not match the requested build profile.'
+}
+$lock.release.engine.windowsMidiServices = $receipt.windowsMidiServices
 if (-not $lock.release.engine.windowsMidiServices) {
     $openApiPath = Join-Path $gui 'api\openapi-v1.json'
     $openApi = Get-Content -LiteralPath $openApiPath -Raw | ConvertFrom-Json
@@ -131,7 +150,6 @@ $lock.release.driver.revision = ($lock.artifacts | Where-Object component -eq 'd
 $lock.release.driver.sha256 = ($lock.artifacts | Where-Object component -eq 'driver').sha256
 $lock.release.engine.repository = 'timox/TimoxVasio'
 $lock.release.engine.revision = $revision
-$lock.release.engine.windowsMidiServices = $false
 $lock.release | Add-Member -NotePropertyName ssl12Module -NotePropertyValue ([pscustomobject]@{
     optional = $true; defaultSelected = $false; executable = 'TimoxSsl12Module.exe'
 }) -Force

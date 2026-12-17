@@ -15,6 +15,10 @@ on:
         description: "Réutiliser le pilote ASIO figé (gui/artifacts/driver) au lieu de le recompiler"
         type: boolean
         default: false
+      midi_qualification:
+        description: "Inclure Windows MIDI Services pour les essais en brouillon alpha"
+        type: boolean
+        default: false
       draft_release:
         description: "Créer une release GitHub en brouillon (tag v<version de gui/package.json>)"
         type: boolean
@@ -44,6 +48,15 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: gui/package-lock.json
+
+      - name: Vérifier le profil MIDI
+        if: inputs.midi_qualification
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ('${{ inputs.draft_release }}' -ne 'true') { throw 'Le profil MIDI exige un brouillon.' }
+          $version = if ($env:VERSION) { $env:VERSION } else { (Get-Content gui/package.json -Raw | ConvertFrom-Json).version }
+          if ($version -notmatch '-alpha\.\d+$') { throw 'Le profil MIDI exige une version alpha.' }
 
       - name: Fixer la version
         if: inputs.version != ''
@@ -77,6 +90,7 @@ jobs:
         run: |
           $buildArgs = @('-NoProfile', '-File', './scripts/build-unified-preview.ps1', '-Package')
           if ('${{ inputs.use_pinned_driver }}' -eq 'true') { $buildArgs += '-UsePinnedDriver' }
+          if ('${{ inputs.midi_qualification }}' -eq 'true') { $buildArgs += '-MidiQualification' }
           pwsh @buildArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
