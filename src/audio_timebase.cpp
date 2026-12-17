@@ -3,6 +3,7 @@
 #include <cmath>
 
 namespace {
+AudioTimebase* sharedClock = nullptr;
 constexpr double kMaximumPlausiblePpm = 1000.0;  // beyond this the fit is broken (dropouts), not drift
 }
 
@@ -18,9 +19,11 @@ std::int64_t AudioTimebase::Mapping::HostNs(double cardSeconds) const noexcept {
     return originNs + static_cast<std::int64_t>(std::llround((frames - framesAtOrigin) / measuredRate * 1e9));
 }
 
+void AudioTimebase::BindShared(AudioTimebase* clock) noexcept { sharedClock = clock; }
+
 AudioTimebase& AudioTimebase::Shared() noexcept {
     static AudioTimebase instance;
-    return instance;
+    return sharedClock ? *sharedClock : instance;
 }
 
 void AudioTimebase::Begin(double nominalRate, AudioTimebaseSource source) noexcept {
@@ -68,7 +71,7 @@ void AudioTimebase::AddPoint(const Anchor& anchor) noexcept {
     lastHostNs_ = anchor.hostNs;
 }
 
-AudioTimebase::Mapping AudioTimebase::Update() noexcept {
+AudioTimebase::Mapping AudioTimebase::Update(std::int64_t nowNs) noexcept {
     const auto generation = generation_.load(std::memory_order_acquire);
     const double nominal = nominalRate_.load(std::memory_order_relaxed);
     if (generation != fitGeneration_) Reset(generation);
@@ -81,7 +84,8 @@ AudioTimebase::Mapping AudioTimebase::Update() noexcept {
 
     Mapping mapping;
     mapping.generation = generation;
-    if (nominal <= 0 || pointCount_ == 0) {
+    if (nowNs && lastHostNs_ && nowNs - lastHostNs_ > 500'000'000) Reset(generation);
+    if (nominal <= 0 || pointCount_ == 0 || generation != generation_.load(std::memory_order_acquire)) {
         Store(mapping);
         return mapping;
     }

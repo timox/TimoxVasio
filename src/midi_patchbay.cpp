@@ -1206,7 +1206,7 @@ void MidiPatchbay::EmitEngineClock(const Runtime& runtime, std::uint32_t word, s
 
 void MidiPatchbay::PumpClock(std::int64_t hostNs) {
     constexpr std::int64_t kLookaheadNs = 20'000'000;
-    const auto mapping = timebase_->Update();
+    const auto mapping = timebase_->Update(hostNs);
     std::lock_guard<std::mutex> clockLock(clockMutex_);
     std::shared_ptr<const Runtime> runtime;
     {

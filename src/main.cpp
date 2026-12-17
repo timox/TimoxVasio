@@ -7,7 +7,9 @@
 #include "native_audio_installed_transport_win32.h"
 #include "usbip_native_transport.h"
 #include "audio_configuration_store.h"
-#if defined(TIMOX_ENGINE_MIDI)
+#if defined(TIMOX_MIDI_COMPANION)
+#include "midi_module.h"
+#elif defined(TIMOX_ENGINE_MIDI)
 #include "midi_patchbay.h"
 #include "windows_midi_services_backend.h"
 #endif
@@ -120,6 +122,11 @@ int wmain(int argc, wchar_t** argv) {
         std::fprintf(stderr, "Impossible de démarrer la découverte des clients VASIO.\n");
         return 1;
     }
+#if defined(TIMOX_MIDI_COMPANION)
+    MidiModuleHost module;
+    module.Start();
+    diagnostics.Write(EngineDiagnostics::Level::Info, "midi", module.State());
+#endif
     AudioController controller(clients,
         AudioConfigurationStore::DefaultPath(),ProfileGraphStore::DefaultPath(),
         {},{},{},[] {
@@ -149,7 +156,9 @@ int wmain(int argc, wchar_t** argv) {
     ControlApiServer api(clients, controller, diagnostics, [] {
         if (gStopEvent) SetEvent(gStopEvent);
     });
-#if defined(TIMOX_ENGINE_MIDI)
+#if defined(TIMOX_MIDI_COMPANION)
+    api.AttachMidiModule(&module);
+#elif defined(TIMOX_ENGINE_MIDI)
     api.AttachMidiPatchbay(&midi);
 #endif
     std::uint16_t port = 0;

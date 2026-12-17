@@ -38,6 +38,8 @@ public:
         std::int64_t HostNs(double cardSeconds) const noexcept;
     };
 
+    // Bind only before starting or after joining all audio and MIDI threads.
+    static void BindShared(AudioTimebase* clock) noexcept;
     static AudioTimebase& Shared() noexcept;
 
     void Begin(double nominalRate, AudioTimebaseSource source) noexcept;
@@ -45,7 +47,7 @@ public:
     void End() noexcept;
 
     // Consumes published anchors and refreshes the fit. Returns Current().
-    Mapping Update() noexcept;
+    Mapping Update(std::int64_t nowNs = 0) noexcept;
     Mapping Current() const noexcept;
 
     static constexpr std::size_t kRingSize = 512;
