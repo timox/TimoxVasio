@@ -69,7 +69,7 @@ function MidiFitView({ viewKey }) {
     return null;
 }
 
-export default function MidiGraphCanvas({ modelNodes, edges, layoutRevision, isValidConnection, onConnect, onSavePosition,
+export default function MidiGraphCanvas({ modelNodes, edges, layoutRevision, monitorLayout, isValidConnection, onConnect, onSavePosition,
     onPaneContextMenu, onNodeContextMenu, onEdgeContextMenu }) {
     const [nodes, setNodes, onNodesChange] = useNodesState(modelNodes);
     const previousRevision = useRef(layoutRevision);
@@ -104,6 +104,6 @@ export default function MidiGraphCanvas({ modelNodes, edges, layoutRevision, isV
         <div className="midi-domain-legend" role="group" aria-label="MIDI connection legend">
             <span>Ordinary connection</span><span>Synchronized connection</span><span>Assignment (not a route)</span>
         </div>
-        <MidiFitView viewKey={modelNodes.length ? JSON.stringify([layoutRevision, ...modelNodes.map(node => node.id)]) : ''} />
+        <MidiFitView viewKey={modelNodes.length ? JSON.stringify([layoutRevision, monitorLayout, ...modelNodes.map(node => node.id)]) : ''} />
     </ReactFlow>;
 }

@@ -384,15 +384,19 @@ test('opening an incoming monitor requests its source and displays incoming cloc
     const api = fakeApi(state);
     api.observeMidi = jest.fn(async ids => ({ ...state, ports: [
         { ...source, open: ids.includes(source.id), recentMessages: ids.includes(source.id)
-            ? [{ sequence: 1, unixMs: NOW, words: [0x10F80000] }] : [] }, state.ports[1]
+            ? [{ sequence: 3, unixMs: NOW, words: [0x10F80000], eventNs: '9007199254740993',
+                timestampSource: 'service', frame: 0, generation: 2 }] : [] }, state.ports[1]
     ] }));
     const view = await mount(api);
     try {
         await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
         await choose(view.container.querySelector('[data-flow-node="midi-device:usb"]'), 'Monitor incoming MIDI…');
-        expect(api.observeMidi).toHaveBeenLastCalledWith([source.id]);
+        expect(api.observeMidi).toHaveBeenLastCalledWith([source.id], { [source.id]: 0 });
         expect(view.container.querySelector('.patchbay-port.source').textContent).toContain('Timox · Monitor');
         expect(getByRole(view.container, 'table', { name: 'Received MIDI messages' }).textContent).toMatch(/clock/i);
+        expect(view.container.textContent).toContain('2 packets missed between reads');
+        await act(async () => getByRole(view.container, 'checkbox', { name: 'Show timing' }).click());
+        expect(view.container.textContent).toContain('9007199254740993 ns · service · Frame 0 · Generation 2');
         await act(async () => getByRole(view.container, 'button', { name: 'Remove monitor for UM-ONE In' }).click());
         expect(api.observeMidi).toHaveBeenLastCalledWith([]);
     } finally { await view.unmount(); }

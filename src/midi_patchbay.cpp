@@ -11,7 +11,6 @@
 #include <chrono>
 #include <cmath>
 #include <fstream>
-#include <deque>
 #include <set>
 #include <sstream>
 #include <system_error>
@@ -220,8 +219,32 @@ bool matchesLearnBinding(const MidiClockLearnBinding& binding, std::uint32_t wor
 struct MidiPatchbay::PortCounters {
     static constexpr std::size_t kRecentMessages = 64;
     mutable std::mutex messagesMutex;
-    std::deque<MidiMessageSnapshot> messages;
+    // Allocate on the control thread. The receive path only writes fixed-size slots.
+    std::vector<MidiMessageSnapshot> messages = std::vector<MidiMessageSnapshot>(kRecentMessages);
     std::uint64_t nextMessageSequence = 1;
+    std::size_t retained = 0;
+
+    void SetMonitoring(bool enabled) {
+        const auto capacity = enabled ? 1024u : kRecentMessages;
+        if (messages.size() == capacity) return;
+        std::vector<MidiMessageSnapshot> resized(capacity);
+        std::lock_guard<std::mutex> lock(messagesMutex);
+        retained = std::min(retained, capacity);
+        for (auto seq = nextMessageSequence - retained; seq < nextMessageSequence; ++seq)
+            resized[seq % capacity] = messages[seq % messages.size()];
+        messages.swap(resized);
+    }
+
+    void ReadMessages(std::vector<MidiMessageSnapshot>& output, std::optional<std::uint64_t> after) const {
+        std::lock_guard<std::mutex> lock(messagesMutex);
+        auto first = nextMessageSequence - retained;
+        if (!after) first = nextMessageSequence - std::min(retained, kRecentMessages);
+        else if (*after < nextMessageSequence) first = std::max(first, *after + 1);
+        // A cursor beyond the newest packet belongs to an earlier engine instance.
+        output.reserve(nextMessageSequence - first);
+        for (auto seq = first; seq < nextMessageSequence; ++seq)
+            output.push_back(messages[seq % messages.size()]);
+    }
     std::atomic<std::uint64_t> received{0};
     std::atomic<std::uint64_t> sent{0};
     std::atomic<std::int64_t> lastReceivedUnixMs{0};
@@ -264,11 +287,20 @@ struct MidiPatchbay::PortCounters {
     // atomics are enough; a rare race only skews one tempo sample.
     // cardSeconds: event time on the sound card timebase, so the measured
     // tempo is the tempo the audio hears.
-    void Observe(const std::uint32_t* words, std::size_t count, std::int64_t steadyNs, std::int64_t unixMs, double cardSeconds) noexcept {
+    void Observe(const std::uint32_t* words, std::size_t count, std::int64_t steadyNs, std::int64_t unixMs, double cardSeconds,
+                 bool fromService, std::optional<double> frame, std::uint64_t generation) noexcept {
         {
             std::lock_guard<std::mutex> lock(messagesMutex);
-            messages.push_back({nextMessageSequence++, unixMs, std::vector<std::uint32_t>(words, words + count)});
-            while (messages.size() > kRecentMessages) messages.pop_front();
+            auto& packet = messages[nextMessageSequence % messages.size()];
+            packet.sequence = nextMessageSequence++;
+            packet.unixMs = unixMs;
+            packet.eventNs = steadyNs;
+            packet.fromService = fromService;
+            packet.frame = frame;
+            packet.generation = generation;
+            packet.wordCount = static_cast<std::uint8_t>(count);
+            std::copy_n(words, count, packet.words.begin());
+            retained = std::min(retained + 1, messages.size());
         }
         const auto word0 = words[0];
         received.fetch_add(1, std::memory_order_relaxed);
@@ -1018,6 +1050,7 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
         runtime->counters.push_back(counters);
         runtime->targets[i].counters = counters.get();
     }
+    for (auto& entry : counters_) entry.second->SetMonitoring(monitoredPorts_.count(entry.first) != 0);
     for (const auto& binding : runtime->bridgeSources)
         runtime->targets[binding.second].boundCounters = runtime->counters[binding.first].get();
     for (const auto& route : configuration.routes) runtime->routeIds.push_back(route.id);
@@ -1132,7 +1165,9 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
     const auto mapping = timebase_->Current();
     const double card = mapping.CardSeconds(eventNs);
     auto& sourceCounters = runtime.counters[sourceIndex];
-    sourceCounters->Observe(words, count, eventNs, wall, card);
+    const std::optional<double> frame = mapping.referenceRunning
+        ? std::optional<double>(std::round(card * mapping.nominalRate)) : std::nullopt;
+    sourceCounters->Observe(words, count, eventNs, wall, card, hostNs > 0, frame, mapping.generation);
     if (learningArmed_.load(std::memory_order_relaxed) && sourceIndex < runtime.portIds.size()) {
         std::lock_guard<std::mutex> lock(learnMutex_);
         if (runtime.portIds[sourceIndex] == learningPortId_ && !learningSlot_.empty() && !pendingLearn_)
@@ -1170,9 +1205,9 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
     BackendSink<PortCounters> sink(*backend_, runtime.targets, steady, wall, hostNs > steady ? hostNs : 0);
     runtime.graph->Process(sourceIndex, words, count, sink);
     const auto alias = runtime.bridgeSources.find(sourceIndex);
-    if (runtime.bridgeEnabled && mapping.referenceRunning && alias != runtime.bridgeSources.end()) {
-        runtime.counters[alias->second]->Observe(words, count, eventNs, wall, card);
-        const FrameEvent event{std::round(card * mapping.nominalRate), mapping.generation};
+    if (runtime.bridgeEnabled && frame && alias != runtime.bridgeSources.end()) {
+        runtime.counters[alias->second]->Observe(words, count, eventNs, wall, card, hostNs > 0, frame, mapping.generation);
+        const FrameEvent event{*frame, mapping.generation};
         BackendSink<PortCounters> synchronized(*backend_, runtime.targets, steady, wall, 0, timebase_, &event);
         runtime.graph->Process(alias->second, words, count, synchronized);
         if (midi_ump::Type(words[0]) == 0x1) {
@@ -1451,7 +1486,7 @@ bool MidiPatchbay::Save(const MidiPatchbayConfiguration& configuration, std::str
     return true;
 }
 
-MidiPatchbaySnapshot MidiPatchbay::Snapshot() const {
+MidiPatchbaySnapshot MidiPatchbay::Snapshot(const std::map<std::string, std::uint64_t>& after) const {
     std::lock_guard<std::mutex> lock(controlMutex_);
     MidiPatchbaySnapshot snapshot;
     snapshot.available = backend_ != nullptr;
@@ -1576,10 +1611,9 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot() const {
         status.transportUnixMs = c.transportUnixMs.load(std::memory_order_relaxed);
         status.activeSensing = c.activeSensing.load(std::memory_order_relaxed);
         status.lastActiveSensingUnixMs = c.lastActiveSensingUnixMs.load(std::memory_order_relaxed);
-        {
-            std::lock_guard<std::mutex> lock(counters->second->messagesMutex);
-            status.recentMessages.assign(counters->second->messages.begin(), counters->second->messages.end());
-        }
+        const auto cursor = after.find(status.id);
+        c.ReadMessages(status.recentMessages, cursor == after.end() ? std::nullopt :
+            std::optional<std::uint64_t>(cursor->second));
     }
 
     const auto mapping = timebase_->Current();

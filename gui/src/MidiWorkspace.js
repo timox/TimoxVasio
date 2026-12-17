@@ -12,7 +12,7 @@ import { readMidiGraphPreferences, saveMidiGraphPreferences } from './midi-graph
 import { midiPalette } from './midi-graph-appearance';
 import MidiAppearanceForm from './MidiAppearanceForm';
 import { makeMidiGraphEdges } from './midi-graph-edges';
-import { midiMonitorRows } from './midi-monitor-messages';
+import { captureMidi, midiMonitorRows } from './midi-monitor-messages';
 import './MidiWorkspace.css';
 import {
     BRIDGE_PREFIX, MIDI_ROUTER_NODE, validMidiRoute, ENGINE_CLOCK_PORT, ENGINE_CLOCK_NODE, LINK_BRIDGE_NODE, MESSAGE_CATEGORIES, MIDI_CHANNELS, VIRTUAL_PREFIX, activeMidiNodeIds, applicationNodeId, buildMidiNodes,
@@ -295,15 +295,24 @@ function WidgetDialog({ widget, choices, suggested, onSave, onClose }) {
     </Modal>;
 }
 
-function MidiMonitor({ current, baselineSequence }) {
+function MidiMonitor({ current, capture }) {
+    const [timing, setTiming] = useState(false);
+    const [expanded, setExpanded] = useState(false);
     const [showRaw, setShowRaw] = useState(false);
     const [groupRepeats, setGroupRepeats] = useState(false);
-    const rows = midiMonitorRows(current.recentMessages || [], baselineSequence, groupRepeats);
+    const rows = useMemo(() => midiMonitorRows(capture?.packets || [], 0, groupRepeats), [capture, groupRepeats]);
     return <>
-        <p className="hint">Received messages · up to 64 packets · newest first</p>
+        <p className="hint">{capture?.received || 0} packets captured · {capture?.packets.length || 0} retained · newest first</p>
+        {capture?.restarted && <p className="hint">Port sequence restarted. Showing the new capture.</p>}
+        {capture?.missed > 0 && <p className="midi-dialog-error" role="status">{capture.missed} packets missed between reads.</p>}
+        {timing && <p className="hint">Event time in ns from Windows MIDI Services or local arrival. Audio frames share a timeline within one clock generation. Groups show the latest time.</p>}
         <div className="patchbay-toolbar-actions" role="group" aria-label="MIDI monitor display">
             <label className="checkbox"><input type="checkbox" checked={groupRepeats}
                 onChange={event => setGroupRepeats(event.target.checked)} />Group repeated messages</label>
+            <label className="checkbox"><input type="checkbox" checked={timing}
+                onChange={event => setTiming(event.target.checked)} />Show timing</label>
+            {rows.length > 64 && <button type="button" onClick={() => setExpanded(!expanded)}>
+                {expanded ? 'Show latest 64 rows' : 'Show all retained rows'}</button>}
             <label className="checkbox"><input type="checkbox" checked={showRaw}
                 onChange={event => setShowRaw(event.target.checked)} />Show raw UMP</label>
         </div>
@@ -314,7 +323,7 @@ function MidiMonitor({ current, baselineSequence }) {
                 <table className="midi-monitor-table" aria-label="Received MIDI messages">
                     <thead><tr><th scope="col">Time</th><th scope="col">Message</th><th scope="col">Channel</th>
                         <th scope="col">Data</th>{showRaw && <th scope="col">Raw UMP</th>}</tr></thead>
-                    <tbody>{rows.map(row => <tr key={row.sequence}>
+                    <tbody>{(expanded ? rows : rows.slice(0, 64)).map(row => <React.Fragment key={row.sequence}><tr>
                         <td><time>{new Date(row.latest).toLocaleTimeString(undefined, {
                             hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3
                         })}</time></td>
@@ -322,7 +331,12 @@ function MidiMonitor({ current, baselineSequence }) {
                         <td>{row.channel ?? '—'}</td>
                         <td>{row.detail || '—'}</td>
                         {showRaw && <td><code>{formatMidiWords(row.words)}</code></td>}
-                    </tr>)}</tbody>
+                    </tr>
+                    {timing && <tr><td className="midi-packet-timing" colSpan={showRaw ? 5 : 4}>
+                        {row.eventNs == null ? 'Timestamp unavailable' : `${row.eventNs} ns · ${row.timestampSource}`}
+                        {row.frame == null ? ' · No audio reference' : ` · Frame ${row.frame} · Generation ${row.generation}`}
+                    </td></tr>}
+                    </React.Fragment>)}</tbody>
                 </table>
             </div>}
     </>;
@@ -350,6 +364,8 @@ function MidiGraph({ api = getMidiClient(),
     const [menu, setMenu] = useState(null);
     const [dialog, setDialog] = useState(null);
     const [monitorPorts, setMonitorPorts] = useState([]);
+    const history = useRef(new Map());
+    const [captures, setCaptures] = useState(history.current);
     const [monitorOpen, setMonitorOpen] = useState(false);
     const graphRef = useRef(null);
     const menuRef = useRef(null);
@@ -377,17 +393,28 @@ function MidiGraph({ api = getMidiClient(),
         if (!api?.observeMidi || busy) return undefined;
         let cancelled = false;
         let timer;
-        const interval = monitorOpen && monitorPorts.length > 0 ? 250 : 1500;
+        const interval = monitorPorts.length > 0 ? 250 : 1500;
         const observe = async () => {
             try {
-                const next = await api.observeMidi(monitorPorts.map(port => port.id));
-                if (!cancelled) setMidi(next);
+                const after = Object.fromEntries(monitorPorts.map(port => [port.id,
+                    history.current.get(port)?.cursor ?? port.recentMessages?.at(-1)?.sequence ?? 0]));
+                const next = monitorPorts.length ? await api.observeMidi(Object.keys(after), after) : await api.observeMidi([]);
+                if (cancelled) return;
+                const updated = new Map();
+                for (const port of monitorPorts) {
+                    const previous = history.current.get(port) || { cursor: after[port.id], received: 0, missed: 0, packets: [] };
+                    const source = next.ports?.find(item => item.id === port.id);
+                    updated.set(port, captureMidi(previous, source?.recentMessages));
+                }
+                history.current = updated;
+                setCaptures(updated);
+                setMidi(next);
             } catch { /* a retry must not replace the last known graph */ }
             if (!cancelled) timer = window.setTimeout(observe, interval);
         };
         observe();
         return () => { cancelled = true; window.clearTimeout(timer); };
-    }, [api, busy, monitorOpen, monitorPorts]);
+    }, [api, busy, monitorPorts]);
     useEffect(() => () => { api?.observeMidi?.([]).catch(() => {}); }, [api]);
     useEffect(() => {
         if (!api?.subscribeEvents) return undefined;
@@ -674,7 +701,8 @@ function MidiGraph({ api = getMidiClient(),
                     openMenu(event, item?.getAttribute('aria-roledescription') || 'pane', item?.dataset.id);
                 }
             }}>
-            <MidiGraphCanvas modelNodes={flowNodes} edges={flowEdges} layoutRevision={layoutRevision}
+            <MidiGraphCanvas monitorLayout={monitorPorts.length ? (monitorOpen ? 'open' : 'collapsed') : 'hidden'}
+                modelNodes={flowNodes} edges={flowEdges} layoutRevision={layoutRevision}
                 isValidConnection={isValidConnection} onConnect={onConnect}
                 onSavePosition={(id, position) => setLayout(current => ({ ...current, [id]: { x: position.x, y: position.y } }))}
                 onPaneContextMenu={event => openMenu(event, 'pane')}
@@ -696,7 +724,7 @@ function MidiGraph({ api = getMidiClient(),
                             onClick={() => setMonitorPorts(ports => ports.filter(port => port.id !== monitorPort.id))}>Remove</button>
                     </div>
                     <MidiMonitor current={midi?.ports?.find(port => port.id === monitorPort.id) || { recentMessages: [] }}
-                        baselineSequence={Math.max(0, ...(monitorPort.recentMessages || []).map(message => message.sequence))} />
+                        capture={captures.get(monitorPort)} />
                 </section>)}
             </div>
         </aside>}

@@ -1,4 +1,4 @@
-import { decodeMidiMonitorPacket, midiMonitorRows } from './midi-monitor-messages';
+import { captureMidi, decodeMidiMonitorPacket, midiMonitorRows } from './midi-monitor-messages';
 
 test('decodes the observed MIDI traffic and keeps channels one-based', () => {
     expect(decodeMidiMonitorPacket([0x209F007F])).toEqual({
@@ -23,4 +23,25 @@ test('grouping keeps distinct sequences and filters packets from before the moni
     expect(midiMonitorRows(packets, 100, false).map(row => row.sequence)).toEqual([104, 103, 102, 101]);
     expect(midiMonitorRows(packets, 100, true).map(({ sequence, count, latest }) => [sequence, count, latest]))
         .toEqual([[104, 1, 204], [103, 1, 203], [101, 2, 202]]);
+});
+
+test('monitor counts only unread sequence gaps and retains exact timestamps', () => {
+    const burst = (first, length) => Array.from({ length }, (_, i) => ({
+        sequence: first + i, eventNs: '9007199254740993', words: [0x10F80000], generation: 1
+    }));
+    const first = captureMidi({ cursor: 0, received: 0, missed: 0, packets: [] }, burst(1, 1000));
+    expect(captureMidi(first, [])).toBe(first);
+    expect(captureMidi(first, burst(937, 64))).toBe(first);
+    const second = captureMidi(first, burst(1177, 1024));
+    expect(second).toMatchObject({ cursor: 2200, received: 2024, missed: 176 });
+    expect(second.packets).toHaveLength(1024);
+    expect(second.packets[0].eventNs).toBe('9007199254740993');
+    expect(captureMidi(second, burst(1, 2))).toMatchObject({ restarted: true, received: 2, missed: 0 });
+});
+
+test('grouping keeps the last frame and never joins across gaps or clock restarts', () => {
+    const rows = midiMonitorRows([1, 2, 4, 5].map(sequence => ({
+        sequence, frame: sequence * 10, generation: sequence < 5 ? 1 : 2, words: [0x10F80000]
+    })), 0, true);
+    expect(rows.map(row => [row.count, row.frame])).toEqual([[1, 50], [1, 40], [2, 20]]);
 });

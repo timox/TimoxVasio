@@ -24,7 +24,7 @@ The optional configuration is `bridge: { enabled, ports: [{ id, name, portId }] 
 
 Windows MIDI Services maps each MIDI 1.0 port of a device to one **group** (1 to 16) of its endpoint, so a 4-port interface gives `midi:port:1:…` to `midi:port:4:…`. For each port the API reports its name (as shown to MIDI 1.0 applications), whether it can be a source (`source`, MIDI In) and a destination (`destination`, MIDI Out). Direction comes from the device's function blocks, or from its USB group terminal blocks.
 
-Each application gets its own application port. Each direction is a separate Windows MIDI Services **Basic MIDI 1.0 Loopback**, a true MIDI 1.0 port. The engine never creates a MIDI 2.0 port (UMP virtual device): such ports crash some MIDI 1.0 applications.
+Application ports are optional. Each direction is a separate Windows MIDI Services **Basic MIDI 1.0 Loopback**, a true MIDI 1.0 port. The engine never creates a MIDI 2.0 port (UMP virtual device): such ports crash some MIDI 1.0 applications.
 
 - "<name> In" (`input`, on by default): the application sends to it; the engine only reads it. The port can then be a route source.
 - "<name> Out" (`output`, on by default): the engine writes to it; the application reads it. The port can then be a route destination.
@@ -53,7 +53,17 @@ Routing runs on Windows MIDI Services receive threads, never in the audio callba
 
 ## Observation and topology
 
-Applications keep their own MIDI ports, outside the patchbay: Windows does not say who talks to whom. Dedicating a loopback to each application port makes all of that application's traffic go through a point the engine reads, so the engine can rebuild an observable topology:
+### Passive capture
+
+Right-click an existing MIDI 1.0 source and choose **Monitor incoming MIDI…**. The engine opens or reuses its input. No route, loopback or audio clock is required. Other applications can continue using the endpoint if it supports sharing. A session link identifies an open endpoint. It cannot attribute a packet to a process or reveal private writes to an output.
+
+**Show timing** displays the Windows MIDI Services timestamp converted to monotonic nanoseconds (`service`), or local receipt time (`arrival`) if unavailable. With an active audio reference the monitor and bridge use the same rounded frame position and clock generation. Compare frame numbers only within one generation. Grouped rows show the last packet’s timing.
+
+The engine buffers 1,024 packets per monitored port. Control requests updates every 250 ms, including while collapsed. **Remove** stops monitoring. A gap counts packets overwritten before the next read. It cannot detect loss upstream of the engine. The display retains the latest 1,024 packets in memory and initially shows 64 rows.
+
+For incremental reads use `GET /api/v1/midi?observe=1&monitor=midi:port:1:usb&after=42:midi:port:1:usb`. Repeat both parameters for multiple sources. Use the last sequence per port, starting at zero. Without `after`, each port returns up to 64 packets. `eventNs` is a decimal string to preserve precision. `frame` and `generation` are null without a running audio reference.
+
+### Topology
 
 - each application port becomes an `application` adherent with a `midiApplicationPort` node; each MIDI 1.0 device becomes a `device` adherent with a `midiDevice` node;
 - each route becomes a `medium=midi` link between two nodes, "applied" only when the route is active;
@@ -71,7 +81,7 @@ MIDI clock sends 24 ticks (F8) per quarter note, 48 messages per second at 120 B
 - `clock`: tick count, clock running (a tick less than one second ago), measured tempo (`bpm`, moving average over tick intervals), last transport received (start, continue, stop);
 - `activeSensing`: keep-alive messages some devices send.
 
-**Clock emitter.** MIDI 1.0 clock carries no sender address: only the port it arrives on identifies it. Since each application has its own "In" loopback, the port receiving the ticks names the application (or device) sending them. `engine.observations.midi.clockSources` lists those ports with their tempo.
+**Clock emitter.** MIDI 1.0 clock carries no sender address: only the port it arrives on identifies it. `engine.observations.midi.clockSources` lists those ports with their tempo.
 
 One misleading case remains: the engine forwards clock from port A to application B, and B sends it back on its "In" (MIDI thru). B then looks like a source. When the engine itself sends clock to a port that also emits clock, it marks that port `echoSuspected`: probably an echo, not a real source.
 

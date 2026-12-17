@@ -502,6 +502,48 @@ struct SimulatedCard {
     double TrueCardSeconds(std::int64_t hostNs) const { return static_cast<double>(hostNs - startNs) * 1e-9 * actual / nominal; }
 };
 
+bool testPassiveCapture() {
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    MidiPatchbay bay(std::make_unique<FakeBackend>(state), tempStore("capture.json"));
+    SimulatedCard card;
+    gSteadyNs = 1000000000;
+    bay.SetTimebaseForTesting(&card.timebase);
+    bay.SetTimeSourcesForTesting(fakeSteadyNs, fakeUnixMs);
+    CHECK(bay.Start().success);
+    const std::string id = "midi:port:1:usb-keys";
+    bay.Refresh(false, std::set<std::string>{id});
+    const auto cookie = cookieOf(state, "usb-keys");
+    const std::uint32_t note = 0x20903C64u;
+    state.handler(cookie, &note, 1, 0);
+    const auto initial = bay.Snapshot();
+    const auto& first = findPort(initial, id)->recentMessages.front();
+    CHECK(!first.frame && !first.fromService && first.eventNs == gSteadyNs);
+    card.Begin(gSteadyNs);
+    gSteadyNs += 100000000;
+    card.Advance(gSteadyNs);
+    const auto mapping = card.timebase.Update();
+    CHECK(mapping.referenceRunning);
+    const auto timestamp = gSteadyNs - 5000000;
+    for (int i = 0; i < 1000; ++i) state.handler(cookie, &note, 1, timestamp + i);
+    const auto burst = bay.Snapshot({{id, 1}});
+    const auto& packets = findPort(burst, id)->recentMessages;
+    CHECK(packets.size() == 1000 && packets.front().sequence == 2 && packets.back().sequence == 1001);
+    CHECK(packets.front().fromService && packets.front().eventNs == timestamp);
+    CHECK(packets.front().frame == std::round(mapping.CardSeconds(timestamp) * mapping.nominalRate));
+    CHECK(packets.front().generation == mapping.generation && packets.back().eventNs == timestamp + 999);
+    CHECK(findPort(bay.Snapshot(), id)->recentMessages.size() == 64);
+    CHECK(findPort(bay.Snapshot({{id, 1001}}), id)->recentMessages.empty());
+    for (int i = 0; i < 1200; ++i) state.handler(cookie, &note, 1, timestamp + 1000 + i);
+    const auto overflow = bay.Snapshot({{id, 1001}});
+    const auto& tail = findPort(overflow, id)->recentMessages;
+    CHECK(tail.size() == 1024 && tail.front().sequence == 1178 && tail.back().sequence == 2201);
+    CHECK(overflow.routes.empty() && state.sent.empty() && state.open.size() == 1);
+    bay.Refresh(false, std::set<std::string>{});
+    CHECK(state.open.empty());
+    return true;
+}
+
 bool testEngineClockFollowsTheSoundCard() {
     gSteadyNs = 1'000'000'000;
     SimulatedCard card;
@@ -1103,6 +1145,7 @@ int main() {
     ok &= testApplyRoutesAndPersists();
     ok &= testReapplyKeepsConnectionsAndHotplugReopens();
     ok &= testMonitorReceivesClockWithoutRoute();
+    ok &= testPassiveCapture();
     ok &= testFailuresKeepPreviousConfiguration();
     ok &= testInAndOutAreSwitchedIndependently();
     ok &= testClockIsToldApartFromActivity();

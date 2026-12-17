@@ -35,16 +35,37 @@ export function decodeMidiMonitorPacket(words) {
     }
 }
 
+// Only count gaps between polls. Eviction from the display history is normal.
+export function captureMidi(previous, packets) {
+    if (!packets?.length) return previous;
+    const restarted = packets.at(-1).sequence < previous.cursor;
+    const cursor = restarted ? 0 : previous.cursor;
+    const fresh = packets.filter(packet => packet.sequence > cursor);
+    if (!fresh.length) return previous;
+    const last = fresh.at(-1).sequence;
+    return {
+        cursor: last,
+        missed: (restarted ? 0 : previous.missed) + last - cursor - fresh.length,
+        received: (restarted ? 0 : previous.received) + fresh.length,
+        packets: (restarted ? [] : previous.packets).concat(fresh).slice(-1024),
+        restarted: restarted || previous.restarted
+    };
+}
+
 export function midiMonitorRows(messages, baselineSequence, groupRepeats) {
     const rows = [];
     for (const packet of messages) {
         if (packet.sequence <= baselineSequence) continue;
         const previous = rows[rows.length - 1];
-        const identical = groupRepeats && previous?.words?.length === packet.words?.length &&
+        const identical = groupRepeats && previous && previous.sequence + previous.count === packet.sequence &&
+            previous.generation === packet.generation && previous.timestampSource === packet.timestampSource &&
+            previous.words?.length === packet.words?.length &&
             previous?.words?.every((word, index) => word === packet.words[index]);
         if (identical) {
             previous.count++;
             previous.latest = packet.unixMs;
+            previous.eventNs = packet.eventNs;
+            previous.frame = packet.frame;
         } else {
             rows.push({ ...packet, latest: packet.unixMs, count: 1, ...decodeMidiMonitorPacket(packet.words) });
         }
