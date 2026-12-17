@@ -195,8 +195,9 @@ public:
     static std::string PortId(std::uint8_t group, const std::string& endpointId);
 
     // backend may be null when MIDI is unavailable; unavailableReason explains why.
+    enum class Ports { ExistingOnly, AllowVirtual };
     MidiPatchbay(std::unique_ptr<MidiBackend> backend, std::filesystem::path storePath,
-        std::string unavailableReason = {});
+        std::string unavailableReason = {}, Ports ports = Ports::AllowVirtual);
     ~MidiPatchbay();
     MidiPatchbay(const MidiPatchbay&) = delete;
     MidiPatchbay& operator=(const MidiPatchbay&) = delete;
@@ -258,6 +259,7 @@ private:
     std::unique_ptr<MidiBackend> backend_;
     std::filesystem::path storePath_;
     std::string unavailableReason_;
+    const Ports ports_;
 
     mutable std::mutex controlMutex_;
     MidiPatchbayConfiguration configuration_;

@@ -62,7 +62,7 @@ int wmain(int argc, wchar_t** argv) {
         store = std::filesystem::path(local) / L"TimoxVasio" / L"midi-patchbay.json";
     std::string reason;
     auto backend = CreateWindowsMidiServicesBackend(reason);
-    MidiPatchbay patchbay(std::move(backend), store, reason);
+    MidiPatchbay patchbay(std::move(backend), store, reason, MidiPatchbay::Ports::ExistingOnly);
     MidiCommands commands;
     commands.midi = &patchbay;
     commands.configureMidiRoutes();

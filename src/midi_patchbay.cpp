@@ -599,9 +599,9 @@ std::string MidiPatchbay::PortId(std::uint8_t group, const std::string& endpoint
 }
 
 MidiPatchbay::MidiPatchbay(std::unique_ptr<MidiBackend> backend, std::filesystem::path storePath,
-    std::string unavailableReason)
+    std::string unavailableReason, Ports ports)
     : backend_(std::move(backend)), storePath_(std::move(storePath)),
-      unavailableReason_(std::move(unavailableReason)), steadyNs_(nowSteadyNs), unixMs_(nowUnixMs) {
+      unavailableReason_(std::move(unavailableReason)), ports_(ports), steadyNs_(nowSteadyNs), unixMs_(nowUnixMs) {
     if (backend_)
         backend_->SetReceiveHandler([this](std::uint64_t cookie, const std::uint32_t* words, std::size_t count, std::int64_t hostNs) {
             OnReceive(cookie, words, count, hostNs);
@@ -735,6 +735,33 @@ bool MidiPatchbay::Validate(const MidiPatchbayConfiguration& configuration, std:
     return true;
 }
 
+// Keep native Windows endpoints (including existing Windows loopback devices).
+// Only the isolated SDK test harness needs to synthesize its own ports.
+static void removeLegacyVirtualPorts(MidiPatchbayConfiguration& config) {
+    std::set<std::string> removed;
+    for (const auto& port : config.virtualPorts) removed.insert(MidiPatchbay::kVirtualPrefix + port.id);
+    config.virtualPorts.clear();
+    auto& bindings = config.bridge.ports;
+    for (const auto& binding : bindings)
+        if (removed.count(binding.portId)) removed.insert(MidiPatchbay::kBridgePrefix + binding.id);
+    bindings.erase(std::remove_if(bindings.begin(), bindings.end(), [&](const auto& binding) {
+        return removed.count(binding.portId);
+    }), bindings.end());
+    auto& routes = config.routes;
+    routes.erase(std::remove_if(routes.begin(), routes.end(), [&](const auto& route) {
+        return removed.count(route.sourcePortId) || removed.count(route.destinationPortId);
+    }), routes.end());
+    auto& learn = config.engineClockLearn;
+    for (auto it = learn.begin(); it != learn.end();)
+        if (removed.count(it->second.portId)) it = learn.erase(it);
+        else ++it;
+    if (removed.count(config.engineClockSource) || (config.engineClockMode == "midi-learn" &&
+        (!learn.count("start") || !learn.count("stop") || !learn.count("beat")))) {
+        config.engineClockMode = "manual";
+        config.engineClockSource.clear();
+    }
+}
+
 MidiApplyResult MidiPatchbay::Start() {
     std::lock_guard<std::mutex> lock(controlMutex_);
     if (!backend_) return {false, unavailableReason_};
@@ -752,8 +779,19 @@ MidiApplyResult MidiPatchbay::Start() {
         buffer << input.rdbuf();
         std::string error;
         if (!input.good() && !input.eof()) return {false, "Unable to read the MIDI patchbay file"};
-        if (!midi_patchbay_json::Decode(buffer.str(), loaded, error) || !Validate(loaded, error))
+        if (!midi_patchbay_json::Decode(buffer.str(), loaded, error))
             return {false, "Ignored invalid MIDI patchbay file: " + error};
+        const bool migrate = ports_ == Ports::ExistingOnly && !loaded.virtualPorts.empty();
+        if (migrate) removeLegacyVirtualPorts(loaded);
+        if (!Validate(loaded, error)) return {false, "Ignored invalid MIDI patchbay file: " + error};
+        if (migrate) {
+            input.close();
+            auto backup = storePath_;
+            backup += ".before-loopbacks-" + std::to_string(nowUnixMs()) + ".bak";
+            if (!std::filesystem::copy_file(storePath_, backup, code))
+                return {false, "Unable to back up the legacy MIDI configuration"};
+            if (!Save(loaded, error)) return {false, error};
+        }
     }
     auto result = ApplyLocked(loaded);
     if (!result.success) configuration_ = loaded;  // keep it visible so it can be corrected
@@ -831,6 +869,8 @@ void MidiPatchbay::Refresh(bool retryConnections, std::optional<std::set<std::st
 
 MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& configuration, bool onlyMonitorsChanged) {
     std::string error;
+    if (ports_ == Ports::ExistingOnly && !configuration.virtualPorts.empty())
+        return {false, "Select an existing Windows MIDI endpoint. Creating virtual ports is disabled."};
     if (!Validate(configuration, error)) return {false, error};
 
     std::map<std::string, PresentPort> present;

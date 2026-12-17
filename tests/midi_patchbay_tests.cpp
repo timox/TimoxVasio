@@ -1194,8 +1194,39 @@ bool testVirtualRouterBridge() {
     return true;
 }
 
+bool testExistingPortsOnly() {
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    state.failVirtual = true;
+    const auto path = tempStore("existing-only.json");
+    MidiPatchbayConfiguration legacy;
+    legacy.virtualPorts = {{"send", "Send"}, {"return", "Return"}};
+    legacy.bridge.ports = {{"old", "Old", "midi:virtual:send"}, {"keys", "Keys", "midi:port:1:usb-keys"}};
+    MidiRoute route;
+    route.id = "loop"; route.sourcePortId = "midi:virtual:send"; route.destinationPortId = "midi:virtual:return";
+    legacy.routes.push_back(route);
+    route.id = "alias"; route.sourcePortId = "midi:bridge:old"; route.destinationPortId = "midi:bridge:keys";
+    legacy.routes.push_back(route);
+    route.id = "keep"; route.sourcePortId = "midi:port:1:usb-keys"; route.destinationPortId = "midi:port:1:usb-synth";
+    legacy.routes.push_back(route);
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream(path) << midi_patchbay_json::Encode(legacy);
+    MidiPatchbay bay(std::make_unique<FakeBackend>(state), path, {}, MidiPatchbay::Ports::ExistingOnly);
+    CHECK(bay.Start().success);
+    const auto config = bay.Snapshot().configuration;
+    CHECK(config.virtualPorts.empty() && config.bridge.ports.size() == 1 && config.bridge.ports.front().id == "keys");
+    CHECK(config.routes.size() == 1 && config.routes.front().id == "keep");
+    CHECK(!bay.Apply(legacy).success);
+    CHECK(state.open.size() == 2);
+    std::ifstream saved(path);
+    std::string data((std::istreambuf_iterator<char>(saved)), {});
+    CHECK(data.find("midi:virtual:") == std::string::npos);
+    return true;
+}
+
 int main() {
     bool ok = true;
+    ok &= testExistingPortsOnly();
     ok &= testVirtualRouterBridge();
     ok &= testMidiClockUsesEventTimeInsteadOfCallbackJitter();
     ok &= testTimestampedMidiBridge();

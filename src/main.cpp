@@ -147,7 +147,7 @@ int wmain(int argc, wchar_t** argv) {
     auto midiBackend = CreateWindowsMidiServicesBackend(midiUnavailable);
     const auto configurationPath = AudioConfigurationStore::DefaultPath();
     MidiPatchbay midi(std::move(midiBackend), configurationPath.empty() ? std::filesystem::path{} :
-        std::filesystem::path(configurationPath).parent_path() / L"midi-patchbay.json", midiUnavailable);
+        std::filesystem::path(configurationPath).parent_path() / L"midi-patchbay.json", midiUnavailable, MidiPatchbay::Ports::ExistingOnly);
     const auto midiStarted = midi.Start();
     diagnostics.Write(midiStarted.success ? EngineDiagnostics::Level::Info : EngineDiagnostics::Level::Error, "midi",
         midiStarted.success ? "MIDI patchbay started" : "MIDI patchbay unavailable: " + midiStarted.error);
