@@ -28,7 +28,7 @@ struct MidiRoute {
 class MidiOutputSink {
 public:
     virtual ~MidiOutputSink() = default;
-    virtual void Send(std::size_t destinationIndex, const std::uint32_t* words, std::size_t count) noexcept = 0;
+    virtual bool Send(std::size_t destinationIndex, const std::uint32_t* words, std::size_t count) noexcept = 0;
 };
 
 // Routes MIDI 1.0 messages (UMP types 1, 2 and 3) between MIDI 1.0 ports;

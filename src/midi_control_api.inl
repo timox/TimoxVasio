@@ -177,7 +177,7 @@
             MidiPatchbayConfiguration configuration;
             std::string error;
             if (!midi_patchbay_json::Decode(request.body, configuration, error) ||
-                !MidiPatchbay::Validate(configuration, error)) {
+                !midi->ValidateConfiguration(configuration, error)) {
                 response.status = 400;
                 response.set_content(Json{{"code", "INVALID_MIDI_CONFIGURATION"}, {"message", error}}.dump(),
                     "application/json; charset=utf-8");
@@ -199,7 +199,6 @@
                 return;
             }
             diagnostics.Write(EngineDiagnostics::Level::Info, "midi", "MIDI patchbay applied with " +
-                std::to_string(configuration.virtualPorts.size()) + " virtual ports and " +
                 std::to_string(configuration.routes.size()) + " routes");
             response.set_content(midiSnapshotJson(midi->Snapshot()).dump(), "application/json; charset=utf-8");
         });

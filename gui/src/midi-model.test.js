@@ -1,8 +1,5 @@
-import {
-    buildMidiNodes, referenceClockLabel, clockStateLabel, formatBpm, isActive, loadWidgets, observationsByPort, saveWidgets, slugify,
-    suggestedClockPort, validPortName, withApplicationPort, withRoute, withoutApplicationPort, WIDGET_STORAGE_KEY,
-    formatRouteStatus, formatEndpointSummary, routeChannelClass, formatMidiWords, midiEndpointBadge, buildMidiAppNodes, midiPortUsageTags
-} from './midi-model';
+import { clockStateLabel, formatBpm, isActive, referenceClockLabel, slugify, validPortName, withRoute,
+    formatRouteStatus, formatEndpointSummary, routeChannelClass, formatMidiWords, midiMap, midiPortUsageTags } from './midi-model';
 
 const midi = {
     available: true,
@@ -21,28 +18,6 @@ const midi = {
     ],
     routes: [{ id: 'r1', active: true, forwarded: 3, filtered: 0 }]
 };
-
-test('one application session can use a passthru, loop and device without adding MIDI routes', () => {
-    const client = { processId: 23, processName: 'Renoise.exe' };
-    const nodes = buildMidiNodes({ ports: [
-        { ...midi.ports[0], clients: [client] },
-        { ...midi.ports[1], clients: [client] },
-        { ...midi.ports[1], endpointId: 'ssl', name: 'SSL 12 MIDI', clients: [client] },
-        { ...midi.ports[1], endpointId: 'windows-loop', transport: 'BLOOP' }
-    ] });
-    expect(nodes.map(midiEndpointBadge)).toEqual(['Loop', 'Device', 'Passthru', 'Loop']);
-    const apps = buildMidiAppNodes(nodes);
-    expect(apps.map(midiEndpointBadge)).toEqual(['App']);
-    expect([...apps[0].endpoints.keys()]).toEqual(nodes.slice(0, 3).map(node => node.id));
-});
-
-test('Windows clock tools are potential emitters while the MIDI service itself is not labelled as one', () => {
-    const clients = ['C:\\Tools\\MidiClock.exe', 'MIDI.EXE', 'MidiSrv.exe'].map(processName => ({ processName }));
-    const nodes = buildMidiNodes({ ports: [{ ...midi.ports[0], clients }] });
-    expect(buildMidiAppNodes(nodes).map(app => app.capabilities)).toEqual([
-        'Windows MIDI Services · Can send MIDI beat clock', 'Windows MIDI Services · Can send MIDI beat clock', undefined
-    ]);
-});
 
 test('formats route health and processing details for the graph', () => {
     expect(formatRouteStatus({ enabled: true, channels: [1, 2], messages: ['notes'], reclock: true },
@@ -69,28 +44,10 @@ test('formats monitored MIDI UMP words as stable uppercase hexadecimal', () => {
     expect(formatMidiWords([0x20903C64, 0x10F8])).toBe('20903C64 000010F8');
 });
 
-test('MIDI loopbacks show only enabled directions and devices group their MIDI 1.0 ports', () => {
-    const nodes = buildMidiNodes(midi);
-    const app = nodes.find(node => node.id === 'midi-application:bitwig');
-    expect(app.role).toBe('loopback');
-    expect(app.ports.map(port => [port.name, port.side])).toEqual([['Bitwig In', 'source']]);
-    const device = nodes.find(node => node.id === 'midi-device:usb');
-    expect(device.label).toBe('UM-ONE');
-    expect(device.ports.map(port => [port.name, port.side])).toEqual([['UM-ONE In', 'source'], ['UM-ONE Out', 'destination']]);
-    const gone = nodes.find(node => node.id === 'midi-device:gone');
-    expect(gone.offline).toBe(true);
-    expect(gone.ports[0].side).toBe('absent');
-});
-
-test('configuration edits never duplicate routes and removing a port removes its routes', () => {
-    const configuration = midi.configuration;
-    expect(withRoute(configuration, 'midi:virtual:bitwig', 'midi:port:2:usb', 1)).toBe(configuration);
-    const added = withRoute(configuration, 'midi:port:1:usb', 'midi:virtual:bitwig', 1000);
-    expect(added.routes).toHaveLength(2);
-    expect(added.routes[1]).toEqual({ id: 'midi-rs', source: 'midi:port:1:usb', destination: 'midi:virtual:bitwig', enabled: true });
-    expect(withoutApplicationPort(added, 'bitwig')).toEqual({ virtualPorts: [], routes: [] });
-    const renamed = withApplicationPort(configuration, { id: 'bitwig', name: 'Bitwig 5', input: true, output: true });
-    expect(renamed.virtualPorts).toEqual([{ id: 'bitwig', name: 'Bitwig 5', input: true, output: true }]);
+test('only real online endpoints are grouped into blocks', () => {
+    const nodes = midiMap(midi.ports);
+    expect(nodes.map(node => node.id)).toEqual(['midi-router', 'midi-device:usb']);
+    expect(nodes[1].ports.map(port => port.side)).toEqual(['source', 'destination']);
 });
 
 test('names and ids follow the engine limits', () => {
@@ -101,17 +58,6 @@ test('names and ids follow the engine limits', () => {
     expect(validPortName('Éditeur')).toBe(false);
     expect(validPortName(' Bitwig')).toBe(false);
     expect(validPortName('x'.repeat(25))).toBe(false);
-});
-
-test('removing an application preserves the tempo, other configuration fields and unrelated routes', () => {
-    const unrelated = { id: 'keep', source: 'midi:port:1:usb', destination: 'midi:port:2:usb' };
-    const configuration = { ...midi.configuration, version: 1, engineClock: { bpm: 137 },
-        routes: [...midi.configuration.routes, unrelated] };
-    expect(withoutApplicationPort(configuration, 'bitwig')).toEqual({
-        ...configuration, virtualPorts: [], routes: [unrelated]
-    });
-    expect(configuration.virtualPorts).toHaveLength(1);
-    expect(configuration.routes).toHaveLength(2);
 });
 
 test('clock display separates running, measuring, echo and stopped states', () => {
@@ -127,23 +73,6 @@ test('clock display separates running, measuring, echo and stopped states', () =
     expect(isActive(null, 1000)).toBe(false);
 });
 
-test('the suggested BPM port is a real clock source, not an echo', () => {
-    expect(suggestedClockPort(midi, {})).toBe('midi:port:1:usb');
-    const observations = observationsByPort({ ports: [
-        { portId: 'midi:port:1:usb', clock: { running: true, echoSuspected: true, ticks: 5 } },
-        { portId: 'midi:virtual:bitwig', clock: { running: true, echoSuspected: false, ticks: 5 } }] });
-    expect(suggestedClockPort(midi, observations)).toBe('midi:virtual:bitwig');
-});
-
-test('widgets are kept in local storage and invalid data is ignored', () => {
-    const values = {};
-    const storage = { getItem: key => values[key] ?? null, setItem: (key, value) => { values[key] = value; } };
-    saveWidgets(storage, [{ id: 'w1', portId: 'midi:port:1:usb' }]);
-    expect(loadWidgets(storage)).toEqual([{ id: 'w1', portId: 'midi:port:1:usb' }]);
-    values[WIDGET_STORAGE_KEY] = '{broken';
-    expect(loadWidgets(storage)).toEqual([]);
-});
-
 test('the reference clock label names the sound card or software clock frequency and drift', () => {
     expect(referenceClockLabel({ source: 'wasapi', nominalSampleRate: 48000, driftPpm: null }))
         .toBe('Reference clock: WASAPI playback 48000 Hz, measuring…');
@@ -153,8 +82,8 @@ test('the reference clock label names the sound card or software clock frequency
         .toBe('Reference clock: sound card 47999.04 Hz (−20.0 ppm vs Windows counter)');
     expect(referenceClockLabel({ source: 'software', measuredSampleRate: 48000, driftPpm: 0 }))
         .toBe('Reference clock: software clock 48000.00 Hz (+0.0 ppm vs Windows counter)');
-    const nodes = buildMidiNodes({ ports: [{ id: 'midi:clock:engine', kind: 'engineClock', source: true }] });
-    expect(nodes[0]).toEqual(expect.objectContaining({ id: 'midi-engine-clock', kind: 'engineClock' }));
+    const nodes = midiMap([{ id: 'midi:clock:engine', kind: 'engineClock', source: true }]);
+    expect(nodes[0].id).toBe('midi-router');
     expect(nodes[0].ports[0].side).toBe('source');
 });
 
@@ -162,8 +91,6 @@ test('the reference clock label names the sound card or software clock frequency
 test('configuration edits preserve the optional router and refuse cross-domain routes', () => {
     const bridge = { enabled: true, ports: [{ id: 'one', name: 'One', portId: 'midi:port:1:usb' }] };
     const configuration = { virtualPorts: [], routes: [], bridge };
-    expect(withApplicationPort(configuration, { id: 'app', name: 'App' }).bridge).toBe(bridge);
-    expect(withoutApplicationPort(configuration, 'app').bridge).toBe(bridge);
     expect(withRoute(configuration, 'midi:port:1:usb', 'midi:bridge:one')).toBe(configuration);
     expect(withRoute(configuration, 'midi:bridge:one', 'midi:port:1:usb')).toBe(configuration);
     expect(withRoute(configuration, 'midi:clock:engine', 'midi:bridge:one').bridge).toBe(bridge);
@@ -173,18 +100,19 @@ test('configuration edits preserve the optional router and refuse cross-domain r
 test('engine endpoint clients are usage tags rather than process nodes', () => {
     const port = { ...midi.ports[1], clients: [
         { processName: 'C:\\Program Files\\TimoxVasio\\TimoxVirtualAsioEngine.EXE', processId: 10 },
+        { processName: 'TimoxMidiModule.exe', processId: 11 },
         { processName: 'Renoise.exe', processId: 20 }
     ] };
-    expect(buildMidiAppNodes(buildMidiNodes({ ports: [port] })).map(app => app.label)).toEqual(['Renoise.exe']);
+    expect(midiMap([port]).map(node => node.id)).toEqual(['midi-router', 'midi-device:usb']);
 });
 
-test('usage tags distinguish clock routing, monitoring and bridge assignments', () => {
+test('usage tags distinguish clock routing, monitoring without assignments', () => {
     const port = midi.ports[2];
     const state = { configuration: { routes: [{ id: 'clock', source: 'midi:clock:engine', destination: port.id }],
         bridge: { enabled: false, ports: [{ id: 'synth', name: 'Synth', portId: port.id }] } },
         routes: [{ id: 'clock', active: true }] };
     expect(midiPortUsageTags(port, state, [port.id]).map(tag => tag.label)).toEqual([
-        'Timox · Monitor', 'Timox · Clock route', 'Bridge assigned'
+        'Timox · Monitor', 'Timox · Clock route'
     ]);
     expect(midiPortUsageTags(port, { configuration: { routes: [] } }, []).map(tag => tag.label)).toEqual(['Timox · Port open']);
     expect(midiPortUsageTags({ ...port, open: false, clients: [] }, { configuration: { routes: [] } }, [])).toEqual([]);

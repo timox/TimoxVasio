@@ -49,13 +49,13 @@ Construire les clients avec `TIMOX_CLIENT_MIDI=ON` et le banc avec
 
 Voir le [SDK](../../sdk/client/README.md) et
 [`WindowsMidiServices.cmake`](../../cmake/WindowsMidiServices.cmake) pour les versions.
-Windows MIDI Services et le transport Basic MIDI 1.0 Loopback doivent être installés.
+Windows MIDI Services et le transport Virtual Device doivent être installés.
 
 ```powershell
 node examples/sdk-proof/run.cjs <banc.exe> <dossier-clients> --require-midi
 ```
 
-Le script crée quatre ports transitoires avec un identifiant unique à la campagne.
+Le banc utilise TimoxVasio et un second périphérique bidirectionnel réservé au test isolé. Le module installé ne publie que TimoxVasio.
 Il obtient leurs identifiants OS par l'API, configure deux routes et vérifie 98
 messages : start, notes/CC/note-off sur les 16 canaux, 48 ticks à 120 BPM puis stop.
 L'émetteur utilise `SendAt`, avec des échéances futures sur `steady_clock` ; le

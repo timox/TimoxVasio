@@ -219,20 +219,18 @@ bool matchesLearnBinding(const MidiClockLearnBinding& binding, std::uint32_t wor
 struct MidiPatchbay::PortCounters {
     static constexpr std::size_t kRecentMessages = 64;
     mutable std::mutex messagesMutex;
-    // Allocate on the control thread. The receive path only writes fixed-size slots.
-    std::vector<MidiMessageSnapshot> messages = std::vector<MidiMessageSnapshot>(kRecentMessages);
+    std::atomic<bool> monitoring{false};
+    std::vector<MidiMessageSnapshot> messages;
     std::uint64_t nextMessageSequence = 1;
     std::size_t retained = 0;
 
     void SetMonitoring(bool enabled) {
-        const auto capacity = enabled ? 1024u : kRecentMessages;
-        if (messages.size() == capacity) return;
-        std::vector<MidiMessageSnapshot> resized(capacity);
+        if (monitoring.load(std::memory_order_relaxed) == enabled) return;
+        std::vector<MidiMessageSnapshot> slots(enabled ? 1024 : 0);
         std::lock_guard<std::mutex> lock(messagesMutex);
-        retained = std::min(retained, capacity);
-        for (auto seq = nextMessageSequence - retained; seq < nextMessageSequence; ++seq)
-            resized[seq % capacity] = messages[seq % messages.size()];
-        messages.swap(resized);
+        messages.swap(slots);
+        retained = 0;
+        monitoring.store(enabled, std::memory_order_release);
     }
 
     void ReadMessages(std::vector<MidiMessageSnapshot>& output, std::optional<std::uint64_t> after) const {
@@ -304,18 +302,21 @@ struct MidiPatchbay::PortCounters {
     // tempo is the tempo the audio hears.
     double Observe(const std::uint32_t* words, std::size_t count, std::int64_t steadyNs, std::int64_t unixMs, double cardSeconds,
                  bool fromService, std::optional<double> frame, std::uint64_t generation) noexcept {
-        {
-            std::lock_guard<std::mutex> lock(messagesMutex);
-            auto& packet = messages[nextMessageSequence % messages.size()];
-            packet.sequence = nextMessageSequence++;
-            packet.unixMs = unixMs;
-            packet.eventNs = steadyNs;
-            packet.fromService = fromService;
-            packet.frame = frame;
-            packet.generation = generation;
-            packet.wordCount = static_cast<std::uint8_t>(count);
-            std::copy_n(words, count, packet.words.begin());
-            retained = std::min(retained + 1, messages.size());
+        // A slow reader may miss a display sample but never holds up routing.
+        if (monitoring.load(std::memory_order_acquire)) {
+            std::unique_lock<std::mutex> lock(messagesMutex, std::try_to_lock);
+            if (lock && !messages.empty()) {
+                auto& packet = messages[nextMessageSequence % messages.size()];
+                packet.sequence = nextMessageSequence++;
+                packet.unixMs = unixMs;
+                packet.eventNs = steadyNs;
+                packet.fromService = fromService;
+                packet.frame = frame;
+                packet.generation = generation;
+                packet.wordCount = static_cast<std::uint8_t>(count);
+                std::copy_n(words, count, packet.words.begin());
+                retained = std::min(retained + 1, messages.size());
+            }
         }
         const auto word0 = words[0];
         received.fetch_add(1, std::memory_order_relaxed);
@@ -371,10 +372,7 @@ public:
                 const std::vector<bool>* bridgePorts = nullptr)
         : backend_(backend), targets_(targets), steadyNs_(steadyNs), unixMs_(unixMs), atHostNs_(atHostNs),
           timebase_(timebase), event_(event), bridgePorts_(bridgePorts) {}
-    void Send(std::size_t destinationIndex, const std::uint32_t* words, std::size_t count) noexcept override {
-        TrySend(destinationIndex, words, count);
-    }
-    bool TrySend(std::size_t destinationIndex, const std::uint32_t* words, std::size_t count) noexcept {
+    bool Send(std::size_t destinationIndex, const std::uint32_t* words, std::size_t count) noexcept override {
         if (destinationIndex >= targets_.size() || !targets_[destinationIndex].destination || count == 0 || count > 4)
             return false;
         std::uint32_t message[4];
@@ -599,9 +597,9 @@ std::string MidiPatchbay::PortId(std::uint8_t group, const std::string& endpoint
 }
 
 MidiPatchbay::MidiPatchbay(std::unique_ptr<MidiBackend> backend, std::filesystem::path storePath,
-    std::string unavailableReason)
+    std::string unavailableReason, Ports ports)
     : backend_(std::move(backend)), storePath_(std::move(storePath)),
-      unavailableReason_(std::move(unavailableReason)), steadyNs_(nowSteadyNs), unixMs_(nowUnixMs) {
+      unavailableReason_(std::move(unavailableReason)), ports_(ports), steadyNs_(nowSteadyNs), unixMs_(nowUnixMs) {
     if (backend_)
         backend_->SetReceiveHandler([this](std::uint64_t cookie, const std::uint32_t* words, std::size_t count, std::int64_t hostNs) {
             OnReceive(cookie, words, count, hostNs);
@@ -616,6 +614,19 @@ void MidiPatchbay::SetTimeSourcesForTesting(TimeSource steadyNs, TimeSource unix
     steadyNs_ = steadyNs;
     unixMs_ = unixMs;
     clockThreadEnabled_ = false;
+}
+
+bool MidiPatchbay::ValidateConfiguration(const MidiPatchbayConfiguration& configuration, std::string& error) const {
+    if (ports_ == Ports::ExistingOnly) {
+        bool legacy = !configuration.virtualPorts.empty() || startsWith(configuration.engineClockSource, kVirtualPrefix);
+        for (const auto& signal : configuration.engineClockLearn)
+            legacy |= startsWith(signal.second.portId, kVirtualPrefix);
+        if (legacy) {
+            error = "Use the TimoxVasio endpoint or an existing MIDI device. Loopback creation is disabled.";
+            return false;
+        }
+    }
+    return Validate(configuration, error);
 }
 
 bool MidiPatchbay::Validate(const MidiPatchbayConfiguration& configuration, std::string& error) {
@@ -726,13 +737,40 @@ bool MidiPatchbay::Validate(const MidiPatchbayConfiguration& configuration, std:
                 std::uint8_t group = 0;
                 std::string endpointId;
                 if (!ParsePortId(*portId, group, endpointId)) {
-                    error = "MIDI route " + route.id + " port ids must be midi:virtual:<id>, midi:port:<1-16>:<endpoint id> or midi:clock:engine";
+                    error = "MIDI route " + route.id + " requires an existing MIDI port ID or the engine clock as a source";
                     return false;
                 }
             }
         }
     }
     return true;
+}
+
+// Keep native Windows endpoints (including existing Windows loopback devices).
+// Only the isolated SDK test harness needs to synthesize its own ports.
+static void removeLegacyVirtualPorts(MidiPatchbayConfiguration& config) {
+    std::set<std::string> removed;
+    for (const auto& port : config.virtualPorts) removed.insert(MidiPatchbay::kVirtualPrefix + port.id);
+    config.virtualPorts.clear();
+    auto& bindings = config.bridge.ports;
+    for (const auto& binding : bindings)
+        if (removed.count(binding.portId)) removed.insert(MidiPatchbay::kBridgePrefix + binding.id);
+    bindings.erase(std::remove_if(bindings.begin(), bindings.end(), [&](const auto& binding) {
+        return removed.count(binding.portId);
+    }), bindings.end());
+    auto& routes = config.routes;
+    routes.erase(std::remove_if(routes.begin(), routes.end(), [&](const auto& route) {
+        return removed.count(route.sourcePortId) || removed.count(route.destinationPortId);
+    }), routes.end());
+    auto& learn = config.engineClockLearn;
+    for (auto it = learn.begin(); it != learn.end();)
+        if (removed.count(it->second.portId)) it = learn.erase(it);
+        else ++it;
+    if (removed.count(config.engineClockSource) || (config.engineClockMode == "midi-learn" &&
+        (!learn.count("start") || !learn.count("stop") || !learn.count("beat")))) {
+        config.engineClockMode = "manual";
+        config.engineClockSource.clear();
+    }
 }
 
 MidiApplyResult MidiPatchbay::Start() {
@@ -752,8 +790,19 @@ MidiApplyResult MidiPatchbay::Start() {
         buffer << input.rdbuf();
         std::string error;
         if (!input.good() && !input.eof()) return {false, "Unable to read the MIDI patchbay file"};
-        if (!midi_patchbay_json::Decode(buffer.str(), loaded, error) || !Validate(loaded, error))
+        if (!midi_patchbay_json::Decode(buffer.str(), loaded, error))
             return {false, "Ignored invalid MIDI patchbay file: " + error};
+        const bool migrate = ports_ == Ports::ExistingOnly && !loaded.virtualPorts.empty();
+        if (migrate) removeLegacyVirtualPorts(loaded);
+        if (!ValidateConfiguration(loaded, error)) return {false, "Ignored invalid MIDI patchbay file: " + error};
+        if (migrate) {
+            input.close();
+            auto backup = storePath_;
+            backup += ".before-loopbacks-" + std::to_string(nowUnixMs()) + ".bak";
+            if (!std::filesystem::copy_file(storePath_, backup, code))
+                return {false, "Unable to back up the legacy MIDI configuration"};
+            if (!Save(loaded, error)) return {false, error};
+        }
     }
     auto result = ApplyLocked(loaded);
     if (!result.success) configuration_ = loaded;  // keep it visible so it can be corrected
@@ -795,7 +844,7 @@ void MidiPatchbay::Stop() noexcept {
 
 MidiApplyResult MidiPatchbay::Apply(const MidiPatchbayConfiguration& configuration, bool persist) {
     std::string error;
-    if (!Validate(configuration, error)) return {false, error};
+    if (!ValidateConfiguration(configuration, error)) return {false, error};
     std::lock_guard<std::mutex> lock(controlMutex_);
     if (!backend_) return {false, unavailableReason_};
     auto result = ApplyLocked(configuration);
@@ -831,7 +880,7 @@ void MidiPatchbay::Refresh(bool retryConnections, std::optional<std::set<std::st
 
 MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& configuration, bool onlyMonitorsChanged) {
     std::string error;
-    if (!Validate(configuration, error)) return {false, error};
+    if (!ValidateConfiguration(configuration, error)) return {false, error};
 
     std::map<std::string, PresentPort> present;
     for (const auto& endpoint : endpoints_)
@@ -1187,7 +1236,7 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
         for (const auto& target : runtime.reclocks[index]) {
             const auto current = timebase_->Current();
             if (!current.referenceRunning || current.generation != tick.generation) return;
-            if (timed.TrySend(target.destination, words, 1))
+            if (timed.Send(target.destination, words, 1))
                 target.sent->fetch_add(1, std::memory_order_relaxed);
         }
     };
@@ -1443,6 +1492,7 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot(const std::map<std::string, std::uin
     snapshot.available = backend_ != nullptr;
     snapshot.backend = backend_ ? backend_->Name() : std::string{};
     snapshot.error = backend_ ? enumerationError_ : unavailableReason_;
+    if (backend_ && snapshot.error.empty()) snapshot.error = backend_->PublicationError();
     snapshot.configuration = configuration_;
 
     if (backend_) {
@@ -1482,6 +1532,7 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot(const std::map<std::string, std::uin
             status.name = port.name.empty() ? endpoint.name : port.name;
             status.kind = "port";
             status.endpointId = endpoint.endpointId;
+            status.inputEndpointId = status.outputEndpointId = endpoint.applicationEndpointId;
             status.endpointName = endpoint.name;
             status.framework = endpoint.framework;
             status.endpointTransport = endpoint.transport;

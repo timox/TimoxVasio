@@ -24,6 +24,7 @@ public:
         std::vector<std::int64_t> sentAt;  // 0 = sent immediately
         std::set<std::string> failOpen;
         bool failVirtual = false;
+        bool rejectSend = false;
         std::function<void()> afterSend;
         ReceiveHandler handler;
     };
@@ -51,13 +52,13 @@ public:
         state_.sent.push_back({cookie, std::vector<std::uint32_t>(words, words + count)});
         state_.sentAt.push_back(0);
         if (state_.afterSend) state_.afterSend();
-        return true;
+        return !state_.rejectSend;
     }
     bool SendAt(std::uint64_t cookie, const std::uint32_t* words, std::size_t count, std::int64_t at) noexcept override {
         state_.sent.push_back({cookie, std::vector<std::uint32_t>(words, words + count)});
         state_.sentAt.push_back(at);
         if (state_.afterSend) state_.afterSend();
-        return true;
+        return !state_.rejectSend;
     }
 private:
     State& state_;
@@ -159,7 +160,7 @@ bool testApplyRoutesAndPersists() {
     // and everything delivered.
     for (const auto& port : snapshot.ports) {
         if (port.id == "midi:virtual:daw") CHECK(port.received == 2 && port.sent == 2 && port.lastSentUnixMs > 0 &&
-            port.recentMessages.size() == 2 && port.recentMessages.front().words[0] == ch1);
+            port.recentMessages.empty());
         if (port.id == "midi:port:1:usb-keys") CHECK(port.received == 2 && port.sent == 0 && port.lastReceivedUnixMs > 0);
         if (port.id == "midi:port:1:usb-synth") CHECK(port.sent == 1 && port.received == 0);
     }
@@ -843,7 +844,7 @@ bool testSharedClockJoiningInProgress() {
     for (int i = 0; i < 48; ++i) {
         const auto timestamp = 1100000000LL + i * 1000000000LL / 48;
         // Variable Windows callback delay, regular service timestamps at 120 BPM.
-        gSteadyNs = timestamp + (i % 5) * 250000;
+        gSteadyNs = timestamp + (i % 6 == 5 ? 3000000 : (i % 6) * 250000);
         card.Advance(gSteadyNs);
         bay.PumpClock(gSteadyNs);
         if (i == 12) CHECK(bay.Apply(config, false).success);
@@ -859,8 +860,8 @@ bool testSharedClockJoiningInProgress() {
         state.handler(keys, &tick, 1, timestamp);
         CHECK(state.sent.size() == before + (i < 12 ? 0u : i < 24 ? 1u : 2u));
         if (i < 12) continue;
-        CHECK(state.sentAt[before] > gSteadyNs);
-        CHECK(std::abs(state.sentAt[before] - timestamp - 2000000) < 11000);
+        if (timestamp + 2000000 < gSteadyNs) CHECK(state.sentAt[before] == 0);
+        else CHECK(std::abs(state.sentAt[before] - timestamp - 2000000) < 11000);
         if (i >= 24) {
             CHECK(state.sentAt[before] == state.sentAt[before + 1]);
             CHECK(state.sent[before].second[0] == tick && state.sent[before+1].second[0] == 0x11F80000u);
@@ -1194,8 +1195,73 @@ bool testVirtualRouterBridge() {
     return true;
 }
 
+bool testBidirectionalApplicationDevice() {
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    state.endpoints.push_back({"timox-bridge", "TimoxVasio", "Virtual", {{0,"TimoxVasio",true,true}}});
+    state.endpoints.back().applicationEndpointId = "windows-client";
+    state.failVirtual = true;
+    MidiPatchbay bay(std::make_unique<FakeBackend>(state), {}, {}, MidiPatchbay::Ports::ExistingOnly);
+    CHECK(bay.Start().success);
+    MidiPatchbayConfiguration config;
+    std::string error;
+    CHECK(midi_patchbay_json::Decode(R"({"virtualPorts":[],"routes":[
+        {"id":"out","source":"midi:port:1:timox-bridge","destination":"midi:port:1:usb-synth"},
+        {"id":"in","source":"midi:port:1:usb-keys","destination":"midi:port:1:timox-bridge"}]})", config, error));
+    CHECK(bay.Apply(config, false).success);
+    const auto snapshot = bay.Snapshot();
+    const auto port = findPort(snapshot, "midi:port:1:timox-bridge");
+    CHECK(port && port->source && port->destination && port->inputEndpointId == "windows-client" &&
+          port->outputEndpointId == port->inputEndpointId);
+    const auto device = cookieOf(state, "timox-bridge");
+    CHECK(device && state.open.size() == 3);
+    const std::uint32_t note = 0x20903C64u;
+    state.handler(device, &note, 1, 0);
+    state.handler(cookieOf(state, "usb-keys"), &note, 1, 0);
+    CHECK(state.sent.size() == 2 && state.sent[0].first == cookieOf(state, "usb-synth") && state.sent[1].first == device);
+    state.rejectSend = true;
+    state.handler(device, &note, 1, 0);
+    CHECK(state.sent.size() == 3 && bay.Snapshot().routes.front().forwarded == 1);
+    state.rejectSend = false;
+    state.handler(device, &note, 1, 0);
+    CHECK(state.sent.size() == 4 && bay.Snapshot().routes.front().forwarded == 2);
+    return true;
+}
+
+bool testExistingPortsOnly() {
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    state.failVirtual = true;
+    const auto path = tempStore("existing-only.json");
+    MidiPatchbayConfiguration legacy;
+    legacy.virtualPorts = {{"send", "Send"}, {"return", "Return"}};
+    legacy.bridge.ports = {{"old", "Old", "midi:virtual:send"}, {"keys", "Keys", "midi:port:1:usb-keys"}};
+    MidiRoute route;
+    route.id = "loop"; route.sourcePortId = "midi:virtual:send"; route.destinationPortId = "midi:virtual:return";
+    legacy.routes.push_back(route);
+    route.id = "alias"; route.sourcePortId = "midi:bridge:old"; route.destinationPortId = "midi:bridge:keys";
+    legacy.routes.push_back(route);
+    route.id = "keep"; route.sourcePortId = "midi:port:1:usb-keys"; route.destinationPortId = "midi:port:1:usb-synth";
+    legacy.routes.push_back(route);
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream(path) << midi_patchbay_json::Encode(legacy);
+    MidiPatchbay bay(std::make_unique<FakeBackend>(state), path, {}, MidiPatchbay::Ports::ExistingOnly);
+    CHECK(bay.Start().success);
+    const auto config = bay.Snapshot().configuration;
+    CHECK(config.virtualPorts.empty() && config.bridge.ports.size() == 1 && config.bridge.ports.front().id == "keys");
+    CHECK(config.routes.size() == 1 && config.routes.front().id == "keep");
+    CHECK(!bay.Apply(legacy).success);
+    CHECK(state.open.size() == 2);
+    std::ifstream saved(path);
+    std::string data((std::istreambuf_iterator<char>(saved)), {});
+    CHECK(data.find("midi:virtual:") == std::string::npos);
+    return true;
+}
+
 int main() {
     bool ok = true;
+    ok &= testBidirectionalApplicationDevice();
+    ok &= testExistingPortsOnly();
     ok &= testVirtualRouterBridge();
     ok &= testMidiClockUsesEventTimeInsteadOfCallbackJitter();
     ok &= testTimestampedMidiBridge();

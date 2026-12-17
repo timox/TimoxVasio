@@ -70,8 +70,8 @@ int wmain(int argc,wchar_t** argv) try {
     AudioControllerConfiguration config;config.clockSource=AudioClockSource::Software;config.sampleRate=48000;config.bufferFrames=256;
     const auto applied=controller.ApplyConfiguration(config);
     if(!applied.success)throw std::runtime_error(applied.error);
-    std::string unavailable;auto backend=CreateWindowsMidiServicesBackend(unavailable);
-    MidiPatchbay midi(std::move(backend),root/L"midi.json",unavailable);midi.Start();
+    std::string unavailable;auto backend=CreateWindowsMidiServicesBackend(unavailable, true);
+    MidiPatchbay midi(std::move(backend),root/L"midi.json",unavailable,MidiPatchbay::Ports::ExistingOnly);midi.Start();
     ControlApiServer api(clients,controller,diagnostics,[]{});api.AttachMidiPatchbay(&midi);
     std::uint16_t port=0;if(!api.Start(0,port,error))return 6;
     std::cout<<"{\"event\":\"api.ready\",\"protocol\":\"sdk-proof-harness-1\",\"port\":"<<port
