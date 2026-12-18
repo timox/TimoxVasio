@@ -12,12 +12,16 @@ The optional MIDI module publishes one bidirectional **TimoxVasio** device throu
 
 - To send from Live, select TimoxVasio as its MIDI output. Connect **From apps** to a device input.
 - To receive in Live, connect a controller output to **To apps**. Select TimoxVasio as Live’s MIDI input.
-- **MIDI endpoints** changes visibility only. **Connections…** lists all routes, including hidden ones. Right-click TimoxVasio for clock settings. The map shows only actual routes.
+- **MIDI endpoints** changes visibility only. **MIDI routing table…** lists all routes, including hidden ones. Right-click TimoxVasio for clock settings. The map shows only actual routes.
 - A direct route works independently of audio. Enabling audio sync applies to new cables and resumes synchronized routes when the reference is running. Existing direct cables remain direct.
+
+To create a route without drawing a cable, open **MIDI routing table…**, choose **Source** and **Destination**, then **Route options…**, **Set message filter…** and **Save**. Hidden devices remain available in the table.
+
+**Incoming MIDI Clock (F8)** shows the ports receiving ticks, their tempo and the applications Windows reports as connected. A PID identifies a connected process. It cannot prove which process sends ticks. Outside a live session, disable one application's Sync output at a time and check whether ticks stop. This interrupts the affected clock. **Detect MIDI clocks…** also listens on shared inputs during the scan.
 
 ## Routes and filters
 
-Drag a cable, then choose **Set message filter…** or **Allow all messages**. No traffic is forwarded on the new cable before confirmation. **Connections…** lists rules including hidden endpoints. Open a row’s menu and choose **Connection properties…** to edit it.
+Drag a cable, then choose **Set message filter…** or **Allow all messages**. No traffic is forwarded on the new cable before confirmation. **MIDI routing table…** lists rules including hidden endpoints. Open a row’s menu and choose **Connection properties…** to edit it.
 
 Each route matches one source, a set of message types and, for channel messages, a set of input channels. It affects only its destination. Routes are independent. A deny rule on one cable does not override another cable. Without a route, nothing is sent.
 

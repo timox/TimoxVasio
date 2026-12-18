@@ -34,7 +34,7 @@ export function MidiGraphToolbar({ endpoints, profileCount, onRoutes, onClocks, 
                     <button type="button" onClick={onRefresh}>Refresh MIDI ports</button>
                 </div>
             </details>
-            <button type="button" className="patchbay-toolbar-control" onClick={onRoutes} aria-haspopup="dialog">Connections…</button>
+            <button type="button" className="patchbay-toolbar-control" onClick={onRoutes} aria-haspopup="dialog">MIDI routing table…</button>
             <button type="button" className="patchbay-toolbar-control" onClick={onClocks} disabled={!onClocks}
                 aria-haspopup="dialog">Detect MIDI clocks…</button>
             <button type="button" className="patchbay-toolbar-control" onClick={onProfiles} aria-haspopup="dialog">

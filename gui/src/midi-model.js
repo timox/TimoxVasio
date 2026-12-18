@@ -90,6 +90,15 @@ export function midiEndpointBadge(node, roleOverride) {
 
 const isEngineClient = client => /^timox(?:virtualasioengine|midimodule)(?:\.exe)?$/i.test((client.processName || '').split(/[\\/]/).pop());
 
+// Windows reports sessions per endpoint. There is no sender PID in a MIDI packet.
+export function connectedMidiApps(port) {
+    const apps = (port.clients || []).filter(client => !isEngineClient(client)).map(client => {
+        const name = client.processName?.split(/[\\/]/).pop() || client.sessionName || 'Unknown app';
+        return client.processId ? `${name} (PID ${client.processId})` : name;
+    });
+    return [...new Set(apps)].join(', ') || 'No external app reported';
+}
+
 export function midiPortUsageTags(port, midi, monitoredIds = []) {
     if (port.kind !== 'port') return [];
     const tags = new Map();

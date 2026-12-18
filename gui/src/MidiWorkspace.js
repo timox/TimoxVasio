@@ -15,8 +15,8 @@ import { makeMidiGraphEdges } from './midi-graph-edges';
 import { captureMidi, midiMonitorRows } from './midi-monitor-messages';
 import './MidiWorkspace.css';
 import {
-    BRIDGE_PREFIX, validMidiRoute, ENGINE_CLOCK_PORT, MESSAGE_CATEGORIES, MIDI_CHANNELS,
-    referenceClockLabel, midiPortUsageTags, midiEndpointBadge, emptyConfiguration, actualPort, connectEndpoints, liveMidiPort, midiMap,
+    BRIDGE_PREFIX, validMidiRoute, ENGINE_CLOCK_PORT, TIMOX_PORT, MESSAGE_CATEGORIES, MIDI_CHANNELS,
+    referenceClockLabel, connectedMidiApps, midiPortUsageTags, midiEndpointBadge, emptyConfiguration, actualPort, connectEndpoints, liveMidiPort, midiMap,
     formatBpm, formatMidiWords, formatRouteStatus, loadLayout, observationsByPort, portObservation, routeStatusById,
     saveLayout, selectedMidiMessages, passesClock, ruleSummary, clockTreatment, withRoute, withUpdatedRoute, withoutRoute
 } from './midi-model';
@@ -149,6 +149,55 @@ function TempoDialog({ bpm, onSave, onClose }) {
     </Modal>;
 }
 
+function IncomingClocks({ inputs, observations, stale }) {
+    if (!inputs.length) return null;
+    return <section className="midi-incoming" aria-label="Incoming MIDI Clock">
+        <strong>{stale ? 'Last known MIDI Clock (F8)' : 'Incoming MIDI Clock (F8)'}</strong>
+        {inputs.map(port => {
+            const clock = portObservation(port, observations).clock;
+            const label = [...new Set([port.endpointName, port.name].filter(Boolean))].join(' · ');
+            return <div key={port.id}>
+                <strong>{label} · {formatBpm(clock)} BPM</strong>{clock.echoSuspected && ' · Possible echo'}
+                <span>Connected apps: {connectedMidiApps(port)}</span>
+            </div>;
+        })}
+        <small>Windows identifies open apps on the port. The sender of each tick is unknown.</small>
+    </section>;
+}
+
+function NewRoute({ ports, configuration, portLabel, onOptions, busy }) {
+    const [source, setSource] = useState('');
+    const [destination, setDestination] = useState('');
+    const online = [...ports.values()].filter(liveMidiPort);
+    const sources = online.filter(port => port.source);
+    const engine = ports.get(ENGINE_CLOCK_PORT);
+    if (engine?.source) sources.push(engine);
+    const destinations = online.filter(port => port.destination && port.id !== source);
+    const valid = sources.some(port => port.id === source) && destinations.some(port => port.id === destination);
+    const duplicate = valid && configuration.routes.some(route => actualPort(configuration.bridge, route.source) === source &&
+        actualPort(configuration.bridge, route.destination) === destination);
+    const options = (items, side) => items.map(port => <option key={port.id} value={port.id}>
+        {port.id === ENGINE_CLOCK_PORT ? 'TimoxVasio · Clock out'
+            : port.id === TIMOX_PORT ? `TimoxVasio · ${side}` : portLabel(port.id)}
+    </option>);
+    return <fieldset className="midi-new-route">
+        <legend>New route</legend>
+        <label className="field">Source
+            <select value={source} onChange={event => { setSource(event.target.value); setDestination(''); }}>
+                <option value="">Choose a source</option>{options(sources, 'From apps')}
+            </select>
+        </label>
+        <label className="field">Destination
+            <select value={destination} onChange={event => setDestination(event.target.value)}>
+                <option value="">Choose a destination</option>{options(destinations, 'To apps')}
+            </select>
+        </label>
+        <button type="button" disabled={busy || !valid || duplicate}
+            aria-haspopup="menu" onClick={() => onOptions(source, destination)}>Route options…</button>
+        {duplicate && <p role="status">This route already exists. Select it below to edit its filter.</p>}
+    </fieldset>;
+}
+
 function ClockOutputs({ midi, configuration, reference, engineClock, busy, error, onSave, onClose }) {
     const [source, setSource] = useState('');
     const [outputs, setOutputs] = useState([]);
@@ -176,6 +225,7 @@ function ClockOutputs({ midi, configuration, reference, engineClock, busy, error
     };
     return <Modal label="Detect MIDI clocks" onClose={onClose}>
         <p className="hint">Listening for F8 ticks on shared and already open inputs. Close to end the scan.</p>
+        <IncomingClocks inputs={inputs} />
         <p>{referenceClockLabel(reference)}</p>
         <label className="field">Clock source
             <select value={source} onChange={event => { setSource(event.target.value); setOutputs([]); }}>
@@ -546,14 +596,19 @@ function MidiGraph({ api = getMidiClient(),
     const isValidConnection = connection =>
         connection.sourceHandle?.startsWith('out:') && connection.targetHandle?.startsWith('in:') &&
         validMidiRoute(connection.sourceHandle.slice(4), connection.targetHandle.slice(3));
-    const onConnect = connection => {
-        if (!isValidConnection(connection) || busy) return;
-        const next = connectEndpoints(configuration, connection.sourceHandle.slice(4), connection.targetHandle.slice(3), portById);
+    const openRouteMenu = (source, destination) => {
+        if (busy) return;
+        const next = connectEndpoints(configuration, source, destination, portById);
         if (next === configuration) return;
+        setDialog(null);
         const bounds = graphRef.current.getBoundingClientRect();
         menuTrigger.current = graphRef.current;
         setMenu({ kind: 'new-route', route: next.routes.at(-1), next,
             x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 });
+    };
+
+    const onConnect = connection => {
+        if (isValidConnection(connection)) openRouteMenu(connection.sourceHandle.slice(4), connection.targetHandle.slice(3));
     };
 
     // The menu is fixed-positioned, like the audio patchbay menu.
@@ -572,7 +627,6 @@ function MidiGraph({ api = getMidiClient(),
         : engineClock?.source;
     const clockInputs = (midi?.ports || []).filter(port => port.source && liveMidiPort(port) &&
         portObservation(port, observations).clock?.running);
-    const otherClockInputs = clockInputs.filter(port => port.id !== masterPortId);
     const unavailable = midi && !midi.available;
     const unavailableMessage = unavailable
         ? `Windows MIDI Services (Windows.Devices.Midi2) is not available on this machine. This version has no legacy MIDI fallback.${midi.error ? ` ${midi.error}` : ''}`
@@ -590,7 +644,6 @@ function MidiGraph({ api = getMidiClient(),
                     {learnedClock && ' · MIDI Learn'}
                     {engineClock.mode === 'midi-clock' && !clockInputs.some(port => port.id === masterPortId) && ' · waiting for clock ticks'}
                 </div>}
-                {otherClockInputs.length > 0 && <div>Clock ticks on other inputs: {otherClockInputs.map(port => portLabel(port.id)).join(', ')}</div>}
                 {referenceClock && <div className="midi-reference-clock">{referenceClockLabel(referenceClock)}</div>}
             </div></div>
         {readError && <p className="notice midi-error" role="alert" title={readError}>
@@ -604,6 +657,7 @@ function MidiGraph({ api = getMidiClient(),
             onProfiles={event => { menuTrigger.current = event.currentTarget; setDialog({ kind: 'profiles' }); }} onToggle={toggleEndpoint} onRefresh={refresh}
             viewport={{ hasNodes: flowNodes.length > 0, onZoomOut: () => zoomOut(), onZoomIn: () => zoomIn(),
                 onRecenter: () => fitView(midiFitOptions), onAutoArrange: autoArrange }} />
+        <IncomingClocks inputs={clockInputs} observations={observations} stale={!!readError} />
         <div className="midi-graph-area">
         <div className="patchbay-flow midi-flow" role="region" aria-label="MIDI connections" ref={graphRef} tabIndex="0"
             onContextMenu={event => { if (event.defaultPrevented) return; event.preventDefault(); openMenu(event, 'pane'); }}
@@ -661,6 +715,7 @@ function MidiGraph({ api = getMidiClient(),
                 <button type="button" role="menuitem" onClick={() => setMenu(null)}>Cancel</button>
             </>}
             {menu.kind === 'pane' && <>
+                <button type="button" role="menuitem" onClick={() => menuAction(() => setDialog({ kind: 'routes' }))}>MIDI routing table…</button>
                 <button type="button" role="menuitem" onClick={() => menuAction(refresh)}>Refresh MIDI ports</button>
             </>}
             {contextNode && <>
@@ -735,12 +790,14 @@ function MidiGraph({ api = getMidiClient(),
             <p>Choose one clock source. Enabling Sync in both directions can cause feedback.</p>
             <p>Direct connections work independently of audio. Audio sync applies to new and synchronized connections only.</p>
         </Modal>}
-        {dialog?.kind === 'routes' && <Modal label="MIDI connections" onClose={() => setDialog(null)}>
-            <p>Hiding a device leaves its connections unchanged.</p>
-            {!routes.length && <p>No connections</p>}
-            {routes.length > 0 && <div className="midi-rule-list"><table aria-label="MIDI routing table">
+        {dialog?.kind === 'routes' && <Modal label="MIDI routing table" onClose={() => setDialog(null)}>
+            <NewRoute ports={portById} configuration={configuration} portLabel={portLabel} busy={busy || !midi?.available || !!readError}
+                onOptions={openRouteMenu} />
+            <p className="hint">All saved routes are listed, including hidden devices. Select a route to edit or delete it.</p>
+            <div className="midi-rule-list"><table aria-label="MIDI routing table">
                 <thead><tr><th>Source → destination</th><th>Action</th><th>Message types</th><th>Channels</th><th>Clock</th></tr></thead>
-                <tbody>{configuration.routes.map(route => <tr key={route.id}>
+                <tbody>{!routes.length && <tr><td colSpan={5}>No routes yet. Choose a source and destination above.</td></tr>}
+                    {configuration.routes.map(route => <tr key={route.id}>
                     <td><button type="button" aria-haspopup="menu" onClick={event => {
                         const { left, bottom } = event.currentTarget.getBoundingClientRect();
                         setDialog(null);
@@ -753,7 +810,7 @@ function MidiGraph({ api = getMidiClient(),
                     <td>{!route.channels || route.channels.length === 16 ? 'All' : route.channels.join(', ')}</td>
                     <td>{clockTreatment(route, referenceClock)}</td>
                 </tr>)}</tbody>
-            </table></div>}
+            </table></div>
             <p className="hint">Channels apply to channel messages only. Clock and transport are independent of channel.</p>
         </Modal>}
         {dialog?.kind === 'route' && <RouteDialog route={dialog.route} supportsRouteActions={supportsRouteActions}
