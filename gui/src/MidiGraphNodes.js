@@ -21,7 +21,7 @@ export function MidiEndpointNode({ node, engineClock, clockName, observations, s
                 title={clockStateLabel(clock)}>{formatBpm(clock)} BPM</span>}
             {!!usage.length && <span className="midi-port-usage" aria-label="TimoxVasio port usage">
                 {usage.map(tag => <span className="midi-usage-tag" key={tag.id} title={tag.title}>
-                    {router ? tag.label.replace(/^Timox · /, '') : tag.label}
+                    {tag.label.replace(/^Timox · /, '')}
                 </span>)}
             </span>}
             {port.side === 'source' && <Handle type="source" id={outHandle(port.id)} position={Position.Right}

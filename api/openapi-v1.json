@@ -82,6 +82,12 @@
         "operationId": "getMidiPatchbay",
         "parameters": [
           {
+            "name": "clockAfter",
+            "in": "query",
+            "description": "Optional on-demand clock measurements. Start at 0, then poll with clockTrace.cursor. Collection expires after two seconds without a request. Discard the baseline batch and restart timing on session or audio generation changes.",
+            "schema": { "type": "integer", "minimum": 0 }
+          },
+          {
             "name": "observe",
             "in": "query",
             "description": "Use 1 for periodic observations. Existing connections are left in place unless the endpoint topology changes.",

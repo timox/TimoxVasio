@@ -156,3 +156,13 @@ CMake génère la projection C++/WinRT avec le `cppwinrt.exe` du Windows SDK et 
 ## Limites
 
 - Les noms et le sens des ports viennent de la table de noms MIDI 1.0 et des blocs déclarés par l'appareil. Ce mapping n'a pas encore été vérifié avec de vrais appareils.
+
+## Repérer un écart d’horloge
+
+Dans **MIDI → Measure clocks…** ou **Performance → Audio & MIDI clocks**, choisir le trajet puis **Start measurement**. La mesure dure au maximum deux minutes. **Stop measurement** conserve les courbes à l’écran pour déplacer le curseur commun. Quitter l’onglet efface le relevé.
+
+- Comparer la variation des intervalles en entrée et en sortie. Chaque point retient le plus grand écart absolu entre deux intervalles successifs. Un changement de tempo crée aussi un pic. Pour Mixxx, l’entrée est le battement (note 50) et la sortie compte 24 F8 par noire. Les échelles sont alors indépendantes.
+- Sur une route directe, le décalage signé compare l’horodatage de sortie à celui de l’entrée. Pour les envois programmés, une marge négative indique une échéance déjà dépassée au moment de la soumission. Pour les envois immédiats, seule l’heure de soumission est connue.
+- Examiner en regard la dérive de la référence audio par rapport à Windows et les incidents audio. Les fenêtres audio sont placées à leur réception. Un pic simultané ne démontre pas de lien causal.
+
+Un trou dans le relevé peut provenir du diagnostic. Le compteur de mesures manquées couvre tous les ports. Les refus comptent les échecs signalés par le backend sur le trajet choisi. Une soumission acceptée ne confirme ni l’heure de sortie physique ni la réception par l’appareil. Pour les vérifier, capturer séparément la sortie.

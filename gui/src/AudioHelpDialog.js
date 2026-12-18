@@ -153,6 +153,20 @@ const topics = {
             ]]
         ]
     },
+    'performance-clocks': {
+        title: 'Follow a clock path',
+        intro: 'Select an enabled route and start measuring. Keep this tab open. Stop to inspect a point on the timeline.',
+        sections: [
+            ['Input and output', [
+                'Variation is the largest change between consecutive intervals in a reading. Tempo changes also affect it. Mixxx has one beat per quarter note and Clock out has 24 ticks.',
+                'Scheduled timestamps describe requests to Windows. Immediate sends use submission time. Only an independent capture can verify physical delivery.'
+            ]],
+            ['Audio reference', [
+                'Drift is the difference between the measured audio sample rate and the Windows counter. Callback load is the worst processing time as a percentage of one audio block.',
+                'A missing diagnostic sample breaks the curve. It does not establish that a MIDI packet was lost.'
+            ]]
+        ]
+    },
     'performance-sessions': {
         title: 'Compare performance sessions',
         intro: 'Record A, stop, change one setting and record B with the same workload.',

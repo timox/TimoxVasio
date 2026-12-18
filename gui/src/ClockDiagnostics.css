@@ -1,0 +1,6 @@
+.clock-diagnostics .analysis-toolbar label { min-width: 0; max-width: 100%; }
+.clock-readout, .clock-cursor { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding-block: var(--space-2); font-variant-numeric: tabular-nums; }
+.clock-readout { border-block: var(--length-1) solid var(--border-subtle); }
+.clock-readout [role="status"] { color: var(--warning); }
+.clock-cursor input { flex: 1; min-width: 0; accent-color: var(--accent); }
+.clock-track svg { display: block; width: 100%; }

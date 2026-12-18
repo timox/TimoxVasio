@@ -824,6 +824,36 @@
         "engineClock"
       ],
       "properties": {
+        "clockTrace": {
+          "type": "object",
+          "required": ["ports", "session", "cursor", "missed", "generation", "samples"],
+          "properties": {
+            "ports": { "type": "array", "items": { "type": "string" } },
+            "session": { "type": "string" },
+            "cursor": { "type": "integer", "minimum": 0 },
+            "missed": { "type": "integer", "minimum": 0, "description": "Diagnostic samples skipped due to contention since session start. Ring overflow is detected using the cursor." },
+            "generation": { "type": "integer" },
+            "samples": {
+              "type": "array", "maxItems": 512,
+              "items": {
+                "type": "object",
+                "description": "Indices into ports. Equal indices mark input. eventNs is input time or requested output time. observedNs is arrival or submission. Times use monotonic nanoseconds. accepted refers to backend acceptance only.",
+                "required": ["source", "destination", "eventNs", "observedNs", "beat", "accepted", "scheduled"],
+                "properties": {
+                  "source": { "type": "integer", "minimum": 0 },
+                  "destination": { "type": "integer", "minimum": 0 },
+                  "eventNs": { "type": "string" },
+                  "routeId": { "type": ["string", "null"], "description": "Output route ID, null for an input." },
+                  "originNs": { "type": ["string", "null"], "description": "Original F8 input time for a forwarded tick, in nanoseconds." },
+                  "observedNs": { "type": "string" },
+                  "beat": { "type": "boolean" },
+                  "accepted": { "type": "boolean" },
+                  "scheduled": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        },
         "supportsRouteActions": { "type": "boolean", "description": "Send route.action only when true. Older modules support allow lists only." },
         "available": {
           "type": "boolean"
@@ -1340,6 +1370,7 @@
         "bufferFrames": { "type": "integer", "minimum": 1 },
         "windowDurationMs": { "type": "integer", "minimum": 1 },
         "callbackCount": { "type": "integer", "minimum": 0 },
+        "windowEndMs": { "type": "integer", "description": "Window end on the engine monotonic clock in milliseconds." },
         "delayedStartCount": { "type": "integer", "minimum": 0 },
         "processingOverrunCount": { "type": "integer", "minimum": 0 },
         "blockPeriodNs": { "type": "integer", "minimum": 1 },

@@ -134,7 +134,7 @@ void MidiRoutingGraph::ProcessMessage(std::size_t sourceIndex, const std::uint32
         if (channelVoice && route.outputChannel >= 0)
             first = midi_ump::WithChannel(first, static_cast<std::uint8_t>(route.outputChannel));
         // Only single-word MIDI 1.0 channel messages can be rewritten.
-        if (!sink.Send(route.destinationIndex, first == word0 ? words : &first, count)) continue;
+        if (!sink.Send(route.routeIndex, route.destinationIndex, first == word0 ? words : &first, count)) continue;
         forwarded_[route.routeIndex].fetch_add(1, std::memory_order_relaxed);
         if (channelVoice)
             channelForwarded_[route.routeIndex][midi_ump::Channel(word0)].fetch_add(1, std::memory_order_relaxed);

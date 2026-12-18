@@ -11,6 +11,7 @@ import AudioHelpDialog, { AudioHelpContent } from './AudioHelpDialog';
 import ContextHelp from './ContextHelp';
 import SectionTabs from './SectionTabs';
 import Ssl12Workspace from './Ssl12Workspace';
+import ClockDiagnostics from './ClockDiagnostics';
 import MidiWorkspace from './MidiWorkspace';
 import RoutingPatchbay, { TEST_SIGNAL_SOURCE_ID } from './RoutingPatchbay';
 import NativeAudioDialog from './NativeAudioDialog';
@@ -723,7 +724,7 @@ function App() {
                 </section>
             </main> : activeView === 'ssl12' ? null
                 : activeView === 'midi' ? <main className="main-content">
-                    {midiPatchbayAvailable ? <MidiWorkspace /> : <p role="status">The connected engine does not expose the MIDI patchbay.</p>}
+                    {midiPatchbayAvailable ? <MidiWorkspace onDiagnostics={() => { setActiveView('performance'); setPerformanceTab('clocks'); }} /> : <p role="status">The connected engine does not expose the MIDI patchbay.</p>}
                 </main>
                 : activeView === 'recording' ? <main className="main-content api-console">
                 <div className="workspace-heading"><h2>Recording</h2></div>
@@ -808,7 +809,8 @@ function App() {
             </main> : activeView === 'performance' ? <main className="main-content api-console">
                 <div className="workspace-heading"><div><h2>Performance</h2><p>Live observations · {activeClockDriver}{sessions.active && ` · Recording session ${sessions.active.id}`}</p></div>
                     <button className="workspace-help" type="button" onClick={() => setHelpTopic('performance-' + (performanceTab === 'help' ? 'callback' : performanceTab))}>? <span>Reading these measurements</span></button></div>
-                <SectionTabs id="performance" label="performance topics" value={performanceTab} onChange={setPerformanceTab} tabs={[{"id":"callback","label":"Audio callback"},{"id":"applications","label":"Applications"},{"id":"transport","label":"Transport"},{"id":"stages","label":"Stage measurements"},{"id":"sessions","label":"Sessions"},{"id":"help","label":"Help"}]} />
+                <SectionTabs id="performance" label="performance topics" value={performanceTab} onChange={setPerformanceTab} tabs={[{"id":"callback","label":"Audio callback"},{"id":"applications","label":"Applications"},{"id":"transport","label":"Transport"},{"id":"stages","label":"Stage measurements"},{"id":"sessions","label":"Sessions"},...(midiPatchbayAvailable ? [{ id: 'clocks', label: 'Audio & MIDI clocks' }] : []),{"id":"help","label":"Help"}]} />
+                {performanceTab === 'clocks' && (midiPatchbayAvailable ? <ClockDiagnostics /> : <p role="status">MIDI unavailable</p>)}
                 {performanceTab === 'sessions' && <PerformanceSessions sessions={sessions} stagesEnabled={measurements?.enabled} />}
                 <section className="section buffer-health" id="performance-panel-callback" role="tabpanel" aria-labelledby="performance-tab-callback" hidden={performanceTab !== 'callback'} aria-label={runningSoftwareClock ? 'Software callback performance' : 'Physical callback performance'}>
                     <h2>{runningSoftwareClock ? 'Software clock callback' : runningWasapiClock ? 'WASAPI playback callback' : 'Physical ASIO callback'}</h2>

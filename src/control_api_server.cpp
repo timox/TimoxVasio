@@ -1220,6 +1220,7 @@ struct ControlApiServer::Impl {
                 ? "warning" : bufferHealth.assessment.state == AsioBufferHealthState::Insufficient
                     ? "insufficient" : "healthy";
             bufferHealthJson = {{"state", healthState},
+                {"windowEndMs", bufferHealth.windowEndMs},
                 {"sampleRate", bufferHealth.window.sampleRate},
                 {"bufferFrames", bufferHealth.window.bufferFrames},
                 {"windowDurationMs", bufferHealth.window.durationMs},
