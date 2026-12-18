@@ -701,26 +701,34 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
         }
         return connection.targetHandle?.startsWith('in:') && validMidiRoute(source, connection.targetHandle.slice(3));
     };
+    const openConnectionMenu = options => {
+        setDialog(null);
+        const bounds = graphRef.current.getBoundingClientRect();
+        menuTrigger.current = graphRef.current;
+        setMenu({ ...options, x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 });
+    };
     const openRouteMenu = (source, destination) => {
         if (busy) return;
         const next = connectEndpoints(configuration, source, destination, portById);
         if (next === configuration) return;
-        setDialog(null);
-        const bounds = graphRef.current.getBoundingClientRect();
-        menuTrigger.current = graphRef.current;
-        setMenu({ kind: 'new-route', route: next.routes.at(-1), next,
-            x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 });
+        openConnectionMenu({ kind: 'new-route', route: next.routes.at(-1), next });
     };
 
     const onConnect = connection => {
         if (busy || !isValidConnection(connection)) return;
         const source = connection.sourceHandle.slice(4);
-        if (connection.targetHandle === CLOCK_INPUT) return setDialog({ kind: 'clock-source', portId: source });
+        if (connection.targetHandle === CLOCK_INPUT) return openConnectionMenu({
+            kind: 'clock-route', label: (source === TIMOX_PORT ? 'From apps' : portLabel(source)) + ' → Clock in',
+            action: 'Use as clock source…', dialog: { kind: 'clock-source', portId: source }
+        });
         const destination = connection.targetHandle.slice(3);
         if (engineClock && source === ENGINE_CLOCK_PORT) {
             if (destination === masterPortId || clockOutputs.has(destination) || engineClock.mode === 'mixxx-link')
                 return setError('Check the clock source and existing F8 routes before connecting this output.');
-            return setDialog({ kind: 'clock-outputs', generated: true, destination });
+            return openConnectionMenu({
+                kind: 'clock-route', label: 'Clock out → ' + portLabel(destination),
+                action: 'Route clock to device…', dialog: { kind: 'clock-outputs', generated: true, destination }
+            });
         }
         openRouteMenu(source, destination);
     };
@@ -850,6 +858,12 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
                     : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
                 items[next]?.focus();
             }}>
+            {menu.kind === 'clock-route' && <>
+                <strong>{menu.label}</strong>
+                <button type="button" role="menuitem" disabled={busy || !!readError}
+                    onClick={() => menuAction(() => setDialog(menu.dialog))}>{menu.action}</button>
+                <button type="button" role="menuitem" onClick={() => setMenu(null)}>Cancel</button>
+            </>}
             {menu.kind === 'new-route' && <>
                 <strong>New connection</strong>
                 <button type="button" role="menuitem" onClick={() => menuAction(() =>

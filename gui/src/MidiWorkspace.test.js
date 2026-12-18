@@ -740,9 +740,13 @@ test('drag From apps to Clock in and Clock out to hardware without forwarding no
         expect(flow.edges[0]).toMatchObject({ source: 'midi-router', target: 'midi-clock-block' });
         expect(flow.isValidConnection({ sourceHandle: 'out:midi:clock:engine', targetHandle: 'clock-reference' })).toBe(false);
         await act(async () => flow.onConnect({ sourceHandle: 'out:' + source, targetHandle: 'clock-reference' }));
+        expect(document.querySelector('[role="dialog"]')).toBeNull();
+        await act(async () => menuItem('Use as clock source…').click());
         await act(async () => dialogButton('Save').click());
         expect(api.setMidiClock).toHaveBeenCalledWith({ source });
         await act(async () => globalThis.__midiFlow.onConnect({ sourceHandle: 'out:midi:clock:engine', targetHandle: 'in:midi:port:2:usb' }));
+        expect(document.querySelector('[role="dialog"]')).toBeNull();
+        await act(async () => menuItem('Route clock to device…').click());
         await act(async () => dialogButton('Route engine clock').click());
         expect(api.replaceMidiConfiguration.mock.calls[0][0].routes[0]).toMatchObject({
             source: 'midi:clock:engine', destination: 'midi:port:2:usb', messages: ['clock', 'start', 'continue', 'stop', 'songPosition']
