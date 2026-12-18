@@ -29,6 +29,79 @@ test('driver retention requires the exact pinned contents, not a newer timestamp
     assert.match(installer, /check-driver/);
 });
 
+test('Setup stops only the selected installation including headless processes', { skip: process.platform !== 'win32', timeout: 45000 }, async t => {
+    const { spawn } = require('node:child_process');
+    const { once } = require('node:events');
+    const helper = path.join(__dirname, '../native/build/Release/TimoxWindows.exe');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'Timox upgrade '));
+    const root = path.join(dir, 'TimoxVasio');
+    const children = [];
+    t.after(async () => {
+        for (const child of children) if (child.exitCode === null) child.kill();
+        await Promise.all(children.map(child => child.done));
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    });
+    async function launch(relative) {
+        const exe = path.join(root, relative);
+        fs.mkdirSync(path.dirname(exe), { recursive: true });
+        if (!fs.existsSync(exe)) fs.copyFileSync(process.execPath, exe);
+        const child = spawn(exe, ['-e', 'console.log("ready");setInterval(() => {}, 1000)'], { windowsHide: true });
+        children.push(child);
+        child.done = once(child, 'exit');
+        await Promise.race([once(child.stdout, 'data'), child.done.then(() => { throw new Error(relative + ' exited early'); })]);
+        return child;
+    }
+    const other = await launch('../other/TimoxVasio.exe');
+    const targets = [];
+    for (const file of ['TimoxVasio.exe', 'TimoxVasio.exe', 'resources/backend/TimoxVirtualAsioEngine.exe',
+        'resources/backend/midi/TimoxMidiModule.exe', 'resources/backend/PwarAsioClient.exe',
+        'resources/ssl12/TimoxSsl12Module.exe', 'bin/TimoxConsole.exe']) targets.push(await launch(file));
+    const stop = () => spawnSync(helper, ['stop-installed', root + '\\.'], { encoding: 'utf8', timeout: 20000 });
+    const result = stop();
+    assert.equal(result.status, 0, result.stderr || String(result.error));
+    await Promise.all(targets.map(child => child.done));
+    assert.equal(stop().status, 0);
+    assert.equal(other.exitCode, null);
+    assert.doesNotThrow(() => process.kill(other.pid, 0));
+});
+
+test('Setup lets Electron run before-quit and drains its renderers', { skip: process.platform !== 'win32', timeout: 60000 }, async t => {
+    const { spawn } = require('node:child_process');
+    const { once } = require('node:events');
+    const { setTimeout: delay } = require('node:timers/promises');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'Timox Electron '));
+    const root = path.join(dir, 'TimoxVasio');
+    const helper = path.join(__dirname, '../native/build/Release/TimoxWindows.exe');
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
+    fs.cpSync(path.dirname(require('electron')), root, { recursive: true });
+    const exe = path.join(root, 'TimoxVasio.exe');
+    fs.renameSync(path.join(root, 'electron.exe'), exe);
+    fs.writeFileSync(path.join(root, 'fixture.js'), `
+        const { app, BrowserWindow } = require('electron');
+        const mark = file => require('fs').writeFileSync(require('path').join(__dirname, file), 'ok');
+        let window;
+        app.on('window-all-closed', () => app.quit());
+        app.on('before-quit', () => mark('closed'));
+        app.whenReady().then(async () => {
+            window = new BrowserWindow({ show: true });
+            await window.loadURL('data:text/html,TimoxVasio');
+            mark('ready');
+        });
+    `);
+    const app = spawn(exe, ['--disable-gpu', '--user-data-dir=' + path.join(dir, 'profile'), path.join(root, 'fixture.js')], { stdio: 'ignore' });
+    const exited = once(app, 'exit');
+    try {
+        for (let i = 0; i < 200 && !fs.existsSync(path.join(root, 'ready')) && app.exitCode === null; i++) await delay(100);
+        assert.ok(fs.existsSync(path.join(root, 'ready')), 'Electron fixture did not open');
+        const result = spawnSync(helper, ['stop-installed', root], { encoding: 'utf8', timeout: 25000 });
+        assert.equal(result.status, 0, result.stderr || String(result.error));
+        assert.ok(fs.existsSync(path.join(root, 'closed')), 'Electron did not run before-quit');
+    } finally {
+        if (app.exitCode === null) app.kill();
+        await exited;
+    }
+});
+
 test('installer bundles and conditionally removes only its ASIO registration', () => {
     const root = path.join(__dirname, '..');
     const lock = JSON.parse(fs.readFileSync(path.join(root, 'artifacts.lock.json'), 'utf8'));

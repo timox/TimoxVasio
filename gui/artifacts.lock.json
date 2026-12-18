@@ -15,8 +15,8 @@
       "path": "artifacts/backend/TimoxVirtualAsioEngine.exe",
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "revision": "20a4e571fbd7dee80687b1b1433d8a834417e097",
-      "sha256": "393e8058dc2dcae8caf42281dd0b893f1967f3ede633d208d8ee9e7f3e0ee21b",
+      "revision": "45ea745d180f768515199e355373fbbeddda6076",
+      "sha256": "0296d41d4344ecff53029c10891d8bd8a6f66221821eb0ccbadaf5960d5a026a",
       "sourcePath": "build_codex_110/Release/TimoxVirtualAsioEngine.exe",
       "sizeBytes": 2062336
     },
@@ -61,8 +61,8 @@
       "repository": "timox/TimoxVasio",
       "component": "midi",
       "sourcePath": "build_codex_110/Release/midi/TimoxMidiModule.exe",
-      "revision": "20a4e571fbd7dee80687b1b1433d8a834417e097",
-      "sha256": "1aa3f0635595c6fb9750aa458cbf7b1e54b370fd8be9d58eb24cc334143301eb",
+      "revision": "45ea745d180f768515199e355373fbbeddda6076",
+      "sha256": "73d2f5dd843a38ca8edbdc5ac23edef0453e2bf41a929605317dbd1222f7c9b8",
       "sizeBytes": 771584
     }
   ],
@@ -78,9 +78,9 @@
   ],
   "release": {
     "channel": "stable",
-    "productVersion": "1.4.8",
-    "guiVersion": "1.4.8",
-    "status": "1.4.8-release",
+    "productVersion": "1.4.9",
+    "guiVersion": "1.4.9",
+    "status": "1.4.9-release",
     "driver": {
       "repository": "timox/TimoxVasio",
       "version": "1.2.8",
@@ -91,8 +91,8 @@
     "engine": {
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "version": "1.4.8",
-      "revision": "20a4e571fbd7dee80687b1b1433d8a834417e097",
+      "version": "1.4.9",
+      "revision": "45ea745d180f768515199e355373fbbeddda6076",
       "apiVersion": "2.0",
       "windowsMidiServices": true
     },
@@ -123,8 +123,8 @@
       "optional": true,
       "defaultSelected": false,
       "executable": "TimoxMidiModule.exe",
-      "version": "1.4.8",
-      "revision": "20a4e571fbd7dee80687b1b1433d8a834417e097",
+      "version": "1.4.9",
+      "revision": "45ea745d180f768515199e355373fbbeddda6076",
       "protocol": 1
     }
   },
