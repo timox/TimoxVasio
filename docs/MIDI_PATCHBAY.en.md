@@ -173,7 +173,11 @@ CMake generates the C++/WinRT projection with the Windows SDK `cppwinrt.exe` and
 
 ## Locating clock irregularities
 
-Open **MIDI → Measure clocks…** or **Performance → Audio & MIDI clocks**, choose a path and select **Start measurement**. Recording stops after two minutes at most. **Stop measurement** keeps the plots available for inspection with a shared cursor. Leaving the tab discards the session.
+Open **MIDI → Measure clocks…** or **Performance → Audio & MIDI clocks**, choose a path and select **Start measurement**. Recording stops after two minutes at most. **Stop measurement** keeps the plots available for inspection with a shared cursor. Leaving the tab discards the current run.
+
+After stopping, choose **Save local reference** to keep one run on this computer. Only the path, date and plot readings are saved. Repeat the measurement on the same path to compare on shared axes. Dashes and hollow circles show the reference, the solid line shows the new run. Use **Replace local reference** or **Remove reference** to manage it.
+
+**Slowest MIDI send call** shows the maximum time spent submitting an F8 to the selected destination, including rejected calls. A slow destination may delay the next one. Compare this with scheduling lead and audio incidents.
 
 - Compare input and output variation. Each point is the largest absolute change between consecutive intervals per reading. Tempo changes also produce peaks. Mixxx input beats (note 50) and generated output (24 F8 per quarter note) have independent scales.
 - On direct routes the signed shift compares output and input timestamps. A negative scheduling lead means the requested deadline had passed at submission. Immediate sends use submission time.

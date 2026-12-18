@@ -60,6 +60,7 @@ export function clockReader(path, baseline) {
                 point.received++;
                 if (!gap) peak('input', intervalChange(input, sample.eventNs));
             } else if (sample.routeId === path.id && source === path.source && trace.ports[sample.destination] === path.destination) {
+                if (Number.isFinite(sample.sendDurationNs)) peak('send', sample.sendDurationNs / 1000);
                 if (!sample.accepted) { point.failed++; continue; }
                 point.sent++;
                 if (sample.originNs) {

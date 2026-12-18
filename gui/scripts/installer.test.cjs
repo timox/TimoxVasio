@@ -25,6 +25,15 @@ test('driver retention requires the exact pinned contents, not a newer timestamp
     assert.equal(check(path.join(temporary, 'missing.dll'), expected).status, 1);
 });
 
+test('Setup invokes native shutdown before replacing the previous installation', () => {
+    const installer = fs.readFileSync(path.join(__dirname, '../assets/installer.nsh'), 'utf8');
+    const hook = installer.split('!macro customCheckAppRunning')[1]?.split('!macroend')[0];
+    assert.ok(hook?.includes('!insertmacro stopInstalledTimox "$perMachineInstallationFolder"'));
+    assert.ok(hook.includes('!insertmacro stopInstalledTimox "$INSTDIR"'));
+    assert.match(installer, /nsExec::ExecToStack .*TimoxWindows\.exe" stop-installed /);
+    assert.doesNotMatch(installer, /Close TimoxVasio and its modules before continuing|powershell|pwsh/i);
+});
+
 test('Setup uses the verified driver digest generated alongside the manifest', () => {
     const installer = fs.readFileSync(path.join(__dirname, '../assets/installer.nsh'), 'utf8');
     assert.ok(installer.includes('!include "${PROJECT_DIR}\\build\\driver-sha256.nsh"'));

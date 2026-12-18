@@ -25,7 +25,7 @@ test('clock charts opt in, align audio reports with readings and stop polling', 
         const report = windowEndMs => emit({ event: 'audio.performance', payload: { bufferHealth: { windowEndMs, callbackCount: 1, delayedStartCount: 2, processingOverrunCount: 1 } } });
         report(5000);
         trace.cursor = 3;
-        trace.samples = ['1000', '2000', '5000'].map(eventNs => ({ routeId: 'one', source: 0, destination: 1, eventNs, accepted: true }));
+        trace.samples = ['1000', '2000', '5000'].map(eventNs => ({ routeId: 'one', source: 0, destination: 1, eventNs, sendDurationNs: 10000000, accepted: true }));
         await act(async () => jest.advanceTimersByTime(500));
         expect(container.textContent).toContain('3 accepted F8');
         expect(container.textContent).toContain('2.0 µs');
@@ -41,6 +41,17 @@ test('clock charts opt in, align audio reports with readings and stop polling', 
         await act(async () => jest.advanceTimersByTime(1500));
         expect(api.clockTrace).toHaveBeenCalledTimes(4);
         expect(stop).toHaveBeenCalledTimes(1);
+        expect(container.textContent).toContain('10000.0 µs');
+        await click('Save local reference');
+        await act(async () => root.render(null));
+        await act(async () => root.render(<ClockDiagnostics api={api} />));
+        expect(container.textContent).toContain('Start a measurement to compare');
+        expect(api.clockTrace).toHaveBeenCalledTimes(4);
+        await click('Start measurement');
+        await act(async () => jest.advanceTimersByTime(500));
+        expect(container.querySelector('path[stroke-dasharray]')).toBeTruthy();
+        await click('Remove reference');
+        expect(container.querySelector('path[stroke-dasharray]')).toBeNull();
     } finally {
         await act(async () => root.unmount());
         jest.useRealTimers();
