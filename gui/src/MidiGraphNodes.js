@@ -72,6 +72,16 @@ export function MidiEndpointNode({ node, observations, stale, now, tint, roleOve
 
 export const CLOCK_NODE = 'midi-clock-block';
 export const CLOCK_INPUT = 'clock-reference';
+export function externalClockStatus(clock, input) {
+    if (clock.transport === 'stop') return 'Stopped';
+    if (!input?.running) {
+        const playing = ['start', 'continue'].includes(clock.transport);
+        return playing && input?.lastTickUnixMs && input.lastTickUnixMs >= (input.transportUnixMs || 0)
+            ? 'Clock lost · transport still active' : 'Waiting for F8';
+    }
+    return clock.running ? '' : 'Waiting for Start or Continue';
+}
+
 export function MidiClockNode({ clock, input, name, destinations, stale }) {
     const light = ['mixxx', 'mixxx-sync', 'mixxx-link'].includes(clock.mode);
     const external = clock.mode === 'midi-clock';
@@ -79,8 +89,7 @@ export function MidiClockNode({ clock, input, name, destinations, stale }) {
     const state = stale ? 'Last known state' : clock.mode === 'mixxx-link' ? (clock.linkPeers ? 'Link only · Generator off' : 'No Link peers')
         : clock.mode === 'link' && !clock.linkPeers ? 'No Link peers'
         : clock.waitingForReferenceClock ? 'Waiting for the reference clock'
-        : external && !input?.running ? 'Waiting for F8'
-        : external && !sending ? 'Waiting for Start or Continue'
+        : external && externalClockStatus(clock, input) ? externalClockStatus(clock, input)
         : light && !sending ? 'Waiting for Beat'
         : sending ? 'Running' : 'Stopped';
     return <div className="patchbay-interface midi-node midi-clock-node" role="group" aria-label="MIDI clock"

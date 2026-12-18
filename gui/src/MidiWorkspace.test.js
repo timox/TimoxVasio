@@ -798,6 +798,9 @@ test('named groups stay on TimoxVasio and a Beat does not require F8', async () 
     state.ports.push({ ...main, id: 'midi:port:2:timox-bridge', group: 2, name: 'TimoxVasio Mixxx',
         clock: { running: false, lastLightBeatUnixMs: NOW - 50 } });
     const api = fakeApi(state);
+    api.midiVirtualEnabled = jest.fn(async () => false);
+    api.enableMidiVirtual = jest.fn(async () => {});
+    api.restartMidiModule = jest.fn(async () => { throw new Error('MidiSrv STOP_PENDING'); });
     api.getMidiGroups = jest.fn(async () => ['Mixxx']);
     api.saveMidiGroups = jest.fn(async () => {});
     const view = await mount(api);
@@ -810,6 +813,15 @@ test('named groups stay on TimoxVasio and a Beat does not require F8', async () 
         await act(async () => Simulate.change(dialog.getByRole('textbox'), { target: { value: 'Renoise' } }));
         await act(async () => dialogButton('Add port').click());
         expect(api.saveMidiGroups).toHaveBeenCalledWith(['Mixxx', 'Renoise']);
+        expect(api.restartMidiModule).not.toHaveBeenCalled();
+        await act(async () => dialog.getByRole('checkbox').click());
+        expect(api.enableMidiVirtual).toHaveBeenCalledWith(true);
+        await act(async () => dialogButton('Restart MIDI module').click());
+        expect(dialog.getByRole('alert').textContent).toContain('STOP_PENDING');
+        await act(async () => dialogButton('Remove Mixxx').click());
+        await act(async () => dialogButton('Confirm removal').click());
+        expect(api.saveMidiGroups).toHaveBeenLastCalledWith([null, 'Renoise']);
+        expect(dialog.getByText(/TimoxVasio Renoise · Group 3/)).toBeTruthy();
         expect(dialog.getByRole('status').textContent).toContain('restart');
     } finally { await view.unmount(); }
 });

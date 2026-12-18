@@ -181,11 +181,6 @@ public:
                     ok = false;
                     return;
                 }
-                if (!midi_service::allowVirtualDevice()) {
-                    publicationError_ = "TimoxVasio virtual MIDI port suspended for this Windows build. "
-                        "Check Windows Update (Microsoft MIDI #1047). Other MIDI ports remain available.";
-                    return;
-                }
                 if (progress) progress(MidiStage::Publish);
                 Publish("timox-bridge", "TimoxVasio");
 #ifdef TIMOX_SDK_TEST_PEER
@@ -456,7 +451,7 @@ private:
         config.CreateOnlyUmpEndpoints(false);
         for (const auto& port : ports) {
             MidiFunctionBlock block{};
-            block.Number(port.group);
+            block.Number(static_cast<std::uint8_t>(config.FunctionBlocks().Size()));
             block.Name(wide(port.name));
             block.IsActive(true);
             block.Direction(MidiFunctionBlockDirection::Bidirectional);

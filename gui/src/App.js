@@ -12,7 +12,7 @@ import ContextHelp from './ContextHelp';
 import SectionTabs from './SectionTabs';
 import Ssl12Workspace from './Ssl12Workspace';
 import ClockDiagnostics from './ClockDiagnostics';
-import MidiWorkspace from './MidiWorkspace';
+import MidiWorkspace, { MidiRestart, MidiGroupsDialog } from './MidiWorkspace';
 import RoutingPatchbay, { TEST_SIGNAL_SOURCE_ID } from './RoutingPatchbay';
 import NativeAudioDialog from './NativeAudioDialog';
 import PwarDialog from './PwarDialog';
@@ -38,7 +38,7 @@ import { connectionPointAvailability } from './patchbay-rules';
 import { useConnectionRecovery } from './connection-recovery';
 import { readRouteVisuals, routeVisualKey, saveRouteVisuals } from './route-visuals';
 import releaseInfo from './release-info';
-import { apiConsoleClient, engineClient } from './engine-client';
+import { apiConsoleClient, engineClient, getMidiClient } from './engine-client';
 import { EngineClientProvider, useEngineSession } from './EngineClientProvider';
 import { navigation } from './navigation';
 import { blockPeriod, callbackBlockPercent, clientChannelEndpoints, describeEndpoint, indexAudioEndpoints,
@@ -50,6 +50,7 @@ const midiModuleLabels = {
     invalid: 'Fichiers incompatibles ou incomplets', unavailable: 'Échec du démarrage'
 };
 function MidiStartup({ capabilities = {}, about = false, onDiagnostic }) {
+    const [ports, setPorts] = useState(false);
     const { midiModule: state, midiDetail, midiStartedAt } = capabilities;
     const [now, setNow] = useState(Date.now);
     useEffect(() => {
@@ -59,7 +60,7 @@ function MidiStartup({ capabilities = {}, about = false, onDiagnostic }) {
     }, [state, midiStartedAt]);
     const seconds = state === 'starting' && midiStartedAt ? Math.max(0, Math.floor((now - midiStartedAt) / 1000)) : null;
     const label = about ? midiModuleLabels[state] : ({
-        starting: 'Starting', absent: 'Not installed', invalid: 'Invalid files', unavailable: 'Launch failed', stopped: 'Stopped'
+        starting: 'Starting', absent: 'Not installed', invalid: 'Invalid files', unavailable: 'Unavailable', stopped: 'Stopped'
     })[state];
     const status = <p role="status">{about ? 'Module MIDI' : 'MIDI'} · {label || 'Unavailable'}
         {seconds !== null && <> · {seconds} s</>}
@@ -71,6 +72,11 @@ function MidiStartup({ capabilities = {}, about = false, onDiagnostic }) {
         {state === 'absent' || state === 'invalid'
             ? <p>Run TimoxVasio Setup with the MIDI module selected.</p>
             : <p>{seconds >= 15 && 'Still waiting for the module. '}Check Windows MIDI Services and export the logs in Diagnostic.</p>}
+        {state !== 'absent' && state !== 'invalid' && <>
+            <MidiRestart />
+            {engineClient.supports('midiVirtualEnabled') && <button type="button" onClick={() => setPorts(true)}>MIDI ports and groups…</button>}
+            {ports && <MidiGroupsDialog api={getMidiClient()} midi={{ supportsMidiGroups: true }} onClose={() => setPorts(false)} />}
+        </>}
         <button type="button" onClick={onDiagnostic}>Open Diagnostic</button>
     </section>;
 }

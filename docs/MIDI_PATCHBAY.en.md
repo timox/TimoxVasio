@@ -21,8 +21,8 @@ Right-click the cable and choose **Measure BPM change…**. Enable physical SSL 
 
 ## Isolate Mixxx on a dedicated port
 
-1. In **MIDI**, right-click **TimoxVasio** and choose **MIDI ports and groups…**. Enter `Mixxx` and click **Add port**. Group 1 keeps its connections. Each addition creates a group with one MIDI 1.0 input and output on the same device, up to 16 groups. Additions are permanent in this interface.
-2. Close MIDI apps, restart the engine and reopen the apps. If Windows is flagged as incompatible, update Windows before adding groups (Microsoft MIDI #1047).
+1. In **MIDI**, right-click **TimoxVasio** and choose **MIDI ports and groups…**. Enter `Mixxx` and click **Add port**. Group 1 keeps its connections. Each addition creates a group with one MIDI 1.0 input and output on the same device, up to 16 groups. Use **Remove** to delete a named port. Other group numbers stay unchanged. Legacy MIDI apps may shorten long names.
+2. Check **Enable the TimoxVasio virtual device** after reading the Windows MIDI Services warning. Close MIDI apps, click **Restart MIDI module**, then reopen the apps. The choice persists. Clear the checkbox and restart the module to withdraw the device.
 3. In Mixxx, send **MIDI for light** to the Mixxx group output and enable **Beat**. Reserve this port for Mixxx. Right-click the TimoxVasio block and choose **Monitor TimoxVasio Mixxx…**. Start playback, then stop it.
 4. **MIDI for light · Beat** indicates a Note On 50 at velocity 100 received within the past 3.5 seconds. The **F8** counter may remain empty. If only other messages arrive, check the script's Beat setting. The badge identifies the message and group. Another application can send the same note on that port.
 
@@ -104,7 +104,9 @@ MIDI clock sends 24 ticks (F8) per quarter note, 48 messages per second at 120 B
 
 **Clock emitter.** MIDI 1.0 clock carries no sender address: only the port it arrives on identifies it. `engine.observations.midi.clockSources` lists those ports with their tempo.
 
-One misleading case remains: the engine forwards clock from port A to application B, and B sends it back on its "In" (MIDI thru). B then looks like a source. When the engine itself sends clock to a port that also emits clock, it marks that port `echoSuspected`: probably an echo, not a real source.
+One misleading case remains: the engine forwards clock from port A to application B, and B sends it back on its "In" (MIDI thru). B then looks like a source. When the engine itself sends clock to a port that also emits clock, it marks that port `echoSuspected`. This warning never filters incoming messages. Missing F8 ticks suspend clock generation while preserving the transport state. Stop requires FC.
+
+**MIDI routing table** shows where routes are saved automatically. After 10 seconds without a reply, check the module and MidiSrv process IDs, startup stage and exported logs. **Restart MIDI module** requests a clean shutdown. If shutdown is still pending, retry after exit. The engine never kills the process or restarts MidiSrv.
 
 ## Reference clock and drift
 
@@ -183,4 +185,4 @@ Diagnostic gaps can occur on any port. Rejections count backend failures on the 
 
 Use **Map → MIDI endpoints** to search and show devices, then drag cables. **Signal paths** shows one row per configured route, including endpoints hidden on the map. Select the middle block, then **Connection properties…**, to change the filter, output channel, transposition or clock handling. An active route does not confirm delivery.
 
-Each UMP group represents a logical port here. A device can expose up to 16 groups with 16 channels each. **Group 2** identifies the second group. **Ch 2** identifies the second channel within the chosen group. F8 clock and transport are independent of channel. TimoxVasio exposes one group. Audio timing adds no private data to outgoing MIDI messages.
+Each UMP group represents a logical port here. A device can expose up to 16 groups with 16 channels each. **Group 2** identifies the second group. **Ch 2** identifies the second channel within the chosen group. F8 clock and transport are independent of channel. TimoxVasio supports up to 16 groups. Audio timing adds no private data to outgoing MIDI messages.

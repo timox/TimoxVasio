@@ -65,7 +65,7 @@ test('clock display separates running, measuring, echo and stopped states', () =
     expect(formatBpm({ running: true, bpm: null })).toBe('…');
     expect(formatBpm({ running: false, bpm: 120 })).toBe('—');
     expect(clockStateLabel(null)).toBe('No clock received');
-    expect(clockStateLabel({ ticks: 4, running: false })).toBe('Clock stopped');
+    expect(clockStateLabel({ ticks: 4, running: false })).toBe('No recent F8');
     expect(clockStateLabel({ ticks: 4, running: true, echoSuspected: true })).toBe('Possible echo of the patchbay clock');
     expect(clockStateLabel({ ticks: 4, running: true, bpm: null })).toBe('Measuring tempo');
     expect(isActive(1000, 1200)).toBe(true);

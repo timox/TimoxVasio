@@ -429,7 +429,7 @@
         "virtualPorts": {
           "type": "array",
           "maxItems": 0,
-          "description": "Empty compatibility field. The module publishes one TimoxVasio device automatically."
+          "description": "Empty compatibility field. Enable the persistent TimoxVasio device in MIDI ports and groups."
         },
         "routes": {
           "type": "array",

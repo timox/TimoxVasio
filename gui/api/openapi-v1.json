@@ -197,6 +197,20 @@
         }
       }
     },
+    "/api/v1/midi/module/restart": {
+      "put": {
+        "operationId": "restartMidiModule",
+        "summary": "Request a graceful restart of the Windows MIDI companion",
+        "requestBody": { "required": true, "content": { "application/json": {
+          "schema": { "type": "object", "required": ["restart"], "properties": { "restart": { "const": true } }, "additionalProperties": false }
+        } } },
+        "responses": {
+          "202": { "description": "MIDI companion launched. Check midiModule for readiness." },
+          "400": { "description": "Explicit restart required" },
+          "503": { "description": "Unable to restart. Check module diagnostics." }
+        }
+      }
+    },
     "/api/v1/midi/clock": {
       "put": {
         "operationId": "setMidiEngineClock",

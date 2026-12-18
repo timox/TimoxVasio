@@ -194,7 +194,7 @@ std::int64_t nowSteadyNs() noexcept {
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-constexpr std::int64_t kClockTimeoutNs = 1'000'000'000;  // no tick for 1 s: clock stopped
+constexpr std::int64_t kClockTimeoutNs = 1'000'000'000;  // signal freshness only, independent of transport
 
 enum Transport : int { TransportNone = 0, TransportStart, TransportContinue, TransportStop };
 
@@ -1291,24 +1291,24 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
     }
     if (runtime.externalClockIndex && *runtime.externalClockIndex == sourceIndex && mappedGroup) {
         const auto status = midi_ump::Type(words[0]) == 0x1 ? static_cast<int>((words[0] >> 16) & 0xFF) : 0;
-        const auto lastSent = sourceCounters->lastClockSentSteadyNs.load(std::memory_order_relaxed);
-        const bool echoed = lastSent > 0 && steady - lastSent <= 20'000'000;
+        // A duplex port may receive independent messages immediately after sending F8.
+        // Echo suspicion is diagnostic only.
         const bool learned = !runtime.learnBindings.empty();
         const bool beat = learned ? matchesLearnBinding(runtime.learnBindings.at("beat"), words[0]) : status == 0xF8;
         const bool start = learned ? matchesLearnBinding(runtime.learnBindings.at("start"), words[0]) : status == 0xFA;
         const bool stop = learned ? matchesLearnBinding(runtime.learnBindings.at("stop"), words[0]) : status == 0xFC;
         const bool continueClock = learned && runtime.learnBindings.count("continue")
             ? matchesLearnBinding(runtime.learnBindings.at("continue"), words[0]) : status == 0xFB;
-        if (!echoed && beat) {
+        if (beat) {
             const auto previous = externalClockPreviousTickNs_.exchange(eventNs, std::memory_order_relaxed);
             externalClockLastTickNs_.store(eventNs, std::memory_order_relaxed);
             const auto bpm = learned && previous > 0 ? 60'000'000'000.0 / static_cast<double>(eventNs - previous)
                 : sourceCounters->measuredBpm.load(std::memory_order_relaxed);
             if (bpm >= 20.0 && bpm <= 300.0) externalClockBpm_.store(bpm, std::memory_order_relaxed);
-        } else if (!echoed && !learned && status == 0xF2) {
+        } else if (!learned && status == 0xF2) {
             // Song Position is a two-byte position in six-clock units, independent of tempo.
             EmitEngineClock(runtime, words[0], hostNs > steady ? hostNs : 0);
-        } else if (!echoed && (start || continueClock || stop)) {
+        } else if (start || continueClock || stop) {
             if (!learned) {
                 // A pre-roll clock must not launch playback before the next F8.
                 externalClockLastTickNs_.store(0, std::memory_order_relaxed);
@@ -1814,9 +1814,10 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot(const std::map<std::string, std::uin
         snapshot.engineClock.transport = clockTransport_;
     snapshot.engineClock.mode = configuration_.engineClockMode;
     snapshot.engineClock.source = configuration_.engineClockSource;
+    const auto lastExternalTick = externalClockLastTickNs_.load(std::memory_order_relaxed);
     snapshot.engineClock.locked = (configuration_.engineClockMode == "midi-clock" || configuration_.engineClockMode == "midi-learn") &&
         externalClockBpm_.load(std::memory_order_relaxed) >= 20.0 &&
-        externalClockLastTickNs_.load(std::memory_order_relaxed) != 0;
+        lastExternalTick != 0 && now - lastExternalTick <= kClockTimeoutNs;
 #ifdef TIMOX_MIDI_LINK
     if (runtime_ && runtime_->linkSession) {
         snapshot.engineClock.linkPeers = runtime_->linkSession->link.numPeers();

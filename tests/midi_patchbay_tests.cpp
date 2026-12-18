@@ -689,6 +689,9 @@ bool testNamedMidiGroups() {
     const auto path = tempStore("midi-groups.json");
     std::filesystem::create_directories(path.parent_path());
     CHECK(timoxMidiGroups(path).size() == 1);
+    std::ofstream(path) << R"([null,"A very long MIDI port name"])";
+    const auto sparse = timoxMidiGroups(path);
+    CHECK(sparse.size() == 2 && sparse[1].group == 2 && sparse[1].name == "TimoxVasio A very long MIDI port name");
     std::ofstream(path) << R"(["Renoise","Mixxx"])";
     const auto groups = timoxMidiGroups(path);
     CHECK(groups.size() == 3 && groups[0].name == "TimoxVasio" &&
@@ -801,11 +804,16 @@ bool testEngineClockCanFollowExternalMidiClock() {
     CHECK(patchbay.Start().success);
     MidiPatchbayConfiguration configuration;
     configuration.engineClockMode = "midi-clock";
-    configuration.engineClockSource = "midi:port:1:usb-keys";
+    configuration.engineClockSource = "midi:port:1:usb-multi";
     configuration.routes.push_back({"clock-to-synth", "midi:clock:engine", "midi:port:1:usb-synth"});
+    configuration.routes.push_back({"outbound", "midi:port:1:usb-keys", "midi:port:1:usb-multi"});
     CHECK(patchbay.Apply(configuration).success);
-    const auto keys = cookieOf(state, "usb-keys");
+    const auto keys = cookieOf(state, "usb-multi");
     const std::uint32_t start = 0x10FA0000u, tick = 0x10F80000u;
+    const auto outbound = cookieOf(state, "usb-keys");
+    state.handler(outbound, &tick, 1, 0);
+    CHECK(state.sent.size() == 1);
+    state.sent.clear();
     state.handler(keys, &tick, 1, 0);
     state.handler(keys, &start, 1, 0);
     patchbay.PumpClock(gSteadyNs);
@@ -813,14 +821,25 @@ bool testEngineClockCanFollowExternalMidiClock() {
     for (int i = 0; i < 36; ++i) {
         gSteadyNs += 20'833'333;
         card.Advance(gSteadyNs);
+        state.handler(outbound, &tick, 1, 0);
         state.handler(keys, &tick, 1, 0);
     }
     patchbay.PumpClock(gSteadyNs);
     const auto snapshot = patchbay.Snapshot();
-    CHECK(snapshot.engineClock.mode == "midi-clock" && snapshot.engineClock.source == "midi:port:1:usb-keys");
+    CHECK(snapshot.engineClock.mode == "midi-clock" && snapshot.engineClock.source == "midi:port:1:usb-multi");
     CHECK(snapshot.engineClock.running && snapshot.engineClock.locked);
     CHECK(snapshot.engineClock.bpm > 119.0 && snapshot.engineClock.bpm < 121.0);
     const std::uint32_t stop = 0x10FC0000u, position = 0x10F20501u, resume = 0x10FB0000u;
+    gSteadyNs += 2'000'000'000;
+    card.Advance(gSteadyNs);
+    const auto beforeLoss = state.sent.size();
+    patchbay.PumpClock(gSteadyNs);
+    const auto lost = patchbay.Snapshot().engineClock;
+    CHECK(!lost.locked && lost.transport == "start" && state.sent.size() == beforeLoss);
+    state.handler(outbound, &tick, 1, 0);
+    state.handler(keys, &tick, 1, 0);
+    patchbay.PumpClock(gSteadyNs);
+    CHECK(patchbay.Snapshot().engineClock.running);
     const auto sent = state.sent.size();
     for (const auto word : {stop, position, resume}) state.handler(keys, &word, 1, 0);
     patchbay.PumpClock(gSteadyNs);

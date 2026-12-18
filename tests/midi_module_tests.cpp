@@ -5,8 +5,6 @@
 
 int main(int argc, char** argv) {
     using namespace midi_service;
-    static_assert(affectedBuild(26200, 9278) && affectedBuild(26100, 8875));
-    static_assert(!affectedBuild(26200, 8737) && !affectedBuild(26200, 10075));
     if (Status{SERVICE_STOP_PENDING}.canConnect() || Status{SERVICE_START_PENDING}.canConnect() ||
         Status{SERVICE_PAUSED}.canConnect() || Status{}.canConnect() ||
         !Status{SERVICE_STOPPED}.canConnect() || !Status{SERVICE_RUNNING, 42}.sameSession(42) ||
@@ -28,6 +26,13 @@ int main(int argc, char** argv) {
         if (code != 200 || response.find("\"available\"") == std::string::npos) return 5;
         code = host.Request(R"({"path":"/api/v1/midi/clock","body":"{}","params":[]})", response);
         if (code != 400) return 6;
+        if (query().canConnect()) {
+            auto* audio = &AudioTimebase::Shared();
+            std::string error;
+            if (!host.Restart(error) || &AudioTimebase::Shared() != audio) return 10;
+            for (int i = 0; i < 400 && std::string_view(host.State()) == "starting"; ++i) Sleep(50);
+            if (host.Request(R"({"path":"/api/v1/midi","body":"","params":[]})", response) != 200) return 11;
+        }
     }
     return original == &AudioTimebase::Shared() ? 0 : 7;
 }

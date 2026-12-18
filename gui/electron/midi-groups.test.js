@@ -12,7 +12,15 @@ test('named groups preserve order and invalid submissions keep the previous list
     assert.deepEqual(await store.read(), []);
     await store.save(['Mixxx']);
     await store.save(['Mixxx', 'Renoise']);
-    for (const names of [[''], ['Mixxx', 'mixxx'], ['é'.repeat(11)], ['\n'], Array.from({length:16}, (_,i) => String(i))])
+    for (const names of [[''], ['Mixxx', 'mixxx'], ['a'.repeat(4096)], ['\n'], Array.from({length:16}, (_,i) => String(i))])
         await assert.rejects(store.save(names));
     assert.deepEqual(await store.read(), ['Mixxx', 'Renoise']);
+    const longName = 'Contrôleur principal — scène';
+    assert.equal(await store.enabled(), false);
+    await store.enable(true);
+    assert.equal(await midiGroups(local).enabled(), true);
+    await store.save([null, longName]);
+    await store.enable(false);
+    assert.equal(await store.enabled(), false);
+    assert.deepEqual(await store.read(), [null, longName]);
 });
