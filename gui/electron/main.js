@@ -235,6 +235,16 @@ function createWindow() {
 }
 
 ipcMain.handle('api:get-state', async () => (await getApiClient()).getState());
+ipcMain.handle('diagnostic:export-logs', async () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return null;
+    const result = await dialog.showSaveDialog(mainWindow, {
+        title: 'Export TimoxVasio logs',
+        defaultPath: path.join(app.getPath('documents'), 'TimoxVasio-logs-' + new Date().toISOString().replace(/[:.]/g, '-') + '.zip'),
+        filters: [{ name: 'ZIP archive', extensions: ['zip'] }]
+    });
+    if (result.canceled || !result.filePath) return null;
+    return require('./export-logs').exportLogs(path.dirname(ssl360LogFile), result.filePath);
+});
 ipcMain.handle('api:diagnostic-show', async (_event, topic) => {
     const executable = app.isPackaged ? path.join(path.dirname(process.execPath), 'bin', 'TimoxConsole.exe') : null;
     return require('./diagnostic-console').showDiagnostic(await getApiClient(), executable, topic);

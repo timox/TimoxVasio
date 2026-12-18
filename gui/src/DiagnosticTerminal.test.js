@@ -73,3 +73,17 @@ test('reports restart failures and does not rerun checks on an unavailable engin
     expect(screen.getByRole('log').textContent).toContain('ENGINE_UNAVAILABLE · engine did not answer');
     expect(window.vasio.diagnoseDriver).not.toHaveBeenCalled();
 });
+
+test('exports all logs independently of the driver and handles cancellation and errors', async () => {
+    const exportLogs = jest.fn().mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ count: 4, path: 'report.zip' })
+        .mockRejectedValueOnce(new Error('Cannot write archive'));
+    window.vasio = { exportLogs };
+    await render(<DiagnosticTerminal locked />);
+    await click('Export logs…');
+    expect(screen.getByRole('log').textContent).not.toContain('Exported');
+    await click('Export logs…');
+    expect(screen.getByRole('log').textContent).toContain('Exported 4 log files · report.zip');
+    await click('Export logs…');
+    expect(screen.getByRole('log').textContent).toContain('Cannot write archive');
+});
