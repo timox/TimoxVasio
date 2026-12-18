@@ -1,7 +1,7 @@
 name: Installeur Windows (manuel)
 
 # Lancement manuel uniquement : onglet Actions > « Installeur Windows (manuel) » > Run workflow.
-# Construit PWAR, le moteur, le module SSL 12 et le pilote ASIO depuis la révision choisie,
+# Construit PWAR, le moteur, le module SSL 12 depuis la révision choisie avec le pilote ASIO figé ou recompilé,
 # puis le Setup NSIS via scripts/build-unified-preview.ps1 -Package (même chaîne qu'en local).
 
 on:
@@ -12,9 +12,9 @@ on:
         type: string
         default: ""
       use_pinned_driver:
-        description: "Réutiliser le pilote ASIO figé (gui/artifacts/driver) au lieu de le recompiler"
+        description: "Réutiliser le pilote ASIO figé (décocher uniquement pour une nouvelle version du pilote)"
         type: boolean
-        default: false
+        default: true
       draft_release:
         description: "Créer une release GitHub en brouillon (tag v<version de gui/package.json>)"
         type: boolean

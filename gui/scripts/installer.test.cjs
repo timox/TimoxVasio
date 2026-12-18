@@ -128,9 +128,12 @@ test('installer bundles and conditionally removes only its ASIO registration', (
     const driver = lock.artifacts.find(item => item.path === 'artifacts/driver/TimoxVasio.dll');
     const installer = fs.readFileSync(path.join(root, 'assets/installer.nsh'), 'utf8');
     const stopScript = fs.readFileSync(path.join(root, 'native/main.cpp'), 'utf8');
-    const hash = crypto.createHash('sha256').update(fs.readFileSync(path.join(root, driver.path))).digest('hex');
+    const dll = fs.readFileSync(path.join(root, driver.path));
+    const hash = crypto.createHash('sha256').update(dll).digest('hex');
 
     assert.equal(driver.sha256, hash);
+    assert.equal(lock.release.driver.version, '1.2.9');
+    assert.ok(dll.includes(Buffer.from(lock.release.driver.version + '.0\0', 'utf16le')));
     assert.match(installer, /artifacts\\driver\\TimoxVasio\.dll/);
     assert.match(installer, /VirtualASIO\\1\.2\.9\\TimoxVasio\.dll/);
     assert.match(installer, /\$R0 == "\$PROGRAMFILES64\\Steinberg\\VirtualASIO\\1\.2\.9\\TimoxVasio\.dll"/);
