@@ -4,17 +4,17 @@
 .midi-error { margin: var(--space-2) 0; }
 .midi-learn-state { padding: var(--space-10); border: var(--length-1) solid var(--border-subtle); background: var(--surface-inset); font-size: var(--text-control); }
 
-.midi-flow .react-flow__node-midi { width: var(--length-240); }
+.midi-flow .react-flow__node-midi { width: var(--length-300); }
 .midi-flow .patchbay-interface.offline { border-style: dashed; }
 .midi-node-heading { gap: var(--space-2); padding-inline: var(--space-10); }
-.midi-node-heading strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.midi-node-heading strong { min-width: 0; white-space: normal; overflow-wrap: anywhere; padding-block: var(--space-1); }
 .patchbay .midi-flow .midi-node-heading .routing-type-badge { color: var(--routing-text); border-color: var(--block-tint); }
 .midi-node-summary { padding-inline: var(--space-10); color: var(--text-secondary); font-size: var(--text-caption); }
 .midi-clock-app { overflow-wrap: anywhere; color: var(--text-primary); }
 .midi-node ul { margin: 0; padding: 0; }
 .midi-flow .patchbay-port { display: grid; grid-template-columns: auto minmax(0, 1fr); row-gap: var(--space-1); }
 .midi-flow .patchbay-port.destination { grid-template-columns: minmax(0, 1fr); }
-.midi-port-name { min-width: 0; }
+.midi-flow .patchbay-port .midi-port-name { min-width: 0; white-space: normal; overflow-wrap: anywhere; font-weight: var(--weight-title); }
 .midi-flow .source .midi-port-name { text-align: right; }
 .midi-flow .patchbay-port :is(.midi-port-usage, .midi-clock-badge) { grid-column: 1 / -1; }
 .midi-flow .source .midi-port-usage { justify-content: flex-end; }
@@ -22,7 +22,9 @@
 .midi-port-usage { display: flex; flex-wrap: wrap; gap: var(--space-1); white-space: normal; }
 .midi-usage-tag { padding: var(--spacing-2px) var(--space-1); border: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-control); background: var(--surface-inset); color: var(--text-secondary); font-size: var(--text-badge); line-height: var(--text-control-line); }
 .midi-flow .patchbay-port :is(.midi-port-usage, .midi-usage-tag) { white-space: normal; overflow: visible; text-overflow: clip; }
-.midi-flow .patchbay-port .midi-usage-tag { max-inline-size: 100%; }
+.midi-flow .patchbay-port .midi-usage-tag { max-inline-size: 100%; font-size: var(--text-caption); overflow-wrap: anywhere; }
+.midi-flow .midi-node-summary { padding-block: var(--space-1); font-size: var(--text-control); overflow-wrap: anywhere; }
+.midi-flow .patchbay-port .midi-clock-badge { font-size: var(--text-control); font-weight: var(--weight-title); }
 .midi-port-name small { margin-inline-start: var(--space-1); color: var(--text-secondary); font-size: var(--text-badge); }
 .midi-led { display: inline-block; flex: none; width: var(--length-10); height: var(--length-10); border: var(--length-1) solid var(--border-control); border-radius: var(--radius-50-percent); }
 .midi-led.on { background: var(--success); border-color: var(--success); }

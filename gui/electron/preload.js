@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('vasio', {
     diagnosticShow: topic => ipcRenderer.invoke('api:diagnostic-show', topic),
     getState: () => ipcRenderer.invoke('api:get-state'),
     getMidi: () => ipcRenderer.invoke('midi:get-state'),
+    clockTrace: cursor => ipcRenderer.invoke('midi:clock-trace', cursor),
     observeMidi: (ports, after) => ipcRenderer.invoke('midi:observe', ports, after),
     replaceMidiConfiguration: configuration => ipcRenderer.invoke('midi:replace-configuration', configuration),
     setMidiClock: settings => ipcRenderer.invoke('midi:set-clock', settings),

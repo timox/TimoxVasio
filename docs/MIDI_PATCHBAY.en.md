@@ -148,3 +148,13 @@ CMake generates the C++/WinRT projection with the Windows SDK `cppwinrt.exe` and
 ## Limitations
 
 - Port names and directions come from the MIDI 1.0 name table and the blocks the device declares. This mapping has not been checked with real devices yet.
+
+## Locating clock irregularities
+
+Open **MIDI → Measure clocks…** or **Performance → Audio & MIDI clocks**, choose a path and select **Start measurement**. Recording stops after two minutes at most. **Stop measurement** keeps the plots available for inspection with a shared cursor. Leaving the tab discards the session.
+
+- Compare input and output variation. Each point is the largest absolute change between consecutive intervals per reading. Tempo changes also produce peaks. Mixxx input beats (note 50) and generated output (24 F8 per quarter note) have independent scales.
+- On direct routes the signed shift compares output and input timestamps. A negative scheduling lead means the requested deadline had passed at submission. Immediate sends use submission time.
+- Compare audio drift against Windows and audio incidents. Audio windows appear when received. Coinciding peaks alone do not prove causation.
+
+Diagnostic gaps can occur on any port. Rejections count backend failures on the selected path. Accepted sends give no guarantee of physical timing or device reception. Verify these with a separate capture.

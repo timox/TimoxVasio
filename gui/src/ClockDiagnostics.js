@@ -1,0 +1,144 @@
+import React, { useEffect, useState } from 'react';
+import { getMidiClient } from './engine-client';
+import { physicalBlockPercent } from './audio-capabilities';
+import { clockPaths, clockReader } from './clock-measurements';
+import './ClockDiagnostics.css';
+
+const seconds = ms => (ms / 1000).toFixed(1) + ' s';
+const format = (n, unit) => Number.isFinite(n) ? n.toFixed(unit === 'events' ? 0 : 1) + ' ' + unit : '—';
+
+function Track({ title, field, color, unit, points, index, range, threshold }) {
+    const values = points.map(p => p[field]).filter(Number.isFinite);
+    const high = Math.ceil(Math.max(1, threshold || 0, range || 0, ...values));
+    const low = Math.floor(Math.min(0, ...values));
+    const y = v => 84 - 74 * (v - low) / (high - low);
+    const x = p => 68 + 718 * p.time / Math.max(1, points.at(-1).time);
+    const value = format(points[index]?.[field], unit);
+    let joined = false;
+    const line = points.map(p => {
+        if (!Number.isFinite(p[field])) { joined = false; return ''; }
+        const command = joined && !p.gap ? 'L' : 'M';
+        joined = true;
+        return command + x(p) + ' ' + y(p[field]);
+    }).join(' ');
+    return <div className="analysis-chart clock-track">
+        <div className="analysis-chart-heading"><h3>{title} · {unit}</h3><strong>{value}</strong></div>
+        {values.length ? <svg viewBox="0 0 800 106" role="img" aria-label={title + ' over time, selected value ' + value}>
+            <line x1="68" x2="786" y1={y(0)} y2={y(0)} className="analysis-grid" />
+            <line x1="68" x2="786" y1="10" y2="10" className="analysis-grid" />
+            {threshold && <line x1="68" x2="786" y1={y(threshold)} y2={y(threshold)} className="analysis-limit" />}
+            <text x="0" y="13">{Math.ceil(high)}</text><text x="0" y="87">{Math.floor(low)}</text>
+            <text x="68" y="103">0 s</text><text x="786" y="103" textAnchor="end">{seconds(points.at(-1).time)}</text>
+            <path d={line} fill="none" stroke={color} strokeWidth="2" />
+            {points.map((p, i) => Number.isFinite(p[field]) && <circle key={i} cx={x(p)} cy={y(p[field])}
+                r={i === index ? 4 : 2} fill={color}><title>{seconds(p.time)} · {format(p[field], unit)}</title></circle>)}
+            <line x1={x(points[index])} x2={x(points[index])} y1="6" y2="88" stroke="var(--text-secondary)" />
+        </svg> : <p className="hint">No samples yet</p>}
+    </div>;
+}
+
+export default function ClockDiagnostics({ api = getMidiClient() }) {
+    const [paths, setPaths] = useState([]);
+    const [key, setKey] = useState('');
+    const [active, setActive] = useState(null);
+    const [points, setPoints] = useState([]);
+    const [selected, setSelected] = useState(null);
+    const [error, setError] = useState('');
+    const path = paths.find(p => p.key === key);
+    useEffect(() => {
+        let closed = false;
+        if (!api) return undefined;
+        api.observeMidi().then(midi => {
+            if (closed) return;
+            const choices = clockPaths(midi);
+            setPaths(choices);
+            setKey(choices[0]?.key || '');
+        }).catch(e => { if (!closed) setError(e.message); });
+        return () => { closed = true; };
+    }, [api]);
+    useEffect(() => {
+        if (!active) return undefined;
+        let closed = false, timer, read, start, cursor = 0, audio;
+        const unsubscribe = api.subscribeEvents(({ event, payload }) => {
+            if (event === 'audio.performance' && payload?.bufferHealth?.callbackCount) audio = payload.bufferHealth;
+        });
+        async function poll() {
+            try {
+                const midi = await api.clockTrace(cursor);
+                if (closed) return;
+                if (midi.available === false) throw new Error(midi.error || 'MIDI unavailable');
+                if (!midi.clockTrace) throw new Error('Update the MIDI module to measure clock timing.');
+                if (!clockPaths(midi).some(p => p.key === active.key)) throw new Error('Clock path changed. Reopen this tab to refresh routes.');
+                cursor = midi.clockTrace.cursor;
+                if (!read) {
+                    read = clockReader(active, midi.clockTrace);
+                    start = performance.now();
+                    audio = undefined;
+                } else {
+                    const point = read(midi);
+                    point.time = performance.now() - start;
+                    if (audio) {
+                        point.load = physicalBlockPercent(audio);
+                        point.overruns = audio.processingOverrunCount;
+                        point.delayed = audio.delayedStartCount;
+                        point.incidents = (point.delayed || 0) + (point.overruns || 0);
+                        audio = undefined;
+                    }
+                    setPoints(previous => [...previous, point]);
+                    if (point.time >= 120000) { setActive(null); return; }
+                }
+                timer = setTimeout(poll, 500);
+            } catch (e) {
+                if (!closed) { setError(e.message); setActive(null); }
+            }
+        }
+        poll();
+        return () => { closed = true; clearTimeout(timer); unsubscribe(); };
+    }, [active, api]);
+
+    const index = selected ?? points.length - 1;
+    const current = points[index];
+    const total = field => points.reduce((n, p) => n + (p[field] || 0), 0);
+    const shared = path?.beat ? undefined : Math.max(1, ...points.flatMap(p => [p.input || 0, p.output || 0]));
+    const track = (field, title, unit, color, range, threshold) => <Track {...{ field, title, unit, color, points, index, range, threshold }} />;
+    return <section className="section clock-diagnostics" id="performance-panel-clocks" role="tabpanel" aria-labelledby="performance-tab-clocks">
+        <h2>Audio &amp; MIDI clocks</h2>
+        <p className="hint">Measure for up to two minutes. Leaving this tab ends the session. Output shows timestamps requested for accepted sends, or submission times for immediate sends. Physical delivery requires an independent capture.</p>
+        <div className="analysis-toolbar">
+            <label>Clock path<select value={key} disabled={!!active} onChange={e => { setKey(e.target.value); setPoints([]); setSelected(null); }}>
+                {paths.map(p => <option key={p.key} value={p.key}>{p.name}</option>)}
+            </select></label>
+            {active ? <button type="button" onClick={() => setActive(null)}>Stop measurement</button>
+                : <button type="button" className="save-profiles" disabled={!path} onClick={() => {
+                    setPoints([]); setSelected(null); setError(''); setActive(path);
+                }}>Start measurement</button>}
+        </div>
+        {error && <p role="alert">{error}</p>}
+        {!paths.length && !error && <p>Enable a route that passes MIDI Clock in the MIDI routing table.</p>}
+        {active && !current && <p role="status">Waiting for the first reading…</p>}
+        {current && <>
+            <div className="clock-readout">
+                <strong>{current.reference.toUpperCase()} · {seconds(current.time)}</strong>
+                <span>{path.input && <>{total('received')} {path.beat ? 'beats' : 'incoming F8'} · </>}{total('sent')} accepted F8 · {total('immediate')} immediate</span>
+                <span>{total('late')} late submissions · {total('failed')} rejected</span>
+                {(total('missed') > 0 || points.some(p => p.gap)) && <span role="status">Trace interrupted · {total('missed')} diagnostic samples missed</span>}
+            </div>
+            <div className="clock-cursor">Inspect all charts
+                <input type="range" aria-label="Inspect all charts" min="0" max={points.length - 1} value={index} aria-valuetext={seconds(current.time)}
+                    onChange={e => setSelected(Number(e.target.value))} />
+                <button type="button" onClick={() => setSelected(null)}>Latest</button>
+            </div>
+            <p className="hint">Variation is the largest change between consecutive intervals per reading. Tempo changes also affect it. Audio windows appear when reported. Gaps mean no measurement.</p>
+            <div className="analysis-chart-grid">
+                {path.input && track('input', path.beat ? 'Mixxx beat variation' : 'Incoming F8 variation', 'µs', 'var(--chart-cpu)', shared)}
+                {track('output', 'Output F8 variation', 'µs', 'var(--chart-physical)', shared)}
+                {!path.generated && track('shift', 'Largest output shift vs input', 'µs', 'var(--chart-physical)')}
+                {track('lead', 'Minimum scheduling lead', 'µs', 'var(--chart-callback)')}
+                {track('drift', 'Audio drift vs Windows', 'ppm', 'var(--chart-physical)')}
+                {track('incidents', 'Delayed starts + overruns', 'events', 'var(--chart-callback)')}
+                {track('load', 'Slowest audio callback / block', '%', 'var(--chart-cpu)', 100, 100)}
+            </div>
+            <p className="hint">Audio windows · {total('delayed')} delayed starts · {total('overruns')} overruns. Negative lead indicates a deadline already past at submission.</p>
+        </>}
+    </section>;
+}

@@ -333,7 +333,7 @@ test('opening an incoming monitor requests its source and displays incoming cloc
         await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
         await choose(view.container.querySelector('[data-flow-node="midi-device:usb"]'), 'Monitor incoming MIDI…');
         expect(api.observeMidi).toHaveBeenLastCalledWith([source.id], { [source.id]: 0 });
-        expect(view.container.querySelector('.patchbay-port.source').textContent).toContain('Timox · Monitor');
+        expect(view.container.querySelector('.patchbay-port.source').textContent).toContain('Monitor');
         expect(getByRole(view.container, 'table', { name: 'Received MIDI messages' }).textContent).toMatch(/clock/i);
         expect(view.container.textContent).toContain('2 packets missed between reads');
         await act(async () => getByRole(view.container, 'checkbox', { name: 'Show timing' }).click());
@@ -350,8 +350,8 @@ test('engine-owned ports display usage tags instead of an engine process and att
     try {
         await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
         const device = getByRole(view.container, 'group', { name: 'MIDI device UM-ONE' });
-        expect(device.querySelector('.patchbay-port.destination').textContent).toContain('Timox · Clock route');
-        expect(device.querySelector('.patchbay-port.source').textContent).not.toContain('Timox · Clock route');
+        expect(device.querySelector('.patchbay-port.destination').textContent).toContain('Clock route');
+        expect(device.querySelector('.patchbay-port.source').textContent).not.toContain('Clock route');
         expect(view.container.querySelector('[data-flow-node="midi-process:99"]')).toBeNull();
         expect(globalThis.__midiFlow.edges.some(edge => edge.id.startsWith('session:'))).toBe(false);
     } finally { await view.unmount(); }

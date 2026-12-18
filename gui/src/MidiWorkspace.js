@@ -423,7 +423,7 @@ export default function MidiWorkspace(props) {
     return <ReactFlowProvider><MidiGraph {...props} /></ReactFlowProvider>;
 }
 
-function MidiGraph({ api = getMidiClient(),
+function MidiGraph({ api = getMidiClient(), onDiagnostics,
     storage = typeof window !== 'undefined' ? window.localStorage : undefined, now: fixedNow }) {
     const [midi, setMidi] = useState(null);
     const [error, setError] = useState('');
@@ -601,8 +601,8 @@ function MidiGraph({ api = getMidiClient(),
         midiPortUsageTags(port, { ...midi, configuration: { ...configuration, routes }, engineClock }, monitorPorts.map(item => item.id))]));
     const flowNodes = visibleNodes.map((node, index) => ({
         id: node.id, type: 'midi', ariaLabel: `MIDI device ${node.label}`,
-        position: layout[node.id] || (index === 0 ? { x: 340, y: 20 } :
-            { x: index % 2 ? 20 : 660, y: 20 + Math.floor((index - 1) / 2) * 240 }),
+        position: layout[node.id] || (index === 0 ? { x: 400, y: 20 } :
+            { x: index % 2 ? 20 : 780, y: 20 + Math.floor((index - 1) / 2) * 280 }),
         data: { model: node, render: () => <MidiEndpointNode node={node} engineClock={engineClock} clockName={clockName}
             observations={observations} stale={!!readError} now={now} usageByPort={usageByPort} roleOverride={preferences.blocks[node.id]?.role}
             tint={midiPalette(node.kind, preferences.blocks[node.id]?.palette).cable} /> }
@@ -616,10 +616,10 @@ function MidiGraph({ api = getMidiClient(),
             placed: checked ? [...new Set([...current.placed, id])] : current.placed.filter(value => value !== id) }));
         if (checked && !layout[id]) {
             const occupied = flowNodes.map(node => node.position);
-            const taken = pos => occupied.some(point => Math.abs(point.x - pos.x) < 280 && Math.abs(point.y - pos.y) < 220);
+            const taken = pos => occupied.some(point => Math.abs(point.x - pos.x) < 340 && Math.abs(point.y - pos.y) < 270);
             let slot = 0, position;
             do {
-                position = { x: slot % 2 ? 660 : 20, y: 20 + Math.floor(slot / 2) * 240 };
+                position = { x: slot % 2 ? 780 : 20, y: 20 + Math.floor(slot / 2) * 280 };
                 slot++;
             } while (taken(position));
             setLayout(current => ({ ...current, [id]: position }));
@@ -707,7 +707,7 @@ function MidiGraph({ api = getMidiClient(),
         {error && <p className="notice midi-error" role="alert">{error}</p>}
         {midi?.available && midi.error && <p className="notice" role="status">{midi.error}</p>}
         {bridge.enabled && <p className="hint">New connections use audio sync. Synchronized routes need a running audio clock.</p>}
-        <MidiGraphToolbar endpoints={endpoints} onRoutes={() => setDialog({ kind: 'routes' })} profileCount={preferences.profiles.length}
+        <MidiGraphToolbar onDiagnostics={onDiagnostics} endpoints={endpoints} onRoutes={() => setDialog({ kind: 'routes' })} profileCount={preferences.profiles.length}
             onClockSource={midi?.available && !busy ? event => { menuTrigger.current = event.currentTarget; setDialog({ kind: 'clock-source' }); } : null}
             onClocks={midi?.available && !busy ? event => { menuTrigger.current = event.currentTarget; setDialog({ kind: 'clock-outputs' }); } : null}
             onProfiles={event => { menuTrigger.current = event.currentTarget; setDialog({ kind: 'profiles' }); }} onToggle={toggleEndpoint} onRefresh={refresh}
