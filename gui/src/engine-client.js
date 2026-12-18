@@ -73,7 +73,7 @@ export const apiConsoleClient = {
 
 const midiClient = {
     getMidi: () => window.vasio.getMidi(),
-    clockTrace: cursor => window.vasio.clockTrace(cursor),
+    clockTrace: (cursor, input1) => window.vasio.clockTrace(cursor, input1),
     observeMidi: (ports, after) => window.vasio.observeMidi(ports, after),
     replaceMidiConfiguration: configuration => window.vasio.replaceMidiConfiguration(configuration),
     setMidiClock: settings => window.vasio.setMidiClock(settings),

@@ -6,6 +6,20 @@ Afficher un appareil ne crée aucune connexion. Si Ableton envoie directement à
 
 Le moteur relie des ports MIDI 1.0 entre eux, comme un patch bay matériel. Il s'appuie sur **Windows MIDI Services** (préversion 12) mais reste **exclusivement MIDI 1.0** : seuls les appareils MIDI 1.0 sont listés, les endpoints MIDI 2.0 sont ignorés, et seuls les messages MIDI 1.0 circulent. ASIO ne transporte pas le MIDI : ces ports sont distincts du pilote audio.
 
+## Renoise → TimoxVasio → TD-3
+
+1. Dans Renoise, envoyez l’horloge et le transport au port TimoxVasio. Dans **MIDI endpoints**, affichez la TD-3. Réglez-la sur la synchronisation externe correspondant au câble utilisé.
+2. Si **From apps** est déjà relié à l’entrée de la TD-3, gardez ce câble. Clic droit, **Connection properties…**, puis **Clock + transport** pour envoyer les impulsions et les commandes de lecture uniquement. Ce préréglage remplace le filtre du câble. Si vous transmettez aussi des notes, conservez leurs cases cochées. Le générateur **MIDI clock** est indépendant.
+3. Pour utiliser le générateur, retirez d’abord l’horloge du trajet direct. Reliez **From apps** à **Clock in**, confirmez, puis **Clock out** à l’entrée de la TD-3. Vérifiez le choix du transport. Relancez la lecture depuis Renoise. Aucun retour MIDI depuis la TD-3 n’est nécessaire.
+
+**F8** donne la cadence à 24 impulsions par noire. **Start** (FA) demande un départ au début, **Continue** (FB) une reprise et **Stop** (FC) un arrêt. La lecture démarre à l’impulsion suivante. **Song Position** (F2) transmet une position par unités de six impulsions si le récepteur la prend en charge. Des BPM égaux ne garantissent pas le même pas.
+
+### Mesurer un changement de tempo
+
+Sur le câble, ouvrez **Measure BPM change…** par clic droit. Pour mesurer aussi le son, activez l’entrée physique 1 de la SSL et jouez une note courte par double croche, sans glissé. Chaque attaque doit dépasser environ −30 dBFS après 8 ms sous −40 dBFS. Lancez le test, restez trois secondes à 120 BPM puis passez à 128 BPM en une fois.
+
+Les deux délais partent de la première impulsion dont l’intervalle a changé. La sortie MIDI indique l’heure programmée ou la soumission immédiate acceptée. Le retour audio inclut l’attente du pas, la synthèse et la capture. Un tiret indique une mesure indisponible. Le test ne mesure pas un décalage de phase constant.
+
 ## TimoxVasio dans Windows
 
 Le module MIDI optionnel publie un seul périphérique bidirectionnel **TimoxVasio** via le transport Virtual Device de Windows MIDI Services. Les cartes audio et MIDI partagent une horloge de référence. Le périphérique reste enregistré tant que le module fonctionne, même sans route. La visibilité dans chaque application reste à vérifier sous Windows.
@@ -62,7 +76,7 @@ Le routage s'exécute sur les threads de réception de Windows MIDI Services, ja
 
 Les cartes MIDI et audio restent séparées. Seule la référence temporelle passe du moteur audio au MIDI. Démarrez ASIO sur la carte de votre choix. Dans MIDI, ouvrez **Detect MIDI clocks…** pour écouter les entrées MIDI 1.0 partagées ou déjà ouvertes. Choisissez une source active dont le tempo est mesuré, cochez les sorties puis cliquez sur **Route corrected clock**. Fermer la fenêtre libère l’écoute temporaire. Les routes et moniteurs déjà actifs sont conservés.
 
-Chaque nouvelle liaison transporte uniquement MIDI Clock (F8, 24 ticks par noire). Vérifiez qu’une autre application n’envoie pas déjà son horloge à la sortie. Si une liaison existe, utilisez les propriétés du câble. La source conserve un seul historique temporel pour tous les participants. Chaque tick reçoit une position en échantillons et une échéance communes, y compris pour une sortie qui rejoint le groupe en cours de jeu. Un redémarrage de l’horloge réinitialise cet historique. La latence physique des appareils et des câbles peut encore varier.
+Vérifiez le choix entre F8 seul et F8 avec transport. Vérifiez qu’une autre application n’envoie pas déjà son horloge à la sortie. Si une liaison existe, utilisez les propriétés du câble. La source conserve un seul historique temporel pour tous les participants. Chaque tick reçoit une position en échantillons et une échéance communes, y compris pour une sortie qui rejoint le groupe en cours de jeu. Un redémarrage de l’horloge réinitialise cet historique. La latence physique des appareils et des câbles peut encore varier.
 
 Pour simuler une source, choisissez **Clock out · Internal** en mode manuel puis **Route engine clock**. Réglez le tempo et commandez le démarrage ou l’arrêt depuis le bloc TimoxVasio. Le générateur suit la référence active et fonctionne aussi avec l’horloge logicielle. Ajouter une liaison ne démarre pas le générateur.
 

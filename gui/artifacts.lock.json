@@ -73,7 +73,7 @@
     },
     {
       "path": "api/schemas/api-v1.json",
-      "sha256": "606a0a57944bc861ffd2b5222ba4c8da4a00cca284bc36f0311501b0b053e778"
+      "sha256": "93b0b8fd5be305285576ddcf46a64f4a9191ef907edd2a5b2b3e54610a5606a8"
     }
   ],
   "release": {

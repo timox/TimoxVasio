@@ -30,6 +30,11 @@ export function selectedMidiMessages(messages) {
 
 export const passesClock = route => selectedMidiMessages(route.messages).has('clock') !== (route.action === 'deny');
 
+export function passesTransport(route) {
+    const types = selectedMidiMessages(route.messages);
+    return ['start', 'continue', 'stop'].every(id => types.has(id) !== (route.action === 'deny'));
+}
+
 export function ruleSummary(route) {
     const types = selectedMidiMessages(route.messages);
     if (types.size === MESSAGE_CATEGORIES.length) return 'All messages';
@@ -134,7 +139,7 @@ export function midiPortUsageTags(port, midi, monitoredIds = []) {
     }
     const clock = midi?.engineClock || configuration.engineClock || {};
     if (clock.source === port.id && (isMixxxClock(clock.mode) || ['midi-clock', 'mixxx-link'].includes(clock.mode))) add('clock-input',
-        clock.mode !== 'midi-clock' ? 'Mixxx beats' : 'Timox · Clock input',
+        clock.mode !== 'midi-clock' ? 'Mixxx beats' : 'Feeds Clock in',
         isMixxxClock(clock.mode) ? 'Mixxx MIDI for light note 50 drives Clock out using ASIO.'
         : clock.mode === 'mixxx-link' ? 'Expects Mixxx MIDI for light notes 50 and 52. MIDI Clock ticks are ignored by Link.'
             : 'Selected external tempo and transport source for the engine.', 'source');
