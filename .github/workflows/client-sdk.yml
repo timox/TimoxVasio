@@ -49,6 +49,18 @@ jobs:
           node-version: 22
       - name: Build SDK ZIP and rebuild both examples from the archive
         run: ./scripts/build-client-sdk.ps1 -Destination "$PWD/build/sdk-release"
+      - name: Build the optional MIDI backend from the extracted SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/microsoft/MIDI/releases/download/inbox-preview-11/Windows.Devices.Midi2.0.99.92-preview.11.nupkg -o build/midi-sdk.zip
+          echo "13afc6e6da2adac309ab8c174352f46f1c0ebe2d79e65475bd6274defb73df74  build/midi-sdk.zip" | sha256sum -c -
+          cmake -E chdir build cmake -E tar xf midi-sdk.zip ref/native/Windows.Devices.Midi2.winmd
+          source_dir="build/client-distribution/$GITHUB_SHA/sdk-stage-$GITHUB_SHA/verify/sdk/client"
+          cppwinrt=$(find '/c/Program Files (x86)/Windows Kits/10/bin' -ipath '*/x64/cppwinrt.exe' | sort -V | tail -1)
+          test -f "$cppwinrt"
+          cmake -S "$source_dir" -B build/sdk-midi -A x64 -DTIMOX_CLIENT_MIDI=ON "-DTIMOX_CPPWINRT=$(cygpath -m "$cppwinrt")" "-DTIMOX_MIDI2_WINMD=$(pwd -W)/build/ref/native/Windows.Devices.Midi2.winmd"
+          cmake --build build/sdk-midi --config Release --target timoxvasio_midi_client
       - uses: actions/upload-artifact@v4
         with:
           name: TimoxVasio-client-SDK
