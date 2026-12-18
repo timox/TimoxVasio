@@ -38,6 +38,8 @@ Sélectionnez le module MIDI à l’installation de TimoxVasio. Les deux console
 | `show midi-clock` | Horloge MIDI et référence temporelle audio |
 | `show midi-config` | Configuration complète réutilisable |
 
+Pour générer les F8 depuis Mixxx avec ASIO, utilisez `midi clock {"source":"mixxx:midi:port:1:timox-bridge"}` puis routez `midi:clock:engine` vers les sorties voulues. Le préfixe `mixxx-sync:` active aussi la publication Link. Ces mêmes objets JSON sont acceptés par la commande d’horloge du SDK et par `/api/v1/midi/clock`.
+
 Ces lectures ne démarrent aucune capture. Dans **TimoxConsole**, vous pouvez aussi modifier le tempo avec `midi clock {"bpm":125}`, lancer ou arrêter le générateur avec `midi clock {"transport":"start"}` ou `midi clock {"transport":"stop"}`, et gérer l’apprentissage avec `midi learn {"slot":"start","action":"cancel"}`.
 
 En mode non interactif, transmettez le JSON sur l’entrée standard. Exemple PowerShell pour changer le tempo et exporter la configuration en UTF-8.

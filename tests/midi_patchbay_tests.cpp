@@ -637,6 +637,78 @@ bool testEngineClockFollowsTheSoundCard() {
     return true;
 }
 
+bool testMixxxClock(const std::string& mode) {
+    gSteadyNs = 1'000'000'000;
+    SimulatedCard card;
+    card.Begin(gSteadyNs);
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    MidiPatchbay bay(std::make_unique<FakeBackend>(state), tempStore("mixxx-clock.json"));
+    bay.SetTimeSourcesForTesting(fakeSteadyNs, fakeUnixMs);
+    bay.SetTimebaseForTesting(&card.timebase);
+    CHECK(bay.Start().success);
+    MidiPatchbayConfiguration config;
+    config.routes.push_back({"clock", "midi:clock:engine", "midi:port:1:usb-synth"});
+    CHECK(bay.Apply(config).success);
+    CHECK(bay.SetEngineClock({}, "", mode + ":midi:port:1:usb-keys").success);
+    CHECK(!bay.SetEngineClock(125., "").success);
+    const auto keys = cookieOf(state, "usb-keys");
+    const auto pump = [&](std::int64_t ns) {
+        gSteadyNs = ns;
+        card.Advance(ns);
+        bay.PumpClock(ns);
+    };
+    const std::uint32_t beat = 0x209F3264u, release = 0x209F3200u, tempo = 0x209F344Fu;
+    const auto first = gSteadyNs;
+    pump(first);
+    state.handler(keys, &beat, 1, first);
+    pump(first + 1'000'000);
+    state.handler(keys, &release, 1, first + 100'000'000);
+    state.handler(keys, &tempo, 1, first + 100'000'000);
+    pump(first + 100'000'000);
+    CHECK(state.sent.empty());
+    const auto interval = 462'250'000LL;
+    const auto second = first + interval;
+    state.handler(keys, &beat, 1, second);
+    pump(second + 2'000'000);
+    auto snapshot = bay.Snapshot();
+    CHECK(snapshot.engineClock.locked && snapshot.engineClock.running && snapshot.engineClock.mode == mode);
+    CHECK(std::abs(snapshot.engineClock.bpm - 60e9 / interval) < 0.001);
+    CHECK(snapshot.engineClock.linkPeers == 0);
+    for (int i = 3; i <= 460; ++i) {
+        if (i == 100) CHECK(bay.Apply(snapshot.configuration).success);
+        pump(second + i * 1'000'000LL);
+    }
+    CHECK(state.sent.size() == 24);
+    for (int i = 0; i < 24; ++i) {
+        CHECK(state.sent[i].second[0] == 0x10F80000u);
+        if (i) CHECK(std::abs(state.sentAt[i] - (second + i * interval / 24)) < 12'000);
+    }
+    const auto third = second + interval;
+    state.handler(keys, &beat, 1, third);
+    pump(third);
+    const auto before = state.sent.size();
+    pump(third + 250'000'000);
+    CHECK(state.sent.size() <= before + 2);
+    for (auto i = before; i < state.sent.size(); ++i) CHECK(state.sentAt[i] >= gSteadyNs);
+    const auto stalled = state.sent.size();
+    pump(third + 2 * interval);
+    CHECK(!bay.Snapshot().engineClock.running && state.sent.size() == stalled);
+    card.timebase.End();
+    state.handler(keys, &beat, 1, gSteadyNs);
+    bay.PumpClock(gSteadyNs);
+    gSteadyNs += interval;
+    state.handler(keys, &beat, 1, gSteadyNs);
+    bay.PumpClock(gSteadyNs);
+    CHECK(state.sent.size() == stalled && bay.Snapshot().engineClock.waitingForReferenceClock);
+    card.Begin(gSteadyNs);
+    pump(gSteadyNs + 5'000'000);
+    CHECK(state.sent.size() == stalled);
+    CHECK(bay.SetEngineClock({}, "", "").success);
+    CHECK(!bay.Snapshot().engineClock.running);
+    return true;
+}
+
 bool testEngineClockCanFollowExternalMidiClock() {
     gSteadyNs = 1'000'000'000;
     SimulatedCard card;
@@ -1321,7 +1393,9 @@ int main() {
     ok &= testClockIsToldApartFromActivity();
     ok &= testEngineClockFollowsTheSoundCard();
     ok &= testEngineClockCanFollowExternalMidiClock();
+    ok &= testMixxxClock("mixxx");
 #ifdef TIMOX_TEST_MIDI_LINK
+    ok &= testMixxxClock("mixxx-sync");
     ok &= testIntegratedLinkModes();
 #endif
     ok &= testMidiLearnCapturesMultipleClockSignals();

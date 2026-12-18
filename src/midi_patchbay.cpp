@@ -561,6 +561,22 @@ std::string Encode(const MidiPatchbayConfiguration& configuration) {
 }
 }
 
+namespace {
+bool mixxxClock(const std::string& mode) {
+    return mode == "mixxx" || mode == "mixxx-sync";
+}
+
+// The input callback publishes just the newest beat. Only PumpClock reads
+// and advances the subdivision, including across routing-table edits.
+struct MixxxClock {
+    std::atomic<std::int64_t> incoming{0};
+    std::int64_t beat = 0;
+    std::int64_t interval = 0;
+    std::uint64_t generation = 0;
+    int tick = 24;
+};
+}
+
 struct MidiPatchbay::Runtime {
     std::shared_ptr<MidiRoutingGraph> graph;
     std::unordered_map<std::uint64_t, std::size_t> sourceIndices;  // by sourceKey(cookie, group)
@@ -570,8 +586,9 @@ struct MidiPatchbay::Runtime {
     std::vector<std::string> portIds;
 #ifdef TIMOX_MIDI_LINK
     std::shared_ptr<MidiLinkSession> linkSession;
-    std::optional<std::size_t> mixxxIndex;
 #endif
+    std::optional<std::size_t> mixxxIndex;
+    std::shared_ptr<MixxxClock> mixxx;
     std::optional<std::size_t> externalClockIndex;
     std::map<std::string, MidiClockLearnBinding> learnBindings;
     std::unordered_map<std::uint64_t, std::size_t> sourceCookies;
@@ -688,15 +705,15 @@ bool MidiPatchbay::Validate(const MidiPatchbayConfiguration& configuration, std:
         return false;
     }
     if (configuration.engineClockMode != "manual" && configuration.engineClockMode != "midi-clock" &&
-        configuration.engineClockMode != "midi-learn"
+        configuration.engineClockMode != "midi-learn" && configuration.engineClockMode != "mixxx"
 #ifdef TIMOX_MIDI_LINK
-        && configuration.engineClockMode != "link" && configuration.engineClockMode != "mixxx-link"
+        && configuration.engineClockMode != "mixxx-sync" && configuration.engineClockMode != "link" && configuration.engineClockMode != "mixxx-link"
 #endif
     ) {
         error = "Unsupported MIDI clock mode";
         return false;
     }
-    if (configuration.engineClockMode == "midi-clock" || configuration.engineClockMode == "mixxx-link") {
+    if (mixxxClock(configuration.engineClockMode) || configuration.engineClockMode == "midi-clock" || configuration.engineClockMode == "mixxx-link") {
         std::uint8_t group = 0;
         std::string endpoint;
         const bool mixxxVirtual = configuration.engineClockMode == "mixxx-link" &&
@@ -930,7 +947,7 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
                 wantedEndpoints.insert(present.at(portId).endpointId);
         }
     }
-    if (configuration.engineClockMode == "midi-clock" || configuration.engineClockMode == "mixxx-link") {
+    if (mixxxClock(configuration.engineClockMode) || configuration.engineClockMode == "midi-clock" || configuration.engineClockMode == "mixxx-link") {
         const auto source = present.find(configuration.engineClockSource);
         if (!usable(configuration.engineClockSource, true))
             return {false, "The external MIDI clock source is not available"};
@@ -1075,7 +1092,7 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
         runtime->targets[binding.second].boundCounters = runtime->counters[binding.first].get();
     for (const auto& route : configuration.routes) runtime->routeIds.push_back(route.id);
     runtime->portIds = ports;
-    if (configuration.engineClockMode == "midi-clock" || configuration.engineClockMode == "mixxx-link") {
+    if (mixxxClock(configuration.engineClockMode) || configuration.engineClockMode == "midi-clock" || configuration.engineClockMode == "mixxx-link") {
         const auto source = std::find(ports.begin(), ports.end(), configuration.engineClockSource);
         if (source != ports.end()) runtime->externalClockIndex = static_cast<std::size_t>(source - ports.begin());
         else { rollback(); return {false, "The external MIDI clock source is not available"}; }
@@ -1086,15 +1103,18 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
         if (source != ports.end()) runtime->externalClockIndex = static_cast<std::size_t>(source - ports.begin());
         else { rollback(); return {false, "The MIDI Learn beat source is not available"}; }
     }
+    const bool sameClock = runtime_ && configuration_.engineClockMode == configuration.engineClockMode &&
+        configuration_.engineClockSource == configuration.engineClockSource;
+    if (mixxxClock(configuration.engineClockMode) || configuration.engineClockMode == "mixxx-link") {
+        runtime->mixxxIndex = runtime->externalClockIndex;
+        runtime->externalClockIndex.reset();
+        if (mixxxClock(configuration.engineClockMode))
+            runtime->mixxx = sameClock ? runtime_->mixxx : std::make_shared<MixxxClock>();
+    }
 #ifdef TIMOX_MIDI_LINK
-    if (configuration.engineClockMode == "link" || configuration.engineClockMode == "mixxx-link") {
-        if (configuration.engineClockMode == "mixxx-link") {
-            runtime->mixxxIndex = runtime->externalClockIndex;
-            runtime->externalClockIndex.reset();
-        }
-        if (runtime_ && configuration_.engineClockMode == configuration.engineClockMode &&
-            configuration_.engineClockSource == configuration.engineClockSource)
-            runtime->linkSession = runtime_->linkSession;
+    if (configuration.engineClockMode == "link" || configuration.engineClockMode == "mixxx-link" ||
+        configuration.engineClockMode == "mixxx-sync") {
+        if (sameClock) runtime->linkSession = runtime_->linkSession;
         if (!runtime->linkSession) {
             try { runtime->linkSession = std::make_shared<MidiLinkSession>(configuration.engineClockBpm, clockThreadEnabled_); }
             catch (const std::exception& e) { rollback(); return {false, e.what()}; }
@@ -1131,12 +1151,12 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
     endpointErrors_ = std::move(errors);
     {
         std::lock_guard<std::mutex> clockLock(clockMutex_);
-        if (configuration.engineClockMode != configuration_.engineClockMode) {
+        if (!sameClock) {
             clockRunning_ = false;
             clockTransport_.clear();
             clockWaiting_ = false;
         }
-        clockBpm_ = configuration.engineClockBpm;
+        if (!sameClock || !mixxxClock(configuration.engineClockMode)) clockBpm_ = configuration.engineClockBpm;
     }
     configuration_ = configuration;
     if (configuration.engineClockMode != "midi-clock" && configuration.engineClockMode != "midi-learn") {
@@ -1194,9 +1214,16 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
             pendingLearn_ = learnBinding(runtime.portIds[sourceIndex], words[0]);
     }
     if (!mappedGroup) return; // Learn can identify a legacy endpoint even when its UMP group is misdeclared.
+    if (runtime.mixxxIndex == sourceIndex) {
+        if (runtime.mixxx) {
+            // MIDI for light: note-on 50, velocity 100, any channel on the chosen group.
+            if ((words[0] & 0xF0F0FFFFu) == 0x20903264u)
+                runtime.mixxx->incoming.store(eventNs, std::memory_order_relaxed);
+        }
 #ifdef TIMOX_MIDI_LINK
-    if (runtime.mixxxIndex == sourceIndex) runtime.linkSession->receiveMixxx(words[0], eventNs);
+        else runtime.linkSession->receiveMixxx(words[0], eventNs);
 #endif
+    }
     if (runtime.externalClockIndex && *runtime.externalClockIndex == sourceIndex && mappedGroup) {
         const auto status = midi_ump::Type(words[0]) == 0x1 ? static_cast<int>((words[0] >> 16) & 0xFF) : 0;
         const auto lastSent = sourceCounters->lastClockSentSteadyNs.load(std::memory_order_relaxed);
@@ -1275,6 +1302,51 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
         runtime = runtime_;
     }
     if (!runtime || !backend_) return;
+    if (runtime->mixxx) {
+        auto& clock = *runtime->mixxx;
+        const auto beat = clock.incoming.load(std::memory_order_relaxed);
+        const bool asio = mapping.referenceRunning && mapping.source == AudioTimebaseSource::Asio;
+        if (clock.generation != mapping.generation || !asio) {
+            clock.generation = mapping.generation;
+            clock.tick = 24; // never replay a subdivision after an audio restart
+        }
+        if (beat > clock.beat && beat <= hostNs) {
+            const auto delta = beat - clock.beat;
+            // Accept the same 20–300 BPM range as the engine. A gap requires
+            // two fresh beats instead of interpreting a loss as half tempo.
+            if (!clock.beat || delta >= 200'000'000) {
+                clock.interval = clock.beat && delta <= 3'000'000'000 &&
+                    (!clock.interval || delta <= clock.interval * 3 / 2) ? delta : 0;
+                clock.beat = beat;
+                clock.tick = asio && clock.interval ? 0 : 24;
+                if (clock.interval) {
+                    clockBpm_ = 60'000'000'000.0 / clock.interval;
+#ifdef TIMOX_MIDI_LINK
+                    if (runtime->linkSession) runtime->linkSession->publishBeat(beat, clockBpm_);
+#endif
+                }
+            }
+        }
+        clockRunning_ = clock.interval && hostNs - clock.beat < clock.interval * 3 / 2;
+        clockWaiting_ = !asio;
+        if (!clockRunning_ || !asio || clock.tick == 24) return;
+        const double start = mapping.CardSeconds(clock.beat);
+        const double step = (mapping.CardSeconds(clock.beat + clock.interval) - start) / 24.0;
+        // A new beat owns exactly one quarter note. Skip expired ticks in
+        // one step. The initial pulse may be sent immediately on receipt.
+        const auto elapsed = hostNs - clock.beat;
+        if (elapsed > clock.interval / 48)
+            clock.tick = std::max(clock.tick, static_cast<int>((elapsed * 24 + clock.interval - 1) / clock.interval));
+        while (clock.tick < 24) {
+            const auto frame = std::round((start + clock.tick * step) * mapping.nominalRate);
+            const auto at = mapping.HostNs(frame / mapping.nominalRate);
+            if (at > hostNs + kLookaheadNs) break;
+            EmitEngineClock(*runtime, 0x10F80000u, at > hostNs ? at : 0);
+            ++clockTicks_;
+            ++clock.tick;
+        }
+        return;
+    }
 #ifdef TIMOX_MIDI_LINK
     if (runtime->linkSession) {
         auto& session = *runtime->linkSession;
@@ -1355,9 +1427,10 @@ MidiApplyResult MidiPatchbay::SetEngineClock(std::optional<double> bpm, const st
         next.engineClockSource = *source;
         next.engineClockMode = source->empty() ? "manual" : "midi-clock";
         if (*source == "link") { next.engineClockMode = "link"; next.engineClockSource.clear(); }
-        if (startsWith(*source, "mixxx-link:")) {
-            next.engineClockMode = "mixxx-link";
-            next.engineClockSource = source->substr(11);
+        if (startsWith(*source, "mixxx:") || startsWith(*source, "mixxx-sync:") || startsWith(*source, "mixxx-link:")) {
+            const auto separator = source->find(':');
+            next.engineClockMode = source->substr(0, separator);
+            next.engineClockSource = source->substr(separator + 1);
         }
         const auto applied = ApplyLocked(next);
         if (!applied.success) return applied;
@@ -1374,6 +1447,8 @@ MidiApplyResult MidiPatchbay::SetEngineClock(std::optional<double> bpm, const st
         }
         return {true, {}};
     }
+    if (mixxxClock(configuration_.engineClockMode) && (bpm || !transport.empty()))
+        return {false, "Tempo and ticks follow Mixxx beats"};
     if ((configuration_.engineClockMode == "link" || configuration_.engineClockMode == "mixxx-link") && (bpm || !transport.empty()))
         return {false, "Tempo and ticks are controlled by the selected Link bridge"};
     if (configuration_.engineClockMode != "manual" && !transport.empty())
@@ -1661,6 +1736,10 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot(const std::map<std::string, std::uin
         snapshot.engineClock.locked = snapshot.engineClock.linkPeers > 0;
     }
 #endif
+    if (mixxxClock(configuration_.engineClockMode)) {
+        snapshot.engineClock.waitingForReferenceClock = !mapping.referenceRunning || mapping.source != AudioTimebaseSource::Asio;
+        snapshot.engineClock.locked = clockRunning_;
+    }
     snapshot.engineClock.learnedSignals = configuration_.engineClockLearn;
     {
         std::lock_guard<std::mutex> learnLock(learnMutex_);

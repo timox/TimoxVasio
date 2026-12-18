@@ -23,7 +23,9 @@ Le module MIDI optionnel publie un seul périphérique bidirectionnel **TimoxVas
 - **External MIDI Clock (F8)** suit les ticks du port sélectionné. Choisissez TimoxVasio si Traktor y envoie ses ticks. Pour transmettre directement ces ticks, choisissez ce port dans **Detect MIDI clocks…**.
 - **Internal** utilise le tempo manuel. La référence audio cadence le générateur.
 
-Si Mixxx utilise le script **MIDI for light**, activez Beat et BPM puis choisissez **Compatibility → Mixxx MIDI for light → Ableton Link** et son entrée. Les notes 50 et 52 alimentent Link. **Clock out** reste arrêté dans ce mode. Si Mixxx envoie des F8, choisissez **External MIDI Clock**. [Détails sur les horloges](MIDI_REALTIME.md).
+**Mixxx · MIDI for light** fournit une horloge MIDI sans participant Link. Dans Mixxx, envoyez la sortie du script à TimoxVasio et activez **Beat**. Démarrez ASIO. Dans **Clock source…**, choisissez **Mixxx · MIDI for light** puis l’entrée TimoxVasio. Dans **Detect MIDI clocks…**, sélectionnez **Clock out · Mixxx**, cochez les destinations et validez. La carte affiche le tempo après deux battements. L’option **Also share tempo and beat phase with Ableton Link** est désactivée par défaut.
+
+Le mode historique **Compatibility → Mixxx MIDI for light → Ableton Link** publie uniquement vers Link avec Beat et BPM. Il laisse **Clock out** arrêté. [Détails sur les horloges](MIDI_REALTIME.md).
 
 **Incoming MIDI Clock (F8)** affiche les ports qui reçoivent des ticks, leur tempo et les applications que Windows signale comme connectées. Un PID identifie un processus connecté. Il ne prouve pas que ce processus émet les ticks. Pour isoler la source, désactiver la sortie Sync d’une seule application à la fois et vérifier si les ticks cessent. Cette manipulation interrompt l’horloge concernée. La faire hors session. **Detect MIDI clocks…** écoute aussi les entrées partagées pendant le diagnostic.
 

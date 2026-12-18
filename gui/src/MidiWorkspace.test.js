@@ -656,3 +656,39 @@ test('Link can route Clock out without starting transport or selecting a MIDI in
         expect(api.setMidiClock).not.toHaveBeenCalled();
     } finally { await view.unmount(); }
 });
+
+test.each([false, true])('Mixxx is an ASIO clock with optional Link publishing (%s)', async publish => {
+    const state = document_({ virtualPorts: [], routes: [] }, {
+        referenceClock: { source: 'asio', nominalSampleRate: 48000 },
+        engineClock: { mode: 'manual', bpm: 120, running: false }
+    });
+    const api = fakeApi(state);
+    const view = await mount(api);
+    try {
+        await act(async () => getByRole(view.container, 'button', { name: 'Clock source…' }).click());
+        const dialog = within(document.querySelector('[role="dialog"]'));
+        await act(async () => Simulate.change(dialog.getByRole('combobox'), { target: { value: 'mixxx' } }));
+        const link = dialog.getByRole('checkbox', { name: /Ableton Link/ });
+        expect(link.checked).toBe(false);
+        expect(dialogButton('Save').disabled).toBe(true);
+        if (publish) await act(async () => link.click());
+        await act(async () => Simulate.change(dialog.getByRole('combobox', { name: 'MIDI input' }),
+            { target: { value: 'midi:port:1:timox-bridge' } }));
+        await act(async () => dialogButton('Save').click());
+        expect(api.setMidiClock).toHaveBeenCalledWith({ source: (publish ? 'mixxx-sync:' : 'mixxx:') + 'midi:port:1:timox-bridge' });
+    } finally { await view.unmount(); }
+});
+
+test('Mixxx runs without Link peers and sends ticks through Clock out', async () => {
+    const state = document_({ virtualPorts: [], routes: [
+        { id: 'to-drum-machine', source: 'midi:clock:engine', destination: 'midi:port:2:usb', messages: ['clock'] }
+    ] }, { engineClock: { mode: 'mixxx-sync', source: 'midi:port:1:timox-bridge', running: true, bpm: 129.8, linkPeers: 0 } });
+    const view = await mount(fakeApi(state));
+    try {
+        const panel = getByRole(view.container, 'region', { name: 'MIDI clock paths' });
+        expect(panel.textContent).toContain('Mixxx · TimoxVasio → Clock out');
+        expect(panel.textContent).toContain('129.8 BPM');
+        expect(panel.textContent).toContain('UM-ONE Out');
+        expect(panel.textContent).not.toContain('Waiting for a Link peer');
+    } finally { await view.unmount(); }
+});
