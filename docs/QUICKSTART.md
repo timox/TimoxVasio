@@ -24,9 +24,9 @@ La compilation produit `build_driver_110/Release/TimoxVasio.dll` et `build_codex
 
 Dans un terminal administrateur :
 
-```powershell
+```cmd
 .\install\build_and_install.bat
-pwsh -NoProfile -File .\install\register_drivers.ps1 list
+.\install\register_drivers.cmd list
 ```
 
 Le nom enregistré attendu est `TimoxVasio`. Pour vérifier COM sans démarrer de flux audio :

@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.20)
+project(TimoxWindows LANGUAGES CXX)
+add_executable(TimoxWindows main.cpp)
+target_compile_features(TimoxWindows PRIVATE cxx_std_17)
+target_compile_definitions(TimoxWindows PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE _WIN32_WINNT=0x0A00)
+target_include_directories(TimoxWindows PRIVATE ../../include ../../vendor)
+target_link_libraries(TimoxWindows PRIVATE bcrypt wintrust crypt32 advapi32 user32 shell32 ole32 uuid)
+set_property(TARGET TimoxWindows PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

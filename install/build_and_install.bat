@@ -121,7 +121,7 @@ echo.
 
 :: Enregistrement des drivers
 echo [INFO] Enregistrement de TimoxVasio...
-powershell -ExecutionPolicy Bypass -File install\register_drivers.ps1 install
+call install\register_drivers.cmd install
 
 if %errorlevel% neq 0 (
     echo [ERREUR] Enregistrement échoué

@@ -24,9 +24,9 @@ The outputs are `build_driver_110/Release/TimoxVasio.dll` and `build_codex_110/R
 
 In an administrator terminal:
 
-```powershell
+```cmd
 .\install\build_and_install.bat
-pwsh -NoProfile -File .\install\register_drivers.ps1 list
+.\install\register_drivers.cmd list
 ```
 
 The registered ASIO name should be `TimoxVasio`. To probe COM without starting audio:

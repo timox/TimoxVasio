@@ -1,0 +1,221 @@
+#include "module_hash.h"
+#include <tlhelp32.h>
+#include <wincrypt.h>
+#include <wintrust.h>
+#include <softpub.h>
+#include <shlobj.h>
+#include <iostream>
+#include <set>
+#include <nlohmann/json.hpp>
+
+namespace fs = std::filesystem;
+using Json = nlohmann::json;
+
+struct Handle {
+    HANDLE h;
+    explicit Handle(HANDLE value) : h(value) {}
+    Handle(const Handle&) = delete;
+    ~Handle() { if (h && h != INVALID_HANDLE_VALUE) CloseHandle(h); }
+};
+
+static bool same(const std::wstring& a, const std::wstring& b) {
+    return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_EQUAL;
+}
+
+template<class Visit>
+static void enumerate(Visit visit) {
+    Handle snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
+    PROCESSENTRY32W entry{};
+    entry.dwSize = sizeof(entry);
+    if (!Process32FirstW(snapshot.h, &entry)) throw std::runtime_error("Cannot list Windows processes.");
+    do { visit(entry.th32ProcessID, entry.szExeFile); }
+    while (Process32NextW(snapshot.h, &entry));
+    if (GetLastError() != ERROR_NO_MORE_FILES) throw std::runtime_error("Incomplete Windows process list.");
+}
+
+static fs::path imagePath(HANDLE process) {
+    std::wstring path(32768, 0);
+    DWORD length = static_cast<DWORD>(path.size());
+    if (!QueryFullProcessImageNameW(process, 0, path.data(), &length)) return {};
+    path.resize(length);
+    return path;
+}
+
+static void stopTarget(HANDLE process, DWORD timeout) {
+    if (WaitForSingleObject(process, 0) == WAIT_OBJECT_0) return;
+    if (!TerminateProcess(process, 1) && WaitForSingleObject(process, 0) != WAIT_OBJECT_0)
+        throw std::runtime_error("Cannot stop process.");
+    if (WaitForSingleObject(process, timeout) != WAIT_OBJECT_0)
+        throw std::runtime_error("Process did not exit in time.");
+}
+
+constexpr DWORD stopAccess = PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE | PROCESS_TERMINATE;
+
+static void stopInstalled(const fs::path& root) {
+    if (!root.is_absolute() || !fs::is_regular_file(root / L"TimoxVasio.exe"))
+        throw std::runtime_error("Invalid installation directory.");
+    const fs::path targets[] = {
+        L"TimoxVasio.exe", L"bin\\TimoxConsole.exe", L"resources\\backend\\TimoxVirtualAsioEngine.exe",
+        L"resources\\backend\\midi\\TimoxMidiModule.exe", L"resources\\backend\\PwarAsioClient.exe",
+        L"resources\\ssl12\\TimoxSsl12Module.exe"
+    };
+    enumerate([&](DWORD pid, const wchar_t* name) {
+        for (const auto& target : targets) {
+            if (!same(target.filename().native(), name)) continue;
+            Handle process(OpenProcess(stopAccess, FALSE, pid));
+            if (!process.h && GetLastError() == ERROR_INVALID_PARAMETER) return;
+            const auto actual = imagePath(process.h);
+            if (actual.empty()) {
+                if (WaitForSingleObject(process.h, 0) == WAIT_OBJECT_0) return;
+                throw std::runtime_error("Cannot identify installation process.");
+            }
+            if (same(actual.native(), (root / target).lexically_normal().native()))
+                stopTarget(process.h, 8000);
+        }
+    });
+}
+
+static bool signedBySsl(const fs::path& file, HANDLE handle) {
+    if (handle == INVALID_HANDLE_VALUE) return false;
+    WINTRUST_FILE_INFO info{};
+    info.cbStruct = sizeof(info);
+    info.pcwszFilePath = file.c_str();
+    info.hFile = handle;
+    WINTRUST_DATA data{};
+    data.cbStruct = sizeof(data);
+    data.dwUIChoice = WTD_UI_NONE;
+    data.dwUnionChoice = WTD_CHOICE_FILE;
+    data.pFile = &info;
+    data.dwStateAction = WTD_STATEACTION_VERIFY;
+    data.dwProvFlags = WTD_CACHE_ONLY_URL_RETRIEVAL;
+    GUID policy = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    bool valid = false;
+    if (WinVerifyTrust(nullptr, &policy, &data) == ERROR_SUCCESS) {
+        auto provider = WTHelperProvDataFromStateData(data.hWVTStateData);
+        auto signer = provider ? WTHelperGetProvSignerFromChain(provider, 0, FALSE, 0) : nullptr;
+        if (signer && signer->csCertChain) {
+            wchar_t publisher[256]{};
+            const auto length = CertGetNameStringW(signer->pasCertChain[0].pCert, CERT_NAME_ATTR_TYPE, 0,
+                const_cast<char*>(szOID_COMMON_NAME), publisher, 256);
+            valid = length > 1 && wcscmp(publisher, L"Solid State Logic UK Ltd") == 0;
+        }
+    }
+    data.dwStateAction = WTD_STATEACTION_CLOSE;
+    WinVerifyTrust(nullptr, &policy, &data);
+    return valid;
+}
+
+static fs::path sslDirectory() {
+    wchar_t value[32768]{};
+    DWORD size = sizeof(value);
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run",
+            L"SSL360Core", RRF_RT_REG_SZ, nullptr, value, &size) == ERROR_SUCCESS) {
+        std::wstring raw(value);
+        if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"') raw = raw.substr(1, raw.size()-2);
+        const fs::path file(raw);
+        if (file.is_absolute() && file.root_name().native().size() == 2 &&
+            raw.find_first_of(L"\"\r\n") == std::wstring::npos && same(file.filename().native(), L"SSL360Core.exe"))
+            return file.parent_path();
+    }
+    PWSTR programs = nullptr;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_ProgramFiles, 0, nullptr, &programs)))
+        throw std::runtime_error("Cannot locate Program Files.");
+    fs::path directory(programs);
+    CoTaskMemFree(programs);
+    return directory / L"Solid State Logic" / L"SSL 360";
+}
+
+static HANDLE lockFile(const fs::path& path) {
+    return CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+}
+
+static void launch(const fs::path& file, bool hidden, Json& result) {
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    if (hidden) startup.dwFlags = STARTF_USESHOWWINDOW;
+    PROCESS_INFORMATION process{};
+    auto cmd = L"\"" + file.native() + L"\"";
+    if (!CreateProcessW(file.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr,
+                        file.parent_path().c_str(), &startup, &process))
+        throw std::runtime_error("Could not launch " + file.filename().string());
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    result["events"].push_back({{"level","info"},{"message","Launched " + file.filename().string() +
+        " (PID " + std::to_string(process.dwProcessId) + ")."}});
+}
+
+static BOOL CALLBACK closeWindow(HWND window, LPARAM pid) {
+    DWORD owner = 0;
+    GetWindowThreadProcessId(window, &owner);
+    if (owner == pid && IsWindowVisible(window) && PostMessageW(window, WM_CLOSE, 0, 0)) return FALSE;
+    return TRUE;
+}
+
+static std::set<std::string> sslProcesses(bool stop, Json& result) {
+    DWORD current = 0;
+    if (!ProcessIdToSessionId(GetCurrentProcessId(), &current)) throw std::runtime_error("Unknown Windows session.");
+    std::set<std::string> names;
+    enumerate([&](DWORD pid, const wchar_t* name) {
+        const bool gui = same(name, L"SSL360Gui.exe");
+        if (!gui && !same(name, L"SSL360Core.exe")) return;
+        DWORD session = 0;
+        if (!ProcessIdToSessionId(pid, &session)) {
+            if (GetLastError() == ERROR_INVALID_PARAMETER) return;
+            throw std::runtime_error("Unknown SSL session.");
+        }
+        if (session != current) return;
+        std::string label = gui ? "SSL360Gui.exe" : "SSL360Core.exe";
+        names.insert(label);
+        if (!stop) return;
+        Handle process(OpenProcess(stopAccess, FALSE, pid));
+        if (!process.h && GetLastError() == ERROR_INVALID_PARAMETER) return;
+        const auto path = imagePath(process.h);
+        Handle file(lockFile(path));
+        if (!same(path.filename().native(), name) || !signedBySsl(path, file.h))
+            throw std::runtime_error("Cannot verify SSL publisher for " + label);
+        if (gui && !EnumWindows(closeWindow, pid)) WaitForSingleObject(process.h, 2000);
+        stopTarget(process.h, 2000);
+        result["events"].push_back({{"level","info"},{"message","Stopped " + label + " (PID " + std::to_string(pid) + ")."}});
+    });
+    return names;
+}
+
+static int ssl(const std::wstring& action) {
+    Json result{{"events",Json::array()}, {"started",false}, {"error",nullptr}};
+    try {
+        if (action == L"ssl-stop") sslProcesses(true, result);
+        if (action == L"ssl-start" && sslProcesses(false, result).empty()) {
+            auto directory = sslDirectory();
+            auto core = directory / L"SSL360Core.exe", gui = directory / L"SSL360Gui.exe";
+            Handle coreFile(lockFile(core)), guiFile(lockFile(gui));
+            if (!signedBySsl(core, coreFile.h) || !signedBySsl(gui, guiFile.h))
+                throw std::runtime_error("Missing SSL 360 files or unverified Solid State Logic signature.");
+            launch(core, true, result);
+            launch(gui, false, result);
+            result["started"] = true;
+        }
+    } catch (const std::exception& e) { result["error"] = e.what(); }
+    result["processes"] = sslProcesses(false, result);
+    std::cout << result.dump();
+    return 0;
+}
+
+int wmain(int argc, wchar_t** argv) try {
+    SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (argc < 2) return 2;
+    std::wstring action(argv[1]);
+    if (argc == 2 && (action == L"ssl-status" || action == L"ssl-stop" || action == L"ssl-start"))
+        return ssl(action);
+    if (argc == 3 && action == L"stop-installed") {
+        stopInstalled(argv[2]);
+        return 0;
+    }
+    if (argc == 4 && action == L"check-driver") {
+        std::string hash, error;
+        return hashModule(argv[2], hash, error) && same(std::wstring(hash.begin(), hash.end()), argv[3]) ? 0 : 1;
+    }
+    return 2;
+} catch (const std::exception& e) {
+    std::cerr << e.what();
+    return 1;
+}

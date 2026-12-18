@@ -82,8 +82,8 @@
   ${If} "${INSTALL_ROOT}" != ""
   ${AndIf} ${FileExists} "${INSTALL_ROOT}\TimoxVasio.exe"
     InitPluginsDir
-    File /oname=$PLUGINSDIR\stop-preview-processes.ps1 "${PROJECT_DIR}\assets\stop-preview-processes.ps1"
-    nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\stop-preview-processes.ps1" -InstallRoot "${INSTALL_ROOT}"'
+    File /oname=$PLUGINSDIR\TimoxWindows.exe "${PROJECT_DIR}\native\build\Release\TimoxWindows.exe"
+    nsExec::ExecToLog '"$PLUGINSDIR\TimoxWindows.exe" stop-installed "${INSTALL_ROOT}"'
     Pop $0
     ${If} $0 != 0
       ${IfNot} ${Silent}
@@ -181,8 +181,8 @@
   SetOutPath "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.8"
   ; A byte-identical DLL can stay loaded by audio hosts during a GUI upgrade.
   InitPluginsDir
-  File /oname=$PLUGINSDIR\test-driver-match.ps1 "${PROJECT_DIR}\assets\test-driver-match.ps1"
-  nsExec::ExecToStack /TIMEOUT=15000 '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\test-driver-match.ps1" -DriverPath "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.8\TimoxVasio.dll" -ExpectedSha256 "${TIMOX_DRIVER_SHA256}"'
+  File /oname=$PLUGINSDIR\TimoxWindows.exe "${PROJECT_DIR}\native\build\Release\TimoxWindows.exe"
+  nsExec::ExecToStack /TIMEOUT=15000 '"$PLUGINSDIR\TimoxWindows.exe" check-driver "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.8\TimoxVasio.dll" "${TIMOX_DRIVER_SHA256}"'
   Pop $R0
   Pop $R1
   ${If} $R0 != 0

@@ -13,8 +13,12 @@ test('driver retention requires the exact pinned contents, not a newer timestamp
     const file = path.join(temporary, 'driver.dll');
     fs.writeFileSync(file, 'driver fixture');
     const expected = crypto.createHash('sha256').update('driver fixture').digest('hex');
-    const check = (target, sha) => spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-        '-File', path.join(root, 'assets/test-driver-match.ps1'), '-DriverPath', target, '-ExpectedSha256', sha], { encoding: 'utf8' });
+    const helper = path.join(root, 'native/build/Release/TimoxWindows.exe');
+    const status = spawnSync(helper, ['ssl-status'], { encoding: 'utf8' });
+    assert.equal(status.status, 0, status.stderr);
+    assert.ok(Array.isArray(JSON.parse(status.stdout).processes));
+    assert.equal(spawnSync(helper, ['unknown']).status, 2);
+    const check = (target, sha) => spawnSync(helper, ['check-driver', target, sha], { encoding: 'utf8' });
     const matching = check(file, expected);
     assert.equal(matching.status, 0, matching.stderr || matching.stdout || `Hash check failed for ${file}`);
     assert.equal(check(file, '0'.repeat(64)).status, 1);
@@ -22,7 +26,7 @@ test('driver retention requires the exact pinned contents, not a newer timestamp
     const installer = fs.readFileSync(path.join(root, 'assets/installer.nsh'), 'utf8');
     const lock = JSON.parse(fs.readFileSync(path.join(root, 'artifacts.lock.json')));
     assert.ok(installer.includes(lock.release.driver.sha256));
-    assert.match(installer, /test-driver-match\.ps1/);
+    assert.match(installer, /check-driver/);
 });
 
 test('installer bundles and conditionally removes only its ASIO registration', () => {
@@ -30,16 +34,19 @@ test('installer bundles and conditionally removes only its ASIO registration', (
     const lock = JSON.parse(fs.readFileSync(path.join(root, 'artifacts.lock.json'), 'utf8'));
     const driver = lock.artifacts.find(item => item.path === 'artifacts/driver/TimoxVasio.dll');
     const installer = fs.readFileSync(path.join(root, 'assets/installer.nsh'), 'utf8');
-    const stopScript = fs.readFileSync(path.join(root, 'assets/stop-preview-processes.ps1'), 'utf8');
+    const stopScript = fs.readFileSync(path.join(root, 'native/main.cpp'), 'utf8');
     const hash = crypto.createHash('sha256').update(fs.readFileSync(path.join(root, driver.path))).digest('hex');
 
     assert.equal(driver.sha256, hash);
     assert.match(installer, /artifacts\\driver\\TimoxVasio\.dll/);
     assert.match(installer, /VirtualASIO\\1\.2\.8\\TimoxVasio\.dll/);
     assert.match(installer, /\$R0 == "\$PROGRAMFILES64\\Steinberg\\VirtualASIO\\1\.2\.8\\TimoxVasio\.dll"/);
-    assert.match(installer, /stop-preview-processes\.ps1/);
-    assert.match(stopScript, /\[string\]::Equals\(\$process\.Path, \$expectedPath/);
-    assert.doesNotMatch(stopScript, /\.Modules\b|\$StopAllTimox/);
+    assert.match(installer, /TimoxWindows\.exe" stop-installed/);
+    assert.match(stopScript, /same\(actual.native\(\), \(root \/ target\)/);
+    for (const file of ['assets/installer.nsh', 'electron/ssl360-processes.js', 'package.json',
+        '../install/Installer TimoxVasio.bat', '../install/register_drivers.cmd']) {
+        assert.doesNotMatch(fs.readFileSync(path.join(root, file), 'utf8'), /powershell|pwsh|\.ps1/i);
+    }
     assert.match(installer, /!insertmacro stopInstalledTimox "\$perMachineInstallationFolder"/);
     assert.match(installer, /!insertmacro stopInstalledTimox "\$INSTDIR"/);
     assert.match(stopScript, /TimoxVirtualAsioEngine\.exe/);
@@ -102,4 +109,35 @@ test('virtual sound card runs the pinned, signed USBip installer only when missi
     assert.match(installer, /FileWrite \$R6 '\{"enabled":false\}/);
     const build = fs.readFileSync(path.join(root, '../scripts/build-unified-preview.ps1'), 'utf8');
     assert.match(build, /fetch-usbip-win2\.ps1[\s\S]*'run', 'dist'/);
+});
+
+test('standalone driver registration preserves other drivers', { skip: process.platform !== 'win32' }, t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'Timox driver '));
+    const key = 'HKCU\\Software\\TimoxTest-' + crypto.randomUUID();
+    const reg = (...args) => spawnSync('reg.exe', [...args, '/reg:64'], { encoding: 'utf8' });
+    t.after(() => {
+        reg('delete', key, '/f');
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+    const source = fs.readFileSync(path.join(__dirname, '../../install/register_drivers.cmd'), 'utf8')
+        .replaceAll('HKLM\\SOFTWARE', key)
+        .replace(/^set "dll=.*$/m, 'set "dll=%~dp0TimoxVasio.dll"');
+    assert.doesNotMatch(source, /HKLM|HKEY_LOCAL_MACHINE/i);
+    assert.ok(source.includes('set "dll=%~dp0TimoxVasio.dll"'));
+    fs.writeFileSync(path.join(dir, 'test.cmd'), source);
+    const run = action => spawnSync('cmd.exe', ['/d', '/c', 'test.cmd', action], { cwd: dir, encoding: 'utf8' });
+    const exists = suffix => reg('query', key + suffix).status === 0;
+    for (const name of ['Other', 'VASIO1']) assert.equal(reg('add', key + '\\ASIO\\' + name, '/f').status, 0);
+    assert.equal(run('install').status, 1);
+    assert.ok(exists('\\ASIO\\VASIO1'));
+    fs.writeFileSync(path.join(dir, 'TimoxVasio.dll'), 'fixture');
+    for (const action of ['install', 'install', 'list']) {
+        const result = run(action);
+        assert.equal(result.status, 0, result.stderr);
+        if (action === 'list') assert.match(result.stdout, /TimoxVasio\.dll/);
+    }
+    assert.ok(!exists('\\ASIO\\VASIO1'));
+    assert.equal(run('uninstall').status, 0);
+    assert.ok(!exists('\\ASIO\\TimoxVasio'));
+    assert.ok(exists('\\ASIO\\Other'));
 });

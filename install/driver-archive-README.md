@@ -9,4 +9,4 @@ This archive contains the x64 ASIO driver, its installer, and the license. It do
 
 The 1.2.8 driver is installed at `C:\Program Files\Steinberg\VirtualASIO\1.2.8\TimoxVasio.dll`. An older DLL may remain on disk while it is open; the ASIO registration points to version 1.2.8.
 
-To verify registration, run `register_drivers.ps1 list` in PowerShell. To remove it, run `register_drivers.ps1 uninstall` as administrator.
+To verify registration, run `register_drivers.cmd list` in Command Prompt. To remove it, run `register_drivers.cmd uninstall` as administrator.

@@ -44,9 +44,9 @@ La sonde audio vérifie également les index de canaux bas, élevés et clairsem
 
 Pour installer sur cette machine, voir `INSTALL.md`. Pour lister ou désinstaller l’entrée du produit :
 
-```powershell
-pwsh -NoProfile -File .\install\register_drivers.ps1 list
-pwsh -NoProfile -File .\install\register_drivers.ps1 uninstall
+```cmd
+.\install\register_drivers.cmd list
+.\install\register_drivers.cmd uninstall
 ```
 
 ## État de validation
