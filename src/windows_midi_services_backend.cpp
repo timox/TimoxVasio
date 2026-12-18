@@ -15,6 +15,10 @@ std::unique_ptr<MidiBackend> CreateWindowsMidiServicesBackend(std::string& unava
 // (Tools 0.99.94-preview.12, Transports 1.0.43-preview.12). The using
 // directives below are the only place to change if a later SDK renames them.
 #include <windows.h>
+#ifdef TIMOX_MIDI_GROUPS
+#include "midi_groups.h"
+#include "midi_service.h"
+#endif
 
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -181,7 +185,7 @@ public:
                 endpoints.clear();
                 for (const auto& item : published_) {
                     const auto& device = item.second;
-                    MidiEndpointInfo endpoint{item.first, device.name, "Virtual", {{0, device.name, true, true}}};
+                    MidiEndpointInfo endpoint{item.first, device.name, "Virtual", device.ports};
                     endpoint.supportsMultiClient = true;
                     endpoint.applicationEndpointId = utf8(MidiVirtualDeviceManager::GetAssociatedClientEndpointDeviceId(
                         device.plugin.AssociationId()));
@@ -390,6 +394,7 @@ private:
 
     struct PublishedDevice {
         std::string name;
+        std::vector<Midi1PortInfo> ports;
         MidiVirtualDevice plugin{nullptr};
         MidiEndpointConnection connection{nullptr};
     };
@@ -405,17 +410,34 @@ private:
         info.SupportsMidi10Protocol(true);
         info.SupportsMidi20Protocol(false);
         info.HasStaticFunctionBlocks(true);
-        info.DeclaredFunctionBlockCount(1);
+        std::vector<Midi1PortInfo> ports{{0, name, true, true}};
+#ifdef TIMOX_MIDI_GROUPS
+        if (const auto local = _wgetenv(L"LOCALAPPDATA"); local && *local && id == "timox-bridge") {
+            try {
+                ports = timoxMidiGroups(std::filesystem::path(local) / L"TimoxVasio" / L"midi-groups.json");
+            } catch (const std::exception&) {
+                publicationError_ = "Invalid midi-groups.json. Check MIDI ports in TimoxVasio.";
+                return;
+            }
+            if (ports.size() > 1 && !midi_service::allowVirtualDevice()) {
+                publicationError_ = "Virtual MIDI groups suspended on this Windows build. Check Windows Update (Microsoft MIDI #1047).";
+                return;
+            }
+        }
+#endif
+        info.DeclaredFunctionBlockCount(static_cast<std::uint8_t>(ports.size()));
         MidiVirtualDeviceCreationConfig config(wide(name), L"MIDI bridge", L"TimoxVasio", info);
         config.CreateOnlyUmpEndpoints(false);
-        MidiFunctionBlock block{};
-        block.Number(0);
-        block.Name(wide(name));
-        block.IsActive(true);
-        block.Direction(MidiFunctionBlockDirection::Bidirectional);
-        block.FirstGroup(MidiGroup(std::uint8_t{0}));
-        block.GroupCount(1);
-        config.FunctionBlocks().Append(block);
+        for (const auto& port : ports) {
+            MidiFunctionBlock block{};
+            block.Number(port.group);
+            block.Name(wide(port.name));
+            block.IsActive(true);
+            block.Direction(MidiFunctionBlockDirection::Bidirectional);
+            block.FirstGroup(MidiGroup(port.group));
+            block.GroupCount(1);
+            config.FunctionBlocks().Append(block);
+        }
         publicationError_ = "Could not publish " + name + " in Windows MIDI Services";
         auto plugin = MidiVirtualDeviceManager::CreateVirtualDevice(config);
         if (!plugin) return;
@@ -427,7 +449,7 @@ private:
             return;
         }
         // Keep the device registered even when no route or monitor is subscribed.
-        published_.emplace(id, PublishedDevice{name, plugin, connection});
+        published_.emplace(id, PublishedDevice{name, std::move(ports), plugin, connection});
         publicationError_.clear();
     }
 

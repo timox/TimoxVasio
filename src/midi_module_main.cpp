@@ -1,6 +1,9 @@
 #include <httplib.h>
 #include <nlohmann/json.hpp>
 #include "midi_module.h"
+#ifdef TIMOX_MIDI_GROUPS
+#include "midi_service.h"
+#endif
 #include "midi_patchbay.h"
 #include "windows_midi_services_backend.h"
 #include "engine_diagnostics.h"

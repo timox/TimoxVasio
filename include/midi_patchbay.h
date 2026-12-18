@@ -112,6 +112,7 @@ struct MidiPortStatus {
     std::int64_t lastActivityUnixMs = 0;
     std::uint64_t clockTicks = 0;
     std::int64_t lastClockUnixMs = 0;
+    std::int64_t lastLightBeatUnixMs = 0;
     bool clockRunning = false;     // a tick arrived less than 1 s ago
     double clockBpm = 0;           // 0 = not measured yet (needs 2 ticks)
     bool clockEchoSuspected = false;  // the engine also sends clock to this port

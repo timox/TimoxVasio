@@ -257,7 +257,7 @@ struct MidiPatchbay::PortCounters {
     std::atomic<std::uint64_t> activity{0};
     std::atomic<std::int64_t> lastActivityUnixMs{0};
     std::atomic<std::uint64_t> clockTicks{0};
-    std::atomic<std::int64_t> lastClockUnixMs{0};
+    std::atomic<std::int64_t> lastClockUnixMs{0}, lastLightBeatUnixMs{0};
     std::atomic<std::int64_t> lastClockSteadyNs{0};
     // Last tick arrivals in sound card seconds; the tempo is a linear fit over
     // them (two beats), which removes most arrival jitter.
@@ -1270,7 +1270,10 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
             pendingLearn_ = learnBinding(runtime.portIds[sourceIndex], words[0]);
     }
     if (!mappedGroup) return; // Learn can identify a legacy endpoint even when its UMP group is misdeclared.
-    const bool mixxxBeat = runtime.mixxxIndex == sourceIndex && (words[0] & 0xF0F0FFFFu) == 0x20903264u;
+    // A matching note identifies a format, never the sending application.
+    const bool lightBeat = (words[0] & 0xF0F0FFFFu) == 0x20903264u;
+    if (lightBeat) sourceCounters->lastLightBeatUnixMs.store(wall, std::memory_order_relaxed);
+    const bool mixxxBeat = runtime.mixxxIndex == sourceIndex && lightBeat;
     if ((mixxxBeat || isClockTick(words[0])) && runtime.probe.active(steady))
         runtime.probe.record({sourceIndex, sourceIndex, eventNs, steady, mixxxBeat, true, false});
     if (runtime.mixxxIndex == sourceIndex) {
@@ -1768,6 +1771,7 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot(const std::map<std::string, std::uin
         status.activity = c.activity.load(std::memory_order_relaxed);
         status.lastActivityUnixMs = c.lastActivityUnixMs.load(std::memory_order_relaxed);
         status.clockTicks = c.clockTicks.load(std::memory_order_relaxed);
+        status.lastLightBeatUnixMs = c.lastLightBeatUnixMs.load(std::memory_order_relaxed);
         status.lastClockUnixMs = c.lastClockUnixMs.load(std::memory_order_relaxed);
         const auto lastTick = c.lastClockSteadyNs.load(std::memory_order_relaxed);
         status.clockRunning = lastTick != 0 && now - lastTick <= kClockTimeoutNs;

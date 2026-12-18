@@ -97,7 +97,7 @@ export function midiEndpointBadge(node, roleOverride) {
 const isEngineClient = client => /^timox(?:virtualasioengine|midimodule)(?:\.exe)?$/i.test((client.processName || '').split(/[\\/]/).pop());
 
 // Windows reports sessions per endpoint. There is no sender PID in a MIDI packet.
-export function midiClockApps(port, clock) {
+export function midiClockApps(port, clock, shared = false) {
     const clients = port.clients || [];
     const apps = new Map();
     for (const client of clients) {
@@ -110,7 +110,7 @@ export function midiClockApps(port, clock) {
     const sessions = [...apps.values()];
     const names = sessions.map(({ label, pid }) => pid ? `${label} (PID ${pid})` : label).join(', ') || 'No external app reported';
     const only = sessions.length === 1 ? sessions[0] : null;
-    const candidate = port.id === TIMOX_PORT && clock?.running && !clock.echoSuspected &&
+    const candidate = !shared && port.id === TIMOX_PORT && clock?.running && !clock.echoSuspected &&
         clients.length === port.activeClients && only?.pid > 0 && only.name && !/^midisrv(?:\.exe)?$/i.test(only.name)
         ? only.name.replace(/\.exe$/i, '') : null;
     return { names, candidate };
@@ -260,16 +260,21 @@ export function referenceClockLabel(referenceClock) {
 export const TIMOX_PORT = 'midi:port:1:timox-bridge';
 export const liveMidiPort = port => port.kind === 'port' && port.online && port.transport !== 'BLOOP';
 
+export const isTimoxPort = port => port.id === TIMOX_PORT || port.endpointId === 'timox-bridge';
+
 export function midiMap(ports) {
-    const app = ports.find(port => port.id === TIMOX_PORT && liveMidiPort(port));
+    const apps = ports.filter(port => isTimoxPort(port) && liveMidiPort(port)).sort((a, b) => a.group - b.group);
     const clock = ports.find(port => port.id === ENGINE_CLOCK_PORT);
-    const router = { id: MIDI_ROUTER_NODE, kind: 'router', label: 'TimoxVasio', online: !!app, ports: [] };
-    if (app?.destination) router.ports.push({ id: app.id, name: 'To apps', side: 'destination', portRef: app });
-    if (app?.source) router.ports.push({ id: app.id, name: 'From apps', side: 'source', portRef: app });
+    const router = { id: MIDI_ROUTER_NODE, kind: 'router', label: 'TimoxVasio', online: apps.length > 0, ports: [] };
+    for (const app of apps) {
+        const name = app.id === TIMOX_PORT ? '' : app.name.replace(/^TimoxVasio /, '');
+        if (app.destination) router.ports.push({ id: app.id, name: name || 'To apps', side: 'destination', portRef: app });
+        if (app.source) router.ports.push({ id: app.id, name: name || 'From apps', side: 'source', portRef: app });
+    }
     if (clock) router.ports.push({ id: clock.id, name: 'Clock out', side: 'source', portRef: clock });
     const devices = new Map();
     for (const port of ports) {
-        if (!liveMidiPort(port) || port.id === TIMOX_PORT || (!port.source && !port.destination)) continue;
+        if (!liveMidiPort(port) || isTimoxPort(port) || (!port.source && !port.destination)) continue;
         const key = port.endpointId || port.id;
         if (!devices.has(key)) devices.set(key, { id: deviceNodeId(key), kind: 'device',
             label: port.endpointName || port.name || key, resourceId: key, ports: [] });

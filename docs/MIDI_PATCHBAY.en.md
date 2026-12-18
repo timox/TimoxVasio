@@ -19,6 +19,13 @@ F8 carries 24 ticks per quarter note. Start (FA) restarts from the beginning and
 
 Right-click the cable and choose **Measure BPM change…**. Enable physical SSL input 1 for the audio test. Play one short note per sixteenth without slides, above −30 dBFS after 8 ms below −40 dBFS. Start the test, hold 120 BPM for three seconds and switch directly to 128 BPM. Estimates start at the first changed tick interval. MIDI shows accepted scheduling or immediate submission time. Audio includes step timing, synthesis and capture. A dash means unavailable. This test does not measure constant phase offset.
 
+## Isolate Mixxx on a dedicated port
+
+1. In **MIDI**, right-click **TimoxVasio** and choose **MIDI ports and groups…**. Enter `Mixxx` and click **Add port**. Group 1 keeps its connections. Each addition creates a group with one MIDI 1.0 input and output on the same device, up to 16 groups. Additions are permanent in this interface.
+2. Close MIDI apps, restart the engine and reopen the apps. If Windows is flagged as incompatible, update Windows before adding groups (Microsoft MIDI #1047).
+3. In Mixxx, send **MIDI for light** to the Mixxx group output and enable **Beat**. Reserve this port for Mixxx. Right-click the TimoxVasio block and choose **Monitor TimoxVasio Mixxx…**. Start playback, then stop it.
+4. **MIDI for light · Beat** indicates a Note On 50 at velocity 100 received within the past 3.5 seconds. The **F8** counter may remain empty. If only other messages arrive, check the script's Beat setting. The badge identifies the message and group. Another application can send the same note on that port.
+
 ## TimoxVasio in Windows
 
 The optional MIDI module publishes one bidirectional **TimoxVasio** device through the Windows MIDI Services Virtual Device transport. Audio and MIDI have separate maps and share the reference clock. The device remains registered while the module is running, even without routes. Verify visibility in the target application on Windows.
@@ -42,7 +49,7 @@ The previous **Compatibility → Mixxx MIDI for light → Ableton Link** mode pu
 
 **Incoming MIDI Clock (F8)** shows the ports receiving ticks, their tempo and the applications Windows reports as connected. A PID identifies a connected process. It cannot prove which process sends ticks. Outside a live session, disable one application's Sync output at a time and check whether ticks stop. This interrupts the affected clock. **Detect MIDI clocks…** also listens on shared inputs during the scan.
 
-On the TimoxVasio virtual port, **Likely F8 source** identifies a single external application when sessions are reported and no echo is suspected. The Windows protocol manager is excluded. This remains an inference.
+With a single TimoxVasio group, **Likely F8 source** identifies a single external application when sessions are reported and no echo is suspected. The Windows protocol manager is excluded. This remains an inference.
 
 ## Routes and filters
 

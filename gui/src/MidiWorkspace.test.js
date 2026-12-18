@@ -790,3 +790,26 @@ test('a direct clock cannot double an engine clock already sent to the same hard
         expect(getByRole(view.container, 'alert').textContent).toContain('already has a clock');
     } finally { await view.unmount(); }
 });
+
+test('named groups stay on TimoxVasio and a Beat does not require F8', async () => {
+    const state = document_({ virtualPorts: [], routes: [] }, { supportsMidiGroups: true });
+    const main = state.ports.find(p => p.endpointId === 'timox-bridge');
+    main.group = 1;
+    state.ports.push({ ...main, id: 'midi:port:2:timox-bridge', group: 2, name: 'TimoxVasio Mixxx',
+        clock: { running: false, lastLightBeatUnixMs: NOW - 50 } });
+    const api = fakeApi(state);
+    api.getMidiGroups = jest.fn(async () => ['Mixxx']);
+    api.saveMidiGroups = jest.fn(async () => {});
+    const view = await mount(api);
+    try {
+        const router = view.container.querySelector('[data-flow-node="midi-router"]');
+        expect(router.textContent).toContain('MIDI for light · Beat');
+        expect(router.textContent).toContain('Mixxx');
+        await choose(router, 'MIDI ports and groups…');
+        const dialog = within(document.querySelector('[role="dialog"]'));
+        await act(async () => Simulate.change(dialog.getByRole('textbox'), { target: { value: 'Renoise' } }));
+        await act(async () => dialogButton('Add port').click());
+        expect(api.saveMidiGroups).toHaveBeenCalledWith(['Mixxx', 'Renoise']);
+        expect(dialog.getByRole('status').textContent).toContain('restart');
+    } finally { await view.unmount(); }
+});
