@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { engineClient } from './engine-client';
 
-const help = '? · show state · show devices · show routes · show midi · show midi-routes · show midi-clock · show midi-config · diagnose · clear';
+const help = '? · show state · show devices · show routes · show midi · show midi-routes · show midi-clock · show midi-config · diagnose · diagnose midi · clear';
 
 export default function DiagnosticTerminal({ driverId, resetLabel, locked, manageEngine }) {
     const [lines, setLines] = useState([]);
     const [input, setInput] = useState('');
+    const [exporting, setExporting] = useState(false);
     const [busy, setBusy] = useState('');
     const [confirm, setConfirm] = useState(false);
     const [tested, setTested] = useState(null);
@@ -15,6 +16,16 @@ export default function DiagnosticTerminal({ driverId, resetLabel, locked, manag
     const available = driverId && !driverId.startsWith('wasapi-');
     const write = (...entries) => setLines(old => [...old, ...entries].slice(-100));
     useEffect(() => { log.current.scrollTop = log.current.scrollHeight; }, [lines, busy]);
+
+    const exportLogs = async () => {
+        setExporting(true);
+        try {
+            const result = await engineClient.exportLogs();
+            if (result) write({ text: `Exported ${result.count} log files and MIDI diagnostic · ${result.path}`, kind: 'success' });
+        } catch (error) {
+            write({ text: error.message, kind: 'error' });
+        } finally { setExporting(false); }
+    };
 
     const run = async (text, action) => {
         const command = text.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -41,6 +52,9 @@ export default function DiagnosticTerminal({ driverId, resetLabel, locked, manag
             } else if (/^show (state|devices|routes|midi|midi-routes|midi-clock|midi-config)$/.test(command)) {
                 write({ text: await engineClient.diagnosticShow(command.slice(5)) });
                 return;
+            } else if (command === 'diagnose midi') {
+                write({ text: await engineClient.diagnoseMidi() });
+                return;
             } else if (command !== 'diagnose') {
                 throw new Error('Unknown command. Type ? for help.');
             }
@@ -63,6 +77,9 @@ export default function DiagnosticTerminal({ driverId, resetLabel, locked, manag
             <button type="button" disabled={!!busy} onClick={() => run('show devices')}>Show devices</button>
             <button type="button" disabled={!!busy} onClick={() => run('show routes')}>Show routes</button>
             <button type="button" disabled={!!busy} onClick={() => run('show midi')}>Show MIDI</button>
+            <button type="button" disabled={!!busy} onClick={() => run('diagnose midi')}>Diagnose MIDI</button>
+            <button type="button" disabled={exporting} onClick={exportLogs}>
+                {exporting ? 'Exporting logs…' : 'Export logs…'}</button>
             <button type="button" disabled={!!busy || !lines.length} onClick={() => run('clear')}>Clear</button>
         </div>
         <div className="diagnostic-screen">

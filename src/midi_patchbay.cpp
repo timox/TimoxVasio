@@ -851,13 +851,15 @@ static void removeLegacyVirtualPorts(MidiPatchbayConfiguration& config) {
     }
 }
 
-MidiApplyResult MidiPatchbay::Start() {
+MidiApplyResult MidiPatchbay::Start(const MidiProgress& progress) {
     std::lock_guard<std::mutex> lock(controlMutex_);
     if (!backend_) return {false, unavailableReason_};
     endpoints_.clear();
     enumerationError_.clear();
+    if (progress) progress(MidiStage::Enumerate);
     if (!backend_->Enumerate(endpoints_, enumerationError_)) endpoints_.clear();
 
+    if (progress) progress(MidiStage::Load);
     MidiPatchbayConfiguration loaded;
     std::error_code code;
     if (!storePath_.empty() && std::filesystem::exists(storePath_, code)) {
@@ -882,6 +884,7 @@ MidiApplyResult MidiPatchbay::Start() {
             if (!Save(loaded, error)) return {false, error};
         }
     }
+    if (progress) progress(MidiStage::Apply);
     auto result = ApplyLocked(loaded);
     if (!result.success) configuration_ = loaded;  // keep it visible so it can be corrected
     if (clockThreadEnabled_ && !clockThread_.joinable()) {

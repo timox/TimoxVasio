@@ -60,16 +60,27 @@ int wmain(int argc, wchar_t** argv) {
     std::filesystem::path store;
     if (const auto local = _wgetenv(L"LOCALAPPDATA"); local && *local)
         store = std::filesystem::path(local) / L"TimoxVasio" / L"midi-patchbay.json";
-    std::string reason;
-    auto backend = CreateWindowsMidiServicesBackend(reason, true);
-    MidiPatchbay patchbay(std::move(backend), store, reason, MidiPatchbay::Ports::ExistingOnly);
     MidiCommands commands;
-    commands.midi = &patchbay;
-    commands.configureMidiRoutes();
     std::string error;
     if (!store.empty()) commands.diagnostics.Initialize((store.parent_path() / L"logs" / L"midi").wstring(), error);
-    const auto started = patchbay.Start();
-    if (!started.success) commands.diagnostics.Write(EngineDiagnostics::Level::Error, "midi", started.error);
+    const auto report = [&](MidiStage stage) {
+        channel->stage.store(stage);
+        commands.diagnostics.Write(EngineDiagnostics::Level::Info, "midi", midiStageLabel(stage));
+    };
+    report(MidiStage::Service);
+    std::string reason;
+    auto backend = CreateWindowsMidiServicesBackend(reason, true, report);
+    MidiPatchbay patchbay(std::move(backend), store, reason, MidiPatchbay::Ports::ExistingOnly);
+    commands.midi = &patchbay;
+    commands.configureMidiRoutes();
+    const auto started = patchbay.Start(report);
+    if (!started.success) {
+        commands.diagnostics.Write(EngineDiagnostics::Level::Error, "midi", started.error);
+        // Immutable once ready is published. Keep the patchbay accessible for repairs.
+        const char* message = started.error.size() < sizeof(channel->startupError)
+            ? started.error.c_str() : "MIDI startup failed. See the MIDI log for details.";
+        strcpy_s(channel->startupError, message);
+    } else report(MidiStage::Ready);
     channel->ready.store(true);
     while (WaitForMultipleObjects(2, events, FALSE, INFINITE) == WAIT_OBJECT_0 + 1 && !channel->stopping.load()) {
         commands.Dispatch(*channel);
