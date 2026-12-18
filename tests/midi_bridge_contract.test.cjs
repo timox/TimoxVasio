@@ -54,3 +54,11 @@ test('route filters accept only explicit allow or deny actions', () => {
         assert.equal(validate(config), action === 'allow' || action === 'deny');
     }
 });
+
+test('Mixxx clock configuration supports ASIO alone or ASIO with Link', () => {
+    for (const mode of ['mixxx', 'mixxx-sync', 'mixxx-link']) {
+        const config = configuration();
+        config.engineClock = { mode, source: 'midi:port:1:timox-bridge', bpm: 120 };
+        assert.equal(validate(config), true, JSON.stringify(validate.errors));
+    }
+});

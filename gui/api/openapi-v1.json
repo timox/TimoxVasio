@@ -206,7 +206,7 @@
                   },
                   "source": {
                     "type": "string",
-                    "description": "Empty selects manual BPM. A native MIDI port selects external MIDI Clock. Use link for Ableton Link to MIDI Clock, or mixxx-link:<native port id> to publish Mixxx MIDI for light beats and tempo to Link."
+                    "description": "Empty selects manual BPM. A native MIDI port selects external MIDI Clock. Use mixxx:<native port id> for MIDI for light beats to ASIO-timed F8, mixxx-sync:<native port id> to also publish to Link, link for Ableton Link to MIDI Clock, or mixxx-link:<native port id> to publish Mixxx MIDI for light beats and tempo to Link."
                   },
                   "transport": {
                     "enum": [

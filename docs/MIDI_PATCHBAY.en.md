@@ -23,7 +23,9 @@ To create a route without drawing a cable, open **MIDI routing table…**, choos
 - **External MIDI Clock (F8)** follows the selected input. Choose TimoxVasio if Traktor sends ticks there. To forward those ticks directly, select that input in **Detect MIDI clocks…**.
 - **Internal** uses the manual tempo. The audio reference paces the generator.
 
-For the Mixxx **MIDI for light** script, enable Beat and BPM and select **Compatibility → Mixxx MIDI for light → Ableton Link** and its input. Notes 50 and 52 feed Link. **Clock out** stays off in this mode. If Mixxx sends F8, choose **External MIDI Clock**.
+**Mixxx · MIDI for light** provides MIDI Clock without a Link peer. In Mixxx, send the script output to TimoxVasio and enable **Beat**. Start ASIO. In **Clock source…**, select **Mixxx · MIDI for light** and the TimoxVasio input. In **Detect MIDI clocks…**, choose **Clock out · Mixxx**, select destinations and confirm. The map shows tempo after two beats. **Also share tempo and beat phase with Ableton Link** is off by default.
+
+The previous **Compatibility → Mixxx MIDI for light → Ableton Link** mode publishes Beat and BPM to Link only. **Clock out** stays off in that mode.
 
 **Incoming MIDI Clock (F8)** shows the ports receiving ticks, their tempo and the applications Windows reports as connected. A PID identifies a connected process. It cannot prove which process sends ticks. Outside a live session, disable one application's Sync output at a time and check whether ticks stop. This interrupts the affected clock. **Detect MIDI clocks…** also listens on shared inputs during the scan.
 

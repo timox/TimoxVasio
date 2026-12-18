@@ -1,6 +1,6 @@
 import React from 'react';
 import { Handle, Position } from '@xyflow/react';
-import { clockStateLabel, formatBpm, formatEndpointSummary, isActive, midiClockApps, TIMOX_PORT, midiEndpointBadge, portObservation } from './midi-model';
+import { isMixxxClock, clockStateLabel, formatBpm, formatEndpointSummary, isActive, midiClockApps, TIMOX_PORT, midiEndpointBadge, portObservation } from './midi-model';
 
 export const outHandle = portId => `out:${portId}`;
 export const inHandle = portId => `in:${portId}`;
@@ -54,6 +54,7 @@ export function MidiEndpointNode({ node, engineClock, clockName, observations, s
     const incoming = input && portObservation(input, observations).clock;
     const app = incoming?.running && !stale && midiClockApps(input, incoming);
     const mixxx = engineClock?.mode === 'mixxx-link';
+    const beats = isMixxxClock(engineClock?.mode);
     const link = engineClock?.mode === 'link' || mixxx;
     return <div className="patchbay-interface midi-node" role="group" data-node-id={node.id}
         title={router ? undefined : formatEndpointSummary(node.ports[0]?.portRef)}
@@ -62,8 +63,10 @@ export function MidiEndpointNode({ node, engineClock, clockName, observations, s
         {router && !node.online && <div className="midi-node-summary">Windows MIDI port unavailable</div>}
         {router && engineClock && !mixxx && <div className="midi-node-summary midi-clock-app">{clockName} → Clock out</div>}
         {router && engineClock && <div className="midi-engine-clock-body">
-            {(!link || engineClock.linkPeers > 0) && <><output className="midi-engine-clock-bpm">{(engineClock.bpm ?? 120).toFixed(1)}</output> BPM</>}
+            {(!beats || engineClock.running) && (!link || engineClock.linkPeers > 0) && <><output className="midi-engine-clock-bpm">{(engineClock.bpm ?? 120).toFixed(1)}</output> BPM</>}
             <span className="midi-engine-clock-state">{link && !engineClock.linkPeers ? 'No Link peers'
+                : beats && engineClock.waitingForReferenceClock ? 'Waiting for ASIO'
+                : beats && !engineClock.running ? 'Waiting for Mixxx beats'
                 : mixxx ? 'Link connected' : engineClock.waitingForReferenceClock ? 'Waiting for the reference clock'
                 : engineClock.running ? 'Running' : 'Stopped'}</span>
         </div>}

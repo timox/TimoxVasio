@@ -22,6 +22,14 @@ struct MidiLinkSession {
         if (note == 52) bpmMessage.store(50 + velocity);
     }
 
+    void publishBeat(std::int64_t beatNs, double bpm) {
+        const auto when = std::chrono::microseconds(beatNs / 1000);
+        auto state = link.captureAppSessionState();
+        state.setTempo(bpm, when);
+        state.forceBeatAtTime(std::round(state.beatAtTime(when, 1)), when, 1);
+        link.commitAppSessionState(state);
+    }
+
     void publishMixxx() {
         const auto beat = beatUs.exchange(-1);
         const auto bpm = bpmMessage.exchange(0);

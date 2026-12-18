@@ -256,11 +256,11 @@
           "description": "Started, but the reference clock is not running: no tick is sent until it runs again."
         },
         "mode": {
-          "enum": ["manual", "midi-clock", "midi-learn", "link", "mixxx-link"]
+          "enum": ["manual", "midi-clock", "midi-learn", "link", "mixxx", "mixxx-sync", "mixxx-link"]
         },
         "source": {
           "type": ["string", "null"],
-          "description": "Selected input port in midi-clock or mixxx-link mode."
+          "description": "Selected input port in midi-clock, mixxx, mixxx-sync or mixxx-link mode."
         },
         "linkPeers": {"type": "integer", "minimum": 0},
         "locked": {
@@ -454,7 +454,7 @@
               "default": 120
             },
             "mode": {
-              "enum": ["manual", "midi-clock", "midi-learn", "link", "mixxx-link"],
+              "enum": ["manual", "midi-clock", "midi-learn", "link", "mixxx", "mixxx-sync", "mixxx-link"],
               "default": "manual"
             },
             "source": {

@@ -4,6 +4,7 @@ export const validMidiRoute = (source, destination) => source !== destination &&
     (source.startsWith(BRIDGE_PREFIX) ? destination.startsWith(BRIDGE_PREFIX)
         : destination.startsWith(BRIDGE_PREFIX) ? source === ENGINE_CLOCK_PORT : true);
 
+export const isMixxxClock = mode => mode === 'mixxx' || mode === 'mixxx-sync';
 export const ENGINE_CLOCK_PORT = 'midi:clock:engine';
 export const MIDI_CHANNELS = Array.from({ length: 16 }, (_, index) => index + 1);
 export const MESSAGE_CATEGORIES = [
@@ -132,9 +133,10 @@ export function midiPortUsageTags(port, midi, monitoredIds = []) {
         }
     }
     const clock = midi?.engineClock || configuration.engineClock || {};
-    if (clock.source === port.id && ['midi-clock', 'mixxx-link'].includes(clock.mode)) add('clock-input',
-        clock.mode === 'mixxx-link' ? 'Mixxx beats' : 'Timox · Clock input',
-        clock.mode === 'mixxx-link' ? 'Expects Mixxx MIDI for light notes 50 and 52. MIDI Clock ticks are ignored by Link.'
+    if (clock.source === port.id && (isMixxxClock(clock.mode) || ['midi-clock', 'mixxx-link'].includes(clock.mode))) add('clock-input',
+        clock.mode !== 'midi-clock' ? 'Mixxx beats' : 'Timox · Clock input',
+        isMixxxClock(clock.mode) ? 'Mixxx MIDI for light note 50 drives Clock out using ASIO.'
+        : clock.mode === 'mixxx-link' ? 'Expects Mixxx MIDI for light notes 50 and 52. MIDI Clock ticks are ignored by Link.'
             : 'Selected external tempo and transport source for the engine.', 'source');
     if (clock.mode === 'midi-learn' && Object.values(clock.learnedSignals || configuration.engineClock?.learn || {}).some(signal => signal.port === port.id))
         add('learn', 'Timox · Learn input', 'Input used by the configured MIDI Learn transport bindings.', 'source');

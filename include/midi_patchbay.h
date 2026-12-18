@@ -60,8 +60,8 @@ struct MidiPatchbayConfiguration {
     std::vector<MidiVirtualPortConfig> virtualPorts;
     std::vector<MidiRoute> routes;
     double engineClockBpm = 120.0;  // 20..300; the clock starts stopped
-    std::string engineClockMode = "manual"; // manual or midi-clock
-    std::string engineClockSource;           // source MIDI port for midi-clock mode
+    std::string engineClockMode = "manual";
+    std::string engineClockSource;           // input port for MIDI Clock or Mixxx
     std::map<std::string, MidiClockLearnBinding> engineClockLearn;
 };
 
