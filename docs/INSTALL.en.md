@@ -22,24 +22,15 @@ Options are independent and unchecked on a fresh install. Setup preselects insta
 
 For manual driver installation, extract the `TimoxVasio-Driver-1.2.8.zip` asset from this release and run `Installer TimoxVasio.bat` as administrator.
 
-To register the DLL by hand from the extracted folder, in an administrator PowerShell:
-
-```powershell
-$driverDir = 'C:\Program Files\Steinberg\VirtualASIO\1.2.8'
-New-Item -ItemType Directory -Force -Path $driverDir | Out-Null
-Copy-Item -LiteralPath '.\TimoxVasio.dll' -Destination (Join-Path $driverDir 'TimoxVasio.dll') -Force
-pwsh -NoProfile -File '.\register_drivers.ps1' install -DllDirectory $driverDir
-```
-
 Registration removes only old TimoxVasio and VASIO1–VASIO4 entries; other installed ASIO drivers are left untouched.
 
 ## Verify and start
 
 From the extracted folder (or `install\` in the repository):
 
-```powershell
-pwsh -NoProfile -File .\register_drivers.ps1 list
-Get-ChildItem "C:\Program Files\Steinberg\VirtualASIO\1.2.8\TimoxVasio.dll"
+```cmd
+.\register_drivers.cmd list
+dir "C:\Program Files\Steinberg\VirtualASIO\1.2.8\TimoxVasio.dll"
 ```
 
 The expected driver is `TimoxVasio`. It advertises 256 inputs and 256 outputs; each application only exposes the channels it actually allocates with `createBuffers`.
@@ -48,15 +39,13 @@ Use the [audio assistant](FONCTIONS.en.md) to confirm an ASIO interface or test 
 
 The engine API listens on `127.0.0.1` and announces its port in the `api.ready` event. Closing the interface leaves the engine running. A route saved for an absent application stays in `configuredRoutes` and becomes active in `routes` when its channels open.
 
-In a clone of the repository, `pwsh -NoProfile -File .\tests\verify-installed-stack.ps1` checks the driver registration and the installed engine.
-
 ## Build and install from source
 
 Additional requirements: Visual Studio 2026 with the C++ tools, CMake, and the ASIO SDK in `asiosdk`. The detailed commands are in [BUILD_DRIVERS.en.md](BUILD_DRIVERS.en.md).
 
 From an administrator terminal at the repository root:
 
-```powershell
+```cmd
 .\install\build_and_install.bat
 ```
 
@@ -66,10 +55,10 @@ The engine and the application are built separately: see [BUILD_DRIVERS.en.md](B
 
 ## Uninstall
 
-Uninstalling Setup also removes the driver registration if it still points to its DLL. If an audio application holds the file open, it may remain on disk until the application exits. For a manual install from the archive, in an administrator PowerShell from the extracted folder (or `install\` in the repository):
+Uninstalling Setup also removes the driver registration if it still points to its DLL. If an audio application holds the file open, it may remain on disk until the application exits. For a manual install from the archive, in an administrator command prompt from the extracted folder (or `install\` in the repository):
 
-```powershell
-pwsh -NoProfile -File .\register_drivers.ps1 uninstall
+```cmd
+.\register_drivers.cmd uninstall
 ```
 
 The command removes the ASIO and COM registration. For a manual installation, delete the installed DLL in `C:\Program Files\Steinberg\VirtualASIO\1.2.8\` after closing audio applications. For a Setup installation, uninstall **TimoxVasio** from Windows Settings.

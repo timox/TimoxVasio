@@ -18,7 +18,7 @@ $staging = Join-Path $repo "build\driver-archive\$version"
 New-Item -ItemType Directory -Force -Path $staging | Out-Null
 Copy-Item -LiteralPath $artifact -Destination (Join-Path $staging 'TimoxVasio.dll') -Force
 Copy-Item -LiteralPath (Join-Path $repo 'install\Installer TimoxVasio.bat') -Destination $staging -Force
-Copy-Item -LiteralPath (Join-Path $repo 'install\register_drivers.ps1') -Destination $staging -Force
+Copy-Item -LiteralPath (Join-Path $repo 'install\register_drivers.cmd') -Destination $staging -Force
 $manifest = [ordered]@{
     formatVersion = 1
     repository = $driver.repository
@@ -30,10 +30,13 @@ $manifest = [ordered]@{
 
 $archive = Join-Path $gui "dist\TimoxVasio Driver $version.zip"
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $archive) | Out-Null
-Compress-Archive -LiteralPath (Get-ChildItem -LiteralPath $staging -File | ForEach-Object FullName) -DestinationPath $archive -Force
+$files = 'TimoxVasio.dll', 'Installer TimoxVasio.bat', 'register_drivers.cmd', 'MANIFEST.json'
+Compress-Archive -LiteralPath ($files | ForEach-Object { Join-Path $staging $_ }) -DestinationPath $archive -Force
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [IO.Compression.ZipFile]::OpenRead($archive)
 try {
+    if ($zip.Entries.Count -ne $files.Count) { throw 'Unexpected driver ZIP contents.' }
+    foreach ($name in $files) { if (!$zip.GetEntry($name)) { throw "Missing $name in driver ZIP." } }
     $entry = $zip.GetEntry('TimoxVasio.dll')
     if (-not $entry) { throw 'Driver DLL is missing from the ZIP archive.' }
     $stream = $entry.Open()

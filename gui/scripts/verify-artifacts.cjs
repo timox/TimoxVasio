@@ -57,6 +57,7 @@ function verify(root, packaged = false) {
     }
     if (packaged && lock.release) {
         for (const [source, target] of [
+            ['native/build/Release/TimoxWindows.exe', 'dist/win-unpacked/resources/TimoxWindows.exe'],
             ['artifacts/backend/engine-build.json', 'dist/win-unpacked/resources/backend/engine-build.json'],
             ['artifacts/backend/pwar-build.json', 'dist/win-unpacked/resources/backend/pwar-build.json'],
             ['build/release-manifest.json', 'dist/win-unpacked/resources/release-manifest.json']
