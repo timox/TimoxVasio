@@ -643,11 +643,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
             slot.y += 300;
         flowNodes.push({ id: CLOCK_NODE, type: 'midi', ariaLabel: 'MIDI clock', position: layout[CLOCK_NODE] || slot,
             data: { model: clockNode, render: () => <MidiClockNode clock={engineClock} input={input} name={name}
-                stale={!!readError} busy={busy || !midi?.available} destinations={paths.get(ENGINE_CLOCK_PORT) || []}
-                onSource={() => setDialog({ kind: 'clock-source' })}
-                onOutputs={() => setDialog({ kind: 'clock-outputs', generated: true })}
-                canMeasure={generatedPaths.length > 0 && !readError}
-                onMeasure={() => setDialog({ kind: 'tempo-test' })} /> } });
+                stale={!!readError} destinations={paths.get(ENGINE_CLOCK_PORT) || []} /> } });
     }
     const flowEdges = makeMidiGraphEdges({ reference, routes, portOwner, portById, portLabel, statusById,
         observations, now, blocks: preferences.blocks, cables: preferences.cables });
@@ -795,8 +791,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
                     : engineClock.running ? formatBpm(engineClock) + ' BPM' : 'Stopped'}</span>
                 <span>{engineClock.mode === 'mixxx-link' ? 'Paused routes · ' : '→ '}{paths.get(ENGINE_CLOCK_PORT)?.join(', ') || 'No destinations'}</span>
             </div>}
-            {measurePaths.filter(path => !path.generated).map(path => <button key={path.id} type="button" disabled={busy || !!readError}
-                onClick={() => setDialog({ kind: 'tempo-test', routeId: path.id })}>Measure BPM change · {path.name}…</button>)}
+            {measurePaths.length > 0 && <small>Right-click a clock cable to measure a BPM change.</small>}
             {feedback && <strong role="alert">Possible F8 return to the clock source. Check the device return route.</strong>}
             {!!conflicts.size && <strong role="alert">Multiple F8 routes to {[...conflicts].join(', ')}. Check the MIDI routing table.</strong>}
             {[...paths].map(([id, outputs]) => id !== ENGINE_CLOCK_PORT && !clockInputs.some(port => port.id === id) &&
@@ -822,7 +817,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
                 onSavePosition={(id, position) => setLayout(current => ({ ...current, [id]: { x: position.x, y: position.y } }))}
                 onPaneContextMenu={event => openMenu(event, 'pane')}
                 onNodeContextMenu={(event, id) => openMenu(event, 'node', id)}
-                onEdgeContextMenu={(event, id) => id === CLOCK_INPUT ? setDialog({ kind: 'clock-source' }) : openMenu(event, 'edge', id)} />
+                onEdgeContextMenu={(event, id) => id === CLOCK_INPUT ? openMenu(event, 'node', CLOCK_NODE) : openMenu(event, 'edge', id)} />
         </div>}
         {monitorPorts.length > 0 && <aside className={`midi-monitor-panel${monitorOpen ? ' open' : ''}`} aria-label="MIDI monitor">
             <button type="button" aria-expanded={monitorOpen} aria-controls="midi-monitor-content"
@@ -871,11 +866,18 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
                 {contextNode.kind !== 'router' && <button type="button" role="menuitem" onClick={() => menuAction(() =>
                     setDialog({ kind: 'appearance', mode: 'block', node: contextNode }))}>Appearance…</button>}
                 {contextNode.kind === 'router' && <>
-                    <button type="button" role="menuitem" disabled={busy || !midi?.available}
-                        onClick={() => menuAction(() => apply({ ...configuration, bridge: { ...bridge, enabled: !bridge.enabled } }))}>
-                        {bridge.enabled ? 'Pause audio sync and create direct routes' : 'Enable audio sync for synchronized and new routes'}</button>
-                    <button type="button" role="menuitem" onClick={() => menuAction(() => setDialog({ kind: 'bridge-help' }))}>Using TimoxVasio…</button>
-                    <hr />
+                    {contextNode.id === CLOCK_NODE ? <>
+                        <button type="button" role="menuitem" disabled={busy || !midi?.available || engineClock?.mode === 'mixxx-link'}
+                            onClick={() => menuAction(() => setDialog({ kind: 'clock-outputs', generated: true }))}>Clock outputs…</button>
+                        {!!generatedPaths.length && <button type="button" role="menuitem" disabled={busy || !!readError}
+                            onClick={() => menuAction(() => setDialog({ kind: 'tempo-test' }))}>Measure BPM change…</button>}
+                    </> : <>
+                        <button type="button" role="menuitem" disabled={busy || !midi?.available}
+                            onClick={() => menuAction(() => apply({ ...configuration, bridge: { ...bridge, enabled: !bridge.enabled } }))}>
+                            {bridge.enabled ? 'Pause audio sync and create direct routes' : 'Enable audio sync for synchronized and new routes'}</button>
+                        <button type="button" role="menuitem" onClick={() => menuAction(() => setDialog({ kind: 'bridge-help' }))}>Using TimoxVasio…</button>
+                        <hr />
+                    </>}
                     {externalTransport && !linkClock && <span>Use the external MIDI source to start or stop the clock.</span>}
                     <button type="button" role="menuitem" disabled={busy || externalTransport || engineClock?.running || !referenceClock || referenceClock.source === 'none'}
                         title={referenceClock?.source === 'none' ? 'Start audio first: the clock counts the reference clock samples' : undefined}

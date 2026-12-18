@@ -69,7 +69,7 @@ export function MidiEndpointNode({ node, observations, stale, now, tint, roleOve
 
 export const CLOCK_NODE = 'midi-clock-block';
 export const CLOCK_INPUT = 'clock-reference';
-export function MidiClockNode({ clock, input, name, destinations, stale, busy, onSource, onOutputs, onMeasure, canMeasure }) {
+export function MidiClockNode({ clock, input, name, destinations, stale }) {
     const external = clock.mode === 'midi-clock';
     const sending = !stale && clock.running && !clock.waitingForReferenceClock && clock.mode !== 'mixxx-link';
     const state = stale ? 'Last known state' : clock.mode === 'mixxx-link' ? (clock.linkPeers ? 'Link only · Generator off' : 'No Link peers')
@@ -108,10 +108,6 @@ export function MidiClockNode({ clock, input, name, destinations, stale, busy, o
             <strong className="midi-engine-clock-state">{state}</strong>
         </div>
         <div className="midi-node-summary">{destinations.length ? '→ ' + destinations.join(', ') : 'Drag Clock out to a device input'}</div>
-        <div className="nodrag midi-clock-actions">
-            <button type="button" disabled={busy} onClick={onSource}>Source…</button>
-            <button type="button" disabled={busy || clock.mode === 'mixxx-link'} onClick={onOutputs}>Outputs…</button>
-            {external && <button type="button" disabled={busy || !canMeasure} onClick={onMeasure}>Measure BPM change…</button>}
-        </div>
+        <div className="midi-node-summary">Right-click for clock settings</div>
     </div>;
 }

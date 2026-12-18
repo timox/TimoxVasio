@@ -129,6 +129,4 @@
 }
 
 .midi-flow .midi-clock-node { border-color: var(--routing-midi-clock); }
-.midi-clock-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-10); }
-.midi-clock-actions button { font-size: var(--text-control); }
 .midi-clock-node .midi-clock-badge { font-variant-numeric: tabular-nums; }

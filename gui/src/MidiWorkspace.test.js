@@ -287,6 +287,10 @@ test('the engine clock follows the reference clock and is driven from its block 
         await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
         const block = view.container.querySelector('[data-flow-node="midi-clock-block"]');
         expect(block.textContent).not.toContain('120.0');
+        expect(block.querySelector('button')).toBeNull();
+        await choose(block, 'Clock outputs…');
+        expect(document.querySelector('[role="dialog"] select').value).toBe('midi:clock:engine');
+        await act(async () => dialogButton('Cancel').click());
         await choose(block, 'Start clock');
         expect(api.setMidiClock).toHaveBeenLastCalledWith({ transport: 'start' });
         expect(view.container.querySelector('[data-flow-node="midi-clock-block"]').textContent).toContain('Running');
