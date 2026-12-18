@@ -11,8 +11,14 @@
 .patchbay .midi-flow .midi-node-heading .routing-type-badge { color: var(--routing-text); border-color: var(--block-tint); }
 .midi-node-summary { padding-inline: var(--space-10); color: var(--text-secondary); font-size: var(--text-caption); }
 .midi-node ul { margin: 0; padding: 0; }
+.midi-flow .patchbay-port { display: grid; grid-template-columns: auto minmax(0, 1fr); row-gap: var(--space-1); }
+.midi-flow .patchbay-port.destination { grid-template-columns: minmax(0, 1fr); }
 .midi-port-name { min-width: 0; }
-.midi-port-usage { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-block-start: var(--space-1); white-space: normal; }
+.midi-flow .source .midi-port-name { text-align: right; }
+.midi-flow .patchbay-port :is(.midi-port-usage, .midi-clock-badge) { grid-column: 1 / -1; }
+.midi-flow .source .midi-port-usage { justify-content: flex-end; }
+.midi-flow .source .midi-clock-badge { justify-self: end; }
+.midi-port-usage { display: flex; flex-wrap: wrap; gap: var(--space-1); white-space: normal; }
 .midi-usage-tag { padding: var(--spacing-2px) var(--space-1); border: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-control); background: var(--surface-inset); color: var(--text-secondary); font-size: var(--text-badge); line-height: var(--text-control-line); }
 .midi-flow .patchbay-port :is(.midi-port-usage, .midi-usage-tag) { white-space: normal; overflow: visible; text-overflow: clip; }
 .midi-flow .patchbay-port .midi-usage-tag { max-inline-size: 100%; }

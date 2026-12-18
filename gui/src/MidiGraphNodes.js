@@ -16,13 +16,14 @@ export function MidiEndpointNode({ node, engineClock, observations, now, tint, r
             {port.side === 'source' && <span className={`midi-led${active ? ' on' : ''}`} role="img"
                 aria-label={active ? 'Activity' : 'No recent activity'}
                 title={active ? 'MIDI activity · notes, controllers or other messages' : 'No recent MIDI activity'} />}
-            <span className="midi-port-name" title={port.name}>{port.name}
-                {!!usage.length && <span className="midi-port-usage" aria-label="TimoxVasio port usage">
-                    {usage.map(tag => <span className="midi-usage-tag" key={tag.id} title={tag.title}>{tag.label}</span>)}
-                </span>}
-            </span>
+            <span className="midi-port-name" title={port.name}>{port.name}</span>
             {clock && <span className={`midi-clock-badge${clock.echoSuspected ? ' echo' : ''}`}
-                title={clockStateLabel(clock)}>♩ {formatBpm(clock)}</span>}
+                title={clockStateLabel(clock)}>{formatBpm(clock)} BPM</span>}
+            {!!usage.length && <span className="midi-port-usage" aria-label="TimoxVasio port usage">
+                {usage.map(tag => <span className="midi-usage-tag" key={tag.id} title={tag.title}>
+                    {router ? tag.label.replace(/^Timox · /, '') : tag.label}
+                </span>)}
+            </span>}
             {port.side === 'source' && <Handle type="source" id={outHandle(port.id)} position={Position.Right}
                 className="patchbay-flow-handle midi-handle" />}
         </li>;
@@ -49,6 +50,8 @@ export function MidiEndpointNode({ node, engineClock, observations, now, tint, r
     </div>;
 
     const router = node.kind === 'router';
+    const mixxx = engineClock?.mode === 'mixxx-link';
+    const link = engineClock?.mode === 'link' || mixxx;
     return <div className="patchbay-interface midi-node" role="group" data-node-id={node.id}
         title={router ? undefined : formatEndpointSummary(node.ports[0]?.portRef)}
         aria-label={router ? 'TimoxVasio MIDI' : `MIDI device ${node.label}`} style={{ '--block-tint': tint }}>
@@ -56,9 +59,11 @@ export function MidiEndpointNode({ node, engineClock, observations, now, tint, r
         {router && !node.online && <div className="midi-node-summary">Windows MIDI port unavailable</div>}
         {router && engineClock && <div className="midi-engine-clock-body">
             <output className="midi-engine-clock-bpm">{(engineClock.bpm ?? 120).toFixed(1)}</output> BPM
-            <span className="midi-engine-clock-state">{engineClock.waitingForReferenceClock ? 'Waiting for the reference clock'
+            <span className="midi-engine-clock-state">{link && !engineClock.linkPeers ? 'No Link peers'
+                : mixxx ? 'Link connected' : engineClock.waitingForReferenceClock ? 'Waiting for the reference clock'
                 : engineClock.running ? 'Running' : 'Stopped'}</span>
         </div>}
+        {router && mixxx && <div className="midi-node-summary">Mixxx → Link · Generator off</div>}
         {renderPorts(node)}
     </div>;
 }

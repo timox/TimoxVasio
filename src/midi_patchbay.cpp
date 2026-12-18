@@ -863,12 +863,17 @@ MidiApplyResult MidiPatchbay::Apply(const MidiPatchbayConfiguration& configurati
 void MidiPatchbay::Refresh(bool retryConnections, std::optional<std::set<std::string>> monitoredPorts) {
     std::lock_guard<std::mutex> lock(controlMutex_);
     if (!backend_) return;
+    // The monitor reads counters every 250 ms. Keep device discovery at the
+    // normal 1.5 s cadence, independent of message traffic and the audio clock.
+    const bool polling = !retryConnections && monitoredPorts && !monitoredPorts->empty();
+    if (polling && *monitoredPorts == monitoredPorts_ && steadyNs_() < nextMonitorInventoryNs_) return;
     std::vector<MidiEndpointInfo> endpoints;
     std::string error;
     if (!backend_->Enumerate(endpoints, error)) {
         enumerationError_ = error;
         return;
     }
+    nextMonitorInventoryNs_ = steadyNs_() + 1'500'000'000;
     const auto topology = [](const auto& inventory) {
         std::map<std::string, std::pair<bool, bool>> ports;
         for (const auto& endpoint : inventory)
@@ -1190,7 +1195,7 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
     }
     if (!mappedGroup) return; // Learn can identify a legacy endpoint even when its UMP group is misdeclared.
 #ifdef TIMOX_MIDI_LINK
-    if (runtime.mixxxIndex == sourceIndex) runtime.linkSession->receiveMixxx(words[0]);
+    if (runtime.mixxxIndex == sourceIndex) runtime.linkSession->receiveMixxx(words[0], eventNs);
 #endif
     if (runtime.externalClockIndex && *runtime.externalClockIndex == sourceIndex && mappedGroup) {
         const auto status = midi_ump::Type(words[0]) == 0x1 ? static_cast<int>((words[0] >> 16) & 0xFF) : 0;
@@ -1289,8 +1294,11 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
         for (auto tick = *session.lastTick + 1; ; ++tick) {
             const auto deadline = state.timeAtBeat(tick / 24.0, 1);
             if (deadline > horizon) break;
-            const auto delay = std::chrono::duration_cast<std::chrono::nanoseconds>(deadline - now).count();
-            EmitEngineClock(*runtime, 0x10F80000u, hostNs + std::max<std::int64_t>(0, delay));
+            // Windows Link, steady_clock and MIDI Services all use QPC.
+            // hostNs predates the locks and session capture, so adding a
+            // relative delay to it would advance the tick by that work time.
+            const auto at = std::chrono::duration_cast<std::chrono::nanoseconds>(deadline).count();
+            EmitEngineClock(*runtime, 0x10F80000u, at);
             session.lastTick = tick;
             ++clockTicks_;
         }

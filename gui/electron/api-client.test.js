@@ -240,3 +240,16 @@ test('a closed WebSocket rejects pending commands', async () => {
         await assert.rejects(pending, /closed|disconnect/i);
     } finally { await fixture.close(); }
 });
+
+test('a stalled MIDI update is bounded and not sent twice', async t => {
+    const client = new ApiClient({ baseUrl: 'http://127.0.0.1:52525', webSocketUrl: 'ws://unused', WebSocket });
+    const abort = new AbortController();
+    const timeout = t.mock.method(AbortSignal, 'timeout', () => abort.signal);
+    const request = t.mock.method(global, 'fetch', async (_url, { signal }) => {
+        abort.abort();
+        signal.throwIfAborted();
+    });
+    await assert.rejects(client.updateMidi('clock', { transport: 'start' }), /unconfirmed.*timed out/);
+    assert.equal(timeout.mock.calls[0].arguments[0], 15000);
+    assert.equal(request.mock.callCount(), 1);
+});

@@ -7,6 +7,7 @@ const { mergeConfigurationDraft } = require('./configuration-merge');
 const EngineSessionContext = createContext(null);
 
 export function EngineClientProvider({ applicationProductName, children }) {
+    const [attempt, setAttempt] = useState(0);
     const [connectionError, setConnectionError] = useState('Connecting to engine…');
     const [apiState, setApiState] = useState(null);
     const connectionGeneration = useRef(0);
@@ -106,6 +107,7 @@ export function EngineClientProvider({ applicationProductName, children }) {
             (state.configurationRevision === previousRead.state.configurationRevision && sequence < previousRead.sequence)))
             return previousRead.state;
         lastStateRead.current = { generation, sequence, state };
+        setConnectionError('');
         updateMeterTopology(state);
         recordPerformanceState(state);
         const confirmedConfiguration = configurationFromState(state);
@@ -278,7 +280,13 @@ export function EngineClientProvider({ applicationProductName, children }) {
             if (disconnectListener) disconnectListener();
             if (diagnosticListener) diagnosticListener();
         };
-    }, [applicationProductName, recordPerformanceState, refreshState, requestRefresh, updateMeterTopology]);
+    }, [applicationProductName, attempt, recordPerformanceState, refreshState, requestRefresh, updateMeterTopology]);
+
+    const reconnect = () => {
+        ++connectionGeneration.current;
+        setConnectionError('Connecting to engine…');
+        setAttempt(value => value + 1);
+    };
 
     const confirmedDraft = apiState ? configurationFromState(apiState) : null;
     const configurationDirty = !!(confirmedDraft && configuration &&
@@ -408,7 +416,7 @@ export function EngineClientProvider({ applicationProductName, children }) {
     };
 
     return <EngineSessionContext.Provider value={{
-        connectionError, apiState, setApiState, engine, pwarClient, configuration, setConfiguration, resetDraft, mergeDraftWith,
+        connectionError, reconnect, apiState, setApiState, engine, pwarClient, configuration, setConfiguration, resetDraft, mergeDraftWith,
         configurationDirty, pendingChangeCount, configurationLocked, applyConfiguration, applyRouting, routingStatus, applying, setApplying, notice, setNotice,
         refreshState,
         meters, transportHistory, setTransportHistory, performanceHistory, setPerformanceHistory,

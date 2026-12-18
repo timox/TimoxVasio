@@ -52,7 +52,7 @@ const setupTabs = { asio: 'ASIO', clock: 'Clock', wasapi: 'WASAPI', diagnostic: 
 const applicationProductName = process.env.REACT_APP_PRODUCT_NAME || 'TimoxVasio';
 function App() {
     const {
-        connectionError, apiState, setApiState, engine, pwarClient, configuration, setConfiguration, resetDraft, mergeDraftWith,
+        connectionError, reconnect, apiState, setApiState, engine, pwarClient, configuration, setConfiguration, resetDraft, mergeDraftWith,
         configurationDirty, configurationLocked, applyConfiguration, applyRouting, applying, setApplying, notice, setNotice,
         refreshState,
         meters, transportHistory, setTransportHistory, performanceHistory, setPerformanceHistory,
@@ -683,8 +683,11 @@ function App() {
                 <div className="brand"><h1><a href="https://github.com/timox/TimoxVasio" target="_blank" rel="noopener noreferrer" title="Open the TimoxVasio GitHub repository">{applicationProductName}</a></h1></div>
                 <div className="app-header-actions">
                     <AppThemeToggle darkMode={darkMode} toggleTheme={toggleTheme} />
-                    <div className="status" title={engine?.lastError?.message || undefined}><span className={`status-light ${engine?.state || 'disconnected'}`} />
+                    <div className="status" title={engine?.lastError?.message || undefined}><span className={`status-light ${connectionError ? 'disconnected' : engine?.state || 'disconnected'}`} />
                         {connectionError || engineStateLabel(engine?.state)}</div>
+                    {connectionError && connectionError !== 'Connecting to engine…' && engineClient.supports('subscribeEvents') &&
+                        <button type="button" className="engine-reset" onClick={reconnect}
+                            title="Read engine status again without restarting audio">Reconnect</button>}
                     {/* The engine runs on demand; a manual action is only useful to recover from an error. */}
                     {!connectionError && engine?.state === 'error' && <button type="button" className="engine-reset"
                         onClick={() => manageEngine('reset')} disabled={engineControlsBusy}

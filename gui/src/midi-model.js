@@ -113,7 +113,9 @@ export function midiPortUsageTags(port, midi, monitoredIds = []) {
     }
     const clock = midi?.engineClock || configuration.engineClock || {};
     if (clock.source === port.id && ['midi-clock', 'mixxx-link'].includes(clock.mode)) add('clock-input',
-        clock.mode === 'mixxx-link' ? 'Timox · Link input' : 'Timox · Clock input', 'Selected external tempo and transport source for the engine.', 'source');
+        clock.mode === 'mixxx-link' ? 'Mixxx beats' : 'Timox · Clock input',
+        clock.mode === 'mixxx-link' ? 'Expects Mixxx MIDI for light notes 50 and 52. MIDI Clock ticks are ignored by Link.'
+            : 'Selected external tempo and transport source for the engine.', 'source');
     if (clock.mode === 'midi-learn' && Object.values(clock.learnedSignals || configuration.engineClock?.learn || {}).some(signal => signal.port === port.id))
         add('learn', 'Timox · Learn input', 'Input used by the configured MIDI Learn transport bindings.', 'source');
     if (!tags.size && (port.open || port.clients?.some(isEngineClient))) add('open', 'Timox · Port open',

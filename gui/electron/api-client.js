@@ -94,8 +94,20 @@ class ApiClient extends EventEmitter {
     }
 
     async requestJson(path, options) {
-        const response = await fetch(`${this.baseUrl}${path}`, options);
-        const body = await response.json();
+        const statusRead = path === '/api/v1/state';
+        const midi = path.startsWith('/api/v1/midi');
+        const signal = midi || statusRead ? AbortSignal.timeout(15000) : undefined;
+        let response, body;
+        try {
+            response = await fetch(`${this.baseUrl}${path}`, signal ? { ...options, signal } : options);
+            body = await response.json();
+        } catch (error) {
+            if (!signal) throw error;
+            const reason = signal.aborted ? 'Request timed out' : error.cause?.code || error.message;
+            if (options?.method === 'PUT')
+                throw new Error(`MIDI change unconfirmed (${reason}). Check the current settings before trying again.`);
+            throw new Error(`Cannot read ${midi ? 'MIDI' : 'engine'} status (${reason}).`);
+        }
         if (!response.ok) {
             const details = body?.error || body || {};
             const error = new Error(details.message || `VASIO API ${path}: HTTP ${response.status}`);
@@ -108,7 +120,7 @@ class ApiClient extends EventEmitter {
     connect() {
         if (this.socket && this.socket.readyState === this.WebSocket.OPEN) return Promise.resolve();
         if (this.connecting) return this.connecting;
-        this.socket = new this.WebSocket(this.webSocketUrl, 'vasio.api.v1');
+        this.socket = new this.WebSocket(this.webSocketUrl, 'vasio.api.v1', { handshakeTimeout: 10000 });
         this.connecting = new Promise((resolve, reject) => {
             const socket = this.socket;
             const onOpen = () => {
