@@ -10,6 +10,7 @@ import { arrangePatchbayNodes } from './patchbay-layout';
 import { MidiGraphProfiles, MidiGraphToolbar } from './MidiGraphToolbar';
 import { readMidiGraphPreferences, saveMidiGraphPreferences } from './midi-graph-preferences';
 import { midiPalette } from './midi-graph-appearance';
+import MidiSignalPaths from './MidiSignalPaths';
 import MidiAppearanceForm from './MidiAppearanceForm';
 import { makeMidiGraphEdges } from './midi-graph-edges';
 import { captureMidi, midiMonitorRows } from './midi-monitor-messages';
@@ -438,6 +439,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
     const [layoutRevision, setLayoutRevision] = useState(0);
     const [tick, setTick] = useState(() => Date.now());
     const [menu, setMenu] = useState(null);
+    const [showPaths, setShowPaths] = useState(false);
     const [dialog, setDialog] = useState(null);
     const [monitorPorts, setMonitorPorts] = useState([]);
     const history = useRef(new Map());
@@ -566,13 +568,15 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
 
     const bridge = configuration.bridge || { enabled: false, ports: [] };
     const graphNodes = useMemo(() => midiMap(midi?.ports || []), [midi]);
+    const multiGroup = new Set(graphNodes.filter(node => node.kind === 'device' &&
+        new Set(node.ports.map(port => port.portRef.group).filter(Boolean)).size > 1).flatMap(node => node.ports.map(port => port.id)));
     const visibleNodes = useMemo(() => graphNodes.filter(node =>
         node.kind === 'router' || preferences.placed.includes(node.id)), [graphNodes, preferences.placed]);
     const portOwner = new Map(visibleNodes.flatMap(node => node.ports.map(port => [port.id, node])));
     const portById = new Map((midi?.ports || []).map(port => [port.id, port]));
     const portLabel = id => {
         const port = portById.get(actualPort(bridge, id));
-        return [...new Set([port?.endpointName, port?.name].filter(Boolean))].join(' · ') || 'Disconnected device';
+        return [...new Set([port?.endpointName, multiGroup.has(port?.id) && port.group && `Group ${port.group}`, port?.name].filter(Boolean))].join(' · ') || 'Disconnected device';
     };
     const statusById = routeStatusById(midi);
     const routes = configuration.routes.map(route => ({ ...route, source: actualPort(bridge, route.source),
@@ -617,9 +621,12 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
         if (checked && !layout[id]) {
             const occupied = flowNodes.map(node => node.position);
             const taken = pos => occupied.some(point => Math.abs(point.x - pos.x) < 340 && Math.abs(point.y - pos.y) < 270);
+            const ids = new Set(graphNodes.find(node => node.id === id)?.ports.map(port => port.id));
+            const preferRight = routes.filter(route => ids.has(route.destination)).length >
+                routes.filter(route => ids.has(route.source)).length;
             let slot = 0, position;
             do {
-                position = { x: slot % 2 ? 780 : 20, y: 20 + Math.floor(slot / 2) * 280 };
+                position = { x: (slot % 2 === 0) === preferRight ? 780 : 20, y: 20 + Math.floor(slot / 2) * 280 };
                 slot++;
             } while (taken(position));
             setLayout(current => ({ ...current, [id]: position }));
@@ -675,6 +682,13 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
         const bounds = menuTrigger.current?.getBoundingClientRect();
         setMenu({ kind, id, x: event.clientX ?? bounds?.left ?? 0, y: event.clientY ?? bounds?.top ?? 0 });
     };
+    const openRuleMenu = (event, route) => {
+        event.preventDefault();
+        const { left, bottom } = event.currentTarget.getBoundingClientRect();
+        setDialog(null);
+        openMenu({ clientX: left, clientY: bottom }, 'edge', `route:${route.id}`);
+        if (showPaths && !dialog) menuTrigger.current = event.currentTarget;
+    };
     const menuAction = action => { setMenu(null); action(); };
     const contextNode = menu?.kind === 'node' ? visibleNodes.find(node => node.id === menu.id) : null;
     const contextRoute = menu?.kind === 'edge' && menu.id.startsWith('route:')
@@ -688,7 +702,8 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
 
     return <section className="section patchbay midi-workspace" aria-label="MIDI patchbay">
         <div className="workspace-heading"><div><h2>MIDI</h2>
-            <p>Select TimoxVasio in your Windows app. Choose MIDI endpoints to show, then drag from an output to an input.</p></div>
+            <p>{showPaths ? 'Follow each route from left to right. Select the middle block to change the rule.' :
+                'Choose MIDI endpoints, then drag from an output to an input. Open Signal paths to inspect filters.'}</p></div>
             <div className="midi-status" role="status">
                 {busy ? 'Applying…' : unavailable ? `MIDI unavailable · ${unavailableMessage}` :
                     midi ? `${flowNodes.length} block${flowNodes.length === 1 ? '' : 's'} · ${configuration.routes.length} connection${configuration.routes.length === 1 ? '' : 's'}` : 'Loading…'}
@@ -707,7 +722,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
         {error && <p className="notice midi-error" role="alert">{error}</p>}
         {midi?.available && midi.error && <p className="notice" role="status">{midi.error}</p>}
         {bridge.enabled && <p className="hint">New connections use audio sync. Synchronized routes need a running audio clock.</p>}
-        <MidiGraphToolbar onDiagnostics={onDiagnostics} endpoints={endpoints} onRoutes={() => setDialog({ kind: 'routes' })} profileCount={preferences.profiles.length}
+        <MidiGraphToolbar showPaths={showPaths} onView={setShowPaths} onDiagnostics={onDiagnostics} endpoints={endpoints} onRoutes={() => setDialog({ kind: 'routes' })} profileCount={preferences.profiles.length}
             onClockSource={midi?.available && !busy ? event => { menuTrigger.current = event.currentTarget; setDialog({ kind: 'clock-source' }); } : null}
             onClocks={midi?.available && !busy ? event => { menuTrigger.current = event.currentTarget; setDialog({ kind: 'clock-outputs' }); } : null}
             onProfiles={event => { menuTrigger.current = event.currentTarget; setDialog({ kind: 'profiles' }); }} onToggle={toggleEndpoint} onRefresh={refresh}
@@ -729,8 +744,11 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
                 <div key={id}><strong>{portLabel(id)}</strong><span>{readError ? 'Unknown' : 'No F8 detected'} → {outputs.join(', ')}</span></div>)}
             <IncomingClocks inputs={clockInputs} observations={observations} stale={!!readError} paths={paths} />
         </section>}
-        <div className="midi-graph-area">
-        <div className="patchbay-flow midi-flow" role="region" aria-label="MIDI connections" ref={graphRef} tabIndex="0"
+        <div className="midi-graph-area" ref={graphRef} tabIndex="-1">
+        {showPaths ? <MidiSignalPaths {...{ configuration, portLabel, statusById, clockName, referenceClock }}
+            busy={busy || !midi?.available || !!readError} stale={!!readError}
+            onMenu={openRuleMenu} />
+        : <div className="patchbay-flow midi-flow" role="region" aria-label="MIDI connections" tabIndex="0"
             onContextMenu={event => { if (event.defaultPrevented) return; event.preventDefault(); openMenu(event, 'pane'); }}
             onKeyDown={event => {
                 if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
@@ -746,7 +764,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
                 onPaneContextMenu={event => openMenu(event, 'pane')}
                 onNodeContextMenu={(event, id) => openMenu(event, 'node', id)}
                 onEdgeContextMenu={(event, id) => openMenu(event, 'edge', id)} />
-        </div>
+        </div>}
         {monitorPorts.length > 0 && <aside className={`midi-monitor-panel${monitorOpen ? ' open' : ''}`} aria-label="MIDI monitor">
             <button type="button" aria-expanded={monitorOpen} aria-controls="midi-monitor-content"
                 onClick={() => setMonitorOpen(open => !open)}>{monitorOpen ? 'Collapse monitor' : 'Expand monitor'}</button>
@@ -869,11 +887,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
                 <thead><tr><th>Source → destination</th><th>Action</th><th>Message types</th><th>Channels</th><th>Clock</th></tr></thead>
                 <tbody>{!routes.length && <tr><td colSpan={5}>No routes yet. Choose a source and destination above.</td></tr>}
                     {configuration.routes.map(route => <tr key={route.id}>
-                    <td><button type="button" aria-haspopup="menu" onClick={event => {
-                        const { left, bottom } = event.currentTarget.getBoundingClientRect();
-                        setDialog(null);
-                        openMenu({ clientX: left, clientY: bottom }, 'edge', `route:${route.id}`);
-                    }}>{portLabel(route.source)} → {portLabel(route.destination)}</button>
+                    <td><button type="button" aria-haspopup="menu" onClick={event => openRuleMenu(event, route)}>{portLabel(route.source)} → {portLabel(route.destination)}</button>
                         {!statusById[route.id]?.active && <small>{route.enabled === false ? 'Disabled' : 'Inactive'}</small>}
                     </td>
                     <td>{route.action === 'deny' ? 'Deny' : 'Allow only'}</td>

@@ -166,3 +166,9 @@ Dans **MIDI → Measure clocks…** ou **Performance → Audio & MIDI clocks**, 
 - Examiner en regard la dérive de la référence audio par rapport à Windows et les incidents audio. Les fenêtres audio sont placées à leur réception. Un pic simultané ne démontre pas de lien causal.
 
 Un trou dans le relevé peut provenir du diagnostic. Le compteur de mesures manquées couvre tous les ports. Les refus comptent les échecs signalés par le backend sur le trajet choisi. Une soumission acceptée ne confirme ni l’heure de sortie physique ni la réception par l’appareil. Pour les vérifier, capturer séparément la sortie.
+
+## Lire la carte et les trajets
+
+**Map** permet de choisir les périphériques dans **MIDI endpoints**, de rechercher un nom et de tirer les câbles. **Signal paths** présente chaque route configurée sur une ligne, même si le périphérique est masqué sur la carte. Cliquer sur le bloc central puis sur **Connection properties…** pour modifier le filtre, le canal de sortie, la transposition ou le traitement des ticks. « Active » indique une route active et ne prouve pas qu’un appareil reçoit les messages.
+
+Un groupe UMP correspond ici à un port logique. Un périphérique peut exposer jusqu’à 16 groupes de 16 canaux chacun. Sur un périphérique multigroupe, **Group 2** désigne le deuxième groupe, et **Ch 2** le deuxième canal du groupe choisi. Les ticks F8 et les commandes de transport sont indépendants du canal. Le port virtuel TimoxVasio utilise un seul groupe. La référence audio sert à positionner les événements dans le temps sans ajouter de données privées au message MIDI envoyé.

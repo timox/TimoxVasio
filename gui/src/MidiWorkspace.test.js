@@ -105,7 +105,7 @@ test('only TimoxVasio appears initially, without test ports, aliases, loops or a
     try {
         expect(globalThis.__midiFlow.nodes.map(node => node.id)).toEqual(['midi-router']);
         expect(globalThis.__midiFlow.edges).toEqual([]);
-        expect(view.container.querySelector('.midi-endpoint-list').querySelectorAll('input')).toHaveLength(1);
+        expect(view.container.querySelector('.midi-endpoint-list').querySelectorAll('input[type=checkbox]')).toHaveLength(1);
         const block = getByRole(view.container, 'group', { name: 'TimoxVasio MIDI' });
         expect(block.querySelector('[data-handle="out:midi:port:1:timox-bridge"]').parentNode.textContent).toContain('From apps');
         expect(block.querySelector('[data-handle="in:midi:port:1:timox-bridge"]').parentNode.textContent).toContain('To apps');
@@ -690,5 +690,30 @@ test('Mixxx runs without Link peers and sends ticks through Clock out', async ()
         expect(panel.textContent).toContain('129.8 BPM');
         expect(panel.textContent).toContain('UM-ONE Out');
         expect(panel.textContent).not.toContain('Waiting for a Link peer');
+    } finally { await view.unmount(); }
+});
+
+test('signal paths show processing for hidden endpoints and edit the original rule', async () => {
+    const route = { id: 'notes', source: 'midi:port:1:usb', destination: 'midi:port:1:timox-bridge',
+        messages: ['notes'], channels: [4], transpose: 2, outputChannel: 7 };
+    const api = fakeApi(document_({ virtualPorts: [], routes: [route] }));
+    const view = await mount(api);
+    try {
+        const panel = within(view.container);
+        await act(async () => panel.getByRole('button', { name: 'Signal paths' }).click());
+        const path = panel.getByRole('group', { name: 'notes' });
+        expect(path.textContent).toContain('Group 1 · UM-ONE In');
+        expect(path.textContent).toContain('Allow · Ch 4');
+        expect(path.textContent).toContain('Output ch 7 · +2 semitones');
+        expect(path.textContent).toContain('F8 blocked');
+        expect(path.textContent).toContain('TimoxVasio · To apps');
+        await act(async () => within(path).getByRole('button').click());
+        expect(document.querySelector('[role="dialog"]')).toBeNull();
+        await act(async () => menuItem('Connection properties…').click());
+        expect(getByRole(document.body, 'dialog', { name: 'MIDI connection properties' })).toBeTruthy();
+        await act(async () => dialogButton('Close').click());
+        await act(async () => panel.getByRole('button', { name: 'Map' }).click());
+        expect(globalThis.__midiFlow.nodes.map(node => node.id)).toEqual(['midi-router']);
+        expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
     } finally { await view.unmount(); }
 });

@@ -158,3 +158,9 @@ Open **MIDI → Measure clocks…** or **Performance → Audio & MIDI clocks**, 
 - Compare audio drift against Windows and audio incidents. Audio windows appear when received. Coinciding peaks alone do not prove causation.
 
 Diagnostic gaps can occur on any port. Rejections count backend failures on the selected path. Accepted sends give no guarantee of physical timing or device reception. Verify these with a separate capture.
+
+## Reading the map and signal paths
+
+Use **Map → MIDI endpoints** to search and show devices, then drag cables. **Signal paths** shows one row per configured route, including endpoints hidden on the map. Select the middle block, then **Connection properties…**, to change the filter, output channel, transposition or clock handling. An active route does not confirm delivery.
+
+Each UMP group represents a logical port here. A device can expose up to 16 groups with 16 channels each. **Group 2** identifies the second group. **Ch 2** identifies the second channel within the chosen group. F8 clock and transport are independent of channel. TimoxVasio exposes one group. Audio timing adds no private data to outgoing MIDI messages.
