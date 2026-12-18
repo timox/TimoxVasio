@@ -10,7 +10,7 @@ test('Swagger exposes only core TimoxVasio engine controls', () => {
 });
 
 test('Swagger exposes MIDI controls only in builds that enable MIDI', () => {
-  for (const path of ['/api/v1/midi', '/api/v1/midi/configuration', '/api/v1/midi/clock', '/api/v1/midi/clock/learn'])
+  for (const path of ['/api/v1/midi', '/api/v1/midi/configuration', '/api/v1/midi/clock', '/api/v1/midi/clock/learn', '/api/v1/midi/module/restart'])
     assert.equal(Boolean(spec.paths[path]), windowsMidiServices);
   assert.equal(Boolean(spec.components.schemas.MidiPatchbay), windowsMidiServices);
   assert.equal(Boolean(spec.components.schemas.MidiConfiguration), windowsMidiServices);

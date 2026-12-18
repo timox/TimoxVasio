@@ -71,7 +71,13 @@ int wmain(int argc, wchar_t** argv) {
     };
     report(MidiStage::Service);
     std::string reason;
-    auto backend = CreateWindowsMidiServicesBackend(reason, true, report);
+    std::error_code portError;
+    const bool publish = !store.empty() &&
+        std::filesystem::exists(store.parent_path() / L"virtual-midi.enabled", portError);
+    if (portError) commands.diagnostics.Write(EngineDiagnostics::Level::Error, "midi", portError.message());
+    commands.diagnostics.Write(EngineDiagnostics::Level::Info, "midi",
+        publish ? "Virtual MIDI device enabled" : "Virtual MIDI device disabled in MIDI ports and groups");
+    auto backend = CreateWindowsMidiServicesBackend(reason, publish, report);
     const DWORD servicePid = backend ? backend->ServicePid() : 0;
     const std::string warning = backend ? backend->PublicationError() : std::string{};
     if (!warning.empty())

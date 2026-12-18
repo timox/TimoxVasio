@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react';
 import { clockPaths } from './clock-measurements';
 import MidiTempoTest from './MidiTempoTest';
-import { MidiEndpointNode, MidiClockNode, CLOCK_NODE, CLOCK_INPUT } from './MidiGraphNodes';
+import { MidiEndpointNode, MidiClockNode, externalClockStatus, CLOCK_NODE, CLOCK_INPUT } from './MidiGraphNodes';
 import MidiGraphCanvas, { midiFitOptions } from './MidiGraphCanvas';
 import { useCableLabelLayout } from './patchbay-label-layout';
 import { arrangePatchbayNodes } from './patchbay-layout';
@@ -24,41 +24,95 @@ import {
     saveLayout, selectedMidiMessages, passesClock, passesTransport, ruleSummary, clockTreatment, withRoute, withUpdatedRoute, withoutRoute
 } from './midi-model';
 
-function MidiGroupsDialog({ api, midi, onClose }) {
+export function MidiRestart({ api = getMidiClient() }) {
+    const [busy, setBusy] = useState(false);
+    const [message, setMessage] = useState('');
+    const restart = async () => {
+        setBusy(true);
+        setMessage('');
+        try {
+            await api.restartMidiModule();
+            setMessage('Restart requested. Check MIDI status.');
+        } catch (e) { setMessage(e.message); }
+        finally { setBusy(false); }
+    };
+    return <>{api?.restartMidiModule && <button type="button" disabled={busy} onClick={restart}>
+        {busy ? 'Waiting for MIDI module…' : 'Restart MIDI module'}</button>}
+        {message && <span role="alert">{message}</span>}
+    </>;
+}
+
+export function MidiGroupsDialog({ api, midi, onClose }) {
     const [names, setNames] = useState(null);
     const [name, setName] = useState('');
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
+    const [enabled, setEnabled] = useState(null);
     const supported = midi?.supportsMidiGroups;
+    const toggle = async value => {
+        setBusy(true);
+        setError('');
+        try {
+            await api.enableMidiVirtual(value);
+            setEnabled(value);
+            setChanged(true);
+        } catch (e) { setError(e.message); }
+        finally { setBusy(false); }
+    };
     useEffect(() => {
+        if (supported && api.midiVirtualEnabled) api.midiVirtualEnabled().then(setEnabled, e => setError(e.message));
         if (supported) api.getMidiGroups().then(setNames, e => setError(e.message));
     }, [api, supported]);
-    const add = async () => {
-        const next = [...names, name.trim()];
+    const [changed, setChanged] = useState(false);
+    const [remove, setRemove] = useState(null);
+    const vacant = names?.indexOf(null);
+    const slot = vacant >= 0 ? vacant : names?.length;
+    const save = async (index, value) => {
+        const next = [...names];
+        next[index] = value;
+        while (next.length && next[next.length - 1] === null) next.pop();
         setBusy(true);
         setError('');
         try {
             await api.saveMidiGroups(next);
             setNames(next);
+            setChanged(true);
+            setRemove(null);
             setName('');
         } catch (e) { setError(e.message); }
         finally { setBusy(false); }
     };
     return <Modal label="MIDI ports and groups" onClose={onClose}>
-        {supported === false ? <p>Update Windows before adding ports. This build can freeze Windows MIDI Services (Microsoft MIDI issue 1047).</p>
-            : !supported ? <p>Update the MIDI module to create ports.</p> : names && <>
+        {enabled !== null && <>
+            <p>Creating virtual ports can freeze Windows MIDI Services and require a Windows restart (Microsoft MIDI issue 1047).</p>
+            <label><input type="checkbox" checked={enabled} disabled={busy}
+                onChange={event => toggle(event.target.checked)} /> Enable the TimoxVasio virtual device on each MIDI module startup</label>
+            <p>Turning this off removes the device at the next module startup and keeps your group names.</p>
+        </>}
+        {!supported ? <p>Update the MIDI module to create ports.</p> : names && <>
                 <p>Each group provides a MIDI input and output. Choose its output in one app only to isolate its traffic.</p>
-                <ol>{['TimoxVasio', ...names.map(n => 'TimoxVasio ' + n)].map((label, i) =>
-                    <li key={label}>{label} · Group {i + 1}</li>)}</ol>
-                {names.length < 15 && <>
-                    <label>New port name · Group {names.length + 2}
+                <ul><li>TimoxVasio · Group 1</li>
+                    {names.map((label, index) => label && <li key={index}>
+                        TimoxVasio {label} · Group {index + 2}{' '}
+                        {remove === index ? <>
+                            <span>Remove this port? Saved routes still refer to group {index + 2}.</span>
+                            <button disabled={busy} onClick={() => save(index, null)}>Confirm removal</button>
+                            <button disabled={busy} onClick={() => setRemove(null)}>Cancel</button>
+                        </> : <button disabled={busy} onClick={() => setRemove(index)}>Remove {label}</button>}
+                    </li>)}
+                </ul>
+                {slot < 15 && <>
+                    <label>New port name · Group {slot + 2}
                         <input value={name} disabled={busy} placeholder="Mixxx" onChange={e => setName(e.target.value)} />
                     </label>
-                    <button type="button" disabled={busy || !name.trim()} onClick={add}>Add port</button>
+                    {JSON.stringify(midi.configuration || {}).includes('"midi:port:' + (slot + 2) + ':timox-bridge"') &&
+                        <p role="alert">This group is referenced by your MIDI configuration. Reusing it reconnects those assignments.</p>}
+                    <button type="button" disabled={busy || !name.trim()} onClick={() => save(slot, name.trim())}>Add port</button>
                 </>}
-                {names.length + 1 > midi.ports.filter(isTimoxPort).length &&
-                    <p role="status">Saved. Close MIDI apps, restart the engine, then reopen the apps.</p>}
+
             </>}
+        {changed && <p role="status">Saved. Close MIDI apps, restart the MIDI module, then reopen the apps.</p>}
+        {!busy && <MidiRestart api={api} />}
         {error && <p role="alert">{error}</p>}
     </Modal>;
 }
@@ -261,7 +315,7 @@ function ClockOutputs({ initialSource, initialDestination, midi, configuration, 
     const generator = !!engineClock && engineClock.mode !== 'mixxx-link';
     const mixxx = isMixxxClock(engineClock?.mode);
     const ready = generated ? generator && (mixxx ? reference?.source === 'asio' : link || (reference?.source && reference.source !== 'none'))
-        : detected?.clock.bpm > 0 && !detected.clock.echoSuspected;
+        : detected?.clock.bpm > 0;
     const label = port => [...new Set([port.endpointName, port.name].filter(Boolean))].join(' · ');
     const binding = id => configuration.bridge?.ports?.find(item => BRIDGE_PREFIX + item.id === id)?.portId || id;
     const destinations = ordinary.filter(port => port.destination && port.id !== source && !(generated && port.id === engineClock?.source));
@@ -285,7 +339,7 @@ function ClockOutputs({ initialSource, initialDestination, midi, configuration, 
             <select value={source} onChange={event => { setSource(event.target.value); setOutputs([]); }}>
                 <option value="">{inputs.length ? 'Choose a clock' : 'Choose Clock out or wait for ticks…'}</option>
                 {inputs.map(port => <option key={port.id} value={port.id}>{label(port)} · {formatBpm(port.clock)} BPM{port.clock.echoSuspected ? ' · Possible echo' : ''}</option>)}
-                {source && !generated && !detected && <option value={source} disabled>Clock stopped</option>}
+                {source && !generated && !detected && <option value={source} disabled>No recent F8</option>}
                 {generator && <option value={ENGINE_CLOCK_PORT}>Clock out · {clockName}</option>}
             </select>
         </label>
@@ -833,6 +887,8 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
 
     return <section className="section patchbay midi-workspace" aria-label="MIDI patchbay">
         <div className="workspace-heading"><h2>MIDI</h2>
+            {midi?.supportsMidiGroups && <button type="button" onClick={() => setDialog({ kind: 'midi-groups' })}>MIDI ports and groups…</button>}
+            {(unavailable || readError) && <MidiRestart api={api} />}
             <div className="midi-status" role="status">
                 {busy ? 'Applying…' : unavailable ? `MIDI unavailable · ${unavailableMessage}` :
                     midi ? `${flowNodes.length} block${flowNodes.length === 1 ? '' : 's'} · ${configuration.routes.length} connection${configuration.routes.length === 1 ? '' : 's'}` : 'Loading…'}
@@ -860,8 +916,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
                                 : mixxxClock && engineClock.waitingForReferenceClock ? 'Waiting for ASIO'
                                 : mixxxClock && !engineClock.running ? 'Waiting for Mixxx beats'
                                 : engineClock.waitingForReferenceClock ? 'Waiting for audio'
-                                : engineClock.mode === 'midi-clock' && !input?.running ? 'Waiting for F8'
-                                : engineClock.mode === 'midi-clock' && !engineClock.running ? 'Waiting for Start or Continue'
+                                : engineClock.mode === 'midi-clock' && externalClockStatus(engineClock, input) ? externalClockStatus(engineClock, input)
                                 : engineClock.mode === 'midi-clock' && !engineClock.locked ? 'Measuring tempo'
                                 : engineClock.running ? formatBpm(engineClock) + ' BPM' : 'Stopped'}</span>
                             <span>{engineClock.mode === 'mixxx-link' ? 'Paused routes · ' : '→ '}{paths.get(ENGINE_CLOCK_PORT)?.join(', ') || 'No destinations'}</span>
@@ -1049,7 +1104,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
         {dialog?.kind === 'routes' && <Modal label="MIDI routing table" onClose={() => setDialog(null)}>
             <NewRoute ports={portById} configuration={configuration} portLabel={portLabel} busy={busy || !midi?.available || !!readError}
                 onOptions={openRouteMenu} />
-            <p className="hint">All saved routes are listed, including hidden devices. Select a route to edit or delete it.</p>
+            <p className="hint">Routes are saved automatically in <code>%LOCALAPPDATA%\TimoxVasio\midi-patchbay.json</code> and restored when the MIDI module starts. Hidden devices are included. Select a route to edit or delete it.</p>
             <div className="midi-rule-list"><table aria-label="MIDI routing table">
                 <thead><tr><th>Source → destination</th><th>Action</th><th>Message types</th><th>Channels</th><th>Clock</th></tr></thead>
                 <tbody>{!routes.length && <tr><td colSpan={5}>No routes yet. Choose a source and destination above.</td></tr>}

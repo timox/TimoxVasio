@@ -24,8 +24,8 @@ Les deux délais partent de la première impulsion dont l’intervalle a changé
 
 ## Isoler Mixxx sur un port dédié
 
-1. Dans **MIDI**, clic droit sur le bloc **TimoxVasio**, puis **MIDI ports and groups…**. Saisissez `Mixxx` et cliquez sur **Add port**. Le groupe 1 conserve ses connexions. Chaque ajout crée un groupe avec une entrée et une sortie MIDI 1.0 sur le même périphérique, jusqu’à 16 groupes. Les ajouts sont permanents dans cette interface.
-2. Fermez les applications MIDI, redémarrez le moteur, puis rouvrez les applications. Si Windows est signalé incompatible, mettez Windows à jour avant de créer des groupes (Microsoft MIDI #1047).
+1. Dans **MIDI**, clic droit sur le bloc **TimoxVasio**, puis **MIDI ports and groups…**. Saisissez `Mixxx` et cliquez sur **Add port**. Le groupe 1 conserve ses connexions. Chaque ajout crée un groupe avec une entrée et une sortie MIDI 1.0 sur le même périphérique, jusqu’à 16 groupes. Cliquez sur **Remove** pour supprimer un port nommé. Les autres groupes conservent leur numéro. Les anciennes applications MIDI peuvent tronquer les noms longs.
+2. Lisez l’avertissement sur le risque de blocage de Windows MIDI Services puis cochez **Enable the TimoxVasio virtual device**. Fermez les applications MIDI, cliquez sur **Restart MIDI module**, puis rouvrez les applications. TimoxVasio mémorise ce choix. Décochez la case puis redémarrez le module pour retirer le périphérique.
 3. Dans Mixxx, envoyez **MIDI for light** vers la sortie du groupe Mixxx et activez **Beat**. Réservez ce port à Mixxx. Dans TimoxVasio, clic droit sur son bloc puis **Monitor TimoxVasio Mixxx…**. Lancez la lecture, puis arrêtez-la.
 4. Le témoin **MIDI for light · Beat** signale un Note On 50 de vélocité 100 reçu dans les 3,5 dernières secondes. Une horloge **F8** peut rester absente. Si seuls les autres messages arrivent, vérifiez le réglage Beat du script. Le témoin identifie le message et son groupe. Une autre application peut envoyer la même note sur ce port.
 
@@ -111,7 +111,9 @@ Une horloge MIDI envoie 24 ticks (F8) par noire, soit 48 messages par seconde à
 
 **Émetteur d'une horloge.** Une horloge MIDI 1.0 ne contient aucune adresse d'expéditeur : seul le port d'arrivée l'identifie. `engine.observations.midi.clockSources` liste ces ports avec leur tempo.
 
-Un cas trompeur reste : le moteur transmet l'horloge d'un port A vers une application B, et B la renvoie sur son « In » (MIDI thru). B ressemble alors à une source. Quand le moteur envoie lui-même de l'horloge à un port qui en émet, il marque ce port `echoSuspected` : c'est probablement un écho, pas une vraie source.
+Un cas trompeur reste : le moteur transmet l'horloge d'un port A vers une application B, et B la renvoie sur son « In » (MIDI thru). B ressemble alors à une source. Quand le moteur envoie lui-même de l'horloge à un port qui en émet, il marque ce port `echoSuspected`. Cet avertissement laisse passer les messages entrants. Une perte de ticks F8 suspend la génération d’horloge et conserve le transport. Seul FC indique un Stop MIDI.
+
+**MIDI routing table** indique où les routes sont enregistrées automatiquement. Après 10 secondes sans réponse, consultez les identifiants du module et de MidiSrv, l’étape atteinte et les journaux exportés. **Restart MIDI module** demande une fermeture normale. Si elle reste en attente, réessayez après la fin du processus. Le moteur ne tue pas le module et ne redémarre pas MidiSrv.
 
 ## Horloge de référence et dérive
 

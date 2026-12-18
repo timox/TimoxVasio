@@ -92,8 +92,7 @@
                 {"samples", std::move(samples)}};
         }
 #ifdef TIMOX_MIDI_GROUPS
-        static const bool groupsSupported = midi_service::allowVirtualDevice();
-        resultJson["supportsMidiGroups"] = groupsSupported;
+        resultJson["supportsMidiGroups"] = true;
 #endif
         return resultJson;
     }

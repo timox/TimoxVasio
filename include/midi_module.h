@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <atomic>
 #include <mutex>
+#include <shared_mutex>
 #include <string>
 
 // Anonymous, inherited by exactly one child of the same revision. Only the
@@ -29,18 +30,23 @@ public:
     MidiModuleHost() = default;
     ~MidiModuleHost();
     void Start();
+    bool Restart(std::string& error);
     const char* State() const;
     std::string Detail() const;
-    unsigned long long StartedAt() const { return startedAt_; }
+    unsigned long long StartedAt() const { return startedAt_.load(); }
     int Request(const std::string& command, std::string& body);
 private:
     // Slow device enumeration can exceed a minute. Do not kill a Windows
     // session on timeout or retry it in parallel. Late readiness is accepted.
     bool startupOverdue() const { return GetTickCount64() - launchTick_ >= 90000; }
     ULONGLONG launchTick_ = 0;
-    unsigned long long startedAt_ = 0;
+    std::atomic<unsigned long long> startedAt_{0};
+    mutable std::shared_mutex lifecycle_;
+    mutable std::atomic<bool> pending_{false};
+    std::string diagnostic() const;
     HANDLE mapping_ = nullptr, request_ = nullptr, response_ = nullptr, process_ = nullptr;
     MidiChannel* channel_ = nullptr;
     const char* initial_ = "absent";
-    std::mutex mutex_;
+    mutable std::mutex mutex_;
+    bool recoverResponse() const;
 };

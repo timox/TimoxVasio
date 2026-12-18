@@ -83,7 +83,7 @@ export function formatBpm(clock) {
 
 export function clockStateLabel(clock) {
     if (!clock || !clock.ticks) return 'No clock received';
-    if (!clock.running) return 'Clock stopped';
+    if (!clock.running) return clock.transport === 'stop' ? 'Transport stopped' : 'No recent F8';
     if (clock.echoSuspected) return 'Possible echo of the patchbay clock';
     return typeof clock.bpm === 'number' ? 'Clock running' : 'Measuring tempo';
 }

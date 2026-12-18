@@ -23,13 +23,26 @@ void MidiModuleHost::Start() {
 
     initial_ = "unavailable";
     SECURITY_ATTRIBUTES security{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
-    mapping_ = CreateFileMappingW(INVALID_HANDLE_VALUE, &security, PAGE_READWRITE, 0, sizeof(MidiChannel), nullptr);
-    request_ = CreateEventW(&security, FALSE, FALSE, nullptr);
-    response_ = CreateEventW(&security, FALSE, FALSE, nullptr);
+    if (!mapping_) mapping_ = CreateFileMappingW(INVALID_HANDLE_VALUE, &security, PAGE_READWRITE, 0, sizeof(MidiChannel), nullptr);
+    if (!request_) request_ = CreateEventW(&security, FALSE, FALSE, nullptr);
+    if (!response_) response_ = CreateEventW(&security, FALSE, FALSE, nullptr);
     if (!mapping_ || !request_ || !response_) return;
-    auto view = MapViewOfFile(mapping_, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(MidiChannel));
-    if (!view) return;
-    channel_ = new(view) MidiChannel;
+    if (!channel_) {
+        auto view = MapViewOfFile(mapping_, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(MidiChannel));
+        if (!view) return;
+        channel_ = new(view) MidiChannel;
+    } else {
+        // The ASIO callback keeps this exact clock address throughout the restart.
+        ResetEvent(request_);
+        ResetEvent(response_);
+        channel_->ready.store(false);
+        channel_->stopping.store(false);
+        channel_->stage.store(MidiStage::Launch);
+        channel_->lostService.store(MAXDWORD);
+        channel_->startupError[0] = 0;
+        for (auto handle : {mapping_, request_, response_})
+            if (!SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)) return;
+    }
     HANDLE parent = OpenProcess(SYNCHRONIZE, TRUE, GetCurrentProcessId());
     if (!parent) return;
     HANDLE handles[] = {mapping_, request_, response_, parent};
@@ -50,7 +63,7 @@ void MidiModuleHost::Start() {
             CloseHandle(child.hThread);
             process_ = child.hProcess;
             launchTick_ = GetTickCount64();
-            AudioTimebase::BindShared(&channel_->clock);
+            if (&AudioTimebase::Shared() != &channel_->clock) AudioTimebase::BindShared(&channel_->clock);
         }
         DeleteProcThreadAttributeList(startup.lpAttributeList);
     }
@@ -58,14 +71,64 @@ void MidiModuleHost::Start() {
     CloseHandle(parent);
 }
 
+std::string MidiModuleHost::diagnostic() const {
+    const auto service = midi_service::query();
+    return " · PID " + std::to_string(process_ ? GetProcessId(process_) : 0) +
+        " · " + (channel_ ? midiStageLabel(channel_->stage.load()) : "Launch") +
+        " · " + service.description() + " (PID " + std::to_string(service.pid) +
+        ", Win32 " + std::to_string(service.error) + ")";
+}
+
+bool MidiModuleHost::Restart(std::string& error) {
+    std::unique_lock lock(lifecycle_, std::try_to_lock);
+    if (!lock) { error = "MIDI request in progress. Try again when it completes."; return false; }
+    if (!channel_ || &AudioTimebase::Shared() != &channel_->clock) {
+        error = "MIDI module was not loaded. Check installation in Diagnostic.";
+        return false;
+    }
+    const auto service = midi_service::query();
+    if (!service.canConnect()) {
+        error = "Cannot reconnect to Windows MIDI Services" + diagnostic();
+        return false;
+    }
+    if (process_) {
+        channel_->stopping.store(true);
+        SetEvent(request_);
+        if (WaitForSingleObject(process_, 3000) != WAIT_OBJECT_0) {
+            error = "MIDI shutdown still pending. No second instance started. Retry after exit" + diagnostic();
+            return false;
+        }
+        CloseHandle(process_);
+        process_ = nullptr;
+    }
+    pending_.store(false);
+    initial_ = "absent";
+    Start();
+    if (!process_) { error = "MIDI module launch failed" + diagnostic(); return false; }
+    return true;
+}
+
 const char* MidiModuleHost::State() const {
+    std::shared_lock lock(lifecycle_);
     if (!process_) return initial_;
     if (channel_->lostService.load() != MAXDWORD || WaitForSingleObject(process_, 0) != WAIT_TIMEOUT || channel_->stopping.load()) return "stopped";
+    if (pending_.load()) {
+        std::unique_lock request(mutex_, std::try_to_lock);
+        if (!request || !recoverResponse()) return "unavailable";
+    }
     if (channel_->ready.load()) return "running";
     return startupOverdue() ? "unavailable" : "starting";
 }
 
+bool MidiModuleHost::recoverResponse() const {
+    if (!pending_.load()) return true;
+    if (WaitForSingleObject(response_, 0) != WAIT_OBJECT_0) return false;
+    pending_.store(false);
+    return true;
+}
+
 std::string MidiModuleHost::Detail() const {
+    std::shared_lock lock(lifecycle_);
     if (!process_) {
         if (std::strcmp(initial_, "absent") == 0) return "Optional MIDI module not installed";
         if (std::strcmp(initial_, "invalid") == 0) return "MIDI executable or runtime missing or failed integrity check";
@@ -78,25 +141,29 @@ std::string MidiModuleHost::Detail() const {
     DWORD code = 0;
     if (WaitForSingleObject(process_, 0) == WAIT_OBJECT_0 && GetExitCodeProcess(process_, &code))
         return "TimoxMidiModule.exe exited (" + std::to_string(code) + ") · " + stage;
-    if (channel_->stopping.load()) return "MIDI module no longer responding";
+    if (channel_->stopping.load()) return "MIDI shutdown pending" + diagnostic();
+    if (pending_.load()) return "MIDI request unanswered after 10 s" + diagnostic();
     if (!channel_->ready.load())
         return startupOverdue() ? "MIDI startup exceeded 90 s · " + stage + ". Check MidiSrv in Diagnostic." : stage;
     return std::string(channel_->startupError, strnlen_s(channel_->startupError, sizeof(channel_->startupError)));
 }
 
 int MidiModuleHost::Request(const std::string& command, std::string& body) {
+    std::shared_lock lock(lifecycle_);
     std::lock_guard<std::mutex> guard(mutex_);
     if (!process_ || !channel_->ready.load() || channel_->stopping.load()) return 503;
+    // A late response belongs to the previous request. Never overwrite an occupied slot.
+    if (!recoverResponse()) return 503;
     if (command.size() > sizeof(channel_->data)) return 413;
     std::memcpy(channel_->data, command.data(), command.size());
     channel_->bytes = static_cast<unsigned>(command.size());
     HANDLE events[]{process_, response_};
-    if (!SetEvent(request_) || WaitForMultipleObjects(2, events, FALSE, 10000) != WAIT_OBJECT_0 + 1 ||
-        channel_->bytes > sizeof(channel_->data)) {
-        channel_->stopping.store(true);
-        TerminateProcess(process_, 1);
+    if (!SetEvent(request_)) return 503;
+    if (WaitForMultipleObjects(2, events, FALSE, 10000) != WAIT_OBJECT_0 + 1) {
+        pending_.store(true);
         return 503;
     }
+    if (channel_->bytes > sizeof(channel_->data)) return 503;
     body.assign(channel_->data, channel_->bytes);
     return channel_->status;
 }
@@ -105,10 +172,10 @@ MidiModuleHost::~MidiModuleHost() {
     if (process_) {
         channel_->stopping.store(true);
         SetEvent(request_);
-        if (WaitForSingleObject(process_, 3000) != WAIT_OBJECT_0) TerminateProcess(process_, 1);
-        AudioTimebase::BindShared(nullptr);
+        WaitForSingleObject(process_, 3000); // Child retains its own mapping until it exits.
         CloseHandle(process_);
     }
+    if (channel_ && &AudioTimebase::Shared() == &channel_->clock) AudioTimebase::BindShared(nullptr);
     if (channel_) UnmapViewOfFile(channel_);
     for (auto handle : {mapping_, request_, response_}) if (handle) CloseHandle(handle);
 }

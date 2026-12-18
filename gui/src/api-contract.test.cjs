@@ -8,7 +8,7 @@ test('the checked-in GUI contract matches the release projection of the root con
     const { windowsMidiServices } = require('../artifacts.lock.json').release.engine;
     // Keep this projection aligned with scripts/build-unified-preview.ps1 until contract generation is shared.
     if (!windowsMidiServices) {
-        for (const route of ['/api/v1/midi', '/api/v1/midi/configuration', '/api/v1/midi/clock', '/api/v1/midi/clock/learn'])
+        for (const route of ['/api/v1/midi', '/api/v1/midi/configuration', '/api/v1/midi/clock', '/api/v1/midi/clock/learn', '/api/v1/midi/module/restart'])
             delete rootOpenApi.paths[route];
         for (const name of ['MidiPatchbay', 'MidiConfiguration']) delete rootOpenApi.components.schemas[name];
         rootSchema.oneOf = rootSchema.oneOf.filter(entry => !entry.$ref?.startsWith('#/definitions/midi'));

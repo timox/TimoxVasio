@@ -14,11 +14,14 @@ inline std::vector<Midi1PortInfo> timoxMidiGroups(const std::filesystem::path& p
     const auto names = nlohmann::json::parse(input);
     if (!names.is_array() || names.size() > 15) throw std::invalid_argument("Invalid MIDI group count");
     std::set<std::string> used;
+    std::uint8_t group = 0;
     for (const auto& value : names) {
+        ++group;
+        if (value.is_null()) continue; // Removing a group must not redirect a saved route.
         const auto name = value.get<std::string>();
-        if (name.empty() || name.size() > 20 || name.find_first_of("\r\n\0", 0, 3) != std::string::npos ||
+        if (name.empty() || name.find_first_of("\r\n\0", 0, 3) != std::string::npos ||
             !used.insert(name).second) throw std::invalid_argument("Invalid MIDI group name");
-        ports.push_back({static_cast<std::uint8_t>(ports.size()), "TimoxVasio " + name, true, true});
+        ports.push_back({group, "TimoxVasio " + name, true, true});
     }
     return ports;
 }
