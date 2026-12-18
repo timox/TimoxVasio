@@ -161,6 +161,6 @@ Diagnostic gaps can occur on any port. Rejections count backend failures on the 
 
 ## Reading the map and signal paths
 
-Use **Map → MIDI endpoints** to search and show devices, then drag cables. **Signal paths** shows one row per configured route, including endpoints hidden on the map. Select the middle block to change the filter, output channel, transposition or clock handling. An active route does not confirm delivery.
+Use **Map → MIDI endpoints** to search and show devices, then drag cables. **Signal paths** shows one row per configured route, including endpoints hidden on the map. Select the middle block, then **Connection properties…**, to change the filter, output channel, transposition or clock handling. An active route does not confirm delivery.
 
 Each UMP group represents a logical port here. A device can expose up to 16 groups with 16 channels each. **Group 2** identifies the second group. **Ch 2** identifies the second channel within the chosen group. F8 clock and transport are independent of channel. TimoxVasio exposes one group. Audio timing adds no private data to outgoing MIDI messages.

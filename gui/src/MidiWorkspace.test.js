@@ -708,6 +708,8 @@ test('signal paths show processing for hidden endpoints and edit the original ru
         expect(path.textContent).toContain('F8 blocked');
         expect(path.textContent).toContain('TimoxVasio · To apps');
         await act(async () => within(path).getByRole('button').click());
+        expect(document.querySelector('[role="dialog"]')).toBeNull();
+        await act(async () => menuItem('Connection properties…').click());
         expect(getByRole(document.body, 'dialog', { name: 'MIDI connection properties' })).toBeTruthy();
         await act(async () => dialogButton('Close').click());
         await act(async () => panel.getByRole('button', { name: 'Map' }).click());

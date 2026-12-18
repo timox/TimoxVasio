@@ -682,6 +682,13 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
         const bounds = menuTrigger.current?.getBoundingClientRect();
         setMenu({ kind, id, x: event.clientX ?? bounds?.left ?? 0, y: event.clientY ?? bounds?.top ?? 0 });
     };
+    const openRuleMenu = (event, route) => {
+        event.preventDefault();
+        const { left, bottom } = event.currentTarget.getBoundingClientRect();
+        setDialog(null);
+        openMenu({ clientX: left, clientY: bottom }, 'edge', `route:${route.id}`);
+        if (showPaths && !dialog) menuTrigger.current = event.currentTarget;
+    };
     const menuAction = action => { setMenu(null); action(); };
     const contextNode = menu?.kind === 'node' ? visibleNodes.find(node => node.id === menu.id) : null;
     const contextRoute = menu?.kind === 'edge' && menu.id.startsWith('route:')
@@ -740,7 +747,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
         <div className="midi-graph-area" ref={graphRef} tabIndex="-1">
         {showPaths ? <MidiSignalPaths {...{ configuration, portLabel, statusById, clockName, referenceClock }}
             busy={busy || !midi?.available || !!readError} stale={!!readError}
-            onEdit={(event, route) => { menuTrigger.current = event.currentTarget; setDialog({ kind: 'route', route }); }} />
+            onMenu={openRuleMenu} />
         : <div className="patchbay-flow midi-flow" role="region" aria-label="MIDI connections" tabIndex="0"
             onContextMenu={event => { if (event.defaultPrevented) return; event.preventDefault(); openMenu(event, 'pane'); }}
             onKeyDown={event => {
@@ -880,11 +887,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
                 <thead><tr><th>Source → destination</th><th>Action</th><th>Message types</th><th>Channels</th><th>Clock</th></tr></thead>
                 <tbody>{!routes.length && <tr><td colSpan={5}>No routes yet. Choose a source and destination above.</td></tr>}
                     {configuration.routes.map(route => <tr key={route.id}>
-                    <td><button type="button" aria-haspopup="menu" onClick={event => {
-                        const { left, bottom } = event.currentTarget.getBoundingClientRect();
-                        setDialog(null);
-                        openMenu({ clientX: left, clientY: bottom }, 'edge', `route:${route.id}`);
-                    }}>{portLabel(route.source)} → {portLabel(route.destination)}</button>
+                    <td><button type="button" aria-haspopup="menu" onClick={event => openRuleMenu(event, route)}>{portLabel(route.source)} → {portLabel(route.destination)}</button>
                         {!statusById[route.id]?.active && <small>{route.enabled === false ? 'Disabled' : 'Inactive'}</small>}
                     </td>
                     <td>{route.action === 'deny' ? 'Deny' : 'Allow only'}</td>

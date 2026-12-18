@@ -30,7 +30,8 @@ export function makeMidiGraphEdges({ routes, portOwner, portById, portLabel, sta
             const summary = types === 'All messages' ? 'MIDI' : types === 'Note off, Note on' ? 'Notes'
                 : types.length <= 24 ? types : 'Selected types';
             const rule = route.action === 'deny' ? 'Block ' + summary : generated && types === 'Clock' ? 'Clock out' : summary;
-            const label = [visual?.label?.trim() || rule, disabled ? 'Disabled' : !active ? 'Inactive' : null,
+            const custom = visual?.label?.trim();
+            const label = [custom, (!custom || route.action === 'deny') && rule, disabled ? 'Disabled' : !active ? 'Inactive' : null,
                 synchronized && 'Audio sync', !generated && channel && `Ch ${channel}`, !generated && route.reclock && passesClock(route) && 'Clock correction'].filter(Boolean).join(' · ');
             return { id: `route:${route.id}`, source: from.id, target: to.id, type: 'circuit',
                 sourceHandle: outHandle(route.source), targetHandle: inHandle(route.destination),

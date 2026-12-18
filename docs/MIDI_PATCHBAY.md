@@ -169,6 +169,6 @@ Un trou dans le relevé peut provenir du diagnostic. Le compteur de mesures manq
 
 ## Lire la carte et les trajets
 
-**Map** permet de choisir les périphériques dans **MIDI endpoints**, de rechercher un nom et de tirer les câbles. **Signal paths** présente chaque route configurée sur une ligne, même si le périphérique est masqué sur la carte. Cliquer sur le bloc central pour modifier le filtre, le canal de sortie, la transposition ou le traitement des ticks. « Active » indique une route active et ne prouve pas qu’un appareil reçoit les messages.
+**Map** permet de choisir les périphériques dans **MIDI endpoints**, de rechercher un nom et de tirer les câbles. **Signal paths** présente chaque route configurée sur une ligne, même si le périphérique est masqué sur la carte. Cliquer sur le bloc central puis sur **Connection properties…** pour modifier le filtre, le canal de sortie, la transposition ou le traitement des ticks. « Active » indique une route active et ne prouve pas qu’un appareil reçoit les messages.
 
 Un groupe UMP correspond ici à un port logique. Un périphérique peut exposer jusqu’à 16 groupes de 16 canaux chacun. Sur un périphérique multigroupe, **Group 2** désigne le deuxième groupe, et **Ch 2** le deuxième canal du groupe choisi. Les ticks F8 et les commandes de transport sont indépendants du canal. Le port virtuel TimoxVasio utilise un seul groupe. La référence audio sert à positionner les événements dans le temps sans ajouter de données privées au message MIDI envoyé.

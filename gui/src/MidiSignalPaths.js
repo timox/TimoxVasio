@@ -1,7 +1,7 @@
 import React from 'react';
 import { actualPort, clockTreatment, ENGINE_CLOCK_PORT, passesClock, ruleSummary, TIMOX_PORT } from './midi-model';
 
-export default function MidiSignalPaths({ configuration, portLabel, statusById, clockName, referenceClock, onEdit, busy, stale }) {
+export default function MidiSignalPaths({ configuration, portLabel, statusById, clockName, referenceClock, onMenu, busy, stale }) {
     function endpoint(id, source) {
         const port = actualPort(configuration.bridge, id);
         if (port === ENGINE_CLOCK_PORT) return clockName + ' → Clock out';
@@ -23,7 +23,7 @@ export default function MidiSignalPaths({ configuration, portLabel, statusById, 
             return <div key={route.id} className="midi-path" role="group" aria-label={route.id}>
                 <div><small>Source</small><strong>{endpoint(route.source, true)}</strong></div>
                 <span aria-hidden="true">→</span>
-                <button type="button" disabled={busy} aria-haspopup="dialog" onClick={event => onEdit(event, route)}>
+                <button type="button" disabled={busy} aria-haspopup="menu" onContextMenu={event => onMenu(event, route)} onClick={event => onMenu(event, route)}>
                     <small>{route.action === 'deny' ? 'Block' : 'Allow'}{channels && ' · ' + channels}</small>
                     <strong>{ruleSummary(route)}</strong>
                     {transform && <span>{transform}</span>}
