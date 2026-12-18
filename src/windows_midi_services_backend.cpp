@@ -15,6 +15,7 @@ std::unique_ptr<MidiBackend> CreateWindowsMidiServicesBackend(std::string& unava
 // (Tools 0.99.94-preview.12, Transports 1.0.43-preview.12). The using
 // directives below are the only place to change if a later SDK renames them.
 #include <windows.h>
+#include "midi_service.h"
 
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -143,10 +144,25 @@ public:
         bool ok = false;
         worker_.Run([&] {
             try {
+                auto service = midi_service::query();
+                for (int i = 0; service.state == SERVICE_START_PENDING && i < 40; ++i) {
+                    Sleep(250);
+                    service = midi_service::query();
+                }
+                if (!service.canConnect()) {
+                    reason = std::string(service.description()) + " · MIDI suspended before connecting";
+                    return;
+                }
                 if (!MidiApi::EnsureServiceAvailable()) {
                     reason = "The Windows MIDI Services service is not running or not installed";
                     return;
                 }
+                service = midi_service::query();
+                if (service.state != SERVICE_RUNNING || !service.pid) {
+                    reason = service.description();
+                    return;
+                }
+                servicePid_ = service.pid;
                 if (progress) progress(MidiStage::Session);
                 session_ = MidiSession::Create(L"Timox MIDI patchbay");
                 ok = session_ != nullptr;
@@ -156,6 +172,17 @@ public:
             }
             if (!ok || !publishTimox) return;
             try {
+                const auto service = midi_service::query();
+                if (!service.sameSession(servicePid_)) {
+                    reason = std::string(service.description()) + " · MIDI service changed during startup";
+                    ok = false;
+                    return;
+                }
+                if (!midi_service::allowVirtualDevice()) {
+                    publicationError_ = "TimoxVasio virtual MIDI port suspended for this Windows build. "
+                        "Check Windows Update (Microsoft MIDI #1047). Other MIDI ports remain available.";
+                    return;
+                }
                 if (progress) progress(MidiStage::Publish);
                 Publish("timox-bridge", "TimoxVasio");
 #ifdef TIMOX_SDK_TEST_PEER
@@ -168,6 +195,7 @@ public:
         return ok;
     }
 
+    std::uint32_t ServicePid() const override { return servicePid_; }
     std::string PublicationError() const override { return publicationError_; }
     std::string Name() const override { return "windows-midi-services"; }
 
@@ -390,6 +418,7 @@ private:
         bool published = false;
     };
 
+    DWORD servicePid_ = 0;
     struct PublishedDevice {
         std::string name;
         MidiVirtualDevice plugin{nullptr};

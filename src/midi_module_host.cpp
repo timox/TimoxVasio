@@ -1,4 +1,5 @@
 #include "midi_module.h"
+#include "midi_service.h"
 #include "midi_pins.h"
 #include "module_hash.h"
 #include <cstring>
@@ -48,6 +49,7 @@ void MidiModuleHost::Start() {
                 EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, nullptr, directory.c_str(), &startup.StartupInfo, &child)) {
             CloseHandle(child.hThread);
             process_ = child.hProcess;
+            launchTick_ = GetTickCount64();
             AudioTimebase::BindShared(&channel_->clock);
         }
         DeleteProcThreadAttributeList(startup.lpAttributeList);
@@ -58,8 +60,9 @@ void MidiModuleHost::Start() {
 
 const char* MidiModuleHost::State() const {
     if (!process_) return initial_;
-    if (WaitForSingleObject(process_, 0) != WAIT_TIMEOUT || channel_->stopping.load()) return "stopped";
-    return channel_->ready.load() ? "running" : "starting";
+    if (channel_->lostService.load() != MAXDWORD || WaitForSingleObject(process_, 0) != WAIT_TIMEOUT || channel_->stopping.load()) return "stopped";
+    if (channel_->ready.load()) return "running";
+    return startupOverdue() ? "unavailable" : "starting";
 }
 
 std::string MidiModuleHost::Detail() const {
@@ -68,12 +71,16 @@ std::string MidiModuleHost::Detail() const {
         if (std::strcmp(initial_, "invalid") == 0) return "MIDI executable or runtime missing or failed integrity check";
         return "Unable to launch TimoxMidiModule.exe";
     }
+    const auto lost = channel_->lostService.load();
+    if (lost != MAXDWORD)
+        return std::string(midi_service::Status{lost}.description()) + " · MIDI session lost. Check MidiSrv before restarting TimoxVasio.";
     const std::string stage = midiStageLabel(channel_->stage.load());
     DWORD code = 0;
     if (WaitForSingleObject(process_, 0) == WAIT_OBJECT_0 && GetExitCodeProcess(process_, &code))
         return "TimoxMidiModule.exe exited (" + std::to_string(code) + ") · " + stage;
     if (channel_->stopping.load()) return "MIDI module no longer responding";
-    if (!channel_->ready.load()) return stage;
+    if (!channel_->ready.load())
+        return startupOverdue() ? "MIDI startup exceeded 90 s · " + stage + ". Check MidiSrv in Diagnostic." : stage;
     return std::string(channel_->startupError, strnlen_s(channel_->startupError, sizeof(channel_->startupError)));
 }
 
