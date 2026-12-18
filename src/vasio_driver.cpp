@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "vasio_com_driver.h"
+#include "driver_version.h"
 #include <avrt.h>
 
 #include <cmath>
@@ -146,7 +147,9 @@ void VASIODriver::getDriverName(char* name) {
     if (name) std::strncpy(name, name_, 32);
 }
 
-long VASIODriver::getDriverVersion() { return 100; }
+long VASIODriver::getDriverVersion() {
+    return TIMOX_VERSION_MAJOR * 100 + TIMOX_VERSION_MINOR * 10 + TIMOX_VERSION_PATCH;
+}
 
 void VASIODriver::getErrorMessage(char* message) {
     if (message) {

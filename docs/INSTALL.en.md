@@ -6,6 +6,8 @@
 
 Use Windows 10 or 11 x64, 64-bit ASIO applications and the [Visual C++ v14 x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe). Registering the driver requires administrator rights. For playback, connect an ASIO interface or use a working Windows output via WASAPI.
 
+**Current source build** — ASIO driver 1.2.9 installs in `C:\Program Files\Steinberg\VirtualASIO\1.2.9`. A host already using 1.2.8 keeps its DLL until you restart it. The published 1.4.5 instructions below refer to 1.2.8.
+
 ## Install from a release
 
 1. Download `TimoxVasio-1.4.5-Setup.exe` and verify its hash against `SHA256SUMS.txt` on the same release page.
@@ -49,7 +51,7 @@ From an administrator terminal at the repository root:
 .\install\build_and_install.bat
 ```
 
-The script builds the `TimoxVasio` target in `build_driver_110`, copies `TimoxVasio.dll` to `C:\Program Files\Steinberg\VirtualASIO\1.2.8`, removes old VASIO1–VASIO4 entries and registers the driver. If an older DLL is still locked by an application, it says so; that DLL is no longer registered as a driver.
+The script builds the `TimoxVasio` target in `build_driver_110`, copies `TimoxVasio.dll` to `C:\Program Files\Steinberg\VirtualASIO\1.2.9`, removes old VASIO1–VASIO4 entries and registers the driver. If an older DLL is still locked by an application, it says so; that DLL is no longer registered as a driver.
 
 The engine and the application are built separately: see [BUILD_DRIVERS.en.md](BUILD_DRIVERS.en.md) and [gui/README.en.md](../gui/README.en.md).
 

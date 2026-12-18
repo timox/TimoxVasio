@@ -132,6 +132,7 @@ foreach ($file in $files) {
         'pwar' { "$relativeBuildRoot/pwar/Release/PwarAsioClient.exe" }
     }
 }
+$lock.release.driver.version = (Get-Item -LiteralPath (Join-Path $driverBuild 'Release\TimoxVasio.dll')).VersionInfo.ProductVersion
 $lock.release.driver.repository = 'timox/TimoxVasio'
 $lock.release.driver.revision = ($lock.artifacts | Where-Object component -eq 'driver').revision
 $lock.release.driver.sha256 = ($lock.artifacts | Where-Object component -eq 'driver').sha256

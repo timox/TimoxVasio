@@ -6,6 +6,8 @@ Le [Setup 1.4.5](https://github.com/timox/TimoxVasio/releases/tag/v1.4.5) instal
 
 Utilisez Windows 10 ou 11 x64, des applications ASIO 64 bits et le [redistribuable Visual C++ v14 x64](https://aka.ms/vc14/vc_redist.x64.exe). L’enregistrement du pilote nécessite les droits administrateur. Pour écouter le résultat, branchez une interface ASIO ou utilisez une sortie Windows fonctionnelle via WASAPI.
 
+**Compilation depuis les sources actuelles** — Le pilote ASIO 1.2.9 s’installe dans `C:\Program Files\Steinberg\VirtualASIO\1.2.9`. Une application qui utilise déjà la DLL 1.2.8 la conserve jusqu’à son redémarrage. Les instructions pour la version publiée 1.4.5 concernent la 1.2.8.
+
 ## Installer depuis une release
 
 1. Téléchargez `TimoxVasio-1.4.5-Setup.exe` et vérifiez son empreinte dans `SHA256SUMS.txt` sur la page de cette version.
@@ -49,7 +51,7 @@ Dans un terminal administrateur, à la racine du dépôt :
 .\install\build_and_install.bat
 ```
 
-Le script compile la cible `TimoxVasio` dans `build_driver_110`, copie `TimoxVasio.dll` dans `C:\Program Files\Steinberg\VirtualASIO\1.2.8`, retire les anciennes entrées VASIO1–VASIO4 et enregistre le pilote. Si une ancienne DLL reste verrouillée par une application, il le signale ; elle n'est plus enregistrée comme pilote.
+Le script compile la cible `TimoxVasio` dans `build_driver_110`, copie `TimoxVasio.dll` dans `C:\Program Files\Steinberg\VirtualASIO\1.2.9`, retire les anciennes entrées VASIO1–VASIO4 et enregistre le pilote. Si une ancienne DLL reste verrouillée par une application, il le signale ; elle n'est plus enregistrée comme pilote.
 
 Le moteur et l'application se compilent séparément : voir [BUILD_DRIVERS.md](BUILD_DRIVERS.md) et [gui/README.md](../gui/README.md).
 

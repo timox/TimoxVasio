@@ -4,10 +4,14 @@ $gui = Join-Path $repo 'gui'
 $lock = Get-Content -LiteralPath (Join-Path $gui 'artifacts.lock.json') -Raw | ConvertFrom-Json
 $driver = $lock.artifacts | Where-Object component -eq 'driver' | Select-Object -First 1
 $version = $lock.release.driver.version
-if ($version -ne '1.2.8' -or -not $driver -or $driver.sha256 -ne $lock.release.driver.sha256) {
-    throw 'The driver archive requires the pinned canonical 1.2.8 driver.'
+if ($version -ne '1.2.9' -or -not $driver -or $driver.sha256 -ne $lock.release.driver.sha256) {
+    throw 'The driver archive requires the pinned canonical 1.2.9 driver.'
 }
 $source = Join-Path $repo ($driver.sourcePath -replace '/', '\')
+$info = (Get-Item -LiteralPath $source).VersionInfo
+if ($info.ProductVersion -ne $version -or $info.FileVersion -ne "$version.0") {
+    throw "The ASIO DLL version $($info.FileVersion) does not match the driver archive $version."
+}
 $builtHash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
 $artifact = Join-Path $gui $driver.path
 if ($builtHash -ne $driver.sha256 -or (Get-FileHash -LiteralPath $artifact -Algorithm SHA256).Hash.ToLowerInvariant() -ne $builtHash) {
