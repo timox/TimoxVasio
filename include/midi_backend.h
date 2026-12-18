@@ -58,6 +58,7 @@ public:
         std::size_t count, std::int64_t hostNs)>;
 
     virtual ~MidiBackend() = default;
+    virtual std::uint32_t ServicePid() const { return 0; }
     virtual std::string PublicationError() const { return {}; }
     virtual std::string Name() const = 0;
 

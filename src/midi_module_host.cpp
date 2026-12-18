@@ -1,4 +1,5 @@
 #include "midi_module.h"
+#include "midi_service.h"
 #include "midi_pins.h"
 #include "module_hash.h"
 #include <cstring>
@@ -58,7 +59,7 @@ void MidiModuleHost::Start() {
 
 const char* MidiModuleHost::State() const {
     if (!process_) return initial_;
-    if (WaitForSingleObject(process_, 0) != WAIT_TIMEOUT || channel_->stopping.load()) return "stopped";
+    if (channel_->lostService.load() != MAXDWORD || WaitForSingleObject(process_, 0) != WAIT_TIMEOUT || channel_->stopping.load()) return "stopped";
     return channel_->ready.load() ? "running" : "starting";
 }
 
@@ -68,6 +69,9 @@ std::string MidiModuleHost::Detail() const {
         if (std::strcmp(initial_, "invalid") == 0) return "MIDI executable or runtime missing or failed integrity check";
         return "Unable to launch TimoxMidiModule.exe";
     }
+    const auto lost = channel_->lostService.load();
+    if (lost != MAXDWORD)
+        return std::string(midi_service::Status{lost}.description()) + " · MIDI session lost. Check MidiSrv before restarting TimoxVasio.";
     const std::string stage = midiStageLabel(channel_->stage.load());
     DWORD code = 0;
     if (WaitForSingleObject(process_, 0) == WAIT_OBJECT_0 && GetExitCodeProcess(process_, &code))

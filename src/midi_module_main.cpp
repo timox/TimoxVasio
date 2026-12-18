@@ -1,6 +1,7 @@
 #include <httplib.h>
 #include <nlohmann/json.hpp>
 #include "midi_module.h"
+#include "midi_service.h"
 #include "midi_patchbay.h"
 #include "windows_midi_services_backend.h"
 #include "engine_diagnostics.h"
@@ -70,6 +71,9 @@ int wmain(int argc, wchar_t** argv) {
     report(MidiStage::Service);
     std::string reason;
     auto backend = CreateWindowsMidiServicesBackend(reason, true, report);
+    const DWORD servicePid = backend ? backend->ServicePid() : 0;
+    if (backend && !backend->PublicationError().empty())
+        commands.diagnostics.Write(EngineDiagnostics::Level::Warning, "midi", backend->PublicationError());
     MidiPatchbay patchbay(std::move(backend), store, reason, MidiPatchbay::Ports::ExistingOnly);
     commands.midi = &patchbay;
     commands.configureMidiRoutes();
@@ -82,7 +86,28 @@ int wmain(int argc, wchar_t** argv) {
         strcpy_s(channel->startupError, message);
     } else report(MidiStage::Ready);
     channel->ready.store(true);
-    while (WaitForMultipleObjects(2, events, FALSE, INFINITE) == WAIT_OBJECT_0 + 1 && !channel->stopping.load()) {
+    // Independent of traffic: a steady stream of requests must not starve the check.
+    auto nextCheck = GetTickCount64();
+    while (!channel->stopping.load()) {
+        const auto signal = WaitForMultipleObjects(2, events, FALSE, servicePid ? 1000 : INFINITE);
+        if (signal == WAIT_OBJECT_0 || signal == WAIT_FAILED || channel->stopping.load()) break;
+        if (servicePid && GetTickCount64() >= nextCheck) {
+            const auto service = midi_service::query();
+            if (!service.sameSession(servicePid)) {
+                channel->lostService.store(service.state);
+                channel->ready.store(false);
+                if (signal == WAIT_OBJECT_0 + 1) {
+                    channel->bytes = 0;
+                    channel->status = 503;
+                    SetEvent(handle(3));
+                }
+                commands.diagnostics.Write(EngineDiagnostics::Level::Error, "midi",
+                    std::string(service.description()) + " · MIDI session lost");
+                break;
+            }
+            nextCheck = GetTickCount64() + 2000;
+        }
+        if (signal != WAIT_OBJECT_0 + 1) continue;
         commands.Dispatch(*channel);
         if (!SetEvent(handle(3))) break;
     }
