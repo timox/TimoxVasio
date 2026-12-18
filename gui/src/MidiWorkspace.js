@@ -16,7 +16,7 @@ import { captureMidi, midiMonitorRows } from './midi-monitor-messages';
 import './MidiWorkspace.css';
 import {
     BRIDGE_PREFIX, validMidiRoute, ENGINE_CLOCK_PORT, TIMOX_PORT, MESSAGE_CATEGORIES, MIDI_CHANNELS,
-    referenceClockLabel, connectedMidiApps, midiPortUsageTags, midiEndpointBadge, emptyConfiguration, actualPort, connectEndpoints, liveMidiPort, midiMap,
+    referenceClockLabel, midiClockApps, midiPortUsageTags, midiEndpointBadge, emptyConfiguration, actualPort, connectEndpoints, liveMidiPort, midiMap,
     formatBpm, formatMidiWords, formatRouteStatus, loadLayout, observationsByPort, portObservation, routeStatusById,
     saveLayout, selectedMidiMessages, passesClock, ruleSummary, clockTreatment, withRoute, withUpdatedRoute, withoutRoute
 } from './midi-model';
@@ -155,13 +155,14 @@ function IncomingClocks({ inputs, observations, stale }) {
         <strong>{stale ? 'Last known MIDI Clock (F8)' : 'Incoming MIDI Clock (F8)'}</strong>
         {inputs.map(port => {
             const clock = portObservation(port, observations).clock;
+            const { names, candidate } = midiClockApps(port, clock);
             const label = [...new Set([port.endpointName, port.name].filter(Boolean))].join(' · ');
             return <div key={port.id}>
                 <strong>{label} · {formatBpm(clock)} BPM</strong>{clock.echoSuspected && ' · Possible echo'}
-                <span>Connected apps: {connectedMidiApps(port)}</span>
+                <span>{candidate && !stale ? 'Likely source' : 'Connected apps'}: {names}</span>
             </div>;
         })}
-        <small>Windows identifies open apps on the port. The sender of each tick is unknown.</small>
+        <small>Windows lists connected apps. The sender of each tick is unknown.</small>
     </section>;
 }
 
@@ -198,7 +199,7 @@ function NewRoute({ ports, configuration, portLabel, onOptions, busy }) {
     </fieldset>;
 }
 
-function ClockOutputs({ midi, configuration, reference, engineClock, busy, error, onSave, onClose }) {
+function ClockOutputs({ midi, configuration, reference, engineClock, busy, error, stale, onSave, onClose }) {
     const [source, setSource] = useState('');
     const [outputs, setOutputs] = useState([]);
     const ordinary = midi.ports.filter(liveMidiPort);
@@ -225,7 +226,7 @@ function ClockOutputs({ midi, configuration, reference, engineClock, busy, error
     };
     return <Modal label="Detect MIDI clocks" onClose={onClose}>
         <p className="hint">Listening for F8 ticks on shared and already open inputs. Close to end the scan.</p>
-        <IncomingClocks inputs={inputs} />
+        <IncomingClocks inputs={inputs} stale={stale} />
         <p>{referenceClockLabel(reference)}</p>
         <label className="field">Clock source
             <select value={source} onChange={event => { setSource(event.target.value); setOutputs([]); }}>
@@ -546,7 +547,7 @@ function MidiGraph({ api = getMidiClient(),
         position: layout[node.id] || (index === 0 ? { x: 340, y: 20 } :
             { x: index % 2 ? 20 : 660, y: 20 + Math.floor((index - 1) / 2) * 240 }),
         data: { model: node, render: () => <MidiEndpointNode node={node} engineClock={engineClock}
-            observations={observations} now={now} usageByPort={usageByPort} roleOverride={preferences.blocks[node.id]?.role}
+            observations={observations} stale={!!readError} now={now} usageByPort={usageByPort} roleOverride={preferences.blocks[node.id]?.role}
             tint={midiPalette(node.kind, preferences.blocks[node.id]?.palette).cable} /> }
     }));
     const flowEdges = makeMidiGraphEdges({ routes, portOwner, portById, portLabel, statusById,
@@ -760,7 +761,7 @@ function MidiGraph({ api = getMidiClient(),
             </>}
         </div>, document.body)}
         {scanning && midi && <ClockOutputs midi={midi} configuration={configuration} reference={referenceClock}
-            engineClock={engineClock} busy={busy} error={error} onClose={() => setDialog(null)}
+            engineClock={engineClock} busy={busy} error={error || readError} stale={!!readError} onClose={() => setDialog(null)}
             onSave={async next => { if (await apply(next)) setDialog(null); }} />}
         {dialog?.kind === 'profiles' && <Modal label="MIDI graph profiles" onClose={() => setDialog(null)}>
             <MidiGraphProfiles profiles={preferences.profiles} onSave={saveProfile} onLoad={loadProfile}

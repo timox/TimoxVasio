@@ -10,6 +10,7 @@
 .midi-node-heading strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .patchbay .midi-flow .midi-node-heading .routing-type-badge { color: var(--routing-text); border-color: var(--block-tint); }
 .midi-node-summary { padding-inline: var(--space-10); color: var(--text-secondary); font-size: var(--text-caption); }
+.midi-clock-app { overflow-wrap: anywhere; color: var(--text-primary); }
 .midi-node ul { margin: 0; padding: 0; }
 .midi-flow .patchbay-port { display: grid; grid-template-columns: auto minmax(0, 1fr); row-gap: var(--space-1); }
 .midi-flow .patchbay-port.destination { grid-template-columns: minmax(0, 1fr); }
