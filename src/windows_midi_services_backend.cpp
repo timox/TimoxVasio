@@ -2,7 +2,7 @@
 
 #if !defined(TIMOX_ENABLE_WINDOWS_MIDI_SERVICES)
 
-std::unique_ptr<MidiBackend> CreateWindowsMidiServicesBackend(std::string& unavailableReason, bool) {
+std::unique_ptr<MidiBackend> CreateWindowsMidiServicesBackend(std::string& unavailableReason, bool, const MidiProgress&) {
     unavailableReason = "This engine was built without Windows MIDI Services support";
     return nullptr;
 }
@@ -139,7 +139,7 @@ public:
         });
     }
 
-    bool Initialize(std::string& reason, bool publishTimox) {
+    bool Initialize(std::string& reason, bool publishTimox, const MidiProgress& progress) {
         bool ok = false;
         worker_.Run([&] {
             try {
@@ -147,6 +147,7 @@ public:
                     reason = "The Windows MIDI Services service is not running or not installed";
                     return;
                 }
+                if (progress) progress(MidiStage::Session);
                 session_ = MidiSession::Create(L"Timox MIDI patchbay");
                 ok = session_ != nullptr;
                 if (!ok) reason = "Unable to create a Windows MIDI Services session";
@@ -155,6 +156,7 @@ public:
             }
             if (!ok || !publishTimox) return;
             try {
+                if (progress) progress(MidiStage::Publish);
                 Publish("timox-bridge", "TimoxVasio");
 #ifdef TIMOX_SDK_TEST_PEER
                 Publish("test-peer", "Test peer");
@@ -480,9 +482,9 @@ private:
 };
 }
 
-std::unique_ptr<MidiBackend> CreateWindowsMidiServicesBackend(std::string& unavailableReason, bool publishTimox) {
+std::unique_ptr<MidiBackend> CreateWindowsMidiServicesBackend(std::string& unavailableReason, bool publishTimox, const MidiProgress& progress) {
     auto backend = std::make_unique<WindowsMidiServicesBackend>();
-    if (!backend->Initialize(unavailableReason, publishTimox)) return nullptr;
+    if (!backend->Initialize(unavailableReason, publishTimox, progress)) return nullptr;
     return backend;
 }
 

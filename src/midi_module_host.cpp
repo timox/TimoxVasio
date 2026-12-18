@@ -3,8 +3,11 @@
 #include "module_hash.h"
 #include <cstring>
 #include <new>
+#include <chrono>
 
 void MidiModuleHost::Start() {
+    startedAt_ = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
     wchar_t path[32768];
     const auto length = GetModuleFileNameW(nullptr, path, 32768);
     if (!length || length >= 32768) return;
@@ -57,6 +60,21 @@ const char* MidiModuleHost::State() const {
     if (!process_) return initial_;
     if (WaitForSingleObject(process_, 0) != WAIT_TIMEOUT || channel_->stopping.load()) return "stopped";
     return channel_->ready.load() ? "running" : "starting";
+}
+
+std::string MidiModuleHost::Detail() const {
+    if (!process_) {
+        if (std::strcmp(initial_, "absent") == 0) return "Optional MIDI module not installed";
+        if (std::strcmp(initial_, "invalid") == 0) return "MIDI executable or runtime missing or failed integrity check";
+        return "Unable to launch TimoxMidiModule.exe";
+    }
+    const std::string stage = midiStageLabel(channel_->stage.load());
+    DWORD code = 0;
+    if (WaitForSingleObject(process_, 0) == WAIT_OBJECT_0 && GetExitCodeProcess(process_, &code))
+        return "TimoxMidiModule.exe exited (" + std::to_string(code) + ") · " + stage;
+    if (channel_->stopping.load()) return "MIDI module no longer responding";
+    if (!channel_->ready.load()) return stage;
+    return std::string(channel_->startupError, strnlen_s(channel_->startupError, sizeof(channel_->startupError)));
 }
 
 int MidiModuleHost::Request(const std::string& command, std::string& body) {

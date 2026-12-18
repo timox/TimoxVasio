@@ -15,7 +15,8 @@ int main(int argc, char** argv) {
         if ((original != &AudioTimebase::Shared()) != running) return 3;
         std::string response;
         auto code = host.Request(R"({"path":"/api/v1/midi","body":"","params":[["observe","1"]]})", response);
-        if (!running) return code == 503 ? 0 : 4;
+        if (!host.StartedAt()) return 8;
+        if (!running) return code == 503 && !host.Detail().empty() ? 0 : 4;
         if (code != 200 || response.find("\"available\"") == std::string::npos) return 5;
         code = host.Request(R"({"path":"/api/v1/midi/clock","body":"{}","params":[]})", response);
         if (code != 400) return 6;

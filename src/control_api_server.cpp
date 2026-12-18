@@ -1110,11 +1110,19 @@ struct ControlApiServer::Impl {
             {"outputEndpoints", std::move(outputs)}}});
     }
 
+#if defined(TIMOX_MIDI_COMPANION)
+    void describeMidi(Json& target) const {
+        target["midiModule"] = module ? module->State() : "absent";
+        target["midiDetail"] = module ? module->Detail() : "";
+        target["midiStartedAt"] = module ? module->StartedAt() : 0;
+    }
+#endif
+
     Json driversJson() const {
         Json inventory{{"physicalDrivers", physicalDriversJson()}, {"virtualDrivers", virtualDriversJson()},
             {"stereoPairs", stereoPairsJson()}};
 #if defined(TIMOX_MIDI_COMPANION)
-        inventory["midiModule"] = module ? module->State() : "absent";
+        describeMidi(inventory);
 #endif
         return inventory;
     }
@@ -1354,9 +1362,8 @@ struct ControlApiServer::Impl {
         describeRoutePorts(state.routes);
         Json capabilities{{"wasapiProcessLoopback", supportsWasapiProcessLoopback()}, {"routing", routingCapabilities()}};
 #if defined(TIMOX_MIDI_COMPANION)
-        const std::string moduleState = module ? module->State() : "absent";
-        capabilities["midiModule"] = moduleState;
-        capabilities["midiPatchbay"] = moduleState == "running";
+        describeMidi(capabilities);
+        capabilities["midiPatchbay"] = capabilities["midiModule"] == "running";
 #elif defined(TIMOX_ENGINE_MIDI)
         capabilities["midiPatchbay"] = midi != nullptr;
 #endif
@@ -2221,7 +2228,11 @@ struct ControlApiServer::Impl {
             const Json command{{"path", request.path}, {"params", std::move(params)}, {"body", request.body}};
             std::string body;
             response.status = module ? module->Request(command.dump(), body) : 503;
-            if (body.empty()) body = Json{{"code", "MIDI_UNAVAILABLE"}, {"message", "MIDI module unavailable"}}.dump();
+            if (body.empty()) {
+                const auto detail = module ? module->Detail() : std::string{};
+                body = Json{{"code", "MIDI_UNAVAILABLE"},
+                    {"message", detail.empty() ? "MIDI module unavailable" : detail}}.dump();
+            }
             response.set_content(std::move(body), "application/json; charset=utf-8");
         };
         server.Get("/api/v1/midi", forward);
