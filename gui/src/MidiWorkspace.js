@@ -84,7 +84,7 @@ export function MidiGroupsDialog({ api, midi, onClose }) {
     };
     return <Modal label="MIDI ports and groups" onClose={onClose}>
         {enabled !== null && <>
-            <p>Creating virtual ports can freeze Windows MIDI Services and require a Windows restart (Microsoft MIDI #1047).</p>
+            <p>Creating virtual ports can freeze Windows MIDI Services and require a Windows restart (Microsoft MIDI issue 1047).</p>
             <label><input type="checkbox" checked={enabled} disabled={busy}
                 onChange={event => toggle(event.target.checked)} /> Enable the TimoxVasio virtual device on each MIDI module startup</label>
             <p>Turning this off removes the device at the next module startup and keeps your group names.</p>

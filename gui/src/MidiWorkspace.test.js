@@ -3,6 +3,14 @@ import { createRoot } from 'react-dom/client';
 import { Simulate } from 'react-dom/test-utils';
 import { getByRole, getByText, within } from '@testing-library/dom';
 import MidiWorkspace from './MidiWorkspace';
+import { externalClockStatus } from './MidiGraphNodes';
+
+test('clock loss preserves transport and explicit Stop wins even with continuing F8', () => {
+    const input = { running: false, lastTickUnixMs: 200, transportUnixMs: 100 };
+    expect(externalClockStatus({ transport: 'start' }, input)).toContain('transport still active');
+    expect(externalClockStatus({ transport: 'continue' }, { ...input, transportUnixMs: 300 })).toBe('Waiting for F8');
+    expect(externalClockStatus({ transport: 'stop' }, { ...input, running: true })).toBe('Stopped');
+});
 
 // A light React Flow: renders node contents and exposes the callbacks so tests
 // can right-click blocks and cables and draw connections.
