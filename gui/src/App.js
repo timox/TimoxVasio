@@ -49,6 +49,31 @@ const midiModuleLabels = {
     absent: 'Non installé', starting: 'Démarrage…', running: 'Actif', stopped: 'Arrêté',
     invalid: 'Fichiers incompatibles ou incomplets', unavailable: 'Échec du démarrage'
 };
+function MidiStartup({ capabilities = {}, about = false }) {
+    const { midiModule: state, midiDetail, midiStartedAt } = capabilities;
+    const [now, setNow] = useState(Date.now);
+    useEffect(() => {
+        if (state !== 'starting' || !midiStartedAt) return;
+        const timer = setInterval(() => setNow(Date.now()), 1000);
+        return () => clearInterval(timer);
+    }, [state, midiStartedAt]);
+    const seconds = state === 'starting' && midiStartedAt ? Math.max(0, Math.floor((now - midiStartedAt) / 1000)) : null;
+    const label = about ? midiModuleLabels[state] : ({
+        starting: 'Starting', absent: 'Not installed', invalid: 'Invalid files', unavailable: 'Launch failed', stopped: 'Stopped'
+    })[state];
+    const status = <p role="status">{about ? 'Module MIDI' : 'MIDI'} · {label || 'Unavailable'}
+        {seconds !== null && <> · {seconds} s</>}
+        {midiDetail && <> · {state === 'running' && 'Au démarrage · '}{midiDetail}</>}</p>;
+    if (about) return status;
+    return <section className="section">
+        <h2>MIDI patchbay</h2>
+        {status}
+        {state === 'absent' || state === 'invalid'
+            ? <p>Run TimoxVasio Setup with the MIDI module selected.</p>
+            : <p>{seconds >= 15 && 'Still waiting for the module. '}See Audio setup · Diagnostic for MIDI status and logs.</p>}
+    </section>;
+}
+
 const setupTabs = { asio: 'ASIO', clock: 'Clock', wasapi: 'WASAPI', diagnostic: 'Diagnostic' };
 const applicationProductName = process.env.REACT_APP_PRODUCT_NAME || 'TimoxVasio';
 function App() {
@@ -696,7 +721,7 @@ function App() {
                 </div>
             </header>
             <nav className="section-rail" aria-label="Application sections">
-                {navigation.filter(section => section.isAvailable({ ssl12ModuleInstalled: engineClient.ssl12ModuleInstalled, midiPatchbayAvailable })).map(({ id, label, icon }) =>
+                {navigation.filter(section => section.isAvailable({ ssl12ModuleInstalled: engineClient.ssl12ModuleInstalled, midiPatchbayAvailable, midiModule: apiState?.capabilities?.midiModule })).map(({ id, label, icon }) =>
                     <button key={id} type="button" aria-label={label} aria-current={activeView === id ? 'page' : undefined}
                         onClick={() => { setRoutingDialog(null); setProfileDialog(null); setActiveView(id); if (id === 'diagnostics') refreshDiagnostics(); }}>
                         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d={icon} /></svg>
@@ -717,14 +742,12 @@ function App() {
                             {component.revision && <code title={component.revision}>révision {component.revision.slice(0, 8)}</code>}
                         </article>)}
                     </div>
-                    {apiState?.capabilities?.midiModule && <p className="hint" role="status">
-                        Module MIDI · {midiModuleLabels[apiState.capabilities.midiModule]}
-                    </p>}
+                    {apiState?.capabilities?.midiModule && <MidiStartup capabilities={apiState.capabilities} about />}
                     <dl className="about-contracts"><div><dt>Version GUI</dt><dd>{releaseInfo.product.version}</dd></div><div><dt>API requise</dt><dd>{releaseInfo.apiVersion}</dd></div></dl>
                 </section>
             </main> : activeView === 'ssl12' ? null
                 : activeView === 'midi' ? <main className="main-content">
-                    {midiPatchbayAvailable ? <MidiWorkspace onDiagnostics={() => { setActiveView('performance'); setPerformanceTab('clocks'); }} /> : <p role="status">The connected engine does not expose the MIDI patchbay.</p>}
+                    {midiPatchbayAvailable ? <MidiWorkspace onDiagnostics={() => { setActiveView('performance'); setPerformanceTab('clocks'); }} /> : <MidiStartup capabilities={apiState?.capabilities} />}
                 </main>
                 : activeView === 'recording' ? <main className="main-content api-console">
                 <div className="workspace-heading"><h2>Recording</h2></div>
