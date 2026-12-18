@@ -31,6 +31,24 @@ test('Setup uses the verified driver digest generated alongside the manifest', (
     assert.match(installer, /check-driver [^\r\n]+ "\$\{TIMOX_DRIVER_SHA256\}"/);
 });
 
+test('ASIO 1.2.9 installs alongside a loaded 1.2.8 in both distribution paths', () => {
+    const read = name => fs.readFileSync(path.join(__dirname, '../..', name), 'utf8');
+    const version = '1.2.9';
+    const dir = '\\Steinberg\\VirtualASIO\\' + version;
+    const installer = read('gui/assets/installer.nsh');
+    const header = read('src/driver_version.h');
+    assert.ok(header.includes('#define TIMOX_FILE_VERSION 1,2,9,0'));
+    assert.ok(header.includes('#define TIMOX_VERSION_PATCH 9'));
+    assert.ok(installer.includes('SetOutPath "$PROGRAMFILES64' + dir + '"'));
+    assert.ok(installer.includes('InprocServer32" "" "$PROGRAMFILES64' + dir + '\\TimoxVasio.dll"'));
+    for (const file of ['gui/assets/installer.nsh', 'install/Installer TimoxVasio.bat',
+        'install/register_drivers.cmd', 'install/build_and_install.bat']) {
+        const source = read(file);
+        assert.ok(source.includes(dir), file);
+        assert.ok(!source.includes('\\VirtualASIO\\1.2.8'), file);
+    }
+});
+
 test('Setup stops only the selected installation including headless processes', { skip: process.platform !== 'win32', timeout: 45000 }, async t => {
     const { spawn } = require('node:child_process');
     const { once } = require('node:events');
