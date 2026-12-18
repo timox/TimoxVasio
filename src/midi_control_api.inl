@@ -29,6 +29,7 @@
                     {"lastUnixMs", port.lastActivityUnixMs > 0 ? Json(port.lastActivityUnixMs) : Json(nullptr)}}},
                 {"clock", {{"ticks", port.clockTicks}, {"running", port.clockRunning},
                     {"bpm", port.clockBpm > 0 ? Json(port.clockBpm) : Json(nullptr)},
+                    {"lastLightBeatUnixMs", port.lastLightBeatUnixMs > 0 ? Json(port.lastLightBeatUnixMs) : Json(nullptr)},
                     {"lastTickUnixMs", port.lastClockUnixMs > 0 ? Json(port.lastClockUnixMs) : Json(nullptr)},
                     {"echoSuspected", port.clockEchoSuspected},
                     {"transport", port.transport.empty() ? Json(nullptr) : Json(port.transport)},
@@ -90,6 +91,10 @@
                 {"cursor", trace.cursor}, {"missed", trace.missed}, {"generation", trace.generation},
                 {"samples", std::move(samples)}};
         }
+#ifdef TIMOX_MIDI_GROUPS
+        static const bool groupsSupported = midi_service::allowVirtualDevice();
+        resultJson["supportsMidiGroups"] = groupsSupported;
+#endif
         return resultJson;
     }
 

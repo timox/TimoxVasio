@@ -1,4 +1,5 @@
 #include "midi_patchbay.h"
+#include "midi_groups.h"
 
 #include <algorithm>
 #include <cmath>
@@ -681,6 +682,38 @@ bool testClockProbe() {
     const auto parallel = *bay.Snapshot({}, baseline.cursor).clockTrace;
     CHECK(parallel.samples.size() == 3);
     CHECK(parallel.samples[1].routeIndex != parallel.samples[2].routeIndex);
+    return true;
+}
+
+bool testNamedMidiGroups() {
+    const auto path = tempStore("midi-groups.json");
+    std::filesystem::create_directories(path.parent_path());
+    CHECK(timoxMidiGroups(path).size() == 1);
+    std::ofstream(path) << R"(["Renoise","Mixxx"])";
+    const auto groups = timoxMidiGroups(path);
+    CHECK(groups.size() == 3 && groups[0].name == "TimoxVasio" &&
+        groups[2].name == "TimoxVasio Mixxx" && groups[2].group == 2);
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    state.endpoints.push_back({"timox-bridge", "TimoxVasio", "Virtual", groups});
+    MidiPatchbay bay(std::make_unique<FakeBackend>(state), tempStore("group-route.json"));
+    CHECK(bay.Start().success);
+    MidiPatchbayConfiguration config;
+    config.routes.push_back({"renoise", "midi:port:2:timox-bridge", "midi:port:1:usb-synth"});
+    config.routes.push_back({"mixxx", "midi:port:3:timox-bridge", "midi:port:1:usb-multi"});
+    config.engineClockMode = "mixxx";
+    config.engineClockSource = "midi:port:3:timox-bridge";
+    CHECK(bay.Apply(config).success);
+    const auto cookie = cookieOf(state, "timox-bridge");
+    const std::uint32_t beat = 0x229F3264u, tick = 0x11F80000u;
+    state.handler(cookie, &beat, 1, 0);
+    state.handler(cookie, &tick, 1, 0);
+    const auto snapshot = bay.Snapshot();
+    const auto app = findPort(snapshot, "midi:port:2:timox-bridge");
+    const auto dj = findPort(snapshot, "midi:port:3:timox-bridge");
+    CHECK(app && app->clockTicks == 1 && app->lastLightBeatUnixMs == 0);
+    CHECK(dj && dj->clockTicks == 0 && dj->lastLightBeatUnixMs > 0);
+    CHECK(state.sent.size() == 2 && state.sent.back().first == cookieOf(state, "usb-synth"));
     return true;
 }
 
@@ -1451,6 +1484,7 @@ int main() {
     ok &= testEngineClockFollowsTheSoundCard();
     ok &= testEngineClockCanFollowExternalMidiClock();
     ok &= testClockProbe();
+    ok &= testNamedMidiGroups();
     ok &= testMixxxClock("mixxx");
 #ifdef TIMOX_TEST_MIDI_LINK
     ok &= testMixxxClock("mixxx-sync");
