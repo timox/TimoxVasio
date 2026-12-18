@@ -8,6 +8,8 @@ Le moteur relie des ports MIDI 1.0 entre eux, comme un patch bay matériel. Il s
 
 ## Renoise → TimoxVasio → TD-3
 
+Pour corriger le tempo reçu, faites un clic droit sur le câble **From apps → TD-3** et choisissez **Turn on clock correction**. **Turn off clock correction** rétablit les impulsions d’origine. La correction conserve les notes, le transport et la destination. Laissez **Clock out** déconnecté pour ce trajet.
+
 1. Dans Renoise, envoyez l’horloge et le transport au port TimoxVasio. Dans **MIDI endpoints**, affichez la TD-3. Réglez-la sur la synchronisation externe correspondant au câble utilisé.
 2. Si **From apps** est déjà relié à l’entrée de la TD-3, gardez ce câble. Clic droit, **Connection properties…**, puis **Clock + transport** pour envoyer les impulsions et les commandes de lecture uniquement. Ce préréglage remplace le filtre du câble. Si vous transmettez aussi des notes, conservez leurs cases cochées. Le générateur **MIDI clock** est indépendant.
 3. Pour utiliser le générateur, retirez d’abord l’horloge du trajet direct. Reliez **From apps** à **Clock in**, confirmez, puis **Clock out** à l’entrée de la TD-3. Vérifiez le choix du transport. Relancez la lecture depuis Renoise. Aucun retour MIDI depuis la TD-3 n’est nécessaire.

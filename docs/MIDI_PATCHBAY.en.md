@@ -8,6 +8,8 @@ The engine connects MIDI 1.0 ports to each other, like a hardware patchbay. It u
 
 ## Renoise → TimoxVasio → TD-3
 
+Right-click **From apps → TD-3** and select **Turn on clock correction** or **Turn off clock correction**. Both keep the same cable, notes, transport and destination. Leave **Clock out** disconnected for this path.
+
 Send clock and transport from Renoise to TimoxVasio. Show the TD-3 in **MIDI endpoints** and select the corresponding external sync on the device.
 
 - Existing **From apps** cable to the TD-3 input. Right-click it, open **Connection properties…** and select **Clock + transport**. This replaces the filter. Keep any additional note types you need checked.

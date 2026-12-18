@@ -13,8 +13,8 @@ export function makeMidiGraphEdges({ reference, routes, portOwner, portById, por
             const routeStatus = statusById[route.id];
             const disabled = route.enabled === false;
             const active = !disabled && routeStatus?.active === true;
-            const flowing = active && isActive(portObservation(portById.get(route.source) || {}, observations)
-                .activity?.lastUnixMs, now);
+            const observed = portObservation(portById.get(route.source) || {}, observations);
+            const flowing = active && isActive(observed.activity?.lastUnixMs, now);
             const channel = (!routeStatus?.dominantChannelTie && routeStatus?.dominantChannel)
                 || (route.action !== 'deny' && route.channels?.length === 1 ? route.channels[0] : null);
             const block = blocks[from.id];
@@ -33,7 +33,9 @@ export function makeMidiGraphEdges({ reference, routes, portOwner, portById, por
                 : passesClock(route) && passesTransport(route) && types.endsWith('Clock, Start, Continue, Stop') ? 'F8 + transport' : summary;
             const custom = visual?.label?.trim();
             const label = [custom, (!custom || route.action === 'deny') && rule, disabled ? 'Disabled' : !active ? 'Inactive' : null,
-                synchronized && 'Audio sync', !generated && channel && `Ch ${channel}`, !generated && route.reclock && passesClock(route) && 'Clock correction'].filter(Boolean).join(' · ');
+                !generated && channel && `Ch ${channel}`,
+                !generated && passesClock(route) && (route.reclock || observed.clock?.running || types === 'Clock' || rule === 'F8 + transport') && (route.reclock ? 'Correction on' : 'Correction off'),
+                !generated && synchronized && !passesClock(route) && 'Audio sync'].filter(Boolean).join(' · ');
             return { id: `route:${route.id}`, source: from.id, target: to.id, type: 'circuit',
                 sourceHandle: outHandle(route.source), targetHandle: inHandle(route.destination),
                 interactionWidth: readThemeNumber('--cable-hit-width'),

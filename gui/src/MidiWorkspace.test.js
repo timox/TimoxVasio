@@ -396,7 +396,7 @@ test.each(['link', 'mixxx-link'])('%s shows clock status without adding a device
         engineClock: { mode, source: mode === 'link' ? null : input.id, linkPeers: 2, bpm: 128 } });
     const view = await mount(api);
     try {
-        expect(view.container.querySelector('.midi-status').textContent).toContain('Link peers: 2');
+        expect(view.container.querySelector('.midi-clock-master').textContent).toContain('Link peers: 2');
         if (mode === 'mixxx-link') {
             const block = getByRole(view.container, 'group', { name: 'MIDI clock' });
             expect(block.textContent).toContain('Generator off');
@@ -752,5 +752,41 @@ test('drag From apps to Clock in and Clock out to hardware without forwarding no
             source: 'midi:clock:engine', destination: 'midi:port:2:usb', messages: ['clock', 'start', 'continue', 'stop', 'songPosition']
         });
         expect(globalThis.__midiFlow.edges.some(edge => edge.source === 'midi-clock-block' && edge.target === 'midi-device:usb')).toBe(true);
+    } finally { await view.unmount(); }
+});
+
+test('one cable keeps its filters and transport when clock correction changes', async () => {
+    const route = { id: 'to-device', source: 'midi:port:1:timox-bridge', destination: 'midi:port:2:usb',
+        messages: ['clock', 'start', 'continue', 'stop', 'noteOn', 'noteOff'], channels: [2], transpose: 3 };
+    const state = document_({ virtualPorts: [], routes: [route] }, { engineClock: { mode: 'manual', bpm: 120, running: false } });
+    state.ports[2].clock = { running: true, bpm: 159.8 };
+    const api = fakeApi(state);
+    const view = await mount(api);
+    try {
+        const details = view.container.querySelector('.midi-clock-strip details');
+        expect(details.open).toBe(false);
+        expect(details.querySelector('summary').textContent).toMatch(/^From apps · 159.8 BPM → UM-ONE/);
+        await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
+        for (const reclock of [true, false]) {
+            const edge = view.container.querySelector('[data-flow-edge="route:to-device"]');
+            await choose(edge, reclock ? 'Turn on clock correction' : 'Turn off clock correction');
+            expect(api.replaceMidiConfiguration.mock.calls.at(-1)[0].routes).toEqual([{ ...route, reclock }]);
+        }
+    } finally { await view.unmount(); }
+});
+
+test('a direct clock cannot double an engine clock already sent to the same hardware', async () => {
+    const destination = 'midi:port:2:usb';
+    const api = fakeApi(document_({ virtualPorts: [], routes: [
+        { id: 'existing', source: 'midi:clock:engine', destination, messages: ['clock'] }
+    ] }));
+    const view = await mount(api);
+    try {
+        await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
+        await act(async () => globalThis.__midiFlow.onConnect({
+            sourceHandle: 'out:midi:port:1:timox-bridge', targetHandle: 'in:' + destination }));
+        await act(async () => menuItem('Allow all messages').click());
+        expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
+        expect(getByRole(view.container, 'alert').textContent).toContain('already has a clock');
     } finally { await view.unmount(); }
 });

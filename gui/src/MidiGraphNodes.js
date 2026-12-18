@@ -104,7 +104,7 @@ export function MidiClockNode({ clock, input, name, destinations, stale }) {
         </div>
         <div className="midi-engine-clock-body">
             {external && !stale && clock.transport && <span>Transport · {clock.transport}</span>}
-            {sending && <span>Audio sync · 24 PPQN</span>}
+            {sending && <span>24 PPQN</span>}
             <strong className="midi-engine-clock-state">{state}</strong>
         </div>
         <div className="midi-node-summary">{destinations.length ? '→ ' + destinations.join(', ') : 'Drag Clock out to a device input'}</div>
