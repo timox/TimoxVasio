@@ -83,11 +83,14 @@
   ${AndIf} ${FileExists} "${INSTALL_ROOT}\TimoxVasio.exe"
     InitPluginsDir
     File /oname=$PLUGINSDIR\TimoxWindows.exe "${PROJECT_DIR}\native\build\Release\TimoxWindows.exe"
-    nsExec::ExecToLog '"$PLUGINSDIR\TimoxWindows.exe" stop-installed "${INSTALL_ROOT}"'
+    timoxStopRetry:
+    nsExec::ExecToStack '"$PLUGINSDIR\TimoxWindows.exe" stop-installed "${INSTALL_ROOT}\."'
     Pop $0
+    Pop $1
     ${If} $0 != 0
+      DetailPrint "TimoxVasio shutdown failed ($0) $1"
       ${IfNot} ${Silent}
-        MessageBox MB_ICONSTOP "Close TimoxVasio and its modules before continuing."
+        MessageBox MB_ICONSTOP|MB_RETRYCANCEL "Setup could not stop TimoxVasio ($0). $1$\r$\nRetry automatic shutdown?" IDRETRY timoxStopRetry
       ${EndIf}
       SetErrorLevel 1
       Abort
@@ -251,7 +254,7 @@
   ${EndIf}
   ${If} ${Errors}
     ${IfNot} ${Silent}
-      MessageBox MB_ICONSTOP "Unable to install or remove the MIDI module. Close TimoxVasio and try again."
+      MessageBox MB_ICONSTOP "Setup could not update the MIDI files."
     ${EndIf}
     Abort
   ${EndIf}
@@ -265,7 +268,7 @@
   ${EndIf}
   ${If} ${Errors}
     ${IfNot} ${Silent}
-      MessageBox MB_ICONSTOP "Unable to install or remove the PWAR module. Close PWAR and try again."
+      MessageBox MB_ICONSTOP "Setup could not update the PWAR files."
     ${EndIf}
     Abort
   ${EndIf}

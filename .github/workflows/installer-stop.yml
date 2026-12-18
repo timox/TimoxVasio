@@ -1,0 +1,23 @@
+name: Windows installer shutdown
+on:
+  pull_request:
+    paths:
+      - .github/workflows/installer-stop.yml
+      - gui/native/**
+      - gui/assets/installer.nsh
+      - gui/scripts/installer.test.cjs
+permissions:
+  contents: read
+jobs:
+  shutdown:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test the packaged shutdown helper against running fixtures
+        working-directory: gui
+        shell: cmd
+        run: call npm ci && node scripts/build-windows-helper.cjs && node --test scripts/installer.test.cjs

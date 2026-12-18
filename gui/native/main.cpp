@@ -51,6 +51,13 @@ static void stopTarget(HANDLE process, DWORD timeout) {
 
 constexpr DWORD stopAccess = PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE | PROCESS_TERMINATE;
 
+static BOOL CALLBACK closeWindow(HWND window, LPARAM pid) {
+    DWORD owner = 0;
+    GetWindowThreadProcessId(window, &owner);
+    if (owner == pid && IsWindowVisible(window) && PostMessageW(window, WM_CLOSE, 0, 0)) return FALSE;
+    return TRUE;
+}
+
 static void stopInstalled(const fs::path& root) {
     if (!root.is_absolute() || !fs::is_regular_file(root / L"TimoxVasio.exe"))
         throw std::runtime_error("Invalid installation directory.");
@@ -59,20 +66,44 @@ static void stopInstalled(const fs::path& root) {
         L"resources\\backend\\midi\\TimoxMidiModule.exe", L"resources\\backend\\PwarAsioClient.exe",
         L"resources\\ssl12\\TimoxSsl12Module.exe"
     };
+    // Let Electron run before-quit and release its children first. A snapshot
+    // taken before that shutdown may already contain dead renderer PIDs.
     enumerate([&](DWORD pid, const wchar_t* name) {
-        for (const auto& target : targets) {
-            if (!same(target.filename().native(), name)) continue;
-            Handle process(OpenProcess(stopAccess, FALSE, pid));
-            if (!process.h && GetLastError() == ERROR_INVALID_PARAMETER) return;
-            const auto actual = imagePath(process.h);
-            if (actual.empty()) {
-                if (WaitForSingleObject(process.h, 0) == WAIT_OBJECT_0) return;
-                throw std::runtime_error("Cannot identify installation process.");
-            }
-            if (same(actual.native(), (root / target).lexically_normal().native()))
-                stopTarget(process.h, 8000);
-        }
+        if (!same(name, L"TimoxVasio.exe")) return;
+        Handle app(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pid));
+        if (app.h && same(imagePath(app.h).native(), (root / targets[0]).lexically_normal().native())
+            && !EnumWindows(closeWindow, pid))
+            WaitForSingleObject(app.h, 3000);
     });
+
+    // Re-enumerate after stopping survivors. Never use a stale PID to kill
+    // a process or abort the whole pass when a sibling is already exiting.
+    for (int pass = 0; pass < 5; ++pass) {
+        std::string pending;
+        enumerate([&](DWORD pid, const wchar_t* name) {
+            for (const auto& target : targets) {
+                if (!same(target.filename().native(), name)) continue;
+                Handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+                if (!process.h && GetLastError() == ERROR_INVALID_PARAMETER) return;
+                const auto actual = imagePath(process.h);
+                if (actual.empty()) {
+                    pending = "Cannot identify " + target.filename().string() + " (PID " + std::to_string(pid) + ").";
+                    return;
+                }
+                if (!same(actual.native(), (root / target).lexically_normal().native())) return;
+                pending = "Cannot stop " + target.filename().string() + " (PID " + std::to_string(pid) + ").";
+                if (pass == 4) return; // final check only
+                Handle survivor(OpenProcess(stopAccess, FALSE, pid));
+                if (survivor.h && same(imagePath(survivor.h).native(), actual.native())) {
+                    if (TerminateProcess(survivor.h, 1)) WaitForSingleObject(survivor.h, 1500);
+                }
+                return;
+            }
+        });
+        if (pending.empty()) return;
+        if (pass == 4) throw std::runtime_error(pending);
+        Sleep(150);
+    }
 }
 
 static bool signedBySsl(const fs::path& file, HANDLE handle) {
@@ -142,13 +173,6 @@ static void launch(const fs::path& file, bool hidden, Json& result) {
     CloseHandle(process.hProcess);
     result["events"].push_back({{"level","info"},{"message","Launched " + file.filename().string() +
         " (PID " + std::to_string(process.dwProcessId) + ")."}});
-}
-
-static BOOL CALLBACK closeWindow(HWND window, LPARAM pid) {
-    DWORD owner = 0;
-    GetWindowThreadProcessId(window, &owner);
-    if (owner == pid && IsWindowVisible(window) && PostMessageW(window, WM_CLOSE, 0, 0)) return FALSE;
-    return TRUE;
 }
 
 static std::set<std::string> sslProcesses(bool stop, Json& result) {
