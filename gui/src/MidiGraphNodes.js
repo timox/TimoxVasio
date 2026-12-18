@@ -4,7 +4,7 @@ import { clockStateLabel, formatBpm, formatEndpointSummary, isActive, midiClockA
 
 export const outHandle = portId => `out:${portId}`;
 export const inHandle = portId => `in:${portId}`;
-export function MidiEndpointNode({ node, engineClock, observations, stale, now, tint, roleOverride, usageByPort }) {
+export function MidiEndpointNode({ node, engineClock, clockName, observations, stale, now, tint, roleOverride, usageByPort }) {
     const renderPort = port => {
         const observed = portObservation(port.portRef, observations);
         const active = port.side === 'source' && isActive(observed.activity?.lastUnixMs, now);
@@ -60,8 +60,9 @@ export function MidiEndpointNode({ node, engineClock, observations, stale, now, 
         aria-label={router ? 'TimoxVasio MIDI' : `MIDI device ${node.label}`} style={{ '--block-tint': tint }}>
         {nodeHeading(router ? 'MIDI' : midiEndpointBadge(node, roleOverride), node.label)}
         {router && !node.online && <div className="midi-node-summary">Windows MIDI port unavailable</div>}
+        {router && engineClock && !mixxx && <div className="midi-node-summary midi-clock-app">{clockName} → Clock out</div>}
         {router && engineClock && <div className="midi-engine-clock-body">
-            <output className="midi-engine-clock-bpm">{(engineClock.bpm ?? 120).toFixed(1)}</output> BPM
+            {(!link || engineClock.linkPeers > 0) && <><output className="midi-engine-clock-bpm">{(engineClock.bpm ?? 120).toFixed(1)}</output> BPM</>}
             <span className="midi-engine-clock-state">{link && !engineClock.linkPeers ? 'No Link peers'
                 : mixxx ? 'Link connected' : engineClock.waitingForReferenceClock ? 'Waiting for the reference clock'
                 : engineClock.running ? 'Running' : 'Stopped'}</span>

@@ -149,17 +149,19 @@ function TempoDialog({ bpm, onSave, onClose }) {
     </Modal>;
 }
 
-function IncomingClocks({ inputs, observations, stale }) {
+function IncomingClocks({ inputs, observations, stale, paths }) {
     if (!inputs.length) return null;
-    return <section className="midi-incoming" aria-label="Incoming MIDI Clock">
+    return <section className={paths ? undefined : 'midi-incoming'} aria-label="Incoming MIDI Clock">
         <strong>{stale ? 'Last known MIDI Clock (F8)' : 'Incoming MIDI Clock (F8)'}</strong>
         {inputs.map(port => {
             const clock = portObservation(port, observations).clock;
             const { names, candidate } = midiClockApps(port, clock);
             const label = [...new Set([port.endpointName, port.name].filter(Boolean))].join(' · ');
             return <div key={port.id}>
+                {candidate && !stale && <strong title={names}>Likely source: {candidate} →</strong>}
                 <strong>{label} · {formatBpm(clock)} BPM</strong>{clock.echoSuspected && ' · Possible echo'}
-                <span>{candidate && !stale ? 'Likely source' : 'Connected apps'}: {names}</span>
+                {paths && <span>→ {paths.get(port.id)?.join(', ') || 'No direct destinations'}</span>}
+                {(!candidate || stale) && <span>Connected apps: {names}</span>}
             </div>;
         })}
         <small>Windows lists connected apps. The sender of each tick is unknown.</small>
@@ -199,19 +201,21 @@ function NewRoute({ ports, configuration, portLabel, onOptions, busy }) {
     </fieldset>;
 }
 
-function ClockOutputs({ midi, configuration, reference, engineClock, busy, error, stale, onSave, onClose }) {
+function ClockOutputs({ midi, configuration, reference, engineClock, clockName, busy, error, stale, onSave, onClose }) {
     const [source, setSource] = useState('');
     const [outputs, setOutputs] = useState([]);
     const ordinary = midi.ports.filter(liveMidiPort);
     const inputs = ordinary.filter(port => port.source && port.open && port.clock?.running);
     const detected = inputs.find(port => port.id === source);
-    const simulated = source === ENGINE_CLOCK_PORT;
+    const generated = source === ENGINE_CLOCK_PORT;
     const manual = engineClock && (!engineClock.mode || engineClock.mode === 'manual');
-    const ready = simulated ? manual && reference?.source && reference.source !== 'none'
+    const link = engineClock?.mode === 'link';
+    const generator = !!engineClock && engineClock.mode !== 'mixxx-link';
+    const ready = generated ? generator && (link || (reference?.source && reference.source !== 'none'))
         : detected?.clock.bpm > 0 && !detected.clock.echoSuspected;
     const label = port => [...new Set([port.endpointName, port.name].filter(Boolean))].join(' · ');
     const binding = id => configuration.bridge?.ports?.find(item => BRIDGE_PREFIX + item.id === id)?.portId || id;
-    const destinations = ordinary.filter(port => port.destination && port.id !== source);
+    const destinations = ordinary.filter(port => port.destination && port.id !== source && !(generated && port.id === engineClock?.source));
     const conflict = id => configuration.routes.some(route => binding(route.destination) === id &&
         (binding(route.source) === source || (route.enabled !== false && passesClock(route))));
     const selected = destinations.filter(port => outputs.includes(port.id) && !conflict(port.id));
@@ -220,7 +224,7 @@ function ClockOutputs({ midi, configuration, reference, engineClock, busy, error
         for (const port of selected) {
             next = withRoute(next, source, port.id);
             const route = next.routes.at(-1);
-            next = withUpdatedRoute(next, { ...route, messages: ['clock'], reclock: !simulated });
+            next = withUpdatedRoute(next, { ...route, messages: ['clock'], reclock: !generated });
         }
         onSave(next);
     };
@@ -228,18 +232,20 @@ function ClockOutputs({ midi, configuration, reference, engineClock, busy, error
         <p className="hint">Listening for F8 ticks on shared and already open inputs. Close to end the scan.</p>
         <IncomingClocks inputs={inputs} stale={stale} />
         <p>{referenceClockLabel(reference)}</p>
-        <label className="field">Clock source
+        <label className="field">Route ticks from
             <select value={source} onChange={event => { setSource(event.target.value); setOutputs([]); }}>
-                <option value="">{inputs.length ? 'Choose a clock' : 'Waiting for incoming ticks…'}</option>
+                <option value="">{inputs.length ? 'Choose a clock' : 'Choose Clock out or wait for ticks…'}</option>
                 {inputs.map(port => <option key={port.id} value={port.id}>{label(port)} · {formatBpm(port.clock)} BPM{port.clock.echoSuspected ? ' · Possible echo' : ''}</option>)}
-                {source && !simulated && !detected && <option value={source} disabled>Clock stopped</option>}
-                {manual && <option value={ENGINE_CLOCK_PORT}>Engine clock · {engineClock.bpm} BPM (simulation)</option>}
+                {source && !generated && !detected && <option value={source} disabled>Clock stopped</option>}
+                {generator && <option value={ENGINE_CLOCK_PORT}>Clock out · {clockName}</option>}
             </select>
         </label>
-        {simulated ? <p className="hint">Use Set tempo and Start clock on the TimoxVasio block. These controls affect all its outputs.</p>
+        {generated ? <p className="hint">{manual ? 'Set tempo and start the internal clock on the TimoxVasio block.'
+            : link ? 'Clock out sends 24 ticks per beat while another Link participant is connected.'
+            : 'Clock out follows the selected external source while audio is running.'}</p>
             : <p className="hint">When audio is running, all selected outputs follow its sample clock. The source sets the tempo. Allow 2 ms for scheduling after eight ticks.</p>}
         {detected?.clock.echoSuspected && <p role="alert">Possible clock echo. Check the return path before routing.</p>}
-        {(!simulated && (!reference?.source || reference.source === 'none')) && <p role="status">Ticks pass through directly until the audio clock starts.</p>}
+        {(!generated && (!reference?.source || reference.source === 'none')) && <p role="status">Ticks pass through directly until the audio clock starts.</p>}
         <fieldset className="midi-clock-outputs"><legend>Clock destinations</legend>
             {destinations.map(port => <label key={port.id} className="checkbox">
                 <input type="checkbox" disabled={!source || conflict(port.id) || busy}
@@ -249,37 +255,57 @@ function ClockOutputs({ midi, configuration, reference, engineClock, busy, error
             </label>)}
             {!destinations.length && <p>No MIDI output available.</p>}
         </fieldset>
-        <p className="hint">Adds saved clock-only connections. Notes and transport stay on their current routes. Check that no other application sends clock to these outputs.</p>
-        {!simulated && <p className="hint">Correction follows the active audio reference. If audio stops, direct connections pass the original ticks through.</p>}
+        <p className="hint">Adds clock-only routes without changing the engine source. Notes and transport stay on their current routes. Check that no other application sends clock to these outputs.</p>
+        {!generated && <p className="hint">Correction follows the active audio reference. If audio stops, direct connections pass the original ticks through.</p>}
         {error && <p role="alert" className="midi-dialog-error">{error}</p>}
         <div className="dialog-actions">
             <button type="button" onClick={onClose}>Cancel</button>
             <button type="button" className="primary" disabled={!ready || busy || !selected.length || selected.length !== outputs.length}
-                onClick={save}>{simulated ? 'Route engine clock' : 'Route corrected clock'}</button>
+                onClick={save}>{generated ? 'Route engine clock' : 'Route corrected clock'}</button>
         </div>
     </Modal>;
 }
 
-function ClockSourceDialog({ ports, source, onSave, onClose }) {
-    const [value, setValue] = useState(source || '');
+function ClockSourceDialog({ ports, engineClock, observations, onSave, onClose }) {
+    const [mode, setMode] = useState(engineClock?.mode || 'manual');
+    const [portId, setPortId] = useState(engineClock?.source || '');
     const choices = ports.filter(port => liveMidiPort(port) && port.source);
+    const mixxx = mode === 'mixxx-link';
+    const needsPort = mode === 'midi-clock' || mixxx;
+    const valid = mode !== 'midi-learn' && (!needsPort || choices.some(port => port.id === portId));
+    const source = needsPort ? (mixxx ? 'mixxx-link:' + portId : portId) : mode === 'link' ? 'link' : '';
     return <Modal label="MIDI clock source" onClose={onClose}>
-        <p className="hint">Choose what drives the clock. Link sends ticks to Clock out. For incoming Timing Clock (F8), choose the MIDI port directly.</p>
-        <label className="field">Source port
-            <select value={value} onChange={event => setValue(event.target.value)} autoFocus>
-                <option value="">Manual BPM</option>
-                <option value="link">Ableton Link → MIDI Clock</option>
-                {choices.map(port => <option key={port.id} value={port.id}>{port.name} · {port.endpointName || port.endpointId}</option>)}
-                <optgroup label="Mixxx MIDI for light → Ableton Link">
-                    {choices.map(port => <option key={port.id} value={`mixxx-link:${port.id}`}>{port.name} · {port.endpointName || port.endpointId}</option>)}
+        <label className="field">Clock source
+            <select value={mode} onChange={event => setMode(event.target.value)} autoFocus>
+                <option value="link">Ableton Link</option>
+                <option value="midi-clock">External MIDI Clock (F8)</option>
+                <option value="manual">Internal · manual BPM</option>
+                <optgroup label="Compatibility">
+                    <option value="mixxx-link">Mixxx MIDI for light → Ableton Link</option>
+                    {mode === 'midi-learn' && <option value="midi-learn" disabled>MIDI Learn</option>}
                 </optgroup>
             </select>
         </label>
-        {value.startsWith('mixxx-link:') && <p className="hint">Enable Beat and BPM in Mixxx MIDI for light. This mode reads notes 50 and 52 to set the Link beat and tempo. It does not generate MIDI Clock.</p>}
-        {!choices.length && <p className="hint">No native MIDI source port is currently available.</p>}
+        {needsPort && <label className="field">MIDI input
+            <select value={portId} onChange={event => setPortId(event.target.value)}>
+                <option value="">Choose an input</option>
+                {portId && !valid && <option disabled value={portId}>Input disconnected</option>}
+                {choices.map(port => {
+                    const clock = portObservation(port, observations).clock;
+                    const label = [...new Set([port.endpointName, port.name].filter(Boolean))].join(' · ');
+                    return <option key={port.id} value={port.id}>{label}{!mixxx && clock?.running && ' · ' + formatBpm(clock) + ' BPM'}</option>;
+                })}
+            </select>
+        </label>}
+        {mode === 'link' && <p className="hint">Link peers share tempo and beat phase over the local network. Enable Link in another app to generate 24 MIDI ticks per beat.</p>}
+        {mode === 'manual' && <p className="hint">Start audio, then use Set tempo and Start clock on the TimoxVasio block.</p>}
+        {mode === 'midi-clock' && <p className="hint">Clock out follows incoming F8 ticks using the audio reference. A direct MIDI route can also forward the original ticks.</p>}
+        {mixxx && <p className="hint">Enable Beat and BPM in Mixxx MIDI for light. Notes 50 and 52 set the Link beat and tempo. Clock out is off. For F8 ticks choose External MIDI Clock.</p>}
+        {needsPort && !choices.length && <p className="hint">No MIDI input available.</p>}
+        <p className="hint">Changing the source keeps existing routes. Use Detect MIDI clocks to choose destinations. Avoid sending two clocks to one output.</p>
         <div className="dialog-actions">
             <button type="button" onClick={onClose}>Cancel</button>
-            <button type="button" className="primary" onClick={() => onSave(value)}>Save</button>
+            <button type="button" className="primary" disabled={!valid} onClick={() => onSave(source)}>Save</button>
         </div>
     </Modal>;
 }
@@ -540,13 +566,32 @@ function MidiGraph({ api = getMidiClient(),
     const statusById = routeStatusById(midi);
     const routes = configuration.routes.map(route => ({ ...route, source: actualPort(bridge, route.source),
         destination: actualPort(bridge, route.destination), synchronized: route.destination.startsWith(BRIDGE_PREFIX) }));
+    const masterPortId = learnedClock ? configuration.engineClock?.learn?.beat?.port ?? engineClock.learnedSignals?.beat?.port
+        : engineClock?.source;
+    const clockInputs = (midi?.ports || []).filter(port => port.source && liveMidiPort(port) &&
+        portObservation(port, observations).clock?.running);
+    const clockName = engineClock?.mode === 'link' ? 'Ableton Link' : engineClock?.mode === 'mixxx-link' ? 'Mixxx → Link'
+        : learnedClock ? 'MIDI Learn · ' + portLabel(masterPortId)
+        : externalTransport ? 'MIDI · ' + portLabel(masterPortId) : 'Internal';
+    const paths = new Map();
+    const clockOutputs = new Set();
+    const conflicts = new Set();
+    for (const route of routes) {
+        if (route.enabled === false || !passesClock(route)) continue;
+        if (!paths.has(route.source)) paths.set(route.source, []);
+        const active = statusById[route.id]?.active;
+        const output = route.destination === TIMOX_PORT ? 'TimoxVasio · To apps' : portLabel(route.destination);
+        if (clockOutputs.has(route.destination)) conflicts.add(output);
+        clockOutputs.add(route.destination);
+        paths.get(route.source).push(output + (active === false ? ' (inactive)' : active ? '' : ' (configured)'));
+    }
     const usageByPort = new Map((midi?.ports || []).filter(liveMidiPort).map(port => [port.id,
         midiPortUsageTags(port, { ...midi, configuration: { ...configuration, routes }, engineClock }, monitorPorts.map(item => item.id))]));
     const flowNodes = visibleNodes.map((node, index) => ({
         id: node.id, type: 'midi', ariaLabel: `MIDI device ${node.label}`,
         position: layout[node.id] || (index === 0 ? { x: 340, y: 20 } :
             { x: index % 2 ? 20 : 660, y: 20 + Math.floor((index - 1) / 2) * 240 }),
-        data: { model: node, render: () => <MidiEndpointNode node={node} engineClock={engineClock}
+        data: { model: node, render: () => <MidiEndpointNode node={node} engineClock={engineClock} clockName={clockName}
             observations={observations} stale={!!readError} now={now} usageByPort={usageByPort} roleOverride={preferences.blocks[node.id]?.role}
             tint={midiPalette(node.kind, preferences.blocks[node.id]?.palette).cable} /> }
     }));
@@ -624,10 +669,6 @@ function MidiGraph({ api = getMidiClient(),
         ? configuration.routes.find(route => `route:${route.id}` === menu.id) : null;
     const contextMonitorPort = contextNode?.ports.find(port => port.side === 'source' && port.id !== ENGINE_CLOCK_PORT)?.portRef;
 
-    const masterPortId = learnedClock ? configuration.engineClock?.learn?.beat?.port ?? engineClock.learnedSignals?.beat?.port
-        : engineClock?.source;
-    const clockInputs = (midi?.ports || []).filter(port => port.source && liveMidiPort(port) &&
-        portObservation(port, observations).clock?.running);
     const unavailable = midi && !midi.available;
     const unavailableMessage = unavailable
         ? `Windows MIDI Services (Windows.Devices.Midi2) is not available on this machine. This version has no legacy MIDI fallback.${midi.error ? ` ${midi.error}` : ''}`
@@ -654,11 +695,25 @@ function MidiGraph({ api = getMidiClient(),
         {midi?.available && midi.error && <p className="notice" role="status">{midi.error}</p>}
         {bridge.enabled && <p className="hint">New connections use audio sync. Synchronized routes need a running audio clock.</p>}
         <MidiGraphToolbar endpoints={endpoints} onRoutes={() => setDialog({ kind: 'routes' })} profileCount={preferences.profiles.length}
+            onClockSource={midi?.available && !busy ? event => { menuTrigger.current = event.currentTarget; setDialog({ kind: 'clock-source' }); } : null}
             onClocks={midi?.available && !busy ? event => { menuTrigger.current = event.currentTarget; setDialog({ kind: 'clock-outputs' }); } : null}
             onProfiles={event => { menuTrigger.current = event.currentTarget; setDialog({ kind: 'profiles' }); }} onToggle={toggleEndpoint} onRefresh={refresh}
             viewport={{ hasNodes: flowNodes.length > 0, onZoomOut: () => zoomOut(), onZoomIn: () => zoomIn(),
                 onRecenter: () => fitView(midiFitOptions), onAutoArrange: autoArrange }} />
-        <IncomingClocks inputs={clockInputs} observations={observations} stale={!!readError} />
+        {midi?.available && <section className="midi-incoming" aria-label="MIDI clock paths">
+            {engineClock && <div>
+                <strong>{clockName} → {engineClock.mode === 'mixxx-link' ? 'Clock out off' : 'Clock out'}</strong>
+                <span>{readError ? 'Last known state' : engineClock.mode === 'mixxx-link' ? 'Link only'
+                    : engineClock.mode === 'link' && !engineClock.linkPeers ? 'Waiting for a Link peer'
+                    : engineClock.waitingForReferenceClock ? 'Waiting for audio'
+                    : engineClock.running ? formatBpm(engineClock) + ' BPM' : 'Stopped'}</span>
+                <span>{engineClock.mode === 'mixxx-link' ? 'Paused routes · ' : '→ '}{paths.get(ENGINE_CLOCK_PORT)?.join(', ') || 'No destinations'}</span>
+            </div>}
+            {!!conflicts.size && <strong role="alert">Multiple F8 routes to {[...conflicts].join(', ')}. Check the MIDI routing table.</strong>}
+            {[...paths].map(([id, outputs]) => id !== ENGINE_CLOCK_PORT && !clockInputs.some(port => port.id === id) &&
+                <div key={id}><strong>{portLabel(id)}</strong><span>{readError ? 'Unknown' : 'No F8 detected'} → {outputs.join(', ')}</span></div>)}
+            <IncomingClocks inputs={clockInputs} observations={observations} stale={!!readError} paths={paths} />
+        </section>}
         <div className="midi-graph-area">
         <div className="patchbay-flow midi-flow" role="region" aria-label="MIDI connections" ref={graphRef} tabIndex="0"
             onContextMenu={event => { if (event.defaultPrevented) return; event.preventDefault(); openMenu(event, 'pane'); }}
@@ -761,7 +816,7 @@ function MidiGraph({ api = getMidiClient(),
             </>}
         </div>, document.body)}
         {scanning && midi && <ClockOutputs midi={midi} configuration={configuration} reference={referenceClock}
-            engineClock={engineClock} busy={busy} error={error || readError} stale={!!readError} onClose={() => setDialog(null)}
+            engineClock={engineClock} clockName={clockName} busy={busy} error={error || readError} stale={!!readError} onClose={() => setDialog(null)}
             onSave={async next => { if (await apply(next)) setDialog(null); }} />}
         {dialog?.kind === 'profiles' && <Modal label="MIDI graph profiles" onClose={() => setDialog(null)}>
             <MidiGraphProfiles profiles={preferences.profiles} onSave={saveProfile} onLoad={loadProfile}
@@ -824,8 +879,7 @@ function MidiGraph({ api = getMidiClient(),
             onSave={route => { setDialog(null); apply(withUpdatedRoute(dialog.draft || configuration, route)); }} />}
         {dialog?.kind === 'tempo' && <TempoDialog bpm={engineClock?.bpm} onClose={() => setDialog(null)}
             onSave={bpm => { setDialog(null); setClock({ bpm }); }} />}
-        {dialog?.kind === 'clock-source' && <ClockSourceDialog ports={midi?.ports || []} source={engineClock?.mode === 'link' ? 'link'
-            : engineClock?.mode === 'mixxx-link' ? `mixxx-link:${engineClock.source}` : engineClock?.source}
+        {dialog?.kind === 'clock-source' && <ClockSourceDialog ports={midi?.ports || []} engineClock={engineClock} observations={observations}
             onClose={() => setDialog(null)}
             onSave={source => { setDialog(null); setClock({ source }); }} />}
         {dialog?.kind === 'midi-learn' && <MidiLearnDialog api={api} engineClock={engineClock} ports={midi?.ports || []}

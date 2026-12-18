@@ -296,11 +296,14 @@ test('the engine clock follows the reference clock and is driven from its block 
         expect(api.setMidiClock).toHaveBeenLastCalledWith({ bpm: 98.5 });
         expect(view.container.querySelector('[data-flow-node="midi-router"]').textContent).toContain('98.5');
 
-        for (const source of ['link', 'mixxx-link:midi:port:1:usb']) {
+        for (const [mode, source] of [['link', 'link'], ['mixxx-link', 'mixxx-link:midi:port:1:usb'],
+            ['midi-clock', 'midi:port:1:usb'], ['manual', '']]) {
             await choose(block, 'MIDI clock source…');
-            const select = document.querySelector('[role="dialog"] select');
-            expect([...select.options].some(option => option.value === source)).toBe(true);
-            await act(async () => Simulate.change(select, { target: { value: source } }));
+            const dialog = within(document.querySelector('[role="dialog"]'));
+            await act(async () => Simulate.change(dialog.getByRole('combobox', { name: 'Clock source' }), { target: { value: mode } }));
+            if (mode === 'mixxx-link' || mode === 'midi-clock') {
+                await act(async () => Simulate.change(dialog.getByRole('combobox', { name: 'MIDI input' }), { target: { value: 'midi:port:1:usb' } }));
+            }
             await act(async () => Simulate.click(dialogButton('Save')));
             expect(api.setMidiClock).toHaveBeenLastCalledWith({ source });
         }
@@ -591,5 +594,65 @@ test('clock activity names connected sessions without attributing individual tic
         expect(panel.textContent).toContain('mixxx.exe (PID 42), Ableton Live.exe (PID 51)');
         expect(panel.textContent).not.toContain('TimoxMidiModule');
         expect(panel.textContent).toContain('sender of each tick is unknown');
+    } finally { await view.unmount(); }
+});
+
+test('clock paths distinguish Link, direct F8 and blocked routes even on hidden devices', async () => {
+    const source = 'midi:clock:engine', destination = 'midi:port:2:usb';
+    const state = document_({ virtualPorts: [], routes: [
+        { id: 'out', source, destination, messages: ['clock'] },
+        { id: 'off', source, destination: 'midi:port:1:timox-bridge', enabled: false },
+        { id: 'blocked', source: 'midi:port:1:timox-bridge', destination, action: 'deny', messages: ['clock'] },
+        { id: 'direct', source: 'midi:port:1:usb', destination: 'midi:port:1:timox-bridge', messages: ['systemRealtime'] }
+    ] }, { engineClock: { mode: 'link', running: false, linkPeers: 0, bpm: 120 } });
+    state.ports[0].clock = { running: true, bpm: 128 };
+    state.routes[0].active = false;
+    const view = await mount(fakeApi(state));
+    try {
+        const panel = getByRole(view.container, 'region', { name: 'MIDI clock paths' });
+        expect(panel.firstChild.textContent).toContain('Ableton Link → Clock out');
+        expect(panel.firstChild.textContent).toContain('Waiting for a Link peer');
+        expect(panel.firstChild.textContent).toContain('UM-ONE Out (inactive)');
+        expect(panel.firstChild.textContent).not.toContain('To apps');
+        expect(panel.textContent.match(/UM-ONE Out/g)).toHaveLength(1);
+        expect(panel.textContent).toContain('128.0 BPM→ TimoxVasio · To apps');
+        await act(async () => getByRole(view.container, 'button', { name: 'Clock source…' }).click());
+        expect(dialogButton('Save').disabled).toBe(false);
+        expect(document.querySelector('[role="dialog"]').textContent).toContain('24 MIDI ticks per beat');
+    } finally { await view.unmount(); }
+});
+
+test('two enabled F8 paths to one output warn without rewriting the routing table', async () => {
+    const destination = 'midi:port:2:usb';
+    const api = fakeApi(document_({ virtualPorts: [], routes: [
+        { id: 'a', source: 'midi:clock:engine', destination, messages: ['clock'] },
+        { id: 'b', source: 'midi:port:1:timox-bridge', destination, action: 'deny', messages: ['noteOn'] }
+    ] }));
+    const view = await mount(api);
+    try {
+        expect(getByRole(view.container, 'alert').textContent).toContain('Multiple F8 routes to UM-ONE');
+        expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
+    } finally { await view.unmount(); }
+});
+
+test('Link can route Clock out without starting transport or selecting a MIDI input', async () => {
+    const state = document_({ virtualPorts: [], routes: [] }, {
+        referenceClock: { source: 'none' },
+        engineClock: { mode: 'link', linkPeers: 1, running: true, bpm: 125 }
+    });
+    state.ports.push({ id: 'midi:clock:engine', kind: 'engineClock', source: true, online: true });
+    const api = fakeApi(state);
+    const view = await mount(api);
+    try {
+        await act(async () => getByRole(view.container, 'button', { name: 'Detect MIDI clocks…' }).click());
+        const dialog = within(document.querySelector('[role="dialog"]'));
+        const option = dialog.getByRole('option', { name: 'Clock out · Ableton Link' });
+        await act(async () => Simulate.change(dialog.getByRole('combobox'), { target: { value: option.value } }));
+        await act(async () => dialog.getByRole('checkbox', { name: /UM-ONE Out/ }).click());
+        await act(async () => dialogButton('Route engine clock').click());
+        expect(api.replaceMidiConfiguration.mock.calls[0][0].routes[0]).toMatchObject({
+            source: 'midi:clock:engine', destination: 'midi:port:2:usb', messages: ['clock'], reclock: false
+        });
+        expect(api.setMidiClock).not.toHaveBeenCalled();
     } finally { await view.unmount(); }
 });

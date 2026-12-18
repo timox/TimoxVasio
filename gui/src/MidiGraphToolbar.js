@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { PatchbayViewportControls, ToolbarIcon } from './PatchbayGraphToolbar';
 import './MidiGraphToolbar.css';
 
-export function MidiGraphToolbar({ endpoints, profileCount, onRoutes, onClocks, onProfiles, onToggle, onRefresh, viewport }) {
+export function MidiGraphToolbar({ endpoints, profileCount, onRoutes, onClockSource, onClocks, onProfiles, onToggle, onRefresh, viewport }) {
     const dropdown = useRef(null);
     useEffect(() => {
         const close = event => {
@@ -35,6 +35,8 @@ export function MidiGraphToolbar({ endpoints, profileCount, onRoutes, onClocks, 
                 </div>
             </details>
             <button type="button" className="patchbay-toolbar-control" onClick={onRoutes} aria-haspopup="dialog">MIDI routing table…</button>
+            <button type="button" className="patchbay-toolbar-control" onClick={onClockSource} disabled={!onClockSource}
+                aria-haspopup="dialog">Clock source…</button>
             <button type="button" className="patchbay-toolbar-control" onClick={onClocks} disabled={!onClocks}
                 aria-haspopup="dialog">Detect MIDI clocks…</button>
             <button type="button" className="patchbay-toolbar-control" onClick={onProfiles} aria-haspopup="dialog">

@@ -17,6 +17,14 @@ The optional MIDI module publishes one bidirectional **TimoxVasio** device throu
 
 To create a route without drawing a cable, open **MIDI routing table…**, choose **Source** and **Destination**, then **Route options…**, **Set message filter…** and **Save**. Hidden devices remain available in the table.
 
+**Clock source…** selects what drives **Clock out**. The map separates this output from directly routed F8 inputs. Arrows show configured destinations, including hidden devices. An active route does not confirm delivery. If multiple routes allow F8 to the same output, open **MIDI routing table…** and exclude **Clock** on the extra routes.
+
+- **Ableton Link** shares tempo and beat phase across apps on the local network. Any participant can change tempo. With at least one other participant, TimoxVasio generates 24 F8 ticks per quarter note. Open **Detect MIDI clocks…**, choose **Clock out · Ableton Link**, select outputs and confirm.
+- **External MIDI Clock (F8)** follows the selected input. Choose TimoxVasio if Traktor sends ticks there. To forward those ticks directly, select that input in **Detect MIDI clocks…**.
+- **Internal** uses the manual tempo. The audio reference paces the generator.
+
+For the Mixxx **MIDI for light** script, enable Beat and BPM and select **Compatibility → Mixxx MIDI for light → Ableton Link** and its input. Notes 50 and 52 feed Link. **Clock out** stays off in this mode. If Mixxx sends F8, choose **External MIDI Clock**.
+
 **Incoming MIDI Clock (F8)** shows the ports receiving ticks, their tempo and the applications Windows reports as connected. A PID identifies a connected process. It cannot prove which process sends ticks. Outside a live session, disable one application's Sync output at a time and check whether ticks stop. This interrupts the affected clock. **Detect MIDI clocks…** also listens on shared inputs during the scan.
 
 On the TimoxVasio virtual port, **Likely F8 source** identifies a single external application when sessions are reported and no echo is suspected. The Windows protocol manager is excluded. This remains an inference.
@@ -50,7 +58,7 @@ The MIDI and audio maps stay separate. Only the time reference crosses between t
 
 Each new connection carries only MIDI Clock (F8, 24 ticks per quarter note). Check for another clock sent directly by other software. Use the existing cable properties when the destination already has a clock connection. The source keeps one timing history across participants. Each tick gets one sample position and deadline, including for a newly joined output. A clock restart discards the timing history. Device and cable latency may still differ.
 
-To simulate a source, choose **Engine clock** in manual mode and use **Route engine clock**. Set tempo and start or stop from the TimoxVasio block. The generator follows the current reference and also works with the software clock. It does not start when adding a route.
+To simulate a source, choose **Clock out · Internal** in manual mode and use **Route engine clock**. Set tempo and start or stop from the TimoxVasio block. The generator follows the current reference and also works with the software clock. It does not start when adding a route.
 
 ### Passive capture
 
