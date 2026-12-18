@@ -48,10 +48,10 @@ test('checks run on request inline and repeat after a reset or confirmed restart
     expect(diagnoseDriver).toHaveBeenCalledTimes(3);
 });
 
-test('three show commands use the SDK topics, with history and clear, and no free shell', async () => {
+test('show commands use the SDK topics, with history and clear, and no free shell', async () => {
     window.vasio = { diagnosticShow: jest.fn(async topic => 'output ' + topic) };
     await render(<DiagnosticTerminal />);
-    for (const topic of ['state', 'devices', 'routes']) {
+    for (const topic of ['state', 'devices', 'midi', 'midi-clock', 'midi-routes', 'midi-config', 'routes']) {
         await submit('show ' + topic);
         expect(screen.getByRole('log').textContent).toContain('output ' + topic);
     }
@@ -59,7 +59,7 @@ test('three show commands use the SDK topics, with history and clear, and no fre
     expect(input().value).toBe('show routes');
     await submit('show devices && exit');
     expect(screen.getByRole('log').textContent).toContain('Unknown command');
-    expect(window.vasio.diagnosticShow).toHaveBeenCalledTimes(3);
+    expect(window.vasio.diagnosticShow).toHaveBeenCalledTimes(7);
     await submit('clear');
     expect(screen.getByRole('log').textContent).not.toContain('output routes');
 });

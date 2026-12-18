@@ -25,7 +25,7 @@ execute_process(COMMAND git archive --format=tar "--output=${work}/sources.tar" 
     include/audio_transport.h include/windows_midi_services_backend.h include/midi_backend.h
     src/audio_transport.cpp src/audio_transport_layout.h src/audio_transport_names.h
     src/driver_version.h src/windows_midi_services_backend.cpp cmake/WindowsMidiServices.cmake
-    api/openapi-v1.json api/schemas/api-v1.json docs/API.md docs/API.en.md
+    api/openapi-v1.json api/schemas/api-v1.json docs/API.md docs/API.en.md docs/MIDI_PATCHBAY.md docs/MIDI_PATCHBAY.en.md docs/MIDI_REALTIME.md
     WORKING_DIRECTORY "${repo}" COMMAND_ERROR_IS_FATAL ANY)
 file(ARCHIVE_EXTRACT INPUT "${work}/sources.tar" DESTINATION "${work}/package")
 set(root "${work}/package")

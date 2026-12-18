@@ -1,4 +1,4 @@
-# TimoxConsole · SDK client TimoxVasio 1.1.0
+# TimoxConsole · SDK client TimoxVasio 1.2.0
 
 ## Démarrage sous Windows x64
 
@@ -26,6 +26,32 @@ timox asio> apply
 ```
 
 `rate default` et `buffer default` redonnent la main au pilote. Dans le contexte `wasapi`, utilisez `select N`, `test`, `mode shared` ou `mode exclusive`, puis `review` et `apply`. Le test utilise toujours le mode partagé. Le mode exclusif peut être refusé à l’ouverture. `back` abandonne le brouillon, `exit` quitte et `setup` relance le guide. Entrer dans un autre contexte remplace le brouillon. Une nouvelle sélection invalide l’écoute précédente.
+
+## MIDI
+
+Sélectionnez le module MIDI à l’installation de TimoxVasio. Les deux consoles acceptent ces commandes de lecture, même si le moteur audio est arrêté.
+
+| Commande | Résultat |
+| --- | --- |
+| `show midi` | Disponibilité du module, noms, identifiants et sens des ports |
+| `show midi-routes` | Filtres par liaison et compteurs associés par identifiant |
+| `show midi-clock` | Horloge MIDI et référence temporelle audio |
+| `show midi-config` | Configuration complète réutilisable |
+
+Ces lectures ne démarrent aucune capture. Dans **TimoxConsole**, vous pouvez aussi modifier le tempo avec `midi clock {"bpm":125}`, lancer ou arrêter le générateur avec `midi clock {"transport":"start"}` ou `midi clock {"transport":"stop"}`, et gérer l’apprentissage avec `midi learn {"slot":"start","action":"cancel"}`.
+
+En mode non interactif, transmettez le JSON sur l’entrée standard. Exemple PowerShell pour changer le tempo et exporter la configuration en UTF-8.
+
+```powershell
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+'{"bpm":125}' | .\bin\TimoxConsole.exe midi clock
+.\bin\TimoxConsole.exe show midi-config | Set-Content -Encoding utf8 midi.json
+```
+
+**`midi apply` remplace toute la configuration MIDI.** Après avoir vérifié les routes et les réglages d’horloge du fichier, utilisez `Get-Content -Raw -Encoding utf8 midi.json | .\bin\TimoxConsole.exe midi apply`. Un tableau `routes` vide supprime toutes les routes. Les règles suivent le [guide MIDI](../../docs/MIDI_PATCHBAY.md) (dans le ZIP, ouvrez `docs/MIDI_PATCHBAY.md`).
+
+## Requêtes audio
 
 Pour interroger le moteur sans invite, utilisez `TimoxConsole.exe show devices`, `show state` ou `show routes`. Les deux dernières commandes produisent du JSON. Exemple sur un port local différent : `TimoxConsole.exe --port 52526 show state`.
 

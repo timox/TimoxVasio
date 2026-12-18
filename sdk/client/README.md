@@ -1,6 +1,6 @@
-# TimoxVasio client SDK 1.1.0
+# TimoxVasio client SDK 1.2.0
 
-TimoxVasio 1.4.5 Setup offers the C++ client SDK and TimoxConsole independently. Select both to install the console binary alongside the developer files. Copy the installed `SDK` directory to a writable workspace before building examples. The [standalone ZIP](https://github.com/timox/TimoxVasio/releases/download/v1.4.5/TimoxVasio-SDK-1.1.0-win-x64.zip) includes both options and requires a separately installed engine. Extract the entire ZIP to keep the relative paths intact. See [TimoxConsole](../../examples/sdk-console/README.md) for a guided control client.
+TimoxVasio Setup offers the C++ client SDK and TimoxConsole independently. Select both to install the console binary alongside the developer files. Copy the installed `SDK` directory to a writable workspace before building examples. The standalone ZIP `TimoxVasio-SDK-1.2.0-win-x64.zip` includes both options and requires a separately installed engine. Extract the entire ZIP to keep the relative paths intact. See [TimoxConsole](../../examples/sdk-console/README.md) for a guided control client.
 
 Windows x64, C++17, API 2.0 and shared-memory transport v10.
 `TimoxVasio::Client` compiles the engine’s transport source. For control alone, link `TimoxVasio::Control`.
@@ -68,6 +68,25 @@ of the product and SDK versions.
 MIDI messages use system MIDI ports connected to the engine patchbay. The HTTP MIDI
 API configures and observes those routes; it does not inject arbitrary MIDI messages.
 Do not send MIDI bytes or audio samples over the control WebSocket.
+
+## MIDI control
+
+Link `TimoxVasio::Control` and install the optional MIDI module on the engine host. These synchronous HTTP calls belong on a control thread. They work without building the native MIDI client.
+
+```cpp
+timoxvasio::Control control;
+auto snapshot = control.midi(); // observe without changing the monitor selection
+auto config = snapshot.at("configuration");
+if (snapshot.value("supportsRouteActions", false) && !config.at("routes").empty()) {
+    auto& rule = config.at("routes").at(0); // choose the intended route by ID in production
+    rule["action"] = "deny";
+    rule["messages"] = {"controlChange"};
+    // control.replaceMidiConfiguration(config); // replaces every route after review
+}
+control.setMidiClock({{"bpm",125}});
+```
+
+`learnMidiClock` accepts a slot and an action (`begin`, `commit` or `cancel`) plus an optional port. `monitorMidi({portId})` replaces the module’s shared monitor selection. Use `monitorMidi({portId}, {{portId, lastSequence}})` for newer records and `monitorMidi({})` to clear the selection. Reads return snapshots and HTTP failures throw exceptions. Use [the MIDI guide](../../docs/MIDI_PATCHBAY.en.md) for rule semantics and the native client below for real-time traffic.
 
 ## Optional MIDI client
 
