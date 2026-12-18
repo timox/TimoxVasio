@@ -1,6 +1,7 @@
 #include <httplib.h>
 #include <nlohmann/json.hpp>
 #include "midi_module.h"
+#include "midi_service.h"
 #include "midi_patchbay.h"
 #include "windows_midi_services_backend.h"
 #include "engine_diagnostics.h"
@@ -70,19 +71,43 @@ int wmain(int argc, wchar_t** argv) {
     report(MidiStage::Service);
     std::string reason;
     auto backend = CreateWindowsMidiServicesBackend(reason, true, report);
+    const DWORD servicePid = backend ? backend->ServicePid() : 0;
+    const std::string warning = backend ? backend->PublicationError() : std::string{};
+    if (!warning.empty())
+        commands.diagnostics.Write(EngineDiagnostics::Level::Warning, "midi", warning);
     MidiPatchbay patchbay(std::move(backend), store, reason, MidiPatchbay::Ports::ExistingOnly);
     commands.midi = &patchbay;
     commands.configureMidiRoutes();
     const auto started = patchbay.Start(report);
-    if (!started.success) {
-        commands.diagnostics.Write(EngineDiagnostics::Level::Error, "midi", started.error);
-        // Immutable once ready is published. Keep the patchbay accessible for repairs.
-        const char* message = started.error.size() < sizeof(channel->startupError)
-            ? started.error.c_str() : "MIDI startup failed. See the MIDI log for details.";
-        strcpy_s(channel->startupError, message);
-    } else report(MidiStage::Ready);
+    if (!started.success) commands.diagnostics.Write(EngineDiagnostics::Level::Error, "midi", started.error);
+    else report(MidiStage::Ready);
+    // Immutable once ready is published. Include partial availability in diagnostics.
+    const auto& detail = started.success ? warning : started.error;
+    strcpy_s(channel->startupError, detail.size() < sizeof(channel->startupError)
+        ? detail.c_str() : "See the MIDI log for startup details.");
     channel->ready.store(true);
-    while (WaitForMultipleObjects(2, events, FALSE, INFINITE) == WAIT_OBJECT_0 + 1 && !channel->stopping.load()) {
+    // Independent of traffic: a steady stream of requests must not starve the check.
+    auto nextCheck = GetTickCount64();
+    while (!channel->stopping.load()) {
+        const auto signal = WaitForMultipleObjects(2, events, FALSE, servicePid ? 1000 : INFINITE);
+        if (signal == WAIT_OBJECT_0 || signal == WAIT_FAILED || channel->stopping.load()) break;
+        if (servicePid && GetTickCount64() >= nextCheck) {
+            const auto service = midi_service::query();
+            if (!service.sameSession(servicePid)) {
+                channel->lostService.store(service.state);
+                channel->ready.store(false);
+                if (signal == WAIT_OBJECT_0 + 1) {
+                    channel->bytes = 0;
+                    channel->status = 503;
+                    SetEvent(handle(3));
+                }
+                commands.diagnostics.Write(EngineDiagnostics::Level::Error, "midi",
+                    std::string(service.description()) + " · MIDI session lost");
+                break;
+            }
+            nextCheck = GetTickCount64() + 2000;
+        }
+        if (signal != WAIT_OBJECT_0 + 1) continue;
         commands.Dispatch(*channel);
         if (!SetEvent(handle(3))) break;
     }
