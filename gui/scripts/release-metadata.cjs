@@ -98,6 +98,8 @@ function writeManifest(root, lock) {
         pwarBuild: JSON.parse(fs.readFileSync(path.join(root, 'artifacts/backend/pwar-build.json'))) };
     fs.mkdirSync(path.join(root, 'build'), { recursive: true });
     fs.writeFileSync(path.join(root, 'build/release-manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+    // NSIS must check the same DLL as this manifest, including after a fresh driver build.
+    fs.writeFileSync(path.join(root, 'build/driver-sha256.nsh'), `!define TIMOX_DRIVER_SHA256 "${manifest.driver.sha256}"\n`);
     return manifest;
 }
 module.exports = { checkSource, checkEngine, checkPwar, writeManifest };

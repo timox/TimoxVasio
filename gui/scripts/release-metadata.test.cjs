@@ -71,6 +71,8 @@ test('release packaging rejects incompatible engine/PWAR versions, pins, receipt
     git('init', '-q'); git('add', '.');
     git('-c', 'user.name=Release test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture');
     assert.equal(writeManifest(root, lock).gui.revision, git('rev-parse', 'HEAD'));
+    const driverDefine = () => fs.readFileSync(path.join(root, 'build/driver-sha256.nsh'), 'utf8').trim();
+    assert.equal(driverDefine(), `!define TIMOX_DRIVER_SHA256 "${lock.release.driver.sha256}"`);
     fs.writeFileSync(path.join(root, 'artifacts.lock.json'), `${JSON.stringify(lock)}\n`);
     assert.doesNotThrow(() => writeManifest(root, lock));
     fs.writeFileSync(midiFile, 'regenerated MIDI module');
@@ -96,6 +98,11 @@ test('release packaging rejects incompatible engine/PWAR versions, pins, receipt
     fs.writeFileSync(path.join(backend, 'engine-build.json'), JSON.stringify(receipt));
     fs.writeFileSync(path.join(root, 'artifacts.lock.json'), `${JSON.stringify(lock)}\n`);
     assert.doesNotThrow(() => writeManifest(root, lock));
+    const rebuilt = crypto.createHash('sha256').update('regenerated driver').digest('hex');
+    assert.equal(driverDefine(), `!define TIMOX_DRIVER_SHA256 "${rebuilt}"`);
+    fs.writeFileSync(path.join(root, 'artifacts/driver/TimoxVasio.dll'), 'substitution');
+    assert.throws(() => writeManifest(root, lock), /driver is missing or does not match/);
+    fs.writeFileSync(path.join(root, 'artifacts/driver/TimoxVasio.dll'), 'regenerated driver');
     for (const [key, wrong] of Object.entries({version:'1.2.7-test', revision:'0'.repeat(40), dirty:true,
         windowsMidiServices:false, binarySha256:'f'.repeat(64), apiVersion:'1.0', pwarClientSha256:'0'.repeat(64)})) {
         const previous = receipt[key]; receipt[key] = wrong; write();
