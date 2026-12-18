@@ -27,5 +27,5 @@ test('cables identify filtered messages and avoid inventing clock correction for
     ], portOwner: new Map([['midi:clock:engine', source], ['keys', source], ['out', target]]),
     portById: new Map(), portLabel: id => id, statusById: { one: { active: true }, two: { active: true } },
     observations: {}, now: 0, blocks: {}, cables: { two: { label: 'Synth' } } });
-    expect(edges.map(edge => edge.data.label)).toEqual(['Clock out', 'Synth · Block Clock']);
+    expect(edges.map(edge => edge.data.label)).toEqual(['F8 only', 'Synth · Block Clock']);
 });

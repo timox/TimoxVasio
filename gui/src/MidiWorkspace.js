@@ -613,7 +613,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
         const output = route.destination === TIMOX_PORT ? 'TimoxVasio · To apps' : portLabel(route.destination);
         if (clockOutputs.has(route.destination)) conflicts.add(output);
         clockOutputs.add(route.destination);
-        const incomplete = !passesTransport(route);
+        const incomplete = (route.source !== ENGINE_CLOCK_PORT || engineClock?.mode === 'midi-clock') && !passesTransport(route);
         paths.get(route.source).push(output + (incomplete ? ' · transport filtered' : '') + (active === false ? ' (inactive)' : active ? '' : ' (configured)'));
     }
     const usageByPort = new Map((midi?.ports || []).filter(liveMidiPort).map(port => [port.id,
@@ -898,10 +898,10 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
                     })}>Monitor incoming MIDI…</button>}
             </>}
             {contextRoute && <>
-                {measurePaths.some(path => path.id === contextRoute.id) && <button type="button" role="menuitem" disabled={busy || !!readError}
-                    onClick={() => menuAction(() => setDialog({ kind: 'tempo-test', routeId: contextRoute.id }))}>Measure BPM change…</button>}
                 <button type="button" role="menuitem" disabled={busy}
                     onClick={() => menuAction(() => setDialog({ kind: 'route', route: contextRoute }))}>Connection properties…</button>
+                {measurePaths.some(path => path.id === contextRoute.id) && <button type="button" role="menuitem" disabled={busy || !!readError}
+                    onClick={() => menuAction(() => setDialog({ kind: 'tempo-test', routeId: contextRoute.id }))}>Measure BPM change…</button>}
                 {portOwner.get(actualPort(bridge, contextRoute.source)) && <button type="button" role="menuitem" onClick={() => menuAction(() =>
                     setDialog({ kind: 'appearance', mode: 'cable', route: contextRoute,
                         node: portOwner.get(actualPort(bridge, contextRoute.source)) }))}>Appearance…</button>}

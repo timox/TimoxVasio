@@ -461,7 +461,7 @@ test('clock discovery temporarily listens to shared sources and only routes F8 t
         const select = dialog.getByRole('combobox');
         expect(select.textContent).toContain('120.0 BPM');
         await act(async () => Simulate.change(select, { target: { value: source.id } }));
-        for (const box of dialog.getAllByRole('checkbox')) await act(async () => box.click());
+        for (const box of dialog.getAllByRole('checkbox', { name: /^(?!Include Start)/ })) await act(async () => box.click());
         expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
         await act(async () => dialogButton('Route corrected clock').click());
         const saved = api.replaceMidiConfiguration.mock.calls[0][0];
