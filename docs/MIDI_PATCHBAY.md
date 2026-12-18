@@ -17,6 +17,14 @@ Le module MIDI optionnel publie un seul périphérique bidirectionnel **TimoxVas
 
 **MIDI routing table…** permet aussi de créer une route sans câble. Choisir **Source**, **Destination**, puis **Route options…**, **Set message filter…** et **Save**. Un port masqué sur la carte reste disponible dans la table.
 
+**Clock source…** choisit ce qui pilote **Clock out**. La carte sépare cette sortie des entrées F8 routées directement. Les flèches indiquent les destinations configurées, y compris les périphériques masqués. Une route active ne garantit pas la réception. Si plusieurs routes autorisent F8 vers une même sortie, ouvrez **MIDI routing table…** et retirez le type **Clock** des routes en trop.
+
+- **Ableton Link** partage le tempo et la phase musicale entre applications du réseau local. Chaque participant peut changer le tempo. Avec au moins un autre participant, TimoxVasio produit 24 ticks F8 par noire. Pour les distribuer, ouvrez **Detect MIDI clocks…**, choisissez **Clock out · Ableton Link**, cochez les sorties puis validez.
+- **External MIDI Clock (F8)** suit les ticks du port sélectionné. Choisissez TimoxVasio si Traktor y envoie ses ticks. Pour transmettre directement ces ticks, choisissez ce port dans **Detect MIDI clocks…**.
+- **Internal** utilise le tempo manuel. La référence audio cadence le générateur.
+
+Si Mixxx utilise le script **MIDI for light**, activez Beat et BPM puis choisissez **Compatibility → Mixxx MIDI for light → Ableton Link** et son entrée. Les notes 50 et 52 alimentent Link. **Clock out** reste arrêté dans ce mode. Si Mixxx envoie des F8, choisissez **External MIDI Clock**. [Détails sur les horloges](MIDI_REALTIME.md).
+
 **Incoming MIDI Clock (F8)** affiche les ports qui reçoivent des ticks, leur tempo et les applications que Windows signale comme connectées. Un PID identifie un processus connecté. Il ne prouve pas que ce processus émet les ticks. Pour isoler la source, désactiver la sortie Sync d’une seule application à la fois et vérifier si les ticks cessent. Cette manipulation interrompt l’horloge concernée. La faire hors session. **Detect MIDI clocks…** écoute aussi les entrées partagées pendant le diagnostic.
 
 Sur le port virtuel TimoxVasio, **Likely F8 source** indique la seule application externe identifiée quand les sessions sont renseignées et qu’aucun écho n’est signalé. Le gestionnaire de protocole de Windows est exclu. Cette indication reste une hypothèse.
@@ -54,7 +62,7 @@ Les cartes MIDI et audio restent séparées. Seule la référence temporelle pas
 
 Chaque nouvelle liaison transporte uniquement MIDI Clock (F8, 24 ticks par noire). Vérifiez qu’une autre application n’envoie pas déjà son horloge à la sortie. Si une liaison existe, utilisez les propriétés du câble. La source conserve un seul historique temporel pour tous les participants. Chaque tick reçoit une position en échantillons et une échéance communes, y compris pour une sortie qui rejoint le groupe en cours de jeu. Un redémarrage de l’horloge réinitialise cet historique. La latence physique des appareils et des câbles peut encore varier.
 
-Pour simuler une source, choisissez **Engine clock** en mode manuel puis **Route engine clock**. Réglez le tempo et commandez le démarrage ou l’arrêt depuis le bloc TimoxVasio. Le générateur suit la référence active et fonctionne aussi avec l’horloge logicielle. Ajouter une liaison ne démarre pas le générateur.
+Pour simuler une source, choisissez **Clock out · Internal** en mode manuel puis **Route engine clock**. Réglez le tempo et commandez le démarrage ou l’arrêt depuis le bloc TimoxVasio. Le générateur suit la référence active et fonctionne aussi avec l’horloge logicielle. Ajouter une liaison ne démarre pas le générateur.
 
 ### Capture passive
 
