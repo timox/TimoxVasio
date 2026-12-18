@@ -49,7 +49,7 @@ const midiModuleLabels = {
     absent: 'Non installé', starting: 'Démarrage…', running: 'Actif', stopped: 'Arrêté',
     invalid: 'Fichiers incompatibles ou incomplets', unavailable: 'Échec du démarrage'
 };
-function MidiStartup({ capabilities = {}, about = false }) {
+function MidiStartup({ capabilities = {}, about = false, onDiagnostic }) {
     const { midiModule: state, midiDetail, midiStartedAt } = capabilities;
     const [now, setNow] = useState(Date.now);
     useEffect(() => {
@@ -70,7 +70,8 @@ function MidiStartup({ capabilities = {}, about = false }) {
         {status}
         {state === 'absent' || state === 'invalid'
             ? <p>Run TimoxVasio Setup with the MIDI module selected.</p>
-            : <p>{seconds >= 15 && 'Still waiting for the module. '}See Audio setup · Diagnostic for MIDI status and logs.</p>}
+            : <p>{seconds >= 15 && 'Still waiting for the module. '}Check Windows MIDI Services and export the logs in Diagnostic.</p>}
+        <button type="button" onClick={onDiagnostic}>Open Diagnostic</button>
     </section>;
 }
 
@@ -747,7 +748,10 @@ function App() {
                 </section>
             </main> : activeView === 'ssl12' ? null
                 : activeView === 'midi' ? <main className="main-content">
-                    {midiPatchbayAvailable ? <MidiWorkspace onDiagnostics={() => { setActiveView('performance'); setPerformanceTab('clocks'); }} /> : <MidiStartup capabilities={apiState?.capabilities} />}
+                    {midiPatchbayAvailable ? <MidiWorkspace onDiagnostics={() => { setActiveView('performance'); setPerformanceTab('clocks'); }} /> : <MidiStartup capabilities={apiState?.capabilities} onDiagnostic={() => {
+                        setActiveView('configuration');
+                        setSetupTab('diagnostic');
+                    }} />}
                 </main>
                 : activeView === 'recording' ? <main className="main-content api-console">
                 <div className="workspace-heading"><h2>Recording</h2></div>

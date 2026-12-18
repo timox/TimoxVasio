@@ -22,3 +22,21 @@ test('exports current and rotated logs, preserves subfolders and excludes settin
     for (const name of logs) assert.equal(await fs.readFile(path.join(output, name), 'utf8'), name);
     assert.deepEqual((await fs.readdir(output)).sort(), ['engine.log', 'engine.log.1', 'midi', 'ssl360.log']);
 });
+
+test('MIDI diagnostic works without the companion, console or existing logs', async t => {
+    const { diagnoseMidi } = require('./midi-diagnostic');
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'timox-midi-'));
+    t.after(() => fs.rm(root, { force: true, recursive: true }));
+    const client = { getDrivers: async () => ({ midiModule: 'starting', midiDetail: 'Creating the Windows MIDI session' }) };
+    const report = await diagnoseMidi(client, root, root, async () => ({ stdout: 'TYPE : 10 WIN32_OWN_PROCESS\r\nSTATE : 4 RUNNING\r\n' }));
+    assert.match(report, /MidiSrv\) · Running/);
+    assert.match(report, /Creating the Windows MIDI session/);
+    assert.match(report, /TimoxMidiModule.exe · Missing/);
+    const destination = path.join(root, 'report.zip');
+    await exportLogs(root, destination, report);
+    await extract(destination, { dir: root });
+    assert.equal(await fs.readFile(path.join(root, 'midi-diagnostic.txt'), 'utf8'), report);
+    const offline = await diagnoseMidi(null, root, root, async () => { throw Object.assign(new Error(), {code: 1060}); });
+    assert.match(offline, /Engine disconnected/);
+    assert.match(offline, /MidiSrv\) · Not installed/);
+});

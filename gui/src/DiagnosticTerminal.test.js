@@ -83,7 +83,14 @@ test('exports all logs independently of the driver and handles cancellation and 
     await click('Export logs…');
     expect(screen.getByRole('log').textContent).not.toContain('Exported');
     await click('Export logs…');
-    expect(screen.getByRole('log').textContent).toContain('Exported 4 log files · report.zip');
+    expect(screen.getByRole('log').textContent).toContain('Exported 4 log files and MIDI diagnostic · report.zip');
     await click('Export logs…');
     expect(screen.getByRole('log').textContent).toContain('Cannot write archive');
+});
+
+test('diagnoses MIDI without Show MIDI or a physical driver', async () => {
+    window.vasio = { diagnoseMidi: jest.fn().mockResolvedValue('MidiSrv · Stopped') };
+    await render(<DiagnosticTerminal locked />);
+    await click('Diagnose MIDI');
+    expect(screen.getByRole('log').textContent).toContain('MidiSrv · Stopped');
 });

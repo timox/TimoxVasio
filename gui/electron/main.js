@@ -235,6 +235,11 @@ function createWindow() {
 }
 
 ipcMain.handle('api:get-state', async () => (await getApiClient()).getState());
+function midiDiagnostic() {
+    const backend = isDev ? devEngineDirectory : path.join(process.resourcesPath, 'backend');
+    return require('./midi-diagnostic').diagnoseMidi(apiClient, path.join(backend, 'midi'));
+}
+ipcMain.handle('diagnostic:midi', midiDiagnostic);
 ipcMain.handle('diagnostic:export-logs', async () => {
     if (!mainWindow || mainWindow.isDestroyed()) return null;
     const result = await dialog.showSaveDialog(mainWindow, {
@@ -243,7 +248,7 @@ ipcMain.handle('diagnostic:export-logs', async () => {
         filters: [{ name: 'ZIP archive', extensions: ['zip'] }]
     });
     if (result.canceled || !result.filePath) return null;
-    return require('./export-logs').exportLogs(path.dirname(ssl360LogFile), result.filePath);
+    return require('./export-logs').exportLogs(path.dirname(ssl360LogFile), result.filePath, await midiDiagnostic());
 });
 ipcMain.handle('api:diagnostic-show', async (_event, topic) => {
     const executable = app.isPackaged ? path.join(path.dirname(process.execPath), 'bin', 'TimoxConsole.exe') : null;
