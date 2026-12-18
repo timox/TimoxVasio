@@ -370,8 +370,8 @@ test.each([['midi-clock', false], ['midi-clock', true], ['midi-learn', true]])(
         expect(master.textContent).toContain('UM-ONE In');
         expect(master.textContent).not.toContain('Other input');
         expect(master.textContent).toContain(mode === 'midi-clock' ? 'waiting for clock ticks' : 'MIDI Learn');
-        expect(getByText(view.container, /Clock ticks on other inputs:/).textContent).not.toContain('Engine clock');
-        expect(getByText(view.container, /Clock ticks on other inputs:/).textContent).toContain('Other input');
+        expect(getByRole(view.container, 'region', { name: 'Incoming MIDI Clock' }).textContent).not.toContain('Engine clock');
+        expect(getByRole(view.container, 'region', { name: 'Incoming MIDI Clock' }).textContent).toContain('Other input');
         const block = view.container.querySelector('[data-flow-node="midi-router"]');
         await act(async () => Simulate.contextMenu(block, { clientX: 10, clientY: 10 }));
         for (const action of ['Start clock', 'Continue clock', 'Stop clock', 'Set tempo…']) {
@@ -431,7 +431,7 @@ test('a synchronized cable stays editable when an endpoint is hidden', async () 
         expect(api.replaceMidiConfiguration.mock.calls[0][0].bridge.ports).toHaveLength(2);
         await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
         expect(globalThis.__midiFlow.edges).toHaveLength(0);
-        await act(async () => getByRole(view.container, 'button', { name: 'Connections…' }).click());
+        await act(async () => getByRole(view.container, 'button', { name: 'MIDI routing table…' }).click());
         const item = within(getByRole(document.body, 'dialog')).getByRole('button', { name: /UM-ONE In → TimoxVasio/ });
         await act(async () => item.click());
         expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -527,7 +527,7 @@ test('denying controllers on channel 4 starts with the filter already applied', 
             source: 'midi:port:1:usb', destination: 'midi:port:1:timox-bridge', action: 'deny',
             messages: ['ordinaryControlChange', 'rpn', 'nrpn'], channels: [4]
         })]);
-        await act(async () => getByRole(view.container, 'button', { name: 'Connections…' }).click());
+        await act(async () => getByRole(view.container, 'button', { name: 'MIDI routing table…' }).click());
         const table = within(getByRole(document.body, 'table', { name: 'MIDI routing table' }));
         expect(table.getByText('Deny')).toBeTruthy();
         expect(table.getByText('Control change, RPN, NRPN')).toBeTruthy();
@@ -552,5 +552,42 @@ test('Mixxx input shows the received clock separately from monitoring and Link',
         expect(block.querySelector('.source .midi-port-name').textContent).toBe('From apps');
         expect([...block.querySelectorAll('.source .midi-usage-tag')].map(tag => tag.textContent))
             .toEqual(['Monitor', 'Mixxx beats']);
+    } finally { await view.unmount(); }
+});
+
+test('the routing table creates a filtered route without placing the hardware or sending before Save', async () => {
+    const api = fakeApi(document_({ routes: [], virtualPorts: [] }));
+    const view = await mount(api);
+    try {
+        await act(async () => getByRole(view.container, 'button', { name: 'MIDI routing table…' }).click());
+        const panel = within(getByRole(document.body, 'dialog', { name: 'MIDI routing table' }));
+        expect(panel.getByRole('table').textContent).toContain('No routes yet');
+        const select = async (name, value) => act(async () =>
+            Simulate.change(panel.getByRole('combobox', { name }), { target: { value } }));
+        await select('Source', 'midi:port:1:timox-bridge');
+        await select('Destination', 'midi:port:2:usb');
+        await act(async () => panel.getByRole('button', { name: 'Set message filter…' }).click());
+        await act(async () => dialogButton('Clock only').click());
+        expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
+        await act(async () => dialogButton('Save').click());
+        expect(api.replaceMidiConfiguration.mock.calls[0][0].routes).toEqual([expect.objectContaining({
+            source: 'midi:port:1:timox-bridge', destination: 'midi:port:2:usb', messages: ['clock']
+        })]);
+    } finally { await view.unmount(); }
+});
+
+test('clock activity names connected sessions without attributing individual ticks', async () => {
+    const doc = document_({ routes: [], virtualPorts: [] });
+    const port = doc.ports.find(item => item.endpointId === 'timox-bridge');
+    port.clock = { running: true, bpm: 129.8, ticks: 52 };
+    port.clients = [{ processName: 'TimoxMidiModule.exe' }, { processName: 'mixxx.exe', processId: 42 },
+        { processName: 'mixxx.exe', processId: 42 }, { processName: 'C:\\Live\\Ableton Live.exe', processId: 51 }];
+    const view = await mount(fakeApi(doc));
+    try {
+        const panel = getByRole(view.container, 'region', { name: 'Incoming MIDI Clock' });
+        expect(panel.textContent).toContain('TimoxVasio · 129.8 BPM');
+        expect(panel.textContent).toContain('mixxx.exe (PID 42), Ableton Live.exe (PID 51)');
+        expect(panel.textContent).not.toContain('TimoxMidiModule');
+        expect(panel.textContent).toContain('sender of each tick is unknown');
     } finally { await view.unmount(); }
 });
