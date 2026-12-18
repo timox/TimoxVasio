@@ -315,6 +315,7 @@ private:
     std::atomic<std::int64_t> externalClockLastTickNs_{0};
     std::atomic<std::int64_t> externalClockPreviousTickNs_{0};
     std::atomic<double> externalClockBpm_{0};
+    std::atomic<bool> externalPhaseReset_{false};
     std::atomic<bool> externalClockRunning_{false};
     std::atomic<int> externalClockTransport_{0};
     mutable std::mutex learnMutex_;

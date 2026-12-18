@@ -773,7 +773,10 @@ bool testEngineClockCanFollowExternalMidiClock() {
     CHECK(patchbay.Apply(configuration).success);
     const auto keys = cookieOf(state, "usb-keys");
     const std::uint32_t start = 0x10FA0000u, tick = 0x10F80000u;
+    state.handler(keys, &tick, 1, 0);
     state.handler(keys, &start, 1, 0);
+    patchbay.PumpClock(gSteadyNs);
+    CHECK(state.sent.size() == 1 && state.sent.front().second[0] == start);
     for (int i = 0; i < 36; ++i) {
         gSteadyNs += 20'833'333;
         card.Advance(gSteadyNs);
@@ -784,6 +787,13 @@ bool testEngineClockCanFollowExternalMidiClock() {
     CHECK(snapshot.engineClock.mode == "midi-clock" && snapshot.engineClock.source == "midi:port:1:usb-keys");
     CHECK(snapshot.engineClock.running && snapshot.engineClock.locked);
     CHECK(snapshot.engineClock.bpm > 119.0 && snapshot.engineClock.bpm < 121.0);
+    const std::uint32_t stop = 0x10FC0000u, position = 0x10F20501u, resume = 0x10FB0000u;
+    const auto sent = state.sent.size();
+    for (const auto word : {stop, position, resume}) state.handler(keys, &word, 1, 0);
+    patchbay.PumpClock(gSteadyNs);
+    CHECK(state.sent.size() == sent + 3);
+    CHECK(state.sent[sent].second[0] == stop && state.sent[sent+1].second[0] == position &&
+          state.sent[sent+2].second[0] == resume);
     return true;
 }
 
