@@ -72,19 +72,19 @@ int wmain(int argc, wchar_t** argv) {
     std::string reason;
     auto backend = CreateWindowsMidiServicesBackend(reason, true, report);
     const DWORD servicePid = backend ? backend->ServicePid() : 0;
-    if (backend && !backend->PublicationError().empty())
-        commands.diagnostics.Write(EngineDiagnostics::Level::Warning, "midi", backend->PublicationError());
+    const std::string warning = backend ? backend->PublicationError() : std::string{};
+    if (!warning.empty())
+        commands.diagnostics.Write(EngineDiagnostics::Level::Warning, "midi", warning);
     MidiPatchbay patchbay(std::move(backend), store, reason, MidiPatchbay::Ports::ExistingOnly);
     commands.midi = &patchbay;
     commands.configureMidiRoutes();
     const auto started = patchbay.Start(report);
-    if (!started.success) {
-        commands.diagnostics.Write(EngineDiagnostics::Level::Error, "midi", started.error);
-        // Immutable once ready is published. Keep the patchbay accessible for repairs.
-        const char* message = started.error.size() < sizeof(channel->startupError)
-            ? started.error.c_str() : "MIDI startup failed. See the MIDI log for details.";
-        strcpy_s(channel->startupError, message);
-    } else report(MidiStage::Ready);
+    if (!started.success) commands.diagnostics.Write(EngineDiagnostics::Level::Error, "midi", started.error);
+    else report(MidiStage::Ready);
+    // Immutable once ready is published. Include partial availability in diagnostics.
+    const auto& detail = started.success ? warning : started.error;
+    strcpy_s(channel->startupError, detail.size() < sizeof(channel->startupError)
+        ? detail.c_str() : "See the MIDI log for startup details.");
     channel->ready.store(true);
     // Independent of traffic: a steady stream of requests must not starve the check.
     auto nextCheck = GetTickCount64();

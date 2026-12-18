@@ -34,6 +34,10 @@ public:
     unsigned long long StartedAt() const { return startedAt_; }
     int Request(const std::string& command, std::string& body);
 private:
+    // Slow device enumeration can exceed a minute. Do not kill a Windows
+    // session on timeout or retry it in parallel. Late readiness is accepted.
+    bool startupOverdue() const { return GetTickCount64() - launchTick_ >= 90000; }
+    ULONGLONG launchTick_ = 0;
     unsigned long long startedAt_ = 0;
     HANDLE mapping_ = nullptr, request_ = nullptr, response_ = nullptr, process_ = nullptr;
     MidiChannel* channel_ = nullptr;
