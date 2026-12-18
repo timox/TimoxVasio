@@ -17,3 +17,15 @@ test('ordinary and synchronized connections use distinct semantic tokens', () =>
 test('an inactive synchronized connection is visibly cut', () => {
     expect(edgesFor(true, false).style).toMatchObject({ stroke: 'var(--cable-muted)', strokeDasharray: 'var(--cable-dash-muted)' });
 });
+
+test('cables identify filtered messages and avoid inventing clock correction for generated ticks', () => {
+    const source = { id: 'midi-router', kind: 'router' };
+    const target = { id: 'synth', kind: 'device', ports: [] };
+    const edges = makeMidiGraphEdges({ routes: [
+        { id: 'one', source: 'midi:clock:engine', destination: 'out', messages: ['clock'], reclock: true },
+        { id: 'two', source: 'keys', destination: 'out', action: 'deny', messages: ['clock'] }
+    ], portOwner: new Map([['midi:clock:engine', source], ['keys', source], ['out', target]]),
+    portById: new Map(), portLabel: id => id, statusById: { one: { active: true }, two: { active: true } },
+    observations: {}, now: 0, blocks: {}, cables: {} });
+    expect(edges.map(edge => edge.data.label)).toEqual(['Clock out', 'Block Clock']);
+});

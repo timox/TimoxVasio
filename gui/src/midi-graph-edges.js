@@ -1,6 +1,6 @@
 import { MarkerType } from '@xyflow/react';
 import { inHandle, outHandle } from './MidiGraphNodes';
-import { isActive, portObservation, passesClock } from './midi-model';
+import { ENGINE_CLOCK_PORT, isActive, portObservation, passesClock, ruleSummary } from './midi-model';
 import { midiLinkStyle, midiPalette } from './midi-graph-appearance';
 import { cableColor } from './routing-appearance';
 import { readThemeNumber } from './theme/read-theme-token';
@@ -25,8 +25,13 @@ export function makeMidiGraphEdges({ routes, portOwner, portById, portLabel, sta
             const color = disabled || (synchronized && !active) ? 'var(--cable-muted)'
                 : visual?.color || visual?.variant !== undefined ? cableColor(palette, visual)
                     : synchronized ? 'var(--cable-midi-timed)' : 'var(--cable-midi)';
-            const label = [visual?.label?.trim() || 'MIDI', disabled ? 'Disabled' : !active ? 'Inactive' : null,
-                synchronized && 'Audio sync', channel && `Ch ${channel}`, route.action === 'deny' && 'Deny filter', route.reclock && passesClock(route) && 'Clock correction'].filter(Boolean).join(' · ');
+            const generated = route.source === ENGINE_CLOCK_PORT;
+            const types = ruleSummary(route);
+            const summary = types === 'All messages' ? 'MIDI' : types === 'Note off, Note on' ? 'Notes'
+                : types.length <= 24 ? types : 'Selected types';
+            const rule = route.action === 'deny' ? 'Block ' + summary : generated && types === 'Clock' ? 'Clock out' : summary;
+            const label = [visual?.label?.trim() || rule, disabled ? 'Disabled' : !active ? 'Inactive' : null,
+                synchronized && 'Audio sync', !generated && channel && `Ch ${channel}`, !generated && route.reclock && passesClock(route) && 'Clock correction'].filter(Boolean).join(' · ');
             return { id: `route:${route.id}`, source: from.id, target: to.id, type: 'circuit',
                 sourceHandle: outHandle(route.source), targetHandle: inHandle(route.destination),
                 interactionWidth: readThemeNumber('--cable-hit-width'),

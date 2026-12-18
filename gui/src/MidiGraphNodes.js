@@ -5,6 +5,7 @@ import { isMixxxClock, clockStateLabel, formatBpm, formatEndpointSummary, isActi
 export const outHandle = portId => `out:${portId}`;
 export const inHandle = portId => `in:${portId}`;
 export function MidiEndpointNode({ node, engineClock, clockName, observations, stale, now, tint, roleOverride, usageByPort }) {
+    const multiple = node.kind === 'device' && new Set(node.ports.map(item => item.portRef.group).filter(Boolean)).size > 1;
     const renderPort = port => {
         const observed = portObservation(port.portRef, observations);
         const active = port.side === 'source' && isActive(observed.activity?.lastUnixMs, now);
@@ -16,7 +17,8 @@ export function MidiEndpointNode({ node, engineClock, clockName, observations, s
             {port.side === 'source' && <span className={`midi-led${active ? ' on' : ''}`} role="img"
                 aria-label={active ? 'Activity' : 'No recent activity'}
                 title={active ? 'MIDI activity · notes, controllers or other messages' : 'No recent MIDI activity'} />}
-            <span className="midi-port-name" title={port.name}>{port.name}</span>
+            <span className="midi-port-name" title={port.name}>{port.name}{multiple && !!port.portRef.group &&
+                <small title="A group is a MIDI port with 16 channels">Group {port.portRef.group}</small>}</span>
             {clock && <span className={`midi-clock-badge${clock.echoSuspected ? ' echo' : ''}`}
                 title={clockStateLabel(clock)}>{formatBpm(clock)} BPM</span>}
             {!!usage.length && <span className="midi-port-usage" aria-label="TimoxVasio port usage">
