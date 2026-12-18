@@ -1,6 +1,6 @@
 !include nsDialogs.nsh
 !define TIMOX_USBIP_SETUP "USBip-0.9.8.1-x64.exe"
-!define TIMOX_DRIVER_SHA256 "a7de19f3a51a40cfed3d8b42c8e5046a3f30712d3347bd1c4a81ce6a9b04b830"
+!include "${PROJECT_DIR}\build\driver-sha256.nsh"
 
 !ifndef BUILD_UNINSTALLER
   Var SSL12Option

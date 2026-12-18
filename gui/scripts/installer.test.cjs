@@ -23,10 +23,12 @@ test('driver retention requires the exact pinned contents, not a newer timestamp
     assert.equal(matching.status, 0, matching.stderr || matching.stdout || `Hash check failed for ${file}`);
     assert.equal(check(file, '0'.repeat(64)).status, 1);
     assert.equal(check(path.join(temporary, 'missing.dll'), expected).status, 1);
-    const installer = fs.readFileSync(path.join(root, 'assets/installer.nsh'), 'utf8');
-    const lock = JSON.parse(fs.readFileSync(path.join(root, 'artifacts.lock.json')));
-    assert.ok(installer.includes(lock.release.driver.sha256));
-    assert.match(installer, /check-driver/);
+});
+
+test('Setup uses the verified driver digest generated alongside the manifest', () => {
+    const installer = fs.readFileSync(path.join(__dirname, '../assets/installer.nsh'), 'utf8');
+    assert.ok(installer.includes('!include "${PROJECT_DIR}\\build\\driver-sha256.nsh"'));
+    assert.match(installer, /check-driver [^\r\n]+ "\$\{TIMOX_DRIVER_SHA256\}"/);
 });
 
 test('Setup stops only the selected installation including headless processes', { skip: process.platform !== 'win32', timeout: 45000 }, async t => {
