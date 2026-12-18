@@ -239,6 +239,9 @@ ipcMain.handle('api:diagnostic-show', async (_event, topic) => {
     const executable = app.isPackaged ? path.join(path.dirname(process.execPath), 'bin', 'TimoxConsole.exe') : null;
     return require('./diagnostic-console').showDiagnostic(await getApiClient(), executable, topic);
 });
+const groups = require('./midi-groups').midiGroups(process.env.LOCALAPPDATA);
+ipcMain.handle('midi:groups', () => groups.read());
+ipcMain.handle('midi:save-groups', (_event, names) => groups.save(names));
 ipcMain.handle('midi:get-state', async () => (await getApiClient()).getMidi());
 ipcMain.handle('midi:clock-trace', async (_event, cursor, input1) => (await getApiClient()).getMidi(true, undefined, undefined, cursor, input1));
 ipcMain.handle('midi:observe', async (_event, ports, after) => (await getApiClient()).getMidi(true, ports, after));

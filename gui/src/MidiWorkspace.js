@@ -18,11 +18,50 @@ import { makeMidiGraphEdges } from './midi-graph-edges';
 import { captureMidi, midiMonitorRows } from './midi-monitor-messages';
 import './MidiWorkspace.css';
 import {
-    BRIDGE_PREFIX, isMixxxClock, validMidiRoute, ENGINE_CLOCK_PORT, TIMOX_PORT, MESSAGE_CATEGORIES, MIDI_CHANNELS,
+    BRIDGE_PREFIX, isTimoxPort, isMixxxClock, validMidiRoute, ENGINE_CLOCK_PORT, TIMOX_PORT, MESSAGE_CATEGORIES, MIDI_CHANNELS,
     referenceClockLabel, midiClockApps, midiPortUsageTags, midiEndpointBadge, emptyConfiguration, actualPort, connectEndpoints, liveMidiPort, midiMap,
     formatBpm, formatMidiWords, formatRouteStatus, loadLayout, observationsByPort, portObservation, routeStatusById,
     saveLayout, selectedMidiMessages, passesClock, passesTransport, ruleSummary, clockTreatment, withRoute, withUpdatedRoute, withoutRoute
 } from './midi-model';
+
+function MidiGroupsDialog({ api, midi, onClose }) {
+    const [names, setNames] = useState(null);
+    const [name, setName] = useState('');
+    const [error, setError] = useState('');
+    const [busy, setBusy] = useState(false);
+    const supported = midi?.supportsMidiGroups;
+    useEffect(() => {
+        if (supported) api.getMidiGroups().then(setNames, e => setError(e.message));
+    }, [api, supported]);
+    const add = async () => {
+        const next = [...names, name.trim()];
+        setBusy(true);
+        setError('');
+        try {
+            await api.saveMidiGroups(next);
+            setNames(next);
+            setName('');
+        } catch (e) { setError(e.message); }
+        finally { setBusy(false); }
+    };
+    return <Modal label="MIDI ports and groups" onClose={onClose}>
+        {supported === false ? <p>Update Windows before adding ports. This build can freeze Windows MIDI Services (Microsoft MIDI issue 1047).</p>
+            : !supported ? <p>Update the MIDI module to create ports.</p> : names && <>
+                <p>Each group provides a MIDI input and output. Choose its output in one app only to isolate its traffic.</p>
+                <ol>{['TimoxVasio', ...names.map(n => 'TimoxVasio ' + n)].map((label, i) =>
+                    <li key={label}>{label} · Group {i + 1}</li>)}</ol>
+                {names.length < 15 && <>
+                    <label>New port name · Group {names.length + 2}
+                        <input value={name} disabled={busy} placeholder="Mixxx" onChange={e => setName(e.target.value)} />
+                    </label>
+                    <button type="button" disabled={busy || !name.trim()} onClick={add}>Add port</button>
+                </>}
+                {names.length + 1 > midi.ports.filter(isTimoxPort).length &&
+                    <p role="status">Saved. Close MIDI apps, restart the engine, then reopen the apps.</p>}
+            </>}
+        {error && <p role="alert">{error}</p>}
+    </Modal>;
+}
 
 function Modal({ label, onClose, children }) {
     const panel = useRef(null);
@@ -153,13 +192,13 @@ function TempoDialog({ bpm, onSave, onClose }) {
     </Modal>;
 }
 
-function IncomingClocks({ inputs, observations, stale, paths }) {
+function IncomingClocks({ shared, inputs, observations, stale, paths }) {
     if (!inputs.length) return null;
     return <section className={paths ? undefined : 'midi-incoming'} aria-label="Incoming MIDI Clock">
         <strong>{stale ? 'Last known MIDI Clock (F8)' : 'Incoming MIDI Clock (F8)'}</strong>
         {inputs.map(port => {
             const clock = portObservation(port, observations).clock;
-            const { names, candidate } = midiClockApps(port, clock);
+            const { names, candidate } = midiClockApps(port, clock, shared);
             const label = [...new Set([port.endpointName, port.name].filter(Boolean))].join(' · ');
             return <div key={port.id}>
                 {candidate && !stale && <strong title={names}>Likely source: {candidate} →</strong>}
@@ -240,7 +279,7 @@ function ClockOutputs({ initialSource, initialDestination, midi, configuration, 
     };
     return <Modal label="Detect MIDI clocks" onClose={onClose}>
         <p className="hint">Listening for F8 ticks on shared and already open inputs. Close to end the scan.</p>
-        <IncomingClocks inputs={inputs} stale={stale} />
+        <IncomingClocks shared={midi.ports.filter(isTimoxPort).length > 1} inputs={inputs} stale={stale} />
         <p>{referenceClockLabel(reference)}</p>
         <label className="field">Route ticks from
             <select value={source} onChange={event => { setSource(event.target.value); setOutputs([]); }}>
@@ -319,7 +358,7 @@ function ClockSourceDialog({ ports, engineClock, observations, onSave, onClose }
         {mode === 'manual' && <p className="hint">Start audio, then use Set tempo and Start clock on the TimoxVasio block.</p>}
         {mode === 'midi-clock' && <p className="hint">Drag From apps to Clock in, then Clock out to the device input. Avoid a second direct F8 route.</p>}
         {mode === 'mixxx' && <>
-            <p className="hint">Enable Beat in Mixxx MIDI for light and start ASIO. Two beats set the tempo. Clock out sends 24 F8 ticks per beat.</p>
+            <p className="hint">Enable Beat in Mixxx MIDI for light and start ASIO. Note 50 at velocity 100 indicates a beat, without identifying the sender. Two beats set the tempo. Clock out sends 24 F8 ticks per beat.</p>
             <label className="checkbox"><input type="checkbox" checked={publish} onChange={event => setPublish(event.target.checked)} />
                 Also share tempo and beat phase with Ableton Link</label>
         </>}
@@ -597,7 +636,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
         separateClock && node.kind === 'router' ? { ...node, ports: node.ports.filter(port => port.id !== ENGINE_CLOCK_PORT) } : node
     ), [midi, separateClock]);
     const clockNode = { id: CLOCK_NODE, kind: 'engineClock', label: 'MIDI clock', ports: [] };
-    const multiGroup = new Set(graphNodes.filter(node => node.kind === 'device' &&
+    const multiGroup = new Set(graphNodes.filter(node =>
         new Set(node.ports.map(port => port.portRef.group).filter(Boolean)).size > 1).flatMap(node => node.ports.map(port => port.id)));
     const visibleNodes = useMemo(() => graphNodes.filter(node =>
         node.kind === 'router' || preferences.placed.includes(node.id)), [graphNodes, preferences.placed]);
@@ -659,7 +698,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
     }));
     const reference = engineClock?.mode === 'midi-clock' ? portById.get(masterPortId) : null;
     const input = reference && portObservation(reference, observations).clock;
-    const candidate = reference && !readError && midiClockApps(reference, input).candidate;
+    const candidate = reference && !readError && midiClockApps(reference, input, multiGroup.has(reference.id)).candidate;
     const name = reference?.id === TIMOX_PORT ? (candidate ? 'Likely ' + candidate + ' · ' : '') + 'From apps' : clockName;
     const measurePaths = midi ? clockPaths({ ...midi, engineClock: engineClock || {}, configuration }).filter(path =>
         (!path.generated || reference) && statusById[path.id]?.active !== false) : [];
@@ -785,7 +824,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
     const contextNode = menu?.id === CLOCK_NODE ? { ...clockNode, kind: 'router' } : menu?.kind === 'node' ? visibleNodes.find(node => node.id === menu.id) : null;
     const contextRoute = menu?.kind === 'edge' && menu.id.startsWith('route:')
         ? configuration.routes.find(route => `route:${route.id}` === menu.id) : null;
-    const contextMonitorPort = contextNode?.ports.find(port => port.side === 'source' && port.id !== ENGINE_CLOCK_PORT)?.portRef;
+    const contextMonitorPorts = (contextNode?.ports || []).filter(port => port.side === 'source' && port.id !== ENGINE_CLOCK_PORT).map(port => port.portRef);
 
     const unavailable = midi && !midi.available;
     const unavailableMessage = unavailable
@@ -829,7 +868,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
                         </div>}
                         {[...paths].map(([id, outputs]) => id !== ENGINE_CLOCK_PORT && !clockInputs.some(port => port.id === id) &&
                             <div key={id}><strong>{portLabel(id)}</strong><span>{readError ? 'Unknown' : 'No F8 detected'} → {outputs.join(', ')}</span></div>)}
-                        <IncomingClocks inputs={clockInputs} observations={observations} stale={!!readError} paths={paths} />
+                        <IncomingClocks shared={midi.ports.filter(isTimoxPort).length > 1} inputs={clockInputs} observations={observations} stale={!!readError} paths={paths} />
                     </section>
                     {engineClock && <div className="midi-clock-master">
                         {mixxxClock ? (engineClock.mode === 'mixxx-sync' ? 'Mixxx · Link peers: ' + (engineClock.linkPeers ?? 0) : 'Mixxx · ASIO')
@@ -926,6 +965,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
                         {!!generatedPaths.length && <button type="button" role="menuitem" disabled={busy || !!readError}
                             onClick={() => menuAction(() => setDialog({ kind: 'tempo-test' }))}>Measure BPM change…</button>}
                     </> : <>
+                        <button type="button" role="menuitem" onClick={() => menuAction(() => setDialog({ kind: 'midi-groups' }))}>MIDI ports and groups…</button>
                         <button type="button" role="menuitem" disabled={busy || !midi?.available}
                             onClick={() => menuAction(() => apply({ ...configuration, bridge: { ...bridge, enabled: !bridge.enabled } }))}>
                             {bridge.enabled ? 'Pause audio sync and create direct routes' : 'Enable audio sync for synchronized and new routes'}</button>
@@ -947,11 +987,11 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
                     <button type="button" role="menuitem" disabled={busy}
                         onClick={() => menuAction(() => setDialog({ kind: 'midi-learn' }))}>MIDI Learn clock…</button>
                 </>}
-                {contextMonitorPort && <button type="button" role="menuitem"
+                {contextMonitorPorts.map(contextMonitorPort => <button key={contextMonitorPort.id} type="button" role="menuitem"
                     onClick={() => menuAction(() => {
                         setMonitorPorts(ports => ports.some(port => port.id === contextMonitorPort.id) ? ports : [...ports, contextMonitorPort]);
                         setMonitorOpen(true);
-                    })}>Monitor incoming MIDI…</button>}
+                    })}>{contextMonitorPorts.length > 1 ? 'Monitor ' + contextMonitorPort.name + '…' : 'Monitor incoming MIDI…'}</button>)}
             </>}
             {contextRoute && <>
                 <button type="button" role="menuitem" disabled={busy}
@@ -971,6 +1011,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
                     onClick={() => menuAction(() => apply(withoutRoute(configuration, contextRoute.id)))}>Delete connection</button>
             </>}
         </div>, document.body)}
+        {dialog?.kind === 'midi-groups' && <MidiGroupsDialog api={api} midi={midi} onClose={() => setDialog(null)} />}
         {dialog?.kind === 'tempo-test' && <Modal label="Measure BPM change" onClose={() => setDialog(null)}>
             <MidiTempoTest api={api} paths={measuredRoute} />
         </Modal>}

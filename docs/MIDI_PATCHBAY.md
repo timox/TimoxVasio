@@ -22,6 +22,13 @@ Sur le câble, ouvrez **Measure BPM change…** par clic droit. Pour mesurer aus
 
 Les deux délais partent de la première impulsion dont l’intervalle a changé. La sortie MIDI indique l’heure programmée ou la soumission immédiate acceptée. Le retour audio inclut l’attente du pas, la synthèse et la capture. Un tiret indique une mesure indisponible. Le test ne mesure pas un décalage de phase constant.
 
+## Isoler Mixxx sur un port dédié
+
+1. Dans **MIDI**, clic droit sur le bloc **TimoxVasio**, puis **MIDI ports and groups…**. Saisissez `Mixxx` et cliquez sur **Add port**. Le groupe 1 conserve ses connexions. Chaque ajout crée un groupe avec une entrée et une sortie MIDI 1.0 sur le même périphérique, jusqu’à 16 groupes. Les ajouts sont permanents dans cette interface.
+2. Fermez les applications MIDI, redémarrez le moteur, puis rouvrez les applications. Si Windows est signalé incompatible, mettez Windows à jour avant de créer des groupes (Microsoft MIDI #1047).
+3. Dans Mixxx, envoyez **MIDI for light** vers la sortie du groupe Mixxx et activez **Beat**. Réservez ce port à Mixxx. Dans TimoxVasio, clic droit sur son bloc puis **Monitor TimoxVasio Mixxx…**. Lancez la lecture, puis arrêtez-la.
+4. Le témoin **MIDI for light · Beat** signale un Note On 50 de vélocité 100 reçu dans les 3,5 dernières secondes. Une horloge **F8** peut rester absente. Si seuls les autres messages arrivent, vérifiez le réglage Beat du script. Le témoin identifie le message et son groupe. Une autre application peut envoyer la même note sur ce port.
+
 ## TimoxVasio dans Windows
 
 Le module MIDI optionnel publie un seul périphérique bidirectionnel **TimoxVasio** via le transport Virtual Device de Windows MIDI Services. Les cartes audio et MIDI partagent une horloge de référence. Le périphérique reste enregistré tant que le module fonctionne, même sans route. La visibilité dans chaque application reste à vérifier sous Windows.
@@ -45,7 +52,7 @@ Le mode historique **Compatibility → Mixxx MIDI for light → Ableton Link** p
 
 **Incoming MIDI Clock (F8)** affiche les ports qui reçoivent des ticks, leur tempo et les applications que Windows signale comme connectées. Un PID identifie un processus connecté. Il ne prouve pas que ce processus émet les ticks. Pour isoler la source, désactiver la sortie Sync d’une seule application à la fois et vérifier si les ticks cessent. Cette manipulation interrompt l’horloge concernée. La faire hors session. **Detect MIDI clocks…** écoute aussi les entrées partagées pendant le diagnostic.
 
-Sur le port virtuel TimoxVasio, **Likely F8 source** indique la seule application externe identifiée quand les sessions sont renseignées et qu’aucun écho n’est signalé. Le gestionnaire de protocole de Windows est exclu. Cette indication reste une hypothèse.
+Avec un seul groupe TimoxVasio, **Likely F8 source** indique la seule application externe identifiée quand les sessions sont renseignées et qu’aucun écho n’est signalé. Le gestionnaire de protocole de Windows est exclu. Cette indication reste une hypothèse.
 
 ## Routes et filtres
 

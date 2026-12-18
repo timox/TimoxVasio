@@ -5,11 +5,12 @@ import { ENGINE_CLOCK_PORT, clockStateLabel, formatBpm, formatEndpointSummary, i
 export const outHandle = portId => `out:${portId}`;
 export const inHandle = portId => `in:${portId}`;
 export function MidiEndpointNode({ node, observations, stale, now, tint, roleOverride, usageByPort }) {
-    const multiple = node.kind === 'device' && new Set(node.ports.map(item => item.portRef.group).filter(Boolean)).size > 1;
+    const multiple = new Set(node.ports.map(item => item.portRef.group).filter(Boolean)).size > 1;
     const renderPort = port => {
         const observed = portObservation(port.portRef, observations);
         const active = port.side === 'source' && isActive(observed.activity?.lastUnixMs, now);
         const clock = port.side === 'source' && observed.clock?.running ? observed.clock : null;
+        const beat = port.portRef.clock?.lastLightBeatUnixMs;
         const usage = (usageByPort?.get(port.id) || []).filter(tag => !tag.side || tag.side === port.side);
         return <li key={`${port.side}:${port.id}`} className={`patchbay-port ${port.side}`}>
             {port.side === 'destination' && <Handle type="target" id={inHandle(port.id)} position={Position.Left}
@@ -26,6 +27,8 @@ export function MidiEndpointNode({ node, observations, stale, now, tint, roleOve
                     {tag.label.replace(/^Timox · /, '')}
                 </span>)}
             </span>}
+            {port.side === 'source' && !stale && beat > 0 && now >= beat && now - beat <= 3500 &&
+                <span className="midi-clock-badge" title="Note 50 · velocity 100 · sender unknown">MIDI for light · Beat</span>}
             {port.side === 'source' && <Handle type="source" id={outHandle(port.id)} position={Position.Right}
                 className="patchbay-flow-handle midi-handle" />}
         </li>;
@@ -54,7 +57,7 @@ export function MidiEndpointNode({ node, observations, stale, now, tint, roleOve
     const router = node.kind === 'router';
     const input = router && node.ports.find(port => port.id === TIMOX_PORT && port.side === 'source')?.portRef;
     const incoming = input && portObservation(input, observations).clock;
-    const app = incoming?.running && !stale && midiClockApps(input, incoming);
+    const app = incoming?.running && !stale && midiClockApps(input, incoming, multiple);
     return <div className="patchbay-interface midi-node" role="group" data-node-id={node.id}
         title={router ? undefined : formatEndpointSummary(node.ports[0]?.portRef)}
         aria-label={router ? 'TimoxVasio MIDI' : `MIDI device ${node.label}`} style={{ '--block-tint': tint }}>
@@ -70,6 +73,7 @@ export function MidiEndpointNode({ node, observations, stale, now, tint, roleOve
 export const CLOCK_NODE = 'midi-clock-block';
 export const CLOCK_INPUT = 'clock-reference';
 export function MidiClockNode({ clock, input, name, destinations, stale }) {
+    const light = ['mixxx', 'mixxx-sync', 'mixxx-link'].includes(clock.mode);
     const external = clock.mode === 'midi-clock';
     const sending = !stale && clock.running && !clock.waitingForReferenceClock && clock.mode !== 'mixxx-link';
     const state = stale ? 'Last known state' : clock.mode === 'mixxx-link' ? (clock.linkPeers ? 'Link only · Generator off' : 'No Link peers')
@@ -77,6 +81,7 @@ export function MidiClockNode({ clock, input, name, destinations, stale }) {
         : clock.waitingForReferenceClock ? 'Waiting for the reference clock'
         : external && !input?.running ? 'Waiting for F8'
         : external && !sending ? 'Waiting for Start or Continue'
+        : light && !sending ? 'Waiting for Beat'
         : sending ? 'Running' : 'Stopped';
     return <div className="patchbay-interface midi-node midi-clock-node" role="group" aria-label="MIDI clock"
         data-node-id={CLOCK_NODE} style={{ '--block-tint': 'var(--routing-midi-clock)' }}>
@@ -90,7 +95,7 @@ export function MidiClockNode({ clock, input, name, destinations, stale }) {
                 <ul className="patchbay-port-group"><li className="patchbay-port destination">
                     <Handle type="target" id={CLOCK_INPUT} position={Position.Left} className="patchbay-flow-handle midi-handle" />
                     <span className="midi-port-name">Clock in</span>
-                    <span className="midi-clock-badge">{external ? input?.running && !stale ? formatBpm(input) + ' BPM' : 'No ticks' : 'External F8'}</span>
+                    <span className="midi-clock-badge">{light ? 'MIDI for light' : external ? input?.running && !stale ? formatBpm(input) + ' BPM' : 'No ticks' : 'External F8'}</span>
                 </li></ul>
             </div>
             <div className="patchbay-node-outputs">
