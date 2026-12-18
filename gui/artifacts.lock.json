@@ -15,10 +15,10 @@
       "path": "artifacts/backend/TimoxVirtualAsioEngine.exe",
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "revision": "45ea745d180f768515199e355373fbbeddda6076",
-      "sha256": "0296d41d4344ecff53029c10891d8bd8a6f66221821eb0ccbadaf5960d5a026a",
+      "revision": "2d5dbaaf05c1c083766ed4fc52b4df792505a8c4",
+      "sha256": "c36b4f7d5ef3998bf9faea67be8d3f532ef649b7f07fccba0a39ab35bcca2c5c",
       "sourcePath": "build_codex_110/Release/TimoxVirtualAsioEngine.exe",
-      "sizeBytes": 2062336
+      "sizeBytes": 2079744
     },
     {
       "path": "artifacts/backend/PwarAsioClient.exe",
@@ -61,9 +61,9 @@
       "repository": "timox/TimoxVasio",
       "component": "midi",
       "sourcePath": "build_codex_110/Release/midi/TimoxMidiModule.exe",
-      "revision": "45ea745d180f768515199e355373fbbeddda6076",
-      "sha256": "73d2f5dd843a38ca8edbdc5ac23edef0453e2bf41a929605317dbd1222f7c9b8",
-      "sizeBytes": 771584
+      "revision": "2d5dbaaf05c1c083766ed4fc52b4df792505a8c4",
+      "sha256": "703297b1e0010072c7aa9bd5e171fbc6d201ca32f1c3bab33f045bb36b918bea",
+      "sizeBytes": 791040
     }
   ],
   "schemas": [
@@ -78,9 +78,9 @@
   ],
   "release": {
     "channel": "stable",
-    "productVersion": "1.5.1",
-    "guiVersion": "1.5.1",
-    "status": "1.5.1-release",
+    "productVersion": "1.5.6",
+    "guiVersion": "1.5.6",
+    "status": "1.5.6-release",
     "driver": {
       "repository": "timox/TimoxVasio",
       "version": "1.2.9",
@@ -91,8 +91,8 @@
     "engine": {
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "version": "1.5.1",
-      "revision": "45ea745d180f768515199e355373fbbeddda6076",
+      "version": "1.5.6",
+      "revision": "2d5dbaaf05c1c083766ed4fc52b4df792505a8c4",
       "apiVersion": "2.0",
       "windowsMidiServices": true
     },
@@ -123,8 +123,8 @@
       "optional": true,
       "defaultSelected": false,
       "executable": "TimoxMidiModule.exe",
-      "version": "1.4.9",
-      "revision": "45ea745d180f768515199e355373fbbeddda6076",
+      "version": "1.5.6",
+      "revision": "2d5dbaaf05c1c083766ed4fc52b4df792505a8c4",
       "protocol": 1
     }
   },
