@@ -637,6 +637,46 @@ bool testEngineClockFollowsTheSoundCard() {
     return true;
 }
 
+bool testClockProbe() {
+    gSteadyNs = 1'000'000'000;
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    MidiPatchbay bay(std::make_unique<FakeBackend>(state), tempStore("trace.json"));
+    bay.SetTimeSourcesForTesting(fakeSteadyNs, fakeUnixMs);
+    CHECK(bay.Start().success);
+    MidiPatchbayConfiguration config;
+    config.routes.push_back({"path", "midi:port:1:usb-keys", "midi:port:1:usb-synth"});
+    CHECK(bay.Apply(config).success);
+    const auto keys = cookieOf(state, "usb-keys");
+    const std::uint32_t tick = 0x10F80000u, note = 0x20903264u;
+    state.handler(keys, &tick, 1, 0);
+    CHECK(!bay.Snapshot().clockTrace);
+    const auto start = *bay.Snapshot({}, 0).clockTrace;
+    CHECK(start.samples.empty());
+    state.handler(keys, &note, 1, 0);
+    state.handler(keys, &tick, 1, gSteadyNs + 500'000);
+    const auto trace = *bay.Snapshot({}, start.cursor).clockTrace;
+    CHECK(trace.samples.size() == 2 && trace.cursor == 2);
+    const auto& input = trace.samples[0];
+    const auto& output = trace.samples[1];
+    CHECK(input.source == input.destination && output.source == input.source);
+    CHECK(trace.ports[output.destination] == config.routes.front().destinationPortId);
+    CHECK(output.accepted && output.scheduled && output.eventNs == state.sentAt.back());
+    CHECK(output.originNs == input.eventNs);
+    CHECK(output.eventNs - output.observedNs == 500'000);
+    CHECK(bay.Snapshot({}, trace.cursor).clockTrace->samples.empty());
+    for (int i = 0; i < 300; ++i) state.handler(keys, &tick, 1, 0);
+    const auto overflow = *bay.Snapshot({}, trace.cursor).clockTrace;
+    CHECK(overflow.cursor == 602 && overflow.samples.size() == 512);
+    CHECK(state.sent.size() == 303);
+    gSteadyNs += 3'000'000'000;
+    state.handler(keys, &tick, 1, 0);
+    const auto expired = *bay.Snapshot({}, overflow.cursor).clockTrace;
+    CHECK(expired.samples.empty() && expired.session != start.session);
+    CHECK(state.sent.size() == 304);
+    return true;
+}
+
 bool testMixxxClock(const std::string& mode) {
     gSteadyNs = 1'000'000'000;
     SimulatedCard card;
@@ -1393,6 +1433,7 @@ int main() {
     ok &= testClockIsToldApartFromActivity();
     ok &= testEngineClockFollowsTheSoundCard();
     ok &= testEngineClockCanFollowExternalMidiClock();
+    ok &= testClockProbe();
     ok &= testMixxxClock("mixxx");
 #ifdef TIMOX_TEST_MIDI_LINK
     ok &= testMixxxClock("mixxx-sync");

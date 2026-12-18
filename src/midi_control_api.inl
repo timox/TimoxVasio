@@ -52,7 +52,7 @@
                 {"dominantChannelMessages", route.dominantChannelMessages}, {"dominantChannelTie", route.dominantChannelTie}});
         auto configuration = Json::parse(midi_patchbay_json::Encode(snapshot.configuration));
         configuration.erase("version");
-        return Json{{"available", snapshot.available}, {"supportsRouteActions", true},
+        Json resultJson{{"available", snapshot.available}, {"supportsRouteActions", true},
             {"backend", snapshot.backend.empty() ? Json(nullptr) : Json(snapshot.backend)},
             {"error", snapshot.error.empty() ? Json(nullptr) : Json(snapshot.error)},
             {"configuration", std::move(configuration)}, {"ports", std::move(ports)},
@@ -75,6 +75,20 @@
                     result[item.first] = {{"port", item.second.portId}, {"status", item.second.status},
                         {"channel", item.second.channel ? Json(*item.second.channel) : Json(nullptr)},
                         {"data1", item.second.data1}, {"data2", item.second.data2 ? Json(*item.second.data2) : Json(nullptr)}}; return result; }()}}}};
+        if (snapshot.clockTrace) {
+            const auto& trace = *snapshot.clockTrace;
+            Json samples = Json::array();
+            for (const auto& sample : trace.samples) {
+                samples.push_back({{"source", sample.source}, {"destination", sample.destination},
+                    {"eventNs", std::to_string(sample.eventNs)}, {"observedNs", std::to_string(sample.observedNs)},
+                    {"originNs", sample.originNs ? Json(std::to_string(sample.originNs)) : Json(nullptr)},
+                    {"beat", sample.beat}, {"accepted", sample.accepted}, {"scheduled", sample.scheduled}});
+            }
+            resultJson["clockTrace"] = {{"ports", trace.ports}, {"session", std::to_string(trace.session)},
+                {"cursor", trace.cursor}, {"missed", trace.missed}, {"generation", trace.generation},
+                {"samples", std::move(samples)}};
+        }
+        return resultJson;
     }
 
     void configureMidiRoutes() {
@@ -105,8 +119,17 @@
                 if (parsed.ec == std::errc{} && parsed.ptr == end)
                     after[text.substr(separator + 1)] = sequence;
             }
-            midi->Refresh(request.get_param_value("observe") != "1", std::move(monitoredPorts));
-            response.set_content(midiSnapshotJson(midi->Snapshot(after)).dump(), "application/json; charset=utf-8");
+            std::optional<std::uint64_t> clockAfter;
+            if (request.has_param("clockAfter")) {
+                const auto value = request.get_param_value("clockAfter");
+                std::uint64_t cursor = 0;
+                const auto end = value.data() + value.size();
+                const auto parsed = std::from_chars(value.data(), end, cursor);
+                if (parsed.ec == std::errc{} && parsed.ptr == end) clockAfter = cursor;
+            }
+            const bool observe = request.get_param_value("observe") == "1";
+            if (!clockAfter || monitoredPorts || !observe) midi->Refresh(!observe, std::move(monitoredPorts));
+            response.set_content(midiSnapshotJson(midi->Snapshot(after, clockAfter)).dump(), "application/json; charset=utf-8");
         });
         server.Put("/api/v1/midi/clock", [this](const httplib::Request& request, httplib::Response& response) {
             setCors(request, response);

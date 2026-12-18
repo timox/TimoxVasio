@@ -368,10 +368,55 @@ struct FrameEvent {
     std::uint64_t generation;
 };
 
+// Only the observer allocates storage. Never wait for a reader on a MIDI thread.
+// A missing observer (including a crashed client) automatically ends collection.
+struct ClockProbe {
+    static constexpr std::size_t capacity = 512;
+    std::atomic<std::int64_t> until{0};
+    std::atomic<std::uint64_t> skipped{0};
+    std::mutex mutex;
+    std::vector<MidiClockSample> ring;
+    std::uint64_t cursor = 0;
+    std::int64_t session = 0;
+
+    bool active(std::int64_t now) const noexcept {
+        return now < until.load(std::memory_order_relaxed);
+    }
+    void record(MidiClockSample sample) noexcept {
+        std::unique_lock<std::mutex> lock(mutex, std::try_to_lock);
+        if (!lock) { skipped.fetch_add(1, std::memory_order_relaxed); return; }
+        if (!active(sample.observedNs) || sample.observedNs < session) return;
+        ring[cursor++ % capacity] = sample;
+    }
+    void read(MidiClockTrace& trace, std::int64_t now, std::uint64_t after) {
+        trace.samples.reserve(capacity);
+        std::lock_guard<std::mutex> lock(mutex);
+        if (!active(now)) {
+            ring.resize(capacity);
+            session = now;
+            cursor = 0;
+            skipped.store(0, std::memory_order_relaxed);
+        }
+        until.store(now + 2'000'000'000, std::memory_order_relaxed);
+        trace.session = session;
+        trace.cursor = cursor;
+        trace.missed = skipped.load(std::memory_order_relaxed);
+        auto first = cursor > capacity ? cursor - capacity : 0;
+        if (after <= cursor) first = std::max(first, after);
+        for (auto i = first; i < cursor; ++i) trace.samples.push_back(ring[i % capacity]);
+    }
+};
+
 // Sends to the destination port's connection, on that port's group.
 template <class Counters>
 class BackendSink final : public MidiOutputSink {
 public:
+    void measure(ClockProbe& probe, std::size_t source, MidiPatchbay::TimeSource time, std::int64_t origin = 0) noexcept {
+        probe_ = &probe;
+        source_ = source;
+        time_ = time;
+        origin_ = origin;
+    }
     // atHostNs: 0 sends now, otherwise schedules for that host time.
     BackendSink(MidiBackend& backend, const std::vector<PortTarget<Counters>>& targets,
                 std::int64_t steadyNs, std::int64_t unixMs, std::int64_t atHostNs = 0,
@@ -395,8 +440,12 @@ public:
             deadline = mapping.HostNs(event_->frame / mapping.nominalRate);
             if (deadline <= steadyNs_) deadline = 0;
         }
+        const bool measuring = probe_ && isClockTick(message[0]) && probe_->active(steadyNs_);
+        const auto submission = measuring ? time_() : 0;
         const bool sent = deadline > 0 ? backend_.SendAt(cookie, message, count, deadline)
                                         : backend_.Send(cookie, message, count);
+        if (measuring) probe_->record({source_, destinationIndex, deadline > 0 ? deadline : submission,
+            submission, false, sent, deadline > 0, origin_});
         if (sent) for (auto* counters : {targets_[destinationIndex].counters, targets_[destinationIndex].boundCounters}) {
             if (!counters) continue;
             counters->sent.fetch_add(1, std::memory_order_relaxed);
@@ -407,6 +456,10 @@ public:
         return sent;
     }
 private:
+    ClockProbe* probe_ = nullptr;
+    std::size_t source_ = 0;
+    MidiPatchbay::TimeSource time_ = nullptr;
+    std::int64_t origin_ = 0;
     MidiBackend& backend_;
     const std::vector<PortTarget<Counters>>& targets_;
     std::int64_t steadyNs_;
@@ -578,6 +631,7 @@ struct MixxxClock {
 }
 
 struct MidiPatchbay::Runtime {
+    mutable ClockProbe probe;
     std::shared_ptr<MidiRoutingGraph> graph;
     std::unordered_map<std::uint64_t, std::size_t> sourceIndices;  // by sourceKey(cookie, group)
     std::vector<PortTarget<PortCounters>> targets;                  // by port index
@@ -1214,10 +1268,13 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
             pendingLearn_ = learnBinding(runtime.portIds[sourceIndex], words[0]);
     }
     if (!mappedGroup) return; // Learn can identify a legacy endpoint even when its UMP group is misdeclared.
+    const bool mixxxBeat = runtime.mixxxIndex == sourceIndex && (words[0] & 0xF0F0FFFFu) == 0x20903264u;
+    if ((mixxxBeat || isClockTick(words[0])) && runtime.probe.active(steady))
+        runtime.probe.record({sourceIndex, sourceIndex, eventNs, steady, mixxxBeat, true, false});
     if (runtime.mixxxIndex == sourceIndex) {
         if (runtime.mixxx) {
             // MIDI for light: note-on 50, velocity 100, any channel on the chosen group.
-            if ((words[0] & 0xF0F0FFFFu) == 0x20903264u)
+            if (mixxxBeat)
                 runtime.mixxx->incoming.store(eventNs, std::memory_order_relaxed);
         }
 #ifdef TIMOX_MIDI_LINK
@@ -1250,12 +1307,14 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
         }
     }
     BackendSink<PortCounters> sink(*backend_, runtime.targets, steady, wall, hostNs > steady ? hostNs : 0);
+    sink.measure(runtime.probe, sourceIndex, steadyNs_, eventNs);
     runtime.graph->Process(sourceIndex, words, count, sink);
     const auto alias = runtime.bridgeSources.find(sourceIndex);
     if (runtime.bridgeEnabled && frame && alias != runtime.bridgeSources.end()) {
         runtime.counters[alias->second]->Observe(words, count, eventNs, wall, card, hostNs > 0, frame, mapping.generation);
         const FrameEvent event{*frame, mapping.generation};
         BackendSink<PortCounters> synchronized(*backend_, runtime.targets, steady, wall, 0, timebase_, &event);
+        synchronized.measure(runtime.probe, alias->second, steadyNs_, eventNs);
         runtime.graph->Process(alias->second, words, count, synchronized);
     }
     if (!isClockTick(words[0])) return;
@@ -1272,6 +1331,7 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
     const auto at = tickTime == card && eventNs <= steady ? 0 : mapping.HostNs(tick.frame / mapping.nominalRate);
     BackendSink<PortCounters> timed(*backend_, runtime.targets, steady, wall, at > steady ? at : 0);
     const auto sendTick = [&](std::size_t index) {
+        timed.measure(runtime.probe, index, steadyNs_, eventNs);
         for (const auto& target : runtime.reclocks[index]) {
             const auto current = timebase_->Current();
             if (!current.referenceRunning || current.generation != tick.generation) return;
@@ -1289,6 +1349,7 @@ void MidiPatchbay::EmitEngineClock(const Runtime& runtime, std::uint32_t word, s
     const FrameEvent event{std::round(mapping.CardSeconds(atHostNs > 0 ? atHostNs : steady) * mapping.nominalRate), mapping.generation};
     BackendSink<PortCounters> sink(*backend_, runtime.targets, steady, unixMs_(), atHostNs, timebase_,
         runtime.bridgeEnabled && mapping.referenceRunning ? &event : nullptr, &runtime.bridgePorts);
+    sink.measure(runtime.probe, runtime.engineClockIndex, steadyNs_);
     runtime.graph->Process(runtime.engineClockIndex, &word, 1, sink);
 }
 
@@ -1576,7 +1637,8 @@ bool MidiPatchbay::Save(const MidiPatchbayConfiguration& configuration, std::str
     return true;
 }
 
-MidiPatchbaySnapshot MidiPatchbay::Snapshot(const std::map<std::string, std::uint64_t>& after) const {
+MidiPatchbaySnapshot MidiPatchbay::Snapshot(const std::map<std::string, std::uint64_t>& after,
+        std::optional<std::uint64_t> clockAfter) const {
     std::lock_guard<std::mutex> lock(controlMutex_);
     MidiPatchbaySnapshot snapshot;
     snapshot.available = backend_ != nullptr;
@@ -1584,6 +1646,12 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot(const std::map<std::string, std::uin
     snapshot.error = backend_ ? enumerationError_ : unavailableReason_;
     if (backend_ && snapshot.error.empty()) snapshot.error = backend_->PublicationError();
     snapshot.configuration = configuration_;
+    if (clockAfter && runtime_) {
+        auto& trace = snapshot.clockTrace.emplace();
+        trace.ports = runtime_->portIds;
+        trace.generation = timebase_->Current().generation;
+        runtime_->probe.read(trace, steadyNs_(), *clockAfter);
+    }
 
     if (backend_) {
         MidiPortStatus clock;

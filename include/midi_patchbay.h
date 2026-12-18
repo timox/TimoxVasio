@@ -160,7 +160,22 @@ struct MidiEngineClockStatus {
     std::map<std::string, MidiClockLearnBinding> learnedSignals;
 };
 
+struct MidiClockSample {
+    std::size_t source, destination; // input samples have identical indices
+    std::int64_t eventNs, observedNs;
+    bool beat, accepted, scheduled;
+    std::int64_t originNs = 0; // original F8 event for forwarded ticks
+};
+
+struct MidiClockTrace {
+    std::vector<std::string> ports;
+    std::vector<MidiClockSample> samples;
+    std::uint64_t cursor = 0, missed = 0, generation = 0;
+    std::int64_t session = 0;
+};
+
 struct MidiPatchbaySnapshot {
+    std::optional<MidiClockTrace> clockTrace;
     bool available = false;
     std::string backend;
     std::string error;
@@ -230,7 +245,8 @@ public:
     // thread; tests call it directly.
     void PumpClock(std::int64_t hostNs);
 
-    MidiPatchbaySnapshot Snapshot(const std::map<std::string, std::uint64_t>& after = {}) const;
+    MidiPatchbaySnapshot Snapshot(const std::map<std::string, std::uint64_t>& after = {},
+        std::optional<std::uint64_t> clockAfter = std::nullopt) const;
 
     // Tests only: replace the monotonic (ns) and wall (Unix ms) clocks used
     // for traffic timing. Call before any traffic.
