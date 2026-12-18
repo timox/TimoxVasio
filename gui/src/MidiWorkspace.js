@@ -213,7 +213,7 @@ function ClockSourceDialog({ ports, source, onSave, onClose }) {
     const [value, setValue] = useState(source || '');
     const choices = ports.filter(port => liveMidiPort(port) && port.source);
     return <Modal label="MIDI clock source" onClose={onClose}>
-        <p className="hint">Choose what drives the clock. Link sends MIDI ticks to the engine clock’s routed outputs. Mixxx publishes its MIDI for light beats and BPM to Link.</p>
+        <p className="hint">Choose what drives the clock. Link sends ticks to Clock out. For incoming Timing Clock (F8), choose the MIDI port directly.</p>
         <label className="field">Source port
             <select value={value} onChange={event => setValue(event.target.value)} autoFocus>
                 <option value="">Manual BPM</option>
@@ -224,6 +224,7 @@ function ClockSourceDialog({ ports, source, onSave, onClose }) {
                 </optgroup>
             </select>
         </label>
+        {value.startsWith('mixxx-link:') && <p className="hint">Enable Beat and BPM in Mixxx MIDI for light. This mode reads notes 50 and 52 to set the Link beat and tempo. It does not generate MIDI Clock.</p>}
         {!choices.length && <p className="hint">No native MIDI source port is currently available.</p>}
         <div className="dialog-actions">
             <button type="button" onClick={onClose}>Cancel</button>
@@ -371,10 +372,11 @@ function MidiGraph({ api = getMidiClient(),
     useCableLabelLayout(graphRef, getNodes);
     const now = fixedNow ?? tick;
 
+    const [readError, setReadError] = useState('');
     const refresh = React.useCallback(async () => {
         if (!api?.getMidi) { setError('Launch the application to reach the MIDI patchbay.'); return; }
-        try { setMidi(await api.getMidi()); setError(''); }
-        catch (failure) { setError(failure.message || 'The MIDI patchbay is unavailable'); }
+        try { setMidi(await api.getMidi()); setReadError(''); }
+        catch (failure) { setReadError(failure.message || 'The MIDI patchbay is unavailable'); }
     }, [api]);
 
     useEffect(() => { refresh(); }, [refresh]);
@@ -399,7 +401,10 @@ function MidiGraph({ api = getMidiClient(),
                 history.current = updated;
                 setCaptures(updated);
                 setMidi(next);
-            } catch { /* a retry must not replace the last known graph */ }
+                setReadError('');
+            } catch (failure) {
+                if (!cancelled) setReadError(failure.message || 'MIDI status unavailable');
+            }
             if (!cancelled) timer = window.setTimeout(observe, interval);
         };
         observe();
@@ -588,6 +593,9 @@ function MidiGraph({ api = getMidiClient(),
                 {otherClockInputs.length > 0 && <div>Clock ticks on other inputs: {otherClockInputs.map(port => portLabel(port.id)).join(', ')}</div>}
                 {referenceClock && <div className="midi-reference-clock">{referenceClockLabel(referenceClock)}</div>}
             </div></div>
+        {readError && <p className="notice midi-error" role="alert" title={readError}>
+            {readError.includes('fetch failed') ? 'Cannot reach the engine. MIDI status may be out of date.' : readError}
+        </p>}
         {error && <p className="notice midi-error" role="alert">{error}</p>}
         {midi?.available && midi.error && <p className="notice" role="status">{midi.error}</p>}
         {bridge.enabled && <p className="hint">New connections use audio sync. Synchronized routes need a running audio clock.</p>}

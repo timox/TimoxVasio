@@ -23,6 +23,7 @@ public:
         std::vector<std::pair<std::uint64_t, std::vector<std::uint32_t>>> sent;
         std::vector<std::int64_t> sentAt;  // 0 = sent immediately
         std::set<std::string> failOpen;
+        unsigned enumerations = 0;
         bool failVirtual = false;
         bool rejectSend = false;
         std::function<void()> afterSend;
@@ -32,6 +33,7 @@ public:
     std::string Name() const override { return "fake"; }
     void SetReceiveHandler(ReceiveHandler handler) override { state_.handler = std::move(handler); }
     bool Enumerate(std::vector<MidiEndpointInfo>& endpoints, std::string&) override {
+        ++state_.enumerations;
         endpoints = state_.endpoints;
         return true;
     }
@@ -234,7 +236,9 @@ bool testMonitorReceivesClockWithoutRoute() {
     CHECK(cookie && state.open.size() == 1);
     const std::uint32_t tick = 0x11F80000u;
     state.handler(cookie, &tick, 1, 0);
-    patchbay.Refresh(false);
+    const auto scans = state.enumerations;
+    patchbay.Refresh(false, std::set<std::string>{id});
+    CHECK(state.enumerations == scans);
     const auto snapshot = patchbay.Snapshot();
     const auto port = std::find_if(snapshot.ports.begin(), snapshot.ports.end(),
         [&](const auto& entry) { return entry.id == id; });
@@ -682,6 +686,8 @@ bool testIntegratedLinkModes() {
     CHECK(std::abs(clock.bpm - 128) < 0.01 && clock.ticks == 0);
     CHECK(patchbay.SetEngineClock({}, "", "link").success);
     CHECK(patchbay.Snapshot().engineClock.mode == "link");
+    patchbay.PumpClock(gSteadyNs);
+    CHECK(!patchbay.Snapshot().engineClock.running && state.sent.empty());
     CHECK(!patchbay.SetEngineClock({}, "stop").success);
     CHECK(patchbay.SetEngineClock({}, "", "").success);
     CHECK(patchbay.Snapshot().engineClock.mode == "manual");

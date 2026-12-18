@@ -390,6 +390,11 @@ test.each(['link', 'mixxx-link'])('%s shows clock status without adding a device
     const view = await mount(api);
     try {
         expect(view.container.querySelector('.midi-status').textContent).toContain('Link peers: 2');
+        if (mode === 'mixxx-link') {
+            const block = getByRole(view.container, 'group', { name: 'TimoxVasio MIDI' });
+            expect(block.textContent).toContain('No MIDI output ticks');
+            expect(block.textContent).not.toContain('Stopped');
+        }
         expect(globalThis.__midiFlow.nodes.map(node => node.id)).toEqual(['midi-router']);
         expect(globalThis.__midiFlow.edges).toHaveLength(0);
     } finally { await view.unmount(); }
@@ -527,5 +532,22 @@ test('denying controllers on channel 4 starts with the filter already applied', 
         expect(table.getByText('Deny')).toBeTruthy();
         expect(table.getByText('Control change, RPN, NRPN')).toBeTruthy();
         expect(table.getByText('Direct')).toBeTruthy();
+    } finally { await view.unmount(); }
+});
+
+test('Mixxx input shows the received clock separately from monitoring and Link', async () => {
+    const doc = document_({ virtualPorts: [], routes: [] });
+    const app = doc.ports.find(port => port.endpointId === 'timox-bridge');
+    app.clock = { running: true, ticks: 64, bpm: 129.8 };
+    doc.engineClock = { mode: 'mixxx-link', source: app.id, bpm: 120, linkPeers: 0 };
+    const view = await mount(fakeApi(doc));
+    try {
+        await choose(view.container.querySelector('[data-flow-node="midi-router"]'), 'Monitor incoming MIDI…');
+        const block = getByRole(view.container, 'group', { name: 'TimoxVasio MIDI' });
+        expect(block.querySelector('.midi-engine-clock-state').textContent).toBe('No Link peers');
+        expect(block.querySelector('.midi-clock-badge').textContent).toBe('129.8 BPM');
+        expect(block.querySelector('.source .midi-port-name').textContent).toBe('From apps');
+        expect([...block.querySelectorAll('.source .midi-usage-tag')].map(tag => tag.textContent))
+            .toEqual(['Monitor', 'Mixxx beats']);
     } finally { await view.unmount(); }
 });

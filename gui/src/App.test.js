@@ -98,6 +98,18 @@ const withClockApp = async (initialState, check, bridge = {}) => {
     }
 };
 
+test('reconnect reads status without restarting audio or applying settings', async () => {
+    const getState = jest.fn().mockRejectedValueOnce(new Error('fetch failed')).mockResolvedValue(state);
+    await withClockApp(state, async container => {
+        const button = [...container.querySelectorAll('button')].find(item => item.textContent === 'Reconnect');
+        await act(async () => Simulate.click(button));
+        expect(container.querySelector('.status').textContent).not.toContain('fetch failed');
+        expect(window.vasio.onDisconnect).toHaveBeenCalled();
+        expect(window.vasio.resetAudio).not.toHaveBeenCalled();
+        expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
+    }, { getState });
+});
+
 test('virtual sound card shows a Windows block whose microphone accepts a graph source', async () => {
     const nativeAudio = { enabled: true, state: 'running', attached: true, masterRunning: true, health: {} };
     await withClockApp({ ...state, apiVersion: '2.0', nativeAudio, testSignal: { active: false, frequencyHz: 1000, levelDbfs: -30 } }, async container => {

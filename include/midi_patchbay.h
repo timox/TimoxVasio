@@ -266,6 +266,7 @@ private:
     std::vector<MidiEndpointInfo> endpoints_;
     std::string enumerationError_;
     std::set<std::string> monitoredPorts_;
+    std::int64_t nextMonitorInventoryNs_ = 0;
     // By "<virtual port id>:in", "<virtual port id>:out" or "endpoint:<id>".
     std::map<std::string, OpenConnection> connections_;
     std::map<std::string, std::string> endpointErrors_;  // by endpoint id

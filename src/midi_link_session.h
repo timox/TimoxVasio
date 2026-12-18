@@ -14,11 +14,11 @@ struct MidiLinkSession {
     std::atomic<int> bpmMessage{0};
     std::optional<long long> lastTick;
 
-    void receiveMixxx(std::uint32_t word) {
+    void receiveMixxx(std::uint32_t word, std::int64_t eventNs) {
         if ((word >> 28) != 2 || ((word >> 20) & 15) != 9) return;
         const auto note = (word >> 8) & 127;
         const auto velocity = word & 127;
-        if (note == 50 && velocity == 100) beatUs.store(link.clock().micros().count());
+        if (note == 50 && velocity == 100) beatUs.store(eventNs / 1000);
         if (note == 52) bpmMessage.store(50 + velocity);
     }
 

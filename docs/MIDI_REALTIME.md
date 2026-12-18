@@ -38,3 +38,25 @@ Pour qualifier une version, relever les latences médiane, p99, p99,9 et maximal
 - [Ableton, réglages MIDI et boucles de synchronisation](https://help.ableton.com/hc/en-us/articles/209774205-Live-s-MIDI-Preferences)
 - [PipeWire, implémentation MIDI](https://docs.pipewire.org/page_midi.html) et [séquenceur ALSA](https://github.com/PipeWire/pipewire/blob/faa770f32ab6a405ebc850c4299a019b49cf816c/spa/plugins/alsa/alsa-seq.c#L685-L739)
 - [JACK, contraintes des callbacks](https://jackaudio.org/api/group__ClientCallbacks.html), [ordre et dépassement de capacité](https://jackaudio.org/api/group__MIDIAPI.html) et [JUCE, réception MIDI](https://docs.juce.com/master/classMidiInputCallback.html)
+
+## Choisir une source de tempo
+
+| Signal disponible | Source dans TimoxVasio | Résultat |
+| --- | --- | --- |
+| Session Link avec un autre participant | Ableton Link → MIDI Clock | Relier Clock out aux sorties souhaitées pour distribuer les ticks F8. |
+| Timing Clock (F8) reçu depuis une application | Port TimoxVasio dans la liste des sources MIDI | Le moteur suit l’horloge MIDI externe. Pour une simple transmission, relier From apps à la destination. |
+| Notes du script MIDI for light de Mixxx | Mixxx MIDI for light → Ableton Link | Les battements et le tempo alimentent Link. La sortie du générateur F8 reste inactive. |
+
+Dans [Mixxx 2.5.6](https://github.com/mixxxdj/mixxx/blob/2.5.6/res/controllers/Midi_for_light-scripts.js#L481-L504), activer Beat et BPM. Le script émet une note 50 de vélocité 100 à chaque battement de la platine retenue. La note 52 code le tempo entier entre 50 et 177 BPM. Un tempo de 129,8 devient 129. Un flux composé uniquement de F8 ne commande pas cette passerelle. Éviter de mélanger des notes musicales identiques sur cette entrée. Le [travail d’intégration native de Link dans Mixxx](https://github.com/mixxxdj/mixxx/pull/10999) est distinct de ce script.
+
+Le [commit initial](https://github.com/timox/TimoxVasio/commit/1673276) a introduit deux modes exclusifs. Le compteur de participants désigne les autres membres de la session Link. Zéro participant explique l’absence de ticks en mode Link vers MIDI. En mode Mixxx vers Link, le tempo affiché en tête est celui de la session et le badge de From apps indique le tempo F8 mesuré séparément.
+
+## De Link à la carte audio
+
+[Link sous Windows](https://github.com/Ableton/link/blob/45931b8bd2a7066f1950f2a0beab81a0c51f28fe/include/ableton/platforms/windows/Clock.hpp) utilise QueryPerformanceCounter, comme Windows MIDI Services. Pour chaque 1/24 de noire, TimoxVasio convertit l’échéance absolue de Link de microsecondes en nanosecondes. La fenêtre de 20 ms permet de soumettre les ticks futurs à l’avance. Un changement de tempo ou la disparition du dernier participant ne retire pas les ticks déjà confiés au service.
+
+Une route directe conserve cette échéance. Une route synchronisée la projette sur la position audio avec la fréquence mesurée, arrondit à l’échantillon le plus proche puis retrouve l’échéance Windows. À 48 kHz, le seul arrondi vaut au plus environ 10,4 µs. Cette borne exclut les erreurs de mesure, le service MIDI, les pilotes et le matériel. Aucune attente du prochain bloc audio n’est ajoutée. Link fixe le tempo et la phase. La carte fournit la relation entre temps et échantillons.
+
+Dans PipeWire, le [séquenceur ALSA en entrée](https://github.com/PipeWire/pipewire/blob/faa770f32ab6a405ebc850c4299a019b49cf816c/spa/plugins/alsa/alsa-seq.c#L692-L739) traduit l’âge de l’événement en décalage dans le cycle. [En sortie](https://github.com/PipeWire/pipewire/blob/faa770f32ab6a405ebc850c4299a019b49cf816c/spa/plugins/alsa/alsa-seq.c#L855-L868), il ajoute le décalage converti en nanosecondes à la référence de la file ALSA. C’est cette relation temporelle qui est comparable. Le séquenceur ALSA ne définit pas la politique de synchronisation Link de TimoxVasio.
+
+Pour mesurer le résultat, comparer les mêmes ticks Link sur deux sorties, directe et synchronisée, avec une capture horodatée indépendante. Faire varier la taille du tampon ASIO, le tempo et l’activité du moniteur. Mesurer l’écart de phase, la dispersion et les ticks absents à la sortie. Les lignes manquées par le moniteur seul ne mesurent pas les pertes de transmission.
