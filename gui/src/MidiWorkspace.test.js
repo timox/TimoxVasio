@@ -392,7 +392,7 @@ test.each(['link', 'mixxx-link'])('%s shows clock status without adding a device
         expect(view.container.querySelector('.midi-status').textContent).toContain('Link peers: 2');
         if (mode === 'mixxx-link') {
             const block = getByRole(view.container, 'group', { name: 'TimoxVasio MIDI' });
-            expect(block.textContent).toContain('No MIDI output ticks');
+            expect(block.textContent).toContain('Generator off');
             expect(block.textContent).not.toContain('Stopped');
         }
         expect(globalThis.__midiFlow.nodes.map(node => node.id)).toEqual(['midi-router']);
@@ -542,6 +542,9 @@ test('Mixxx input shows the received clock separately from monitoring and Link',
     doc.engineClock = { mode: 'mixxx-link', source: app.id, bpm: 120, linkPeers: 0 };
     const view = await mount(fakeApi(doc));
     try {
+        await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
+        const hardware = view.container.querySelector('[data-flow-node="midi-device:usb"]');
+        expect(hardware.textContent).not.toContain('Generator off');
         await choose(view.container.querySelector('[data-flow-node="midi-router"]'), 'Monitor incoming MIDI…');
         const block = getByRole(view.container, 'group', { name: 'TimoxVasio MIDI' });
         expect(block.querySelector('.midi-engine-clock-state').textContent).toBe('No Link peers');

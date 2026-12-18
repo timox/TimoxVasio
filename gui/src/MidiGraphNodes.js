@@ -63,7 +63,7 @@ export function MidiEndpointNode({ node, engineClock, observations, now, tint, r
                 : mixxx ? 'Link connected' : engineClock.waitingForReferenceClock ? 'Waiting for the reference clock'
                 : engineClock.running ? 'Running' : 'Stopped'}</span>
         </div>}
-        {mixxx && <div className="midi-node-summary">Mixxx → Link · No MIDI output ticks</div>}
+        {router && mixxx && <div className="midi-node-summary">Mixxx → Link · Generator off</div>}
         {renderPorts(node)}
     </div>;
 }
