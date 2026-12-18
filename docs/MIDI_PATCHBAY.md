@@ -19,6 +19,8 @@ Le module MIDI optionnel publie un seul périphérique bidirectionnel **TimoxVas
 
 **Incoming MIDI Clock (F8)** affiche les ports qui reçoivent des ticks, leur tempo et les applications que Windows signale comme connectées. Un PID identifie un processus connecté. Il ne prouve pas que ce processus émet les ticks. Pour isoler la source, désactiver la sortie Sync d’une seule application à la fois et vérifier si les ticks cessent. Cette manipulation interrompt l’horloge concernée. La faire hors session. **Detect MIDI clocks…** écoute aussi les entrées partagées pendant le diagnostic.
 
+Sur le port virtuel TimoxVasio, **Likely F8 source** indique la seule application externe identifiée quand les sessions sont renseignées et qu’aucun écho n’est signalé. Le gestionnaire de protocole de Windows est exclu. Cette indication reste une hypothèse.
+
 ## Routes et filtres
 
 Tracer un câble, puis choisir **Set message filter…** ou **Allow all messages**. Aucun message ne passe sur le nouveau câble avant validation. **MIDI routing table…** présente les règles, y compris celles des appareils masqués. Ouvrir le menu de la ligne puis **Connection properties…** pour modifier la règle.

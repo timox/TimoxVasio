@@ -1,10 +1,10 @@
 import React from 'react';
 import { Handle, Position } from '@xyflow/react';
-import { clockStateLabel, formatBpm, formatEndpointSummary, isActive, midiEndpointBadge, portObservation } from './midi-model';
+import { clockStateLabel, formatBpm, formatEndpointSummary, isActive, midiClockApps, TIMOX_PORT, midiEndpointBadge, portObservation } from './midi-model';
 
 export const outHandle = portId => `out:${portId}`;
 export const inHandle = portId => `in:${portId}`;
-export function MidiEndpointNode({ node, engineClock, observations, now, tint, roleOverride, usageByPort }) {
+export function MidiEndpointNode({ node, engineClock, observations, stale, now, tint, roleOverride, usageByPort }) {
     const renderPort = port => {
         const observed = portObservation(port.portRef, observations);
         const active = port.side === 'source' && isActive(observed.activity?.lastUnixMs, now);
@@ -50,6 +50,9 @@ export function MidiEndpointNode({ node, engineClock, observations, now, tint, r
     </div>;
 
     const router = node.kind === 'router';
+    const input = router && node.ports.find(port => port.id === TIMOX_PORT && port.side === 'source')?.portRef;
+    const incoming = input && portObservation(input, observations).clock;
+    const app = incoming?.running && !stale && midiClockApps(input, incoming);
     const mixxx = engineClock?.mode === 'mixxx-link';
     const link = engineClock?.mode === 'link' || mixxx;
     return <div className="patchbay-interface midi-node" role="group" data-node-id={node.id}
@@ -64,6 +67,9 @@ export function MidiEndpointNode({ node, engineClock, observations, now, tint, r
                 : engineClock.running ? 'Running' : 'Stopped'}</span>
         </div>}
         {router && mixxx && <div className="midi-node-summary">Mixxx → Link · Generator off</div>}
+        {app?.candidate && <div className="midi-node-summary midi-clock-app" title={app.names}>
+            Likely F8 source · {app.candidate}
+        </div>}
         {renderPorts(node)}
     </div>;
 }

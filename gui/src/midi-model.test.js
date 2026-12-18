@@ -1,4 +1,4 @@
-import { clockStateLabel, formatBpm, isActive, referenceClockLabel, slugify, validPortName, withRoute,
+import { midiClockApps, TIMOX_PORT, clockStateLabel, formatBpm, isActive, referenceClockLabel, slugify, validPortName, withRoute,
     formatRouteStatus, formatEndpointSummary, routeChannelClass, formatMidiWords, midiMap, midiPortUsageTags } from './midi-model';
 
 const midi = {
@@ -125,4 +125,17 @@ test('disabled routes do not explain an open port and inactive routes are not pr
     expect(midiPortUsageTags(port, { configuration, routes: [{ id: 'r', active: false }] }, []).map(tag => tag.label)).toEqual(['Timox · Port open']);
     configuration.routes[0].enabled = true;
     expect(midiPortUsageTags(port, { configuration, routes: [{ id: 'r', active: false }] }, []).map(tag => tag.label)).toEqual(['Route source configured']);
+});
+
+test('a sole WinMM app is only a candidate on the published TimoxVasio input', () => {
+    const service = { processName: 'MidiSrv.exe', processId: 10, sessionName: 'MIDI 2.0 Protocol Manager' };
+    const app = { processName: 'Traktor Pro 4.exe', processId: 20, sessionName: 'Client WinMM' };
+    const port = { id: TIMOX_PORT, clients: [service, app], activeClients: 2 };
+    const clock = { running: true };
+    expect(midiClockApps(port, clock)).toEqual({ candidate: 'Traktor Pro 4', names: 'Traktor Pro 4.exe (PID 20)' });
+    expect(midiClockApps({ ...port, id: 'midi:port:1:usb' }, clock).candidate).toBeNull();
+    expect(midiClockApps(port, { ...clock, echoSuspected: true }).candidate).toBeNull();
+    expect(midiClockApps({ ...port, activeClients: 3 }, clock).candidate).toBeNull();
+    expect(midiClockApps({ ...port, clients: [service], activeClients: 1 }, clock).candidate).toBeNull();
+    expect(midiClockApps({ ...port, clients: [app, { ...app, processId: 21 }] }, clock).candidate).toBeNull();
 });

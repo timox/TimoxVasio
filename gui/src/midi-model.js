@@ -91,12 +91,23 @@ export function midiEndpointBadge(node, roleOverride) {
 const isEngineClient = client => /^timox(?:virtualasioengine|midimodule)(?:\.exe)?$/i.test((client.processName || '').split(/[\\/]/).pop());
 
 // Windows reports sessions per endpoint. There is no sender PID in a MIDI packet.
-export function connectedMidiApps(port) {
-    const apps = (port.clients || []).filter(client => !isEngineClient(client)).map(client => {
-        const name = client.processName?.split(/[\\/]/).pop() || client.sessionName || 'Unknown app';
-        return client.processId ? `${name} (PID ${client.processId})` : name;
-    });
-    return [...new Set(apps)].join(', ') || 'No external app reported';
+export function midiClockApps(port, clock) {
+    const clients = port.clients || [];
+    const apps = new Map();
+    for (const client of clients) {
+        const name = client.processName?.split(/[\\/]/).pop();
+        if (isEngineClient(client) || (/^midisrv(?:\.exe)?$/i.test(name) &&
+            client.sessionName === 'MIDI 2.0 Protocol Manager')) continue;
+        const label = name || client.sessionName || 'Unknown app';
+        apps.set(client.processId || label, { name, label, pid: client.processId });
+    }
+    const sessions = [...apps.values()];
+    const names = sessions.map(({ label, pid }) => pid ? `${label} (PID ${pid})` : label).join(', ') || 'No external app reported';
+    const only = sessions.length === 1 ? sessions[0] : null;
+    const candidate = port.id === TIMOX_PORT && clock?.running && !clock.echoSuspected &&
+        clients.length === port.activeClients && only?.pid > 0 && only.name && !/^midisrv(?:\.exe)?$/i.test(only.name)
+        ? only.name.replace(/\.exe$/i, '') : null;
+    return { names, candidate };
 }
 
 export function midiPortUsageTags(port, midi, monitoredIds = []) {

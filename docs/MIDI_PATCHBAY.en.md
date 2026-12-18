@@ -19,6 +19,8 @@ To create a route without drawing a cable, open **MIDI routing table…**, choos
 
 **Incoming MIDI Clock (F8)** shows the ports receiving ticks, their tempo and the applications Windows reports as connected. A PID identifies a connected process. It cannot prove which process sends ticks. Outside a live session, disable one application's Sync output at a time and check whether ticks stop. This interrupts the affected clock. **Detect MIDI clocks…** also listens on shared inputs during the scan.
 
+On the TimoxVasio virtual port, **Likely F8 source** identifies a single external application when sessions are reported and no echo is suspected. The Windows protocol manager is excluded. This remains an inference.
+
 ## Routes and filters
 
 Drag a cable, then choose **Set message filter…** or **Allow all messages**. No traffic is forwarded on the new cable before confirmation. **MIDI routing table…** lists rules including hidden endpoints. Open a row’s menu and choose **Connection properties…** to edit it.
