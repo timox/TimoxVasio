@@ -9,6 +9,14 @@ struct Fake {
             {{"id","wasapi-0078"},{"name","HDMI"}},{{"id","wasapi-0079"},{"name","Casque"}}})},
         {"configuredRoutes",Json::array({{{"id","saved"}}})}, {"routes",Json::array()}
     };
+    Json midiData = {{"available",true},{"error",nullptr},{"ports",Json::array()},
+        {"configuration",{{"routes",Json::array()}}},{"routes",Json::array()},
+        {"referenceClock",{{"source","asio"}}},{"engineClock",{{"bpm",120}}}};
+    Json learned;
+    Json midi() { return midiData; }
+    Json replaceMidiConfiguration(const Json& value) { midiData["configuration"]=value; return midiData; }
+    Json setMidiClock(const Json& value) { midiData["engineClock"]=value; return midiData; }
+    Json learnMidiClock(const Json& value) { learned=value; return midiData; }
     Json applied;
     std::string tested;
     bool conflict=false, missing=false, failTest=false;
@@ -40,6 +48,20 @@ std::string session(Fake& client,const std::string& commands) {
 void check(bool ok, const char* name) { if(!ok) throw std::runtime_error(name); }
 
 int main() try {
+    Fake midi;
+    const auto output=session(midi,R"(show midi
+midi clock {"bpm": 125}
+midi learn {"action":"cancel","slot":"start"}
+midi apply {"routes":[{"action":"deny","source":"A","destination":"B"}]}
+midi apply {}
+show midi-config
+show midi-clock
+show midi-routes
+)");
+    check(output.find("asio")!=std::string::npos && output.find("deny")!=std::string::npos &&
+        midi.midiData.at("configuration").at("routes").size()==1 &&
+        midi.midiData.at("engineClock").at("bpm")==125 && midi.learned.at("action")=="cancel" &&
+        midi.reads==0 && midi.applied.is_null(),"MIDI commands independent from audio");
     Fake asio;
     auto log=session(asio,"setup\n1\n2\noui\n");
     check(asio.applied.at("physicalDriverId")=="second" && asio.applied.at("clockSource").at("kind")=="asio","explicit ASIO");

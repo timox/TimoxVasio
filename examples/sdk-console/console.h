@@ -179,14 +179,44 @@ public:
         apply();
     }
     Shell(Client& control, std::istream& input, std::ostream& output):client(control),in(input),out(output){}
+    void midiCommand(const std::string& operation, const Json& value) {
+        if (!value.is_object()) throw std::runtime_error("Expected a JSON object");
+        if (operation == "apply") {
+            if (!value.contains("routes") || !value.at("routes").is_array())
+                throw std::runtime_error("Expected a complete MIDI configuration with routes");
+            out << client.replaceMidiConfiguration(value).at("configuration").dump(2) << '\n';
+        } else if (operation == "clock" || operation == "learn") {
+            const auto result = operation == "clock" ? client.setMidiClock(value) : client.learnMidiClock(value);
+            out << result.at("engineClock").dump(2) << '\n';
+        } else throw std::runtime_error("midi clock | learn | apply");
+    }
     void show(const std::string& what) {
+        if (what == "midi" || what == "midi-config" || what == "midi-clock" || what == "midi-routes") {
+            const auto snapshot = client.midi();
+            Json result;
+            if (what == "midi-config") result = snapshot.at("configuration");
+            else if (what == "midi-clock") result = {{"engineClock",snapshot.at("engineClock")},
+                                                    {"referenceClock",snapshot.at("referenceClock")}};
+            else if (what == "midi-routes") result = {{"rules",snapshot.at("configuration").at("routes")},
+                                                     {"status",snapshot.at("routes")}};
+            else {
+                result = {{"available",snapshot.at("available")},{"error",snapshot.at("error")},
+                          {"ports",Json::array()}};
+                for (const auto& port : snapshot.at("ports"))
+                    result["ports"].push_back({{"id",port.at("id")},{"name",port.at("name")},
+                        {"source",port.at("source")},{"destination",port.at("destination")},
+                        {"online",port.at("online")}});
+            }
+            out << result.dump(2) << '\n';
+            return;
+        }
         const auto state = client.state();
         if (what == "state") out << state.at("engine").dump(2) << '\n';
         else if (what == "routes") out << state.at("configuredRoutes").dump(2) << '\n';
         else if (what == "devices") {
             out << "ASIO\n"; showList(devices(state,false));
             out << "WASAPI\n"; showList(devices(state,true));
-        } else throw std::runtime_error("show state | devices | routes");
+        } else throw std::runtime_error("show state | devices | routes | midi | midi-clock | midi-routes | midi-config");
     }
     void run() {
         out << "TimoxVasio · setup pour le guide, ? pour les commandes, exit pour quitter.\n";
@@ -197,10 +227,17 @@ public:
             try {
                 std::istringstream words(line);
                 std::string cmd, arg, extra;
-                words >> cmd >> arg >> extra;
+                words >> cmd >> arg;
+                if (cmd == "midi") {
+                    std::string payload;
+                    std::getline(words,payload);
+                    midiCommand(arg,Json::parse(payload));
+                    continue;
+                }
+                words >> extra;
                 if (!extra.empty()) throw std::runtime_error("Trop de paramètres.");
                 if (line == "?" || line == "help") {
-                    out << "setup | show state | show devices | show routes | asio | wasapi | exit\n";
+                    out << "setup | show state | show devices | show routes | show midi | show midi-clock | show midi-routes | show midi-config | midi clock|learn|apply JSON | asio | wasapi | exit\n";
                     if (!context.empty()) out << "list | select N | " << (playback() ? "test | mode shared|exclusive" :
                         "rate Hz|default | buffer N|default") << " | review | apply | back (annuler)\n";
                 } else if (line == "setup") setup();

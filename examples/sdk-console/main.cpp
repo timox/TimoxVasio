@@ -17,8 +17,13 @@ int main(int argc, char** argv) try {
         shell.run();
     }
     else if (i + 2 == argc && std::string(argv[i]) == "show") shell.show(argv[i+1]);
+    else if (i + 2 == argc && std::string(argv[i]) == "midi") {
+        std::ostringstream input;
+        input << std::cin.rdbuf();
+        shell.midiCommand(argv[i+1],console::Json::parse(input.str()));
+    }
     else {
-        std::cerr << "TimoxConsole [--port N] [setup | show state|devices|routes]\n";
+        std::cerr << "TimoxConsole [--port N] [setup | show state|devices|routes|midi|midi-clock|midi-routes|midi-config | midi clock|learn|apply < JSON]\n";
         return 2;
     }
     return 0;

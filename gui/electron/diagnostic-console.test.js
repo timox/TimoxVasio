@@ -21,3 +21,18 @@ test('without the optional console use the same SDK state fields and device numb
     assert.deepEqual(JSON.parse(await showDiagnostic(client, null, 'routes')), [2]);
     assert.equal(await showDiagnostic(client, null, 'devices'), 'ASIO\n1. USB [a]\n2. USB [b]\nWASAPI\n1. Speakers');
 });
+
+test('MIDI diagnostics only observe and omit monitor history', async () => {
+    const client = { getMidi: async (...args) => {
+        assert.deepEqual(args, [true]);
+        return { available: true, ports: [{ name: 'TimoxVasio', recentMessages: [1] }],
+            configuration: { routes: [{ action: 'deny' }] }, routes: [{ filtered: 2 }],
+            engineClock: { bpm: 125 }, referenceClock: { source: 'asio' } };
+    } };
+    const show = async topic => JSON.parse(await showDiagnostic(client, null, topic));
+    assert.deepEqual((await show('midi')).ports, [{ name: 'TimoxVasio' }]);
+    assert.equal((await show('midi-config')).routes[0].action, 'deny');
+    assert.equal((await show('midi-routes')).status[0].filtered, 2);
+    assert.equal((await show('midi-clock')).referenceClock.source, 'asio');
+    await assert.rejects(show('midi apply'), /Unknown/);
+});

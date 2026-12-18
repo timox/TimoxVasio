@@ -78,6 +78,15 @@ async function main(args=process.argv.slice(2)) {
         { encoding: 'utf8', windowsHide: true, timeout: 10000 });
       assert.equal(query.status, 0, query.stderr);
       assert.equal(JSON.parse(query.stdout).clockSource.kind, state.engine.clockSource.kind);
+      const snapshot = await get('midi?observe=1');
+      const invoke = (args, input) => spawnSync(report.console.path, ['--port', String(port), ...args],
+        { input, encoding: 'utf8', windowsHide: true, timeout: 15000 });
+      const config = invoke(['show', 'midi-config']);
+      assert.equal(config.status, 0, config.stderr);
+      assert.deepEqual(JSON.parse(config.stdout), snapshot.configuration);
+      const invalid = invoke(['midi', 'clock'], '{"invalid":1}');
+      assert.equal(invalid.status, 1);
+      assert.match(invalid.stderr, /HTTP 400/);
     }
     socket=new WebSocket(`ws://127.0.0.1:${port}/api/v1/ws`,'vasio.api.v1');
     await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('WebSocket open timeout')),5000);
