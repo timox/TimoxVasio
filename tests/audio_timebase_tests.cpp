@@ -124,6 +124,20 @@ bool testAnchorExpiry() {
 }
 
 int main() {
+    ClockInputProbe probe;
+    std::array<float, 4800> block{};
+    block[480] = block[481] = .25f;
+    block[1500] = .25f; // second transient within the refractory period
+    const auto now = 5'000'000'000LL;
+    probe.Process(block.data(), block.size(), 48000, now);
+    if (probe.Active(now)) return 2;
+    probe.Renew(now);
+    probe.Process(block.data(), block.size(), 48000, now + 100'000'000);
+    int attacks = 0;
+    probe.Read(now + 100'000'000, [&](auto time) { attacks += time == now + 10'000'000 ? 1 : 100; });
+    if (attacks != 1 || !probe.Active(now + 100'000'000)) return 3;
+    probe.Process(block.data(), block.size(), 48000, now + 3'000'000'000);
+    if (probe.Active(now + 3'000'000'000)) return 4;
     bool ok = testAnchorExpiry();
     ok &= testMeasuresCardDriftAgainstHostClock();
     ok &= testRestartForgetsThePreviousCard();

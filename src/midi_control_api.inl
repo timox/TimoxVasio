@@ -131,7 +131,17 @@
             }
             const bool observe = request.get_param_value("observe") == "1";
             if (!clockAfter || monitoredPorts || !observe) midi->Refresh(!observe, std::move(monitoredPorts));
-            response.set_content(midiSnapshotJson(midi->Snapshot(after, clockAfter)).dump(), "application/json; charset=utf-8");
+            auto snapshot = midiSnapshotJson(midi->Snapshot(after, clockAfter));
+            if (clockAfter && request.get_param_value("input1") == "1" && snapshot.contains("clockTrace")) {
+                auto& probe = AudioTimebase::Shared().input1;
+                const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::steady_clock::now().time_since_epoch()).count();
+                probe.Renew(now);
+                Json attacks = Json::array();
+                probe.Read(now, [&](auto time) { attacks.push_back(std::to_string(time)); });
+                snapshot["clockTrace"]["input1"] = {{"active", probe.Active(now)}, {"attacks", std::move(attacks)}};
+            }
+            response.set_content(snapshot.dump(), "application/json; charset=utf-8");
         });
         server.Put("/api/v1/midi/clock", [this](const httplib::Request& request, httplib::Response& response) {
             setCors(request, response);

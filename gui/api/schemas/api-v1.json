@@ -832,6 +832,13 @@
             "session": { "type": "string" },
             "cursor": { "type": "integer", "minimum": 0 },
             "missed": { "type": "integer", "minimum": 0, "description": "Diagnostic samples skipped due to contention since session start. Ring overflow is detected using the cursor." },
+            "input1": {
+              "type": "object", "required": ["active", "attacks"],
+              "properties": {
+                "active": { "type": "boolean" },
+                "attacks": { "type": "array", "maxItems": 64, "items": { "type": "string", "pattern": "^[0-9]+$" }, "description": "Rolling two-second window, monotonic nanoseconds, unordered." }
+              }
+            },
             "generation": { "type": "integer" },
             "samples": {
               "type": "array", "maxItems": 512,

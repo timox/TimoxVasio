@@ -5,6 +5,7 @@
 #include "windows_midi_services_backend.h"
 #include "engine_diagnostics.h"
 #include <charconv>
+#include <chrono>
 #include <cstring>
 #include <filesystem>
 #include <map>

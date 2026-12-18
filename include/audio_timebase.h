@@ -1,5 +1,6 @@
 #pragma once
 
+#include "clock_input_probe.h"
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -92,4 +93,6 @@ private:
     void Store(const Mapping& mapping) noexcept;
     void Reset(std::uint64_t generation) noexcept;
     void AddPoint(const Anchor& anchor) noexcept;
+public:
+    ClockInputProbe input1;
 };
