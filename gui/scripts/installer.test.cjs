@@ -114,8 +114,8 @@ test('installer bundles and conditionally removes only its ASIO registration', (
 
     assert.equal(driver.sha256, hash);
     assert.match(installer, /artifacts\\driver\\TimoxVasio\.dll/);
-    assert.match(installer, /VirtualASIO\\1\.2\.8\\TimoxVasio\.dll/);
-    assert.match(installer, /\$R0 == "\$PROGRAMFILES64\\Steinberg\\VirtualASIO\\1\.2\.8\\TimoxVasio\.dll"/);
+    assert.match(installer, /VirtualASIO\\1\.2\.9\\TimoxVasio\.dll/);
+    assert.match(installer, /\$R0 == "\$PROGRAMFILES64\\Steinberg\\VirtualASIO\\1\.2\.9\\TimoxVasio\.dll"/);
     assert.match(installer, /TimoxWindows\.exe" stop-installed/);
     assert.match(stopScript, /same\(actual.native\(\), \(root \/ target\)/);
     for (const file of ['assets/installer.nsh', 'electron/ssl360-processes.js', 'package.json',
