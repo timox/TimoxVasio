@@ -15,7 +15,7 @@ Le module MIDI optionnel publie un seul périphérique bidirectionnel **TimoxVas
 - **MIDI endpoints** modifie uniquement la visibilité. **MIDI routing table…** donne accès à toutes les routes, même masquées. Le clic droit sur TimoxVasio ouvre les commandes d’horloge. Les câbles représentent uniquement les routes.
 - Une route directe fonctionne indépendamment de l’audio. Activer la synchronisation audio l’applique aux nouveaux câbles et réactive les routes synchronisées quand la référence tourne. Les routes directes existantes restent directes.
 
-**MIDI routing table…** permet aussi de créer une route sans câble. Choisir **Source**, **Destination**, puis **Set message filter…** et **Save**. Un port masqué sur la carte reste disponible dans la table.
+**MIDI routing table…** permet aussi de créer une route sans câble. Choisir **Source**, **Destination**, puis **Route options…**, **Set message filter…** et **Save**. Un port masqué sur la carte reste disponible dans la table.
 
 **Incoming MIDI Clock (F8)** affiche les ports qui reçoivent des ticks, leur tempo et les applications que Windows signale comme connectées. Un PID identifie un processus connecté. Il ne prouve pas que ce processus émet les ticks. Pour isoler la source, désactiver la sortie Sync d’une seule application à la fois et vérifier si les ticks cessent. Cette manipulation interrompt l’horloge concernée. La faire hors session. **Detect MIDI clocks…** écoute aussi les entrées partagées pendant le diagnostic.
 

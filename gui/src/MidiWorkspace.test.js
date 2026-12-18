@@ -566,7 +566,9 @@ test('the routing table creates a filtered route without placing the hardware or
             Simulate.change(panel.getByRole('combobox', { name }), { target: { value } }));
         await select('Source', 'midi:port:1:timox-bridge');
         await select('Destination', 'midi:port:2:usb');
-        await act(async () => panel.getByRole('button', { name: 'Set message filter…' }).click());
+        await act(async () => panel.getByRole('button', { name: 'Route options…' }).click());
+        expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
+        await act(async () => menuItem('Set message filter…').click());
         await act(async () => dialogButton('Clock only').click());
         expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
         await act(async () => dialogButton('Save').click());

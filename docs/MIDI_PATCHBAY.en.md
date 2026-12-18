@@ -15,7 +15,7 @@ The optional MIDI module publishes one bidirectional **TimoxVasio** device throu
 - **MIDI endpoints** changes visibility only. **MIDI routing table…** lists all routes, including hidden ones. Right-click TimoxVasio for clock settings. The map shows only actual routes.
 - A direct route works independently of audio. Enabling audio sync applies to new cables and resumes synchronized routes when the reference is running. Existing direct cables remain direct.
 
-To create a route without drawing a cable, open **MIDI routing table…**, choose **Source** and **Destination**, then **Set message filter…** and **Save**. Hidden devices remain available in the table.
+To create a route without drawing a cable, open **MIDI routing table…**, choose **Source** and **Destination**, then **Route options…**, **Set message filter…** and **Save**. Hidden devices remain available in the table.
 
 **Incoming MIDI Clock (F8)** shows the ports receiving ticks, their tempo and the applications Windows reports as connected. A PID identifies a connected process. It cannot prove which process sends ticks. Outside a live session, disable one application's Sync output at a time and check whether ticks stop. This interrupts the affected clock. **Detect MIDI clocks…** also listens on shared inputs during the scan.
 

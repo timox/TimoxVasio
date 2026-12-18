@@ -165,7 +165,7 @@ function IncomingClocks({ inputs, observations, stale }) {
     </section>;
 }
 
-function NewRoute({ ports, configuration, portLabel, onEdit, busy }) {
+function NewRoute({ ports, configuration, portLabel, onOptions, busy }) {
     const [source, setSource] = useState('');
     const [destination, setDestination] = useState('');
     const online = [...ports.values()].filter(liveMidiPort);
@@ -193,7 +193,7 @@ function NewRoute({ ports, configuration, portLabel, onEdit, busy }) {
             </select>
         </label>
         <button type="button" disabled={busy || !valid || duplicate}
-            onClick={() => onEdit(connectEndpoints(configuration, source, destination, ports))}>Set message filter…</button>
+            aria-haspopup="menu" onClick={() => onOptions(source, destination)}>Route options…</button>
         {duplicate && <p role="status">This route already exists. Select it below to edit its filter.</p>}
     </fieldset>;
 }
@@ -596,14 +596,19 @@ function MidiGraph({ api = getMidiClient(),
     const isValidConnection = connection =>
         connection.sourceHandle?.startsWith('out:') && connection.targetHandle?.startsWith('in:') &&
         validMidiRoute(connection.sourceHandle.slice(4), connection.targetHandle.slice(3));
-    const onConnect = connection => {
-        if (!isValidConnection(connection) || busy) return;
-        const next = connectEndpoints(configuration, connection.sourceHandle.slice(4), connection.targetHandle.slice(3), portById);
+    const openRouteMenu = (source, destination) => {
+        if (busy) return;
+        const next = connectEndpoints(configuration, source, destination, portById);
         if (next === configuration) return;
+        setDialog(null);
         const bounds = graphRef.current.getBoundingClientRect();
         menuTrigger.current = graphRef.current;
         setMenu({ kind: 'new-route', route: next.routes.at(-1), next,
             x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 });
+    };
+
+    const onConnect = connection => {
+        if (isValidConnection(connection)) openRouteMenu(connection.sourceHandle.slice(4), connection.targetHandle.slice(3));
     };
 
     // The menu is fixed-positioned, like the audio patchbay menu.
@@ -710,6 +715,7 @@ function MidiGraph({ api = getMidiClient(),
                 <button type="button" role="menuitem" onClick={() => setMenu(null)}>Cancel</button>
             </>}
             {menu.kind === 'pane' && <>
+                <button type="button" role="menuitem" onClick={() => menuAction(() => setDialog({ kind: 'routes' }))}>MIDI routing table…</button>
                 <button type="button" role="menuitem" onClick={() => menuAction(refresh)}>Refresh MIDI ports</button>
             </>}
             {contextNode && <>
@@ -786,7 +792,7 @@ function MidiGraph({ api = getMidiClient(),
         </Modal>}
         {dialog?.kind === 'routes' && <Modal label="MIDI routing table" onClose={() => setDialog(null)}>
             <NewRoute ports={portById} configuration={configuration} portLabel={portLabel} busy={busy || !midi?.available || !!readError}
-                onEdit={next => setDialog({ kind: 'route', draft: next, route: next.routes.at(-1) })} />
+                onOptions={openRouteMenu} />
             <p className="hint">All saved routes are listed, including hidden devices. Select a route to edit or delete it.</p>
             <div className="midi-rule-list"><table aria-label="MIDI routing table">
                 <thead><tr><th>Source → destination</th><th>Action</th><th>Message types</th><th>Channels</th><th>Clock</th></tr></thead>
