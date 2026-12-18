@@ -1,11 +1,11 @@
 import { MarkerType } from '@xyflow/react';
-import { inHandle, outHandle } from './MidiGraphNodes';
-import { ENGINE_CLOCK_PORT, isActive, portObservation, passesClock, ruleSummary } from './midi-model';
+import { CLOCK_INPUT, CLOCK_NODE, inHandle, outHandle } from './MidiGraphNodes';
+import { ENGINE_CLOCK_PORT, isActive, portObservation, passesClock, passesTransport, ruleSummary } from './midi-model';
 import { midiLinkStyle, midiPalette } from './midi-graph-appearance';
 import { cableColor } from './routing-appearance';
 import { readThemeNumber } from './theme/read-theme-token';
 
-export function makeMidiGraphEdges({ routes, portOwner, portById, portLabel, statusById, observations, now, blocks, cables }) {
+export function makeMidiGraphEdges({ reference, routes, portOwner, portById, portLabel, statusById, observations, now, blocks, cables }) {
     const flowEdges = [
         ...routes.map(route => {
             const from = portOwner.get(route.source), to = portOwner.get(route.destination);
@@ -13,8 +13,8 @@ export function makeMidiGraphEdges({ routes, portOwner, portById, portLabel, sta
             const routeStatus = statusById[route.id];
             const disabled = route.enabled === false;
             const active = !disabled && routeStatus?.active === true;
-            const flowing = active && isActive(portObservation(portById.get(route.source) || {}, observations)
-                .activity?.lastUnixMs, now);
+            const observed = portObservation(portById.get(route.source) || {}, observations);
+            const flowing = active && isActive(observed.activity?.lastUnixMs, now);
             const channel = (!routeStatus?.dominantChannelTie && routeStatus?.dominantChannel)
                 || (route.action !== 'deny' && route.channels?.length === 1 ? route.channels[0] : null);
             const block = blocks[from.id];
@@ -24,19 +24,22 @@ export function makeMidiGraphEdges({ routes, portOwner, portById, portLabel, sta
             const synchronized = route.synchronized || from.kind === 'bridge' || to.kind === 'bridge';
             const color = disabled || (synchronized && !active) ? 'var(--cable-muted)'
                 : visual?.color || visual?.variant !== undefined ? cableColor(palette, visual)
-                    : synchronized ? 'var(--cable-midi-timed)' : 'var(--cable-midi)';
+                    : route.source === ENGINE_CLOCK_PORT ? 'var(--routing-midi-clock)' : synchronized ? 'var(--cable-midi-timed)' : 'var(--cable-midi)';
             const generated = route.source === ENGINE_CLOCK_PORT;
             const types = ruleSummary(route);
             const summary = types === 'All messages' ? 'MIDI' : types === 'Note off, Note on' ? 'Notes'
                 : types.length <= 24 ? types : 'Selected types';
-            const rule = route.action === 'deny' ? 'Block ' + summary : generated && types === 'Clock' ? 'Clock out' : summary;
+            const rule = route.action === 'deny' ? 'Block ' + summary : types === 'Clock' ? 'F8 only'
+                : passesClock(route) && passesTransport(route) && types.endsWith('Clock, Start, Continue, Stop') ? 'F8 + transport' : summary;
             const custom = visual?.label?.trim();
             const label = [custom, (!custom || route.action === 'deny') && rule, disabled ? 'Disabled' : !active ? 'Inactive' : null,
-                synchronized && 'Audio sync', !generated && channel && `Ch ${channel}`, !generated && route.reclock && passesClock(route) && 'Clock correction'].filter(Boolean).join(' · ');
+                !generated && channel && `Ch ${channel}`,
+                !generated && passesClock(route) && (route.reclock || observed.clock?.running || types === 'Clock' || rule === 'F8 + transport') && (route.reclock ? 'Correction on' : 'Correction off'),
+                !generated && synchronized && !passesClock(route) && 'Audio sync'].filter(Boolean).join(' · ');
             return { id: `route:${route.id}`, source: from.id, target: to.id, type: 'circuit',
                 sourceHandle: outHandle(route.source), targetHandle: inHandle(route.destination),
                 interactionWidth: readThemeNumber('--cable-hit-width'),
-                markerEnd: preset.arrow && MarkerType ? { type: MarkerType.ArrowClosed, color,
+                markerEnd: (passesClock(route) || preset.arrow) && MarkerType ? { type: MarkerType.ArrowClosed, color,
                     width: readThemeNumber('--cable-arrow-size'), height: readThemeNumber('--cable-arrow-size'),
                     markerUnits: 'userSpaceOnUse' } : undefined,
                 style: { stroke: color,
@@ -48,6 +51,15 @@ export function makeMidiGraphEdges({ routes, portOwner, portById, portLabel, sta
                     port.side === 'destination' && port.id === route.destination)?.name || route.destination} · ${label}` };
         }).filter(Boolean),
     ];
+    if (reference && portOwner.has(reference.id)) {
+        const color = 'var(--routing-midi-clock)';
+        const size = readThemeNumber('--cable-arrow-size');
+        flowEdges.unshift({ id: CLOCK_INPUT, source: portOwner.get(reference.id).id, target: CLOCK_NODE,
+            sourceHandle: outHandle(reference.id), targetHandle: CLOCK_INPUT, type: 'circuit',
+            markerEnd: MarkerType ? { type: MarkerType.ArrowClosed, color, width: size, height: size, markerUnits: 'userSpaceOnUse' } : undefined,
+            style: { stroke: color }, ariaLabel: portLabel(reference.id) + ' to Clock in',
+            data: { outgoingStyle: 'circuit', routeType: 'midi', label: 'F8 → Clock in', ignoreObstacles: [] } });
+    }
     const cableLanes = new Map();
     for (const edge of flowEdges) {
         const key = JSON.stringify([edge.source, edge.target]);

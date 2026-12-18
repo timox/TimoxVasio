@@ -113,6 +113,7 @@ struct MidiPortStatus {
     std::int64_t lastActivityUnixMs = 0;
     std::uint64_t clockTicks = 0;
     std::int64_t lastClockUnixMs = 0;
+    std::int64_t lastLightBeatUnixMs = 0;
     bool clockRunning = false;     // a tick arrived less than 1 s ago
     double clockBpm = 0;           // 0 = not measured yet (needs 2 ticks)
     bool clockEchoSuspected = false;  // the engine also sends clock to this port
@@ -316,6 +317,7 @@ private:
     std::atomic<std::int64_t> externalClockLastTickNs_{0};
     std::atomic<std::int64_t> externalClockPreviousTickNs_{0};
     std::atomic<double> externalClockBpm_{0};
+    std::atomic<bool> externalPhaseReset_{false};
     std::atomic<bool> externalClockRunning_{false};
     std::atomic<int> externalClockTransport_{0};
     mutable std::mutex learnMutex_;

@@ -6,6 +6,26 @@ Showing a device creates no connection. If Ableton sends directly to the SSL 12,
 
 The engine connects MIDI 1.0 ports to each other, like a hardware patchbay. It uses **Windows MIDI Services** (preview 12) but stays **MIDI 1.0 only**: only MIDI 1.0 devices are listed, MIDI 2.0 endpoints are ignored, and only MIDI 1.0 messages travel. ASIO does not carry MIDI: these ports are separate from the audio driver.
 
+## Renoise → TimoxVasio → TD-3
+
+Right-click **From apps → TD-3** and select **Turn on clock correction** or **Turn off clock correction**. Both keep the same cable, notes, transport and destination. Leave **Clock out** disconnected for this path.
+
+Send clock and transport from Renoise to TimoxVasio. Show the TD-3 in **MIDI endpoints** and select the corresponding external sync on the device.
+
+- Existing **From apps** cable to the TD-3 input. Right-click it, open **Connection properties…** and select **Clock + transport**. This replaces the filter. Keep any additional note types you need checked.
+- Using the **MIDI clock** generator. Remove F8 from the direct path first. Drag **From apps** to **Clock in**, confirm, then drag **Clock out** to the TD-3 input. Check transport and restart playback in Renoise. No MIDI return cable is needed.
+
+F8 carries 24 ticks per quarter note. Start (FA) restarts from the beginning and Continue (FB) resumes on the next tick. Stop (FC) halts playback. Song Position (F2) counts six-tick units when supported. Equal tempos do not guarantee step alignment.
+
+Right-click the cable and choose **Measure BPM change…**. Enable physical SSL input 1 for the audio test. Play one short note per sixteenth without slides, above −30 dBFS after 8 ms below −40 dBFS. Start the test, hold 120 BPM for three seconds and switch directly to 128 BPM. Estimates start at the first changed tick interval. MIDI shows accepted scheduling or immediate submission time. Audio includes step timing, synthesis and capture. A dash means unavailable. This test does not measure constant phase offset.
+
+## Isolate Mixxx on a dedicated port
+
+1. In **MIDI**, right-click **TimoxVasio** and choose **MIDI ports and groups…**. Enter `Mixxx` and click **Add port**. Group 1 keeps its connections. Each addition creates a group with one MIDI 1.0 input and output on the same device, up to 16 groups. Additions are permanent in this interface.
+2. Close MIDI apps, restart the engine and reopen the apps. If Windows is flagged as incompatible, update Windows before adding groups (Microsoft MIDI #1047).
+3. In Mixxx, send **MIDI for light** to the Mixxx group output and enable **Beat**. Reserve this port for Mixxx. Right-click the TimoxVasio block and choose **Monitor TimoxVasio Mixxx…**. Start playback, then stop it.
+4. **MIDI for light · Beat** indicates a Note On 50 at velocity 100 received within the past 3.5 seconds. The **F8** counter may remain empty. If only other messages arrive, check the script's Beat setting. The badge identifies the message and group. Another application can send the same note on that port.
+
 ## TimoxVasio in Windows
 
 The optional MIDI module publishes one bidirectional **TimoxVasio** device through the Windows MIDI Services Virtual Device transport. Audio and MIDI have separate maps and share the reference clock. The device remains registered while the module is running, even without routes. Verify visibility in the target application on Windows.
@@ -29,7 +49,7 @@ The previous **Compatibility → Mixxx MIDI for light → Ableton Link** mode pu
 
 **Incoming MIDI Clock (F8)** shows the ports receiving ticks, their tempo and the applications Windows reports as connected. A PID identifies a connected process. It cannot prove which process sends ticks. Outside a live session, disable one application's Sync output at a time and check whether ticks stop. This interrupts the affected clock. **Detect MIDI clocks…** also listens on shared inputs during the scan.
 
-On the TimoxVasio virtual port, **Likely F8 source** identifies a single external application when sessions are reported and no echo is suspected. The Windows protocol manager is excluded. This remains an inference.
+With a single TimoxVasio group, **Likely F8 source** identifies a single external application when sessions are reported and no echo is suspected. The Windows protocol manager is excluded. This remains an inference.
 
 ## Routes and filters
 
@@ -58,7 +78,7 @@ Routing runs on Windows MIDI Services receive threads, never in the audio callba
 
 The MIDI and audio maps stay separate. Only the time reference crosses between them. Start ASIO with the desired audio interface. In MIDI, open **Detect MIDI clocks…** to listen on shared or already open MIDI 1.0 inputs. Choose an active source with a measured BPM, select the outputs and click **Route corrected clock**. Closing the dialog releases temporary monitoring. Existing routes and explicit monitors remain in place.
 
-Each new connection carries only MIDI Clock (F8, 24 ticks per quarter note). Check for another clock sent directly by other software. Use the existing cable properties when the destination already has a clock connection. The source keeps one timing history across participants. Each tick gets one sample position and deadline, including for a newly joined output. A clock restart discards the timing history. Device and cable latency may still differ.
+Check whether the route carries F8 alone or includes transport. Check for another clock sent directly by other software. Use the existing cable properties when the destination already has a clock connection. The source keeps one timing history across participants. Each tick gets one sample position and deadline, including for a newly joined output. A clock restart discards the timing history. Device and cable latency may still differ.
 
 To simulate a source, choose **Clock out · Internal** in manual mode and use **Route engine clock**. Set tempo and start or stop from the TimoxVasio block. The generator follows the current reference and also works with the software clock. It does not start when adding a route.
 

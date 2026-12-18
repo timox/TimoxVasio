@@ -1,4 +1,5 @@
 #include "midi_patchbay.h"
+#include "midi_groups.h"
 
 #include <algorithm>
 #include <cmath>
@@ -684,6 +685,38 @@ bool testClockProbe() {
     return true;
 }
 
+bool testNamedMidiGroups() {
+    const auto path = tempStore("midi-groups.json");
+    std::filesystem::create_directories(path.parent_path());
+    CHECK(timoxMidiGroups(path).size() == 1);
+    std::ofstream(path) << R"(["Renoise","Mixxx"])";
+    const auto groups = timoxMidiGroups(path);
+    CHECK(groups.size() == 3 && groups[0].name == "TimoxVasio" &&
+        groups[2].name == "TimoxVasio Mixxx" && groups[2].group == 2);
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    state.endpoints.push_back({"timox-bridge", "TimoxVasio", "Virtual", groups});
+    MidiPatchbay bay(std::make_unique<FakeBackend>(state), tempStore("group-route.json"));
+    CHECK(bay.Start().success);
+    MidiPatchbayConfiguration config;
+    config.routes.push_back({"renoise", "midi:port:2:timox-bridge", "midi:port:1:usb-synth"});
+    config.routes.push_back({"mixxx", "midi:port:3:timox-bridge", "midi:port:1:usb-multi"});
+    config.engineClockMode = "mixxx";
+    config.engineClockSource = "midi:port:3:timox-bridge";
+    CHECK(bay.Apply(config).success);
+    const auto cookie = cookieOf(state, "timox-bridge");
+    const std::uint32_t beat = 0x229F3264u, tick = 0x11F80000u;
+    state.handler(cookie, &beat, 1, 0);
+    state.handler(cookie, &tick, 1, 0);
+    const auto snapshot = bay.Snapshot();
+    const auto app = findPort(snapshot, "midi:port:2:timox-bridge");
+    const auto dj = findPort(snapshot, "midi:port:3:timox-bridge");
+    CHECK(app && app->clockTicks == 1 && app->lastLightBeatUnixMs == 0);
+    CHECK(dj && dj->clockTicks == 0 && dj->lastLightBeatUnixMs > 0);
+    CHECK(state.sent.size() == 2 && state.sent.back().first == cookieOf(state, "usb-synth"));
+    return true;
+}
+
 bool testMixxxClock(const std::string& mode) {
     gSteadyNs = 1'000'000'000;
     SimulatedCard card;
@@ -773,7 +806,10 @@ bool testEngineClockCanFollowExternalMidiClock() {
     CHECK(patchbay.Apply(configuration).success);
     const auto keys = cookieOf(state, "usb-keys");
     const std::uint32_t start = 0x10FA0000u, tick = 0x10F80000u;
+    state.handler(keys, &tick, 1, 0);
     state.handler(keys, &start, 1, 0);
+    patchbay.PumpClock(gSteadyNs);
+    CHECK(state.sent.size() == 1 && state.sent.front().second[0] == start);
     for (int i = 0; i < 36; ++i) {
         gSteadyNs += 20'833'333;
         card.Advance(gSteadyNs);
@@ -784,6 +820,13 @@ bool testEngineClockCanFollowExternalMidiClock() {
     CHECK(snapshot.engineClock.mode == "midi-clock" && snapshot.engineClock.source == "midi:port:1:usb-keys");
     CHECK(snapshot.engineClock.running && snapshot.engineClock.locked);
     CHECK(snapshot.engineClock.bpm > 119.0 && snapshot.engineClock.bpm < 121.0);
+    const std::uint32_t stop = 0x10FC0000u, position = 0x10F20501u, resume = 0x10FB0000u;
+    const auto sent = state.sent.size();
+    for (const auto word : {stop, position, resume}) state.handler(keys, &word, 1, 0);
+    patchbay.PumpClock(gSteadyNs);
+    CHECK(state.sent.size() == sent + 3);
+    CHECK(state.sent[sent].second[0] == stop && state.sent[sent+1].second[0] == position &&
+          state.sent[sent+2].second[0] == resume);
     return true;
 }
 
@@ -1441,6 +1484,7 @@ int main() {
     ok &= testEngineClockFollowsTheSoundCard();
     ok &= testEngineClockCanFollowExternalMidiClock();
     ok &= testClockProbe();
+    ok &= testNamedMidiGroups();
     ok &= testMixxxClock("mixxx");
 #ifdef TIMOX_TEST_MIDI_LINK
     ok &= testMixxxClock("mixxx-sync");

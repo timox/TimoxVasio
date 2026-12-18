@@ -78,3 +78,61 @@ export function clockReader(path, baseline) {
         return point;
     };
 }
+
+// Date the first changed interval, only after the following intervals confirm it.
+function period(times, start, count, tolerance) {
+    const mean = (times[start + count] - times[start]) / count;
+    if (!(mean > 0)) return null;
+    for (let i = start; i < start + count; ++i)
+        if (Math.abs(times[i + 1] - times[i] - mean) > mean * tolerance) return null;
+    return mean;
+}
+
+function response(times, change, scale, count, tolerance) {
+    const matches = (i, target) => {
+        const value = period(times, i, count, tolerance);
+        return value && Math.abs(value / (target * scale) - 1) < tolerance / 2;
+    };
+    let armed = false;
+    for (let i = 0; i + count < times.length; ++i) {
+        if (times[i + count] < change.at && matches(i, change.before)) armed = true;
+        if (armed && times[i + 1] >= change.at && matches(i, change.after))
+            return times[i + 1] - change.at;
+    }
+    return null;
+}
+
+export function tempoResponseReader(path, baseline) {
+    const received = [], sent = [], attacks = new Set();
+    const read = clockReader(path, baseline);
+    const ms = stamp => micros(stamp, baseline.session) / 1000;
+    let before, change, next = 0;
+    return midi => {
+        const trace = midi.clockTrace;
+        const point = read(midi);
+        if (point.gap || point.failed) throw new Error('Clock trace interrupted or send failed. Restart the test.');
+        for (const sample of trace.samples) {
+            const source = trace.ports[sample.source];
+            if (sample.source === sample.destination && source === path.input && !sample.beat)
+                received.push(ms(sample.eventNs));
+            else if (sample.routeId === path.id && source === path.source && trace.ports[sample.destination] === path.destination)
+                sent.push(ms(sample.eventNs));
+        }
+        for (const stamp of trace.input1?.attacks || []) if (ms(stamp) >= received[0]) attacks.add(ms(stamp));
+        const notes = [...attacks].sort((a, b) => a - b);
+        while (!before && next + 12 < received.length) {
+            before = period(received, next++, 12, .05);
+            if (before) next += 11;
+        }
+        while (before && !change && next + 6 < received.length) {
+            const after = period(received, next, 6, .04);
+            if (after && Math.abs(before / after - 1) >= .04)
+                change = { before, after, at: received[next + 1] };
+            next++;
+        }
+        return { bpm: before && 2500 / before, target: change && 2500 / change.after,
+            active: trace.input1?.active, notes: notes.length,
+            midiMs: change && response(sent, change, 1, 6, .025),
+            audioMs: change && response(notes, change, 6, 3, .04) };
+    };
+}

@@ -171,6 +171,7 @@ struct PhysicalAsioHost::Session {
     std::uint32_t stageSampleIndex = 0; // Physical callback thread only.
     StageTimingAccumulator outputCopyTiming;
 #ifdef TIMOX_ENGINE_MIDI_CLOCK
+    double inputRate = 0;
     std::uint64_t framesPlayed = 0;
 #endif
 
@@ -196,9 +197,10 @@ struct PhysicalAsioHost::Session {
             position = (static_cast<std::uint64_t>(driverPosition.hi) << 32) | driverPosition.lo;
         }
         framesPlayed = position + frames;
-        AudioTimebase::Shared().Publish(position, static_cast<std::int64_t>(
+        const auto callbackNs = static_cast<std::int64_t>(
             (startTick / timingFrequency) * 1'000'000'000ull +
-            (startTick % timingFrequency) * 1'000'000'000ull / timingFrequency));
+            (startTick % timingFrequency) * 1'000'000'000ull / timingFrequency);
+        AudioTimebase::Shared().Publish(position, callbackNs);
 #endif
         const auto inputCount = inputChannels.size();
         const auto outputCount = outputChannels.size();
@@ -216,6 +218,10 @@ struct PhysicalAsioHost::Session {
             std::fill_n(destination, frames, 0.0f);
             outputPointers[static_cast<std::size_t>(outputChannels[channel].channel)] = destination;
         }
+#ifdef TIMOX_ENGINE_MIDI_CLOCK
+        if (!inputPointers.empty())
+            AudioTimebase::Shared().input1.Process(inputPointers.front(), frames, inputRate, callbackNs);
+#endif
         process(inputPointers.data(), outputPointers.data(), frames, processContext);
         const bool sampleOutputCopy = stageMeasurementsEnabled.load(std::memory_order_relaxed) &&
             (++stageSampleIndex % 16u == 0);
@@ -779,6 +785,7 @@ bool PhysicalAsioHost::start(std::uint32_t bufferFrames,
     }
 #ifdef TIMOX_ENGINE_MIDI_CLOCK
     session.framesPlayed = 0;
+    session.inputRate = currentRate;
     AudioTimebase::Shared().Begin(currentRate, AudioTimebaseSource::Asio);
 #endif
     const ASIOError startResult = session.driver->start();

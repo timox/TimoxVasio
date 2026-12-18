@@ -257,7 +257,7 @@ struct MidiPatchbay::PortCounters {
     std::atomic<std::uint64_t> activity{0};
     std::atomic<std::int64_t> lastActivityUnixMs{0};
     std::atomic<std::uint64_t> clockTicks{0};
-    std::atomic<std::int64_t> lastClockUnixMs{0};
+    std::atomic<std::int64_t> lastClockUnixMs{0}, lastLightBeatUnixMs{0};
     std::atomic<std::int64_t> lastClockSteadyNs{0};
     // Last tick arrivals in sound card seconds; the tempo is a linear fit over
     // them (two beats), which removes most arrival jitter.
@@ -1216,7 +1216,9 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
         if (!sameClock || !mixxxClock(configuration.engineClockMode)) clockBpm_ = configuration.engineClockBpm;
     }
     configuration_ = configuration;
-    if (configuration.engineClockMode != "midi-clock" && configuration.engineClockMode != "midi-learn") {
+    if (!sameClock || (configuration.engineClockMode != "midi-clock" && configuration.engineClockMode != "midi-learn")) {
+        externalClockTransport_.store(TransportNone, std::memory_order_relaxed);
+        externalClockPreviousTickNs_.store(0, std::memory_order_relaxed);
         externalClockLastTickNs_.store(0, std::memory_order_relaxed);
         externalClockBpm_.store(0, std::memory_order_relaxed);
         externalClockRunning_.store(false, std::memory_order_relaxed);
@@ -1271,7 +1273,10 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
             pendingLearn_ = learnBinding(runtime.portIds[sourceIndex], words[0]);
     }
     if (!mappedGroup) return; // Learn can identify a legacy endpoint even when its UMP group is misdeclared.
-    const bool mixxxBeat = runtime.mixxxIndex == sourceIndex && (words[0] & 0xF0F0FFFFu) == 0x20903264u;
+    // A matching note identifies a format, never the sending application.
+    const bool lightBeat = (words[0] & 0xF0F0FFFFu) == 0x20903264u;
+    if (lightBeat) sourceCounters->lastLightBeatUnixMs.store(wall, std::memory_order_relaxed);
+    const bool mixxxBeat = runtime.mixxxIndex == sourceIndex && lightBeat;
     if ((mixxxBeat || isClockTick(words[0])) && runtime.probe.active(steady))
         runtime.probe.record({sourceIndex, sourceIndex, eventNs, steady, mixxxBeat, true, false});
     if (runtime.mixxxIndex == sourceIndex) {
@@ -1300,13 +1305,22 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
             const auto bpm = learned && previous > 0 ? 60'000'000'000.0 / static_cast<double>(eventNs - previous)
                 : sourceCounters->measuredBpm.load(std::memory_order_relaxed);
             if (bpm >= 20.0 && bpm <= 300.0) externalClockBpm_.store(bpm, std::memory_order_relaxed);
+        } else if (!echoed && !learned && status == 0xF2) {
+            // Song Position is a two-byte position in six-clock units, independent of tempo.
+            EmitEngineClock(runtime, words[0], hostNs > steady ? hostNs : 0);
         } else if (!echoed && (start || continueClock || stop)) {
+            if (!learned) {
+                // A pre-roll clock must not launch playback before the next F8.
+                externalClockLastTickNs_.store(0, std::memory_order_relaxed);
+                externalClockBpm_.store(0, std::memory_order_relaxed);
+                externalPhaseReset_.store(true, std::memory_order_release);
+            }
             const bool running = !stop;
             externalClockTransport_.store(start ? TransportStart : continueClock ? TransportContinue : TransportStop,
                 std::memory_order_relaxed);
             externalClockRunning_.store(running, std::memory_order_relaxed);
             const std::uint32_t emitted = start ? 0x10FA0000u : continueClock ? 0x10FB0000u : 0x10FC0000u;
-            EmitEngineClock(runtime, emitted, 0);
+            EmitEngineClock(runtime, emitted, hostNs > steady ? hostNs : 0);
         }
     }
     BackendSink<PortCounters> sink(*backend_, runtime.targets, steady, wall, hostNs > steady ? hostNs : 0);
@@ -1464,6 +1478,8 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
         clockGeneration_ = mapping.generation;
         nextTickCardSeconds_ = now;
     }
+    if (external && externalPhaseReset_.exchange(false, std::memory_order_acquire))
+        nextTickCardSeconds_ = mapping.CardSeconds(externalClockLastTickNs_.load(std::memory_order_relaxed));
     const double horizon = mapping.CardSeconds(hostNs + kLookaheadNs);
     const double period = 60.0 / (clockBpm_ * 24.0);  // 24 ticks per quarter note, in card seconds
     if (nextTickCardSeconds_ < now - 0.05) nextTickCardSeconds_ = now;  // resume after a stall or a card restart
@@ -1758,6 +1774,7 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot(const std::map<std::string, std::uin
         status.activity = c.activity.load(std::memory_order_relaxed);
         status.lastActivityUnixMs = c.lastActivityUnixMs.load(std::memory_order_relaxed);
         status.clockTicks = c.clockTicks.load(std::memory_order_relaxed);
+        status.lastLightBeatUnixMs = c.lastLightBeatUnixMs.load(std::memory_order_relaxed);
         status.lastClockUnixMs = c.lastClockUnixMs.load(std::memory_order_relaxed);
         const auto lastTick = c.lastClockSteadyNs.load(std::memory_order_relaxed);
         status.clockRunning = lastTick != 0 && now - lastTick <= kClockTimeoutNs;

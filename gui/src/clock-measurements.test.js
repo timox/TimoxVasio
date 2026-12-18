@@ -1,4 +1,4 @@
-import { clockPaths, clockReader } from './clock-measurements';
+import { clockPaths, clockReader, tempoResponseReader } from './clock-measurements';
 
 const ports = ['in', 'out', 'midi:bridge:from', 'midi:bridge:to', 'midi:clock:engine'];
 const base = { ports, cursor: 0, missed: 0, generation: 1, session: '1' };
@@ -46,4 +46,25 @@ test('parallel routes with the same ports have separate counts and intervals', (
     for (const path of paths) {
         expect(clockReader(path, base)({ clockTrace: { ...base, samples, cursor: 6 } })).toMatchObject({ sent: 3, output: 0 });
     }
+});
+
+test('120 to 128 BPM separates scheduled F8 from sixteenth-note audio and ignores duplicate probe windows', () => {
+    const path = clockPaths({ ...midi, engineClock: { mode: 'midi-clock', source: 'in' } })[1];
+    const read = tempoResponseReader(path, base);
+    const samples = [], attacks = [];
+    let time = 0;
+    for (let i = 0; i < 96; i++) {
+        time += 2500 / (i < 48 ? 120 : 128);
+        samples.push(sample(0, 0, Math.round(time * 1e6)), sample(4, 1, Math.round((time + 9) * 1e6)));
+        if (i % 6 === 5) attacks.push(String(Math.round((time + 17) * 1e6)));
+    }
+    const trace = { ...base, samples, cursor: samples.length, input1: { active: true, attacks: attacks.reverse() } };
+    const point = read({ clockTrace: trace });
+    expect(point.midiMs).toBeCloseTo(9);
+    expect(point.audioMs).toBeCloseTo(17 + 5 * 2500 / 128);
+    expect(point.target).toBeCloseTo(128);
+    expect(read({ clockTrace: { ...trace, samples: [] } }).notes).toBe(16);
+    const silent = tempoResponseReader(path, base)({ clockTrace: { ...trace, input1: { attacks: attacks.slice(0, 2) } } });
+    expect(silent.audioMs).toBeNull();
+    expect(() => read({ clockTrace: { ...trace, missed: 1 } })).toThrow(/interrupted/);
 });

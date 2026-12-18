@@ -82,6 +82,12 @@
         "operationId": "getMidiPatchbay",
         "parameters": [
           {
+            "name": "input1",
+            "in": "query",
+            "description": "With clockAfter, request physical ASIO input 1 attack timestamps for two seconds.",
+            "schema": { "type": "string", "enum": ["1"] }
+          },
+          {
             "name": "clockAfter",
             "in": "query",
             "description": "Optional on-demand clock measurements. Start at 0, then poll with clockTrace.cursor. Collection expires after two seconds without a request. Discard the baseline batch and restart timing on session or audio generation changes.",

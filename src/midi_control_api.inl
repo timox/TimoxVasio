@@ -29,6 +29,7 @@
                     {"lastUnixMs", port.lastActivityUnixMs > 0 ? Json(port.lastActivityUnixMs) : Json(nullptr)}}},
                 {"clock", {{"ticks", port.clockTicks}, {"running", port.clockRunning},
                     {"bpm", port.clockBpm > 0 ? Json(port.clockBpm) : Json(nullptr)},
+                    {"lastLightBeatUnixMs", port.lastLightBeatUnixMs > 0 ? Json(port.lastLightBeatUnixMs) : Json(nullptr)},
                     {"lastTickUnixMs", port.lastClockUnixMs > 0 ? Json(port.lastClockUnixMs) : Json(nullptr)},
                     {"echoSuspected", port.clockEchoSuspected},
                     {"transport", port.transport.empty() ? Json(nullptr) : Json(port.transport)},
@@ -90,6 +91,10 @@
                 {"cursor", trace.cursor}, {"missed", trace.missed}, {"generation", trace.generation},
                 {"samples", std::move(samples)}};
         }
+#ifdef TIMOX_MIDI_GROUPS
+        static const bool groupsSupported = midi_service::allowVirtualDevice();
+        resultJson["supportsMidiGroups"] = groupsSupported;
+#endif
         return resultJson;
     }
 
@@ -131,7 +136,17 @@
             }
             const bool observe = request.get_param_value("observe") == "1";
             if (!clockAfter || monitoredPorts || !observe) midi->Refresh(!observe, std::move(monitoredPorts));
-            response.set_content(midiSnapshotJson(midi->Snapshot(after, clockAfter)).dump(), "application/json; charset=utf-8");
+            auto snapshot = midiSnapshotJson(midi->Snapshot(after, clockAfter));
+            if (clockAfter && request.get_param_value("input1") == "1" && snapshot.contains("clockTrace")) {
+                auto& probe = AudioTimebase::Shared().input1;
+                const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::steady_clock::now().time_since_epoch()).count();
+                probe.Renew(now);
+                Json attacks = Json::array();
+                probe.Read(now, [&](auto time) { attacks.push_back(std::to_string(time)); });
+                snapshot["clockTrace"]["input1"] = {{"active", probe.Active(now)}, {"attacks", std::move(attacks)}};
+            }
+            response.set_content(snapshot.dump(), "application/json; charset=utf-8");
         });
         server.Put("/api/v1/midi/clock", [this](const httplib::Request& request, httplib::Response& response) {
             setCors(request, response);
