@@ -8,7 +8,8 @@ export function clockPaths(midi) {
         const port = ports.find(p => p.id === resolve(id));
         return port?.name || port?.endpointName || 'Disconnected';
     };
-    return configuration.routes.filter(route => route.enabled !== false && passesClock(route)).map(route => {
+    const routes = configuration.routes.filter(route => route.enabled !== false && passesClock(route));
+    return routes.map(route => {
         const generated = route.source === ENGINE_CLOCK_PORT;
         const beat = generated && isMixxxClock(clock.mode);
         const input = generated ? (beat || clock.mode === 'midi-clock' ? clock.source : null) : resolve(route.source);
@@ -16,7 +17,8 @@ export function clockPaths(midi) {
             : ({ manual: 'Internal', link: 'Ableton Link', 'mixxx-link': 'Link only · generator off',
                 'midi-learn': 'MIDI Learn' }[clock.mode] || 'Engine');
         const inactive = midi.routes?.find(r => r.id === route.id)?.active === false;
-        const name = origin + (generated ? ' → Clock out' : '') + ' → ' + label(route.destination) + (inactive ? ' (inactive)' : '');
+        const parallel = routes.some(r => r.id !== route.id && r.source === route.source && r.destination === route.destination);
+        const name = origin + (generated ? ' → Clock out' : '') + ' → ' + label(route.destination) + (parallel ? ' · ' + route.id : '') + (inactive ? ' (inactive)' : '');
         const key = JSON.stringify([route.id, route.source, route.destination, resolve(route.destination),
             input, generated && clock.mode, route.reclock]);
         return { ...route, key, name, input, beat, generated };
@@ -57,7 +59,7 @@ export function clockReader(path, baseline) {
                 if (source !== path.input || sample.beat !== path.beat) continue;
                 point.received++;
                 if (!gap) peak('input', intervalChange(input, sample.eventNs));
-            } else if (source === path.source && trace.ports[sample.destination] === path.destination) {
+            } else if (sample.routeId === path.id && source === path.source && trace.ports[sample.destination] === path.destination) {
                 if (!sample.accepted) { point.failed++; continue; }
                 point.sent++;
                 if (sample.originNs) {

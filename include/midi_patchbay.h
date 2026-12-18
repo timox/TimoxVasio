@@ -165,6 +165,7 @@ struct MidiClockSample {
     std::int64_t eventNs, observedNs;
     bool beat, accepted, scheduled;
     std::int64_t originNs = 0; // original F8 event for forwarded ticks
+    std::size_t routeIndex = 0; // output only
 };
 
 struct MidiClockTrace {

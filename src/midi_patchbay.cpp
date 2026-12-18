@@ -424,7 +424,7 @@ public:
                 const std::vector<bool>* bridgePorts = nullptr)
         : backend_(backend), targets_(targets), steadyNs_(steadyNs), unixMs_(unixMs), atHostNs_(atHostNs),
           timebase_(timebase), event_(event), bridgePorts_(bridgePorts) {}
-    bool Send(std::size_t destinationIndex, const std::uint32_t* words, std::size_t count) noexcept override {
+    bool Send(std::size_t routeIndex, std::size_t destinationIndex, const std::uint32_t* words, std::size_t count) noexcept override {
         if (destinationIndex >= targets_.size() || !targets_[destinationIndex].destination || count == 0 || count > 4)
             return false;
         std::uint32_t message[4];
@@ -445,7 +445,7 @@ public:
         const bool sent = deadline > 0 ? backend_.SendAt(cookie, message, count, deadline)
                                         : backend_.Send(cookie, message, count);
         if (measuring) probe_->record({source_, destinationIndex, deadline > 0 ? deadline : submission,
-            submission, false, sent, deadline > 0, origin_});
+            submission, false, sent, deadline > 0, origin_, routeIndex});
         if (sent) for (auto* counters : {targets_[destinationIndex].counters, targets_[destinationIndex].boundCounters}) {
             if (!counters) continue;
             counters->sent.fetch_add(1, std::memory_order_relaxed);
@@ -650,7 +650,7 @@ struct MidiPatchbay::Runtime {
     std::vector<bool> bridgePorts;
     bool bridgeEnabled = false;
     std::size_t engineClockIndex = 0;
-    struct ReclockTarget { std::size_t destination; std::shared_ptr<std::atomic<std::uint64_t>> sent; };
+    struct ReclockTarget { std::size_t routeIndex, destination; std::shared_ptr<std::atomic<std::uint64_t>> sent; };
     std::vector<std::vector<ReclockTarget>> reclocks;               // by source port index
 };
 
@@ -1187,7 +1187,7 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
             route.sourcePortId == kEngineClockPort) continue;  // the engine clock is already on the card grid
         auto& sent = reclocked_[route.id];
         if (!sent) sent = std::make_shared<std::atomic<std::uint64_t>>(0);
-        runtime->reclocks[indexOf(route.sourcePortId)].push_back({indexOf(route.destinationPortId), sent});
+        runtime->reclocks[indexOf(route.sourcePortId)].push_back({i, indexOf(route.destinationPortId), sent});
         reclockIds.insert(route.id);
     }
     for (auto it = reclocked_.begin(); it != reclocked_.end();)
@@ -1320,7 +1320,7 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
     if (!isClockTick(words[0])) return;
     if (!frame) {
         // Preserve the direct route fallback. The synchronized domain waits for audio.
-        for (const auto& target : runtime.reclocks[sourceIndex]) sink.Send(target.destination, words, 1);
+        for (const auto& target : runtime.reclocks[sourceIndex]) sink.Send(target.routeIndex, target.destination, words, 1);
         return;
     }
 
@@ -1335,7 +1335,7 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
         for (const auto& target : runtime.reclocks[index]) {
             const auto current = timebase_->Current();
             if (!current.referenceRunning || current.generation != tick.generation) return;
-            if (timed.Send(target.destination, words, 1))
+            if (timed.Send(target.routeIndex, target.destination, words, 1))
                 target.sent->fetch_add(1, std::memory_order_relaxed);
         }
     };

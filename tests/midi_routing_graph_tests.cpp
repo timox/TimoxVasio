@@ -9,7 +9,7 @@ struct Sent { std::size_t destination; std::vector<std::uint32_t> words; };
 
 class RecordingSink final : public MidiOutputSink {
 public:
-    bool Send(std::size_t destinationIndex, const std::uint32_t* words, std::size_t count) noexcept override {
+    bool Send(std::size_t , std::size_t destinationIndex, const std::uint32_t* words, std::size_t count) noexcept override {
         sent.push_back({destinationIndex, std::vector<std::uint32_t>(words, words + count)});
         return true;
     }

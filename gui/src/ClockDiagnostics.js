@@ -58,9 +58,12 @@ export default function ClockDiagnostics({ api = getMidiClient() }) {
     }, [api]);
     useEffect(() => {
         if (!active) return undefined;
-        let closed = false, timer, read, start, cursor = 0, audio;
+        let closed = false, timer, read, start, cursor = 0, audio, lastWindow;
         const unsubscribe = api.subscribeEvents(({ event, payload }) => {
-            if (event === 'audio.performance' && payload?.bufferHealth?.callbackCount) audio = payload.bufferHealth;
+            const health = payload?.bufferHealth;
+            if (event !== 'audio.performance' || !health?.callbackCount || health.windowEndMs === lastWindow) return;
+            lastWindow = health.windowEndMs;
+            audio = health;
         });
         async function poll() {
             try {

@@ -12,7 +12,7 @@ const midi = {
     engineClock: { mode: 'mixxx', source: 'in' }
 };
 const sample = (source, destination, ns, extra) => ({ source, destination, accepted: true, scheduled: false,
-    beat: false, eventNs: String(ns), observedNs: String(ns), ...extra });
+    routeId: source === 2 ? 'sync' : 'engine', beat: false, eventNs: String(ns), observedNs: String(ns), ...extra });
 
 test('measures exact routed path, incoming and outgoing interval variation, shift and scheduling lead', () => {
     const paths = clockPaths(midi);
@@ -36,4 +36,14 @@ test('Mixxx counts beats only and separates callback contention, overflow and cl
     expect(read({ clockTrace: { ...base, samples, cursor: 8, missed: 1 } })).toMatchObject({ missed: 3, gap: true, received: 1, sent: 1 });
     expect(read({ clockTrace: { ...base, samples, cursor: 11, generation: 2 } }).gap).toBe(true);
     expect(read({ clockTrace: { ...base, samples, cursor: 3, session: '2' } }).gap).toBe(true);
+});
+
+test('parallel routes with the same ports have separate counts and intervals', () => {
+    const route = midi.configuration.routes[0];
+    const paths = clockPaths({ ...midi, configuration: { ...midi.configuration, routes: [route, { ...route, id: 'copy' }] } });
+    expect(paths[0].name).not.toEqual(paths[1].name);
+    const samples = [1, 2, 3].flatMap(n => [sample(2, 3, n * 20000000), sample(2, 3, n * 20000000, { routeId: 'copy' })]);
+    for (const path of paths) {
+        expect(clockReader(path, base)({ clockTrace: { ...base, samples, cursor: 6 } })).toMatchObject({ sent: 3, output: 0 });
+    }
 });

@@ -71,3 +71,5 @@ Le premier GET /api/v1/midi?observe=1&clockAfter=0 arme le relevé et donne la r
 Les indices source et destination désignent clockTrace.ports. Des indices identiques indiquent une entrée. eventNs contient son horodatage ou, en sortie, l’échéance demandée ou l’instant de soumission immédiate. observedNs est l’instant local d’observation. originNs conserve l’horodatage initial pour les routes directes. Les nanosecondes sont des chaînes décimales pour conserver leur précision.
 
 Le lecteur alloue la mémoire. En cas de contention, le chemin MIDI abandonne la mesure et incrémente missed. Les observations écrasées se déduisent de la progression du curseur et du nombre de points reçus. Le relevé ne rejoue aucun message et ne touche pas au callback ASIO.
+
+Chaque sortie porte le routeId de la règle appliquée, même si plusieurs règles partagent les mêmes ports. Le champ windowEndMs de bufferHealth identifie la fenêtre audio déjà comptée quand une mise à jour des autres mesures la renvoie.

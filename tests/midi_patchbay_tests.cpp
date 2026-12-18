@@ -674,6 +674,13 @@ bool testClockProbe() {
     const auto expired = *bay.Snapshot({}, overflow.cursor).clockTrace;
     CHECK(expired.samples.empty() && expired.session != start.session);
     CHECK(state.sent.size() == 304);
+    config.routes.push_back({"second", "midi:port:1:usb-keys", "midi:port:1:usb-synth"});
+    CHECK(bay.Apply(config).success);
+    const auto baseline = *bay.Snapshot({}, 0).clockTrace;
+    state.handler(cookieOf(state, "usb-keys"), &tick, 1, 0);
+    const auto parallel = *bay.Snapshot({}, baseline.cursor).clockTrace;
+    CHECK(parallel.samples.size() == 3);
+    CHECK(parallel.samples[1].routeIndex != parallel.samples[2].routeIndex);
     return true;
 }
 

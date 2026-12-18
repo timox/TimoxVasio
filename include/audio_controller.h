@@ -154,6 +154,7 @@ struct AudioBufferHealthSnapshot {
     bool available = false;
     AsioBufferWindow window{};
     AsioBufferAssessment assessment{};
+    std::int64_t windowEndMs = 0;
 };
 
 struct PerformanceDuration {
