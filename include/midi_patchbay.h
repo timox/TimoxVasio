@@ -1,4 +1,5 @@
 #pragma once
+#include "midi_startup.h"
 
 #include <array>
 #include <atomic>
@@ -220,7 +221,7 @@ public:
 
     // Loads the persisted configuration and applies it. Failures are reported
     // but leave the patchbay usable.
-    MidiApplyResult Start();
+    MidiApplyResult Start(const MidiProgress& progress = {});
     void Stop() noexcept;
 
     bool ValidateConfiguration(const MidiPatchbayConfiguration& configuration, std::string& error) const;

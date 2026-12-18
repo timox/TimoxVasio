@@ -1,8 +1,16 @@
 #include "midi_module.h"
+#include "midi_service.h"
 #include <cstdio>
 #include <string_view>
 
 int main(int argc, char** argv) {
+    using namespace midi_service;
+    static_assert(affectedBuild(26200, 9278) && affectedBuild(26100, 8875));
+    static_assert(!affectedBuild(26200, 8737) && !affectedBuild(26200, 10075));
+    if (Status{SERVICE_STOP_PENDING}.canConnect() || Status{SERVICE_START_PENDING}.canConnect() ||
+        Status{SERVICE_PAUSED}.canConnect() || Status{}.canConnect() ||
+        !Status{SERVICE_STOPPED}.canConnect() || !Status{SERVICE_RUNNING, 42}.sameSession(42) ||
+        Status{SERVICE_RUNNING, 43}.sameSession(42) || Status{SERVICE_STOP_PENDING, 42}.sameSession(42)) return 9;
     if (argc != 2) return 1;
     auto* original = &AudioTimebase::Shared();
     {
@@ -15,7 +23,8 @@ int main(int argc, char** argv) {
         if ((original != &AudioTimebase::Shared()) != running) return 3;
         std::string response;
         auto code = host.Request(R"({"path":"/api/v1/midi","body":"","params":[["observe","1"]]})", response);
-        if (!running) return code == 503 ? 0 : 4;
+        if (!host.StartedAt()) return 8;
+        if (!running) return code == 503 && !host.Detail().empty() ? 0 : 4;
         if (code != 200 || response.find("\"available\"") == std::string::npos) return 5;
         code = host.Request(R"({"path":"/api/v1/midi/clock","body":"{}","params":[]})", response);
         if (code != 400) return 6;

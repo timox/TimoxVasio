@@ -210,15 +210,21 @@ test('MIDI navigation is shown only when the engine advertises the patchbay', as
 });
 
 test('MIDI navigation follows companion startup and exit without reconnecting the engine', async () => {
-    await withClockApp({ ...state, capabilities: { midiModule: 'starting', midiPatchbay: false } }, async container => {
+    await withClockApp({ ...state, capabilities: { midiModule: 'starting', midiPatchbay: false, midiDetail: 'Creating the Windows MIDI session', midiStartedAt: Date.now() - 23000 } }, async container => {
         const notify = window.vasio.subscribeEvents.mock.calls[0][0];
+        await act(async () => sectionButton(container, 'MIDI').click());
+        expect(container.textContent).toContain('Creating the Windows MIDI session');
+        expect(container.textContent).toContain('Still waiting');
+        expect(window.vasio.getMidi).not.toHaveBeenCalled();
         for (const midiModule of ['running', 'stopped']) {
             await act(async () => notify({ event: 'devices.changed', payload: {
                 midiModule, physicalDrivers: [], virtualDrivers: [], stereoPairs: []
             } }));
-            expect(Boolean(applicationSections(container).queryByRole('button', { name: 'MIDI' }))).toBe(midiModule === 'running');
+            expect(sectionButton(container, 'MIDI')).toBeTruthy();
+            expect(container.textContent).not.toContain('Creating the Windows MIDI session');
+            if (midiModule === 'stopped') expect(container.textContent).toContain('MIDI · Stopped');
         }
-    }, { getMidi: jest.fn() });
+    }, { getMidi: jest.fn().mockResolvedValue({ available: false, routes: [], endpoints: [] }) });
 });
 
 test('SSL 12 keeps its process check and direct control when switching sections', async () => {
