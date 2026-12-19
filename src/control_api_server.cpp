@@ -908,7 +908,7 @@ struct ControlApiServer::Impl {
     void updateMidiSubscription() {
         unsigned modes = 0;
         for (const auto& client : connections) modes |= client->midiStream;
-        midiSubscription = ((midiSubscription & ~7u) + 8u) | modes;
+        midiSubscription = ((midiSubscription & ~15u) + 16u) | modes;
         if (module) module->Subscribe(midiSubscription);
     }
 
@@ -922,11 +922,11 @@ struct ControlApiServer::Impl {
                 auto snapshot = Json::parse(data);
                 std::lock_guard<std::mutex> guard(connectionsMutex);
                 if (version != midiSubscription) continue;
-                if (snapshot.contains("clockTrace")) {
+                if (snapshot.contains("clockTrace") || snapshot.contains("error")) {
                     for (auto& client : connections) {
                         if (!(client->midiStream & 2u)) continue;
                         auto trace = snapshot;
-                        if (!(client->midiStream & 4u)) trace["clockTrace"].erase("input1");
+                        if (!(client->midiStream & 4u) && trace.contains("clockTrace")) trace["clockTrace"].erase("input1");
                         client->Send(Json{{"event", "midi.trace"}, {"payload", std::move(trace)}});
                     }
                     snapshot.erase("clockTrace");
@@ -2621,7 +2621,7 @@ struct ControlApiServer::Impl {
                             const bool trace = request.value("trace", false);
                             const bool input = trace && request.value("input1", false);
                             const unsigned mask = (map && connection->Wants("midi.snapshot") ? 1u : 0u) |
-                                (trace && connection->Wants("midi.trace") ? (input ? 6u : 2u) : 0u);
+                                (trace && connection->Wants("midi.trace") ? (2u | (input ? 4u : 0u) | (request.value("tempo", false) ? 8u : 0u)) : 0u);
                             std::lock_guard<std::mutex> guard(connectionsMutex);
                             if (connection->midiStream != mask) {
                                 connection->midiStream = mask;

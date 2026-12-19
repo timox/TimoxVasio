@@ -23,7 +23,7 @@ struct MidiChannel {
     int status = 0;
     char data[16 * 1024 * 1024];
     // Single-producer mailbox, independent of synchronous control requests.
-    // Low bits: 0 off, 1 map, 2 clock trace, 3 trace with ASIO input 1.
+    // Low bits: 0 off, 1 map, 2 clock trace, 4 ASIO input 1, 8 tempo test.
     std::atomic<unsigned> subscription{0};
     std::atomic<bool> full{false}, delayed{false};
     unsigned streamBytes = 0, streamVersion = 0;

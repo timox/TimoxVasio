@@ -66,7 +66,7 @@ Pour mesurer le résultat, comparer les mêmes ticks Link sur deux sorties, dire
 
 ## Mesure facultative du trajet
 
-Le client Electron envoie sur le WebSocket existant un message de souscription `{"command":"midi.stream","map":true,"trace":false,"input1":false}`. La carte reçoit un premier état puis des événements `midi.snapshot`. Un changement de port Windows déclenche un inventaire. Les notifications de trafic sont regroupées hors du rappel MIDI. Seule une mesure explicitement lancée active `midi.trace` (500 ms pour le diagnostic ou 200 ms avec l’entrée 1). La fermeture de la vue retire son abonnement. Une reconnexion rétablit les abonnements actifs et fournit un nouvel état initial.
+Le client Electron envoie sur le WebSocket existant un message de souscription `{"command":"midi.stream","map":true,"trace":false,"input1":false,"tempo":false}`. La carte reçoit un premier état puis des événements `midi.snapshot`. Un changement de port Windows déclenche un inventaire. Les notifications de trafic sont regroupées hors du rappel MIDI. Seule une mesure explicitement lancée active `midi.trace` (500 ms pour le diagnostic ou 200 ms pour le test de tempo, avec ou sans l’entrée 1). La fermeture de la vue retire son abonnement. Une reconnexion rétablit les abonnements actifs et fournit un nouvel état initial.
 
 Pour les clients HTTP, le premier GET /api/v1/midi?observe=1&clockAfter=0 arme le relevé et donne la référence de départ. Reprendre ensuite clockTrace.cursor dans clockAfter à chaque lecture. Le relevé expire après deux secondes sans lecture. Les 512 dernières observations sont partagées entre lecteurs. Une nouvelle session ou génération audio coupe la continuité des intervalles.
 

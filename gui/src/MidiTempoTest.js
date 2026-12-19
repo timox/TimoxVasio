@@ -15,7 +15,7 @@ export default function MidiTempoTest({ api, paths }) {
         let read;
         const fail = failure => { setRunning(false); setError(failure.message); };
         const timer = setTimeout(() => fail(new Error('Incomplete test. Check F8 and regular, separated attacks. Missing delays are unavailable.')), 30000);
-        const stop = api.watchMidi('trace', audio, midi => {
+        const stop = api.watchMidi('tempo', audio, midi => {
             try {
                 const trace = midi.clockTrace;
                 if (!trace || (audio && !trace.input1)) throw new Error('Update the MIDI module or disable audio measurement.');

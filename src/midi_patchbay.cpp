@@ -905,6 +905,7 @@ void MidiPatchbay::ClockThread() {
         const auto now = steadyNs_();
         PumpClock(now);
         if (activityListener_ && now >= nextNotice) {
+            nextNotice = now + 250'000'000; // preserve the existing monitor display cadence
             bool active;
             { std::lock_guard<std::mutex> guard(clockMutex_); active = clockRunning_; }
             const auto audio = timebase_->Current().referenceRunning;
@@ -913,7 +914,6 @@ void MidiPatchbay::ClockThread() {
                 running = active;
                 reference = audio;
                 expiry = traffic ? now + kClockTimeoutNs + 1 : 0;
-                nextNotice = now + 250'000'000; // preserve the existing monitor display cadence
                 activityListener_();
             }
         }

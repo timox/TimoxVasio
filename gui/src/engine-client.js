@@ -78,7 +78,8 @@ function updateMidiStreams() {
     const streams = [...midiStreams];
     return window.vasio.setMidiStream({
         map: streams.some(stream => stream.kind === 'map'),
-        trace: streams.some(stream => stream.kind === 'trace'),
+        trace: streams.some(stream => stream.kind !== 'map'),
+        tempo: streams.some(stream => stream.kind === 'tempo'),
         input1: streams.some(stream => stream.input1)
     });
 }
@@ -87,7 +88,7 @@ const midiClient = {
     watchMidi: (kind, input1, receive, onError) => {
         if (!window.vasio.setMidiStream) return () => {};
         const stream = { kind, input1 };
-        const event = kind === 'trace' ? 'midi.trace' : 'midi.snapshot';
+        const event = kind !== 'map' ? 'midi.trace' : 'midi.snapshot';
         const off = engineClient.subscribeEvents(message => {
             if (message.event !== event) return;
             if (!message.payload?.ports) onError(new Error(message.payload?.error || 'Invalid MIDI event'));

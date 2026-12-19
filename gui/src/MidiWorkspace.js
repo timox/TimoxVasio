@@ -549,7 +549,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
     const menuTrigger = useRef(null);
     const scanning = dialog?.kind === 'clock-outputs';
     const scanIds = scanning ? JSON.stringify((midi?.ports || []).filter(port => port.source && liveMidiPort(port) &&
-        (port.supportsMultiClient || port.open)).map(port => port.id)) : '';
+        (port.supportsMultiClient || port.open)).map(port => port.id).sort()) : '';
     const dialogOpen = !!dialog;
     useEffect(() => {
         if (!dialogOpen) return;

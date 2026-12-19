@@ -182,8 +182,8 @@ async function attachToExistingEngine() {
 }
 
 let midiStream = {};
-function setMidiStream({ map, trace, input1 }) {
-    midiStream = { map: !!map, trace: !!trace, input1: !!input1 };
+function setMidiStream({ map, trace, input1, tempo }) {
+    midiStream = { map: !!map, trace: !!trace, input1: !!input1, tempo: !!tempo };
     apiClient?.setMidiStream(midiStream);
 }
 

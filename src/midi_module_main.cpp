@@ -114,9 +114,9 @@ int wmain(int argc, wchar_t** argv) {
     ULONGLONG nextTrace = 0;
     std::map<std::string, std::uint64_t> after;
     SetEvent(changed);
-    auto publish = [&] {
+    auto publishUpdate = [&] {
         const auto version = channel->subscription.load();
-        const auto mode = version & 7u;
+        const auto mode = version & 15u;
         if (previous != version) {
             cursor = 0;
             after.clear();
@@ -131,10 +131,10 @@ int wmain(int argc, wchar_t** argv) {
             if (channel->full.load()) return;
             channel->delayed.store(false);
         }
-        if (devicesChanged->exchange(false)) patchbay.Refresh(false);
         const auto now = GetTickCount64();
         const bool trace = (mode & 2u) && now >= nextTrace;
-        if (trace) nextTrace = now + ((mode & 4u) ? 200 : 500);
+        if (trace) nextTrace = now + ((mode & 12u) ? 200 : 500);
+        if (devicesChanged->exchange(false)) patchbay.Refresh(false);
         const auto state = patchbay.Snapshot(after, trace ? std::optional<std::uint64_t>(cursor) : std::nullopt);
         auto json = commands.midiSnapshotJson(state);
         if (trace && (mode & 4u)) commands.addInputProbe(json);
@@ -154,9 +154,14 @@ int wmain(int argc, wchar_t** argv) {
     };
     while (!channel->stopping.load()) {
         DWORD wait = servicePid ? 1000 : INFINITE;
-        if ((channel->subscription.load() & 2u) && !channel->full.load()) {
+        if (channel->subscription.load() & 2u) {
             const auto now = GetTickCount64();
-            wait = (std::min)(wait, static_cast<DWORD>(nextTrace > now ? nextTrace - now : 0));
+            if (nextTrace > now) wait = (std::min)(wait, static_cast<DWORD>(nextTrace - now));
+            else if (!channel->full.load()) wait = 0;
+            else {
+                channel->delayed.store(true);
+                if (!channel->full.load()) wait = 0;
+            }
         }
         const auto signal = WaitForMultipleObjects(3, events, FALSE, wait);
         if (signal == WAIT_OBJECT_0 || signal == WAIT_FAILED || channel->stopping.load()) break;
@@ -176,13 +181,9 @@ int wmain(int argc, wchar_t** argv) {
             }
             nextCheck = GetTickCount64() + 2000;
         }
-        if ((channel->subscription.load() & 2u) && GetTickCount64() >= nextTrace && channel->full.load()) {
-            channel->delayed.store(true);
-            if (!channel->full.load()) SetEvent(changed);
-        }
         if (signal != WAIT_OBJECT_0 + 1) {
             if (signal == WAIT_OBJECT_0 + 2 || ((channel->subscription.load() & 2u) && GetTickCount64() >= nextTrace)) {
-                try { publish(); }
+                try { publishUpdate(); }
                 catch (const std::exception& e) { commands.diagnostics.Write(EngineDiagnostics::Level::Error, "midi", e.what()); }
             }
             continue;
