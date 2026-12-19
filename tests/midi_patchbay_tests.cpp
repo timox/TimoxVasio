@@ -833,7 +833,7 @@ bool testNamedMidiGroups() {
     return true;
 }
 
-bool testMixxxClock(const std::string& mode, bool changeSource = false) {
+bool testMixxxClock(const std::string& mode, bool changeSource = false, bool pattern = false) {
     gSteadyNs = 1'000'000'000;
     SimulatedCard card;
     card.Begin(gSteadyNs);
@@ -845,6 +845,7 @@ bool testMixxxClock(const std::string& mode, bool changeSource = false) {
     CHECK(bay.Start().success);
     MidiPatchbayConfiguration config;
     config.routes.push_back({"clock", "midi:clock:engine", "midi:port:1:usb-synth"});
+    if (pattern) config.routes.front().restartTicks = 1;
     CHECK(bay.Apply(config).success);
     CHECK(bay.SetEngineClock({}, "", mode + ":midi:port:1:usb-keys").success);
     CHECK(!bay.SetEngineClock(125., "").success);
@@ -874,6 +875,16 @@ bool testMixxxClock(const std::string& mode, bool changeSource = false) {
     for (int i = 3; i <= 460; ++i) {
         if (i == 100) CHECK(bay.Apply(snapshot.configuration).success);
         pump(second + i * 1'000'000LL);
+    }
+    if (pattern) {
+        CHECK(state.sent.size() == 2 + 23 * 3);
+        for (std::size_t tick = 0; tick < 24; ++tick) {
+            const auto start = tick * 3;
+            if (tick) CHECK(state.sent[start - 1].second.front() == 0x10FC0000);
+            CHECK(state.sent[start].second.front() == 0x10FA0000 && state.sentAt[start] == 0);
+            CHECK(state.sent[start + 1].second.front() == 0x10F80000);
+        }
+        return true;
     }
     CHECK(state.sent.size() == 25 && snapshot.engineClock.transport == "start");
     CHECK(state.sent[0].second[0] == 0x10FA0000u && state.sentAt[0] == 0);
@@ -1782,8 +1793,10 @@ int main(int argc, char** argv) {
     ok &= testNamedMidiGroups();
     ok &= testMixxxClock("mixxx");
     ok &= testMixxxClock("mixxx", true);
+    ok &= testMixxxClock("mixxx", false, true);
 #ifdef TIMOX_TEST_MIDI_LINK
     ok &= testMixxxClock("mixxx-sync");
+    ok &= testMixxxClock("mixxx-sync", false, true);
     ok &= testIntegratedLinkModes();
 #endif
     ok &= testMidiLearnCapturesMultipleClockSignals();

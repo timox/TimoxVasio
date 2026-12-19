@@ -1757,7 +1757,11 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
         // A new beat owns exactly one quarter note. Skip expired ticks in
         // one step. The initial pulse may be sent immediately on receipt.
         const auto elapsed = hostNs - clock.beat;
-        if (elapsed > clock.interval / 48)
+        // A boundary withheld from lookahead is still due on the first
+        // wakeup in its half-tick window. Compare against this subdivision.
+        const bool dueBoundary = runtime->nextTickStartsPattern() &&
+            elapsed * 24 - clock.tick * clock.interval < clock.interval / 2;
+        if (!dueBoundary && elapsed > clock.interval / 48)
             clock.tick = std::max(clock.tick, static_cast<int>((elapsed * 24 + clock.interval - 1) / clock.interval));
         if (clock.resync && clock.tick == 0) stop();
         if (!clockRunning_ && clock.tick != 0) return; // enter on a beat, never mid-quarter
