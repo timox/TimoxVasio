@@ -216,6 +216,11 @@ test('MIDI navigation follows companion startup and exit without reconnecting th
         expect(container.textContent).toContain('Creating the Windows MIDI session');
         expect(container.textContent).toContain('Still waiting');
         expect(window.vasio.getMidi).not.toHaveBeenCalled();
+        await act(async () => notify({ event: 'devices.changed', payload: {
+            midiModule: 'unavailable', midiDetail: 'MIDI shutdown pending · PID 42 · Closing Windows MIDI session',
+            physicalDrivers: [], virtualDrivers: [], stereoPairs: []
+        } }));
+        expect(container.textContent).toContain('MIDI · Shutdown pending · PID 42 · Closing Windows MIDI session');
         for (const midiModule of ['running', 'stopped']) {
             await act(async () => notify({ event: 'devices.changed', payload: {
                 midiModule, physicalDrivers: [], virtualDrivers: [], stereoPairs: []

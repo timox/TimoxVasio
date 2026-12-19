@@ -50,6 +50,8 @@ public:
     // Consumes published anchors and refreshes the fit. Returns Current().
     Mapping Update(std::int64_t nowNs = 0) noexcept;
     Mapping Current() const noexcept;
+    // Call only between consumers after an abnormal exit. The producer stays live.
+    void ResetConsumerAfterExit() noexcept;
 
     static constexpr std::size_t kRingSize = 512;
     static constexpr std::size_t kFitPoints = 300;

@@ -106,7 +106,7 @@ MIDI clock sends 24 ticks (F8) per quarter note, 48 messages per second at 120 B
 
 One misleading case remains: the engine forwards clock from port A to application B, and B sends it back on its "In" (MIDI thru). B then looks like a source. When the engine itself sends clock to a port that also emits clock, it marks that port `echoSuspected`. This warning never filters incoming messages. Missing F8 ticks suspend clock generation while preserving the transport state. Stop requires FC.
 
-**MIDI routing table** shows where routes are saved automatically. After 10 seconds without a reply, check the module and MidiSrv process IDs, startup stage and exported logs. **Restart MIDI module** requests a clean shutdown. If shutdown is still pending, retry after exit. The engine never kills the process or restarts MidiSrv.
+**MIDI routing table** shows where routes are saved automatically. After 10 seconds without a reply, check the module and MidiSrv process IDs, startup stage and exported logs. **Restart MIDI module** requests a clean shutdown. After three seconds the engine forces only its own MIDI child to exit and waits up to three more seconds for confirmation. It never starts a replacement without confirming exit. MidiSrv and the audio engine stay in place. Held notes may stick and in-flight messages can be lost. Logs show shutdown stages and forced exits.
 
 ## Reference clock and drift
 

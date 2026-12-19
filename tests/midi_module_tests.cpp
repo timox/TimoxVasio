@@ -3,6 +3,31 @@
 #include <cstdio>
 #include <string_view>
 
+// Launch the actual pinned child suspended so it cannot acknowledge shutdown.
+// Exercise the same recovery even on CI machines without MidiSrv.
+struct MidiModuleHostTest {
+    static bool blockedRestart() {
+        MidiModuleHost host;
+        host.launch(CREATE_SUSPENDED);
+        if (!host.process_) return false;
+        auto* audio = &AudioTimebase::Shared();
+        const auto oldPid = GetProcessId(host.process_);
+        host.channel_->stage.store(MidiStage::CloseSession);
+        std::string error, recovery;
+        bool launched;
+        {
+            std::unique_lock lock(host.lifecycle_);
+            launched = host.restartChild(error, recovery);
+        }
+        std::printf("Blocked MIDI restart: %s %s\n", recovery.c_str(), error.c_str());
+        if (!launched || recovery.find("Closing Windows MIDI session") == std::string::npos ||
+            GetProcessId(host.process_) == oldPid || audio != &AudioTimebase::Shared()) return false;
+        for (int i = 0; i < 400 && std::string_view(host.State()) == "starting"; ++i) Sleep(50);
+        std::string response;
+        return host.Request(R"({"path":"/api/v1/midi","body":"","params":[]})", response) == 200;
+    }
+};
+
 int main(int argc, char** argv) {
     using namespace midi_service;
     if (Status{SERVICE_STOP_PENDING}.canConnect() || Status{SERVICE_START_PENDING}.canConnect() ||
@@ -35,11 +60,12 @@ int main(int argc, char** argv) {
         host.Subscribe(32);
         if (query().canConnect()) {
             auto* audio = &AudioTimebase::Shared();
-            std::string error;
-            if (!host.Restart(error) || &AudioTimebase::Shared() != audio) return 10;
+            std::string error, recovery;
+            if (!host.Restart(error, recovery) || !recovery.empty() || &AudioTimebase::Shared() != audio) return 10;
             for (int i = 0; i < 400 && std::string_view(host.State()) == "starting"; ++i) Sleep(50);
             if (host.Request(R"({"path":"/api/v1/midi","body":"","params":[]})", response) != 200) return 11;
         }
     }
+    if (!MidiModuleHostTest::blockedRestart()) return 14;
     return original == &AudioTimebase::Shared() ? 0 : 7;
 }

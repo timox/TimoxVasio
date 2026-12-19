@@ -225,7 +225,7 @@ public:
     // Loads the persisted configuration and applies it. Failures are reported
     // but leave the patchbay usable.
     MidiApplyResult Start(const MidiProgress& progress = {});
-    void Stop() noexcept;
+    void Stop(const MidiProgress& progress = {}) noexcept;
 
     bool ValidateConfiguration(const MidiPatchbayConfiguration& configuration, std::string& error) const;
     static bool Validate(const MidiPatchbayConfiguration& configuration, std::string& error);

@@ -113,7 +113,7 @@ Une horloge MIDI envoie 24 ticks (F8) par noire, soit 48 messages par seconde à
 
 Un cas trompeur reste : le moteur transmet l'horloge d'un port A vers une application B, et B la renvoie sur son « In » (MIDI thru). B ressemble alors à une source. Quand le moteur envoie lui-même de l'horloge à un port qui en émet, il marque ce port `echoSuspected`. Cet avertissement laisse passer les messages entrants. Une perte de ticks F8 suspend la génération d’horloge et conserve le transport. Seul FC indique un Stop MIDI.
 
-**MIDI routing table** indique où les routes sont enregistrées automatiquement. Après 10 secondes sans réponse, consultez les identifiants du module et de MidiSrv, l’étape atteinte et les journaux exportés. **Restart MIDI module** demande une fermeture normale. Si elle reste en attente, réessayez après la fin du processus. Le moteur ne tue pas le module et ne redémarre pas MidiSrv.
+**MIDI routing table** indique où les routes sont enregistrées automatiquement. Après 10 secondes sans réponse, consultez les identifiants du module et de MidiSrv, l’étape atteinte et les journaux exportés. **Restart MIDI module** demande une fermeture normale. Si le module ne quitte pas sous trois secondes, le moteur force uniquement la fermeture de son processus MIDI. Il attend la confirmation de sortie pendant trois secondes supplémentaires. Sans confirmation, il refuse de créer une seconde instance. MidiSrv et le moteur audio restent en place. Les notes tenues et les messages en cours peuvent être perdus. Les journaux indiquent la dernière étape atteinte et signalent toute fermeture forcée.
 
 ## Horloge de référence et dérive
 

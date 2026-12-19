@@ -9,5 +9,5 @@
 // Creates the Windows MIDI Services backend. Returns null and explains why when
 // the engine was built without TIMOX_ENABLE_WINDOWS_MIDI_SERVICES or when the
 // MIDI service is not installed on this computer. The engine keeps running
-// without MIDI in that case.
+// without MIDI in that case. The progress callback must remain valid through destruction.
 std::unique_ptr<MidiBackend> CreateWindowsMidiServicesBackend(std::string& unavailableReason, bool publishTimox = false, const MidiProgress& progress = {});

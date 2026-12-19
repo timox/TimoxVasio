@@ -6,7 +6,9 @@
 #include <new>
 #include <chrono>
 
-void MidiModuleHost::Start() {
+void MidiModuleHost::Start() { launch(0); }
+
+void MidiModuleHost::launch(DWORD flags) {
     startedAt_ = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
     wchar_t path[32768];
@@ -64,7 +66,7 @@ void MidiModuleHost::Start() {
         if (UpdateProcThreadAttribute(startup.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
                 handles, sizeof(handles), nullptr, nullptr) &&
             CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, TRUE,
-                EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, nullptr, directory.c_str(), &startup.StartupInfo, &child)) {
+                EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | flags, nullptr, directory.c_str(), &startup.StartupInfo, &child)) {
             CloseHandle(child.hThread);
             process_ = child.hProcess;
             processExit_ = CreateThreadpoolWait([](PTP_CALLBACK_INSTANCE, void* event, PTP_WAIT, TP_WAIT_RESULT) {
@@ -106,13 +108,17 @@ bool MidiModuleHost::TakeUpdate(unsigned& version, std::string& data) {
 
 std::string MidiModuleHost::diagnostic() const {
     const auto service = midi_service::query();
+    auto stage = channel_ ? channel_->stage.load() : MidiStage::Launch;
+    const auto label = stage == MidiStage::Ready && channel_->stopping.load()
+        ? "Awaiting MIDI shutdown acknowledgement" : midiStageLabel(stage);
     return " · PID " + std::to_string(process_ ? GetProcessId(process_) : 0) +
-        " · " + (channel_ ? midiStageLabel(channel_->stage.load()) : "Launch") +
+        " · " + label +
         " · " + service.description() + " (PID " + std::to_string(service.pid) +
         ", Win32 " + std::to_string(service.error) + ")";
 }
 
-bool MidiModuleHost::Restart(std::string& error) {
+bool MidiModuleHost::Restart(std::string& error, std::string& recovery) {
+    recovery.clear();
     std::unique_lock lock(lifecycle_, std::try_to_lock);
     if (!lock) { error = "MIDI request in progress. Try again when it completes."; return false; }
     if (!channel_ || &AudioTimebase::Shared() != &channel_->clock) {
@@ -124,13 +130,39 @@ bool MidiModuleHost::Restart(std::string& error) {
         error = "Cannot reconnect to Windows MIDI Services" + diagnostic();
         return false;
     }
+    return restartChild(error, recovery);
+}
+
+// Caller holds lifecycle_ exclusively. Do not start a second clock consumer.
+bool MidiModuleHost::restartChild(std::string& error, std::string& recovery) {
     if (process_) {
         channel_->stopping.store(true);
         SetEvent(request_);
-        if (WaitForSingleObject(process_, 3000) != WAIT_OBJECT_0) {
-            error = "MIDI shutdown still pending. No second instance started. Retry after exit" + diagnostic();
+        auto wait = WaitForSingleObject(process_, 3000);
+        if (wait == WAIT_TIMEOUT) {
+            // Only the child handle retained from CreateProcess. No PID lookup,
+            // no service restart, and no reuse of shared memory before exit.
+            const DWORD pid = GetProcessId(process_);
+            const auto stage = channel_->stage.load();
+            const auto step = stage == MidiStage::Ready ? "waiting for shutdown acknowledgement" : midiStageLabel(stage);
+            const bool requested = TerminateProcess(process_, ERROR_TIMEOUT) != FALSE;
+            const auto failure = requested ? ERROR_SUCCESS : GetLastError();
+            // The child can exit between the timeout and TerminateProcess.
+            wait = WaitForSingleObject(process_, 3000);
+            if (wait != WAIT_OBJECT_0) {
+                error = "MIDI shutdown pending. No second instance started" + diagnostic();
+                if (failure) error += " · TerminateProcess Win32 " + std::to_string(failure);
+                return false;
+            }
+            if (requested) recovery = "Forced MIDI module exit after 3 s · PID " + std::to_string(pid) + " · " + step;
+        }
+        if (wait != WAIT_OBJECT_0) {
+            error = "Could not confirm MIDI exit. No second instance started" + diagnostic();
             return false;
         }
+        DWORD exitCode = 0;
+        if (!GetExitCodeProcess(process_, &exitCode) || exitCode != 0 || !recovery.empty())
+            channel_->clock.ResetConsumerAfterExit();
         closeProcess();
     }
     pending_.store(false);
@@ -143,7 +175,8 @@ bool MidiModuleHost::Restart(std::string& error) {
 const char* MidiModuleHost::State() const {
     std::shared_lock lock(lifecycle_);
     if (!process_) return initial_;
-    if (channel_->lostService.load() != MAXDWORD || WaitForSingleObject(process_, 0) != WAIT_TIMEOUT || channel_->stopping.load()) return "stopped";
+    if (channel_->lostService.load() != MAXDWORD || WaitForSingleObject(process_, 0) != WAIT_TIMEOUT) return "stopped";
+    if (channel_->stopping.load()) return "unavailable";
     if (pending_.load()) {
         std::unique_lock request(mutex_, std::try_to_lock);
         if (!request || !recoverResponse()) return "unavailable";

@@ -162,16 +162,20 @@ int wmain(int argc, wchar_t** argv) {
         }
         if (signal != WAIT_OBJECT_0 + 1) {
             if (signal == WAIT_OBJECT_0 + 2 || ((channel->subscription.load() & 2u) && GetTickCount64() >= stream.nextTrace)) {
+                channel->stage.store(MidiStage::ReadState);
                 try { publishUpdate(); }
                 catch (const std::exception& e) { commands.diagnostics.Write(EngineDiagnostics::Level::Error, "midi", e.what()); }
+                channel->stage.store(MidiStage::Ready);
             }
             continue;
         }
+        channel->stage.store(MidiStage::Command);
         commands.Dispatch(*channel);
+        channel->stage.store(MidiStage::Ready);
         SetEvent(changed);
         if (!SetEvent(handle(3))) break;
     }
     channel->ready.store(false);
-    patchbay.Stop();
+    patchbay.Stop(report);
     return 0;
 }

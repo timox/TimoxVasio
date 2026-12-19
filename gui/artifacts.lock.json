@@ -15,10 +15,10 @@
       "path": "artifacts/backend/TimoxVirtualAsioEngine.exe",
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "revision": "ec8abafd43b675c300783d43b8b6f08e19a7dcbf",
-      "sha256": "f976513a059d8d208c930e8775baa187f6dd9ba598042f2bdbe099f54a8e6cd2",
+      "revision": "e8020a3ccbc5bca52119909369692afb00ec428a",
+      "sha256": "71e632cdf33f899f84a3bad502c23b12f2f79b9f4f27ef9474a4a9dcbb38d9c5",
       "sourcePath": "build_codex_110/Release/TimoxVirtualAsioEngine.exe",
-      "sizeBytes": 2084864
+      "sizeBytes": 2087424
     },
     {
       "path": "artifacts/backend/PwarAsioClient.exe",
@@ -61,9 +61,9 @@
       "repository": "timox/TimoxVasio",
       "component": "midi",
       "sourcePath": "build_codex_110/Release/midi/TimoxMidiModule.exe",
-      "revision": "ec8abafd43b675c300783d43b8b6f08e19a7dcbf",
-      "sha256": "b1a8feea229ec758800f0a390ac477adad0872002205f460ef835191d72d6ec9",
-      "sizeBytes": 870912
+      "revision": "e8020a3ccbc5bca52119909369692afb00ec428a",
+      "sha256": "ef68c05a13fc17eb37279a97cee698a1548ae5e0ebabde46e82496cebed1cfaf",
+      "sizeBytes": 871424
     }
   ],
   "schemas": [
@@ -78,9 +78,9 @@
   ],
   "release": {
     "channel": "stable",
-    "productVersion": "1.5.9",
-    "guiVersion": "1.5.9",
-    "status": "1.5.9-release",
+    "productVersion": "1.5.10",
+    "guiVersion": "1.5.10",
+    "status": "1.5.10-release",
     "driver": {
       "repository": "timox/TimoxVasio",
       "version": "1.2.9",
@@ -91,8 +91,8 @@
     "engine": {
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "version": "1.5.9",
-      "revision": "ec8abafd43b675c300783d43b8b6f08e19a7dcbf",
+      "version": "1.5.10",
+      "revision": "e8020a3ccbc5bca52119909369692afb00ec428a",
       "apiVersion": "2.0",
       "windowsMidiServices": true
     },
@@ -123,8 +123,8 @@
       "optional": true,
       "defaultSelected": false,
       "executable": "TimoxMidiModule.exe",
-      "version": "1.5.9",
-      "revision": "ec8abafd43b675c300783d43b8b6f08e19a7dcbf",
+      "version": "1.5.10",
+      "revision": "e8020a3ccbc5bca52119909369692afb00ec428a",
       "protocol": 1
     }
   },

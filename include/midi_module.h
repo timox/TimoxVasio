@@ -39,12 +39,15 @@ public:
     HANDLE Updates() const { return updates_; }
     void Subscribe(unsigned subscription);
     bool TakeUpdate(unsigned& version, std::string& data);
-    bool Restart(std::string& error);
+    bool Restart(std::string& error, std::string& recovery);
     const char* State() const;
     std::string Detail() const;
     unsigned long long StartedAt() const { return startedAt_.load(); }
     int Request(const std::string& command, std::string& body);
 private:
+    friend struct MidiModuleHostTest;
+    void launch(DWORD flags);
+    bool restartChild(std::string& error, std::string& recovery);
     // Slow device enumeration can exceed a minute. Do not kill a Windows
     // session on timeout or retry it in parallel. Late readiness is accepted.
     bool startupOverdue() const { return GetTickCount64() - launchTick_ >= 90000; }

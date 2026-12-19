@@ -2375,7 +2375,9 @@ struct ControlApiServer::Impl {
                 return;
             }
             std::string error = "MIDI module unavailable";
-            const bool launched = module && module->Restart(error);
+            std::string recovery;
+            const bool launched = module && module->Restart(error, recovery);
+            if (!recovery.empty()) diagnostics.Write(EngineDiagnostics::Level::Warning, "midi", recovery);
             diagnostics.Write(launched ? EngineDiagnostics::Level::Info : EngineDiagnostics::Level::Error,
                 "midi", launched ? std::string("Manual MIDI restart requested") : error);
             response.status = launched ? 202 : 503;
