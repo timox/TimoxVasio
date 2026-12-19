@@ -1,5 +1,13 @@
 // Test backend only. Exercise the real MidiPatchbay receive and route paths.
 // All waits are on the simulated devices or in the test harness.
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <timeapi.h>
+#pragma comment(lib, "winmm.lib")
+#endif
 namespace {
 using namespace std::chrono;
 std::int64_t benchNow() {
@@ -158,6 +166,13 @@ bool measureFanout(bool isolated, bool slowFirst, int delay, int spacingUs, unsi
 }
 
 bool fanoutExperiment() {
+#ifdef _WIN32
+    // Bench only. Default Windows sleeps can round 1 ms to a full timer tick.
+    struct TimerResolution {
+        bool enabled = timeBeginPeriod(1) == TIMERR_NOERROR;
+        ~TimerResolution() { if (enabled) timeEndPeriod(1); }
+    } timer;
+#endif
 
     for (bool isolated : {false, true}) {
         CHECK(measureFanout(isolated, true, 0, 0, 10000));

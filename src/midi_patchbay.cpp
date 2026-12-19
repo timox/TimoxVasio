@@ -613,7 +613,7 @@ struct MidiPatchbay::Output {
     std::atomic<unsigned> head{0}, tail{0};
     std::atomic<std::uint64_t> wake{0};
     std::atomic<bool> stopped{false};
-    std::int64_t discardThrough = 0; // consumer only
+    std::int64_t discardThrough = -1; // consumer only
     MidiPatchbay& owner;
     std::thread thread;
 
@@ -688,8 +688,8 @@ struct MidiPatchbay::Output {
             : owner.backend_->Send(target.cookie, p.words.data(), p.count));
         // The transport can report failure only on return. Discard arrivals
         // from the unavailable interval instead of playing them on recovery.
-        const auto finished = owner.steadyNs_();
-        if (valid && (!sent || finished - at >= 2'000'000)) discardThrough = finished;
+        const auto finished = p.measuring || (valid && !sent) ? owner.steadyNs_() : 0;
+        if (valid && !sent) discardThrough = finished;
         if (p.measuring) runtime->probe.record({p.source, p.destination, p.deadline > 0 ? p.deadline : at,
             at, false, sent, p.deadline > 0, p.origin, p.route, valid ? finished - at : -1, at - p.start});
         if (!sent) { target.counters->refused.fetch_add(1, std::memory_order_relaxed); return; }
