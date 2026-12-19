@@ -55,6 +55,8 @@ private:
     std::string diagnostic() const;
     HANDLE mapping_ = nullptr, request_ = nullptr, response_ = nullptr, process_ = nullptr;
     HANDLE updates_ = nullptr, changed_ = nullptr;
+    PTP_WAIT processExit_ = nullptr;
+    void closeProcess();
     MidiChannel* channel_ = nullptr;
     const char* initial_ = "absent";
     mutable std::mutex mutex_;

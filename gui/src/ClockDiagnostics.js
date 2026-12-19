@@ -7,13 +7,15 @@ import './ClockDiagnostics.css';
 const seconds = ms => (ms / 1000).toFixed(1) + ' s';
 const format = (n, unit) => Number.isFinite(n) ? n.toFixed(unit === 'events' ? 0 : 1) + ' ' + (unit === 'events' && n === 1 ? 'event' : unit) : '—';
 
+const recordingMs = 120000;
+const maxPoints = recordingMs / 200 + 1; // fastest shared tempo trace
 const referenceKey = 'timox.clockReference.v1';
 
 function loadReference() {
     try {
         const saved = JSON.parse(localStorage.getItem(referenceKey));
         if (typeof saved?.key === 'string' && typeof saved.name === 'string' && Number.isFinite(saved.date)
-            && Array.isArray(saved.points) && saved.points.length && saved.points.length <= 241
+            && Array.isArray(saved.points) && saved.points.length && saved.points.length <= maxPoints
             && saved.points.every(p => Number.isFinite(p?.time) && typeof p.reference === 'string')) return saved;
     } catch { /* Local storage may be disabled. */ }
     return null;
@@ -89,6 +91,10 @@ export default function ClockDiagnostics({ api = getMidiClient() }) {
             audio = health;
         });
         const fail = e => { setError(e.message); setActive(null); };
+        const deadline = setTimeout(() => {
+            if (!read) fail(new Error('No MIDI trace received. Check Diagnostic.'));
+            else setActive(null);
+        }, recordingMs);
         const stopTrace = api.watchMidi('trace', false, midi => {
             try {
                 if (midi.available === false) throw new Error(midi.error || 'MIDI unavailable');
@@ -109,11 +115,11 @@ export default function ClockDiagnostics({ api = getMidiClient() }) {
                         audio = undefined;
                     }
                     setPoints(previous => [...previous, point]);
-                    if (point.time >= 120000) { setActive(null); return; }
+                    if (point.time >= recordingMs) { setActive(null); return; }
                 }
             } catch (e) { fail(e); }
         }, fail);
-        return () => { stopTrace(); unsubscribe(); };
+        return () => { clearTimeout(deadline); stopTrace(); unsubscribe(); };
     }, [active, api]);
 
     function saveReference(next) {

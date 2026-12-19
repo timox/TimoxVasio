@@ -119,9 +119,11 @@
         if (stream.version != version) {
             // The epoch also changes when a different client joins or leaves.
             // Never replay the clock ring to an existing measurement.
-            if (!(version & stream.version & 2u)) stream.cursor = 0;
+            if (!(version & stream.version & 2u)) {
+                stream.cursor = 0;
+                stream.nextTrace = 0;
+            }
             if (!(version & stream.version & 1u)) stream.after.clear();
-            stream.nextTrace = 0;
             stream.version = version;
         }
         const auto now = GetTickCount64();

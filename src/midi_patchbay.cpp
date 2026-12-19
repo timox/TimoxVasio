@@ -913,7 +913,8 @@ void MidiPatchbay::ClockThread() {
             if (traffic || active != running || audio != reference || (expiry && now >= expiry)) {
                 running = active;
                 reference = audio;
-                expiry = traffic ? now + kClockTimeoutNs + 1 : 0;
+                if (traffic) expiry = now + kClockTimeoutNs + 1;
+                else if (now >= expiry) expiry = 0;
                 std::lock_guard<std::mutex> guard(listenerMutex_);
                 if (activityListener_) activityListener_();
             }

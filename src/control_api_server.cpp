@@ -906,8 +906,8 @@ struct ControlApiServer::Impl {
         }
     }
 #if defined(TIMOX_MIDI_COMPANION) || defined(TIMOX_ENGINE_MIDI)
-    std::thread midiSender;
-    HANDLE stopMidiSender = nullptr;
+    std::mutex midiWaitMutex;
+    PTP_WAIT midiWait = nullptr;
     unsigned midiSubscription = 0;
 #ifdef TIMOX_ENGINE_MIDI
     struct StreamWake {
@@ -918,8 +918,8 @@ struct ControlApiServer::Impl {
     std::shared_ptr<StreamWake> midiWake = std::make_shared<StreamWake>();
 #endif
 
-    // Called with connectionsMutex held. A new subscription invalidates queued
-    // events and requests an initial snapshot, including after a reconnect.
+    // Called with connectionsMutex held. A new subscription requests fresh
+    // state, including after a reconnect.
     void updateMidiSubscription() {
         unsigned modes = 0;
         for (const auto& client : connections) modes |= client->midiStream;
@@ -932,52 +932,59 @@ struct ControlApiServer::Impl {
 #endif
     }
 
-    void sendMidiUpdates() {
+    void deliverMidiUpdate() {
+        unsigned version;
 #ifdef TIMOX_MIDI_COMPANION
-        HANDLE events[]{stopMidiSender, module->Updates()};
-        while (WaitForMultipleObjects(2, events, FALSE, INFINITE) == WAIT_OBJECT_0 + 1) {
-            unsigned version;
-            std::string data;
-            if (!module->TakeUpdate(version, data)) continue;
-            try {
-                auto snapshot = Json::parse(data);
+        std::string data;
+        if (!module->TakeUpdate(version, data)) return;
+        auto snapshot = Json::parse(data);
 #else
-        HANDLE events[]{stopMidiSender, midiWake->changed};
-        StreamCursor stream;
-        DWORD wait = INFINITE;
-        for (;;) {
-            auto signal = WaitForMultipleObjects(2, events, FALSE, wait);
-            if (signal != WAIT_OBJECT_0 + 1 && signal != WAIT_TIMEOUT) break;
-            unsigned version;
-            { std::lock_guard<std::mutex> guard(connectionsMutex); version = midiSubscription; }
-            wait = INFINITE;
-            if (!(version & 15u)) continue;
-            try {
-                auto snapshot = streamSnapshot(stream, version, midiWake->devicesChanged);
+        { std::lock_guard<std::mutex> guard(connectionsMutex); version = midiSubscription; }
+        if (!(version & 15u)) { midiCursor = StreamCursor{}; return; }
+        auto snapshot = streamSnapshot(midiCursor, version, midiWake->devicesChanged);
 #endif
-                std::lock_guard<std::mutex> guard(connectionsMutex);
-                if (snapshot.contains("clockTrace") || !snapshot.contains("ports")) {
-                    for (auto& client : connections) {
-                        if (!client->subscribedAt(version, 2u)) continue;
-                        auto trace = snapshot;
-                        if (!(client->midiStream & 4u) && trace.contains("clockTrace") && trace["clockTrace"].is_object()) trace["clockTrace"].erase("input1");
-                        client->Send(Json{{"event", "midi.trace"}, {"payload", std::move(trace)}});
-                    }
-                    snapshot.erase("clockTrace");
-                }
-                const Json message{{"event", "midi.snapshot"}, {"payload", std::move(snapshot)}};
-                for (auto& client : connections)
-                    if (client->subscribedAt(version, 1u)) client->Send(message);
-            } catch (const std::exception& e) {
-                diagnostics.Write(EngineDiagnostics::Level::Error, "midi", e.what());
+        std::lock_guard<std::mutex> guard(connectionsMutex);
+        if (snapshot.contains("clockTrace") || !snapshot.contains("ports")) {
+            for (auto& client : connections) {
+                if (!client->subscribedAt(version, 2u)) continue;
+                auto trace = snapshot;
+                if (!(client->midiStream & 4u) && trace.contains("clockTrace") && trace["clockTrace"].is_object()) trace["clockTrace"].erase("input1");
+                client->Send(Json{{"event", "midi.trace"}, {"payload", std::move(trace)}});
             }
-#ifdef TIMOX_ENGINE_MIDI
-            if (version & 2u) {
-                const auto now = GetTickCount64();
-                wait = stream.nextTrace > now ? static_cast<DWORD>(stream.nextTrace - now) : 0;
-            }
-#endif
+            snapshot.erase("clockTrace");
         }
+        const Json message{{"event", "midi.snapshot"}, {"payload", std::move(snapshot)}};
+        for (auto& client : connections)
+            if (client->subscribedAt(version, 1u)) client->Send(message);
+    }
+
+    // One callback per signal. Only an explicit measurement has a deadline.
+    void armMidiWait() {
+        std::lock_guard<std::mutex> lock(midiWaitMutex);
+        if (!midiWait) return;
+#ifdef TIMOX_MIDI_COMPANION
+        SetThreadpoolWait(midiWait, module->Updates(), nullptr);
+#else
+        FILETIME due{};
+        const bool measuring = (midiCursor.version & 2u) != 0;
+        if (measuring) {
+            const auto now = GetTickCount64();
+            LARGE_INTEGER relative;
+            relative.QuadPart = midiCursor.nextTrace > now ?
+                -10000LL * static_cast<LONGLONG>(midiCursor.nextTrace - now) : -1LL;
+            due = {relative.LowPart, static_cast<DWORD>(relative.HighPart)};
+        }
+        SetThreadpoolWait(midiWait, midiWake->changed, measuring ? &due : nullptr);
+#endif
+    }
+
+    static void CALLBACK midiReady(PTP_CALLBACK_INSTANCE, void* context, PTP_WAIT, TP_WAIT_RESULT) {
+        auto* self = static_cast<Impl*>(context);
+        try { self->deliverMidiUpdate(); }
+        catch (const std::exception& e) {
+            self->diagnostics.Write(EngineDiagnostics::Level::Error, "midi", e.what());
+        }
+        self->armMidiWait();
     }
 #endif
 
@@ -998,8 +1005,9 @@ struct ControlApiServer::Impl {
                 diagnostics.Write(EngineDiagnostics::Level::Warning, "midi", "Device notifications unavailable");
             }
 #endif
-            stopMidiSender = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-            if (stopMidiSender) midiSender = std::thread([this] { sendMidiUpdates(); });
+            midiWait = CreateThreadpoolWait(midiReady, this, nullptr);
+            if (midiWait) armMidiWait();
+            else diagnostics.Write(EngineDiagnostics::Level::Error, "midi", "Cannot register MIDI notifications");
         }
 #endif
         dispatcher = std::thread([this] { dispatch(); });
@@ -1019,11 +1027,16 @@ struct ControlApiServer::Impl {
 #ifdef TIMOX_ENGINE_MIDI
         if (midi) midi->SetActivityListener({});
 #endif
-        if (stopMidiSender) {
-            SetEvent(stopMidiSender);
-            midiSender.join();
-            CloseHandle(stopMidiSender);
-            stopMidiSender = nullptr;
+        PTP_WAIT pending;
+        {
+            std::lock_guard<std::mutex> lock(midiWaitMutex);
+            pending = midiWait;
+            midiWait = nullptr;
+        }
+        if (pending) {
+            SetThreadpoolWait(pending, nullptr, nullptr);
+            WaitForThreadpoolWaitCallbacks(pending, TRUE);
+            CloseThreadpoolWait(pending);
         }
 #endif
         controller.SetStatusListener({});
@@ -2374,6 +2387,7 @@ struct ControlApiServer::Impl {
     }
 #elif defined(TIMOX_ENGINE_MIDI)
 #include "midi_control_api.inl"
+    StreamCursor midiCursor;
 #endif
 
     void configureRoutes() {

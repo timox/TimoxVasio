@@ -58,6 +58,8 @@ test('clock charts opt in, align audio reports with readings and stop polling', 
         expect(container.querySelector('path[stroke-dasharray]')).toBeTruthy();
         await click('Remove reference');
         expect(container.querySelector('path[stroke-dasharray]')).toBeNull();
+        await act(async () => jest.advanceTimersByTime(120000));
+        expect(push).toBeNull();
     } finally {
         await act(async () => root.unmount());
         jest.useRealTimers();

@@ -67,6 +67,10 @@ void MidiModuleHost::Start() {
                 EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, nullptr, directory.c_str(), &startup.StartupInfo, &child)) {
             CloseHandle(child.hThread);
             process_ = child.hProcess;
+            processExit_ = CreateThreadpoolWait([](PTP_CALLBACK_INSTANCE, void* event, PTP_WAIT, TP_WAIT_RESULT) {
+                SetEvent(event);
+            }, updates_, nullptr);
+            if (processExit_) SetThreadpoolWait(processExit_, process_, nullptr);
             launchTick_ = GetTickCount64();
             if (&AudioTimebase::Shared() != &channel_->clock) AudioTimebase::BindShared(&channel_->clock);
         }
@@ -85,7 +89,13 @@ void MidiModuleHost::Subscribe(unsigned subscription) {
 
 bool MidiModuleHost::TakeUpdate(unsigned& version, std::string& data) {
     std::shared_lock lock(lifecycle_);
-    if (!channel_ || !channel_->full.load()) return false;
+    if (!channel_) return false;
+    if (process_ && WaitForSingleObject(process_, 0) == WAIT_OBJECT_0) {
+        version = channel_->subscription.load();
+        data = R"({"error":"MIDI module stopped. Check Diagnostic."})";
+        return true;
+    }
+    if (!channel_->full.load()) return false;
     version = channel_->streamVersion;
     if (channel_->streamBytes <= sizeof(channel_->stream))
         data.assign(channel_->stream, channel_->streamBytes);
@@ -121,8 +131,7 @@ bool MidiModuleHost::Restart(std::string& error) {
             error = "MIDI shutdown still pending. No second instance started. Retry after exit" + diagnostic();
             return false;
         }
-        CloseHandle(process_);
-        process_ = nullptr;
+        closeProcess();
     }
     pending_.store(false);
     initial_ = "absent";
@@ -191,12 +200,23 @@ int MidiModuleHost::Request(const std::string& command, std::string& body) {
     return channel_->status;
 }
 
+void MidiModuleHost::closeProcess() {
+    if (processExit_) {
+        SetThreadpoolWait(processExit_, nullptr, nullptr);
+        WaitForThreadpoolWaitCallbacks(processExit_, TRUE);
+        CloseThreadpoolWait(processExit_);
+        processExit_ = nullptr;
+    }
+    CloseHandle(process_);
+    process_ = nullptr;
+}
+
 MidiModuleHost::~MidiModuleHost() {
     if (process_) {
         channel_->stopping.store(true);
         SetEvent(request_);
         WaitForSingleObject(process_, 3000); // Child retains its own mapping until it exits.
-        CloseHandle(process_);
+        closeProcess();
     }
     if (channel_ && &AudioTimebase::Shared() == &channel_->clock) AudioTimebase::BindShared(nullptr);
     if (channel_) UnmapViewOfFile(channel_);
