@@ -132,6 +132,13 @@ private:
 
 class WindowsMidiServicesBackend final : public MidiBackend {
 public:
+    bool IsolateOutputs() const noexcept override { return true; }
+    bool BeginOutputThread() noexcept override {
+        try { winrt::init_apartment(winrt::apartment_type::multi_threaded); return true; }
+        catch (...) { return false; }
+    }
+    void EndOutputThread() noexcept override { winrt::uninit_apartment(); }
+
     ~WindowsMidiServicesBackend() override {
         worker_.Run([this] {
             try { if (watcher_) watcher_.Stop(); } catch (...) {}
@@ -311,20 +318,25 @@ public:
     }
 
     bool Send(std::uint64_t cookie, const std::uint32_t* words, std::size_t count) noexcept override {
-        return SendWithTimestamp(cookie, words, count, MidiClock::TimestampConstantSendImmediately());
+        return SendOutput(cookie, words, count, 0) == OutputResult::Sent;
     }
 
     // hostNs is std::chrono::steady_clock time. On Windows both steady_clock
     // and MIDI timestamps count QueryPerformanceCounter ticks, so the
     // conversion is exact; Windows MIDI Services sends the message at that tick.
     bool SendAt(std::uint64_t cookie, const std::uint32_t* words, std::size_t count, std::int64_t hostNs) noexcept override {
-        LARGE_INTEGER frequency{}, now{};
-        if (hostNs <= 0 || !QueryPerformanceFrequency(&frequency) || !QueryPerformanceCounter(&now))
-            return Send(cookie, words, count);
+        return SendOutput(cookie, words, count, hostNs) == OutputResult::Sent;
+    }
+
+    OutputResult SendOutput(std::uint64_t cookie, const std::uint32_t* words, std::size_t count,
+                            std::int64_t hostNs) noexcept override {
+        if (hostNs <= 0) return SendWithTimestamp(cookie, words, count, MidiClock::TimestampConstantSendImmediately());
+        LARGE_INTEGER frequency{};
+        if (!QueryPerformanceFrequency(&frequency)) return OutputResult::Refused;
         const auto ticksPerSecond = static_cast<std::uint64_t>(frequency.QuadPart);
         const auto ns = static_cast<std::uint64_t>(hostNs);
         const auto ticks = (ns / 1'000'000'000ull) * ticksPerSecond + (ns % 1'000'000'000ull) * ticksPerSecond / 1'000'000'000ull;
-        if (ticks <= static_cast<std::uint64_t>(now.QuadPart)) return Send(cookie, words, count);
+        if (!ticks) return OutputResult::Refused;
         return SendWithTimestamp(cookie, words, count, ticks);
     }
 
@@ -398,16 +410,18 @@ private:
         return ports;
     }
 
-    bool SendWithTimestamp(std::uint64_t cookie, const std::uint32_t* words, std::size_t count,
+    OutputResult SendWithTimestamp(std::uint64_t cookie, const std::uint32_t* words, std::size_t count,
                            std::uint64_t timestamp) noexcept {
         std::shared_ptr<Connection> connection;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             const auto found = connections_.find(cookie);
-            if (found == connections_.end()) return false;
+            if (found == connections_.end()) return OutputResult::Closed;
             connection = found->second;
         }
         try {
+            // Windows dispatches past timestamps immediately. Keep the original
+            // timestamp and let its scheduler make that decision once.
             const auto& target = connection->connection;
             MidiSendMessageResults result{};
             switch (count) {
@@ -415,11 +429,15 @@ private:
             case 2: result = target.SendSingleMessageWords(timestamp, words[0], words[1]); break;
             case 3: result = target.SendSingleMessageWords(timestamp, words[0], words[1], words[2]); break;
             case 4: result = target.SendSingleMessageWords(timestamp, words[0], words[1], words[2], words[3]); break;
-            default: return false;
+            default: return OutputResult::Refused;
             }
-            return MidiEndpointConnection::SendMessageSucceeded(result);
+            if (MidiEndpointConnection::SendMessageSucceeded(result)) return OutputResult::Sent;
+            if ((static_cast<std::uint32_t>(result) &
+                 static_cast<std::uint32_t>(MidiSendMessageResults::EndpointConnectionClosedOrInvalid)) != 0)
+                return OutputResult::Closed;
+            return OutputResult::Refused;
         } catch (...) {
-            return false;
+            return OutputResult::Refused;
         }
     }
 

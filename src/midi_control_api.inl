@@ -22,7 +22,7 @@
                 }()},
                 {"group", port.group}, {"source", port.source}, {"destination", port.destination},
                 {"online", port.online}, {"open", port.open},
-                {"received", port.received}, {"sent", port.sent},
+                {"received", port.received}, {"sent", port.sent}, {"refused", port.refused},
                 {"lastReceivedUnixMs", port.lastReceivedUnixMs > 0 ? Json(port.lastReceivedUnixMs) : Json(nullptr)},
                 {"lastSentUnixMs", port.lastSentUnixMs > 0 ? Json(port.lastSentUnixMs) : Json(nullptr)},
                 {"activity", {{"messages", port.activity},
@@ -84,7 +84,8 @@
                     {"routeId", sample.source != sample.destination && sample.routeIndex < snapshot.routes.size()
                         ? Json(snapshot.routes[sample.routeIndex].id) : Json(nullptr)},
                     {"eventNs", std::to_string(sample.eventNs)}, {"observedNs", std::to_string(sample.observedNs)},
-                    {"sendDurationNs", sample.source == sample.destination ? Json(nullptr) : Json(sample.sendDurationNs)},
+                    {"dispatchNs", sample.source == sample.destination || sample.dispatchNs < 0 ? Json(nullptr) : Json(sample.dispatchNs)},
+                    {"sendDurationNs", sample.source == sample.destination || sample.sendDurationNs < 0 ? Json(nullptr) : Json(sample.sendDurationNs)},
                     {"originNs", sample.originNs ? Json(std::to_string(sample.originNs)) : Json(nullptr)},
                     {"beat", sample.beat}, {"accepted", sample.accepted}, {"scheduled", sample.scheduled}});
             }

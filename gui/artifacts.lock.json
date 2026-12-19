@@ -15,10 +15,10 @@
       "path": "artifacts/backend/TimoxVirtualAsioEngine.exe",
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "revision": "6e4e64d3b98005e714c8de9a22846263cf06bc28",
-      "sha256": "d33dadc1114a57e0d93d446a302601c5226434aebae228cb7982d9a21311c8b4",
+      "revision": "a6841e96319771e580e4647219abf55e3ea6c891",
+      "sha256": "959662d536a22408620c0838bd52cd581d85d52979fb05874a3ba7c6bac3b1dc",
       "sourcePath": "build_codex_110/Release/TimoxVirtualAsioEngine.exe",
-      "sizeBytes": 2079744
+      "sizeBytes": 2084864
     },
     {
       "path": "artifacts/backend/PwarAsioClient.exe",
@@ -61,9 +61,9 @@
       "repository": "timox/TimoxVasio",
       "component": "midi",
       "sourcePath": "build_codex_110/Release/midi/TimoxMidiModule.exe",
-      "revision": "6e4e64d3b98005e714c8de9a22846263cf06bc28",
-      "sha256": "41122f4604d0eaf7f8f666596b3d8a083c6afd84353cec6989062431a9b45c25",
-      "sizeBytes": 791552
+      "revision": "a6841e96319771e580e4647219abf55e3ea6c891",
+      "sha256": "7a5d2143eae9660a17ffbc9f29346d1f1991f605895639db11abc11fe1bf2b66",
+      "sizeBytes": 870912
     }
   ],
   "schemas": [
@@ -73,14 +73,14 @@
     },
     {
       "path": "api/schemas/api-v1.json",
-      "sha256": "25ee438752dcbcd3ebdb2561698d71a1602ad7bca711f954bac6d5d40249c1d4"
+      "sha256": "a3f9e29b1ead3adac3e8963ec0977cfa274cf82895043758d6f8d25935d0256f"
     }
   ],
   "release": {
     "channel": "stable",
-    "productVersion": "1.5.7",
-    "guiVersion": "1.5.7",
-    "status": "1.5.7-release",
+    "productVersion": "1.5.8",
+    "guiVersion": "1.5.8",
+    "status": "1.5.8-release",
     "driver": {
       "repository": "timox/TimoxVasio",
       "version": "1.2.9",
@@ -91,8 +91,8 @@
     "engine": {
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "version": "1.5.7",
-      "revision": "6e4e64d3b98005e714c8de9a22846263cf06bc28",
+      "version": "1.5.8",
+      "revision": "a6841e96319771e580e4647219abf55e3ea6c891",
       "apiVersion": "2.0",
       "windowsMidiServices": true
     },
@@ -123,8 +123,8 @@
       "optional": true,
       "defaultSelected": false,
       "executable": "TimoxMidiModule.exe",
-      "version": "1.5.7",
-      "revision": "6e4e64d3b98005e714c8de9a22846263cf06bc28",
+      "version": "1.5.8",
+      "revision": "a6841e96319771e580e4647219abf55e3ea6c891",
       "protocol": 1
     }
   },

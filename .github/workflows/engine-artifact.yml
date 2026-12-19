@@ -6,6 +6,8 @@ on:
       - .github/workflows/engine-artifact.yml
       - scripts/prepare-midi-sdk.ps1
       - src/**
+      - tests/midi_patchbay_tests.cpp
+      - tests/midi_fanout.inl
       - tests/midi_module_tests.cpp
       - tests/midi_module_smoke.ps1
       - include/**
@@ -67,6 +69,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Move-Item -Force original.pri midi/Windows.Devices.Midi2.pri
           & "$env:GITHUB_WORKSPACE/tests/midi_module_smoke.ps1"
+      - name: Measure MIDI fan-out on simulated endpoints
+        shell: cmd
+        working-directory: build_codex_110/Release
+        run: MidiPatchbayTests.exe --fanout
       - uses: actions/upload-artifact@v4
         with:
           name: TimoxVasio-engine

@@ -58,6 +58,10 @@ public:
         std::size_t count, std::int64_t hostNs)>;
 
     virtual ~MidiBackend() = default;
+    // A transport that can wait for space needs an independent output context.
+    virtual bool IsolateOutputs() const noexcept { return false; }
+    virtual bool BeginOutputThread() noexcept { return true; }
+    virtual void EndOutputThread() noexcept {}
     virtual void WatchDevices(std::function<void()>) {}
     virtual std::uint32_t ServicePid() const { return 0; }
     virtual std::string PublicationError() const { return {}; }
@@ -87,9 +91,16 @@ public:
     // Sends at a host time (std::chrono::steady_clock, ns). Windows MIDI
     // Services holds messages with a future timestamp and sends them on time;
     // this is how clock ticks follow the sound card instead of thread wake-ups.
-    // A time in the past sends immediately.
+    // Windows dispatches zero and elapsed timestamps immediately.
     virtual bool SendAt(std::uint64_t cookie, const std::uint32_t* words, std::size_t count,
                         std::int64_t /*hostNs*/) noexcept {
         return Send(cookie, words, count);
+    }
+
+    enum class OutputResult { Sent, Refused, Closed };
+    virtual OutputResult SendOutput(std::uint64_t cookie, const std::uint32_t* words, std::size_t count,
+                                    std::int64_t hostNs) noexcept {
+        const bool sent = hostNs > 0 ? SendAt(cookie, words, count, hostNs) : Send(cookie, words, count);
+        return sent ? OutputResult::Sent : OutputResult::Refused;
     }
 };

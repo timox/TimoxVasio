@@ -896,3 +896,12 @@ test('idle time and incoming MIDI snapshots never schedule a read or a write', a
     } finally { await view.unmount(); jest.useRealTimers(); }
     expect(stop).toHaveBeenCalledTimes(1);
 });
+
+test('refusals are visible once on the destination of a duplex port', async () => {
+    const doc = document_({ virtualPorts: [], routes: [] });
+    doc.ports.find(p => p.id === 'midi:port:1:timox-bridge').refused = 9;
+    const { container, unmount } = await mount(fakeApi(doc));
+    try {
+        expect(getByText(container, '9 refused').closest('.destination')).toBeTruthy();
+    } finally { await unmount(); }
+});

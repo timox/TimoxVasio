@@ -14,7 +14,25 @@ Un périphérique bidirectionnel ne doit jamais recopier automatiquement son ent
 - Pour une route directe, envoyer immédiatement avec un timestamp nul si l'échéance est passée. Une erreur d'envoi termine cette tentative. Aucun rejeu, rattrapage, filtrage des répétitions ou accusé de réception applicatif.
 - Garder l'observation facultative. Une lecture lente peut faire perdre des lignes au moniteur. Elle ne doit pas faire attendre l'envoi. Le nombre de messages acceptés par le service ne prouve pas leur réception matérielle.
 - L'horloge MIDI F8 donne 24 impulsions par noire, soit 48 par seconde à 120 BPM. L'horloge audio fournit une position en échantillons. PipeWire exprime un événement par son décalage dans le cycle audio sur un port de contrôle distinct. TimoxVasio dispose d'une position et d'une génération d'horloge. Les messages ordinaires ne requièrent aucune quantification musicale.
-- Le réglage explicite de régularisation des ticks utilise une marge de 2 ms après estimation du tempo. Une échéance de sortie dépassée se traduit par un envoi immédiat. La génération d'horloge constitue une fonction distincte.
+- Le réglage explicite de régularisation des ticks utilise une marge de 2 ms après estimation du tempo. Le routeur conserve l’échéance pendant le passage au thread d’envoi. La génération d'horloge constitue une fonction distincte.
+
+## Ce que transporte un paquet UMP
+
+Le [format UMP](https://midi.org/universal-midi-packet-ump-and-midi-2-0-protocol-specification) sépare le type de paquet du protocole musical. Windows remet des mots de 32 bits à TimoxVasio. Le périphérique virtuel annonce le protocole MIDI 1.0. Les types routés sont système (1), messages de canal MIDI 1.0 (2) et SysEx7 (3). Le type 4 de MIDI 2.0 et les messages Utility de type 0 ne sont pas routés. Le récepteur n’a pas à reconstruire le Running Status d’un câble DIN.
+
+Exemple pour le premier groupe, numéroté zéro dans le paquet. Les mots `10FA0000`, `10F80000`, `10FC0000` correspondent à Start, Timing Clock et Stop. Le routeur garde cet ordre. Il traite `20903C00` comme une fin de note pour le filtrage, sans réécrire le mot si la route ne transforme rien.
+
+Le [compteur Windows](https://github.com/microsoft/MIDI/blob/inbox-preview-11/docs/sdk-reference/MidiClock.md) fournit un instant séparé du paquet. Un horodatage de réception ancien ne suffit pas à rejeter un message direct. Un événement programmé garde en revanche son échéance de sortie. [Le séquenceur Windows envoie immédiatement un événement déjà échu](https://github.com/microsoft/MIDI/blob/inbox-preview-11/src/in-box/Transform/SchedulerTransform/Midi2.SchedulerMidiTransform2.cpp#L280-L309). Une échéance trop éloignée dans le futur est refusée. Cette règle vient du service Windows. Elle ne définit aucune fenêtre de validité JR. Une fois l’appel lancé, le routeur ne peut plus annuler le message. ASIO sert à calculer les échéances des trajets synchronisés. Les [options JR de configuration du flux](https://github.com/microsoft/MIDI/blob/inbox-preview-11/docs/sdk-reference/Utilities/Messages/MidiStreamMessageBuilder.md) sont indépendantes de cet horodatage Windows.
+
+La perte d’un [message MIDI](https://midi.org/summary-of-midi-1-0-messages) peut laisser une note ou une pédale active, décaler le compteur d’un séquenceur ou empêcher un arrêt. Une perte au milieu d’un transfert SysEx peut invalider le transfert entier. Ce routeur ne garantit pas les transferts de micrologiciel. Pour les données en plusieurs paquets, consulter les [recommandations de Microsoft](https://microsoft.github.io/MIDI/kb/best-practices/).
+
+La [découverte de l’endpoint](https://github.com/microsoft/MIDI/blob/inbox-preview-11/docs/sdk-reference/Utilities/Messages/MidiStreamMessageBuilder.md) indique notamment le nombre de blocs fonctionnels. Function Block Discovery permet de demander leur description. Le groupe sélectionne un port sur une connexion. Par exemple, pour envoyer le même F8 au deuxième groupe de A et au premier de B, TimoxVasio soumet le mot `11F80000` à A et `10F80000` à B avec la même échéance sur un trajet synchronisé.
+
+## Débit et précision de l’horloge
+
+L’[exemple Microsoft send-speed](https://github.com/microsoft/MIDI/blob/inbox-preview-11/samples/cpp-winrt/send-speed/main_send_speed.cpp#L132-L185) compare des envois immédiats sur une seule connexion. Pour reproduire le test, corriger d’abord les données. Les 50 paires de Note On de 64 et 32 bits occupent 150 mots (600 octets). Le programme demande 300 mots, ne remplit pas les deux tableaux et écrit les deux paquets au même décalage dans le tampon.
+
+Dans [SendMultipleMessagesWordArray](https://github.com/microsoft/MIDI/blob/inbox-preview-11/src/in-box/Client/WinRT/core/MidiEndpointConnection_SendMultipleMessages.cpp#L447-L453), tous les paquets partagent une échéance. À 120 BPM, deux F8 consécutifs doivent rester séparés de 20,83 ms. TimoxVasio les soumet individuellement sans attendre de constituer un lot.
 
 ## Filtres
 
@@ -26,7 +44,31 @@ TimoxVasio prépare deux masques par route lors de la configuration, pour les ca
 
 Le SDK désactive par défaut WaitForEndpointReceiptOnSend. Dans le code Microsoft inbox-preview-11, MidiXProc peut cependant attendre de la place dans le tampon partagé. La constante de délai d'une attente vaut 1 000 ms. Ce chiffre ne prédit ni le délai courant ni une borne globale sur la durée d'un appel. La version effective du service installé intervient aussi.
 
-Le graphe appelle les destinations successivement. Un test local avec une première sortie simulée qui attend 10 ms puis refuse l'envoi a donné 10,12 ms par entrée en moyenne sur 100 messages à deux destinations. La deuxième sortie a reçu les 100 messages. Ce test isole le couplage des sorties, sans mesurer Windows. Les verrous de connexion et de publication du graphe restent aussi à examiner sous charge.
+## Isolation des sorties Windows
+
+Le [séquenceur ALSA de PipeWire](https://github.com/PipeWire/pipewire/blob/faa770f32ab6a405ebc850c4299a019b49cf816c/spa/plugins/alsa/alsa-seq.c#L109) demande le mode non bloquant. Il [dimensionne un pool commun](https://github.com/PipeWire/pipewire/blob/faa770f32ab6a405ebc850c4299a019b49cf816c/spa/plugins/alsa/alsa-seq.c#L420-L441), [programme les événements à partir de leur position dans le bloc et vide le tampon en fin de cycle](https://github.com/PipeWire/pipewire/blob/faa770f32ab6a405ebc850c4299a019b49cf816c/spa/plugins/alsa/alsa-seq.c#L860-L928). Dans le [pilote MIDI d’ALSA](https://github.com/torvalds/linux/blob/01501348095533e86c662735e2b45e32950f77a6/sound/core/seq/seq_midi.c#L111-L129), une écriture qui manque de place échoue. La [bibliothèque ALSA](https://github.com/alsa-project/alsa-lib/blob/635ea532e60f576c0c97dfab81de4d9888baa71e/src/seq/seq.c#L4444-L4461) peut conserver des données si la vidange échoue.
+
+Dans TimoxVasio, Windows peut attendre dans un appel même sans reçu. Chaque connexion de sortie active dispose donc de 64 emplacements préalloués et d’un thread qui appelle Windows. Deux groupes du même endpoint partagent la même connexion. Le nombre d’emplacements total vaut 64 fois le nombre de connexions de sortie. Le routage signale immédiatement chaque dépôt. Il n’attend ni le remplissage ni la fin d’un appel Windows.
+
+- Si une file est pleine, le nouveau message est refusé pour cette sortie. Les autres files restent accessibles.
+- D’après les [résultats du SDK](https://github.com/microsoft/MIDI/blob/inbox-preview-11/docs/sdk-reference/MidiSendMessageResultsEnum.md), un refus isolé comme BufferFull ou TimestampOutOfRange concerne la tentative en cours. Le message suivant conserve sa place. Si la connexion est fermée ou invalide, TimoxVasio abandonne les messages accumulés pendant cette indisponibilité. Aucune limite de durée ne déclenche un refus. Un appel lent qui réussit ne prouve pas une déconnexion.
+- La destination reprend avec les nouveaux messages. Windows traite immédiatement les messages dont l’échéance est passée, y compris Stop et Note Off. Les horodatages d’arrivée des messages directs permettent de dater les événements.
+- Les compteurs de réussite augmentent au retour positif de Windows. Le compteur par port `refused` inclut les refus locaux. Une perte de Note Off peut laisser une note active. Aucun message de remplacement n’est synthétisé.
+- L’isolation vise les appels d’envoi de connexions distinctes. Les limites communes du service Windows, la charge de la machine, une fermeture de connexion et la réception physique nécessitent des tests séparés.
+
+## Comparaison avec PipeWire
+
+| Étape | PipeWire avec ALSA | TimoxVasio avec Windows MIDI Services |
+| --- | --- | --- |
+| Lecture | [Âge converti en position dans le bloc](https://github.com/PipeWire/pipewire/blob/faa770f32ab6a405ebc850c4299a019b49cf816c/spa/plugins/alsa/alsa-seq.c#L677-L697). Position zéro si trop ancien. | Horodatage du service ou heure locale de réception. Un message direct reçu reste valable. |
+| Sortie | Séquenceur partagé non bloquant, heure de cycle plus décalage. | Un tampon par connexion de sortie. Réveil immédiat, conservation de l’échéance prévue. |
+| Saturation | Échec possible de la réservation dans le [pool du séquenceur](https://github.com/torvalds/linux/blob/01501348095533e86c662735e2b45e32950f77a6/sound/core/seq/seq_memory.c#L269-L304). | Refus local si la file de cette connexion est pleine. L’attente éventuelle du service reste dans le thread de la connexion. |
+| Reprise | La vidange ALSA peut conserver des événements non écrits. | Pas de renvoi après refus. Un envoi lent mais accepté peut laisser des messages dans le tampon. Le service envoie immédiatement les événements échus. |
+| Limite | Pas de garantie matérielle par port. | Le réveil du thread coûte du temps même sur une sortie disponible. Le service, le pilote et le matériel restent partagés. |
+
+## Reproduire les mesures
+
+Exécuter `MidiPatchbayTests.exe --fanout`. Le test utilise le vrai routeur avec deux sorties simulées. La première refuse le message 1 après avoir été retenue. La seconde doit recevoir les messages 0 à 100 dans l’ordre avant et après la reprise. La première ne doit recevoir que 0 puis 100. Le banc compare ensuite les appels directs et isolés, en inversant les destinations. Les champs `actual_us`, `lost_A`, `lost_B`, `B_us` et `callback_us` indiquent l’intervalle moyen effectif, les pertes et les durées mesurées. Le système peut prolonger les pauses demandées. Seuls les messages reçus entrent dans les percentiles de B.
 
 Pour qualifier une version, relever les latences médiane, p99, p99,9 et maximale par destination, les pertes, les doublons, l'ordre, la charge CPU et les décrochages ASIO. Comparer un accès direct et le passage par TimoxVasio à matériel identique. Faire durer chaque essai à débit stable, avec puis sans observation. Utiliser des messages répétés légitimes, des contrôleurs continus, des notes et leurs relâchements, du SysEx et des ticks simultanés. Ralentir ensuite une seule sortie et surveiller les autres. Couper la source et vérifier que le trafic cesse, horloge générée et Active Sensing identifiés séparément.
 
@@ -78,6 +120,6 @@ Chaque sortie porte le routeId de la règle appliquée, même si plusieurs règl
 
 ## Repérer une sortie lente
 
-Sur un trajet sélectionné, **Slowest MIDI send call** montre la durée maximale des appels d’envoi de F8 par relevé, refus inclus. La sonde lit l’heure au retour de l’appel uniquement pendant la mesure. Le champ facultatif `sendDurationNs` est nul (`null`) à l’entrée. Un pic sur une première sortie peut expliquer une baisse de la marge de programmation sur la suivante. La durée inclut une éventuelle suspension du thread et ne mesure pas le délai jusqu’au matériel.
+Sur un trajet sélectionné, **Longest time to output worker** mesure la durée entre le début du routage et la prise en charge du F8 par le thread de sortie (`dispatchNs`). **Slowest MIDI send call** montre la durée maximale de l’appel au backend (`sendDurationNs`), échecs compris. Les refus avant l’appel ont une durée d’envoi nulle (`null`). Les deux mesures incluent les éventuelles suspensions du thread. La réception physique nécessite une capture indépendante.
 
 Le test de routage injecte 100 000 notes et ticks en alternance. Une sortie refuse chaque envoi, l’autre accepte les 100 000 messages. Les 200 000 tentatives vérifient l’absence de renvoi. Ce test fonctionnel ne mesure pas le débit de Windows MIDI Services.

@@ -64,6 +64,8 @@ public:
     std::size_t RouteCount() const noexcept { return routeIds_.size(); }
     // Statistics are indexed like the routes passed to Create().
     bool RouteActive(std::size_t routeIndex) const noexcept;
+    // Deferred outputs count only after the backend has accepted the message.
+    void RecordForwarded(std::size_t routeIndex, std::uint32_t input) const noexcept;
     std::uint64_t Forwarded(std::size_t routeIndex) const noexcept;
     std::uint64_t Filtered(std::size_t routeIndex) const noexcept;
     std::uint64_t ChannelForwarded(std::size_t routeIndex, std::uint8_t channel) const noexcept;

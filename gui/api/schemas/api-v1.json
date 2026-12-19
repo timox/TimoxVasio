@@ -630,6 +630,7 @@
           "minimum": 0,
           "description": "MIDI 1.0 messages that arrived from the port since engine start, routed or not."
         },
+        "refused": { "type": "integer", "minimum": 0, "description": "Output attempts refused locally or by the backend, without retry." },
         "sent": {
           "type": "integer",
           "minimum": 0,
@@ -852,7 +853,8 @@
                   "destination": { "type": "integer", "minimum": 0 },
                   "eventNs": { "type": "string" },
                   "routeId": { "type": ["string", "null"], "description": "Output route ID, null for an input." },
-                  "sendDurationNs": { "type": ["integer", "null"], "minimum": 0, "description": "Time spent in the MIDI backend send call, including failed attempts. Null on input." },
+                  "dispatchNs": { "type": ["integer", "null"], "minimum": 0, "description": "Elapsed time from routing start to the output worker check. Null on input or refusal before handoff." },
+                  "sendDurationNs": { "type": ["integer", "null"], "minimum": 0, "description": "Time spent in the MIDI backend send call, including failed attempts. Null on input or when no backend call was made." },
                   "originNs": { "type": ["string", "null"], "description": "Original F8 input time for a forwarded tick, in nanoseconds." },
                   "observedNs": { "type": "string" },
                   "beat": { "type": "boolean" },
