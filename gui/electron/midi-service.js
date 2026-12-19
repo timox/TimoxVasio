@@ -21,6 +21,8 @@ async function recover(client, enabled, run = restartService, sleep = delay) {
             1223: 'Administrator approval cancelled.',
             995: 'Force declined. Windows MIDI Services was still stopping.',
             6: 'Could not verify the MIDI service process. No forced stop.',
+            1067: 'Taskkill could not stop MidiSrv.exe.',
+            1460: 'Windows MIDI Services did not finish restarting in time.',
             1060: 'Windows MIDI Services is not installed.',
             5: 'Windows denied access to MIDI Services.'
         })[error.code] || 'Windows MIDI Services restart failed (' + error.code + ').';
@@ -44,6 +46,9 @@ async function recover(client, enabled, run = restartService, sleep = delay) {
         const inactive = midi.configuration?.routes?.filter(r => r.enabled !== false && !active.has(r.id)).length;
         if (inactive) throw new Error('MIDI module running. Inactive routes · ' + inactive + '. Check the routing table.');
     } catch (error) {
+        // A stopped companion has no PID. Show the service state without its stale startup stage.
+        const service = error.message.match(/MidiSrv STOP_PENDING[^\n]*/)?.[0];
+        if (issue && service) throw new Error(issue + '\n' + service);
         throw new Error((issue || 'Windows MIDI Services running.') + ' ' + error.message);
     }
     if (issue) throw new Error(issue + ' MIDI module restored.');

@@ -225,6 +225,6 @@ Use `restartTicks` (1–65535, omit to disable), `startOnFirstTick` and `startOn
 
 In **MIDI ports and groups…** or on the MIDI error screen, **Restart MIDI module** restarts only the TimoxVasio companion. If that fails, save your work. **Restart Windows MIDI Services…** interrupts MIDI in all applications. Confirm the restart and approve the Windows administrator prompt. The audio engine stays up.
 
-TimoxVasio stops its companion and requests a normal MidiSrv restart. After ten seconds in stop pending, a separate prompt lets you force the verified service process to exit. No is the default. Shared, changed or unverified processes are never offered for termination.
+TimoxVasio stops its companion and requests a normal MidiSrv restart. After ten seconds in stop pending, a separate prompt lets you force the verified service process to exit via `taskkill.exe`, even if shutdown was already pending. TimoxVasio checks the PID, system session and MidiSrv.exe path before and after confirmation. No is the default. Shared, changed or unverified processes are never offered for termination.
 
 Check the virtual device and routes in the map. You may need to reopen ports in other applications. If the issue recurs, export logs in **Diagnostic** and check Windows Update and the [Microsoft MIDI tracker](https://github.com/microsoft/MIDI/issues/1047). Recovery is manual.

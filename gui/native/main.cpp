@@ -224,6 +224,30 @@ static int ssl(const std::wstring& action) {
     return 0;
 }
 
+namespace midi_service {
+// No shell or PATH lookup. The command is built solely from the verified SCM identity.
+static DWORD runTaskkill(std::wstring command) {
+    wchar_t system[MAX_PATH];
+    const auto length = GetSystemDirectoryW(system, ARRAYSIZE(system));
+    if (!length || length >= ARRAYSIZE(system)) return ERROR_BAD_PATHNAME;
+    const auto tool = fs::path(system) / L"taskkill.exe";
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION info{};
+    if (!CreateProcessW(tool.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+                        nullptr, system, &startup, &info)) return GetLastError();
+    Handle child(info.hProcess), thread(info.hThread);
+    const auto wait = WaitForSingleObject(child.h, 10000);
+    if (wait == WAIT_TIMEOUT) {
+        TerminateProcess(child.h, ERROR_TIMEOUT);
+        return ERROR_TIMEOUT;
+    }
+    DWORD code;
+    if (wait != WAIT_OBJECT_0 || !GetExitCodeProcess(child.h, &code)) return GetLastError();
+    return code == 0 ? ERROR_SUCCESS : ERROR_PROCESS_ABORTED;
+}
+}
+
 #include "midi-service.h"
 
 int wmain(int argc, wchar_t** argv) try {

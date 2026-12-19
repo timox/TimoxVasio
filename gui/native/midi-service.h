@@ -53,6 +53,8 @@ struct Controller {
         if (state.dwServiceType != SERVICE_WIN32_OWN_PROCESS || !state.dwProcessId ||
             state.dwProcessId != GetProcessId(process) || WaitForSingleObject(process, 0) != WAIT_TIMEOUT)
             return false;
+        DWORD session;
+        if (!ProcessIdToSessionId(state.dwProcessId, &session) || session != 0) return false;
         const auto image = imagePath(process).wstring();
         wchar_t system[MAX_PATH];
         const auto size = GetSystemDirectoryW(system, ARRAYSIZE(system));
@@ -77,13 +79,14 @@ struct Controller {
         if (state.dwCurrentState != SERVICE_STOP_PENDING) return ERROR_SUCCESS;
         if (answer != IDYES) return ERROR_OPERATION_ABORTED;
         if (!matches(process)) return ERROR_INVALID_HANDLE;
-        Handle target(OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE,
-                                  FALSE, state.dwProcessId));
-        if (!target.h) return GetLastError();
-        if (auto error = query()) return error;
-        if (state.dwCurrentState != SERVICE_STOP_PENDING) return ERROR_SUCCESS;
-        if (!matches(process) || !matches(target.h)) return ERROR_INVALID_HANDLE;
-        if (!TerminateProcess(target.h, ERROR_TIMEOUT)) return GetLastError();
+        // A delayed approval must never target another MidiSrv instance.
+        const auto result = runTaskkill(L"taskkill.exe /F /IM MidiSrv.exe /FI \"PID eq " +
+                                        std::to_wstring(state.dwProcessId) + L"\" /FI \"SESSION eq 0\"");
+        if (result) {
+            if (auto error = query()) return error;
+            if (state.dwCurrentState == SERVICE_STOP_PENDING) return result;
+            return ERROR_SUCCESS; // Windows finished the stop while taskkill was starting.
+        }
         return waitWhile(SERVICE_STOP_PENDING);
     }
 
@@ -92,7 +95,7 @@ struct Controller {
         if (state.dwCurrentState == SERVICE_START_PENDING) return waitRunning();
         if (state.dwCurrentState == SERVICE_RUNNING || state.dwCurrentState == SERVICE_STOP_PENDING) {
             // Pin the original process. A PID reported during STOP_PENDING alone is unreliable.
-            Handle process(state.dwCurrentState == SERVICE_RUNNING && state.dwProcessId
+            Handle process(state.dwProcessId
                 ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, state.dwProcessId) : nullptr);
             if (state.dwCurrentState == SERVICE_RUNNING) {
                 SERVICE_STATUS status{};

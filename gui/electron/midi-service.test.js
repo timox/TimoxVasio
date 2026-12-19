@@ -48,3 +48,12 @@ test('service running is insufficient if startup stalls, the port is missing or 
     await assert.rejects(fixture(0, { configuration, routes: [] }).run, /Inactive routes · 1/);
     await fixture(0, { configuration, routes: [{ id: 'a', active: true }] }).run();
 });
+
+test('pending service error shows its PID without the stopped companion PID or stale SDK stage', async () => {
+    const { client, run } = fixture(6);
+    client.updateMidi = async section => {
+        if (section === 'module/restart')
+            throw new Error('Cannot reconnect · PID 0 · CreateVirtualDevice · MidiSrv STOP_PENDING (PID 8848, Win32 0)');
+    };
+    await assert.rejects(run, { message: 'Could not verify the MIDI service process. No forced stop.\nMidiSrv STOP_PENDING (PID 8848, Win32 0)' });
+});
