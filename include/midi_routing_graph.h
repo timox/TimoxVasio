@@ -25,6 +25,10 @@ struct MidiRoute {
     bool reclock = false;
     bool deny = false;  // reject the selected types on selected channels, pass the rest
 
+    unsigned restartTicks = 0; // 0 disables the route-local transport transform
+    bool startOnFirstTick = false;
+    bool startOnly = false;
+
     std::uint32_t AllowedTypes() const noexcept {
         return deny ? (midi_ump::AllCategories ^ messages) : messages;
     }

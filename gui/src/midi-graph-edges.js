@@ -29,7 +29,8 @@ export function makeMidiGraphEdges({ reference, routes, portOwner, portById, por
             const types = ruleSummary(route);
             const selected = selectedMidiMessages(route.messages);
             const transport = ['clock', 'start', 'continue', 'stop'].every(type => selected.has(type));
-            const summary = types === 'Note off, Note on' ? 'Notes'
+            const summary = types === 'Clock, Start, Stop' ? 'F8 + Start + Stop'
+                : types === 'Note off, Note on' ? 'Notes'
                 : transport && selected.size === 4 ? 'F8 + transport'
                     : transport && selected.size === 5 && selected.has('songPosition') ? 'F8 + transport + position'
                         : types.length <= 24 ? types : 'Selected types';

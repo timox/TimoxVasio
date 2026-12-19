@@ -62,3 +62,12 @@ test('Mixxx clock configuration supports ASIO alone or ASIO with Link', () => {
         assert.equal(validate(config), true, JSON.stringify(validate.errors));
     }
 });
+
+test('restart interval on one MIDI cable is an optional positive integer', () => {
+    const route = { id: 'pattern', source: 'midi:port:1:usb-keys', destination: 'midi:port:1:usb-synth',
+        messages: ['clock', 'start', 'stop'], startOnly: true, startOnFirstTick: true };
+    for (const ticks of [1, 8, 96, 65535, 0, 0.1, 65536, '8']) {
+        const valid = validate({ virtualPorts: [], routes: [{ ...route, restartTicks: ticks }] });
+        assert.equal(valid, Number.isInteger(ticks) && ticks > 0 && ticks <= 65535);
+    }
+});

@@ -797,7 +797,7 @@ bool testNamedMidiGroups() {
     return true;
 }
 
-bool testMixxxClock(const std::string& mode) {
+bool testMixxxClock(const std::string& mode, bool changeSource = false) {
     gSteadyNs = 1'000'000'000;
     SimulatedCard card;
     card.Begin(gSteadyNs);
@@ -839,21 +839,36 @@ bool testMixxxClock(const std::string& mode) {
         if (i == 100) CHECK(bay.Apply(snapshot.configuration).success);
         pump(second + i * 1'000'000LL);
     }
-    CHECK(state.sent.size() == 24);
+    CHECK(state.sent.size() == 25 && snapshot.engineClock.transport == "start");
+    CHECK(state.sent[0].second[0] == 0x10FA0000u && state.sentAt[0] == 0);
+    CHECK(state.sentAt[1] == second + 3'000'000);
     for (int i = 0; i < 24; ++i) {
-        CHECK(state.sent[i].second[0] == 0x10F80000u);
-        if (i) CHECK(std::abs(state.sentAt[i] - (second + i * interval / 24)) < 12'000);
+        CHECK(state.sent[i + 1].second[0] == 0x10F80000u);
+        if (i) CHECK(std::abs(state.sentAt[i + 1] - (second + i * interval / 24)) < 12'000);
+    }
+    if (changeSource) {
+        CHECK(bay.SetEngineClock({}, "", mode + ":midi:port:1:usb-keys").success);
+        CHECK(state.sent.size() == 25 && bay.Snapshot().engineClock.running);
+        CHECK(bay.SetEngineClock({}, "", "").success);
+        CHECK(state.sent.size() == 26 && state.sent.back().second.front() == 0x10FC0000);
+        CHECK(!bay.Snapshot().engineClock.running);
+        return true;
     }
     const auto third = second + interval;
+    CHECK(bay.SetEngineClock({}, "start").success);
+    CHECK(state.sent.size() == 25);
     state.handler(keys, &beat, 1, third);
     pump(third);
+    CHECK(state.sent.size() >= 28 && state.sent[25].second[0] == 0x10FC0000u);
+    CHECK(state.sent[26].second[0] == 0x10FA0000u && state.sent[27].second[0] == 0x10F80000u);
     const auto before = state.sent.size();
     pump(third + 250'000'000);
     CHECK(state.sent.size() <= before + 2);
     for (auto i = before; i < state.sent.size(); ++i) CHECK(state.sentAt[i] >= gSteadyNs);
-    const auto stalled = state.sent.size();
+    const auto stalled = state.sent.size() + 1;
     pump(third + 2 * interval);
     CHECK(!bay.Snapshot().engineClock.running && state.sent.size() == stalled);
+    CHECK(state.sent.back().second[0] == 0x10FC0000u && bay.Snapshot().engineClock.transport == "stop");
     card.timebase.End();
     state.handler(keys, &beat, 1, gSteadyNs);
     bay.PumpClock(gSteadyNs);
@@ -864,6 +879,17 @@ bool testMixxxClock(const std::string& mode) {
     card.Begin(gSteadyNs);
     pump(gSteadyNs + 5'000'000);
     CHECK(state.sent.size() == stalled);
+    const auto restart = gSteadyNs + interval;
+    state.handler(keys, &beat, 1, restart);
+    pump(restart);
+    CHECK(state.sent.size() > stalled && state.sent[stalled].second[0] == 0x10FA0000u);
+    card.timebase.End();
+    bay.PumpClock(gSteadyNs);
+    CHECK(state.sent.back().second[0] == 0x10FC0000u);
+    const auto stopped = state.sent.size();
+    bay.PumpClock(gSteadyNs);
+    CHECK(state.sent.size() == stopped);
+    CHECK(!bay.SetEngineClock({}, "start").success);
     CHECK(bay.SetEngineClock({}, "", "").success);
     CHECK(!bay.Snapshot().engineClock.running);
     return true;
@@ -1568,14 +1594,138 @@ bool testExistingPortsOnly() {
 #include <semaphore>
 #include "midi_fanout.inl"
 #endif
+bool testPatternRestart() {
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    MidiPatchbay bay(std::make_unique<FakeBackend>(state), tempStore("cycle.json"));
+    CHECK(bay.Start().success);
+    MidiPatchbayConfiguration config;
+    config.routes.push_back({"pattern", "midi:port:1:usb-keys", "midi:port:2:usb-multi"});
+    config.routes.push_back({"normal", "midi:port:1:usb-keys", "midi:port:1:usb-synth"});
+    auto& route = config.routes[0];
+    route.restartTicks = 96;
+    CHECK(bay.Apply(config).success);
+    const auto source = cookieOf(state, "usb-keys"), multi = cookieOf(state, "usb-multi");
+    const auto emit = [&](std::uint32_t word) { state.handler(source, &word, 1, 0); };
+    const auto tick = [&] { emit(0x10F80000); };
+    for (int i = 0; i < 100; ++i) tick();
+    CHECK(state.sent.size() == 200);
+    emit(0x10FA0000);
+    for (int i = 0; i < 96; ++i) {
+        if (i == 42) bay.Refresh(false, std::set<std::string>{"sent:midi:port:2:usb-multi"});
+        tick();
+    }
+    CHECK(state.sent.size() == 394);
+    state.sent.clear();
+    tick();
+    std::vector<std::uint32_t> pattern, normal;
+    for (const auto& packet : state.sent)
+        (packet.first == multi ? pattern : normal).push_back(packet.second.front());
+    CHECK((pattern == std::vector<std::uint32_t>{0x11FC0000, 0x11FA0000, 0x11F80000}));
+    CHECK((normal == std::vector<std::uint32_t>{0x10F80000}));
+    emit(0x10FC0000);
+    state.sent.clear();
+    for (int i = 0; i < 100; ++i) tick();
+    CHECK(state.sent.size() == 200);
+    route.restartTicks = 8;
+    route.startOnFirstTick = route.startOnly = true;
+    std::string error;
+    MidiPatchbayConfiguration decoded;
+    const auto json = midi_patchbay_json::Encode(config);
+    CHECK(midi_patchbay_json::Decode(json, decoded, error));
+    CHECK(midi_patchbay_json::Encode(decoded) == json);
+    CHECK(bay.Apply(decoded).success);
+    state.sent.clear();
+    for (int i = 0; i < 17; ++i) {
+        if (i == 3) emit(0x20903C60);
+        tick();
+    }
+    pattern.clear();
+    for (const auto& packet : state.sent)
+        if (packet.first == multi) pattern.push_back(packet.second.front());
+    CHECK(pattern.size() == 21 && pattern[0] == 0x11FA0000 && pattern[10] == 0x11FA0000 &&
+          pattern[19] == 0x11FA0000 && pattern[20] == 0x11F80000);
+    emit(0x10FC0000);
+    state.sent.clear();
+    for (int i = 0; i < 9; ++i) tick();
+    CHECK(state.sent.size() == 18);
+    route.restartTicks = 65536;
+    CHECK(!bay.Apply(config).success);
+    route.restartTicks = 8;
+    route.messages = midi_ump::Clock;
+    CHECK(!bay.Apply(config).success);
+    return true;
+}
+
+#ifdef TIMOX_FANOUT_TEST
+bool testMixxxWorkerStop(bool shutdown) {
+    gSteadyNs = 1'000'000'000;
+    SimulatedCard card;
+    card.Begin(gSteadyNs);
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    MidiPatchbay bay(std::make_unique<DeadlineBackend>(state), tempStore("mixxx-worker.json"));
+    bay.SetTimeSourcesForTesting(fakeSteadyNs, fakeUnixMs);
+    bay.SetTimebaseForTesting(&card.timebase);
+    CHECK(bay.Start().success);
+    MidiPatchbayConfiguration config;
+    config.routes.push_back({"clock", "midi:clock:engine", "midi:port:1:usb-synth"});
+    config.engineClockMode = "mixxx";
+    config.engineClockSource = "midi:port:1:usb-keys";
+    CHECK(bay.Apply(config).success);
+    const auto source = cookieOf(state, "usb-keys");
+    const std::uint32_t beat = 0x209F3264u;
+    state.handler(source, &beat, 1, gSteadyNs);
+    bay.PumpClock(gSteadyNs);
+    gSteadyNs += 500'000'000;
+    card.Advance(gSteadyNs);
+    state.handler(source, &beat, 1, gSteadyNs);
+    bay.PumpClock(gSteadyNs);
+    for (int i = 0; i < 500 && bay.Snapshot().routes.front().forwarded < 2; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    if (shutdown) {
+        bay.Stop();
+        bay.Stop();
+    } else {
+        CHECK(bay.Apply(MidiPatchbayConfiguration{}).success);
+    }
+    CHECK(state.sent.size() == 3 && state.sent.front().second.front() == 0x10FA0000 &&
+          state.sent.back().second.front() == 0x10FC0000);
+    return true;
+}
+
+bool testPatternWorker() {
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    MidiPatchbay bay(std::make_unique<DeadlineBackend>(state), tempStore("pattern-worker.json"));
+    CHECK(bay.Start().success);
+    MidiPatchbayConfiguration config;
+    config.routes.push_back({"cycle", "midi:port:1:usb-keys", "midi:port:1:usb-synth"});
+    config.routes[0].restartTicks = 8;
+    config.routes[0].startOnFirstTick = true;
+    CHECK(bay.Apply(config).success);
+    const auto source = cookieOf(state, "usb-keys");
+    const std::uint32_t word = 0x10F80000;
+    for (int i = 0; i < 9; ++i) state.handler(source, &word, 1, 0);
+    for (int i = 0; i < 500 && bay.Snapshot().routes.front().forwarded < 9; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    bay.Stop();
+    CHECK(state.sent.size() == 12 && state.sent[0].second.front() == 0x10FA0000);
+    CHECK(state.sent[9].second.front() == 0x10FC0000 && state.sent[10].second.front() == 0x10FA0000 &&
+          state.sent[11].second.front() == word);
+    return true;
+}
+#endif
+
 int main(int argc, char** argv) {
 #ifdef TIMOX_FANOUT_TEST
-    if (!testOutputDeadlines()) return 1;
+    if (!testMixxxWorkerStop(true) || !testMixxxWorkerStop(false) || !testPatternWorker() || !testOutputDeadlines()) return 1;
     if (!testHeldEndpoint(0, true) || !testHeldEndpoint(10) || !testHeldEndpoint(100)) return 1;
     if (argc == 2 && std::string(argv[1]) == "--fanout") return fanoutExperiment() ? 0 : 1;
 #endif
     bool ok = true;
     ok &= testVirtualMidiShutdown();
+    ok &= testPatternRestart();
     ok &= testRouteActions();
     ok &= testBidirectionalApplicationDevice();
     ok &= testExistingPortsOnly();
@@ -1594,6 +1744,7 @@ int main(int argc, char** argv) {
     ok &= testClockProbe();
     ok &= testNamedMidiGroups();
     ok &= testMixxxClock("mixxx");
+    ok &= testMixxxClock("mixxx", true);
 #ifdef TIMOX_TEST_MIDI_LINK
     ok &= testMixxxClock("mixxx-sync");
     ok &= testIntegratedLinkModes();

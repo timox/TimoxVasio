@@ -390,6 +390,18 @@
           "default": 0,
           "description": "Semitones applied to note numbers; notes moved out of 0..127 are dropped."
         },
+        "restartTicks": {
+          "type": "integer", "minimum": 1, "maximum": 65535,
+          "description": "Optional route-local Stop and Start before the next F8 following each N clocks. Requires Clock, Start and Stop to pass."
+        },
+        "startOnly": {
+          "type": "boolean", "default": false,
+          "description": "With restartTicks, send Start alone at each boundary instead of Stop then Start."
+        },
+        "startOnFirstTick": {
+          "type": "boolean", "default": false,
+          "description": "With restartTicks, generate Start on the first clock if no Start arrived. An explicit Stop disarms until Start."
+        },
         "reclock": {
           "type": "boolean",
           "default": false,

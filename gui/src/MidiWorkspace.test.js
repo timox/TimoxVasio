@@ -999,3 +999,62 @@ test('two incoming tempos remain independent when only Renoise feeds the TD-3', 
         expect(globalThis.__midiFlow.edges[0]).toMatchObject({ source: 'midi-group:' + source, target: 'midi-device:usb' });
     } finally { await view.unmount(); }
 });
+
+test.each([true, false])('Mixxx transport is optional per new destination (%s)', async transport => {
+    const state = document_({ virtualPorts: [], routes: [] }, {
+        referenceClock: { source: 'asio' },
+        engineClock: { mode: 'mixxx', source: 'midi:port:1:timox-bridge', running: true, bpm: 125 }
+    });
+    state.ports.push({ id: 'midi:clock:engine', kind: 'engineClock', source: true, online: true });
+    const api = fakeApi(state);
+    const view = await mount(api);
+    try {
+        const node = view.container.querySelector('[data-flow-node="midi-clock-block"]');
+        await choose(node, 'Restart patterns on next Mixxx beat');
+        expect(api.setMidiClock).toHaveBeenCalledWith({ transport: 'start' });
+        await choose(node, 'Clock outputs…');
+        const dialog = within(document.querySelector('[role="dialog"]'));
+        const box = dialog.getByRole('checkbox', { name: /Send Start on beat lock/ });
+        expect(box.checked).toBe(true);
+        if (!transport) await act(async () => box.click());
+        await act(async () => dialog.getByRole('checkbox', { name: /UM-ONE Out/ }).click());
+        await act(async () => dialogButton('Route engine clock').click());
+        expect(api.replaceMidiConfiguration.mock.calls[0][0].routes[0]).toMatchObject({
+            source: 'midi:clock:engine', destination: 'midi:port:2:usb',
+            messages: transport ? ['clock', 'start', 'stop'] : ['clock']
+        });
+    } finally { await view.unmount(); }
+});
+
+test('pattern restart splits only the displayed cable and edits its one underlying route', async () => {
+    const route = { id: 'pattern', source: 'midi:port:1:usb', destination: 'midi:port:2:usb', messages: ['clock'] };
+    const api = fakeApi(document_({ virtualPorts: [], routes: [route] }));
+    const view = await mount(api);
+    try {
+        await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
+        await choose(view.container.querySelector('[data-flow-edge="route:pattern"]'), 'Add pattern restart…');
+        const dialog = within(getByRole(document.body, 'dialog', { name: 'MIDI connection properties' }));
+        const save = dialog.getByRole('button', { name: 'Save' });
+        expect(save.disabled).toBe(true);
+        await act(async () => dialog.getByRole('button', { name: 'Clock + Start + Stop' }).click());
+        const ticks = dialog.getByRole('spinbutton', { name: 'Every N ticks' });
+        expect(ticks.value).toBe('96');
+        await act(async () => Simulate.change(ticks, { target: { value: '8' } }));
+        await act(async () => Simulate.change(dialog.getByRole('combobox', { name: /Count from/ }), { target: { value: 'first' } }));
+        await act(async () => Simulate.change(dialog.getByRole('combobox', { name: /Send at each/ }), { target: { value: 'start' } }));
+        await act(async () => save.click());
+        expect(api.replaceMidiConfiguration).toHaveBeenCalledWith(expect.objectContaining({ routes: [
+            expect.objectContaining({ restartTicks: 8, startOnFirstTick: true, startOnly: true })
+        ] }));
+        expect(globalThis.__midiFlow.edges).toHaveLength(2);
+        await choose(view.container.querySelector('[data-flow-node="restart:pattern"]'), 'Edit pattern restart…');
+        await act(async () => dialogButton('Save').click());
+        expect(api.replaceMidiConfiguration).toHaveBeenLastCalledWith(expect.objectContaining({ routes: [
+            expect.objectContaining({ restartTicks: 8, startOnFirstTick: true, startOnly: true })
+        ] }));
+        await choose(view.container.querySelector('[data-flow-edge="restart:pattern"]'), 'Connection properties…');
+        await act(async () => getByRole(document.body, 'checkbox', { name: /Pattern restart on/ }).click());
+        await act(async () => dialogButton('Save').click());
+        expect(globalThis.__midiFlow.edges).toHaveLength(1);
+    } finally { await view.unmount(); }
+});

@@ -110,7 +110,7 @@ bool decodeOptionalNumber(const Json& value, std::optional<std::uint8_t>& result
 
 bool decodeRoute(const Json& item, MidiRoute& route, std::string& error) {
     static const std::set<std::string> allowed{"id", "source", "destination", "enabled",
-        "channels", "messages", "outputChannel", "transpose", "reclock", "action"};
+        "channels", "messages", "outputChannel", "transpose", "reclock", "action", "restartTicks", "startOnFirstTick", "startOnly"};
     if (!item.is_object()) { error = "Each MIDI route must be an object"; return false; }
     for (const auto& entry : item.items())
         if (!allowed.count(entry.key())) { error = "Unknown MIDI route field " + entry.key(); return false; }
@@ -157,6 +157,21 @@ bool decodeRoute(const Json& item, MidiRoute& route, std::string& error) {
         if (!item["reclock"].is_boolean()) { error = "reclock must be a boolean"; return false; }
         route.reclock = item["reclock"].get<bool>();
     }
+    if (item.contains("restartTicks")) {
+        const auto& ticks = item["restartTicks"];
+        if (!ticks.is_number_integer() || ticks < 1 || ticks > 65535) {
+            error = "restartTicks must be an integer from 1 to 65535"; return false;
+        }
+        route.restartTicks = ticks.get<unsigned>();
+    }
+    if (item.contains("startOnly")) {
+        if (!item["startOnly"].is_boolean()) { error = "startOnly must be a boolean"; return false; }
+        route.startOnly = item["startOnly"].get<bool>();
+    }
+    if (item.contains("startOnFirstTick")) {
+        if (!item["startOnFirstTick"].is_boolean()) { error = "startOnFirstTick must be a boolean"; return false; }
+        route.startOnFirstTick = item["startOnFirstTick"].get<bool>();
+    }
     if (item.contains("transpose")) {
         if (!item["transpose"].is_number_integer() || item["transpose"].get<std::int64_t>() < -127 ||
             item["transpose"].get<std::int64_t>() > 127) {
@@ -178,11 +193,15 @@ Json encodeRoute(const MidiRoute& route) {
     }
     for (const auto& category : kCategories)
         if (remaining & category.bit) messages.push_back(category.name);
-    return Json{{"id", route.id}, {"source", route.sourcePortId}, {"destination", route.destinationPortId},
+    Json result{{"id", route.id}, {"source", route.sourcePortId}, {"destination", route.destinationPortId},
         {"enabled", route.enabled}, {"action", route.deny ? "deny" : "allow"},
         {"channels", encodeMask(route.channelMask)}, {"messages", std::move(messages)},
         {"outputChannel", route.outputChannel ? Json(*route.outputChannel + 1) : Json(nullptr)},
         {"transpose", route.transpose}, {"reclock", route.reclock}};
+    if (route.restartTicks) result["restartTicks"] = route.restartTicks;
+    if (route.startOnly) result["startOnly"] = true;
+    if (route.startOnFirstTick) result["startOnFirstTick"] = true;
+    return result;
 }
 
 std::int64_t nowUnixMs() noexcept {
@@ -577,6 +596,30 @@ bool mixxxClock(const std::string& mode) {
     return mode == "mixxx" || mode == "mixxx-sync";
 }
 
+// Updated only by the input callback, before the per-output handoff. One
+// command occupies one slot even at a boundary. Never count wall time.
+struct PatternCycle {
+    static constexpr int waiting = -1, firstTick = -2;
+    const unsigned length;
+    const bool startOnly;
+    std::atomic<int> remaining;
+    explicit PatternCycle(const MidiRoute& route)
+        : length(route.restartTicks), startOnly(route.startOnly), remaining(route.startOnFirstTick ? firstTick : waiting) {}
+    enum class Action { None, Start, Restart };
+    Action advance(std::uint32_t word) noexcept {
+        const auto type = midi_ump::Category(word);
+        if (type == midi_ump::Start) remaining.store(static_cast<int>(length), std::memory_order_relaxed);
+        if (type == midi_ump::Stop) remaining.store(waiting, std::memory_order_relaxed);
+        if (type != midi_ump::Clock) return Action::None;
+        const int left = remaining.load(std::memory_order_relaxed);
+        if (left == waiting) return Action::None;
+        remaining.store((left > 0 ? left : static_cast<int>(length)) - 1, std::memory_order_relaxed);
+        if (left == firstTick) return Action::Start;
+        if (left > 0) return Action::None;
+        return startOnly ? Action::Start : Action::Restart;
+    }
+};
+
 // The input callback publishes just the newest beat. Only PumpClock reads
 // and advances the subdivision, including across routing-table edits.
 struct MixxxClock {
@@ -585,6 +628,7 @@ struct MixxxClock {
     std::int64_t interval = 0;
     std::uint64_t generation = 0;
     int tick = 24;
+    bool resync = false;  // clockMutex_
 };
 }
 
@@ -598,6 +642,7 @@ struct MidiPatchbay::Runtime : std::enable_shared_from_this<Runtime> {
     std::unordered_map<std::uint64_t, std::size_t> sourceIndices;  // by sourceKey(cookie, group)
     std::vector<PortTarget<PortCounters>> targets;                  // by port index
     std::vector<std::shared_ptr<PortCounters>> counters;            // by port index
+    std::vector<std::shared_ptr<PatternCycle>> cycles;
     std::vector<std::string> routeIds;
     std::vector<std::string> portIds;
 #ifdef TIMOX_MIDI_LINK
@@ -627,7 +672,8 @@ struct MidiPatchbay::Output {
         std::int64_t start, deadline, origin;
         std::optional<std::uint64_t> generation;
         std::shared_ptr<std::atomic<std::uint64_t>> corrected;
-        bool measuring, direct;
+        bool measuring, direct, finalStop;
+        PatternCycle::Action action = PatternCycle::Action::None;
     };
     struct Slot { Packet packet{}; std::atomic<bool> ready{false}; };
     static constexpr unsigned capacity = 64;
@@ -680,7 +726,13 @@ struct MidiPatchbay::Output {
         unsigned index = 0;
         for (;;) {
             auto observed = wake.load(std::memory_order_acquire);
-            if (stopped.load()) return;
+            if (stopped.load()) {
+                // A removed destination can still own the outgoing clock's final Stop.
+                for (auto& pending : slots)
+                    if (pending.ready.load(std::memory_order_acquire) && pending.packet.finalStop)
+                        send(pending.packet);
+                return;
+            }
             auto& slot = slots[index % capacity];
             if (!slot.ready.load(std::memory_order_acquire)) {
                 wake.wait(observed, std::memory_order_acquire);
@@ -694,12 +746,26 @@ struct MidiPatchbay::Output {
     }
     void send(const Packet& p) noexcept {
         const auto& runtime = p.runtime;
-        if (!runtime || !runtime->active->load()) return;
+        if (!runtime || (!p.finalStop && !runtime->active->load())) return;
         const auto& target = runtime->targets[p.destination];
         bool valid = p.start > discardThrough;
         if (valid && p.generation) {
             const auto card = owner.timebase_->Current();
             valid = card.referenceRunning && card.generation == *p.generation;
+        }
+        if (valid && p.action != PatternCycle::Action::None) {
+            // Keep the entire sequence on this destination's worker.
+            auto control = p;
+            control.action = PatternCycle::Action::None;
+            control.corrected.reset();
+            control.measuring = control.direct = false;
+            if (p.action == PatternCycle::Action::Restart) {
+                control.words[0] = midi_ump::WithGroup(0x10FC0000u, target.group);
+                send(control);
+            }
+            control.words[0] = midi_ump::WithGroup(0x10FA0000u, target.group);
+            send(control);
+            valid = p.start > discardThrough;
         }
         const auto at = owner.steadyNs_();
         using Result = MidiBackend::OutputResult;
@@ -726,6 +792,7 @@ struct MidiPatchbay::Output {
 class MidiPatchbay::BackendSink final : public MidiOutputSink {
 public:
     bool direct = true;
+    bool finalStop = false;
     std::optional<std::uint64_t> generation;
     std::shared_ptr<std::atomic<std::uint64_t>> corrected;
     const Runtime* runtime_ = nullptr;
@@ -754,18 +821,21 @@ public:
         const auto cookie = targets_[destinationIndex].cookie;
         auto deadline = atHostNs_;
         const bool synchronized = !bridgePorts_ || (destinationIndex < bridgePorts_->size() && (*bridgePorts_)[destinationIndex]);
-        if (bridgePorts_ && synchronized && !event_) return false;
+        // An immediate Stop must still reach a synchronized output after ASIO disappears.
+        if (bridgePorts_ && synchronized && !event_ && midi_ump::Category(message[0]) != midi_ump::Stop) return false;
         if (event_ && synchronized) {
             const auto mapping = timebase_->Current();
             if (!mapping.referenceRunning || mapping.generation != event_->generation) return false;
             deadline = mapping.HostNs(event_->frame / mapping.nominalRate);
             if (deadline <= steadyNs_ && atHostNs_ == 0) deadline = 0;
         }
+        const auto action = runtime_ && !runtime_->cycles.empty() && runtime_->cycles[routeIndex]
+            ? runtime_->cycles[routeIndex]->advance(message[0]) : PatternCycle::Action::None;
         const bool measuring = probe_ && isClockTick(message[0]) && probe_->active(steadyNs_);
         if (runtime_ && !runtime_->outputs.empty()) {
             const auto output = runtime_->outputs[destinationIndex].lock();
             Output::Packet p{runtime_->shared_from_this(), {}, count, routeIndex, source_, destinationIndex,
-                original_, steadyNs_, deadline, origin_, {}, corrected, measuring, direct};
+                original_, steadyNs_, deadline, origin_, {}, corrected, measuring, direct, finalStop, action};
             if (event_ && synchronized) p.generation = event_->generation;
             else if (generation) p.generation = generation;
             std::copy_n(message, count, p.words.begin());
@@ -776,6 +846,19 @@ public:
             }
             // The consumer records forwarding only after the actual backend call.
             return false;
+        }
+        if (action != PatternCycle::Action::None) {
+            const auto control = [&](std::uint32_t status) {
+                const auto word = midi_ump::WithGroup(status, targets_[destinationIndex].group);
+                if (backend_.SendOutput(cookie, &word, 1, deadline) != MidiBackend::OutputResult::Sent) {
+                    targets_[destinationIndex].counters->refused.fetch_add(1, std::memory_order_relaxed);
+                    return;
+                }
+                for (auto* c : {targets_[destinationIndex].counters, targets_[destinationIndex].boundCounters})
+                    if (c) c->Sent(&word, 1, time_ ? time_() : steadyNs_, unixMs_, deadline);
+            };
+            if (action == PatternCycle::Action::Restart) control(0x10FC0000u);
+            control(0x10FA0000u);
         }
         const auto submission = time_ ? time_() : steadyNs_;
         const bool sent = deadline > 0 ? backend_.SendAt(cookie, message, count, deadline)
@@ -938,6 +1021,12 @@ bool MidiPatchbay::Validate(const MidiPatchbayConfiguration& configuration, std:
     }
     for (const auto& route : configuration.routes) {
         if (!MidiRoutingGraph::ValidateRoute(route, error)) return false;
+        constexpr auto required = midi_ump::Clock | midi_ump::Start | midi_ump::Stop;
+        if (((route.startOnFirstTick || route.startOnly) && !route.restartTicks) || route.restartTicks > 65535 ||
+            (route.restartTicks && (route.AllowedTypes() & required) != required)) {
+            error = "Pattern restart requires Clock, Start and Stop and a tick interval (1–65535)";
+            return false;
+        }
         if (!routeIds.insert(route.id).second) { error = "Duplicate MIDI route id " + route.id; return false; }
         if (route.destinationPortId == kEngineClockPort) {
             error = "MIDI route " + route.id + " cannot send to the engine clock";
@@ -1080,9 +1169,13 @@ void MidiPatchbay::Stop(const MidiProgress& progress) noexcept {
         clockThreadWake_.notify_all();
         clockThread_.join();
     }
-    { std::lock_guard<std::mutex> clockLock(clockMutex_); clockRunning_ = false; }
     std::lock_guard<std::mutex> lock(controlMutex_);
     {
+        std::lock_guard<std::mutex> clockLock(clockMutex_);
+        if (runtime_ && runtime_->mixxx && clockTransport_ == "start")
+            EmitEngineClock(*runtime_, 0x10FC0000u, 0, true);
+        clockRunning_ = false;
+        clockTransport_.clear();
         std::lock_guard<std::mutex> runtimeLock(runtimeMutex_);
         if (runtime_) runtime_->active->store(false);
         runtime_.reset();
@@ -1323,6 +1416,24 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
     for (const auto& binding : runtime->bridgeSources)
         runtime->targets[binding.second].boundCounters = runtime->counters[binding.first].get();
     for (const auto& route : configuration.routes) runtime->routeIds.push_back(route.id);
+    for (std::size_t i = 0; i < routes.size(); ++i) {
+        const auto& route = routes[i];
+        if (!route.enabled || !route.restartTicks) continue;
+        if (runtime->cycles.empty()) runtime->cycles.resize(routes.size());
+        auto& cycle = runtime->cycles[i];
+        if (runtime_ && !runtime_->cycles.empty()) {
+            for (std::size_t j = 0; j < configuration_.routes.size(); ++j) {
+                const auto& old = configuration_.routes[j];
+                if (old.id == route.id && old.sourcePortId == route.sourcePortId &&
+                    old.destinationPortId == route.destinationPortId && old.restartTicks == route.restartTicks &&
+                    old.startOnFirstTick == route.startOnFirstTick && old.startOnly == route.startOnly) {
+                    cycle = runtime_->cycles[j];
+                    break;
+                }
+            }
+        }
+        if (!cycle) cycle = std::make_shared<PatternCycle>(route);
+    }
     runtime->portIds = ports;
     if (mixxxClock(configuration.engineClockMode) || configuration.engineClockMode == "midi-clock" || configuration.engineClockMode == "mixxx-link") {
         const auto source = std::find(ports.begin(), ports.end(), configuration.engineClockSource);
@@ -1391,11 +1502,22 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
     }
     std::shared_ptr<const Runtime> previous;
     {
-        std::lock_guard<std::mutex> runtimeLock(runtimeMutex_);
-        previous = std::move(runtime_);
-        if (previous && onlyMonitorsChanged) runtime->active = previous->active;
-        else if (previous) previous->active->store(false);
-        runtime_ = std::move(runtime);
+        std::lock_guard<std::mutex> clockLock(clockMutex_);
+        if (!sameClock && runtime_ && runtime_->mixxx && clockTransport_ == "start")
+            EmitEngineClock(*runtime_, 0x10FC0000u, 0, true);
+        {
+            std::lock_guard<std::mutex> runtimeLock(runtimeMutex_);
+            previous = std::move(runtime_);
+            if (previous && onlyMonitorsChanged) runtime->active = previous->active;
+            else if (previous) previous->active->store(false);
+            runtime_ = std::move(runtime);
+        }
+        if (!sameClock) {
+            clockRunning_ = false;
+            clockTransport_.clear();
+            clockWaiting_ = false;
+        }
+        if (!sameClock || !mixxxClock(configuration.engineClockMode)) clockBpm_ = configuration.engineClockBpm;
     }
     for (auto& entry : outputs_) if (!outputs.count(entry.first)) entry.second->stop();
     outputs_ = std::move(outputs);
@@ -1405,15 +1527,6 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
     }
     connections_ = std::move(next);
     endpointErrors_ = std::move(errors);
-    {
-        std::lock_guard<std::mutex> clockLock(clockMutex_);
-        if (!sameClock) {
-            clockRunning_ = false;
-            clockTransport_.clear();
-            clockWaiting_ = false;
-        }
-        if (!sameClock || !mixxxClock(configuration.engineClockMode)) clockBpm_ = configuration.engineClockBpm;
-    }
     configuration_ = configuration;
     if (!sameClock || (configuration.engineClockMode != "midi-clock" && configuration.engineClockMode != "midi-learn")) {
         externalClockTransport_.store(TransportNone, std::memory_order_relaxed);
@@ -1563,12 +1676,13 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
     if (runtime.bridgeEnabled && alias != runtime.bridgeSources.end()) sendTick(alias->second);
 }
 
-void MidiPatchbay::EmitEngineClock(const Runtime& runtime, std::uint32_t word, std::int64_t atHostNs) noexcept {
+void MidiPatchbay::EmitEngineClock(const Runtime& runtime, std::uint32_t word, std::int64_t atHostNs, bool finalStop) noexcept {
     const auto steady = steadyNs_();
     const auto mapping = timebase_->Current();
     const FrameEvent event{std::round(mapping.CardSeconds(atHostNs > 0 ? atHostNs : steady) * mapping.nominalRate), mapping.generation};
     BackendSink sink(*backend_, runtime.targets, steady, unixMs_(), atHostNs, timebase_,
-        runtime.bridgeEnabled && mapping.referenceRunning ? &event : nullptr, &runtime.bridgePorts);
+        !finalStop && runtime.bridgeEnabled && mapping.referenceRunning ? &event : nullptr, &runtime.bridgePorts);
+    sink.finalStop = finalStop;
     sink.measure(runtime, word, runtime.engineClockIndex, steadyNs_);
     runtime.graph->Process(runtime.engineClockIndex, &word, 1, sink);
     activityChanged_.store(true, std::memory_order_relaxed);
@@ -1588,7 +1702,18 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
         auto& clock = *runtime->mixxx;
         const auto beat = clock.incoming.load(std::memory_order_relaxed);
         const bool asio = mapping.referenceRunning && mapping.source == AudioTimebaseSource::Asio;
+        // MIDI for light has no playhead. One transport run per uninterrupted
+        // beat train, without guessing a song position or replaying old ticks.
+        const auto stop = [&] {
+            if (clockTransport_ == "start") {
+                EmitEngineClock(*runtime, 0x10FC0000u, 0);
+                clockTransport_ = "stop";
+            }
+            clockRunning_ = false;
+            clock.resync = false;
+        };
         if (clock.generation != mapping.generation || !asio) {
+            stop();
             clock.generation = mapping.generation;
             clock.tick = 24; // never replay a subdivision after an audio restart
         }
@@ -1609,9 +1734,12 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
                 }
             }
         }
-        clockRunning_ = clock.interval && hostNs - clock.beat < clock.interval * 3 / 2;
         clockWaiting_ = !asio;
-        if (!clockRunning_ || !asio || clock.tick == 24) return;
+        if (!asio || !clock.interval || hostNs - clock.beat >= clock.interval * 3 / 2) {
+            stop();
+            return;
+        }
+        if (clock.tick == 24) return;
         const double start = mapping.CardSeconds(clock.beat);
         const double step = (mapping.CardSeconds(clock.beat + clock.interval) - start) / 24.0;
         // A new beat owns exactly one quarter note. Skip expired ticks in
@@ -1619,11 +1747,21 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
         const auto elapsed = hostNs - clock.beat;
         if (elapsed > clock.interval / 48)
             clock.tick = std::max(clock.tick, static_cast<int>((elapsed * 24 + clock.interval - 1) / clock.interval));
+        if (clock.resync && clock.tick == 0) stop();
+        if (!clockRunning_ && clock.tick != 0) return; // enter on a beat, never mid-quarter
         while (clock.tick < 24) {
             const auto frame = std::round((start + clock.tick * step) * mapping.nominalRate);
             const auto at = mapping.HostNs(frame / mapping.nominalRate);
             if (at > hostNs + kLookaheadNs) break;
-            EmitEngineClock(*runtime, 0x10F80000u, at > hostNs ? at : 0);
+            const bool starting = !clockRunning_;
+            if (starting) {
+                EmitEngineClock(*runtime, 0x10FA0000u, 0);
+                clockTransport_ = "start";
+                clockRunning_ = true;
+            }
+            // Same Start-to-first-clock separation as the manual clock. All
+            // subsequent ticks stay on the original ASIO grid.
+            EmitEngineClock(*runtime, 0x10F80000u, starting ? hostNs + 1'000'000 : (at > hostNs ? at : 0));
             ++clockTicks_;
             ++clock.tick;
         }
@@ -1730,11 +1868,13 @@ MidiApplyResult MidiPatchbay::SetEngineClock(std::optional<double> bpm, const st
         externalClockPreviousTickNs_.store(0, std::memory_order_relaxed);
         externalClockBpm_.store(0, std::memory_order_relaxed);
         externalClockRunning_.store(false, std::memory_order_relaxed);
-        {
-            std::lock_guard<std::mutex> clockLock(clockMutex_);
-            clockRunning_ = false;
-            clockTransport_ = "";
-        }
+        return {true, {}};
+    }
+    if (mixxxClock(configuration_.engineClockMode) && !bpm && transport == "start") {
+        std::lock_guard<std::mutex> clockLock(clockMutex_);
+        if (!runtime_ || !runtime_->mixxx || !clockRunning_)
+            return {false, "Wait for Mixxx beats and ASIO before restarting the pattern"};
+        runtime_->mixxx->resync = true;
         return {true, {}};
     }
     if (mixxxClock(configuration_.engineClockMode) && (bpm || !transport.empty()))
