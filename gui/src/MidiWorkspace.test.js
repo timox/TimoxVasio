@@ -152,7 +152,7 @@ test('drawing a cable creates a MIDI route and its context menu deletes it', asy
         const edge = view.container.querySelector(`[data-flow-edge="route:${sent.routes[0].id}"]`);
         expect(edge).not.toBeNull();
         expect(globalThis.__midiFlow.edges[0]).toMatchObject({
-            type: 'circuit', data: { routeType: 'midi', label: 'MIDI' }
+            type: 'circuit', data: { routeType: 'midi', label: 'All messages' }
         });
         await act(async () => Simulate.click(edge));
         expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -180,6 +180,10 @@ test('a connection can filter individual MIDI 1.0 messages and source channels',
         expect(dialog.getByRole('checkbox', { name: 'Note off' }).checked).toBe(true);
         expect(dialog.getByRole('checkbox', { name: 'Start' }).checked).toBe(true);
         expect(dialog.getByRole('checkbox', { name: 'NRPN' }).checked).toBe(false);
+        await act(async () => dialog.getByRole('button', { name: 'Clock + transport + position' }).click());
+        for (const name of ['Clock', 'Start', 'Continue', 'Stop', 'Song position'])
+            expect(dialog.getByRole('checkbox', { name }).checked).toBe(true);
+        expect(dialog.getByRole('checkbox', { name: 'Note off' }).checked).toBe(false);
         await act(async () => dialog.getByRole('button', { name: 'Clear message selection' }).click());
         expect(dialog.getByRole('button', { name: 'Save' }).disabled).toBe(true);
         await act(async () => dialog.getByRole('checkbox', { name: 'Clock' }).click());
@@ -206,7 +210,7 @@ test('cable appearance follows its source palette without rewriting the MIDI rou
         await act(async () => Simulate.change(cableForm.getByRole('combobox', { name: /Cable color/ }), { target: { value: '2' } }));
         await act(async () => Simulate.submit(cableForm.getByRole('button', { name: 'Save appearance' }).closest('form')));
         expect(globalThis.__midiFlow.edges[0]).toMatchObject({
-            style: { stroke: 'var(--palette-violet-cable-2)' }, data: { label: 'Notes' }
+            style: { stroke: 'var(--palette-violet-cable-2)' }, data: { label: 'Notes · All messages' }
         });
         const endpoint = getByRole(view.container, 'group', { name: 'MIDI device UM-ONE' });
         await choose(endpoint, 'Appearance…');
@@ -217,7 +221,7 @@ test('cable appearance follows its source palette without rewriting the MIDI rou
         await act(async () => Simulate.submit(blockForm.getByRole('button', { name: 'Save appearance' }).closest('form')));
         expect(within(endpoint).getByText('Passthru')).toBeTruthy();
         expect(globalThis.__midiFlow.edges[0]).toMatchObject({
-            style: { stroke: 'var(--palette-amber-cable-2)' }, data: { label: 'Notes', outgoingStyle: 'straight' }
+            style: { stroke: 'var(--palette-amber-cable-2)' }, data: { label: 'Notes · All messages', outgoingStyle: 'straight' }
         });
         expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
     } finally { await view.unmount(); }
@@ -827,7 +831,7 @@ test('a direct clock cannot double an engine clock already sent to the same hard
     } finally { await view.unmount(); }
 });
 
-test('named groups stay on TimoxVasio and a Beat does not require F8', async () => {
+test('each TimoxVasio group has its own block and a Beat does not require F8', async () => {
     const state = document_({ virtualPorts: [], routes: [] }, { supportsMidiGroups: true });
     const main = state.ports.find(p => p.endpointId === 'timox-bridge');
     main.group = 1;
@@ -842,8 +846,10 @@ test('named groups stay on TimoxVasio and a Beat does not require F8', async () 
     const view = await mount(api);
     try {
         const router = view.container.querySelector('[data-flow-node="midi-router"]');
-        expect(router.textContent).toContain('MIDI for light · Beat');
-        expect(router.textContent).toContain('Mixxx');
+        expect(router.textContent).not.toContain('Mixxx');
+        const mixxx = view.container.querySelector('[data-flow-node="midi-group:midi:port:2:timox-bridge"]');
+        expect(mixxx.textContent).toContain('MIDI for light · Beat');
+        expect(mixxx.textContent).toContain('Mixxx · Group 2');
         await choose(router, 'MIDI ports and groups…');
         const dialog = within(document.querySelector('[role="dialog"]'));
         await act(async () => Simulate.change(dialog.getByRole('textbox'), { target: { value: 'Renoise' } }));
@@ -932,4 +938,64 @@ test('refusals are visible once on the destination of a duplex port', async () =
     try {
         expect(getByText(container, '9 refused').closest('.destination')).toBeTruthy();
     } finally { await unmount(); }
+});
+
+test('Traktor to Renoise connects two groups and independent monitors separate received notes from sent ticks', async () => {
+    const source = 'midi:port:2:timox-bridge', destination = 'midi:port:3:timox-bridge';
+    const state = document_({ virtualPorts: [], routes: [{ id: 'ticks', source, destination, enabled: true }] });
+    const main = state.ports.find(port => port.endpointId === 'timox-bridge');
+    main.group = 1;
+    const target = { ...main, id: destination, group: 3, name: 'TimoxVasio Renoise', sent: 9, refused: 1 };
+    state.ports.push({ ...main, id: source, group: 2, name: 'TimoxVasio Traktor' }, target);
+    const api = fakeApi(state);
+    const sentKey = 'sent:' + destination;
+    api.observeMidi = jest.fn(async ids => ({ ...state, ports: state.ports.map(port => port !== target ? port : {
+        ...target, recentMessages: ids.includes(destination) ? [{ sequence: 1, unixMs: NOW, words: [0x22903c40] }] : [],
+        recentSentMessages: ids.includes(sentKey) ? [0x12fa0000, 0x12f80000, 0x12fb0000, 0x12fc0000]
+            .map((word, i) => ({ sequence: i + 1, unixMs: NOW, words: [word] })) : []
+    }) }));
+    const view = await mount(api);
+    try {
+        expect(globalThis.__midiFlow.edges[0]).toMatchObject({ source: 'midi-group:' + source, target: 'midi-group:' + destination });
+        const block = view.container.querySelector('[data-flow-node="midi-group:' + destination + '"]');
+        await choose(block, 'Monitor sent MIDI…');
+        expect(api.observeMidi).toHaveBeenLastCalledWith([sentKey], { [sentKey]: 0 });
+        await choose(block, 'Monitor incoming MIDI…');
+        expect(api.observeMidi).toHaveBeenLastCalledWith([sentKey, destination], { [sentKey]: 4, [destination]: 0 });
+        const sent = getByRole(view.container, 'table', { name: 'Sent MIDI messages' });
+        expect(sent.textContent).toContain('Timing clock');
+        expect(sent.textContent).not.toContain('Note on');
+        const panel = within(sent.closest('section'));
+        await act(async () => panel.getByRole('checkbox', { name: 'Hide F8 ticks' }).click());
+        expect(sent.textContent).not.toContain('Timing clock');
+        for (const type of ['Start', 'Continue', 'Stop']) expect(sent.textContent).toContain(type);
+        expect(api.observeMidi).toHaveBeenCalledTimes(2);
+        expect(getByRole(view.container, 'table', { name: 'Received MIDI messages' }).textContent).toContain('Note on');
+        expect(view.container.textContent).toContain('9 accepted · 1 refused');
+        await act(async () => getByRole(view.container, 'button', { name: 'Remove sent monitor for TimoxVasio Renoise' }).click());
+        expect(api.observeMidi).toHaveBeenLastCalledWith([destination], { [destination]: 1 });
+    } finally { await view.unmount(); }
+});
+
+test('two incoming tempos remain independent when only Renoise feeds the TD-3', async () => {
+    const source = 'midi:port:3:timox-bridge', destination = 'midi:port:2:usb';
+    const state = document_({ virtualPorts: [], routes: [{ id: 'td', source, destination, enabled: true, reclock: true }] });
+    const main = state.ports.find(port => port.endpointId === 'timox-bridge');
+    main.group = 1;
+    for (const port of state.ports.filter(item => item.endpointId === 'usb')) port.endpointName = 'TD-3-MO';
+    state.ports.push({ ...main, id: 'midi:port:2:timox-bridge', group: 2, name: 'TimoxVasio Traktor',
+        clock: { running: true, bpm: 158 } }, { ...main, id: source, group: 3, name: 'TimoxVasio Renoise',
+        clock: { running: true, bpm: 129.8 } });
+    const view = await mount(fakeApi(state));
+    try {
+        await act(async () => endpointCheckbox(view.container, 'TD-3-MO').click());
+        const traktor = view.container.querySelector('[data-flow-node="midi-group:midi:port:2:timox-bridge"]');
+        const renoise = view.container.querySelector('[data-flow-node="midi-group:midi:port:3:timox-bridge"]');
+        expect(traktor.textContent).toContain('158.0 BPM');
+        expect(renoise.textContent).toContain('129.8 BPM');
+        expect(traktor.textContent).not.toContain('Route source');
+        expect(renoise.textContent).toContain('Route source');
+        expect(globalThis.__midiFlow.edges).toHaveLength(1);
+        expect(globalThis.__midiFlow.edges[0]).toMatchObject({ source: 'midi-group:' + source, target: 'midi-device:usb' });
+    } finally { await view.unmount(); }
 });

@@ -256,10 +256,21 @@ bool testMonitorReceivesClockWithoutRoute() {
     CHECK(patchbay.Apply(configuration, false).success);
     const std::uint32_t note = 0x20903C64u;
     state.handler(cookieOf(state, "usb-keys"), &note, 1, 0);
-    patchbay.Refresh(false, std::set<std::string>{id});
-    CHECK(patchbay.Snapshot().routes.front().forwarded == 1);
+    const std::string destination = "midi:port:1:usb-synth";
+    patchbay.Refresh(false, std::set<std::string>{id, "sent:" + destination});
+    state.handler(cookieOf(state, "usb-keys"), &note, 1, 0);
+    state.rejectSend = true;
+    state.handler(cookieOf(state, "usb-keys"), &note, 1, 0);
+    const auto monitored = patchbay.Snapshot();
+    const auto out = std::find_if(monitored.ports.begin(), monitored.ports.end(),
+        [&](const auto& entry) { return entry.id == destination; });
+    CHECK(out != monitored.ports.end() && out->recentMessages.empty() && out->sent == 2);
+    CHECK(out->recentSentMessages.size() == 1 && out->recentSentMessages.front().words[0] == note);
+    const auto delta = patchbay.Snapshot({{"sent:" + destination, out->recentSentMessages.front().sequence}});
+    for (const auto& entry : delta.ports) CHECK(entry.recentSentMessages.empty());
+    CHECK(patchbay.Snapshot().routes.front().forwarded == 2);
     patchbay.Refresh(false, std::set<std::string>{});
-    CHECK(patchbay.Snapshot().routes.front().forwarded == 1);
+    CHECK(patchbay.Snapshot().routes.front().forwarded == 2);
     CHECK(cookieOf(state, "usb-keys") && !cookieOf(state, "usb-multi"));
     return true;
 }

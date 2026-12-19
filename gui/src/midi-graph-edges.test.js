@@ -23,9 +23,10 @@ test('cables identify filtered messages and avoid inventing clock correction for
     const target = { id: 'synth', kind: 'device', ports: [] };
     const edges = makeMidiGraphEdges({ routes: [
         { id: 'one', source: 'midi:clock:engine', destination: 'out', messages: ['clock'], reclock: true },
+        { id: 'sync', source: 'keys', destination: 'out', messages: ['clock', 'start', 'continue', 'stop', 'songPosition'] },
         { id: 'two', source: 'keys', destination: 'out', action: 'deny', messages: ['clock'] }
     ], portOwner: new Map([['midi:clock:engine', source], ['keys', source], ['out', target]]),
-    portById: new Map(), portLabel: id => id, statusById: { one: { active: true }, two: { active: true } },
+    portById: new Map(), portLabel: id => id, statusById: { sync: { active: true }, one: { active: true }, two: { active: true } },
     observations: {}, now: 0, blocks: {}, cables: { two: { label: 'Synth' } } });
-    expect(edges.map(edge => edge.data.label)).toEqual(['F8 only', 'Synth · Block Clock']);
+    expect(edges.map(edge => edge.data.label)).toEqual(['F8 only', 'F8 + transport + position · Correction off', 'Synth · Block Clock']);
 });

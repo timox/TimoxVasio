@@ -224,7 +224,8 @@ bool matchesLearnBinding(const MidiClockLearnBinding& binding, std::uint32_t wor
 }
 }
 
-struct MidiPatchbay::PortCounters {
+namespace {
+struct MidiMonitorBuffer {
     static constexpr std::size_t kRecentMessages = 64;
     mutable std::mutex messagesMutex;
     std::atomic<bool> monitoring{false};
@@ -251,6 +252,40 @@ struct MidiPatchbay::PortCounters {
         for (auto seq = first; seq < nextMessageSequence; ++seq)
             output.push_back(messages[seq % messages.size()]);
     }
+
+    void Capture(const std::uint32_t* words, std::size_t count, std::int64_t steadyNs, std::int64_t unixMs,
+                 bool fromService, std::optional<double> frame, std::uint64_t generation, bool scheduled = false) noexcept {
+        // A slow reader may miss a display sample but never holds up routing.
+        if (monitoring.load(std::memory_order_acquire)) {
+            std::unique_lock<std::mutex> lock(messagesMutex, std::try_to_lock);
+            if (lock && !messages.empty()) {
+                auto& packet = messages[nextMessageSequence % messages.size()];
+                packet.sequence = nextMessageSequence++;
+                packet.unixMs = unixMs;
+                packet.eventNs = steadyNs;
+                packet.fromService = fromService;
+                packet.frame = frame;
+                packet.scheduled = scheduled;
+                packet.generation = generation;
+                packet.wordCount = static_cast<std::uint8_t>(count);
+                std::copy_n(words, count, packet.words.begin());
+                retained = std::min(retained + 1, messages.size());
+            }
+        }
+    }
+};
+}
+
+struct MidiPatchbay::PortCounters {
+    MidiMonitorBuffer incoming, outgoing;
+
+    void Sent(const std::uint32_t* words, std::size_t count, std::int64_t at, std::int64_t wall, std::int64_t deadline) noexcept {
+        sent.fetch_add(1, std::memory_order_relaxed);
+        lastSentUnixMs.store(wall, std::memory_order_relaxed);
+        if (isClockTick(words[0])) lastClockSentSteadyNs.store(at, std::memory_order_relaxed);
+        outgoing.Capture(words, count, deadline > 0 ? deadline : at, wall, false, std::nullopt, 0, deadline > 0);
+    }
+
     std::atomic<std::uint64_t> received{0};
     std::atomic<std::uint64_t> sent{0}, refused{0};
     std::atomic<std::int64_t> lastReceivedUnixMs{0};
@@ -310,22 +345,7 @@ struct MidiPatchbay::PortCounters {
     // tempo is the tempo the audio hears.
     double Observe(const std::uint32_t* words, std::size_t count, std::int64_t steadyNs, std::int64_t unixMs, double cardSeconds,
                  bool fromService, std::optional<double> frame, std::uint64_t generation) noexcept {
-        // A slow reader may miss a display sample but never holds up routing.
-        if (monitoring.load(std::memory_order_acquire)) {
-            std::unique_lock<std::mutex> lock(messagesMutex, std::try_to_lock);
-            if (lock && !messages.empty()) {
-                auto& packet = messages[nextMessageSequence % messages.size()];
-                packet.sequence = nextMessageSequence++;
-                packet.unixMs = unixMs;
-                packet.eventNs = steadyNs;
-                packet.fromService = fromService;
-                packet.frame = frame;
-                packet.generation = generation;
-                packet.wordCount = static_cast<std::uint8_t>(count);
-                std::copy_n(words, count, packet.words.begin());
-                retained = std::min(retained + 1, messages.size());
-            }
-        }
+        incoming.Capture(words, count, steadyNs, unixMs, fromService, frame, generation);
         const auto word0 = words[0];
         received.fetch_add(1, std::memory_order_relaxed);
         lastReceivedUnixMs.store(unixMs, std::memory_order_relaxed);
@@ -697,9 +717,7 @@ struct MidiPatchbay::Output {
         const auto wall = owner.unixMs_();
         for (auto* counters : {target.counters, target.boundCounters}) {
             if (!counters) continue;
-            counters->sent.fetch_add(1, std::memory_order_relaxed);
-            counters->lastSentUnixMs.store(wall, std::memory_order_relaxed);
-            if (isClockTick(p.words[0])) counters->lastClockSentSteadyNs.store(at, std::memory_order_relaxed);
+            counters->Sent(p.words.data(), p.count, at, wall, p.deadline);
         }
     }
 };
@@ -759,17 +777,14 @@ public:
             // The consumer records forwarding only after the actual backend call.
             return false;
         }
-        const auto submission = measuring ? time_() : 0;
+        const auto submission = time_ ? time_() : steadyNs_;
         const bool sent = deadline > 0 ? backend_.SendAt(cookie, message, count, deadline)
                                         : backend_.Send(cookie, message, count);
         if (measuring) probe_->record({source_, destinationIndex, deadline > 0 ? deadline : submission,
             submission, false, sent, deadline > 0, origin_, routeIndex, time_() - submission});
         if (sent) for (auto* counters : {targets_[destinationIndex].counters, targets_[destinationIndex].boundCounters}) {
             if (!counters) continue;
-            counters->sent.fetch_add(1, std::memory_order_relaxed);
-            counters->lastSentUnixMs.store(unixMs_, std::memory_order_relaxed);
-            // Recognize a clock echoed back by a receiving application.
-            if (isClockTick(message[0])) counters->lastClockSentSteadyNs.store(steadyNs_, std::memory_order_relaxed);
+            counters->Sent(message, count, submission, unixMs_, deadline);
         }
         return sent;
     }
@@ -1301,7 +1316,10 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
         runtime->counters.push_back(counters);
         runtime->targets[i].counters = counters.get();
     }
-    for (auto& entry : counters_) entry.second->SetMonitoring(monitoredPorts_.count(entry.first) != 0);
+    for (auto& entry : counters_) {
+        entry.second->incoming.SetMonitoring(monitoredPorts_.count(entry.first) != 0);
+        entry.second->outgoing.SetMonitoring(monitoredPorts_.count("sent:" + entry.first) != 0);
+    }
     for (const auto& binding : runtime->bridgeSources)
         runtime->targets[binding.second].boundCounters = runtime->counters[binding.first].get();
     for (const auto& route : configuration.routes) runtime->routeIds.push_back(route.id);
@@ -1985,8 +2003,11 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot(const std::map<std::string, std::uin
         status.activeSensing = c.activeSensing.load(std::memory_order_relaxed);
         status.lastActiveSensingUnixMs = c.lastActiveSensingUnixMs.load(std::memory_order_relaxed);
         const auto cursor = after.find(status.id);
-        c.ReadMessages(status.recentMessages, cursor == after.end() ? std::nullopt :
+        c.incoming.ReadMessages(status.recentMessages, cursor == after.end() ? std::nullopt :
             std::optional<std::uint64_t>(cursor->second));
+        const auto sentCursor = after.find("sent:" + status.id);
+        c.outgoing.ReadMessages(status.recentSentMessages, sentCursor == after.end() ? std::nullopt :
+            std::optional<std::uint64_t>(sentCursor->second));
     }
 
     const auto mapping = timebase_->Current();

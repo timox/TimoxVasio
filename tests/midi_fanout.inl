@@ -36,6 +36,7 @@ bool testOutputDeadlines() {
     MidiPatchbayConfiguration config;
     config.routes.push_back({"A", "midi:port:1:usb-keys", "midi:port:1:usb-synth"});
     CHECK(bay.Apply(config).success);
+    bay.Refresh(false, std::set<std::string>{"sent:midi:port:1:usb-synth"});
     const auto source = cookieOf(state, "usb-keys");
     // The worker is 2 ms behind. Even the 1 ms timestamp must reach
     // Windows unchanged, once, in order. Windows decides when it is due.
@@ -43,15 +44,24 @@ bool testOutputDeadlines() {
         0x20903c00, 0x20B04000, 0x20B07800, 0x20B07B00, 0x10FC0000};
     constexpr auto count = std::size(words);
     const std::int64_t times[] = {1'001'000'000, 1'006'000'000, 0};
+    std::atomic<unsigned> calls{0};
+    state.afterSend = [&] { ++calls; };
     for (auto at : times) state.handler(source, words, count, at ? at : 999'000'000);
     const std::uint32_t refusalThenStop[] = {0x20B01301, 0x10FC0000};
     state.handler(source, refusalThenStop, 2, 0);
     const auto limit = steady_clock::now() + seconds(1);
+    // Avoid competing with the non-blocking monitor writer until the final Stop.
+    while (steady_clock::now() < limit && calls.load() < count * std::size(times) + 1)
+        std::this_thread::yield();
     while (steady_clock::now() < limit && bay.Snapshot().routes.front().forwarded < count * std::size(times) + 1)
         std::this_thread::yield();
     const auto snapshot = bay.Snapshot();
     bay.Stop();
     CHECK(findPort(snapshot, "midi:port:1:usb-synth")->refused == 1);
+    const auto& accepted = findPort(snapshot, "midi:port:1:usb-synth")->recentSentMessages;
+    CHECK(accepted.size() >= count * std::size(times));
+    CHECK(accepted.front().scheduled && accepted.front().eventNs == times[0]);
+    for (const auto& packet : accepted) CHECK(packet.words[0] != 0x20B01301);
     CHECK(state.sent.size() == count * std::size(times) + 1);
     CHECK(state.sent.back().second.front() == 0x10FC0000 && state.sentAt.back() == 0);
     for (std::size_t i = 0; i < count * std::size(times); ++i) {

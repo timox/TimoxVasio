@@ -122,6 +122,8 @@ export function midiPortUsageTags(port, midi, monitoredIds = []) {
     const add = (id, label, title, side) => tags.set(id, { id, label, title, side });
     const configuration = midi?.configuration || {};
     const status = new Map((midi?.routes || []).map(route => [route.id, route.active]));
+    if (monitoredIds.includes('sent:' + port.id)) add('sent-monitor', 'Monitor sent',
+        'Shows messages accepted for this destination.', 'destination');
     if (monitoredIds.includes(port.id)) add('monitor', port.open ? 'Timox · Monitor' : 'Monitor requested',
         'Selected in the incoming MIDI monitor. This is observation, not a MIDI route.', 'source');
     for (const route of configuration.routes || []) {
@@ -265,11 +267,17 @@ export const isTimoxPort = port => port.id === TIMOX_PORT || port.endpointId ===
 export function midiMap(ports) {
     const apps = ports.filter(port => isTimoxPort(port) && liveMidiPort(port)).sort((a, b) => a.group - b.group);
     const clock = ports.find(port => port.id === ENGINE_CLOCK_PORT);
-    const router = { id: MIDI_ROUTER_NODE, kind: 'router', label: 'TimoxVasio', online: apps.length > 0, ports: [] };
+    const router = { id: MIDI_ROUTER_NODE, kind: 'router', label: 'TimoxVasio', online: apps.some(app => app.id === TIMOX_PORT), ports: [] };
+    const groups = [router];
     for (const app of apps) {
-        const name = app.id === TIMOX_PORT ? '' : app.name.replace(/^TimoxVasio /, '');
-        if (app.destination) router.ports.push({ id: app.id, name: name || 'To apps', side: 'destination', portRef: app });
-        if (app.source) router.ports.push({ id: app.id, name: name || 'From apps', side: 'source', portRef: app });
+        const primary = app.id === TIMOX_PORT;
+        const name = primary ? 'TimoxVasio' : app.name.replace(/^TimoxVasio /, '');
+        const node = primary ? router : { id: 'midi-group:' + app.id, kind: 'router', online: true, ports: [] };
+        if (!primary) groups.push(node);
+        node.shared = apps.length > 1;
+        node.label = node.shared || !primary ? name + ' · Group ' + app.group : name;
+        if (app.destination) node.ports.push({ id: app.id, name: 'To apps', side: 'destination', portRef: app });
+        if (app.source) node.ports.push({ id: app.id, name: 'From apps', side: 'source', portRef: app });
     }
     if (clock) router.ports.push({ id: clock.id, name: 'Clock out', side: 'source', portRef: clock });
     const devices = new Map();
@@ -283,7 +291,7 @@ export function midiMap(ports) {
         if (port.source) node.ports.push({ id: port.id, name, side: 'source', portRef: port });
         if (port.destination) node.ports.push({ id: port.id, name, side: 'destination', portRef: port });
     }
-    return [router, ...devices.values()];
+    return [...groups, ...devices.values()];
 }
 
 export const actualPort = (bridge, id) => bridge?.ports?.find(port => BRIDGE_PREFIX + port.id === id)?.portId || id;

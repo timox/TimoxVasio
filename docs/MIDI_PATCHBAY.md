@@ -11,7 +11,7 @@ Le moteur relie des ports MIDI 1.0 entre eux, comme un patch bay matériel. Il s
 Pour corriger le tempo reçu, faites un clic droit sur le câble **From apps → TD-3** et choisissez **Turn on clock correction**. **Turn off clock correction** rétablit les impulsions d’origine. La correction conserve les notes, le transport et la destination. Laissez **Clock out** déconnecté pour ce trajet.
 
 1. Dans Renoise, envoyez l’horloge et le transport au port TimoxVasio. Dans **MIDI endpoints**, affichez la TD-3. Réglez-la sur la synchronisation externe correspondant au câble utilisé.
-2. Si **From apps** est déjà relié à l’entrée de la TD-3, gardez ce câble. Clic droit, **Connection properties…**, puis **Clock + transport** pour envoyer les impulsions et les commandes de lecture uniquement. Ce préréglage remplace le filtre du câble. Si vous transmettez aussi des notes, conservez leurs cases cochées. Le générateur **MIDI clock** est indépendant.
+2. Si **From apps** est déjà relié à l’entrée de la TD-3, gardez ce câble. Clic droit, **Connection properties…**, puis **Clock + transport + position** pour envoyer les impulsions et les commandes de lecture uniquement. Ce préréglage remplace le filtre du câble. Si vous transmettez aussi des notes, conservez leurs cases cochées. Le générateur **MIDI clock** est indépendant.
 3. Pour utiliser le générateur, retirez d’abord l’horloge du trajet direct. Reliez **From apps** à **Clock in**, confirmez, puis **Clock out** à l’entrée de la TD-3. Vérifiez le choix du transport. Relancez la lecture depuis Renoise. Aucun retour MIDI depuis la TD-3 n’est nécessaire.
 
 **F8** donne la cadence à 24 impulsions par noire. **Start** (FA) demande un départ au début, **Continue** (FB) une reprise et **Stop** (FC) un arrêt. La lecture démarre à l’impulsion suivante. **Song Position** (F2) transmet une position par unités de six impulsions si le récepteur la prend en charge. Des BPM égaux ne garantissent pas le même pas.
@@ -26,7 +26,7 @@ Les deux délais partent de la première impulsion dont l’intervalle a changé
 
 1. Dans **MIDI**, clic droit sur le bloc **TimoxVasio**, puis **MIDI ports and groups…**. Saisissez `Mixxx` et cliquez sur **Add port**. Le groupe 1 conserve ses connexions. Chaque ajout crée un groupe avec une entrée et une sortie MIDI 1.0 sur le même périphérique, jusqu’à 16 groupes. Cliquez sur **Remove** pour supprimer un port nommé. Les autres groupes conservent leur numéro. Les anciennes applications MIDI peuvent tronquer les noms longs.
 2. Lisez l’avertissement sur le risque de blocage de Windows MIDI Services puis cochez **Enable the TimoxVasio virtual device**. Fermez les applications MIDI, cliquez sur **Restart MIDI module**, puis rouvrez les applications. TimoxVasio mémorise ce choix. Décochez la case puis redémarrez le module pour retirer le périphérique.
-3. Dans Mixxx, envoyez **MIDI for light** vers la sortie du groupe Mixxx et activez **Beat**. Réservez ce port à Mixxx. Dans TimoxVasio, clic droit sur son bloc puis **Monitor TimoxVasio Mixxx…**. Lancez la lecture, puis arrêtez-la.
+3. Dans Mixxx, envoyez **MIDI for light** vers la sortie du groupe Mixxx et activez **Beat**. Réservez ce port à Mixxx. Dans TimoxVasio, clic droit sur son bloc puis **Monitor incoming MIDI…**. Lancez la lecture, puis arrêtez-la.
 4. Le témoin **MIDI for light · Beat** signale un Note On 50 de vélocité 100 reçu dans les 3,5 dernières secondes. Une horloge **F8** peut rester absente. Si seuls les autres messages arrivent, vérifiez le réglage Beat du script. Le témoin identifie le message et son groupe. Une autre application peut envoyer la même note sur ce port.
 
 ## TimoxVasio dans Windows
@@ -91,11 +91,21 @@ Pour simuler une source, choisissez **Clock out · Internal** en mode manuel pui
 
 ### Capture passive
 
+Chaque groupe TimoxVasio a son propre bloc sur la carte et conserve son numéro de port Windows. Le nom est celui que vous avez choisi. Il ne prouve pas quelle application envoie les messages. Par exemple, reliez **Traktor · Group 2 → From apps** à l’entrée de la TD-3 et à **Renoise · Group 3 → To apps**. Les flèches indiquent la direction et chaque câble indique son filtre.
+
+Sur la TD-3, ouvrez **Monitor sent MIDI…** pour voir les paquets après filtrage, transformation et sélection du groupe de destination. **Sent to** affiche uniquement les envois acceptés par l’API MIDI, y compris les envois programmés. L’heure monotone indique la soumission (`submission`) ou l’échéance demandée (`scheduled`). Le périphérique ne confirme pas la réception. Le compteur de refus est distinct des lacunes de l’affichage. Ouvrez aussi **Monitor incoming MIDI…** pour comparer avec les notes émises ou relayées par la TD-3.
+
+Pour synchroniser un séquenceur externe sur une route existante, clic droit sur le câble puis **Connection properties… → Allow only selected messages → Clock + transport + position → Save**. Les ticks F8 donnent la cadence. Start repart du début, Stop arrête, Continue reprend. Pour un déplacement, Song Position Pointer (F2) indique la position par unités de six ticks. La route transmet ces messages si la source les émet. Le récepteur doit les prendre en charge.
+
+**Hide F8 ticks** masque les ticks dans ce moniteur uniquement. Start, Continue, Stop et les autres messages restent visibles. Le filtre d’affichage ne change aucune route.
+
+L’API accepte `monitor=sent:<portId>` et `after=<séquence>:sent:<portId>` pour lire `recentSentMessages`. Cette sélection seule n’ouvre aucune entrée. Les deux sens ont leurs propres numéros de séquence.
+
 Sur une source MIDI 1.0 existante, choisir **Monitor incoming MIDI…** dans le menu contextuel. Le moteur ouvre ou réutilise son entrée. Aucune route, aucun loopback ni aucune horloge audio ne sont nécessaires. Les autres applications peuvent continuer à utiliser le port s’il accepte le partage. Un lien de session indique l’ouverture du port. Il ne permet ni d’attribuer un paquet à un processus, ni de lire les envois privés vers une sortie.
 
 **Show timing** affiche l’horodatage de Windows MIDI Services converti en nanosecondes monotones (`service`) ou, à défaut, l’heure monotone locale de réception (`arrival`). Lorsque la référence audio fonctionne, le moniteur et le bridge partagent la même position arrondie en échantillons et la même génération d’horloge. Comparer les positions au sein d’une même génération. Une ligne groupée affiche l’heure du dernier paquet.
 
-Le moteur conserve 1 024 paquets par port surveillé. La carte demande un abonnement WebSocket à son ouverture. Le moteur regroupe les messages entrants et envoie les mises à jour par événements, même panneau replié. Le changement de sélection du moniteur ouvre ou ferme les ports concernés. **Remove** arrête la surveillance. Le compteur de pertes signale les paquets écrasés entre deux lectures. Il ne détecte pas les pertes en amont du moteur. L’affichage conserve les 1 024 derniers paquets en mémoire et présente initialement 64 lignes.
+Le moteur conserve 1 024 paquets par port et par sens surveillé. La carte demande un abonnement WebSocket à son ouverture. Le moteur regroupe les messages entrants et envoie les mises à jour par événements, même panneau replié. Le changement de sélection du moniteur ouvre ou ferme les ports concernés. **Remove** arrête la surveillance. Le compteur de pertes signale les paquets écrasés entre deux lectures. Il ne détecte pas les pertes en amont du moteur. L’affichage conserve les 1 024 derniers paquets en mémoire et présente initialement 64 lignes.
 
 Pour une lecture incrémentale, utiliser `GET /api/v1/midi?observe=1&monitor=midi:port:1:usb&after=42:midi:port:1:usb`. Répéter ces paramètres pour chaque source. Commencer à zéro puis reprendre au dernier numéro de séquence par port. Sans `after`, chaque port renvoie jusqu’à 64 paquets. La chaîne décimale `eventNs` préserve la précision. Les champs `frame` et `generation` valent `null` en l’absence de référence audio active.
 

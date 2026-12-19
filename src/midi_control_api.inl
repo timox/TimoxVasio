@@ -1,4 +1,17 @@
     static Json midiSnapshotJson(const MidiPatchbaySnapshot& snapshot) {
+        const auto monitorMessages = [](const std::vector<MidiMessageSnapshot>& packets, bool sent) {
+            Json messages = Json::array();
+            for (const auto& message : packets) {
+                const auto source = sent ? (message.scheduled ? "scheduled" : "submission") :
+                    (message.fromService ? "service" : "arrival");
+                messages.push_back({{"sequence", message.sequence}, {"unixMs", message.unixMs},
+                    {"words", std::vector<std::uint32_t>(message.words.begin(), message.words.begin() + message.wordCount)},
+                    {"eventNs", std::to_string(message.eventNs)}, {"timestampSource", source},
+                    {"frame", message.frame ? Json(*message.frame) : Json(nullptr)},
+                    {"generation", message.frame ? Json(message.generation) : Json(nullptr)}});
+            }
+            return messages;
+        };
         Json ports = Json::array();
         for (const auto& port : snapshot.ports)
             ports.push_back({{"id", port.id}, {"name", port.name}, {"kind", port.kind},
@@ -36,12 +49,8 @@
                     {"transportUnixMs", port.transportUnixMs > 0 ? Json(port.transportUnixMs) : Json(nullptr)}}},
                 {"activeSensing", {{"messages", port.activeSensing},
                     {"lastUnixMs", port.lastActiveSensingUnixMs > 0 ? Json(port.lastActiveSensingUnixMs) : Json(nullptr)}}},
-                {"recentMessages", [&] { Json messages = Json::array(); for (const auto& message : port.recentMessages)
-                    messages.push_back({{"sequence", message.sequence}, {"unixMs", message.unixMs}, {"words", std::vector<std::uint32_t>(
-                        message.words.begin(), message.words.begin() + message.wordCount)},
-                        {"eventNs", std::to_string(message.eventNs)}, {"timestampSource", message.fromService ? "service" : "arrival"},
-                        {"frame", message.frame ? Json(*message.frame) : Json(nullptr)},
-                        {"generation", message.frame ? Json(message.generation) : Json(nullptr)}}); return messages; }()},
+                {"recentMessages", monitorMessages(port.recentMessages, false)},
+                {"recentSentMessages", monitorMessages(port.recentSentMessages, true)},
                 {"inputEndpointId", port.inputEndpointId.empty() ? Json(nullptr) : Json(port.inputEndpointId)},
                 {"outputEndpointId", port.outputEndpointId.empty() ? Json(nullptr) : Json(port.outputEndpointId)},
                 {"error", port.error.empty() ? Json(nullptr) : Json(port.error)}});
@@ -138,8 +147,10 @@
         if (trace && !state.clockTrace) json["clockTrace"] = nullptr;
         if (state.clockTrace && (version & 4u)) addInputProbe(json);
         if (state.clockTrace) stream.cursor = state.clockTrace->cursor;
-        for (const auto& port : state.ports)
+        for (const auto& port : state.ports) {
             if (!port.recentMessages.empty()) stream.after[port.id] = port.recentMessages.back().sequence;
+            if (!port.recentSentMessages.empty()) stream.after["sent:" + port.id] = port.recentSentMessages.back().sequence;
+        }
         return json;
     }
 
