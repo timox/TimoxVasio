@@ -78,9 +78,9 @@
   ],
   "release": {
     "channel": "stable",
-    "productVersion": "1.5.12",
-    "guiVersion": "1.5.12",
-    "status": "1.5.12-release",
+    "productVersion": "1.5.13",
+    "guiVersion": "1.5.13",
+    "status": "1.5.13-release",
     "driver": {
       "repository": "timox/TimoxVasio",
       "version": "1.2.9",
@@ -91,7 +91,7 @@
     "engine": {
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "version": "1.5.12",
+      "version": "1.5.13",
       "revision": "49bf01e6be812584ce153ba5c76fc07ea0d26171",
       "apiVersion": "2.0",
       "windowsMidiServices": true
@@ -123,7 +123,7 @@
       "optional": true,
       "defaultSelected": false,
       "executable": "TimoxMidiModule.exe",
-      "version": "1.5.12",
+      "version": "1.5.13",
       "revision": "49bf01e6be812584ce153ba5c76fc07ea0d26171",
       "protocol": 1
     }
