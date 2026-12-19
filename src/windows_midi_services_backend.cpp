@@ -325,16 +325,13 @@ public:
     // and MIDI timestamps count QueryPerformanceCounter ticks, so the
     // conversion is exact; Windows MIDI Services sends the message at that tick.
     bool SendAt(std::uint64_t cookie, const std::uint32_t* words, std::size_t count, std::int64_t hostNs) noexcept override {
-        LARGE_INTEGER frequency{}, now{};
-        if (hostNs <= 0 || !QueryPerformanceFrequency(&frequency) || !QueryPerformanceCounter(&now))
-            return Send(cookie, words, count);
+        if (hostNs <= 0) return Send(cookie, words, count);
+        LARGE_INTEGER frequency{};
+        if (!QueryPerformanceFrequency(&frequency)) return false;
         const auto ticksPerSecond = static_cast<std::uint64_t>(frequency.QuadPart);
         const auto ns = static_cast<std::uint64_t>(hostNs);
         const auto ticks = (ns / 1'000'000'000ull) * ticksPerSecond + (ns % 1'000'000'000ull) * ticksPerSecond / 1'000'000'000ull;
-        if (ticks <= static_cast<std::uint64_t>(now.QuadPart)) {
-            if (count && (words[0] & 0xF0FF0000u) == 0x10F80000u) return false;
-            return Send(cookie, words, count);
-        }
+        if (!ticks) return false;
         return SendWithTimestamp(cookie, words, count, ticks);
     }
 
@@ -418,6 +415,13 @@ private:
             connection = found->second;
         }
         try {
+            // Check after connection lookup. Windows otherwise converts an
+            // expired timestamp into an immediate send, even for notes.
+            if (timestamp != 0) {
+                LARGE_INTEGER now{};
+                if (!QueryPerformanceCounter(&now) || timestamp <= static_cast<std::uint64_t>(now.QuadPart))
+                    return false;
+            }
             const auto& target = connection->connection;
             MidiSendMessageResults result{};
             switch (count) {

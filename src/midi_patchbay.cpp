@@ -680,9 +680,9 @@ struct MidiPatchbay::Output {
             valid = card.referenceRunning && card.generation == *p.generation;
         }
         const auto at = owner.steadyNs_();
-        // An input timestamp describes when the message happened. Only a
-        // scheduled F8 has an output deadline. Never replay a missed tick.
-        if (isClockTick(p.words[0]) && p.deadline > 0 && p.deadline <= at) valid = false;
+        // A live input timestamp records history. Only an explicitly scheduled
+        // output has an expiry, for every message type.
+        if (p.deadline > 0 && p.deadline <= at) valid = false;
         const bool sent = valid && (p.deadline > 0
             ? owner.backend_->SendAt(target.cookie, p.words.data(), p.count, p.deadline)
             : owner.backend_->Send(target.cookie, p.words.data(), p.count));
@@ -742,7 +742,7 @@ public:
             const auto mapping = timebase_->Current();
             if (!mapping.referenceRunning || mapping.generation != event_->generation) return false;
             deadline = mapping.HostNs(event_->frame / mapping.nominalRate);
-            if (deadline <= steadyNs_) deadline = 0;
+            if (deadline <= steadyNs_ && atHostNs_ == 0) deadline = 0;
         }
         const bool measuring = probe_ && isClockTick(message[0]) && probe_->active(steadyNs_);
         if (runtime_ && !runtime_->outputs.empty()) {
@@ -760,7 +760,13 @@ public:
             // The consumer records forwarding only after the actual backend call.
             return false;
         }
-        const auto submission = measuring ? time_() : 0;
+        const auto submission = (measuring || deadline > 0) ? time_() : 0;
+        if (deadline > 0 && deadline <= submission) {
+            targets_[destinationIndex].counters->refused.fetch_add(1, std::memory_order_relaxed);
+            if (measuring) probe_->record({source_, destinationIndex, deadline, submission,
+                false, false, true, origin_, routeIndex, -1, submission - steadyNs_});
+            return false;
+        }
         const bool sent = deadline > 0 ? backend_.SendAt(cookie, message, count, deadline)
                                         : backend_.Send(cookie, message, count);
         if (measuring) probe_->record({source_, destinationIndex, deadline > 0 ? deadline : submission,
@@ -1509,7 +1515,7 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
     if (runtime.bridgeEnabled && frame && alias != runtime.bridgeSources.end()) {
         runtime.counters[alias->second]->Observe(words, count, eventNs, wall, card, hostNs > 0, frame, mapping.generation);
         const FrameEvent event{*frame, mapping.generation};
-        BackendSink synchronized(*backend_, runtime.targets, steady, wall, 0, timebase_, &event);
+        BackendSink synchronized(*backend_, runtime.targets, steady, wall, hostNs > steady ? hostNs : 0, timebase_, &event);
         synchronized.measure(runtime, words[0], alias->second, steadyNs_, eventNs);
         runtime.graph->Process(alias->second, words, count, synchronized);
     }
@@ -1526,7 +1532,7 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
     const FrameEvent tick{std::round(tickTime * mapping.nominalRate), mapping.generation};
     // Do not introduce a fractional-sample wait on the first or a late tick.
     const auto at = tickTime == card && eventNs <= steady ? 0 : mapping.HostNs(tick.frame / mapping.nominalRate);
-    BackendSink timed(*backend_, runtime.targets, steady, wall, at > steady ? at : 0);
+    BackendSink timed(*backend_, runtime.targets, steady, wall, at);
     timed.generation = tick.generation;
     const auto sendTick = [&](std::size_t index) {
         timed.measure(runtime, words[0], index, steadyNs_, eventNs);

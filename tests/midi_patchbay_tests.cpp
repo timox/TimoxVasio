@@ -1072,17 +1072,19 @@ bool testSharedClockJoiningInProgress() {
         const auto before = state.sent.size();
         state.handler(keys, &note, 1, timestamp);
         state.handler(keys, &tick, 1, timestamp);
-        CHECK(state.sent.size() == before + (i < 12 ? 0u : i < 24 ? 1u : 2u));
-        if (i < 12) continue;
-        if (timestamp + 2000000 < gSteadyNs) CHECK(state.sentAt[before] == 0);
-        else CHECK(std::abs(state.sentAt[before] - timestamp - 2000000) < 11000);
+        if (i < 12 || timestamp + 2000000 < gSteadyNs) {
+            CHECK(state.sent.size() == before);
+            continue;
+        }
+        CHECK(state.sent.size() == before + (i < 24 ? 1u : 2u));
+        CHECK(std::abs(state.sentAt[before] - timestamp - 2000000) < 11000);
         if (i >= 24) {
             CHECK(state.sentAt[before] == state.sentAt[before + 1]);
             CHECK(state.sent[before].second[0] == tick && state.sent[before+1].second[0] == 0x11F80000u);
         }
     }
     const auto result = bay.Snapshot();
-    CHECK(result.routes[0].reclocked == 36 && result.routes[1].reclocked == 24);
+    CHECK(result.routes[0].reclocked == 30 && result.routes[1].reclocked == 20);
     CHECK(findPort(result,source)->clockBpm == 120);
     card.timebase.End();
     card.Begin(gSteadyNs);
@@ -1518,6 +1520,7 @@ bool testExistingPortsOnly() {
 #endif
 int main(int argc, char** argv) {
 #ifdef TIMOX_FANOUT_TEST
+    if (!testOutputDeadlines()) return 1;
     if (!testHeldEndpoint(10) || !testHeldEndpoint(100)) return 1;
     if (argc == 2 && std::string(argv[1]) == "--fanout") return fanoutExperiment() ? 0 : 1;
 #endif

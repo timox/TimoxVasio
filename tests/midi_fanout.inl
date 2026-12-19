@@ -14,6 +14,43 @@ std::int64_t benchNow() {
     return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
+thread_local bool outputThread = false;
+std::int64_t deadlineClock() { return outputThread ? 1'002'000'000 : 1'000'000'000; }
+struct DeadlineBackend final : FakeBackend {
+    using FakeBackend::FakeBackend;
+    bool IsolateOutputs() const noexcept override { return true; }
+    bool BeginOutputThread() noexcept override { outputThread = true; return true; }
+};
+
+bool testOutputDeadlines() {
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    MidiPatchbay bay(std::make_unique<DeadlineBackend>(state), tempStore("expiry.json"));
+    bay.SetTimeSourcesForTesting(deadlineClock, fakeUnixMs);
+    CHECK(bay.Start().success);
+    MidiPatchbayConfiguration config;
+    config.routes.push_back({"A", "midi:port:1:usb-keys", "midi:port:1:usb-synth"});
+    CHECK(bay.Apply(config).success);
+    const auto source = cookieOf(state, "usb-keys");
+    const std::uint32_t due[] = {0x20903c64, 0x20B04000, 0x10F80000};
+    const std::uint32_t live[] = {0x10FA0000, 0x10F80000, 0x10FC0000, 0x20903c00};
+    state.handler(source, due, 3, 1'001'000'000);
+    state.handler(source, due, 3, 1'006'000'000);
+    state.handler(source, live, 4, 999'000'000);
+    const auto limit = steady_clock::now() + seconds(1);
+    while (steady_clock::now() < limit && bay.Snapshot().routes.front().forwarded < 7)
+        std::this_thread::yield();
+    const auto snapshot = bay.Snapshot();
+    bay.Stop();
+    CHECK(findPort(snapshot, "midi:port:1:usb-synth")->refused == 3);
+    CHECK(state.sent.size() == 7);
+    for (unsigned i = 0; i < 7; ++i) {
+        CHECK(state.sentAt[i] == (i < 3 ? 1'006'000'000 : 0));
+        CHECK(state.sent[i].second.front() == (i < 3 ? due[i] : live[i-3]));
+    }
+    return true;
+}
+
 struct HeldBackend final : FakeBackend {
     using FakeBackend::FakeBackend;
     std::binary_semaphore entered{0}, resume{0};
