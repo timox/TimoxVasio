@@ -257,3 +257,27 @@ test('a stalled MIDI update is bounded and not sent twice', async t => {
     assert.equal(timeout.mock.calls[0].arguments[0], 15000);
     assert.equal(request.mock.callCount(), 1);
 });
+
+test('one MIDI subscription per socket, no request in response to a snapshot', async () => {
+    const { EventEmitter } = require('node:events');
+    const sent = [];
+    class Socket extends EventEmitter {
+        static OPEN = 1;
+        constructor() { super(); queueMicrotask(() => { this.readyState = 1; this.emit('open'); }); }
+        send(data) { sent.push(JSON.parse(data)); }
+    }
+    const client = new ApiClient({ baseUrl: 'http://localhost', webSocketUrl: 'ws://localhost', WebSocket: Socket });
+    const options = { map: true, trace: false, input1: false };
+    client.setMidiStream(options);
+    await client.connect();
+    for (let i = 0; i < 50; i++) client.socket.emit('message', '{"event":"midi.snapshot","payload":{"ports":[]}}');
+    assert.deepEqual(sent, [{ command: 'midi.stream', ...options }]);
+    client.socket.emit('close');
+    await client.connect();
+    assert.equal(sent.length, 2);
+    assert.deepEqual(sent[1], sent[0]);
+    client.setMidiStream({ map: false, trace: false, input1: false });
+    client.socket.emit('close');
+    await client.connect();
+    assert.equal(sent.length, 3);
+});

@@ -683,6 +683,14 @@ struct ControlApiServer::Impl {
         httplib::ws::WebSocket* socket = nullptr;
         std::optional<std::set<std::string>> events;  // nullopt: every event (?events= absent)
         std::uint64_t revision = 0;
+        unsigned midiStream = 0;
+        unsigned mapSince = 0, traceSince = 0;
+        bool subscribedAt(unsigned version, unsigned mode) const {
+            // Compare epochs modulo wraparound. Ignore queued frames only for
+            // clients that actually joined after the frame was produced.
+            const auto since = mode == 1u ? mapSince : traceSince;
+            return (midiStream & version & mode) && ((version & ~15u) - since < 0x80000000u);
+        }
         std::map<std::string, std::string> sent;     // last payload key per derived event
         bool Wants(const std::string& event) const { return !events || events->count(event) != 0; }
         void Send(const Json& message) const { socket->send(message.dump()); }
@@ -897,7 +905,111 @@ struct ControlApiServer::Impl {
             lock.lock();
         }
     }
+#if defined(TIMOX_MIDI_COMPANION) || defined(TIMOX_ENGINE_MIDI)
+    std::mutex midiWaitMutex;
+    PTP_WAIT midiWait = nullptr;
+    unsigned midiSubscription = 0;
+#ifdef TIMOX_ENGINE_MIDI
+    struct StreamWake {
+        HANDLE changed = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        std::atomic<bool> devicesChanged{false}, map{false};
+        ~StreamWake() { if (changed) CloseHandle(changed); }
+    };
+    std::shared_ptr<StreamWake> midiWake = std::make_shared<StreamWake>();
+#endif
+
+    // Called with connectionsMutex held. A new subscription requests fresh
+    // state, including after a reconnect.
+    void updateMidiSubscription() {
+        unsigned modes = 0;
+        for (const auto& client : connections) modes |= client->midiStream;
+        midiSubscription = ((midiSubscription & ~15u) + 16u) | modes;
+#ifdef TIMOX_MIDI_COMPANION
+        if (module) module->Subscribe(midiSubscription);
+#else
+        midiWake->map.store((modes & 1u) != 0);
+        SetEvent(midiWake->changed);
+#endif
+    }
+
+    void deliverMidiUpdate() {
+        unsigned version;
+#ifdef TIMOX_MIDI_COMPANION
+        std::string data;
+        if (!module->TakeUpdate(version, data)) return;
+        auto snapshot = Json::parse(data);
+#else
+        { std::lock_guard<std::mutex> guard(connectionsMutex); version = midiSubscription; }
+        if (!(version & 15u)) { midiCursor = StreamCursor{}; return; }
+        auto snapshot = streamSnapshot(midiCursor, version, midiWake->devicesChanged);
+#endif
+        std::lock_guard<std::mutex> guard(connectionsMutex);
+        if (snapshot.contains("clockTrace") || !snapshot.contains("ports")) {
+            for (auto& client : connections) {
+                if (!client->subscribedAt(version, 2u)) continue;
+                auto trace = snapshot;
+                if (!(client->midiStream & 4u) && trace.contains("clockTrace") && trace["clockTrace"].is_object()) trace["clockTrace"].erase("input1");
+                client->Send(Json{{"event", "midi.trace"}, {"payload", std::move(trace)}});
+            }
+            snapshot.erase("clockTrace");
+        }
+        const Json message{{"event", "midi.snapshot"}, {"payload", std::move(snapshot)}};
+        for (auto& client : connections)
+            if (client->subscribedAt(version, 1u)) client->Send(message);
+    }
+
+    // One callback per signal. Only an explicit measurement has a deadline.
+    void armMidiWait() {
+        std::lock_guard<std::mutex> lock(midiWaitMutex);
+        if (!midiWait) return;
+#ifdef TIMOX_MIDI_COMPANION
+        SetThreadpoolWait(midiWait, module->Updates(), nullptr);
+#else
+        FILETIME due{};
+        const bool measuring = (midiCursor.version & 2u) != 0;
+        if (measuring) {
+            const auto now = GetTickCount64();
+            LARGE_INTEGER relative;
+            relative.QuadPart = midiCursor.nextTrace > now ?
+                -10000LL * static_cast<LONGLONG>(midiCursor.nextTrace - now) : -1LL;
+            due = {relative.LowPart, static_cast<DWORD>(relative.HighPart)};
+        }
+        SetThreadpoolWait(midiWait, midiWake->changed, measuring ? &due : nullptr);
+#endif
+    }
+
+    static void CALLBACK midiReady(PTP_CALLBACK_INSTANCE, void* context, PTP_WAIT, TP_WAIT_RESULT) {
+        auto* self = static_cast<Impl*>(context);
+        try { self->deliverMidiUpdate(); }
+        catch (const std::exception& e) {
+            self->diagnostics.Write(EngineDiagnostics::Level::Error, "midi", e.what());
+        }
+        self->armMidiWait();
+    }
+#endif
+
     void StartDispatcher() {
+#if defined(TIMOX_MIDI_COMPANION) || defined(TIMOX_ENGINE_MIDI)
+#ifdef TIMOX_MIDI_COMPANION
+        if (module && module->Updates()) {
+#else
+        if (midi && midiWake->changed) {
+            midi->SetActivityListener([wake = midiWake] {
+                if (wake->map.load()) SetEvent(wake->changed);
+            });
+            try {
+                midi->WatchDevices([wake = midiWake] {
+                    if (!wake->devicesChanged.exchange(true)) SetEvent(wake->changed);
+                });
+            } catch (...) {
+                diagnostics.Write(EngineDiagnostics::Level::Warning, "midi", "Device notifications unavailable");
+            }
+#endif
+            midiWait = CreateThreadpoolWait(midiReady, this, nullptr);
+            if (midiWait) armMidiWait();
+            else diagnostics.Write(EngineDiagnostics::Level::Error, "midi", "Cannot register MIDI notifications");
+        }
+#endif
         dispatcher = std::thread([this] { dispatch(); });
         controller.SetStatusListener([this] { Trigger(); });
         clients.SetChangeListener([this] { Trigger(); });
@@ -911,6 +1023,22 @@ struct ControlApiServer::Impl {
         });
     }
     void StopDispatcher() noexcept {
+#if defined(TIMOX_MIDI_COMPANION) || defined(TIMOX_ENGINE_MIDI)
+#ifdef TIMOX_ENGINE_MIDI
+        if (midi) midi->SetActivityListener({});
+#endif
+        PTP_WAIT pending;
+        {
+            std::lock_guard<std::mutex> lock(midiWaitMutex);
+            pending = midiWait;
+            midiWait = nullptr;
+        }
+        if (pending) {
+            SetThreadpoolWait(pending, nullptr, nullptr);
+            WaitForThreadpoolWaitCallbacks(pending, TRUE);
+            CloseThreadpoolWait(pending);
+        }
+#endif
         controller.SetStatusListener({});
         clients.SetChangeListener({});
         pwarClient.SetChangeListener({});
@@ -2259,6 +2387,7 @@ struct ControlApiServer::Impl {
     }
 #elif defined(TIMOX_ENGINE_MIDI)
 #include "midi_control_api.inl"
+    StreamCursor midiCursor;
 #endif
 
     void configureRoutes() {
@@ -2557,6 +2686,25 @@ struct ControlApiServer::Impl {
                     Json reply;
                     try {
                         request = Json::parse(message);
+#if defined(TIMOX_MIDI_COMPANION) || defined(TIMOX_ENGINE_MIDI)
+                        if (request.is_object() && request.value("command", "") == "midi.stream") {
+                            const bool map = request.value("map", false);
+                            const bool trace = request.value("trace", false);
+                            const bool input = trace && request.value("input1", false);
+                            const unsigned mask = (map && connection->Wants("midi.snapshot") ? 1u : 0u) |
+                                (trace && connection->Wants("midi.trace") ? (2u | (input ? 4u : 0u) | (request.value("tempo", false) ? 8u : 0u)) : 0u);
+                            std::lock_guard<std::mutex> guard(connectionsMutex);
+                            if (connection->midiStream != mask) {
+                                const unsigned previous = connection->midiStream;
+                                connection->midiStream = mask;
+                                updateMidiSubscription();
+                                if ((mask & 1u) && !(previous & 1u)) connection->mapSince = midiSubscription & ~15u;
+                                if ((mask & 2u) && (!(previous & 2u) || ((mask & 4u) && !(previous & 4u))))
+                                    connection->traceSince = midiSubscription & ~15u;
+                            }
+                            continue;
+                        }
+#endif
                         // State changes made by the command reach every connection through the dispatcher.
                         reply = applyCommand(request, websocketId);
                     }
@@ -2594,6 +2742,9 @@ struct ControlApiServer::Impl {
                 {
                     std::lock_guard<std::mutex> lock(connectionsMutex);
                     connections.erase(std::remove(connections.begin(), connections.end(), connection), connections.end());
+#if defined(TIMOX_MIDI_COMPANION) || defined(TIMOX_ENGINE_MIDI)
+                    if (connection->midiStream) updateMidiSubscription();
+#endif
                 }
                 {
                     std::lock_guard<std::mutex> lock(clientRoutingMutex);

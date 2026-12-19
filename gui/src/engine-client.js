@@ -73,7 +73,35 @@ export const apiConsoleClient = {
     executeCommand: request => window.vasio.console.executeCommand(request)
 };
 
+const midiStreams = new Set();
+function updateMidiStreams() {
+    const streams = [...midiStreams];
+    return window.vasio.setMidiStream({
+        map: streams.some(stream => stream.kind === 'map'),
+        trace: streams.some(stream => stream.kind !== 'map'),
+        tempo: streams.some(stream => stream.kind === 'tempo'),
+        input1: streams.some(stream => stream.input1)
+    });
+}
+
 const midiClient = {
+    watchMidi: (kind, input1, receive, onError) => {
+        if (!window.vasio.setMidiStream) return () => {};
+        const stream = { kind, input1 };
+        const event = kind !== 'map' ? 'midi.trace' : 'midi.snapshot';
+        const off = engineClient.subscribeEvents(message => {
+            if (message.event !== event) return;
+            if (!message.payload?.ports) onError(new Error(message.payload?.error || 'Invalid MIDI event'));
+            else receive(message.payload);
+        });
+        midiStreams.add(stream);
+        updateMidiStreams().catch(error => { if (midiStreams.has(stream)) onError(error); });
+        return () => {
+            off();
+            midiStreams.delete(stream);
+            updateMidiStreams().catch(error => console.warn('Closing MIDI stream', error));
+        };
+    },
     midiVirtualEnabled: () => window.vasio.midiVirtualEnabled(),
     enableMidiVirtual: enabled => window.vasio.enableMidiVirtual(enabled),
     restartMidiModule: () => window.vasio.restartMidiModule(),

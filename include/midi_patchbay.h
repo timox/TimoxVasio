@@ -248,6 +248,11 @@ public:
     // engine clock ticks due in the next few milliseconds. Called by the clock
     // thread; tests call it directly.
     void PumpClock(std::int64_t hostNs);
+    void WatchDevices(std::function<void()> listener) {
+        if (backend_) backend_->WatchDevices(std::move(listener));
+    }
+    // Never call into Windows or the UI on a receive callback.
+    void SetActivityListener(std::function<void()> listener) { std::lock_guard<std::mutex> guard(listenerMutex_); activityListener_ = std::move(listener); }
 
     MidiPatchbaySnapshot Snapshot(const std::map<std::string, std::uint64_t>& after = {},
         std::optional<std::uint64_t> clockAfter = std::nullopt) const;
@@ -309,6 +314,9 @@ private:
     std::uint64_t clockTicks_ = 0;
     std::string clockTransport_;
 
+    std::mutex listenerMutex_;
+    std::function<void()> activityListener_;
+    std::atomic<bool> activityChanged_{false};
     bool clockThreadEnabled_ = true;
     std::thread clockThread_;
     std::mutex clockThreadMutex_;

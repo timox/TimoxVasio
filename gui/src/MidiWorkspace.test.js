@@ -468,7 +468,7 @@ test('clock discovery temporarily listens to shared sources and only routes F8 t
     const view = await mount(api);
     try {
         await act(async () => getByRole(view.container, 'button', { name: 'Detect MIDI clocks…' }).click());
-        expect(api.observeMidi).toHaveBeenLastCalledWith([source.id, 'midi:port:1:timox-bridge']);
+        expect(api.observeMidi).toHaveBeenLastCalledWith([source.id, 'midi:port:1:timox-bridge'].sort());
         const dialog = within(document.querySelector('[role="dialog"]'));
         const select = dialog.getByRole('combobox');
         expect(select.textContent).toContain('120.0 BPM');
@@ -832,4 +832,67 @@ test('named groups stay on TimoxVasio and a Beat does not require F8', async () 
         expect(dialog.getByText(/TimoxVasio Renoise · Group 3/)).toBeTruthy();
         expect(dialog.getByRole('status').textContent).toContain('restart');
     } finally { await view.unmount(); }
+});
+
+test('a clock scan follows new shared ports and module restarts once, ignoring order and traffic', async () => {
+    let state = document_({ virtualPorts: [], routes: [] });
+    const api = fakeApi(state);
+    let deliver;
+    api.watchMidi = (kind, audio, callback) => { deliver = callback; };
+    api.observeMidi = jest.fn(async () => state);
+    const view = await mount(api);
+    try {
+        await act(async () => deliver({ ...state, streamInstance: 'a' }));
+        await act(async () => getByRole(view.container, 'button', { name: 'Detect MIDI clocks…' }).click());
+        expect(api.observeMidi).toHaveBeenCalledTimes(1);
+        state = { ...state, ports: [...state.ports, { ...state.ports[0], id: 'midi:port:2:new', supportsMultiClient: true }] };
+        await act(async () => deliver({ ...state, streamInstance: 'a' }));
+        expect(api.observeMidi).toHaveBeenLastCalledWith(expect.arrayContaining(['midi:port:2:new']));
+        await act(async () => deliver({ ...state, ports: [...state.ports].reverse(), streamInstance: 'a' }));
+        expect(api.observeMidi).toHaveBeenCalledTimes(2);
+        await act(async () => deliver({ ...state, streamInstance: 'b' }));
+        await act(async () => deliver({ ...state, streamInstance: 'b' }));
+        expect(api.observeMidi).toHaveBeenCalledTimes(3);
+    } finally { await view.unmount(); }
+});
+
+test('a late monitor response cannot rewind a newer MIDI capture', async () => {
+    const state = document_({ virtualPorts: [], routes: [] });
+    const source = state.ports[0];
+    const api = fakeApi(state);
+    let resolve, deliver;
+    api.observeMidi = jest.fn(() => new Promise(done => { resolve = done; }));
+    api.watchMidi = (kind, audio, callback) => { deliver = callback; };
+    const snapshot = sequence => ({ ...state, ports: [{ ...source, open: true,
+        recentMessages: [{ sequence, unixMs: NOW, words: [0x10F80000] }] }, ...state.ports.slice(1)] });
+    const view = await mount(api);
+    try {
+        await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
+        await choose(view.container.querySelector('[data-flow-node="midi-device:usb"]'), 'Monitor incoming MIDI…');
+        await act(async () => deliver(snapshot(3)));
+        await act(async () => resolve(snapshot(1)));
+        expect(view.container.textContent).toContain('2 packets missed between reads');
+        expect(api.observeMidi).toHaveBeenCalledTimes(1);
+    } finally { await view.unmount(); }
+});
+
+test('idle time and incoming MIDI snapshots never schedule a read or a write', async () => {
+    jest.useFakeTimers();
+    const snapshot = document_({ virtualPorts: [], routes: [] });
+    const api = fakeApi(snapshot);
+    let deliver;
+    const stop = jest.fn();
+    api.observeMidi = jest.fn(async () => snapshot);
+    api.watchMidi = jest.fn((kind, audio, callback) => { deliver = callback; return stop; });
+    const view = await mount(api);
+    try {
+        await act(async () => { jest.advanceTimersByTime(60000); });
+        for (let i = 0; i < 10; ++i) await act(async () => deliver({ ...snapshot }));
+        await act(async () => { jest.advanceTimersByTime(60000); });
+        expect(api.getMidi).toHaveBeenCalledTimes(1);
+        expect(api.watchMidi).toHaveBeenCalledTimes(1);
+        expect(api.observeMidi).not.toHaveBeenCalled();
+        expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
+    } finally { await view.unmount(); jest.useRealTimers(); }
+    expect(stop).toHaveBeenCalledTimes(1);
 });

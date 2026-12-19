@@ -26,7 +26,9 @@ void MidiModuleHost::Start() {
     if (!mapping_) mapping_ = CreateFileMappingW(INVALID_HANDLE_VALUE, &security, PAGE_READWRITE, 0, sizeof(MidiChannel), nullptr);
     if (!request_) request_ = CreateEventW(&security, FALSE, FALSE, nullptr);
     if (!response_) response_ = CreateEventW(&security, FALSE, FALSE, nullptr);
-    if (!mapping_ || !request_ || !response_) return;
+    if (!updates_) updates_ = CreateEventW(&security, FALSE, FALSE, nullptr);
+    if (!changed_) changed_ = CreateEventW(&security, FALSE, FALSE, nullptr);
+    if (!mapping_ || !request_ || !response_ || !updates_ || !changed_) return;
     if (!channel_) {
         auto view = MapViewOfFile(mapping_, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(MidiChannel));
         if (!view) return;
@@ -34,18 +36,21 @@ void MidiModuleHost::Start() {
     } else {
         // The ASIO callback keeps this exact clock address throughout the restart.
         ResetEvent(request_);
+        ResetEvent(updates_);
+        channel_->full.store(false);
+        channel_->delayed.store(false);
         ResetEvent(response_);
         channel_->ready.store(false);
         channel_->stopping.store(false);
         channel_->stage.store(MidiStage::Launch);
         channel_->lostService.store(MAXDWORD);
         channel_->startupError[0] = 0;
-        for (auto handle : {mapping_, request_, response_})
+        for (auto handle : {mapping_, request_, response_, updates_, changed_})
             if (!SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)) return;
     }
     HANDLE parent = OpenProcess(SYNCHRONIZE, TRUE, GetCurrentProcessId());
     if (!parent) return;
-    HANDLE handles[] = {mapping_, request_, response_, parent};
+    HANDLE handles[] = {mapping_, request_, response_, parent, updates_, changed_};
     std::wstring command = L"\"" + exe.wstring() + L"\"";
     for (auto handle : handles) command += L" " + std::to_wstring(reinterpret_cast<uintptr_t>(handle));
     STARTUPINFOEXW startup{};
@@ -62,6 +67,10 @@ void MidiModuleHost::Start() {
                 EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, nullptr, directory.c_str(), &startup.StartupInfo, &child)) {
             CloseHandle(child.hThread);
             process_ = child.hProcess;
+            processExit_ = CreateThreadpoolWait([](PTP_CALLBACK_INSTANCE, void* event, PTP_WAIT, TP_WAIT_RESULT) {
+                SetEvent(event);
+            }, updates_, nullptr);
+            if (processExit_) SetThreadpoolWait(processExit_, process_, nullptr);
             launchTick_ = GetTickCount64();
             if (&AudioTimebase::Shared() != &channel_->clock) AudioTimebase::BindShared(&channel_->clock);
         }
@@ -69,6 +78,30 @@ void MidiModuleHost::Start() {
     }
     for (auto handle : handles) SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
     CloseHandle(parent);
+}
+
+void MidiModuleHost::Subscribe(unsigned subscription) {
+    std::shared_lock lock(lifecycle_);
+    if (!channel_) return;
+    channel_->subscription.store(subscription);
+    SetEvent(changed_);
+}
+
+bool MidiModuleHost::TakeUpdate(unsigned& version, std::string& data) {
+    std::shared_lock lock(lifecycle_);
+    if (!channel_) return false;
+    if (process_ && WaitForSingleObject(process_, 0) == WAIT_OBJECT_0) {
+        version = channel_->subscription.load();
+        data = R"({"error":"MIDI module stopped. Check Diagnostic."})";
+        return true;
+    }
+    if (!channel_->full.load()) return false;
+    version = channel_->streamVersion;
+    if (channel_->streamBytes <= sizeof(channel_->stream))
+        data.assign(channel_->stream, channel_->streamBytes);
+    channel_->full.store(false);
+    if (channel_->delayed.exchange(false)) SetEvent(changed_);
+    return !data.empty();
 }
 
 std::string MidiModuleHost::diagnostic() const {
@@ -98,8 +131,7 @@ bool MidiModuleHost::Restart(std::string& error) {
             error = "MIDI shutdown still pending. No second instance started. Retry after exit" + diagnostic();
             return false;
         }
-        CloseHandle(process_);
-        process_ = nullptr;
+        closeProcess();
     }
     pending_.store(false);
     initial_ = "absent";
@@ -168,14 +200,25 @@ int MidiModuleHost::Request(const std::string& command, std::string& body) {
     return channel_->status;
 }
 
+void MidiModuleHost::closeProcess() {
+    if (processExit_) {
+        SetThreadpoolWait(processExit_, nullptr, nullptr);
+        WaitForThreadpoolWaitCallbacks(processExit_, TRUE);
+        CloseThreadpoolWait(processExit_);
+        processExit_ = nullptr;
+    }
+    CloseHandle(process_);
+    process_ = nullptr;
+}
+
 MidiModuleHost::~MidiModuleHost() {
     if (process_) {
         channel_->stopping.store(true);
         SetEvent(request_);
         WaitForSingleObject(process_, 3000); // Child retains its own mapping until it exits.
-        CloseHandle(process_);
+        closeProcess();
     }
     if (channel_ && &AudioTimebase::Shared() == &channel_->clock) AudioTimebase::BindShared(nullptr);
     if (channel_) UnmapViewOfFile(channel_);
-    for (auto handle : {mapping_, request_, response_}) if (handle) CloseHandle(handle);
+    for (auto handle : {mapping_, request_, response_, updates_, changed_}) if (handle) CloseHandle(handle);
 }

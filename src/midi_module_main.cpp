@@ -51,12 +51,13 @@ struct MidiCommands {
 }
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc != 5) return 2;
+    if (argc != 7) return 2;
     auto handle = [&](int i) { return reinterpret_cast<HANDLE>(_wcstoui64(argv[i], nullptr, 10)); };
     auto channel = static_cast<MidiChannel*>(MapViewOfFile(handle(1), FILE_MAP_ALL_ACCESS, 0, 0, sizeof(MidiChannel)));
     if (!channel || channel->protocol != MidiChannel::version ||
         std::memcmp(channel->revision, TIMOX_ENGINE_REVISION, 41) != 0) return 3;
-    HANDLE events[]{handle(4), handle(2)};
+    const auto updates = handle(5), changed = handle(6);
+    HANDLE events[]{handle(4), handle(2), changed};
     if (WaitForSingleObject(events[0], 0) != WAIT_TIMEOUT) return 4;
     AudioTimebase::BindShared(&channel->clock);
     std::filesystem::path store;
@@ -82,7 +83,20 @@ int wmain(int argc, wchar_t** argv) {
     const std::string warning = backend ? backend->PublicationError() : std::string{};
     if (!warning.empty())
         commands.diagnostics.Write(EngineDiagnostics::Level::Warning, "midi", warning);
+    auto devicesChanged = std::make_shared<std::atomic<bool>>(false);
+    if (backend) {
+        try {
+            backend->WatchDevices([devicesChanged, changed] {
+                if (!devicesChanged->exchange(true)) SetEvent(changed);
+            });
+        } catch (...) {
+            commands.diagnostics.Write(EngineDiagnostics::Level::Warning, "midi", "Device notifications unavailable. Refresh MIDI devices manually.");
+        }
+    }
     MidiPatchbay patchbay(std::move(backend), store, reason, MidiPatchbay::Ports::ExistingOnly);
+    patchbay.SetActivityListener([channel, changed] {
+        if (channel->subscription.load() & 1u) SetEvent(changed);
+    });
     commands.midi = &patchbay;
     commands.configureMidiRoutes();
     const auto started = patchbay.Start(report);
@@ -95,8 +109,40 @@ int wmain(int argc, wchar_t** argv) {
     channel->ready.store(true);
     // Independent of traffic: a steady stream of requests must not starve the check.
     auto nextCheck = GetTickCount64();
+    MidiCommands::StreamCursor stream;
+    SetEvent(changed);
+    auto publishUpdate = [&] {
+        const auto version = channel->subscription.load();
+        const auto mode = version & 15u;
+        if (!mode) return;
+        // Never block a control request behind a slow consumer. Acknowledge only
+        // a missed publication, never an ordinary successful delivery.
+        if (channel->full.load()) {
+            channel->delayed.store(true);
+            if (channel->full.load()) return;
+            channel->delayed.store(false);
+        }
+        auto data = commands.streamSnapshot(stream, version, *devicesChanged).dump();
+        if (data.size() > sizeof(channel->stream))
+            data = R"({"error":"MIDI event exceeds shared memory capacity"})";
+        std::memcpy(channel->stream, data.data(), data.size());
+        channel->streamBytes = static_cast<unsigned>(data.size());
+        channel->streamVersion = version;
+        channel->full.store(true);
+        SetEvent(updates);
+    };
     while (!channel->stopping.load()) {
-        const auto signal = WaitForMultipleObjects(2, events, FALSE, servicePid ? 1000 : INFINITE);
+        DWORD wait = servicePid ? 1000 : INFINITE;
+        if (channel->subscription.load() & 2u) {
+            const auto now = GetTickCount64();
+            if (stream.nextTrace > now) wait = (std::min)(wait, static_cast<DWORD>(stream.nextTrace - now));
+            else if (!channel->full.load()) wait = 0;
+            else {
+                channel->delayed.store(true);
+                if (!channel->full.load()) wait = 0;
+            }
+        }
+        const auto signal = WaitForMultipleObjects(3, events, FALSE, wait);
         if (signal == WAIT_OBJECT_0 || signal == WAIT_FAILED || channel->stopping.load()) break;
         if (servicePid && GetTickCount64() >= nextCheck) {
             const auto service = midi_service::query();
@@ -114,8 +160,15 @@ int wmain(int argc, wchar_t** argv) {
             }
             nextCheck = GetTickCount64() + 2000;
         }
-        if (signal != WAIT_OBJECT_0 + 1) continue;
+        if (signal != WAIT_OBJECT_0 + 1) {
+            if (signal == WAIT_OBJECT_0 + 2 || ((channel->subscription.load() & 2u) && GetTickCount64() >= stream.nextTrace)) {
+                try { publishUpdate(); }
+                catch (const std::exception& e) { commands.diagnostics.Write(EngineDiagnostics::Level::Error, "midi", e.what()); }
+            }
+            continue;
+        }
         commands.Dispatch(*channel);
+        SetEvent(changed);
         if (!SetEvent(handle(3))) break;
     }
     channel->ready.store(false);

@@ -898,9 +898,27 @@ void MidiPatchbay::ClockThread() {
     // 2 ms wake-ups with a 20 ms look-ahead: ticks are scheduled ahead with a
     // timestamp, so their timing does not depend on when this thread wakes.
     std::unique_lock<std::mutex> lock(clockThreadMutex_);
+    std::int64_t nextNotice = 0, expiry = 0;
+    bool running = false, reference = false;
     while (!clockThreadStop_) {
         lock.unlock();
-        PumpClock(steadyNs_());
+        const auto now = steadyNs_();
+        PumpClock(now);
+        if (now >= nextNotice) {
+            nextNotice = now + 250'000'000; // preserve the existing monitor display cadence
+            bool active;
+            { std::lock_guard<std::mutex> guard(clockMutex_); active = clockRunning_; }
+            const auto audio = timebase_->Current().referenceRunning;
+            const bool traffic = activityChanged_.exchange(false, std::memory_order_relaxed);
+            if (traffic || active != running || audio != reference || (expiry && now >= expiry)) {
+                running = active;
+                reference = audio;
+                if (traffic) expiry = now + kClockTimeoutNs + 1;
+                else if (now >= expiry) expiry = 0;
+                std::lock_guard<std::mutex> guard(listenerMutex_);
+                if (activityListener_) activityListener_();
+            }
+        }
         lock.lock();
         clockThreadWake_.wait_for(lock, std::chrono::milliseconds(2), [this] { return clockThreadStop_; });
     }
@@ -937,8 +955,7 @@ MidiApplyResult MidiPatchbay::Apply(const MidiPatchbayConfiguration& configurati
 void MidiPatchbay::Refresh(bool retryConnections, std::optional<std::set<std::string>> monitoredPorts) {
     std::lock_guard<std::mutex> lock(controlMutex_);
     if (!backend_) return;
-    // The monitor reads counters every 250 ms. Keep device discovery at the
-    // normal 1.5 s cadence, independent of message traffic and the audio clock.
+    // Repeated manual requests for an unchanged monitor set can share the inventory.
     const bool polling = !retryConnections && monitoredPorts && !monitoredPorts->empty();
     if (polling && *monitoredPorts == monitoredPorts_ && steadyNs_() < nextMonitorInventoryNs_) return;
     std::vector<MidiEndpointInfo> endpoints;
@@ -1258,6 +1275,7 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
         sourceIndex = fallback->second;
     }
     if (midi_ump::Category(words[0]) == 0 && !learningArmed_.load(std::memory_order_relaxed)) return;
+    activityChanged_.store(true, std::memory_order_relaxed);
     // Measure event time, not the jitter of the receive callback.
     const auto steady = steadyNs_(), wall = unixMs_();
     const auto eventNs = hostNs > 0 ? hostNs : steady;
@@ -1368,6 +1386,7 @@ void MidiPatchbay::EmitEngineClock(const Runtime& runtime, std::uint32_t word, s
         runtime.bridgeEnabled && mapping.referenceRunning ? &event : nullptr, &runtime.bridgePorts);
     sink.measure(runtime.probe, runtime.engineClockIndex, steadyNs_);
     runtime.graph->Process(runtime.engineClockIndex, &word, 1, sink);
+    activityChanged_.store(true, std::memory_order_relaxed);
 }
 
 void MidiPatchbay::PumpClock(std::int64_t hostNs) {

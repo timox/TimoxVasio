@@ -21,7 +21,7 @@ async function launch(ownsLock, isPackaged = true, appData = '/app-data', pwarIn
         quit: () => { calls.quit++; }
     });
     class Window extends EventEmitter {
-        constructor(options) { super(); calls.windows++; calls.windowOptions = options; this.webContents = { send() {}, openDevTools() {} }; }
+        constructor(options) { super(); calls.windows++; calls.windowOptions = options; this.webContents = { on() {}, send() {}, openDevTools() {} }; }
         loadURL() {}
         loadFile(file) { calls.loadedFile = file; }
         isDestroyed() { return false; }
