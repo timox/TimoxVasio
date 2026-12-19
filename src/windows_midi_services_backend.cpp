@@ -16,6 +16,7 @@ std::unique_ptr<MidiBackend> CreateWindowsMidiServicesBackend(std::string& unava
 // directives below are the only place to change if a later SDK renames them.
 #include <windows.h>
 #include "midi_service.h"
+#include "midi_virtual_shutdown.h"
 #ifdef TIMOX_MIDI_GROUPS
 #include "midi_groups.h"
 #endif
@@ -147,10 +148,15 @@ public:
             std::unordered_map<std::uint64_t, std::shared_ptr<Connection>> remaining;
             { std::lock_guard<std::mutex> lock(mutex_); remaining.swap(connections_); }
             for (auto& entry : remaining) Disconnect(*entry.second);
+            for (auto& entry : published_) {
+                auto& device = entry.second;
+                releaseMidiEndpoint(session_, device.connection, device.plugin, true, progress_);
+            }
             if (progress_) progress_(MidiStage::ReleaseDevices);
             published_.clear();
             if (progress_) progress_(MidiStage::CloseSession);
             try { if (session_) session_.Close(); } catch (...) {}
+            if (progress_) progress_(MidiStage::ReleaseSession);
             session_ = nullptr;
             if (progress_) progress_(MidiStage::ExitWorker);
         });
@@ -526,16 +532,19 @@ private:
         bool opened = false;
         if (added == MidiMessageProcessingPluginAddResult::Succeeded) {
             step(MidiStage::OpenEndpoint);
-            opened = connection.Open();
+            try {
+                opened = connection.Open();
+            } catch (...) {
+                releaseMidiEndpoint(session_, connection, plugin, true, progress_);
+                throw;
+            }
             if (!opened) publicationError_ = "MidiEndpointConnection::Open returned false";
         } else {
             publicationError_ = "AddMessageProcessingPlugin failed (" + std::to_string(static_cast<int>(added)) + ")";
         }
         if (!opened) {
-            step(MidiStage::ConnectionId);
-            const auto failedId = connection.ConnectionId();
-            step(MidiStage::DisconnectFailed);
-            session_.DisconnectEndpointConnection(failedId);
+            releaseMidiEndpoint(session_, connection, plugin,
+                added == MidiMessageProcessingPluginAddResult::Succeeded, progress_);
             return;
         }
         publicationError_.clear();

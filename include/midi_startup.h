@@ -5,8 +5,8 @@ enum class MidiStage { Launch, Service, Session, Publish, Enumerate, Load, Apply
     StopClock, StopOutputs, ClosePorts, StopWatcher, ReleaseDevices, CloseSession, ExitWorker, ReadState, Command,
     Transport, Description, Groups, Config, Blocks, CreateDevice,
     DeviceId, Settings, Connect, Plugin, OpenEndpoint, ConnectionId,
-    DisconnectFailed, Published, Watch, CreateWatcher, WatchAdded, WatchRemoved,
-    WatchUpdated, StartWatcher, PrepareRoutes };
+    DisconnectEndpoint, Published, Watch, CreateWatcher, WatchAdded, WatchRemoved,
+    WatchUpdated, StartWatcher, PrepareRoutes, RemovePlugin, RemovePluginFailed, DisconnectError, ReleaseSession };
 using MidiProgress = std::function<void(MidiStage)>;
 
 inline const char* midiStageLabel(MidiStage stage) {
@@ -27,7 +27,7 @@ inline const char* midiStageLabel(MidiStage stage) {
     case MidiStage::Plugin: return "MidiEndpointConnection::AddMessageProcessingPlugin";
     case MidiStage::OpenEndpoint: return "MidiEndpointConnection::Open";
     case MidiStage::ConnectionId: return "MidiEndpointConnection::ConnectionId";
-    case MidiStage::DisconnectFailed: return "MidiSession::DisconnectEndpointConnection";
+    case MidiStage::DisconnectEndpoint: return "MidiSession::DisconnectEndpointConnection";
     case MidiStage::Published: return "Virtual MIDI device opened";
     case MidiStage::Watch: return "Scheduling MIDI device watcher";
     case MidiStage::CreateWatcher: return "MidiEndpointDeviceWatcher::Create";
@@ -43,6 +43,10 @@ inline const char* midiStageLabel(MidiStage stage) {
     case MidiStage::StopOutputs: return "Joining MIDI output threads";
     case MidiStage::ClosePorts: return "Disconnecting MIDI ports";
     case MidiStage::StopWatcher: return "Stopping MIDI device watcher";
+    case MidiStage::RemovePlugin: return "MidiEndpointConnection::RemoveMessageProcessingPlugin";
+    case MidiStage::RemovePluginFailed: return "Could not detach the virtual MIDI plugin";
+    case MidiStage::DisconnectError: return "Could not disconnect the virtual MIDI endpoint";
+    case MidiStage::ReleaseSession: return "Releasing the Windows MIDI session";
     case MidiStage::ReleaseDevices: return "Releasing virtual MIDI devices";
     case MidiStage::CloseSession: return "Closing Windows MIDI session";
     case MidiStage::ExitWorker: return "Leaving MIDI worker and runtime";
