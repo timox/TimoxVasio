@@ -4,7 +4,9 @@
 
 **TimoxVasio est un système de gestion du son virtuel pour Windows. Il permet de s’affranchir des limites matérielles et protocolaires : vous reliez les logiciels audio entre eux et à vos périphériques, comme avec des câbles, quel que soit le nombre de prises de votre carte et que ces logiciels passent par ASIO ou par WASAPI.**
 
-[**Télécharger TimoxVasio 1.4.5 pour Windows x64**](https://github.com/timox/TimoxVasio/releases/download/v1.4.5/TimoxVasio-1.4.5-Setup.exe) · [Installation](#installation) · [Guide illustré](docs/guide-illustre.md) · [Limites](#limites-connues)
+[**Télécharger TimoxVasio 1.5.17 pour Windows x64**](https://github.com/timox/TimoxVasio/releases/download/v1.5.17/TimoxVasio-1.5.17-Setup.exe) · [Installation](#installation) · [Guide illustré](docs/guide-illustre.md) · [Limites](#limites-connues)
+
+**Avec SCMixer**, réglez une fois **Configure ASIO channels** sur `scsynth.exe`. Le moteur mémorise les nombres de canaux par nom d’exécutable. Rebranchez les câbles après relance de l’application. [Séparer les horloges de Traktor et Renoise](docs/MIDI_PATCHBAY.md#groups).
 
 **Carte son virtuelle Windows** · Cette option stable du Setup ajoute les haut-parleurs et le microphone TimoxVasio. Écoutez une application dans votre casque ou enregistrez le mix du graphe dans OBS. [Configurer ces deux trajets](docs/FONCTIONS.md#carte-son-virtuelle-et-monitoring-direct) · [Projets audio Timox](https://timox.github.io/)
 
@@ -53,16 +55,16 @@ flowchart LR
 
 | Partie | Fichier | Rôle | Livraison |
 |---|---|---|---|
-| **Pilote virtuel ASIO** (1.2.8) | `TimoxVasio.dll` | Apparaît comme un périphérique ASIO nommé **TimoxVasio** dans chaque application 64 bits. Ne produit pas de son lui-même : il transmet les blocs audio au moteur. | Setup, ou ZIP pour une installation manuelle |
-| **Moteur audio** (1.4.5) | `TimoxVirtualAsioEngine.exe` | Le cœur. Ouvre la sortie réelle (pilote ASIO de la carte, ou sortie Windows via WASAPI), donne l’horloge, applique le graphe de routage, enregistre les profils et sert l’API. | Setup |
+| **Pilote virtuel ASIO** (1.2.9) | `TimoxVasio.dll` | Apparaît comme un périphérique ASIO nommé **TimoxVasio** dans chaque application 64 bits. Ne produit pas de son lui-même : il transmet les blocs audio au moteur. | Setup, ou ZIP pour une installation manuelle |
+| **Moteur audio** (1.5.17) | `TimoxVirtualAsioEngine.exe` | Le cœur. Ouvre la sortie réelle (pilote ASIO de la carte, ou sortie Windows via WASAPI), donne l’horloge, applique le graphe de routage, enregistre les profils et sert l’API. | Setup |
 | **Interface de contrôle** | Timox VASIO Control | Application de bureau : choix de la sortie, graphe des câbles, mesures, diagnostic. Elle lance le moteur et ne communique avec lui que par l’API. | Setup |
 | **API locale 2.0** | — | REST et WebSocket sur `127.0.0.1`. Tout ce que fait l’interface, un script peut le faire. | Intégrée au moteur |
-| **SDK C++17 1.1.0 et TimoxConsole** | `TimoxConsole.exe`, sources | Piloter le moteur depuis un programme, ou échanger du son avec lui sans passer par ASIO. TimoxConsole est un assistant en ligne de commande. | Option de Setup, ou ZIP séparé |
+| **SDK C++17 1.2.0 et TimoxConsole** | `TimoxConsole.exe`, sources | Piloter le moteur depuis un programme, ou échanger du son avec lui sans passer par ASIO. TimoxConsole est un assistant en ligne de commande. | Option de Setup, ou ZIP séparé |
 | **SSL 12 Direct Control** | `TimoxSsl12Module.exe` | Pilote les réglages matériels d’une SSL 12 sans SSL 360°. | Option de Setup |
 | **PWAR** (alpha) | `PwarAsioClient.exe` | Envoie et reçoit du son par le réseau, entre deux PC Windows ou avec PipeWire sous Linux. | Option de Setup |
 | **Outils de diagnostic** | `vasio-doctor`, `vasio-probe`, `vasio-status`, `vasio-bench` | Inventaire des pilotes ASIO installés, tests de conformité, lecture de l’état, mesure de latence. | Sources dans [`tools/`](tools/), à compiler |
 
-Le moteur fonctionne aussi sans les modules facultatifs. Le [prototype de pilote noyau Windows](native-windows-audio/README.md) reste hors du Setup. Le [routage MIDI](docs/MIDI_PATCHBAY.md), absent du Setup 1.4.5, est proposé en option dans le candidat 1.4.6. Il nécessite Windows MIDI Services.
+Le moteur fonctionne aussi sans les modules facultatifs. Le [prototype de pilote noyau Windows](native-windows-audio/README.md) reste hors du Setup. Le [routage MIDI](docs/MIDI_PATCHBAY.md) est proposé en option dans le Setup et nécessite Windows MIDI Services.
 
 [Architecture détaillée](docs/ARCHITECTURE.md) · [Modules facultatifs](docs/MODULES.md) · [Structure du dépôt](docs/STRUCTURE.md)
 
@@ -70,7 +72,7 @@ Le moteur fonctionne aussi sans les modules facultatifs. Le [prototype de pilote
 
 Le moteur et le pilote sont écrits en C++17 pour Windows x64. L’interface est une application Electron et React.
 
-**Pilote virtuel.** `TimoxVasio.dll` est un serveur COM chargé dans le processus de l’application. Il implémente l’interface `IASIO` du SDK ASIO de Steinberg. L’installateur l’enregistre comme pilote ASIO depuis `C:\Program Files\Steinberg\VirtualASIO\1.2.8\`. Ce dossier versionné permet d’installer une nouvelle version pendant qu’une application garde l’ancienne DLL ouverte.
+**Pilote virtuel.** `TimoxVasio.dll` est un serveur COM chargé dans le processus de l’application. Il implémente l’interface `IASIO` du SDK ASIO de Steinberg. L’installateur l’enregistre comme pilote ASIO depuis `C:\Program Files\Steinberg\VirtualASIO\1.2.9\`. Ce dossier versionné permet d’installer une nouvelle version pendant qu’une application garde l’ancienne DLL ouverte.
 
 **Attachement au moteur.** À `init()`, la DLL crée une zone de mémoire partagée nommée d’après le PID de l’application (`Local\VASIO-…`) et attend le moteur. Le moteur y écrit le nombre de canaux à annoncer, puis lève le drapeau `engineAttached`. Ce nombre vaut 8/8 par défaut (`defaultClientChannels`), ou celui d’un profil appliqué à ce processus. Il n’est jamais déduit du nom de l’exécutable. À `createBuffers()`, la DLL vérifie les canaux demandés (bornes, doublons) et publie au moteur les canaux réellement ouverts.
 
@@ -98,7 +100,7 @@ Chaque mécanisme correspond à du code précis. Le tableau indique où il se tr
 
 | Mécanisme | Code | État |
 |---|---|---|
-| Pilote virtuel ASIO | [`src/vasio_driver.cpp`](src/vasio_driver.cpp), [`src/vasio_driver_factory.cpp`](src/vasio_driver_factory.cpp) | Livré (1.2.8). Testé avec Ableton Live, Renoise et Mixxx. Le test de reconfiguration à chaud de `vasio-probe` n’a pas été rejoué depuis la 1.2.1. |
+| Pilote virtuel ASIO | [`src/vasio_driver.cpp`](src/vasio_driver.cpp), [`src/vasio_driver_factory.cpp`](src/vasio_driver_factory.cpp) | Livré (1.2.9). Testé avec Ableton Live, Renoise et Mixxx. Le test de reconfiguration à chaud de `vasio-probe` n’a pas été rejoué depuis la 1.2.1. |
 | Mémoire partagée entre DLL et moteur | [`src/audio_transport.cpp`](src/audio_transport.cpp), [`src/spsc_audio_ring.h`](src/spsc_audio_ring.h) | Livré, transport v10. Une zone par processus client. |
 | Ouverture du pilote ASIO de la carte | [`src/physical_asio_host.cpp`](src/physical_asio_host.cpp), [`src/asio_host.cpp`](src/asio_host.cpp) | Livré. Validé sur la SSL 12 uniquement. |
 | Graphe de routage | [`src/routing_graph.cpp`](src/routing_graph.cpp), [`src/audio_routing_runtime.cpp`](src/audio_routing_runtime.cpp), [`src/graph_loops.h`](src/graph_loops.h) | Livré. Les câbles s’appliquent à chaud, les boucles sont détectées. |
@@ -109,10 +111,10 @@ Chaque mécanisme correspond à du code précis. Le tableau indique où il se tr
 | API locale | [`src/control_api_server.cpp`](src/control_api_server.cpp), [`api/openapi-v1.json`](api/openapi-v1.json) | Livrée, API 2.0. |
 | Profils de graphe | [`src/profile_graph_store.cpp`](src/profile_graph_store.cpp), [`src/profile_graph_apply.cpp`](src/profile_graph_apply.cpp) | Livrés. Application manuelle, nœud par nœud. |
 | Interface | [`gui/`](gui/README.md) (Electron) | Livrée. |
-| SDK C++ | [`sdk/client/`](sdk/client/README.md) | Livré (1.1.0). |
+| SDK C++ | [`sdk/client/`](sdk/client/README.md) | Livré (1.2.0). |
 | SSL 12 Direct Control | [`src/ssl12_control.cpp`](src/ssl12_control.cpp), [`src/ssl12_module_main.cpp`](src/ssl12_module_main.cpp) | Module facultatif livré. |
 | PWAR | [`pwar/`](pwar/README.md), [`src/pwar_client_supervisor.cpp`](src/pwar_client_supervisor.cpp) | Alpha (0.1.0-alpha.1). |
-| MIDI | [`src/midi_patchbay.cpp`](src/midi_patchbay.cpp), [`src/windows_midi_services_backend.cpp`](src/windows_midi_services_backend.cpp) | Code présent, désactivé dans le build publié. |
+| MIDI | [`src/midi_patchbay.cpp`](src/midi_patchbay.cpp), [`src/windows_midi_services_backend.cpp`](src/windows_midi_services_backend.cpp) | Module facultatif `TimoxMidiModule.exe` |
 | Pilote audio Windows natif | [`native-windows-audio/`](native-windows-audio/README.md) | Prototype compilé, non signé, non livré. |
 | Carte son virtuelle Windows | [Transport USB/IP](src/usbip_native_transport.cpp) | Option du Setup. Lecture et microphone stéréo via le bloc Windows. |
 
@@ -147,7 +149,7 @@ Je voulais envoyer le son de Mixxx et de Renoise dans SuperCollider sous Windows
 
 | Besoin | Projet | Prérequis |
 |---|---|---|
-| Mixer plusieurs applications et traiter leurs pistes | [SCMixer](https://github.com/timox/SCMixer) · [0.2.14](https://github.com/timox/SCMixer/releases/tag/v0.2.14) | TimoxVasio ≥ 1.3.5, Node.js ≥ 22. SuperCollider inclus. |
+| Mixer plusieurs applications et traiter leurs pistes | [SCMixer](https://github.com/timox/SCMixer) · [0.2.28](https://github.com/timox/SCMixer/releases/tag/v0.2.28-windows) | TimoxVasio ≥ 1.3.5, Node.js ≥ 22. SuperCollider inclus. |
 | Traiter une piste dans un hôte VST3 | [SC-VST](https://github.com/timox/SC-VST) · **Timox SC FX Direct** [1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | Fonctionne sans TimoxVasio. |
 | Relier un insert VST3 à d’autres applications | [SC-VST](https://github.com/timox/SC-VST) · **TimoxVasio SC FX** [1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | TimoxVasio ≥ 1.3.5, transport v10. |
 
@@ -163,9 +165,9 @@ Les deux effets SC-VST demandent **SuperCollider 3.14.1 x64** installé séparé
 
 **Étapes**
 
-1. Téléchargez l’installateur et `SHA256SUMS.txt` depuis la [page de la version 1.4.5](https://github.com/timox/TimoxVasio/releases/tag/v1.4.5), et vérifiez l’empreinte.
+1. Téléchargez l’installateur et `SHA256SUMS.txt` depuis la [page de la version 1.5.17](https://github.com/timox/TimoxVasio/releases/tag/v1.5.17), et vérifiez l’empreinte.
 2. Fermez les applications ASIO. Si **Timox VASIO Control 1.2.7** est installé, désinstallez-le d’abord.
-3. Lancez l’installateur. Il installe l’interface, le moteur et le pilote, et enregistre le pilote dans `C:\Program Files\Steinberg\VirtualASIO\1.2.8\`. Cochez les modules voulus.
+3. Lancez l’installateur. Il installe l’interface, le moteur et le pilote, et enregistre le pilote dans `C:\Program Files\Steinberg\VirtualASIO\1.2.9\`. Cochez les modules voulus.
 4. Au premier lancement, l’assistant vous fait choisir la sortie : le pilote ASIO de la carte, ou une sortie Windows avec un test sonore.
 5. Dans chaque application ASIO, choisissez **TimoxVasio** comme périphérique ASIO, puis reliez ses canaux dans **Routing**.
 
@@ -177,7 +179,7 @@ Les deux effets SC-VST demandent **SuperCollider 3.14.1 x64** installé séparé
 - Une route désigne un processus par son PID et son heure de démarrage. Après la relance d’une application, réappliquez le profil.
 - Une seule fréquence et une seule taille de tampon pour tout le graphe, imposées par la sortie principale. Les clients ASIO doivent respecter ce format.
 - Essais matériels sur la **SSL 12** uniquement, avec Ableton Live, Renoise et Mixxx. Aucune mesure de latence de référence publiée ([`vasio-bench`](tools/vasio-bench/README.md)).
-- MIDI désactivé dans la 1.4.5. Binaires non signés : SmartScreen peut avertir.
+- Binaires non signés : SmartScreen peut avertir.
 
 ## API et SDK
 

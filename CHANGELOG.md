@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.5.17](https://github.com/timox/TimoxVasio/releases/tag/v1.5.17)
+
+- Mémorisation des nombres de canaux ASIO par exécutable sans rétablissement des câbles. [Exemple SCMixer](docs/integrations/scmixer/README.md).
+- Redémarrage de Windows MIDI Services avec confirmation séparée avant tout arrêt forcé. [Notes de version](docs/RELEASE_NOTES_v1.5.17.md).
+- Le Setup propose le [module MIDI](docs/MIDI_PATCHBAY.md#groups). Pilote ASIO 1.2.9 et SDK 1.2.0.
+
 ## [1.4.5](https://github.com/timox/TimoxVasio/releases/tag/v1.4.5)
 
 - L’interface et le moteur passent en 1.4.5. Le pilote ASIO reste en 1.2.8 et le SDK en 1.1.0.

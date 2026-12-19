@@ -2,7 +2,7 @@
 
 **Français** | [English](FONCTIONS.en.md)
 
-Cette page décrit l'interface de [TimoxVasio 1.4.5](https://github.com/timox/TimoxVasio/releases/tag/v1.4.5) (voir le [changelog](../CHANGELOG.md)). L'interface est en anglais. Le rail d'icônes à gauche donne accès aux vues :
+Cette page décrit l'interface de [TimoxVasio 1.5.17](https://github.com/timox/TimoxVasio/releases/tag/v1.5.17) (voir le [changelog](../CHANGELOG.md)). L'interface est en anglais. Le rail d'icônes à gauche donne accès aux vues :
 
 | Vue | Usage principal |
 | --- | --- |
@@ -10,6 +10,10 @@ Cette page décrit l'interface de [TimoxVasio 1.4.5](https://github.com/timox/Ti
 | Performance | Consulter les mesures du moteur et le profileur de graphe par client. |
 | Audio setup | Choisir le périphérique maître, l’horloge et les nombres de canaux par défaut. |
 | Logs | Consulter les journaux du moteur et des commandes de routage. |
+
+## Canaux ASIO et groupes MIDI
+
+**Configure ASIO channels** mémorise le nombre d’entrées et de sorties pour toutes les instances du même nom d’exécutable. L’application doit encore ouvrir ces canaux. Les câbles restent liés au processus courant. [Exemple avec SCMixer](integrations/scmixer/README.md). Les [groupes MIDI](MIDI_PATCHBAY.md#groups) séparent les flux des applications indépendamment des canaux audio.
 
 ## Choisir la sortie et ajouter des ponts
 

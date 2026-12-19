@@ -6,7 +6,7 @@ Pour choisir la sortie, consultez le [guide des fonctions](FONCTIONS.md). Le [sc
 
 ## Objectif
 
-Le pilote virtuel ASIO 1.2.8 présente des canaux aux applications Windows x64. Le moteur 1.4.5 transporte les blocs audio et les route vers les autres clients et les périphériques. Un pilote ASIO physique peut imposer sa fréquence et sa taille de bloc au graphe. Un pont WASAPI principal peut aussi assurer la lecture et fournir l’horloge. Une seule source cadence le graphe à la fois.
+Le pilote virtuel ASIO 1.2.9 présente des canaux aux applications Windows x64. Le moteur 1.5.17 transporte les blocs audio et les route vers les autres clients et les périphériques. Un pilote ASIO physique peut imposer sa fréquence et sa taille de bloc au graphe. Un pont WASAPI principal peut aussi assurer la lecture et fournir l’horloge. Une seule source cadence le graphe à la fois.
 
 ## Vue d'ensemble
 
