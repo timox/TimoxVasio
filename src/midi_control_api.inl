@@ -117,7 +117,11 @@
 
     Json streamSnapshot(StreamCursor& stream, unsigned version, std::atomic<bool>& devicesChanged) {
         if (stream.version != version) {
-            stream = StreamCursor{};
+            // The epoch also changes when a different client joins or leaves.
+            // Never replay the clock ring to an existing measurement.
+            if (!(version & stream.version & 2u)) stream.cursor = 0;
+            if (!(version & stream.version & 1u)) stream.after.clear();
+            stream.nextTrace = 0;
             stream.version = version;
         }
         const auto now = GetTickCount64();
@@ -126,7 +130,8 @@
         if (devicesChanged.exchange(false)) midi->Refresh(false);
         const auto state = midi->Snapshot(stream.after, trace ? std::optional<std::uint64_t>(stream.cursor) : std::nullopt);
         auto json = midiSnapshotJson(state);
-        if (trace && (version & 4u)) addInputProbe(json);
+        if (trace && !state.clockTrace) json["clockTrace"] = nullptr;
+        if (state.clockTrace && (version & 4u)) addInputProbe(json);
         if (state.clockTrace) stream.cursor = state.clockTrace->cursor;
         for (const auto& port : state.ports)
             if (!port.recentMessages.empty()) stream.after[port.id] = port.recentMessages.back().sequence;

@@ -954,7 +954,7 @@ struct ControlApiServer::Impl {
                     for (auto& client : connections) {
                         if (!(client->midiStream & 2u)) continue;
                         auto trace = snapshot;
-                        if (!(client->midiStream & 4u) && trace.contains("clockTrace")) trace["clockTrace"].erase("input1");
+                        if (!(client->midiStream & 4u) && trace.contains("clockTrace") && trace["clockTrace"].is_object()) trace["clockTrace"].erase("input1");
                         client->Send(Json{{"event", "midi.trace"}, {"payload", std::move(trace)}});
                     }
                     snapshot.erase("clockTrace");
