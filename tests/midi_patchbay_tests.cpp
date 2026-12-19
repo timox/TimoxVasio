@@ -797,7 +797,7 @@ bool testNamedMidiGroups() {
     return true;
 }
 
-bool testMixxxClock(const std::string& mode) {
+bool testMixxxClock(const std::string& mode, bool changeSource = false) {
     gSteadyNs = 1'000'000'000;
     SimulatedCard card;
     card.Begin(gSteadyNs);
@@ -845,6 +845,14 @@ bool testMixxxClock(const std::string& mode) {
     for (int i = 0; i < 24; ++i) {
         CHECK(state.sent[i + 1].second[0] == 0x10F80000u);
         if (i) CHECK(std::abs(state.sentAt[i + 1] - (second + i * interval / 24)) < 12'000);
+    }
+    if (changeSource) {
+        CHECK(bay.SetEngineClock({}, "", mode + ":midi:port:1:usb-keys").success);
+        CHECK(state.sent.size() == 25 && bay.Snapshot().engineClock.running);
+        CHECK(bay.SetEngineClock({}, "", "").success);
+        CHECK(state.sent.size() == 26 && state.sent.back().second.front() == 0x10FC0000);
+        CHECK(!bay.Snapshot().engineClock.running);
+        return true;
     }
     const auto third = second + interval;
     CHECK(bay.SetEngineClock({}, "start").success);
@@ -1650,6 +1658,37 @@ bool testPatternRestart() {
 }
 
 #ifdef TIMOX_FANOUT_TEST
+bool testMixxxWorkerStop() {
+    gSteadyNs = 1'000'000'000;
+    SimulatedCard card;
+    card.Begin(gSteadyNs);
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    MidiPatchbay bay(std::make_unique<DeadlineBackend>(state), tempStore("mixxx-worker.json"));
+    bay.SetTimeSourcesForTesting(fakeSteadyNs, fakeUnixMs);
+    bay.SetTimebaseForTesting(&card.timebase);
+    CHECK(bay.Start().success);
+    MidiPatchbayConfiguration config;
+    config.routes.push_back({"clock", "midi:clock:engine", "midi:port:1:usb-synth"});
+    config.engineClockMode = "mixxx";
+    config.engineClockSource = "midi:port:1:usb-keys";
+    CHECK(bay.Apply(config).success);
+    const auto source = cookieOf(state, "usb-keys");
+    const std::uint32_t beat = 0x209F3264u;
+    state.handler(source, &beat, 1, gSteadyNs);
+    bay.PumpClock(gSteadyNs);
+    gSteadyNs += 500'000'000;
+    card.Advance(gSteadyNs);
+    state.handler(source, &beat, 1, gSteadyNs);
+    bay.PumpClock(gSteadyNs);
+    for (int i = 0; i < 500 && bay.Snapshot().routes.front().forwarded < 2; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    CHECK(bay.Apply(MidiPatchbayConfiguration{}).success);
+    CHECK(state.sent.size() == 3 && state.sent.front().second.front() == 0x10FA0000 &&
+          state.sent.back().second.front() == 0x10FC0000);
+    return true;
+}
+
 bool testPatternWorker() {
     FakeBackend::State state;
     state.endpoints = endpoints();
@@ -1675,7 +1714,7 @@ bool testPatternWorker() {
 
 int main(int argc, char** argv) {
 #ifdef TIMOX_FANOUT_TEST
-    if (!testPatternWorker() || !testOutputDeadlines()) return 1;
+    if (!testMixxxWorkerStop() || !testPatternWorker() || !testOutputDeadlines()) return 1;
     if (!testHeldEndpoint(0, true) || !testHeldEndpoint(10) || !testHeldEndpoint(100)) return 1;
     if (argc == 2 && std::string(argv[1]) == "--fanout") return fanoutExperiment() ? 0 : 1;
 #endif
@@ -1700,6 +1739,7 @@ int main(int argc, char** argv) {
     ok &= testClockProbe();
     ok &= testNamedMidiGroups();
     ok &= testMixxxClock("mixxx");
+    ok &= testMixxxClock("mixxx", true);
 #ifdef TIMOX_TEST_MIDI_LINK
     ok &= testMixxxClock("mixxx-sync");
     ok &= testIntegratedLinkModes();

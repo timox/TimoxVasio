@@ -672,7 +672,7 @@ struct MidiPatchbay::Output {
         std::int64_t start, deadline, origin;
         std::optional<std::uint64_t> generation;
         std::shared_ptr<std::atomic<std::uint64_t>> corrected;
-        bool measuring, direct;
+        bool measuring, direct, finalStop;
         PatternCycle::Action action = PatternCycle::Action::None;
     };
     struct Slot { Packet packet{}; std::atomic<bool> ready{false}; };
@@ -726,7 +726,13 @@ struct MidiPatchbay::Output {
         unsigned index = 0;
         for (;;) {
             auto observed = wake.load(std::memory_order_acquire);
-            if (stopped.load()) return;
+            if (stopped.load()) {
+                // A removed destination can still own the outgoing clock's final Stop.
+                for (auto& pending : slots)
+                    if (pending.ready.load(std::memory_order_acquire) && pending.packet.finalStop)
+                        send(pending.packet);
+                return;
+            }
             auto& slot = slots[index % capacity];
             if (!slot.ready.load(std::memory_order_acquire)) {
                 wake.wait(observed, std::memory_order_acquire);
@@ -740,7 +746,7 @@ struct MidiPatchbay::Output {
     }
     void send(const Packet& p) noexcept {
         const auto& runtime = p.runtime;
-        if (!runtime || !runtime->active->load()) return;
+        if (!runtime || (!p.finalStop && !runtime->active->load())) return;
         const auto& target = runtime->targets[p.destination];
         bool valid = p.start > discardThrough;
         if (valid && p.generation) {
@@ -786,6 +792,7 @@ struct MidiPatchbay::Output {
 class MidiPatchbay::BackendSink final : public MidiOutputSink {
 public:
     bool direct = true;
+    bool finalStop = false;
     std::optional<std::uint64_t> generation;
     std::shared_ptr<std::atomic<std::uint64_t>> corrected;
     const Runtime* runtime_ = nullptr;
@@ -828,7 +835,7 @@ public:
         if (runtime_ && !runtime_->outputs.empty()) {
             const auto output = runtime_->outputs[destinationIndex].lock();
             Output::Packet p{runtime_->shared_from_this(), {}, count, routeIndex, source_, destinationIndex,
-                original_, steadyNs_, deadline, origin_, {}, corrected, measuring, direct, action};
+                original_, steadyNs_, deadline, origin_, {}, corrected, measuring, direct, finalStop, action};
             if (event_ && synchronized) p.generation = event_->generation;
             else if (generation) p.generation = generation;
             std::copy_n(message, count, p.words.begin());
@@ -1491,11 +1498,22 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
     }
     std::shared_ptr<const Runtime> previous;
     {
-        std::lock_guard<std::mutex> runtimeLock(runtimeMutex_);
-        previous = std::move(runtime_);
-        if (previous && onlyMonitorsChanged) runtime->active = previous->active;
-        else if (previous) previous->active->store(false);
-        runtime_ = std::move(runtime);
+        std::lock_guard<std::mutex> clockLock(clockMutex_);
+        if (!sameClock && runtime_ && runtime_->mixxx && clockTransport_ == "start")
+            EmitEngineClock(*runtime_, 0x10FC0000u, 0, true);
+        {
+            std::lock_guard<std::mutex> runtimeLock(runtimeMutex_);
+            previous = std::move(runtime_);
+            if (previous && onlyMonitorsChanged) runtime->active = previous->active;
+            else if (previous) previous->active->store(false);
+            runtime_ = std::move(runtime);
+        }
+        if (!sameClock) {
+            clockRunning_ = false;
+            clockTransport_.clear();
+            clockWaiting_ = false;
+        }
+        if (!sameClock || !mixxxClock(configuration.engineClockMode)) clockBpm_ = configuration.engineClockBpm;
     }
     for (auto& entry : outputs_) if (!outputs.count(entry.first)) entry.second->stop();
     outputs_ = std::move(outputs);
@@ -1505,15 +1523,6 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
     }
     connections_ = std::move(next);
     endpointErrors_ = std::move(errors);
-    {
-        std::lock_guard<std::mutex> clockLock(clockMutex_);
-        if (!sameClock) {
-            clockRunning_ = false;
-            clockTransport_.clear();
-            clockWaiting_ = false;
-        }
-        if (!sameClock || !mixxxClock(configuration.engineClockMode)) clockBpm_ = configuration.engineClockBpm;
-    }
     configuration_ = configuration;
     if (!sameClock || (configuration.engineClockMode != "midi-clock" && configuration.engineClockMode != "midi-learn")) {
         externalClockTransport_.store(TransportNone, std::memory_order_relaxed);
@@ -1663,12 +1672,13 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
     if (runtime.bridgeEnabled && alias != runtime.bridgeSources.end()) sendTick(alias->second);
 }
 
-void MidiPatchbay::EmitEngineClock(const Runtime& runtime, std::uint32_t word, std::int64_t atHostNs) noexcept {
+void MidiPatchbay::EmitEngineClock(const Runtime& runtime, std::uint32_t word, std::int64_t atHostNs, bool finalStop) noexcept {
     const auto steady = steadyNs_();
     const auto mapping = timebase_->Current();
     const FrameEvent event{std::round(mapping.CardSeconds(atHostNs > 0 ? atHostNs : steady) * mapping.nominalRate), mapping.generation};
     BackendSink sink(*backend_, runtime.targets, steady, unixMs_(), atHostNs, timebase_,
-        runtime.bridgeEnabled && mapping.referenceRunning ? &event : nullptr, &runtime.bridgePorts);
+        !finalStop && runtime.bridgeEnabled && mapping.referenceRunning ? &event : nullptr, &runtime.bridgePorts);
+    sink.finalStop = finalStop;
     sink.measure(runtime, word, runtime.engineClockIndex, steadyNs_);
     runtime.graph->Process(runtime.engineClockIndex, &word, 1, sink);
     activityChanged_.store(true, std::memory_order_relaxed);
@@ -1854,11 +1864,6 @@ MidiApplyResult MidiPatchbay::SetEngineClock(std::optional<double> bpm, const st
         externalClockPreviousTickNs_.store(0, std::memory_order_relaxed);
         externalClockBpm_.store(0, std::memory_order_relaxed);
         externalClockRunning_.store(false, std::memory_order_relaxed);
-        {
-            std::lock_guard<std::mutex> clockLock(clockMutex_);
-            clockRunning_ = false;
-            clockTransport_ = "";
-        }
         return {true, {}};
     }
     if (mixxxClock(configuration_.engineClockMode) && !bpm && transport == "start") {

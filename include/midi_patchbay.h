@@ -283,7 +283,7 @@ private:
     void OnReceive(std::uint64_t cookie, const std::uint32_t* words, std::size_t count, std::int64_t hostNs) noexcept;
     void Route(const Runtime& runtime, std::uint64_t cookie, const std::uint32_t* words, std::size_t count,
         std::int64_t hostNs) noexcept;
-    void EmitEngineClock(const Runtime& runtime, std::uint32_t word, std::int64_t atHostNs) noexcept;
+    void EmitEngineClock(const Runtime& runtime, std::uint32_t word, std::int64_t atHostNs, bool finalStop = false) noexcept;
     void ClockThread();
     bool Save(const MidiPatchbayConfiguration& configuration, std::string& error) const;
 
