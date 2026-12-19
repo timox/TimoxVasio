@@ -643,6 +643,16 @@ struct MidiPatchbay::Runtime : std::enable_shared_from_this<Runtime> {
     std::vector<PortTarget<PortCounters>> targets;                  // by port index
     std::vector<std::shared_ptr<PortCounters>> counters;            // by port index
     std::vector<std::shared_ptr<PatternCycle>> cycles;
+    std::vector<const PatternCycle*> engineCycles;
+    // Windows cannot retract a Start once submitted. Leave the generator
+    // cursor at a transport boundary until that tick is due.
+    bool nextTickStartsPattern() const noexcept {
+        for (const auto* cycle : engineCycles) {
+            const auto left = cycle->remaining.load(std::memory_order_relaxed);
+            if (left == 0 || left == PatternCycle::firstTick) return true;
+        }
+        return false;
+    }
     std::vector<std::string> routeIds;
     std::vector<std::string> portIds;
 #ifdef TIMOX_MIDI_LINK
@@ -1433,6 +1443,8 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
             }
         }
         if (!cycle) cycle = std::make_shared<PatternCycle>(route);
+        if (route.sourcePortId == kEngineClockPort && runtime->graph->RouteActive(i))
+            runtime->engineCycles.push_back(cycle.get());
     }
     runtime->portIds = ports;
     if (mixxxClock(configuration.engineClockMode) || configuration.engineClockMode == "midi-clock" || configuration.engineClockMode == "mixxx-link") {
@@ -1752,7 +1764,7 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
         while (clock.tick < 24) {
             const auto frame = std::round((start + clock.tick * step) * mapping.nominalRate);
             const auto at = mapping.HostNs(frame / mapping.nominalRate);
-            if (at > hostNs + kLookaheadNs) break;
+            if (at > hostNs + kLookaheadNs || (at > hostNs && runtime->nextTickStartsPattern())) break;
             const bool starting = !clockRunning_;
             if (starting) {
                 EmitEngineClock(*runtime, 0x10FA0000u, 0);
@@ -1780,17 +1792,19 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
         const auto beat = state.beatAtTime(now, 1);
         const auto currentTick = static_cast<long long>(std::floor(beat * 24));
         // Use the MIDI backend's timestamp queue, so the clock thread wakeup is not the tick time.
-        if (!session.lastTick || *session.lastTick < currentTick || *session.lastTick > currentTick + 24)
+        const bool dueBoundary = session.lastTick && *session.lastTick + 1 == currentTick &&
+            runtime->nextTickStartsPattern();
+        if (!session.lastTick || (*session.lastTick < currentTick && !dueBoundary) || *session.lastTick > currentTick + 24)
             session.lastTick = currentTick;
         const auto horizon = now + std::chrono::nanoseconds(kLookaheadNs);
         for (auto tick = *session.lastTick + 1; ; ++tick) {
             const auto deadline = state.timeAtBeat(tick / 24.0, 1);
-            if (deadline > horizon) break;
+            if (deadline > horizon || (deadline > now && runtime->nextTickStartsPattern())) break;
             // Windows Link, steady_clock and MIDI Services all use QPC.
             // hostNs predates the locks and session capture, so adding a
             // relative delay to it would advance the tick by that work time.
             const auto at = std::chrono::duration_cast<std::chrono::nanoseconds>(deadline).count();
-            EmitEngineClock(*runtime, 0x10F80000u, at);
+            EmitEngineClock(*runtime, 0x10F80000u, deadline <= now ? 0 : at);
             session.lastTick = tick;
             ++clockTicks_;
         }
@@ -1829,10 +1843,11 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
     // after a long scheduler stall. A fresh external start can arrive just
     // behind its timestamp and still owns the initial pulse.
     const double late = now - nextTickCardSeconds_;
-    if (late > 0 && !(phaseReset && late < period / 2))
+    if (late > 0 && !((phaseReset || runtime->nextTickStartsPattern()) && late < period / 2))
         nextTickCardSeconds_ += std::ceil(late / period) * period;
     while (nextTickCardSeconds_ <= horizon) {
         const auto at = mapping.HostNs(nextTickCardSeconds_);
+        if (at > hostNs && runtime->nextTickStartsPattern()) break;
         EmitEngineClock(*runtime, 0x10F80000u, at > hostNs ? at : 0);
         ++clockTicks_;
         nextTickCardSeconds_ += period;

@@ -602,6 +602,42 @@ bool testPassiveCapture() {
     return true;
 }
 
+bool testStopCancelsPatternBoundary() {
+    gSteadyNs = 1'000'000'000;
+    SimulatedCard card;
+    card.Begin(gSteadyNs);
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    MidiPatchbay bay(std::make_unique<FakeBackend>(state), tempStore("boundary.json"));
+    bay.SetTimeSourcesForTesting(fakeSteadyNs, fakeUnixMs);
+    bay.SetTimebaseForTesting(&card.timebase);
+    CHECK(bay.Start().success);
+    MidiPatchbayConfiguration config;
+    config.routes.push_back({"cycle", "midi:clock:engine", "midi:port:1:usb-synth"});
+    config.routes.front().restartTicks = 1;
+    CHECK(bay.Apply(config).success);
+    const auto pump = [&](int ms) {
+        gSteadyNs += ms * 1'000'000;
+        card.Advance(gSteadyNs);
+        bay.PumpClock(gSteadyNs);
+    };
+    pump(0);
+    CHECK(bay.SetEngineClock(300.0, "start").success);
+    pump(0);
+    CHECK(state.sent.size() == 2 && state.sent[1].second.front() == 0x10F80000);
+    pump(5);
+    CHECK(bay.SetEngineClock({}, "stop").success);
+    pump(30);
+    CHECK(state.sent.size() == 3 && state.sent.back().second.front() == 0x10FC0000);
+    CHECK(bay.SetEngineClock(300.0, "start").success);
+    pump(0);
+    pump(10);
+    CHECK(state.sent.size() == 8);
+    CHECK(state.sent[5].second.front() == 0x10FC0000 && state.sent[6].second.front() == 0x10FA0000 &&
+          state.sent[7].second.front() == 0x10F80000 && state.sentAt[6] == 0);
+    return true;
+}
+
 bool testEngineClockFollowsTheSoundCard() {
     gSteadyNs = 1'000'000'000;
     SimulatedCard card;
@@ -1739,6 +1775,7 @@ int main(int argc, char** argv) {
     ok &= testFailuresKeepPreviousConfiguration();
     ok &= testInAndOutAreSwitchedIndependently();
     ok &= testClockIsToldApartFromActivity();
+    ok &= testStopCancelsPatternBoundary();
     ok &= testEngineClockFollowsTheSoundCard();
     ok &= testEngineClockCanFollowExternalMidiClock();
     ok &= testClockProbe();
