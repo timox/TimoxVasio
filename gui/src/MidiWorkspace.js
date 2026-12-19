@@ -548,9 +548,10 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
     const menuRef = useRef(null);
     const menuTrigger = useRef(null);
     const scanning = dialog?.kind === 'clock-outputs';
-    const scanPorts = useRef([]);
+    const scanKey = scanning ? JSON.stringify((midi?.ports || []).filter(port => port.source &&
+        liveMidiPort(port) && (port.supportsMultiClient || port.open)).map(port => port.id).sort()) : '';
+    const [instance, setInstance] = useState('');
     const revision = useRef(0);
-    useEffect(() => { scanPorts.current = midi?.ports || []; }, [midi]);
     const dialogOpen = !!dialog;
     useEffect(() => {
         if (!dialogOpen) return;
@@ -590,18 +591,21 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
     }, [monitorPorts]);
     const receiver = useRef(receive);
     useEffect(() => { receiver.current = receive; }, [receive]);
-    useEffect(() => api?.watchMidi?.('map', false, next => { ++revision.current; receiver.current(next); },
+    useEffect(() => api?.watchMidi?.('map', false, next => {
+        ++revision.current;
+        if (next.streamInstance) setInstance(next.streamInstance);
+        receiver.current(next);
+    },
         failure => setReadError(failure.message)), [api]);
 
     // Opening or closing a monitor changes which endpoints the backend needs.
-    // Traffic and snapshots never schedule another observation request.
+    // Only a new module instance or a changed set of eligible inputs needs a resubscription.
     const monitored = useRef(false);
     useEffect(() => {
         if (!api?.observeMidi) return undefined;
         const after = Object.fromEntries(monitorPorts.map(port => [port.id,
             history.current.get(port)?.cursor ?? port.recentMessages?.at(-1)?.sequence ?? 0]));
-        const scanIds = scanning ? scanPorts.current.filter(port => port.source && liveMidiPort(port) &&
-            (port.supportsMultiClient || port.open)).map(port => port.id) : [];
+        const scanIds = scanKey ? JSON.parse(scanKey) : [];
         const ids = [...new Set([...Object.keys(after), ...scanIds])];
         if (!ids.length && !monitored.current) return undefined;
         monitored.current = !!ids.length;
@@ -611,7 +615,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
         request.then(next => { if (!cancelled && before === revision.current) receive(next); },
             e => { if (!cancelled) setReadError(e.message); });
         return () => { cancelled = true; };
-    }, [api, monitorPorts, scanning, receive]);
+    }, [api, monitorPorts, scanKey, instance, receive]);
     useEffect(() => () => {
         if (monitored.current) api?.observeMidi?.([]).catch(() => {});
     }, [api]);

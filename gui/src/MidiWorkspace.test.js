@@ -468,7 +468,7 @@ test('clock discovery temporarily listens to shared sources and only routes F8 t
     const view = await mount(api);
     try {
         await act(async () => getByRole(view.container, 'button', { name: 'Detect MIDI clocks…' }).click());
-        expect(api.observeMidi).toHaveBeenLastCalledWith([source.id, 'midi:port:1:timox-bridge']);
+        expect(api.observeMidi).toHaveBeenLastCalledWith([source.id, 'midi:port:1:timox-bridge'].sort());
         const dialog = within(document.querySelector('[role="dialog"]'));
         const select = dialog.getByRole('combobox');
         expect(select.textContent).toContain('120.0 BPM');
@@ -831,6 +831,28 @@ test('named groups stay on TimoxVasio and a Beat does not require F8', async () 
         expect(api.saveMidiGroups).toHaveBeenLastCalledWith([null, 'Renoise']);
         expect(dialog.getByText(/TimoxVasio Renoise · Group 3/)).toBeTruthy();
         expect(dialog.getByRole('status').textContent).toContain('restart');
+    } finally { await view.unmount(); }
+});
+
+test('a clock scan follows new shared ports and module restarts once, ignoring order and traffic', async () => {
+    let state = document_({ virtualPorts: [], routes: [] });
+    const api = fakeApi(state);
+    let deliver;
+    api.watchMidi = (kind, audio, callback) => { deliver = callback; };
+    api.observeMidi = jest.fn(async () => state);
+    const view = await mount(api);
+    try {
+        await act(async () => deliver({ ...state, streamInstance: 'a' }));
+        await act(async () => getByRole(view.container, 'button', { name: 'Detect MIDI clocks…' }).click());
+        expect(api.observeMidi).toHaveBeenCalledTimes(1);
+        state = { ...state, ports: [...state.ports, { ...state.ports[0], id: 'midi:port:2:new', supportsMultiClient: true }] };
+        await act(async () => deliver({ ...state, streamInstance: 'a' }));
+        expect(api.observeMidi).toHaveBeenLastCalledWith(expect.arrayContaining(['midi:port:2:new']));
+        await act(async () => deliver({ ...state, ports: [...state.ports].reverse(), streamInstance: 'a' }));
+        expect(api.observeMidi).toHaveBeenCalledTimes(2);
+        await act(async () => deliver({ ...state, streamInstance: 'b' }));
+        await act(async () => deliver({ ...state, streamInstance: 'b' }));
+        expect(api.observeMidi).toHaveBeenCalledTimes(3);
     } finally { await view.unmount(); }
 });
 

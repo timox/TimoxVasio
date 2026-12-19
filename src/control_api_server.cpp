@@ -684,6 +684,13 @@ struct ControlApiServer::Impl {
         std::optional<std::set<std::string>> events;  // nullopt: every event (?events= absent)
         std::uint64_t revision = 0;
         unsigned midiStream = 0;
+        unsigned mapSince = 0, traceSince = 0;
+        bool subscribedAt(unsigned version, unsigned mode) const {
+            // Compare epochs modulo wraparound. Ignore queued frames only for
+            // clients that actually joined after the frame was produced.
+            const auto since = mode == 1u ? mapSince : traceSince;
+            return (midiStream & version & mode) && ((version & ~15u) - since < 0x80000000u);
+        }
         std::map<std::string, std::string> sent;     // last payload key per derived event
         bool Wants(const std::string& event) const { return !events || events->count(event) != 0; }
         void Send(const Json& message) const { socket->send(message.dump()); }
@@ -949,10 +956,9 @@ struct ControlApiServer::Impl {
                 auto snapshot = streamSnapshot(stream, version, midiWake->devicesChanged);
 #endif
                 std::lock_guard<std::mutex> guard(connectionsMutex);
-                if (version != midiSubscription) continue;
                 if (snapshot.contains("clockTrace") || !snapshot.contains("ports")) {
                     for (auto& client : connections) {
-                        if (!(client->midiStream & 2u)) continue;
+                        if (!client->subscribedAt(version, 2u)) continue;
                         auto trace = snapshot;
                         if (!(client->midiStream & 4u) && trace.contains("clockTrace") && trace["clockTrace"].is_object()) trace["clockTrace"].erase("input1");
                         client->Send(Json{{"event", "midi.trace"}, {"payload", std::move(trace)}});
@@ -961,7 +967,7 @@ struct ControlApiServer::Impl {
                 }
                 const Json message{{"event", "midi.snapshot"}, {"payload", std::move(snapshot)}};
                 for (auto& client : connections)
-                    if (client->midiStream & 1u) client->Send(message);
+                    if (client->subscribedAt(version, 1u)) client->Send(message);
             } catch (const std::exception& e) {
                 diagnostics.Write(EngineDiagnostics::Level::Error, "midi", e.what());
             }
@@ -2675,8 +2681,12 @@ struct ControlApiServer::Impl {
                                 (trace && connection->Wants("midi.trace") ? (2u | (input ? 4u : 0u) | (request.value("tempo", false) ? 8u : 0u)) : 0u);
                             std::lock_guard<std::mutex> guard(connectionsMutex);
                             if (connection->midiStream != mask) {
+                                const unsigned previous = connection->midiStream;
                                 connection->midiStream = mask;
                                 updateMidiSubscription();
+                                if ((mask & 1u) && !(previous & 1u)) connection->mapSince = midiSubscription & ~15u;
+                                if ((mask & 2u) && (!(previous & 2u) || ((mask & 4u) && !(previous & 4u))))
+                                    connection->traceSince = midiSubscription & ~15u;
                             }
                             continue;
                         }

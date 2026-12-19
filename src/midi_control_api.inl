@@ -130,6 +130,8 @@
         if (devicesChanged.exchange(false)) midi->Refresh(false);
         const auto state = midi->Snapshot(stream.after, trace ? std::optional<std::uint64_t>(stream.cursor) : std::nullopt);
         auto json = midiSnapshotJson(state);
+        static const auto instance = std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64());
+        json["streamInstance"] = instance;
         if (trace && !state.clockTrace) json["clockTrace"] = nullptr;
         if (state.clockTrace && (version & 4u)) addInputProbe(json);
         if (state.clockTrace) stream.cursor = state.clockTrace->cursor;
