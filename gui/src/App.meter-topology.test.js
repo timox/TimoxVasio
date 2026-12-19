@@ -149,7 +149,7 @@ test.each(['process replacement', 'engine stopped'])('the state read on engine.s
     });
 });
 
-test('Mixxx 1–2 can connect to scsynth 9–10 when it opens more inputs, and loses access when they close', async () => {
+test.each([9, 11, 13, 15])('Mixxx stereo to scsynth starting at input %i follows open channels', async first => {
     const ports = (pid, direction, count) => Array.from({ length: count }, (_, i) => ({
         id: `virtual:TimoxVasio:${pid}:${direction}:${i + 1}`, channel: i + 1, direction
     }));
@@ -157,8 +157,8 @@ test('Mixxx 1–2 can connect to scsynth 9–10 when it opens more inputs, and l
     const inputs = ports(21696, 'input', 16);
     const inventory = count => ({ physicalDrivers: [], stereoPairs: [], virtualDrivers: [{
         id: 'TimoxVasio', clients: [
-            { pid: 8716, processName: 'mixxx.exe', outputPorts: outputs, inputPorts: [], inputChannels: [], outputChannels: [1, 2] },
-            { pid: 21696, processName: 'scsynth.exe', inputPorts: inputs.map(p => ({ ...p, isOpen: p.channel <= count })),
+            { pid: 8716, processStart: '123', processName: 'mixxx.exe', outputPorts: outputs, inputPorts: [], inputChannels: [], outputChannels: [1, 2] },
+            { pid: 21696, processStart: '456', processName: 'scsynth.exe', inputPorts: inputs.map(p => ({ ...p, isOpen: p.channel <= count })),
                 outputPorts: [], inputChannels: inputs.slice(0, count).map(p => p.channel), outputChannels: [] }
         ], inputEndpoints: inputs.slice(0, count), outputEndpoints: outputs
     }] });
@@ -167,14 +167,26 @@ test('Mixxx 1–2 can connect to scsynth 9–10 when it opens more inputs, and l
     await withApp(async (publish, read, container) => {
         await act(async () => getByRole(container, 'button', { name: 'Add connection' }).click());
         const select = getByRole(document.body, 'combobox', { name: 'Quick route destination channels' });
-        await act(async () => Simulate.change(select, { target: { value: inputs[8].id } }));
+        await act(async () => Simulate.change(select, { target: { value: inputs[first - 1].id } }));
         const add = getByRole(document.body, 'button', { name: 'Add routes' });
         expect(add.disabled).toBe(true);
-        for (const count of [16, 8]) {
+        expect(document.body.textContent).toContain(`has not opened ASIO input channels ${first}, ${first + 1}`);
+        for (const count of [first, 16, 8, 16]) {
             window.vasio.getState.mockResolvedValue(snapshot(count));
             await publish({ event: 'devices.changed', payload: inventory(count) });
-            expect(select.value).toBe(inputs[8].id);
-            expect(add.disabled).toBe(count === 8);
+            expect(select.value).toBe(inputs[first - 1].id);
+            expect(add.disabled).toBe(count !== 16);
+            if (count === 16) expect(document.body.textContent).toContain(`scsynth.exe · PID 21696 ${first}–${first + 1}`);
         }
+        window.vasio.applyConfiguration = jest.fn(async ({ routes }) => {
+            window.vasio.getState.mockResolvedValue({ ...snapshot(16), configuredRoutes: routes, routes });
+        });
+        await act(async () => add.click());
+        expect(window.vasio.applyConfiguration).toHaveBeenCalledTimes(1);
+        expect(window.vasio.applyConfiguration.mock.calls[0][0].routes).toEqual([0, 1].map(offset =>
+            expect.objectContaining({
+                sourceEndpointId: `virtual:TimoxVasio:8716@123:output:${1 + offset}`,
+                destinationEndpointId: `virtual:TimoxVasio:21696@456:input:${first + offset}`
+            })));
     }, snapshot(8));
 });

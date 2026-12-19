@@ -46,9 +46,16 @@ export default function QuickRouting({ sourceGroups = [], destinationGroups = []
         destinationGroup, stereo, sourceStart?.channel, resolveEndpointId);
     const sources = pair(sourceGroup, sourceStart, stereo);
     const targets = pair(destinationGroup, destinationStart, stereo);
-    const proposed = sources.map((source, index) => ({ sourceEndpointId: source.id,
-        destinationEndpointId: targets[index]?.id })).filter(route => route.destinationEndpointId &&
-            isConnectionAllowed(route.sourceEndpointId, route.destinationEndpointId));
+    const closed = (ports, group, side) => {
+        const channels = ports.filter(port => port.isOpen === false).map(port => port.channel);
+        return channels.length ? `${group.label} has not opened ASIO ${side} ${channels.join(', ')}.` : '';
+    };
+    const unavailable = closed(sources, sourceGroup, 'output channels') || closed(targets, destinationGroup, 'input channels');
+    // Keep stereo atomic even while an ASIO client is changing its buffers.
+    const complete = !unavailable && sources.length === (stereo ? 2 : 1) &&
+        sources.every((source, i) => targets[i] && isConnectionAllowed(source.id, targets[i].id));
+    const proposed = complete ? sources.map((source, index) => ({ sourceEndpointId: source.id,
+        destinationEndpointId: targets[index].id })) : [];
     const missing = proposed.filter(route => !routes.some(existing =>
         existing.sourceEndpointId === resolveEndpointId(route.sourceEndpointId) &&
         existing.destinationEndpointId === resolveEndpointId(route.destinationEndpointId)));
@@ -103,8 +110,9 @@ export default function QuickRouting({ sourceGroups = [], destinationGroups = []
         {proposed.length ? <p className="quick-routing-preview" role="status">
             Proposal: {sourceGroup.label} {channelLabel(sources)} → {destinationGroup.label} {channelLabel(targets)}
             {missing.length < proposed.length ? ' · Existing connections will be kept.' : ''}
-        </p> : <p className="hint">No matching channels are available in this selection.</p>}
-        <p className="hint">Channel availability means no route is recorded; routes do not lock channels.</p>
+        </p> : <p className="hint" role="status">{unavailable ||
+            'No matching channels are available in this selection.'}</p>}
+        {unavailable && <p className="hint">Check the audio channels in that application. Reopen its ASIO device after changing the channel count.</p>}
         <button type="button" className="quick-routing-add" disabled={disabled || !missing.length} onClick={add}>
             Add {missing.length === 1 ? 'route' : 'routes'}
         </button>

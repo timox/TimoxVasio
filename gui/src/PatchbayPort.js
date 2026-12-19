@@ -25,12 +25,12 @@ function PatchbayPort({ group, endpoint, side, allLinkedDestinations, selectedSo
             aria-pressed={side === 'source' ? selectedSourceId === endpoint.id : undefined}
             aria-label={side === 'source' ? `${group.label}, ${endpoint.name}, select as source` :
                 `${group.label}, ${endpoint.name}${connected ? ', connected' : ''}${selectedSourceId ? ', select as destination' : ''}`}
-            title={endpoint.name}
+            title={endpoint.isOpen === false ? endpoint.name + ' · ASIO channel not open' : endpoint.name}
             onClick={() => { if (group.readOnly) return; if (side === 'source') selectSource(endpoint.id);
                 else connect(endpoint.id, group.kind); }}>
             {side === 'destination' && <Handle type="target" id={endpoint.id} position={Position.Left}
                 isConnectable={!disabled && !group.readOnly} className={`patchbay-flow-handle ${handleType}`} />}
-            <span>{shortPortName(endpoint, group)}</span>
+            <span>{endpoint.isOpen === false && 'Closed · '}{shortPortName(endpoint, group)}</span>
             {meters[endpoint.meterEndpointId || endpoint.id]?.peakDbfs != null && (() => {
                 const meter = meters[endpoint.meterEndpointId || endpoint.id];
                 const peak = meterPeakDbfs(meter);

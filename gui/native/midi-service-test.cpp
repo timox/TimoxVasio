@@ -12,12 +12,13 @@ static bool same(const std::wstring& a, const std::wstring& b) { return a == b; 
 namespace midi_service {
 struct Scenario {
     DWORD state = SERVICE_RUNNING;
-    DWORD pid = 123;
+    DWORD pid = 123, session = 0;
     bool hung = false, accept = false, replace = false, shared = false;
     int prompts = 0, kills = 0, starts = 0;
     ULONGLONG time = 0;
 } sim;
 static HANDLE OpenProcess(DWORD, BOOL, DWORD pid) { return reinterpret_cast<HANDLE>(static_cast<ULONG_PTR>(pid)); }
+static BOOL ProcessIdToSessionId(DWORD, DWORD* session) { *session = sim.session; return TRUE; }
 static DWORD GetProcessId(HANDLE h) { return static_cast<DWORD>(reinterpret_cast<ULONG_PTR>(h)); }
 static DWORD WaitForSingleObject(HANDLE, DWORD) { return WAIT_TIMEOUT; }
 static fs::path imagePath(HANDLE) {
@@ -43,10 +44,12 @@ static int MessageBoxW(HWND, LPCWSTR, LPCWSTR, UINT flags) {
     if (sim.replace) ++sim.pid;
     return sim.accept && (flags & MB_DEFBUTTON2) ? IDYES : IDNO;
 }
-static BOOL TerminateProcess(HANDLE, UINT) {
+static DWORD runTaskkill(const std::wstring& command) {
+    if (command != L"taskkill.exe /F /IM MidiSrv.exe /FI \"PID eq 123\" /FI \"SESSION eq 0\"")
+        return ERROR_INVALID_PARAMETER;
     ++sim.kills;
     sim.state = SERVICE_STOPPED;
-    return TRUE;
+    return ERROR_SUCCESS;
 }
 static BOOL StartServiceW(SC_HANDLE, DWORD, LPCWSTR*) {
     ++sim.starts;
@@ -69,6 +72,12 @@ int main() {
     sim = {}; sim.hung = sim.accept = sim.shared = true;
     if (!run() || sim.prompts || sim.kills || sim.starts) return 5;
     sim = {}; sim.state = SERVICE_STOP_PENDING;
-    if (!run() || sim.prompts || sim.kills || sim.starts) return 6;
+    if (run() != ERROR_OPERATION_ABORTED || sim.prompts != 1 || sim.kills || sim.starts) return 6;
+    sim = {}; sim.state = SERVICE_STOP_PENDING; sim.accept = true;
+    if (run() || sim.prompts != 1 || sim.kills != 1 || sim.starts != 1) return 7;
+    sim = {}; sim.state = SERVICE_STOP_PENDING; sim.accept = true; sim.session = 1;
+    if (!run() || sim.prompts || sim.kills || sim.starts) return 8;
+    sim = {}; sim.state = SERVICE_STOP_PENDING; sim.accept = true; sim.pid = 0;
+    if (!run() || sim.prompts || sim.kills || sim.starts) return 9;
     return 0;
 }
