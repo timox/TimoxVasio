@@ -800,21 +800,28 @@ bool testMixxxClock(const std::string& mode) {
         if (i == 100) CHECK(bay.Apply(snapshot.configuration).success);
         pump(second + i * 1'000'000LL);
     }
-    CHECK(state.sent.size() == 24);
+    CHECK(state.sent.size() == 25 && snapshot.engineClock.transport == "start");
+    CHECK(state.sent[0].second[0] == 0x10FA0000u && state.sentAt[0] == 0);
+    CHECK(state.sentAt[1] == second + 3'000'000);
     for (int i = 0; i < 24; ++i) {
-        CHECK(state.sent[i].second[0] == 0x10F80000u);
-        if (i) CHECK(std::abs(state.sentAt[i] - (second + i * interval / 24)) < 12'000);
+        CHECK(state.sent[i + 1].second[0] == 0x10F80000u);
+        if (i) CHECK(std::abs(state.sentAt[i + 1] - (second + i * interval / 24)) < 12'000);
     }
     const auto third = second + interval;
+    CHECK(bay.SetEngineClock({}, "start").success);
+    CHECK(state.sent.size() == 25);
     state.handler(keys, &beat, 1, third);
     pump(third);
+    CHECK(state.sent.size() >= 28 && state.sent[25].second[0] == 0x10FC0000u);
+    CHECK(state.sent[26].second[0] == 0x10FA0000u && state.sent[27].second[0] == 0x10F80000u);
     const auto before = state.sent.size();
     pump(third + 250'000'000);
     CHECK(state.sent.size() <= before + 2);
     for (auto i = before; i < state.sent.size(); ++i) CHECK(state.sentAt[i] >= gSteadyNs);
-    const auto stalled = state.sent.size();
+    const auto stalled = state.sent.size() + 1;
     pump(third + 2 * interval);
     CHECK(!bay.Snapshot().engineClock.running && state.sent.size() == stalled);
+    CHECK(state.sent.back().second[0] == 0x10FC0000u && bay.Snapshot().engineClock.transport == "stop");
     card.timebase.End();
     state.handler(keys, &beat, 1, gSteadyNs);
     bay.PumpClock(gSteadyNs);
@@ -825,6 +832,17 @@ bool testMixxxClock(const std::string& mode) {
     card.Begin(gSteadyNs);
     pump(gSteadyNs + 5'000'000);
     CHECK(state.sent.size() == stalled);
+    const auto restart = gSteadyNs + interval;
+    state.handler(keys, &beat, 1, restart);
+    pump(restart);
+    CHECK(state.sent.size() > stalled && state.sent[stalled].second[0] == 0x10FA0000u);
+    card.timebase.End();
+    bay.PumpClock(gSteadyNs);
+    CHECK(state.sent.back().second[0] == 0x10FC0000u);
+    const auto stopped = state.sent.size();
+    bay.PumpClock(gSteadyNs);
+    CHECK(state.sent.size() == stopped);
+    CHECK(!bay.SetEngineClock({}, "start").success);
     CHECK(bay.SetEngineClock({}, "", "").success);
     CHECK(!bay.Snapshot().engineClock.running);
     return true;

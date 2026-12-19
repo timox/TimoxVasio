@@ -585,6 +585,7 @@ struct MixxxClock {
     std::int64_t interval = 0;
     std::uint64_t generation = 0;
     int tick = 24;
+    bool resync = false;  // clockMutex_
 };
 }
 
@@ -754,7 +755,8 @@ public:
         const auto cookie = targets_[destinationIndex].cookie;
         auto deadline = atHostNs_;
         const bool synchronized = !bridgePorts_ || (destinationIndex < bridgePorts_->size() && (*bridgePorts_)[destinationIndex]);
-        if (bridgePorts_ && synchronized && !event_) return false;
+        // An immediate Stop must still reach a synchronized output after ASIO disappears.
+        if (bridgePorts_ && synchronized && !event_ && midi_ump::Category(message[0]) != midi_ump::Stop) return false;
         if (event_ && synchronized) {
             const auto mapping = timebase_->Current();
             if (!mapping.referenceRunning || mapping.generation != event_->generation) return false;
@@ -1588,7 +1590,18 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
         auto& clock = *runtime->mixxx;
         const auto beat = clock.incoming.load(std::memory_order_relaxed);
         const bool asio = mapping.referenceRunning && mapping.source == AudioTimebaseSource::Asio;
+        // MIDI for light has no playhead. One transport run per uninterrupted
+        // beat train, without guessing a song position or replaying old ticks.
+        const auto stop = [&] {
+            if (clockTransport_ == "start") {
+                EmitEngineClock(*runtime, 0x10FC0000u, 0);
+                clockTransport_ = "stop";
+            }
+            clockRunning_ = false;
+            clock.resync = false;
+        };
         if (clock.generation != mapping.generation || !asio) {
+            stop();
             clock.generation = mapping.generation;
             clock.tick = 24; // never replay a subdivision after an audio restart
         }
@@ -1609,9 +1622,12 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
                 }
             }
         }
-        clockRunning_ = clock.interval && hostNs - clock.beat < clock.interval * 3 / 2;
         clockWaiting_ = !asio;
-        if (!clockRunning_ || !asio || clock.tick == 24) return;
+        if (!asio || !clock.interval || hostNs - clock.beat >= clock.interval * 3 / 2) {
+            stop();
+            return;
+        }
+        if (clock.tick == 24) return;
         const double start = mapping.CardSeconds(clock.beat);
         const double step = (mapping.CardSeconds(clock.beat + clock.interval) - start) / 24.0;
         // A new beat owns exactly one quarter note. Skip expired ticks in
@@ -1619,11 +1635,21 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
         const auto elapsed = hostNs - clock.beat;
         if (elapsed > clock.interval / 48)
             clock.tick = std::max(clock.tick, static_cast<int>((elapsed * 24 + clock.interval - 1) / clock.interval));
+        if (clock.resync && clock.tick == 0) stop();
+        if (!clockRunning_ && clock.tick != 0) return; // enter on a beat, never mid-quarter
         while (clock.tick < 24) {
             const auto frame = std::round((start + clock.tick * step) * mapping.nominalRate);
             const auto at = mapping.HostNs(frame / mapping.nominalRate);
             if (at > hostNs + kLookaheadNs) break;
-            EmitEngineClock(*runtime, 0x10F80000u, at > hostNs ? at : 0);
+            const bool starting = !clockRunning_;
+            if (starting) {
+                EmitEngineClock(*runtime, 0x10FA0000u, 0);
+                clockTransport_ = "start";
+                clockRunning_ = true;
+            }
+            // Same Start-to-first-clock separation as the manual clock. All
+            // subsequent ticks stay on the original ASIO grid.
+            EmitEngineClock(*runtime, 0x10F80000u, starting ? hostNs + 1'000'000 : (at > hostNs ? at : 0));
             ++clockTicks_;
             ++clock.tick;
         }
@@ -1735,6 +1761,13 @@ MidiApplyResult MidiPatchbay::SetEngineClock(std::optional<double> bpm, const st
             clockRunning_ = false;
             clockTransport_ = "";
         }
+        return {true, {}};
+    }
+    if (mixxxClock(configuration_.engineClockMode) && !bpm && transport == "start") {
+        std::lock_guard<std::mutex> clockLock(clockMutex_);
+        if (!runtime_ || !runtime_->mixxx || !clockRunning_)
+            return {false, "Wait for Mixxx beats and ASIO before restarting the pattern"};
+        runtime_->mixxx->resync = true;
         return {true, {}};
     }
     if (mixxxClock(configuration_.engineClockMode) && (bpm || !transport.empty()))
