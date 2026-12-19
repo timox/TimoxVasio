@@ -2,7 +2,11 @@
 #include <functional>
 
 enum class MidiStage { Launch, Service, Session, Publish, Enumerate, Load, Apply, Ready,
-    StopClock, StopOutputs, ClosePorts, StopWatcher, ReleaseDevices, CloseSession, ExitWorker, ReadState, Command };
+    StopClock, StopOutputs, ClosePorts, StopWatcher, ReleaseDevices, CloseSession, ExitWorker, ReadState, Command,
+    Transport, Description, Groups, Config, Blocks, CreateDevice,
+    DeviceId, Settings, Connect, Plugin, OpenEndpoint, ConnectionId,
+    DisconnectFailed, Published, Watch, CreateWatcher, WatchAdded, WatchRemoved,
+    WatchUpdated, StartWatcher, PrepareRoutes };
 using MidiProgress = std::function<void(MidiStage)>;
 
 inline const char* midiStageLabel(MidiStage stage) {
@@ -11,6 +15,27 @@ inline const char* midiStageLabel(MidiStage stage) {
     case MidiStage::Service: return "Connecting to Windows MIDI Services";
     case MidiStage::Session: return "Creating the Windows MIDI session";
     case MidiStage::Publish: return "Publishing the TimoxVasio MIDI device";
+    case MidiStage::Transport: return "MidiVirtualDeviceManager::IsTransportAvailable";
+    case MidiStage::Description: return "Preparing MidiDeclaredEndpointInfo";
+    case MidiStage::Groups: return "Reading midi-groups.json";
+    case MidiStage::Config: return "MidiVirtualDeviceCreationConfig";
+    case MidiStage::Blocks: return "Preparing MIDI function blocks";
+    case MidiStage::CreateDevice: return "MidiVirtualDeviceManager::CreateVirtualDevice";
+    case MidiStage::DeviceId: return "MidiVirtualDevice::DeviceEndpointDeviceId";
+    case MidiStage::Settings: return "MidiEndpointConnectionSettings";
+    case MidiStage::Connect: return "MidiSession::CreateEndpointConnection";
+    case MidiStage::Plugin: return "MidiEndpointConnection::AddMessageProcessingPlugin";
+    case MidiStage::OpenEndpoint: return "MidiEndpointConnection::Open";
+    case MidiStage::ConnectionId: return "MidiEndpointConnection::ConnectionId";
+    case MidiStage::DisconnectFailed: return "MidiSession::DisconnectEndpointConnection";
+    case MidiStage::Published: return "Virtual MIDI device opened";
+    case MidiStage::Watch: return "Scheduling MIDI device watcher";
+    case MidiStage::CreateWatcher: return "MidiEndpointDeviceWatcher::Create";
+    case MidiStage::WatchAdded: return "MidiEndpointDeviceWatcher::Added";
+    case MidiStage::WatchRemoved: return "MidiEndpointDeviceWatcher::Removed";
+    case MidiStage::WatchUpdated: return "MidiEndpointDeviceWatcher::Updated";
+    case MidiStage::StartWatcher: return "MidiEndpointDeviceWatcher::Start";
+    case MidiStage::PrepareRoutes: return "Preparing MIDI routing";
     case MidiStage::Enumerate: return "Listing MIDI devices";
     case MidiStage::Load: return "Reading midi-patchbay.json";
     case MidiStage::Apply: return "Restoring MIDI routes";
