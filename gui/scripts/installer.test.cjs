@@ -246,3 +246,9 @@ test('standalone driver registration preserves other drivers', { skip: process.p
     assert.ok(!exists('\\ASIO\\TimoxVasio'));
     assert.ok(exists('\\ASIO\\Other'));
 });
+
+test('native MIDI recovery simulates normal stop, refusal, consent, shared host and PID changes', { skip: process.platform !== 'win32' }, () => {
+    const testExe = path.join(__dirname, '../native/build/Release/MidiServiceTest.exe');
+    const result = spawnSync(testExe, [], { timeout: 5000 });
+    assert.equal(result.status, 0, result.error?.message || result.stderr?.toString());
+});

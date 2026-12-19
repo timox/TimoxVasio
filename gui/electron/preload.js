@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld('vasio', {
     midiVirtualEnabled: () => ipcRenderer.invoke('midi:virtual-enabled'),
     enableMidiVirtual: enabled => ipcRenderer.invoke('midi:enable-virtual', enabled),
     restartMidiModule: () => ipcRenderer.invoke('midi:restart-module'),
+    restartMidiService: () => ipcRenderer.invoke('midi:restart-service'),
     getMidiGroups: () => ipcRenderer.invoke('midi:groups'),
     saveMidiGroups: names => ipcRenderer.invoke('midi:save-groups', names),
     setMidiStream: settings => ipcRenderer.invoke('midi:stream', settings),

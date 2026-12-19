@@ -1,0 +1,50 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { recover } = require('./midi-service');
+
+function fixture(code, midi = {}) {
+    const calls = [];
+    const client = {
+        async updateMidi(section, body) { calls.push([section, body]); },
+        async getDrivers() { return { midiModule: 'running' }; },
+        async getMidi() { return { available: true, ports: [{ online: true, endpointId: 'timox-bridge' }], ...midi }; }
+    };
+    async function helper() {
+        calls.push('MidiSrv');
+        if (code) throw Object.assign(new Error(), { code });
+    }
+    return { client, calls, run: () => recover(client, true, helper, async () => {}) };
+}
+
+test('stop companion, restart service once and restore companion after UAC approval or cancellation', async () => {
+    for (const code of [0, 1223]) {
+        const { run, calls } = fixture(code);
+        if (code) await assert.rejects(run, /cancelled.*restored/);
+        else await run();
+        assert.deepEqual(calls, [['module/stop', { stop: true }], 'MidiSrv', ['module/restart', { restart: true }]]);
+    }
+});
+
+test('stop failure leaves the Windows service alone', async () => {
+    const { client, run, calls } = fixture();
+    client.updateMidi = async () => { throw new Error('stop failed'); };
+    await assert.rejects(run, /stop failed/);
+    assert.deepEqual(calls, []);
+});
+
+test('declining force never retries service control', async () => {
+    const { client, run, calls } = fixture(995);
+    client.updateMidi = async section => { if (section === 'module/restart') throw new Error('STOP_PENDING'); };
+    await assert.rejects(run, /Force declined.*STOP_PENDING/);
+    assert.deepEqual(calls, ['MidiSrv']);
+});
+
+test('service running is insufficient if startup stalls, the port is missing or enabled routes are inactive', async () => {
+    const { client, run } = fixture();
+    client.getDrivers = async () => ({ midiModule: 'starting', midiDetail: 'CreateVirtualDevice' });
+    await assert.rejects(run, /starting.*CreateVirtualDevice/);
+    await assert.rejects(fixture(0, { ports: [] }).run, /virtual device unavailable/);
+    const configuration = { routes: [{ id: 'a' }, { id: 'b', enabled: false }] };
+    await assert.rejects(fixture(0, { configuration, routes: [] }).run, /Inactive routes · 1/);
+    await fixture(0, { configuration, routes: [{ id: 'a', active: true }] }).run();
+});
