@@ -1586,14 +1586,102 @@ bool testExistingPortsOnly() {
 #include <semaphore>
 #include "midi_fanout.inl"
 #endif
+bool testPatternRestart() {
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    MidiPatchbay bay(std::make_unique<FakeBackend>(state), tempStore("cycle.json"));
+    CHECK(bay.Start().success);
+    MidiPatchbayConfiguration config;
+    config.routes.push_back({"pattern", "midi:port:1:usb-keys", "midi:port:2:usb-multi"});
+    config.routes.push_back({"normal", "midi:port:1:usb-keys", "midi:port:1:usb-synth"});
+    auto& route = config.routes[0];
+    route.restartTicks = 96;
+    CHECK(bay.Apply(config).success);
+    const auto source = cookieOf(state, "usb-keys"), multi = cookieOf(state, "usb-multi");
+    const auto emit = [&](std::uint32_t word) { state.handler(source, &word, 1, 0); };
+    const auto tick = [&] { emit(0x10F80000); };
+    for (int i = 0; i < 100; ++i) tick();
+    CHECK(state.sent.size() == 200);
+    emit(0x10FA0000);
+    for (int i = 0; i < 96; ++i) {
+        if (i == 42) bay.Refresh(false, std::set<std::string>{"sent:midi:port:2:usb-multi"});
+        tick();
+    }
+    CHECK(state.sent.size() == 394);
+    state.sent.clear();
+    tick();
+    std::vector<std::uint32_t> pattern, normal;
+    for (const auto& packet : state.sent)
+        (packet.first == multi ? pattern : normal).push_back(packet.second.front());
+    CHECK((pattern == std::vector<std::uint32_t>{0x11FC0000, 0x11FA0000, 0x11F80000}));
+    CHECK((normal == std::vector<std::uint32_t>{0x10F80000}));
+    emit(0x10FC0000);
+    state.sent.clear();
+    for (int i = 0; i < 100; ++i) tick();
+    CHECK(state.sent.size() == 200);
+    route.restartTicks = 8;
+    route.startOnFirstTick = route.startOnly = true;
+    std::string error;
+    MidiPatchbayConfiguration decoded;
+    const auto json = midi_patchbay_json::Encode(config);
+    CHECK(midi_patchbay_json::Decode(json, decoded, error));
+    CHECK(midi_patchbay_json::Encode(decoded) == json);
+    CHECK(bay.Apply(decoded).success);
+    state.sent.clear();
+    for (int i = 0; i < 17; ++i) {
+        if (i == 3) emit(0x20903C60);
+        tick();
+    }
+    pattern.clear();
+    for (const auto& packet : state.sent)
+        if (packet.first == multi) pattern.push_back(packet.second.front());
+    CHECK(pattern.size() == 21 && pattern[0] == 0x11FA0000 && pattern[10] == 0x11FA0000 &&
+          pattern[19] == 0x11FA0000 && pattern[20] == 0x11F80000);
+    emit(0x10FC0000);
+    state.sent.clear();
+    for (int i = 0; i < 9; ++i) tick();
+    CHECK(state.sent.size() == 18);
+    route.restartTicks = 65536;
+    CHECK(!bay.Apply(config).success);
+    route.restartTicks = 8;
+    route.messages = midi_ump::Clock;
+    CHECK(!bay.Apply(config).success);
+    return true;
+}
+
+#ifdef TIMOX_FANOUT_TEST
+bool testPatternWorker() {
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    MidiPatchbay bay(std::make_unique<DeadlineBackend>(state), tempStore("pattern-worker.json"));
+    CHECK(bay.Start().success);
+    MidiPatchbayConfiguration config;
+    config.routes.push_back({"cycle", "midi:port:1:usb-keys", "midi:port:1:usb-synth"});
+    config.routes[0].restartTicks = 8;
+    config.routes[0].startOnFirstTick = true;
+    CHECK(bay.Apply(config).success);
+    const auto source = cookieOf(state, "usb-keys");
+    const std::uint32_t word = 0x10F80000;
+    for (int i = 0; i < 9; ++i) state.handler(source, &word, 1, 0);
+    for (int i = 0; i < 500 && bay.Snapshot().routes.front().forwarded < 9; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    bay.Stop();
+    CHECK(state.sent.size() == 12 && state.sent[0].second.front() == 0x10FA0000);
+    CHECK(state.sent[9].second.front() == 0x10FC0000 && state.sent[10].second.front() == 0x10FA0000 &&
+          state.sent[11].second.front() == word);
+    return true;
+}
+#endif
+
 int main(int argc, char** argv) {
 #ifdef TIMOX_FANOUT_TEST
-    if (!testOutputDeadlines()) return 1;
+    if (!testPatternWorker() || !testOutputDeadlines()) return 1;
     if (!testHeldEndpoint(0, true) || !testHeldEndpoint(10) || !testHeldEndpoint(100)) return 1;
     if (argc == 2 && std::string(argv[1]) == "--fanout") return fanoutExperiment() ? 0 : 1;
 #endif
     bool ok = true;
     ok &= testVirtualMidiShutdown();
+    ok &= testPatternRestart();
     ok &= testRouteActions();
     ok &= testBidirectionalApplicationDevice();
     ok &= testExistingPortsOnly();
