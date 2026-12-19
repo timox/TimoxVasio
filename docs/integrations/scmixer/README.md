@@ -4,6 +4,12 @@ Dans [SCMixer](https://github.com/timox/SCMixer), affectez les paires d’entré
 
 SCMixer accepte **64 paires d’entrée par session**. La limite de **256 sources** de l’[API TimoxVasio](../../API.md) concerne la déclaration du graphe.
 
+## Passer de 8 à 16 entrées
+
+Dans TimoxVasio, ouvrez **Configure ASIO channels** sur le bloc SCMixer (`scsynth.exe`). Réglez **Inputs** sur 16 et conservez le nombre de sorties voulu. Appliquez puis validez. Ce réglage concerne aussi les autres usages de `scsynth.exe`. Les anciens câbles ne reviennent pas au lancement suivant.
+
+Dans SCMixer, affectez les paires 9–10 à 15–16 aux sources et enregistrez. Si les entrées restent fermées, faites rouvrir le pilote ASIO par le moteur de SCMixer. Une fois les deux canaux ouverts, reliez les sorties 1–2 de Mixxx aux entrées 9–10 dans TimoxVasio.
+
 ## Ce que montre le graphe
 
 SCMixer publie les noms, les canaux, le produit du gain d’entrée et du fader, les coupures et les volumes Master et Cue. Le départ Cue suit le fader et la coupure de la tranche. Les effets et la balance sont traités dans SCMixer.

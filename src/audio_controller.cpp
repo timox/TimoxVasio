@@ -244,11 +244,59 @@ AudioController::AudioController(VasioClientManager& clients, std::wstring confi
                                  WasapiBridge::BackendFactory wasapiBackendFactory,
                                  WasapiBridgeManager::EndpointResolver wasapiEndpointResolver, NativeAudioManager::TransportFactory nativeTransportFactory)
     : clients_(clients), configurationStore_(std::move(configurationPath)),
-      profileGraphs_(std::move(profileGraphsPath)),
+      profileGraphs_(profileGraphsPath),
+      channelDefaults_(profileGraphsPath.empty() ? std::wstring{} : profileGraphsPath + L".channels.json"),
       clockHostFactory_(std::move(clockHostFactory)),
       callbackSlot_(&AudioRoutingRuntime::PhysicalCallback),
       wasapiBackendFactory_(std::move(wasapiBackendFactory)),
-      wasapiEndpointResolver_(std::move(wasapiEndpointResolver)), nativeTransportFactory_(std::move(nativeTransportFactory)) {}
+      wasapiEndpointResolver_(std::move(wasapiEndpointResolver)), nativeTransportFactory_(std::move(nativeTransportFactory)) {
+    std::string error;
+    if (!profileGraphsPath.empty() && !LoadChannelDefaults(nullptr, error))
+        std::fprintf(stderr, "ASIO channel defaults: %s\n", error.c_str());
+}
+
+// Reuse the validated, atomic profile store separately from manually applied routing graphs.
+// Disk access happens at construction and on the control worker, never during client attachment.
+bool AudioController::LoadChannelDefaults(const ProfileNode* update, std::string& error) {
+    std::vector<ProfileGraph> saved;
+    if (!channelDefaults_.Load(saved, error)) return false;
+    VasioClientManager::ApplicationChannels channels;
+    const auto insert = [&](const ProfileNode& node, bool replace) {
+        const auto name = ProfileGraphs::Basename(node.targetApplication);
+        std::wstring wide(name.size(), L'\0');
+        const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, name.data(),
+            static_cast<int>(name.size()), wide.data(), static_cast<int>(wide.size()));
+        if (length <= 0 || name.find('\0') != std::string::npos) return false;
+        wide.resize(length);
+        const VasioClientManager::Counts counts{node.inputChannels, node.outputChannels};
+        if (!replace) return channels.emplace(wide, counts).second;
+        channels[wide] = counts;
+        return true;
+    };
+    for (const auto& graph : saved) {
+        if (graph.nodes.size() != 1 || graph.nodes.front().type != "asio-client" ||
+            !graph.connections.empty() || !insert(graph.nodes.front(), false)) {
+            error = "Invalid application channel defaults";
+            return false;
+        }
+    }
+    if (update) {
+        if (!insert(*update, true)) { error = "Invalid application name"; return false; }
+        saved.clear();
+        for (const auto& [name, counts] : channels) {
+            std::string exe(name.size() * 4, '\0');
+            const int size = WideCharToMultiByte(CP_UTF8, 0, name.data(), static_cast<int>(name.size()),
+                exe.data(), static_cast<int>(exe.size()), nullptr, nullptr);
+            exe.resize(size);
+            saved.push_back({"app-" + std::to_string(saved.size()), "ASIO channels",
+                {{"client", "asio-client", exe, counts.first, counts.second}}, {}});
+        }
+        if (!channelDefaults_.Save(saved, error)) return false;
+    }
+    clients_.SetApplicationChannels(std::move(channels));
+    return true;
+}
+
 AudioController::~AudioController() {
     Stop();
     wasapiManager_.reset();
@@ -862,6 +910,9 @@ ProfileApplyResult AudioController::ApplyProfile(const ProfileApplyRequest& requ
         if (found == profiles.end()) return {Code::NotFound, "No profile has the id " + request.profileId};
         profile = *found;
     }
+    if (request.rememberChannels && (profile.nodes.size() != 1 ||
+        profile.nodes.front().type != "asio-client" || !profile.connections.empty()))
+        return {Code::Failed, "rememberChannels requires one ASIO client without connections"};
     ProfileApplyResult timedOut{Code::Failed, "The ASIO driver is not responding (no reply within 5 s)"};
     try {
         return InvokeDriverFor([this, profile, request, check]() -> ProfileApplyResult {
@@ -935,6 +986,11 @@ ProfileApplyResult AudioController::ApplyProfile(const ProfileApplyRequest& requ
                     return result;
                 }
                 previous.emplace_back(node.identity, before);
+            }
+            if (request.rememberChannels && !LoadChannelDefaults(&profile.nodes.front(), result.error)) {
+                restore();
+                result.code = Code::Failed;
+                return result;
             }
             PendingProfile pending{{profile.id, {}, {}, configurationRevision_}, request.origin};
             for (const auto& node : plan.channels)

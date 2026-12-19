@@ -31,11 +31,10 @@ partagée ou les fichiers privés du moteur. Voir [API.md](API.md) et les
 
 ## Capacité et canaux actifs
 
-La capacité standard est de 256 entrées et 256 sorties. Le moteur annonce à
-chaque client une valeur globale réglée dans l'interface (`defaultClientChannels`,
-8/8 par défaut), ou les nombres d'un nœud de profil que l'utilisateur a
-appliqué à ce processus. Aucun nombre de canaux n'est choisi d'après le nom
-d'exécutable. Pour contourner le compteur 8 bits de la version stable de Mixxx
+La capacité standard est de 256 entrées et 256 sorties. Avant de signaler au pilote que le moteur est prêt, celui-ci annonce les nombres de canaux
+appliqués au processus courant, à défaut ceux mémorisés pour le nom de l'exécutable,
+puis le réglage global (`defaultClientChannels`, 8/8 par défaut) si aucun des deux n'existe.
+Le moteur charge ces préférences avant la découverte des clients. Les câbles restent liés au processus. Pour contourner le compteur 8 bits de la version stable de Mixxx
 visée, il faut annoncer 255 canaux au plus à Mixxx, par la valeur globale ou
 par un profil appliqué. Cette limite concerne l'interface ASIO de
 l'application : le transport demeure dimensionné à 256 slots par direction.

@@ -74,7 +74,9 @@ The state describes the graph without blocking or destroying anything:
 
 ### Files from earlier versions
 
-Associations by executable name are no longer read. At the first start, `application-profiles.json` is renamed `application-profiles.json.pre-profile-graphs.bak`. If `configuration.json` holds routes without process identity (former `app:<exe>` IDs or a bare PID), the engine ignores them, first copies the file to `configuration.json.pre-profile-graphs.bak` and logs it. An existing copy is never replaced. These routes are neither applied nor converted.
+On `POST /api/v1/profiles/{id}/apply`, `rememberChannels: true` remembers input and output counts for future instances with the same executable basename, ignoring case and directory. This requires one ASIO client and no connections. Include the flag again when accepting a proposal. A proposal alone changes nothing. By default the operation affects only the bound process. The engine saves counts separately in `profile-graphs.json.channels.json`. No cables are restored.
+
+Legacy associations by executable name are no longer read. At the first start, `application-profiles.json` is renamed `application-profiles.json.pre-profile-graphs.bak`. If `configuration.json` holds routes without process identity (former `app:<exe>` IDs or a bare PID), the engine ignores them, first copies the file to `configuration.json.pre-profile-graphs.bak` and logs it. An existing copy is never replaced. These routes are neither applied nor converted.
 
 ## Profile graphs
 

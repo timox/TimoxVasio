@@ -75,6 +75,14 @@ public:
     bool TryReserveShutdown();
     void SetDriverConfiguration(std::uint32_t preferredBufferFrames, std::uint32_t sampleRate);
     // Channel counts announced to clients without counts of their own (kChannelCount until set).
+    using Counts = std::pair<std::uint32_t, std::uint32_t>;
+    struct ApplicationLess {
+        bool operator()(const std::wstring& a, const std::wstring& b) const {
+            return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_LESS_THAN;
+        }
+    };
+    using ApplicationChannels = std::map<std::wstring, Counts, ApplicationLess>;
+    void SetApplicationChannels(ApplicationChannels channels);
     void SetDefaultChannels(std::uint32_t inputs, std::uint32_t outputs);
     std::pair<std::uint32_t, std::uint32_t> DefaultChannels() const;
     // Counts for the attached client with this PID and process creation time; false if none matches.
@@ -140,6 +148,8 @@ private:
     std::vector<EndedVasioClient> ended_;
     // Per-process channel counts set by SetClientChannels, by (pid, processStart). Under mutex_.
     std::map<std::pair<std::uint32_t, std::uint64_t>, std::pair<std::uint32_t, std::uint32_t>> overrides_;
+    ApplicationChannels applicationChannels_;
+    Counts DefaultsForLocked(const std::wstring& name) const;
     void EndLocked(const EndedVasioClient& client);
     std::function<void(const std::string&)> events_;
     std::mutex listenerMutex_;

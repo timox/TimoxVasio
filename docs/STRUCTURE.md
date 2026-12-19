@@ -4,7 +4,7 @@
 
 ## Architecture active
 
-`TimoxVasio.dll` est l’unique pilote ASIO virtuel. Sa capacité est de 256 entrées et 256 sorties ; il annonce à chaque client le nombre de canaux que le moteur lui fixe (valeur globale `defaultClientChannels` ou nœud d’un profil appliqué), et chaque client choisit ses canaux avec `createBuffers`. Le moteur identifie les clients par PID et heure de création du processus (`processStart`), jamais par nom d’exécutable, et maintient un mapping partagé versionné par client.
+`TimoxVasio.dll` est l’unique pilote ASIO virtuel. Sa capacité est de 256 entrées et 256 sorties ; il annonce à chaque client le nombre de canaux que le moteur lui fixe (valeur globale `defaultClientChannels`, nombres mémorisés par nom d’exécutable ou nœud d’un profil appliqué), et chaque client choisit ses canaux avec `createBuffers`. Le moteur identifie les clients par PID et heure de création du processus (`processStart`), jamais par nom d’exécutable, et maintient un mapping partagé versionné par client.
 
 ```mermaid
 flowchart LR

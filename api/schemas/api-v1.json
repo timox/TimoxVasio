@@ -1503,6 +1503,7 @@
       "properties": {
         "bindings": { "type": "array", "maxItems": 256, "items": { "$ref": "#/definitions/profileBinding" } },
         "expectedConfigurationRevision": { "type": "integer", "minimum": 0 },
+        "rememberChannels": { "type": "boolean", "default": false, "description": "Remember input and output counts for future instances by executable basename. Requires one ASIO client without connections." },
         "acceptProposalId": { "type": "string", "minLength": 1, "description": "The proposalId of a PROFILE_ADAPTATION_REQUIRED answer: applies exactly that proposal, refused with PROPOSAL_STALE when the profile, the bindings or a bound process's channel counts changed since, or when the proposal is unknown or already used." }
       },
       "additionalProperties": false
