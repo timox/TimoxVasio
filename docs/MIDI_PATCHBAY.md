@@ -48,6 +48,12 @@ Le module MIDI optionnel publie un seul périphérique bidirectionnel **TimoxVas
 
 **Mixxx · MIDI for light** fournit une horloge MIDI sans participant Link. Dans Mixxx, envoyez la sortie du script à TimoxVasio et activez **Beat**. Démarrez ASIO. Dans **Clock source…**, choisissez **Mixxx · MIDI for light** puis l’entrée TimoxVasio. Dans **Detect MIDI clocks…**, sélectionnez **Clock out · Mixxx**, cochez les destinations et validez. La carte affiche le tempo après deux battements. L’option **Also share tempo and beat phase with Ableton Link** est désactivée par défaut.
 
+Sur une nouvelle sortie Mixxx, laissez **Send Start** coché pour lancer le séquenceur externe. Pour une route existante, ouvrez **Connection properties… → Allow only selected messages → Clock + Start + Stop**. Un filtre limité à F8 reste limité à F8. Choisissez une seule source d’horloge par destination.
+
+Le deuxième battement valide déclenche Start, puis le premier F8 est demandé 1 ms plus tard. Chaque noire contient 24 ticks, soit six par double croche et huit par triolet de croches. Après une noire et demie sans battement ou une perte de la référence ASIO, le générateur émet Stop une fois. Le signal Beat ne donne ni position ni numéro de mesure. Ce départ et cet arrêt sont déduits des battements, avec un délai de détection. Aucun Continue ni Song Position Pointer n’est inventé.
+
+Pour une sortie ajoutée pendant la lecture ou pour recaler le premier pas, clic droit sur le bloc d’horloge puis **Restart patterns on next Mixxx beat** juste avant le temps choisi. Au battement suivant, la commande envoie Stop puis Start à toutes les sorties autorisant ces messages. Vérifiez la séquence avec **Monitor sent MIDI…**. Le motif doit être lancé par un seul séquenceur. Si la TD-3 joue son propre motif, désactivez la préécoute des notes dans Renoise.
+
 Le mode historique **Compatibility → Mixxx MIDI for light → Ableton Link** publie uniquement vers Link avec Beat et BPM. Il laisse **Clock out** arrêté. [Détails sur les horloges](MIDI_REALTIME.md).
 
 **Incoming MIDI Clock (F8)** affiche les ports qui reçoivent des ticks, leur tempo et les applications que Windows signale comme connectées. Un PID identifie un processus connecté. Il ne prouve pas que ce processus émet les ticks. Pour isoler la source, désactiver la sortie Sync d’une seule application à la fois et vérifier si les ticks cessent. Cette manipulation interrompt l’horloge concernée. La faire hors session. **Detect MIDI clocks…** écoute aussi les entrées partagées pendant le diagnostic.
@@ -213,3 +219,15 @@ Un trou dans le relevé peut provenir du diagnostic. Le compteur de mesures manq
 **Map** permet de choisir les périphériques dans **MIDI endpoints**, de rechercher un nom et de tirer les câbles. **Signal paths** présente chaque route configurée sur une ligne, même si le périphérique est masqué sur la carte. Cliquer sur le bloc central puis sur **Connection properties…** pour modifier le filtre, le canal de sortie, la transposition ou le traitement des ticks. « Active » indique une route active et ne prouve pas qu’un appareil reçoit les messages.
 
 Un groupe UMP correspond ici à un port logique. Un périphérique peut exposer jusqu’à 16 groupes de 16 canaux chacun. Sur un périphérique multigroupe, **Group 2** désigne le deuxième groupe, et **Ch 2** le deuxième canal du groupe choisi. Les ticks F8 et les commandes de transport sont indépendants du canal. Le port virtuel TimoxVasio utilise un seul groupe. La référence audio sert à positionner les événements dans le temps sans ajouter de données privées au message MIDI envoyé.
+
+### Relancer un motif sur un câble
+
+Avec [Mixette MIDI Clock](https://github.com/timox/k3/tree/main/mixxx_midi_clock), choisir le groupe de sortie dans Mixxx et le relier à la destination. Ce mapping émet déjà FA, F8 et FC. Pour piloter aussi le générateur, choisir **External MIDI Clock (F8)**. Réserver **Mixxx · MIDI for light** aux notes Beat du mapping de lumière. Ne pas doubler une route directe par une route du générateur vers le même port.
+
+Clic droit sur le câble → **Add pattern restart…**. Autoriser Clock, Start et Stop. Le préréglage **Clock + Start + Stop** en mode autorisation exclut notamment les notes. Le bloc ne crée aucun port. Pour le retirer, ouvrir **Edit pattern restart…**, décocher **Pattern restart on this cable** puis enregistrer.
+
+- **Received Start** commence le comptage au premier F8 suivant FA. À 96 ticks, les ticks 1 à 96 passent, puis FC et FA précèdent le tick 97. La séquence se répète toutes les quatre noires.
+- **First tick** ajoute FA devant le premier F8. Ce départ local peut se produire même à l’arrêt du logiciel si son horloge tourne en continu. Un vrai Stop suspend les relances jusqu’au prochain Start. Un silence ne donne aucune position.
+- **Start only** ajoute uniquement FA aux limites suivantes. Avec 8 ticks, la période vaut un tiers de noire. Un séquenceur déjà en lecture peut ignorer FA. Les commandes précèdent le tick dans l’ordre d’envoi, sans délai artificiel ni garantie de réaction matérielle.
+
+L’API utilise `restartTicks` (1 à 65535, absent pour désactiver), `startOnFirstTick` et `startOnly` (faux par défaut). Le compteur suit les ticks de cette route après filtrage, avant remise au pilote. Aucune retransmission en cas de refus.

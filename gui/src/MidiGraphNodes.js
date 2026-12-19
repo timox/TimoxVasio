@@ -123,11 +123,27 @@ export function MidiClockNode({ clock, input, name, destinations, stale }) {
             </div>
         </div>
         <div className="midi-engine-clock-body">
-            {external && !stale && clock.transport && <span>Transport · {clock.transport}</span>}
+            {(external || light) && !stale && clock.transport && <span>Transport · {clock.transport}</span>}
             {sending && <span>24 PPQN</span>}
             <strong className="midi-engine-clock-state">{state}</strong>
         </div>
         <div className="midi-node-summary">{destinations.length ? '→ ' + destinations.join(', ') : 'Drag Clock out to a device input'}</div>
         <div className="midi-node-summary">Right-click for clock settings</div>
+    </div>;
+}
+
+export function PatternNode({ route }) {
+    return <div className="patchbay-interface midi-node midi-clock-node" role="group"
+        aria-label="Pattern restart" style={{ '--block-tint': 'var(--routing-midi-clock)' }}>
+        <div className="patchbay-interface-title midi-node-heading">
+            <span className="routing-type-badge">F8</span><strong>Pattern restart</strong>
+        </div>
+        <div className="midi-node-summary">{route.startOnFirstTick ? 'From first tick' : 'From Start'} · {route.restartTicks} ticks
+            {route.restartTicks % 24 === 0 && ' · ' + route.restartTicks / 24 + ' beats'}</div>
+        <div className="patchbay-port">
+            <Handle type="target" id="restart-in" position={Position.Left} isConnectable={false} className="patchbay-flow-handle midi-handle" />
+            <strong>{route.startOnly ? 'Start → F8' : 'Stop → Start → F8'}</strong>
+            <Handle type="source" id="restart-out" position={Position.Right} isConnectable={false} className="patchbay-flow-handle midi-handle" />
+        </div>
     </div>;
 }

@@ -1169,9 +1169,13 @@ void MidiPatchbay::Stop(const MidiProgress& progress) noexcept {
         clockThreadWake_.notify_all();
         clockThread_.join();
     }
-    { std::lock_guard<std::mutex> clockLock(clockMutex_); clockRunning_ = false; }
     std::lock_guard<std::mutex> lock(controlMutex_);
     {
+        std::lock_guard<std::mutex> clockLock(clockMutex_);
+        if (runtime_ && runtime_->mixxx && clockTransport_ == "start")
+            EmitEngineClock(*runtime_, 0x10FC0000u, 0, true);
+        clockRunning_ = false;
+        clockTransport_.clear();
         std::lock_guard<std::mutex> runtimeLock(runtimeMutex_);
         if (runtime_) runtime_->active->store(false);
         runtime_.reset();

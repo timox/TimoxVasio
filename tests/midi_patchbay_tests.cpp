@@ -1658,7 +1658,7 @@ bool testPatternRestart() {
 }
 
 #ifdef TIMOX_FANOUT_TEST
-bool testMixxxWorkerStop() {
+bool testMixxxWorkerStop(bool shutdown) {
     gSteadyNs = 1'000'000'000;
     SimulatedCard card;
     card.Begin(gSteadyNs);
@@ -1683,7 +1683,12 @@ bool testMixxxWorkerStop() {
     bay.PumpClock(gSteadyNs);
     for (int i = 0; i < 500 && bay.Snapshot().routes.front().forwarded < 2; ++i)
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    CHECK(bay.Apply(MidiPatchbayConfiguration{}).success);
+    if (shutdown) {
+        bay.Stop();
+        bay.Stop();
+    } else {
+        CHECK(bay.Apply(MidiPatchbayConfiguration{}).success);
+    }
     CHECK(state.sent.size() == 3 && state.sent.front().second.front() == 0x10FA0000 &&
           state.sent.back().second.front() == 0x10FC0000);
     return true;
@@ -1714,7 +1719,7 @@ bool testPatternWorker() {
 
 int main(int argc, char** argv) {
 #ifdef TIMOX_FANOUT_TEST
-    if (!testMixxxWorkerStop() || !testPatternWorker() || !testOutputDeadlines()) return 1;
+    if (!testMixxxWorkerStop(true) || !testMixxxWorkerStop(false) || !testPatternWorker() || !testOutputDeadlines()) return 1;
     if (!testHeldEndpoint(0, true) || !testHeldEndpoint(10) || !testHeldEndpoint(100)) return 1;
     if (argc == 2 && std::string(argv[1]) == "--fanout") return fanoutExperiment() ? 0 : 1;
 #endif

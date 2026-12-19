@@ -45,6 +45,12 @@ To create a route without drawing a cable, open **MIDI routing table…**, choos
 
 **Mixxx · MIDI for light** provides MIDI Clock without a Link peer. In Mixxx, send the script output to TimoxVasio and enable **Beat**. Start ASIO. In **Clock source…**, select **Mixxx · MIDI for light** and the TimoxVasio input. In **Detect MIDI clocks…**, choose **Clock out · Mixxx**, select destinations and confirm. The map shows tempo after two beats. **Also share tempo and beat phase with Ableton Link** is off by default.
 
+For a new Mixxx output, leave **Send Start** checked to start the external sequencer. On an existing cable use **Connection properties… → Allow only selected messages → Clock + Start + Stop**. F8-only filters remain unchanged. Use one clock source per destination.
+
+Start follows the second valid beat. The first F8 is scheduled 1 ms later. A quarter note contains 24 ticks, six per sixteenth or eight per eighth-note triplet. Missing beats for 1.5 quarter notes or losing the ASIO reference triggers one Stop. Transport is inferred with a detection delay. Beat carries no bar or song position, so this mode generates neither Continue nor Song Position Pointer.
+
+To join during playback or align step one, right-click the clock block and choose **Restart patterns on next Mixxx beat** just before the desired beat. The next beat sends Stop then Start to all outputs allowing those messages. Check **Monitor sent MIDI…**. Use one note sequencer at a time. Disable Renoise note preview when playing the TD-3’s own pattern.
+
 The previous **Compatibility → Mixxx MIDI for light → Ableton Link** mode publishes Beat and BPM to Link only. **Clock out** stays off in that mode.
 
 **Incoming MIDI Clock (F8)** shows the ports receiving ticks, their tempo and the applications Windows reports as connected. A PID identifies a connected process. It cannot prove which process sends ticks. Outside a live session, disable one application's Sync output at a time and check whether ticks stop. This interrupts the affected clock. **Detect MIDI clocks…** also listens on shared inputs during the scan.
@@ -202,3 +208,15 @@ Diagnostic gaps can occur on any port. Rejections count backend failures on the 
 Use **Map → MIDI endpoints** to search and show devices, then drag cables. **Signal paths** shows one row per configured route, including endpoints hidden on the map. Select the middle block, then **Connection properties…**, to change the filter, output channel, transposition or clock handling. An active route does not confirm delivery.
 
 Each UMP group represents a logical port here. A device can expose up to 16 groups with 16 channels each. **Group 2** identifies the second group. **Ch 2** identifies the second channel within the chosen group. F8 clock and transport are independent of channel. TimoxVasio supports up to 16 groups. Audio timing adds no private data to outgoing MIDI messages.
+
+### Restart a pattern on one cable
+
+[Mixette MIDI Clock](https://github.com/timox/k3/tree/main/mixxx_midi_clock) sends FA, F8 and FC directly. Route the chosen Mixxx group to the device or select **External MIDI Clock (F8)** to drive the generator. Avoid duplicate clocks. Reserve **Mixxx · MIDI for light** for the separate Beat note mapping.
+
+Right-click a cable and choose **Add pattern restart…**. Allow Clock, Start and Stop. **Clock + Start + Stop** in allow mode excludes notes. Clear **Pattern restart on this cable** to remove the block and keep the route.
+
+- **Received Start** counts from the next F8 after Start. With 96 ticks, Stop and Start precede tick 97, repeating every four quarter notes.
+- **First tick** generates Start before the first tick. A continuous clock can trigger playback even when the source is paused. Stop disarms until Start. Silence does not indicate position.
+- **Start only** sends FA at each boundary. Eight ticks are a third of a quarter note. A playing device may ignore FA. Commands precede the tick in submission order without an artificial delay. Check the actual device response.
+
+Use `restartTicks` (1–65535, omit to disable), `startOnFirstTick` and `startOnly` (both default false). Ticks count after filtering, before backend submission. No retry.
