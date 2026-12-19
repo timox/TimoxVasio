@@ -29,8 +29,9 @@ test('clock charts opt in, align audio reports with readings and stop polling', 
         const report = windowEndMs => emit({ event: 'audio.performance', payload: { bufferHealth: { windowEndMs, callbackCount: 1, delayedStartCount: 2, processingOverrunCount: 1 } } });
         report(5000);
         trace.cursor = 3;
-        trace.samples = ['1000', '2000', '5000'].map(eventNs => ({ routeId: 'one', source: 0, destination: 1, eventNs, sendDurationNs: 10000000, accepted: true }));
+        trace.samples = ['1000', '2000', '5000'].map(eventNs => ({ routeId: 'one', source: 0, destination: 1, eventNs, dispatchNs: 28500, sendDurationNs: 10000000, accepted: true }));
         await act(async () => { jest.advanceTimersByTime(500); push(); });
+        expect(container.textContent).toContain('28.5 µs');
         expect(container.textContent).toContain('3 accepted F8');
         expect(container.textContent).toContain('2.0 µs');
         expect(container.textContent).toContain('3 events');

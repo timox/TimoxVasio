@@ -20,6 +20,10 @@ export function MidiEndpointNode({ node, observations, stale, now, tint, roleOve
                 title={active ? 'MIDI activity · notes, controllers or other messages' : 'No recent MIDI activity'} />}
             <span className="midi-port-name" title={port.name}>{port.name}{multiple && !!port.portRef.group &&
                 <small title="A group is a MIDI port with 16 channels">Group {port.portRef.group}</small>}</span>
+            {port.side === 'destination' && port.portRef.refused > 0 && <span className="midi-clock-badge echo"
+                title="Output messages refused locally or by Windows since module start. No retry.">
+                {port.portRef.refused} refused
+            </span>}
             {clock && <span className={`midi-clock-badge${clock.echoSuspected ? ' echo' : ''}`}
                 title={clockStateLabel(clock)}>{formatBpm(clock)} BPM</span>}
             {!!usage.length && <span className="midi-port-usage" aria-label="TimoxVasio port usage">

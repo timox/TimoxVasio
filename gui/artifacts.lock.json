@@ -15,10 +15,10 @@
       "path": "artifacts/backend/TimoxVirtualAsioEngine.exe",
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "revision": "6e4e64d3b98005e714c8de9a22846263cf06bc28",
-      "sha256": "d33dadc1114a57e0d93d446a302601c5226434aebae228cb7982d9a21311c8b4",
+      "revision": "40dc12c86740507ce340dfd11828807f38dd5c93",
+      "sha256": "ccde839dc99ac1991928548fc01dee08f0d6487ae875a791d36b19431922f158",
       "sourcePath": "build_codex_110/Release/TimoxVirtualAsioEngine.exe",
-      "sizeBytes": 2079744
+      "sizeBytes": 2084864
     },
     {
       "path": "artifacts/backend/PwarAsioClient.exe",
@@ -61,9 +61,9 @@
       "repository": "timox/TimoxVasio",
       "component": "midi",
       "sourcePath": "build_codex_110/Release/midi/TimoxMidiModule.exe",
-      "revision": "6e4e64d3b98005e714c8de9a22846263cf06bc28",
-      "sha256": "41122f4604d0eaf7f8f666596b3d8a083c6afd84353cec6989062431a9b45c25",
-      "sizeBytes": 791552
+      "revision": "40dc12c86740507ce340dfd11828807f38dd5c93",
+      "sha256": "55522cc190fd5a12d18722f65fe803563cdfb49f90e061ba8e354ac7df86011f",
+      "sizeBytes": 870400
     }
   ],
   "schemas": [
@@ -92,7 +92,7 @@
       "repository": "timox/TimoxVasio",
       "component": "engine",
       "version": "1.5.8",
-      "revision": "6e4e64d3b98005e714c8de9a22846263cf06bc28",
+      "revision": "40dc12c86740507ce340dfd11828807f38dd5c93",
       "apiVersion": "2.0",
       "windowsMidiServices": true
     },
@@ -123,8 +123,8 @@
       "optional": true,
       "defaultSelected": false,
       "executable": "TimoxMidiModule.exe",
-      "version": "1.5.7",
-      "revision": "6e4e64d3b98005e714c8de9a22846263cf06bc28",
+      "version": "1.5.8",
+      "revision": "40dc12c86740507ce340dfd11828807f38dd5c93",
       "protocol": 1
     }
   },

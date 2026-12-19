@@ -22,10 +22,10 @@ test('measures exact routed path, incoming and outgoing interval variation, shif
         sample(0, 0, '9007199254740993000'), sample(0, 0, '9007199254760993000'), sample(0, 0, '9007199254780993001'),
         sample(2, 3, 1000000), sample(2, 3, 21000000),
         sample(2, 3, 41500000, { scheduled: true, observedNs: '41600000', originNs: '40000000' }),
-        sample(2, 3, 61500000, { accepted: false, sendDurationNs: 10000000 }), sample(4, 1, 200)
+        sample(2, 3, 61500000, { accepted: false, dispatchNs: 17000, sendDurationNs: 10000000 }), sample(4, 1, 200)
     ];
     expect(read({ clockTrace: { ...base, samples, cursor: samples.length } })).toMatchObject({
-        input: (20000001 / 1000 - 20000), send: 10000, output: 500, shift: 1500, lead: -100, received: 3, sent: 3, immediate: 2, late: 1, failed: 1
+        input: (20000001 / 1000 - 20000), dispatch: 17, send: 10000, output: 500, shift: 1500, lead: -100, received: 3, sent: 3, immediate: 2, late: 1, failed: 1
     });
 });
 

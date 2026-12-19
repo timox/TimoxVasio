@@ -179,12 +179,13 @@ export default function ClockDiagnostics({ api = getMidiClient() }) {
                 {track('output', 'Output F8 variation', 'µs', 'var(--chart-physical)', shared)}
                 {!path.generated && track('shift', 'Largest output shift vs input', 'µs', 'var(--chart-physical)')}
                 {track('lead', 'Minimum scheduling lead', 'µs', 'var(--chart-callback)')}
+                {track('dispatch', 'Longest time to output worker', 'µs', 'var(--chart-cpu)')}
                 {track('send', 'Slowest MIDI send call', 'µs', 'var(--chart-callback)')}
                 {track('drift', 'Audio drift vs Windows', 'ppm', 'var(--chart-physical)')}
                 {track('incidents', 'Delayed starts + overruns', 'events', 'var(--chart-callback)')}
                 {track('load', 'Slowest audio callback / block', '%', 'var(--chart-cpu)', 100, 100)}
             </div>
-            <p className="hint">Audio windows · {total('delayed')} delayed starts · {total('overruns')} overruns. Send duration includes rejected calls. Negative lead indicates a deadline already past at submission.</p>
+            <p className="hint">Audio windows · {total('delayed')} delayed starts · {total('overruns')} overruns. Time to worker includes routing and thread wake-up. Send duration includes rejected Windows calls. Local refusals have no send duration. Negative lead indicates a deadline already past at submission.</p>
         </>}
     </section>;
 }

@@ -134,7 +134,7 @@ Une carte a sa propre fréquence réelle, légèrement différente de sa valeur 
   - `start` et `continue` exigent une horloge de référence en marche (`409 NO_REFERENCE_CLOCK`).
   - Si l'horloge de référence s'arrête, l'horloge du moteur attend (`waitingForReferenceClock`) sans envoyer de tick, puis repart dès qu'elle revient.
 - **Horloge entrante recalée** (`reclock: true` sur une route).
-  - La correction facultative estime la période sur 48 ticks au maximum et prévoit une marge de 2 ms. Les premiers ticks et ceux dont l’échéance est dépassée partent immédiatement. Un tick perdu reste perdu.
+  - La correction facultative estime la période sur 48 ticks au maximum et prévoit une marge de 2 ms. Les premiers ticks directs partent immédiatement. Un message programmé qui expire avant son envoi est abandonné. Un tick perdu reste perdu.
   - Start, stop et continue réinitialisent l’estimation. Sans référence audio, les routes directes transmettent les ticks et les routes synchronisées attendent la reprise de l’audio.
 - **Mesure du tempo.** Le tempo affiché pour un port est mesuré en échantillons de l'horloge de référence, par régression sur les 48 derniers ticks : c'est le tempo que l'enregistrement audio montrera.
 
@@ -188,7 +188,7 @@ Dans **MIDI → Measure clocks…** ou **Performance → Audio & MIDI clocks**, 
 
 Après l’arrêt, **Save local reference** conserve un seul relevé sur ce poste avec le trajet, la date et les valeurs des courbes. Aucun paquet MIDI brut n’est enregistré. Relancer la mesure sur le même trajet pour comparer les courbes sur les mêmes axes. Les pointillés et les cercles vides indiquent la référence, le trait plein indique la nouvelle mesure. **Replace local reference** remplace ce relevé et **Remove reference** l’efface.
 
-**Slowest MIDI send call** indique le temps maximal passé à soumettre un tick à la sortie choisie, refus compris. Une sortie lente peut retarder la suivante. Comparer cette durée à la marge de programmation et aux incidents audio.
+Chaque connexion de sortie dispose de son propre tampon. **Longest time to output worker** mesure le temps avant la prise en charge par le thread de sortie. Le compteur **refused** sur le port indique les refus depuis le démarrage du module. **Slowest MIDI send call** indique le temps maximal passé à soumettre un tick à la sortie choisie, refus compris. Comparer cette durée à la marge de programmation et aux incidents audio.
 
 - Comparer la variation des intervalles en entrée et en sortie. Chaque point retient le plus grand écart absolu entre deux intervalles successifs. Un changement de tempo crée aussi un pic. Pour Mixxx, l’entrée est le battement (note 50) et la sortie compte 24 F8 par noire. Les échelles sont alors indépendantes.
 - Sur une route directe, le décalage signé compare l’horodatage de sortie à celui de l’entrée. Pour les envois programmés, une marge négative indique une échéance déjà dépassée au moment de la soumission. Pour les envois immédiats, seule l’heure de soumission est connue.
