@@ -834,6 +834,26 @@ test('named groups stay on TimoxVasio and a Beat does not require F8', async () 
     } finally { await view.unmount(); }
 });
 
+test('a late monitor response cannot rewind a newer MIDI capture', async () => {
+    const state = document_({ virtualPorts: [], routes: [] });
+    const source = state.ports[0];
+    const api = fakeApi(state);
+    let resolve, deliver;
+    api.observeMidi = jest.fn(() => new Promise(done => { resolve = done; }));
+    api.watchMidi = (kind, audio, callback) => { deliver = callback; };
+    const snapshot = sequence => ({ ...state, ports: [{ ...source, open: true,
+        recentMessages: [{ sequence, unixMs: NOW, words: [0x10F80000] }] }, ...state.ports.slice(1)] });
+    const view = await mount(api);
+    try {
+        await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
+        await choose(view.container.querySelector('[data-flow-node="midi-device:usb"]'), 'Monitor incoming MIDI…');
+        await act(async () => deliver(snapshot(3)));
+        await act(async () => resolve(snapshot(1)));
+        expect(view.container.textContent).toContain('2 packets missed between reads');
+        expect(api.observeMidi).toHaveBeenCalledTimes(1);
+    } finally { await view.unmount(); }
+});
+
 test('idle time and incoming MIDI snapshots never schedule a read or a write', async () => {
     jest.useFakeTimers();
     const snapshot = document_({ virtualPorts: [], routes: [] });

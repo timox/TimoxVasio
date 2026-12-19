@@ -18,7 +18,7 @@ import { makeMidiGraphEdges } from './midi-graph-edges';
 import { captureMidi, midiMonitorRows } from './midi-monitor-messages';
 import './MidiWorkspace.css';
 import {
-    BRIDGE_PREFIX, isTimoxPort, isMixxxClock, validMidiRoute, ENGINE_CLOCK_PORT, TIMOX_PORT, MESSAGE_CATEGORIES, MIDI_CHANNELS,
+    ACTIVITY_WINDOW_MS, BRIDGE_PREFIX, isTimoxPort, isMixxxClock, validMidiRoute, ENGINE_CLOCK_PORT, TIMOX_PORT, MESSAGE_CATEGORIES, MIDI_CHANNELS,
     referenceClockLabel, midiClockApps, midiPortUsageTags, midiEndpointBadge, emptyConfiguration, actualPort, connectEndpoints, liveMidiPort, midiMap,
     formatBpm, formatMidiWords, formatRouteStatus, loadLayout, observationsByPort, portObservation, routeStatusById,
     saveLayout, selectedMidiMessages, passesClock, passesTransport, ruleSummary, clockTreatment, withRoute, withUpdatedRoute, withoutRoute
@@ -548,8 +548,9 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
     const menuRef = useRef(null);
     const menuTrigger = useRef(null);
     const scanning = dialog?.kind === 'clock-outputs';
-    const scanIds = scanning ? JSON.stringify((midi?.ports || []).filter(port => port.source && liveMidiPort(port) &&
-        (port.supportsMultiClient || port.open)).map(port => port.id).sort()) : '';
+    const scanPorts = useRef([]);
+    const revision = useRef(0);
+    useEffect(() => { scanPorts.current = midi?.ports || []; }, [midi]);
     const dialogOpen = !!dialog;
     useEffect(() => {
         if (!dialogOpen) return;
@@ -558,13 +559,17 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
     }, [dialogOpen]);
     const { fitView, zoomIn, zoomOut, getNodes } = useReactFlow();
     useCableLabelLayout(graphRef, getNodes);
-    const now = fixedNow ?? tick;
+    const now = fixedNow ?? Date.now();
 
     const [readError, setReadError] = useState('');
     const refresh = React.useCallback(async () => {
         if (!api?.getMidi) { setError('Launch the application to reach the MIDI patchbay.'); return; }
-        try { setMidi(await api.getMidi()); setReadError(''); }
-        catch (failure) { setReadError(failure.message || 'The MIDI patchbay is unavailable'); }
+        const before = revision.current;
+        try {
+            const next = await api.getMidi();
+            if (before === revision.current) { setMidi(next); setReadError(''); }
+        }
+        catch (failure) { if (before === revision.current) setReadError(failure.message || 'The MIDI patchbay is unavailable'); }
     }, [api]);
 
     useEffect(() => { refresh(); }, [refresh]);
@@ -585,7 +590,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
     }, [monitorPorts]);
     const receiver = useRef(receive);
     useEffect(() => { receiver.current = receive; }, [receive]);
-    useEffect(() => api?.watchMidi?.('map', false, next => receiver.current(next),
+    useEffect(() => api?.watchMidi?.('map', false, next => { ++revision.current; receiver.current(next); },
         failure => setReadError(failure.message)), [api]);
 
     // Opening or closing a monitor changes which endpoints the backend needs.
@@ -595,15 +600,18 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
         if (!api?.observeMidi) return undefined;
         const after = Object.fromEntries(monitorPorts.map(port => [port.id,
             history.current.get(port)?.cursor ?? port.recentMessages?.at(-1)?.sequence ?? 0]));
-        const ids = [...new Set([...Object.keys(after), ...(scanIds ? JSON.parse(scanIds) : [])])];
+        const scanIds = scanning ? scanPorts.current.filter(port => port.source && liveMidiPort(port) &&
+            (port.supportsMultiClient || port.open)).map(port => port.id) : [];
+        const ids = [...new Set([...Object.keys(after), ...scanIds])];
         if (!ids.length && !monitored.current) return undefined;
         monitored.current = !!ids.length;
         let cancelled = false;
+        const before = revision.current;
         const request = monitorPorts.length ? api.observeMidi(ids, after) : api.observeMidi(ids);
-        request.then(next => { if (!cancelled) receive(next); },
+        request.then(next => { if (!cancelled && before === revision.current) receive(next); },
             e => { if (!cancelled) setReadError(e.message); });
         return () => { cancelled = true; };
-    }, [api, monitorPorts, scanIds, receive]);
+    }, [api, monitorPorts, scanning, receive]);
     useEffect(() => () => {
         if (monitored.current) api?.observeMidi?.([]).catch(() => {});
     }, [api]);
@@ -618,9 +626,19 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
     }, [api]);
     useEffect(() => {
         if (fixedNow != null) return undefined;
-        const timer = window.setInterval(() => setTick(Date.now()), 250);
-        return () => window.clearInterval(timer);
-    }, [fixedNow]);
+        let deadline = Infinity;
+        for (const port of midi?.ports || []) {
+            const last = portObservation(port, observations).activity?.lastUnixMs;
+            const beat = port.clock?.lastLightBeatUnixMs;
+            if (last > 0 && last <= now && now <= last + ACTIVITY_WINDOW_MS)
+                deadline = Math.min(deadline, last + ACTIVITY_WINDOW_MS + 1);
+            if (beat > 0 && beat <= now && now <= beat + 3500)
+                deadline = Math.min(deadline, beat + 3501);
+        }
+        if (!Number.isFinite(deadline)) return undefined;
+        const timer = window.setTimeout(() => setTick(Date.now()), Math.max(1, deadline - Date.now()));
+        return () => window.clearTimeout(timer);
+    }, [fixedNow, midi, observations, now, tick]);
     useEffect(() => saveLayout(storage, layout), [storage, layout]);
     useEffect(() => saveMidiGraphPreferences(storage, preferences), [storage, preferences]);
     useEffect(() => {

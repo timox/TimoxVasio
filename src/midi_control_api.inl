@@ -108,6 +108,37 @@
         snapshot["clockTrace"]["input1"] = {{"active", probe.Active(now)}, {"attacks", std::move(attacks)}};
     }
 
+    struct StreamCursor {
+        unsigned version = 0;
+        std::uint64_t cursor = 0;
+        ULONGLONG nextTrace = 0;
+        std::map<std::string, std::uint64_t> after;
+    };
+
+    Json streamSnapshot(StreamCursor& stream, unsigned version, std::atomic<bool>& devicesChanged) {
+        if (stream.version != version) {
+            stream = StreamCursor{};
+            stream.version = version;
+        }
+        const auto now = GetTickCount64();
+        const bool trace = (version & 2u) && now >= stream.nextTrace;
+        if (trace) stream.nextTrace = now + ((version & 12u) ? 200 : 500);
+        if (devicesChanged.exchange(false)) midi->Refresh(false);
+        const auto state = midi->Snapshot(stream.after, trace ? std::optional<std::uint64_t>(stream.cursor) : std::nullopt);
+        auto json = midiSnapshotJson(state);
+        if (trace && (version & 4u)) addInputProbe(json);
+        if (state.clockTrace) stream.cursor = state.clockTrace->cursor;
+        for (const auto& port : state.ports)
+            if (!port.recentMessages.empty()) stream.after[port.id] = port.recentMessages.back().sequence;
+        return json;
+    }
+
+    void notifyMidiMap() {
+#if defined(TIMOX_ENGINE_MIDI) && !defined(TIMOX_MIDI_COMPANION)
+        if (midiWake->map.load()) SetEvent(midiWake->changed);
+#endif
+    }
+
     void configureMidiRoutes() {
         server.Get("/api/v1/midi", [this](const httplib::Request& request, httplib::Response& response) {
             setCors(request, response);
@@ -145,7 +176,10 @@
                 if (parsed.ec == std::errc{} && parsed.ptr == end) clockAfter = cursor;
             }
             const bool observe = request.get_param_value("observe") == "1";
-            if (!clockAfter || monitoredPorts || !observe) midi->Refresh(!observe, std::move(monitoredPorts));
+            if (!clockAfter || monitoredPorts || !observe) {
+                midi->Refresh(!observe, std::move(monitoredPorts));
+                notifyMidiMap();
+            }
             auto snapshot = midiSnapshotJson(midi->Snapshot(after, clockAfter));
             if (clockAfter && request.get_param_value("input1") == "1" && snapshot.contains("clockTrace")) {
                 addInputProbe(snapshot);
@@ -191,6 +225,7 @@
                     {"message", applied.error}}.dump(), "application/json; charset=utf-8");
                 return;
             }
+            notifyMidiMap();
             response.set_content(midiSnapshotJson(midi->Snapshot()).dump(), "application/json; charset=utf-8");
         });
         server.Put("/api/v1/midi/clock/learn", [this](const httplib::Request& request, httplib::Response& response) {
@@ -205,6 +240,7 @@
                 const auto result = action == "commit" ? midi->CommitMidiClockLearn(slot)
                     : action == "cancel" ? midi->CancelMidiClockLearn() : midi->BeginMidiClockLearn(slot, port);
                 if (!result.success) { response.status = 400; response.set_content(Json{{"code", "INVALID_MIDI_LEARN"}, {"message", result.error}}.dump(), "application/json; charset=utf-8"); return; }
+                notifyMidiMap();
                 response.set_content(midiSnapshotJson(midi->Snapshot()).dump(), "application/json; charset=utf-8");
             } catch (const std::exception&) {
                 response.status = 400; response.set_content(Json{{"code", "INVALID_MIDI_LEARN"}, {"message", "Expected slot and optional action begin, commit or cancel"}}.dump(), "application/json; charset=utf-8");
@@ -244,6 +280,7 @@
             }
             diagnostics.Write(EngineDiagnostics::Level::Info, "midi", "MIDI patchbay applied with " +
                 std::to_string(configuration.routes.size()) + " routes");
+            notifyMidiMap();
             response.set_content(midiSnapshotJson(midi->Snapshot()).dump(), "application/json; charset=utf-8");
         });
     }

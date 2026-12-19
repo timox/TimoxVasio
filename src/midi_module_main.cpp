@@ -109,20 +109,11 @@ int wmain(int argc, wchar_t** argv) {
     channel->ready.store(true);
     // Independent of traffic: a steady stream of requests must not starve the check.
     auto nextCheck = GetTickCount64();
-    unsigned previous = 0;
-    std::uint64_t cursor = 0;
-    ULONGLONG nextTrace = 0;
-    std::map<std::string, std::uint64_t> after;
+    MidiCommands::StreamCursor stream;
     SetEvent(changed);
     auto publishUpdate = [&] {
         const auto version = channel->subscription.load();
         const auto mode = version & 15u;
-        if (previous != version) {
-            cursor = 0;
-            after.clear();
-            nextTrace = 0;
-            previous = version;
-        }
         if (!mode) return;
         // Never block a control request behind a slow consumer. Acknowledge only
         // a missed publication, never an ordinary successful delivery.
@@ -131,21 +122,9 @@ int wmain(int argc, wchar_t** argv) {
             if (channel->full.load()) return;
             channel->delayed.store(false);
         }
-        const auto now = GetTickCount64();
-        const bool trace = (mode & 2u) && now >= nextTrace;
-        if (trace) nextTrace = now + ((mode & 12u) ? 200 : 500);
-        if (devicesChanged->exchange(false)) patchbay.Refresh(false);
-        const auto state = patchbay.Snapshot(after, trace ? std::optional<std::uint64_t>(cursor) : std::nullopt);
-        auto json = commands.midiSnapshotJson(state);
-        if (trace && (mode & 4u)) commands.addInputProbe(json);
-        auto data = json.dump();
-        if (data.size() > sizeof(channel->stream)) {
+        auto data = commands.streamSnapshot(stream, version, *devicesChanged).dump();
+        if (data.size() > sizeof(channel->stream))
             data = R"({"error":"MIDI event exceeds shared memory capacity"})";
-        } else {
-            if (state.clockTrace) cursor = state.clockTrace->cursor;
-            for (const auto& port : state.ports)
-                if (!port.recentMessages.empty()) after[port.id] = port.recentMessages.back().sequence;
-        }
         std::memcpy(channel->stream, data.data(), data.size());
         channel->streamBytes = static_cast<unsigned>(data.size());
         channel->streamVersion = version;
@@ -156,7 +135,7 @@ int wmain(int argc, wchar_t** argv) {
         DWORD wait = servicePid ? 1000 : INFINITE;
         if (channel->subscription.load() & 2u) {
             const auto now = GetTickCount64();
-            if (nextTrace > now) wait = (std::min)(wait, static_cast<DWORD>(nextTrace - now));
+            if (stream.nextTrace > now) wait = (std::min)(wait, static_cast<DWORD>(stream.nextTrace - now));
             else if (!channel->full.load()) wait = 0;
             else {
                 channel->delayed.store(true);
@@ -182,7 +161,7 @@ int wmain(int argc, wchar_t** argv) {
             nextCheck = GetTickCount64() + 2000;
         }
         if (signal != WAIT_OBJECT_0 + 1) {
-            if (signal == WAIT_OBJECT_0 + 2 || ((channel->subscription.load() & 2u) && GetTickCount64() >= nextTrace)) {
+            if (signal == WAIT_OBJECT_0 + 2 || ((channel->subscription.load() & 2u) && GetTickCount64() >= stream.nextTrace)) {
                 try { publishUpdate(); }
                 catch (const std::exception& e) { commands.diagnostics.Write(EngineDiagnostics::Level::Error, "midi", e.what()); }
             }
