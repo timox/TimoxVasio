@@ -15,8 +15,8 @@
       "path": "artifacts/backend/TimoxVirtualAsioEngine.exe",
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "revision": "49bf01e6be812584ce153ba5c76fc07ea0d26171",
-      "sha256": "1aafe43c8c2c0b98410ecbec8080eb8f6f3cbf4b9f08f1f7445c8c66b2fa8174",
+      "revision": "73e309ea21ce2e34583b2d3e612a5489c26fdf1b",
+      "sha256": "2df920d114888c26c287dedce9a4015bd2d6ebbd0f532f1eaa30665228e96c37",
       "sourcePath": "build_codex_110/Release/TimoxVirtualAsioEngine.exe",
       "sizeBytes": 2089472
     },
@@ -61,9 +61,9 @@
       "repository": "timox/TimoxVasio",
       "component": "midi",
       "sourcePath": "build_codex_110/Release/midi/TimoxMidiModule.exe",
-      "revision": "49bf01e6be812584ce153ba5c76fc07ea0d26171",
-      "sha256": "ff91935ea6248729839419820902b96107f64ef0f6810b900cf2d48fa9196aa1",
-      "sizeBytes": 877056
+      "revision": "73e309ea21ce2e34583b2d3e612a5489c26fdf1b",
+      "sha256": "3decea0028f7f6bd984a6042e81e37167cf005253c3c752818f5500669e70314",
+      "sizeBytes": 879104
     }
   ],
   "schemas": [
@@ -78,9 +78,9 @@
   ],
   "release": {
     "channel": "stable",
-    "productVersion": "1.5.12",
-    "guiVersion": "1.5.12",
-    "status": "1.5.12-release",
+    "productVersion": "1.5.13",
+    "guiVersion": "1.5.13",
+    "status": "1.5.13-release",
     "driver": {
       "repository": "timox/TimoxVasio",
       "version": "1.2.9",
@@ -91,8 +91,8 @@
     "engine": {
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "version": "1.5.12",
-      "revision": "49bf01e6be812584ce153ba5c76fc07ea0d26171",
+      "version": "1.5.13",
+      "revision": "73e309ea21ce2e34583b2d3e612a5489c26fdf1b",
       "apiVersion": "2.0",
       "windowsMidiServices": true
     },
@@ -123,8 +123,8 @@
       "optional": true,
       "defaultSelected": false,
       "executable": "TimoxMidiModule.exe",
-      "version": "1.5.12",
-      "revision": "49bf01e6be812584ce153ba5c76fc07ea0d26171",
+      "version": "1.5.13",
+      "revision": "73e309ea21ce2e34583b2d3e612a5489c26fdf1b",
       "protocol": 1
     }
   },

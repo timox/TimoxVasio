@@ -1,3 +1,4 @@
+#include "midi_virtual_shutdown.h"
 #include "midi_patchbay.h"
 #include "midi_groups.h"
 
@@ -17,6 +18,44 @@
 namespace {
 #define CHECK(condition) do { if (!(condition)) { \
     std::fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #condition); return false; } } while (0)
+
+bool testVirtualMidiShutdown() {
+    struct Device {
+        std::string calls;
+        bool fail = false;
+        int PluginId() { return 7; }
+        int ConnectionId() { return 9; }
+        void RemoveMessageProcessingPlugin(int id) {
+            calls += id == 7 ? "detach " : "wrong ";
+            if (fail) throw 1;
+        }
+        void DisconnectEndpointConnection(int id) {
+            calls += id == 9 ? "disconnect" : "wrong";
+            if (fail) throw 2;
+        }
+    } device;
+    std::vector<MidiStage> stages;
+    const MidiProgress progress = [&](MidiStage stage) { stages.push_back(stage); };
+    for (int i = 0; i < 3; ++i) {
+        device.calls.clear();
+        stages.clear();
+        releaseMidiEndpoint(device, device, device, true, progress);
+        CHECK(device.calls == "detach disconnect");
+        CHECK((stages == std::vector<MidiStage>{MidiStage::RemovePlugin,
+            MidiStage::ConnectionId, MidiStage::DisconnectEndpoint}));
+    }
+    device.calls.clear();
+    releaseMidiEndpoint(device, device, device, false, progress);
+    CHECK(device.calls == "disconnect");
+    device.calls.clear();
+    device.fail = true;
+    stages.clear();
+    releaseMidiEndpoint(device, device, device, true, progress);
+    CHECK(device.calls == "detach disconnect");
+    CHECK((stages == std::vector<MidiStage>{MidiStage::RemovePlugin, MidiStage::RemovePluginFailed,
+        MidiStage::ConnectionId, MidiStage::DisconnectEndpoint, MidiStage::DisconnectError}));
+    return true;
+}
 
 class FakeBackend : public MidiBackend {
 public:
@@ -1536,6 +1575,7 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--fanout") return fanoutExperiment() ? 0 : 1;
 #endif
     bool ok = true;
+    ok &= testVirtualMidiShutdown();
     ok &= testRouteActions();
     ok &= testBidirectionalApplicationDevice();
     ok &= testExistingPortsOnly();
