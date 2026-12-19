@@ -231,3 +231,11 @@ Clic droit sur le câble → **Add pattern restart…**. Autoriser Clock, Start 
 - **Start only** ajoute uniquement FA aux limites suivantes. Avec 8 ticks, la période vaut un tiers de noire. Un séquenceur déjà en lecture peut ignorer FA. Les commandes précèdent le tick dans l’ordre d’envoi, sans délai artificiel ni garantie de réaction matérielle.
 
 L’API utilise `restartTicks` (1 à 65535, absent pour désactiver), `startOnFirstTick` et `startOnly` (faux par défaut). Le compteur suit les ticks de cette route après filtrage, avant remise au pilote. Aucune retransmission en cas de refus.
+
+### Si la création du périphérique virtuel reste bloquée
+
+Dans **MIDI ports and groups…** ou sur l’écran d’erreur MIDI, **Restart MIDI module** relance uniquement le module TimoxVasio. Si cela ne suffit pas, enregistrez votre travail. **Restart Windows MIDI Services…** interrompt le MIDI de toutes les applications. Confirmez puis acceptez la demande administrateur Windows. Le moteur audio reste lancé.
+
+TimoxVasio arrête son module puis demande à Windows de redémarrer MidiSrv. Si l’arrêt reste en attente pendant dix secondes, une seconde confirmation autorise la fermeture forcée du processus identifié avant l’arrêt. Par défaut, la réponse est non. Si le processus est partagé, a changé ou ne peut pas être vérifié, aucune fermeture forcée n’est proposée.
+
+Vérifiez ensuite le périphérique virtuel et les routes dans la carte. Il peut être nécessaire de rouvrir les ports dans les autres applications. En cas de récidive, exportez les journaux dans **Diagnostic** et vérifiez les mises à jour Windows et le [suivi Microsoft MIDI](https://github.com/microsoft/MIDI/issues/1047). Cette opération de dépannage reste manuelle.

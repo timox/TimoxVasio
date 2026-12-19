@@ -2378,24 +2378,28 @@ struct ControlApiServer::Impl {
             response.set_content(std::move(body), "application/json; charset=utf-8");
         };
         server.Get("/api/v1/midi", forward);
-        server.Put("/api/v1/midi/module/restart", [this](const httplib::Request& request, httplib::Response& response) {
+        auto lifecycle = [this](const httplib::Request& request, httplib::Response& response) {
             setCors(request, response);
+            const bool restart = request.path == "/api/v1/midi/module/restart";
+            const auto action = restart ? "restart" : "stop";
             const auto body = Json::parse(request.body, nullptr, false);
-            if (!body.is_object() || body.size() != 1 || !body.contains("restart") || body["restart"] != true) {
+            if (!body.is_object() || body.size() != 1 || !body.contains(action) || body[action] != true) {
                 response.status = 400;
-                response.set_content(R"({"code":"INVALID_REQUEST","message":"Explicit MIDI restart required"})", "application/json");
+                response.set_content(R"({"code":"INVALID_REQUEST","message":"Explicit MIDI action required"})", "application/json");
                 return;
             }
             std::string error = "MIDI module unavailable";
             std::string recovery;
-            const bool launched = module && module->Restart(error, recovery);
+            const bool ok = module && module->Restart(error, recovery, restart);
             if (!recovery.empty()) diagnostics.Write(EngineDiagnostics::Level::Warning, "midi", recovery);
-            diagnostics.Write(launched ? EngineDiagnostics::Level::Info : EngineDiagnostics::Level::Error,
-                "midi", launched ? std::string("Manual MIDI restart requested") : error);
-            response.status = launched ? 202 : 503;
-            response.set_content(launched ? R"({"status":"starting"})" :
-                Json{{"code", "MIDI_RESTART_FAILED"}, {"message", error}}.dump(), "application/json");
-        });
+            diagnostics.Write(ok ? EngineDiagnostics::Level::Info : EngineDiagnostics::Level::Error,
+                "midi", ok ? std::string("Manual MIDI ") + action + " requested" : error);
+            response.status = ok ? (restart ? 202 : 200) : 503;
+            response.set_content(ok ? (restart ? R"({"status":"starting"})" : R"({"status":"stopped"})") :
+                Json{{"code", restart ? "MIDI_RESTART_FAILED" : "MIDI_STOP_FAILED"}, {"message", error}}.dump(), "application/json");
+        };
+        server.Put("/api/v1/midi/module/restart", lifecycle);
+        server.Put("/api/v1/midi/module/stop", lifecycle);
         for (const auto* path : {"/api/v1/midi/configuration", "/api/v1/midi/clock", "/api/v1/midi/clock/learn"})
             server.Put(path, forward);
     }
@@ -2644,7 +2648,7 @@ struct ControlApiServer::Impl {
         server.Options("/api/v1/virtual-sound-card", optionsHandler);
         server.Options("/api/v1/diagnostics", optionsHandler);
 #if defined(TIMOX_ENGINE_MIDI) || defined(TIMOX_MIDI_COMPANION)
-        for (const auto* route : {"/api/v1/midi", "/api/v1/midi/configuration", "/api/v1/midi/clock", "/api/v1/midi/clock/learn", "/api/v1/midi/module/restart"})
+        for (const auto* route : {"/api/v1/midi", "/api/v1/midi/configuration", "/api/v1/midi/clock", "/api/v1/midi/clock/learn", "/api/v1/midi/module/restart", "/api/v1/midi/module/stop"})
             server.Options(route, optionsHandler);
 #endif
         server.set_pre_request_handler([](const httplib::Request& request, httplib::Response& response) {

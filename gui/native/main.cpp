@@ -224,10 +224,20 @@ static int ssl(const std::wstring& action) {
     return 0;
 }
 
+#include "midi-service.h"
+
 int wmain(int argc, wchar_t** argv) try {
     SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (argc < 2) return 2;
     std::wstring action(argv[1]);
+    if (argc == 2 && action == L"restart-midisrv-admin") return midi_service::restart();
+    if (argc == 2 && action == L"restart-midisrv") {
+        const auto hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        if (FAILED(hr)) return ERROR_INVALID_FUNCTION;
+        const auto result = midi_service::elevate();
+        CoUninitialize();
+        return result;
+    }
     if (argc == 2 && (action == L"ssl-status" || action == L"ssl-stop" || action == L"ssl-start"))
         return ssl(action);
     if (argc == 3 && action == L"stop-installed") {

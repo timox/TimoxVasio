@@ -130,14 +130,20 @@ std::string MidiModuleHost::diagnostic() const {
         ", Win32 " + std::to_string(service.error) + ")";
 }
 
-bool MidiModuleHost::Restart(std::string& error, std::string& recovery) {
+bool MidiModuleHost::Restart(std::string& error, std::string& recovery, bool relaunch) {
     recovery.clear();
     std::unique_lock lock(lifecycle_, std::try_to_lock);
+    // A hung MIDI request releases its shared lock after ten seconds.
+    if (!relaunch && !lock) {
+        const auto until = GetTickCount64() + 11000;
+        while (!lock.try_lock() && GetTickCount64() < until) Sleep(50);
+    }
     if (!lock) { error = "MIDI request in progress. Try again when it completes."; return false; }
     if (!channel_ || &AudioTimebase::Shared() != &channel_->clock) {
         error = "MIDI module was not loaded. Check installation in Diagnostic.";
         return false;
     }
+    if (!relaunch) return restartChild(error, recovery, false);
     const auto service = midi_service::query();
     if (!service.canConnect()) {
         error = "Cannot reconnect to Windows MIDI Services" + diagnostic();
@@ -147,7 +153,7 @@ bool MidiModuleHost::Restart(std::string& error, std::string& recovery) {
 }
 
 // Caller holds lifecycle_ exclusively. Do not start a second clock consumer.
-bool MidiModuleHost::restartChild(std::string& error, std::string& recovery) {
+bool MidiModuleHost::restartChild(std::string& error, std::string& recovery, bool relaunch) {
     if (process_) {
         channel_->stopping.store(true);
         SetEvent(request_);
@@ -179,6 +185,11 @@ bool MidiModuleHost::restartChild(std::string& error, std::string& recovery) {
         closeProcess();
     }
     pending_.store(false);
+    if (!relaunch) {
+        initial_ = "stopped";
+        channel_->NotifyProgress(updates_);
+        return true;
+    }
     initial_ = "absent";
     Start();
     if (!process_) { error = "MIDI module launch failed" + diagnostic(); return false; }
@@ -208,6 +219,7 @@ bool MidiModuleHost::recoverResponse() const {
 std::string MidiModuleHost::Detail() const {
     std::shared_lock lock(lifecycle_);
     if (!process_) {
+        if (std::strcmp(initial_, "stopped") == 0) return "MIDI module stopped for service recovery";
         if (std::strcmp(initial_, "absent") == 0) return "Optional MIDI module not installed";
         if (std::strcmp(initial_, "invalid") == 0) return "MIDI executable or runtime missing or failed integrity check";
         return "Unable to launch TimoxMidiModule.exe";

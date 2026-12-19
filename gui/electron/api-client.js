@@ -96,9 +96,10 @@ class ApiClient extends EventEmitter {
     }
 
     async requestJson(path, options) {
-        const statusRead = path === '/api/v1/state';
+        const statusRead = path === '/api/v1/state' || path === '/api/v1/drivers';
         const midi = path.startsWith('/api/v1/midi');
-        const signal = midi || statusRead ? AbortSignal.timeout(15000) : undefined;
+        const timeout = path === '/api/v1/midi/module/stop' ? 22000 : 15000;
+        const signal = midi || statusRead ? AbortSignal.timeout(timeout) : undefined;
         let response, body;
         try {
             response = await fetch(`${this.baseUrl}${path}`, signal ? { ...options, signal } : options);

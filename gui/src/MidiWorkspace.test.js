@@ -840,6 +840,7 @@ test('each TimoxVasio group has its own block and a Beat does not require F8', a
     const api = fakeApi(state);
     api.midiVirtualEnabled = jest.fn(async () => false);
     api.enableMidiVirtual = jest.fn(async () => {});
+    api.restartMidiService = jest.fn();
     api.restartMidiModule = jest.fn(async () => { throw new Error("Error invoking remote method 'midi:restart-module': Error: MidiSrv STOP_PENDING"); });
     api.getMidiGroups = jest.fn(async () => ['Mixxx']);
     api.saveMidiGroups = jest.fn(async () => {});
@@ -855,6 +856,9 @@ test('each TimoxVasio group has its own block and a Beat does not require F8', a
         await act(async () => Simulate.change(dialog.getByRole('textbox'), { target: { value: 'Renoise' } }));
         await act(async () => dialogButton('Add port').click());
         expect(api.saveMidiGroups).toHaveBeenCalledWith(['Mixxx', 'Renoise']);
+        expect(api.restartMidiService).not.toHaveBeenCalled();
+        await act(async () => dialogButton('Restart Windows MIDI Services…').click());
+        expect(api.restartMidiService).toHaveBeenCalledTimes(1);
         expect(api.restartMidiModule).not.toHaveBeenCalled();
         await act(async () => dialog.getByRole('checkbox').click());
         expect(api.enableMidiVirtual).toHaveBeenCalledWith(true);
