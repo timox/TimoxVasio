@@ -79,6 +79,8 @@ int main(int argc, char** argv) {
         if (query().canConnect()) {
             auto* audio = &AudioTimebase::Shared();
             std::string error, recovery;
+            if (!host.Restart(error, recovery, false) || std::string_view(host.State()) != "stopped" ||
+                &AudioTimebase::Shared() != audio || host.Request("{}", response) != 503) return 15;
             if (!host.Restart(error, recovery) || !recovery.empty() || &AudioTimebase::Shared() != audio) return 10;
             for (int i = 0; i < 400 && std::string_view(host.State()) == "starting"; ++i) Sleep(50);
             if (host.Request(R"({"path":"/api/v1/midi","body":"","params":[]})", response) != 200) return 11;

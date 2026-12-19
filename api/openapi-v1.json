@@ -211,6 +211,20 @@
         }
       }
     },
+    "/api/v1/midi/module/stop": {
+      "put": {
+        "operationId": "stopMidiModule",
+        "summary": "Stop the MIDI companion only. Does not control Windows services.",
+        "requestBody": { "required": true, "content": { "application/json": {
+          "schema": { "type": "object", "required": ["stop"], "properties": { "stop": { "const": true } }, "additionalProperties": false }
+        } } },
+        "responses": {
+          "200": { "description": "MIDI companion stopped." },
+          "400": { "description": "Explicit stop required" },
+          "503": { "description": "Unable to stop. Check module diagnostics." }
+        }
+      }
+    },
     "/api/v1/midi/clock": {
       "put": {
         "operationId": "setMidiEngineClock",

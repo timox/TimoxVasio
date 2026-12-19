@@ -46,7 +46,7 @@ public:
     void Subscribe(unsigned subscription);
     bool TakeUpdate(unsigned& version, std::string& data, bool& progressChanged);
     DWORD StartupWaitMs() const;
-    bool Restart(std::string& error, std::string& recovery);
+    bool Restart(std::string& error, std::string& recovery, bool relaunch = true);
     const char* State() const;
     std::string Detail() const;
     unsigned long long StartedAt() const { return startedAt_.load(); }
@@ -54,7 +54,7 @@ public:
 private:
     friend struct MidiModuleHostTest;
     void launch(DWORD flags);
-    bool restartChild(std::string& error, std::string& recovery);
+    bool restartChild(std::string& error, std::string& recovery, bool relaunch = true);
     // Slow device enumeration can exceed a minute. Do not kill a Windows
     // session on timeout or retry it in parallel. Late readiness is accepted.
     static constexpr DWORD startupLimitMs = 90000;
