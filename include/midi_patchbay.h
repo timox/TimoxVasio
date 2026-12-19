@@ -73,6 +73,7 @@ struct MidiMessageSnapshot {
     std::uint8_t wordCount = 0;
     std::int64_t eventNs = 0;
     bool fromService = false;
+    bool scheduled = false;
     std::optional<double> frame;
     std::uint64_t generation = 0;
 };
@@ -122,7 +123,7 @@ struct MidiPortStatus {
     std::int64_t transportUnixMs = 0;
     std::uint64_t activeSensing = 0;
     std::int64_t lastActiveSensingUnixMs = 0;
-    std::vector<MidiMessageSnapshot> recentMessages;
+    std::vector<MidiMessageSnapshot> recentMessages, recentSentMessages;
     std::string inputEndpointId;   // virtual ports: "<name> In", apps send here
     std::string outputEndpointId;  // virtual ports: "<name> Out", apps listen here
     std::string error;

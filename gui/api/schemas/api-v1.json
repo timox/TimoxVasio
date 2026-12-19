@@ -742,6 +742,25 @@
             }
           }
         },
+        "recentSentMessages": {
+          "description": "Final UMP accepted by the MIDI backend. Scheduled times are requested deadlines, not delivery acknowledgements.",
+          "type": "array",
+          "maxItems": 1024,
+          "items": {
+            "type": "object",
+            "required": ["sequence", "unixMs", "words"],
+            "additionalProperties": false,
+            "properties": {
+              "sequence": { "type": "integer", "minimum": 1 },
+              "unixMs": { "type": "integer" },
+              "eventNs": { "type": "string", "pattern": "^-?[0-9]+$", "description": "Monotonic host nanoseconds, decimal to retain integer precision." },
+              "timestampSource": { "enum": ["submission", "scheduled"] },
+              "frame": { "type": ["integer", "null"], "description": "Rounded sample position on the running audio reference, null without a clock." },
+              "generation": { "type": ["integer", "null"], "description": "Audio clock generation of the sample position." },
+              "words": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 4294967295 }, "minItems": 1, "maxItems": 4 }
+            }
+          }
+        },
         "recentMessages": {
           "description": "Optional monitor samples. A busy reader can miss packets independently of routing.",
           "type": "array",

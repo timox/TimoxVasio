@@ -102,13 +102,13 @@
           {
             "name": "monitor",
             "in": "query",
-            "description": "Replace the GUI monitor selection with these source port IDs. Repeat for multiple ports, pass an empty value to release them, or omit to keep the selection.",
+            "description": "Replace the GUI monitor selection with source port IDs for input or sent:portId for accepted output. Repeat for multiple ports, pass an empty value to release them, or omit to keep the selection.",
             "schema": { "type": "array", "items": { "type": "string" } }
           },
           {
             "name": "after",
             "in": "query",
-            "description": "Read packets after a per-port sequence. Repeat as sequence:portId, e.g. 42:midi:port:1:usb. Monitored sources retain up to 1024 packets. Without a cursor the latest 64 are returned. Sequence gaps indicate expired packets.",
+            "description": "Read packets after a per-port sequence. Repeat as sequence:portId, e.g. 42:midi:port:1:usb. Use 42:sent:midi:port:1:usb for accepted output. Each direction retains up to 1024 packets. Without a cursor the latest 64 are returned. Sequence gaps indicate expired packets.",
             "schema": { "type": "array", "items": { "type": "string" } }
           }
         ],
