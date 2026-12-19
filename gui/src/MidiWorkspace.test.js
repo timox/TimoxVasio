@@ -833,3 +833,24 @@ test('named groups stay on TimoxVasio and a Beat does not require F8', async () 
         expect(dialog.getByRole('status').textContent).toContain('restart');
     } finally { await view.unmount(); }
 });
+
+test('idle time and incoming MIDI snapshots never schedule a read or a write', async () => {
+    jest.useFakeTimers();
+    const snapshot = document_({ virtualPorts: [], routes: [] });
+    const api = fakeApi(snapshot);
+    let deliver;
+    const stop = jest.fn();
+    api.observeMidi = jest.fn(async () => snapshot);
+    api.watchMidi = jest.fn((kind, audio, callback) => { deliver = callback; return stop; });
+    const view = await mount(api);
+    try {
+        await act(async () => { jest.advanceTimersByTime(60000); });
+        for (let i = 0; i < 10; ++i) await act(async () => deliver({ ...snapshot }));
+        await act(async () => { jest.advanceTimersByTime(60000); });
+        expect(api.getMidi).toHaveBeenCalledTimes(1);
+        expect(api.watchMidi).toHaveBeenCalledTimes(1);
+        expect(api.observeMidi).not.toHaveBeenCalled();
+        expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
+    } finally { await view.unmount(); jest.useRealTimers(); }
+    expect(stop).toHaveBeenCalledTimes(1);
+});

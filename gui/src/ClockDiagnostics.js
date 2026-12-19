@@ -81,21 +81,19 @@ export default function ClockDiagnostics({ api = getMidiClient() }) {
     }, [api]);
     useEffect(() => {
         if (!active) return undefined;
-        let closed = false, timer, read, start, cursor = 0, audio, lastWindow;
+        let read, start, audio, lastWindow;
         const unsubscribe = api.subscribeEvents(({ event, payload }) => {
             const health = payload?.bufferHealth;
             if (event !== 'audio.performance' || !health?.callbackCount || health.windowEndMs === lastWindow) return;
             lastWindow = health.windowEndMs;
             audio = health;
         });
-        async function poll() {
+        const fail = e => { setError(e.message); setActive(null); };
+        const stopTrace = api.watchMidi('trace', false, midi => {
             try {
-                const midi = await api.clockTrace(cursor);
-                if (closed) return;
                 if (midi.available === false) throw new Error(midi.error || 'MIDI unavailable');
                 if (!midi.clockTrace) throw new Error('Update the MIDI module to measure clock timing.');
                 if (!clockPaths(midi).some(p => p.key === active.key)) throw new Error('Clock path changed. Reopen this tab to refresh routes.');
-                cursor = midi.clockTrace.cursor;
                 if (!read) {
                     read = clockReader(active, midi.clockTrace);
                     start = performance.now();
@@ -113,13 +111,9 @@ export default function ClockDiagnostics({ api = getMidiClient() }) {
                     setPoints(previous => [...previous, point]);
                     if (point.time >= 120000) { setActive(null); return; }
                 }
-                timer = setTimeout(poll, 500);
-            } catch (e) {
-                if (!closed) { setError(e.message); setActive(null); }
-            }
-        }
-        poll();
-        return () => { closed = true; clearTimeout(timer); unsubscribe(); };
+            } catch (e) { fail(e); }
+        }, fail);
+        return () => { stopTrace(); unsubscribe(); };
     }, [active, api]);
 
     function saveReference(next) {

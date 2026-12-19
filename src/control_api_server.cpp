@@ -683,6 +683,7 @@ struct ControlApiServer::Impl {
         httplib::ws::WebSocket* socket = nullptr;
         std::optional<std::set<std::string>> events;  // nullopt: every event (?events= absent)
         std::uint64_t revision = 0;
+        unsigned midiStream = 0;
         std::map<std::string, std::string> sent;     // last payload key per derived event
         bool Wants(const std::string& event) const { return !events || events->count(event) != 0; }
         void Send(const Json& message) const { socket->send(message.dump()); }
@@ -897,7 +898,56 @@ struct ControlApiServer::Impl {
             lock.lock();
         }
     }
+#ifdef TIMOX_MIDI_COMPANION
+    std::thread midiSender;
+    HANDLE stopMidiSender = nullptr;
+    unsigned midiSubscription = 0;
+
+    // Called with connectionsMutex held. A new subscription invalidates queued
+    // events and requests an initial snapshot, including after a reconnect.
+    void updateMidiSubscription() {
+        unsigned modes = 0;
+        for (const auto& client : connections) modes |= client->midiStream;
+        midiSubscription = ((midiSubscription & ~7u) + 8u) | modes;
+        if (module) module->Subscribe(midiSubscription);
+    }
+
+    void sendMidiUpdates() {
+        HANDLE events[]{stopMidiSender, module->Updates()};
+        while (WaitForMultipleObjects(2, events, FALSE, INFINITE) == WAIT_OBJECT_0 + 1) {
+            unsigned version;
+            std::string data;
+            if (!module->TakeUpdate(version, data)) continue;
+            try {
+                auto snapshot = Json::parse(data);
+                std::lock_guard<std::mutex> guard(connectionsMutex);
+                if (version != midiSubscription) continue;
+                if (snapshot.contains("clockTrace")) {
+                    for (auto& client : connections) {
+                        if (!(client->midiStream & 2u)) continue;
+                        auto trace = snapshot;
+                        if (!(client->midiStream & 4u)) trace["clockTrace"].erase("input1");
+                        client->Send(Json{{"event", "midi.trace"}, {"payload", std::move(trace)}});
+                    }
+                    snapshot.erase("clockTrace");
+                }
+                const Json message{{"event", "midi.snapshot"}, {"payload", std::move(snapshot)}};
+                for (auto& client : connections)
+                    if (client->midiStream & 1u) client->Send(message);
+            } catch (const std::exception& e) {
+                diagnostics.Write(EngineDiagnostics::Level::Error, "midi", e.what());
+            }
+        }
+    }
+#endif
+
     void StartDispatcher() {
+#ifdef TIMOX_MIDI_COMPANION
+        if (module && module->Updates()) {
+            stopMidiSender = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+            if (stopMidiSender) midiSender = std::thread([this] { sendMidiUpdates(); });
+        }
+#endif
         dispatcher = std::thread([this] { dispatch(); });
         controller.SetStatusListener([this] { Trigger(); });
         clients.SetChangeListener([this] { Trigger(); });
@@ -911,6 +961,14 @@ struct ControlApiServer::Impl {
         });
     }
     void StopDispatcher() noexcept {
+#ifdef TIMOX_MIDI_COMPANION
+        if (stopMidiSender) {
+            SetEvent(stopMidiSender);
+            midiSender.join();
+            CloseHandle(stopMidiSender);
+            stopMidiSender = nullptr;
+        }
+#endif
         controller.SetStatusListener({});
         clients.SetChangeListener({});
         pwarClient.SetChangeListener({});
@@ -2557,6 +2615,21 @@ struct ControlApiServer::Impl {
                     Json reply;
                     try {
                         request = Json::parse(message);
+#ifdef TIMOX_MIDI_COMPANION
+                        if (request.is_object() && request.value("command", "") == "midi.stream") {
+                            const bool map = request.value("map", false);
+                            const bool trace = request.value("trace", false);
+                            const bool input = trace && request.value("input1", false);
+                            const unsigned mask = (map && connection->Wants("midi.snapshot") ? 1u : 0u) |
+                                (trace && connection->Wants("midi.trace") ? (input ? 6u : 2u) : 0u);
+                            std::lock_guard<std::mutex> guard(connectionsMutex);
+                            if (connection->midiStream != mask) {
+                                connection->midiStream = mask;
+                                updateMidiSubscription();
+                            }
+                            continue;
+                        }
+#endif
                         // State changes made by the command reach every connection through the dispatcher.
                         reply = applyCommand(request, websocketId);
                     }
@@ -2594,6 +2667,9 @@ struct ControlApiServer::Impl {
                 {
                     std::lock_guard<std::mutex> lock(connectionsMutex);
                     connections.erase(std::remove(connections.begin(), connections.end(), connection), connections.end());
+#ifdef TIMOX_MIDI_COMPANION
+                    if (connection->midiStream) updateMidiSubscription();
+#endif
                 }
                 {
                     std::lock_guard<std::mutex> lock(clientRoutingMutex);

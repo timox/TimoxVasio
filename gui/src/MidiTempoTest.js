@@ -12,31 +12,24 @@ export default function MidiTempoTest({ api, paths }) {
     const available = paths.some(path => path.key === key);
     useEffect(() => {
         if (!running) return;
-        let cancelled = false, timer, read, cursor = 0;
-        const start = Date.now();
-        async function poll() {
+        let read;
+        const fail = failure => { setRunning(false); setError(failure.message); };
+        const timer = setTimeout(() => fail(new Error('Incomplete test. Check F8 and regular, separated attacks. Missing delays are unavailable.')), 30000);
+        const stop = api.watchMidi('trace', audio, midi => {
             try {
-                const midi = await api.clockTrace(cursor, audio);
-                if (cancelled) return;
                 const trace = midi.clockTrace;
                 if (!trace || (audio && !trace.input1)) throw new Error('Update the MIDI module or disable audio measurement.');
                 const path = clockPaths(midi).find(item => item.key === key);
                 if (!path || !available) throw new Error('Clock route changed. Restart the test.');
-                cursor = trace.cursor;
                 if (!read) read = tempoResponseReader(path, trace);
                 else {
                     const point = read(midi);
                     setResult(point);
                     if (point.midiMs != null && (!audio || point.audioMs != null)) return setRunning(false);
                 }
-                if (Date.now() - start > 30000) throw new Error('Incomplete test. Check F8 and regular, separated attacks. Missing delays are unavailable.');
-                timer = setTimeout(poll, 200);
-            } catch (failure) {
-                if (!cancelled) { setRunning(false); setError(failure.message); }
-            }
-        }
-        poll();
-        return () => { cancelled = true; clearTimeout(timer); };
+            } catch (failure) { fail(failure); }
+        }, fail);
+        return () => { stop(); clearTimeout(timer); };
     }, [api, running, key, audio, available]);
 
     const clear = () => { setResult({}); setError(''); };

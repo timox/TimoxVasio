@@ -88,7 +88,7 @@ Right-click an existing MIDI 1.0 source and choose **Monitor incoming MIDI…**.
 
 **Show timing** displays the Windows MIDI Services timestamp converted to monotonic nanoseconds (`service`), or local receipt time (`arrival`) if unavailable. With an active audio reference the monitor and bridge use the same rounded frame position and clock generation. Compare frame numbers only within one generation. Grouped rows show the last packet’s timing.
 
-The engine buffers 1,024 packets per monitored port. Control requests updates every 250 ms, including while collapsed. **Remove** stops monitoring. A gap counts packets overwritten before the next read. It cannot detect loss upstream of the engine. The display retains the latest 1,024 packets in memory and initially shows 64 rows.
+The engine buffers 1,024 packets per monitored port. The map subscribes over WebSocket when opened. The engine batches incoming traffic and pushes updates even when the monitor is collapsed. Changing the monitor selection opens or closes the corresponding ports. **Remove** stops monitoring. A gap counts packets overwritten before the next read. It cannot detect loss upstream of the engine. The display retains the latest 1,024 packets in memory and initially shows 64 rows.
 
 For incremental reads use `GET /api/v1/midi?observe=1&monitor=midi:port:1:usb&after=42:midi:port:1:usb`. Repeat both parameters for multiple sources. Use the last sequence per port, starting at zero. Without `after`, each port returns up to 64 packets. `eventNs` is a decimal string to preserve precision. `frame` and `generation` are null without a running audio reference.
 

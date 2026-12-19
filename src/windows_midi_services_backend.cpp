@@ -134,6 +134,10 @@ class WindowsMidiServicesBackend final : public MidiBackend {
 public:
     ~WindowsMidiServicesBackend() override {
         worker_.Run([this] {
+#ifdef TIMOX_MIDI_GROUPS
+            try { if (watcher_) watcher_.Stop(); } catch (...) {}
+            watcher_ = nullptr;
+#endif
             std::unordered_map<std::uint64_t, std::shared_ptr<Connection>> remaining;
             { std::lock_guard<std::mutex> lock(mutex_); remaining.swap(connections_); }
             for (auto& entry : remaining) Disconnect(*entry.second);
@@ -193,6 +197,19 @@ public:
         return ok;
     }
 
+#ifdef TIMOX_MIDI_GROUPS
+    void WatchDevices(std::function<void()> notify) override {
+        worker_.Run([&] {
+            watcher_ = MidiEndpointDeviceWatcher::Create();
+            if (!watcher_) return;
+            const auto changed = [notify](const auto&, const auto&) { notify(); };
+            watcher_.Added(changed);
+            watcher_.Removed(changed);
+            watcher_.Updated(changed);
+            watcher_.Start();
+        });
+    }
+#endif
     std::uint32_t ServicePid() const override { return servicePid_; }
     std::string PublicationError() const override { return publicationError_; }
     std::string Name() const override { return "windows-midi-services"; }
@@ -514,6 +531,9 @@ private:
     }
 
     MtaWorker worker_;
+#ifdef TIMOX_MIDI_GROUPS
+    MidiEndpointDeviceWatcher watcher_{nullptr};
+#endif
     MidiSession session_{nullptr};
     std::unordered_map<std::string, PublishedDevice> published_;
     std::string publicationError_;

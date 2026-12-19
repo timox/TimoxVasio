@@ -434,13 +434,7 @@ function MidiLearnDialog({ api, engineClock, ports, onChanged, onClose }) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const signal = state.learnedSignals?.[slot];
-    useEffect(() => {
-        if (!state.learningSlot || !api?.getMidi) return undefined;
-        const timer = window.setInterval(async () => {
-            try { const next = await api.getMidi(); setState(next.engineClock || {}); } catch (_) { /* dialog stays open */ }
-        }, 250);
-        return () => window.clearInterval(timer);
-    }, [api, state.learningSlot]);
+    useEffect(() => { setState(engineClock || {}); }, [engineClock]);
     const request = async action => {
         setBusy(true);
         setError('');
@@ -574,37 +568,45 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
     }, [api]);
 
     useEffect(() => { refresh(); }, [refresh]);
-    useEffect(() => {
-        if (!api?.observeMidi || busy) return undefined;
-        let cancelled = false;
-        let timer;
-        const interval = monitorPorts.length > 0 || scanIds ? 250 : 1500;
-        const observe = async () => {
-            try {
-                const after = Object.fromEntries(monitorPorts.map(port => [port.id,
-                    history.current.get(port)?.cursor ?? port.recentMessages?.at(-1)?.sequence ?? 0]));
-                const ids = [...new Set([...Object.keys(after), ...(scanIds ? JSON.parse(scanIds) : [])])];
-                const next = monitorPorts.length ? await api.observeMidi(ids, after) : await api.observeMidi(ids);
-                if (cancelled) return;
-                const updated = new Map();
-                for (const port of monitorPorts) {
-                    const previous = history.current.get(port) || { cursor: after[port.id], received: 0, missed: 0, packets: [] };
-                    const source = next.ports?.find(item => item.id === port.id);
-                    updated.set(port, captureMidi(previous, source?.recentMessages));
-                }
-                history.current = updated;
-                setCaptures(updated);
-                setMidi(next);
-                setReadError('');
-            } catch (failure) {
-                if (!cancelled) setReadError(failure.message || 'MIDI status unavailable');
+    const receive = React.useCallback(next => {
+        if (monitorPorts.length) {
+            const updated = new Map();
+            for (const port of monitorPorts) {
+                const previous = history.current.get(port) || { cursor: port.recentMessages?.at(-1)?.sequence ?? 0,
+                    received: 0, missed: 0, packets: [] };
+                const source = next.ports?.find(item => item.id === port.id);
+                updated.set(port, captureMidi(previous, source?.recentMessages));
             }
-            if (!cancelled) timer = window.setTimeout(observe, interval);
-        };
-        observe();
-        return () => { cancelled = true; window.clearTimeout(timer); };
-    }, [api, busy, monitorPorts, scanIds]);
-    useEffect(() => () => { api?.observeMidi?.([]).catch(() => {}); }, [api]);
+            history.current = updated;
+            setCaptures(updated);
+        }
+        setMidi(next);
+        setReadError('');
+    }, [monitorPorts]);
+    const receiver = useRef(receive);
+    useEffect(() => { receiver.current = receive; }, [receive]);
+    useEffect(() => api?.watchMidi?.('map', false, next => receiver.current(next),
+        failure => setReadError(failure.message)), [api]);
+
+    // Opening or closing a monitor changes which endpoints the backend needs.
+    // Traffic and snapshots never schedule another observation request.
+    const monitored = useRef(false);
+    useEffect(() => {
+        if (!api?.observeMidi) return undefined;
+        const after = Object.fromEntries(monitorPorts.map(port => [port.id,
+            history.current.get(port)?.cursor ?? port.recentMessages?.at(-1)?.sequence ?? 0]));
+        const ids = [...new Set([...Object.keys(after), ...(scanIds ? JSON.parse(scanIds) : [])])];
+        if (!ids.length && !monitored.current) return undefined;
+        monitored.current = !!ids.length;
+        let cancelled = false;
+        const request = monitorPorts.length ? api.observeMidi(ids, after) : api.observeMidi(ids);
+        request.then(next => { if (!cancelled) receive(next); },
+            e => { if (!cancelled) setReadError(e.message); });
+        return () => { cancelled = true; };
+    }, [api, monitorPorts, scanIds, receive]);
+    useEffect(() => () => {
+        if (monitored.current) api?.observeMidi?.([]).catch(() => {});
+    }, [api]);
     useEffect(() => {
         if (!api?.subscribeEvents) return undefined;
         return api.subscribeEvents(message => {

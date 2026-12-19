@@ -181,6 +181,12 @@ async function attachToExistingEngine() {
     return true;
 }
 
+let midiStream = {};
+function setMidiStream({ map, trace, input1 }) {
+    midiStream = { map: !!map, trace: !!trace, input1: !!input1 };
+    apiClient?.setMidiStream(midiStream);
+}
+
 async function getApiClient() {
     const port = await apiReady.promise;
     if (!apiClient) {
@@ -189,6 +195,7 @@ async function getApiClient() {
             webSocketUrl: `ws://127.0.0.1:${port}/api/v1/ws`,
             WebSocket
         });
+        if (midiStream.map || midiStream.trace) apiClient.setMidiStream(midiStream);
         apiClient.on('event', event => notify('api:event', event));
         apiClient.on('disconnect', () => notify('api:disconnect'));
     }
@@ -231,7 +238,8 @@ function createWindow() {
     } else {
         mainWindow.loadFile(path.join(__dirname, '../build/index.html'));
     }
-    mainWindow.on('closed', () => { mainWindow = null; });
+    mainWindow.webContents.on('did-start-loading', () => setMidiStream({}));
+    mainWindow.on('closed', () => { setMidiStream({}); mainWindow = null; });
 }
 
 ipcMain.handle('api:get-state', async () => (await getApiClient()).getState());
@@ -260,6 +268,10 @@ ipcMain.handle('midi:enable-virtual', (_event, enabled) => groups.enable(enabled
 ipcMain.handle('midi:restart-module', async () => (await getApiClient()).updateMidi('module/restart', { restart: true }));
 ipcMain.handle('midi:groups', () => groups.read());
 ipcMain.handle('midi:save-groups', (_event, names) => groups.save(names));
+ipcMain.handle('midi:stream', async (_event, settings) => {
+    setMidiStream(settings);
+    if (midiStream.map || midiStream.trace) await getApiClient();
+});
 ipcMain.handle('midi:get-state', async () => (await getApiClient()).getMidi());
 ipcMain.handle('midi:clock-trace', async (_event, cursor, input1) => (await getApiClient()).getMidi(true, undefined, undefined, cursor, input1));
 ipcMain.handle('midi:observe', async (_event, ports, after) => (await getApiClient()).getMidi(true, ports, after));

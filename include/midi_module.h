@@ -10,7 +10,7 @@
 // Anonymous, inherited by exactly one child of the same revision. Only the
 // engine writes clock anchors. Control traffic never runs on the audio thread.
 struct MidiChannel {
-    static constexpr unsigned version = 3;
+    static constexpr unsigned version = 4;
     unsigned protocol = version;
     char revision[41] = TIMOX_ENGINE_REVISION;
     AudioTimebase clock;
@@ -22,6 +22,12 @@ struct MidiChannel {
     unsigned bytes = 0;
     int status = 0;
     char data[16 * 1024 * 1024];
+    // Single-producer mailbox, independent of synchronous control requests.
+    // Low bits: 0 off, 1 map, 2 clock trace, 3 trace with ASIO input 1.
+    std::atomic<unsigned> subscription{0};
+    std::atomic<bool> full{false}, delayed{false};
+    unsigned streamBytes = 0, streamVersion = 0;
+    char stream[16 * 1024 * 1024];
 };
 static_assert(std::atomic<double>::is_always_lock_free && std::atomic<std::uint64_t>::is_always_lock_free);
 
@@ -30,6 +36,9 @@ public:
     MidiModuleHost() = default;
     ~MidiModuleHost();
     void Start();
+    HANDLE Updates() const { return updates_; }
+    void Subscribe(unsigned subscription);
+    bool TakeUpdate(unsigned& version, std::string& data);
     bool Restart(std::string& error);
     const char* State() const;
     std::string Detail() const;
@@ -45,6 +54,7 @@ private:
     mutable std::atomic<bool> pending_{false};
     std::string diagnostic() const;
     HANDLE mapping_ = nullptr, request_ = nullptr, response_ = nullptr, process_ = nullptr;
+    HANDLE updates_ = nullptr, changed_ = nullptr;
     MidiChannel* channel_ = nullptr;
     const char* initial_ = "absent";
     mutable std::mutex mutex_;

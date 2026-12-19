@@ -119,6 +119,12 @@ class ApiClient extends EventEmitter {
         return body;
     }
 
+    setMidiStream(settings) {
+        this.midiStream = settings;
+        if (this.socket?.readyState === this.WebSocket.OPEN)
+            this.socket.send(JSON.stringify({ command: 'midi.stream', ...settings }));
+    }
+
     connect() {
         if (this.socket && this.socket.readyState === this.WebSocket.OPEN) return Promise.resolve();
         if (this.connecting) return this.connecting;
@@ -127,6 +133,7 @@ class ApiClient extends EventEmitter {
             const socket = this.socket;
             const onOpen = () => {
                 socket.off('error', onInitialError);
+                if (this.midiStream?.map || this.midiStream?.trace) this.setMidiStream(this.midiStream);
                 this.connecting = null;
                 resolve();
             };

@@ -26,6 +26,13 @@ int main(int argc, char** argv) {
         if (code != 200 || response.find("\"available\"") == std::string::npos) return 5;
         code = host.Request(R"({"path":"/api/v1/midi/clock","body":"{}","params":[]})", response);
         if (code != 400) return 6;
+        host.Subscribe(9); // epoch 1, map only
+        if (WaitForSingleObject(host.Updates(), 5000) != WAIT_OBJECT_0) return 12;
+        unsigned version = 0;
+        if (!host.TakeUpdate(version, response) || version != 9 ||
+            response.find("\"ports\"") == std::string::npos ||
+            response.find("\"clockTrace\"") != std::string::npos) return 13;
+        host.Subscribe(16);
         if (query().canConnect()) {
             auto* audio = &AudioTimebase::Shared();
             std::string error;
