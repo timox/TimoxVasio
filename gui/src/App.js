@@ -55,6 +55,7 @@ function MidiStartup({ capabilities = {}, about = false, onDiagnostic }) {
     const [now, setNow] = useState(Date.now);
     useEffect(() => {
         if (state !== 'starting' || !midiStartedAt) return;
+        setNow(Date.now());
         const timer = setInterval(() => setNow(Date.now()), 1000);
         return () => clearInterval(timer);
     }, [state, midiStartedAt]);
@@ -72,7 +73,9 @@ function MidiStartup({ capabilities = {}, about = false, onDiagnostic }) {
         {status}
         {state === 'absent' || state === 'invalid'
             ? <p>Run TimoxVasio Setup with the MIDI module selected.</p>
-            : <p>{seconds >= 15 && 'Still waiting for the module. '}Check Windows MIDI Services and export the logs in Diagnostic.</p>}
+            : state === 'starting'
+                ? seconds >= 15 && <p>Still waiting for the module. Export the logs in Diagnostic before restarting the module.</p>
+                : <p>Open Diagnostic to check the module and export the logs.</p>}
         {state !== 'absent' && state !== 'invalid' && <>
             <MidiRestart />
             {engineClient.supports('midiVirtualEnabled') && <button type="button" onClick={() => setPorts(true)}>MIDI ports and groups…</button>}

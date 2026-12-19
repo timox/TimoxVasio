@@ -108,6 +108,8 @@ One misleading case remains: the engine forwards clock from port A to applicatio
 
 **MIDI routing table** shows where routes are saved automatically. After 10 seconds without a reply, check the module and MidiSrv process IDs, startup stage and exported logs. **Restart MIDI module** requests a clean shutdown. After three seconds the engine forces only its own MIDI child to exit and waits up to three more seconds for confirmation. It never starts a replacement without confirming exit. MidiSrv and the audio engine stay in place. Held notes may stick and in-flight messages can be lost. Logs show shutdown stages and forced exits.
 
+During startup, **MIDI** shows time since module launch and the latest reported step, even without MIDI traffic. If progress stalls, use **Diagnostic → Export logs** before restarting. Follow one PID in `midi/engine.log`. `CreateVirtualDevice` requests device creation, `CreateEndpointConnection` prepares the connection and `Open` opens it. The entry `Virtual MIDI device opened` confirms that the connection opened successfully. `MidiEndpointDeviceWatcher::Start` then starts device monitoring. The last reported step locates the wait without establishing its cause. After 90 seconds the UI reports the timeout and the module can still finish starting.
+
 ## Reference clock and drift
 
 The **reference clock** is the clock that paces the audio graph (`engine.clockSource`): the physical ASIO driver, or the engine's software clock without a card. It is the timebase for all engine MIDI. Do not confuse it with MIDI clock master/slave roles: those say who sends the ticks; the reference clock says on which time scale they are placed.
