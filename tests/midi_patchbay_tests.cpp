@@ -604,6 +604,22 @@ bool testEngineClockFollowsTheSoundCard() {
     const double hostSpan = static_cast<double>(ticks.back() - ticks.front()) * 1e-9;
     CHECK(std::fabs((expected / hostSpan - 1.0) * 1e6 - 100.0) < 5.0);
 
+    // A delayed wake-up must skip expired deadlines, even when the oldest
+    // pending pulse is less than 50 ms late. Preserve phase on the card grid.
+    for (const int pauseMs : {58, 181}) {
+        const auto before = state.sentAt.size();
+        gSteadyNs += pauseMs * 1'000'000LL;
+        card.Advance(gSteadyNs);
+        patchbay.PumpClock(gSteadyNs);
+        CHECK(state.sentAt.size() <= before + 1);
+        for (auto i = before; i < state.sentAt.size(); ++i) {
+            CHECK(state.sentAt[i] > gSteadyNs);
+            const auto cycles = (card.TrueCardSeconds(state.sentAt[i]) -
+                                 card.TrueCardSeconds(ticks.back())) / period;
+            CHECK(std::abs(cycles - std::round(cycles)) < 0.002);
+        }
+    }
+
     // An incoming clock at exactly 120 BPM on the Windows clock is measured on
     // the card timebase: against a card running 100 ppm fast it is
     // 120 / 1.0001 = 119.988 BPM, the tempo the recorded audio will show.
@@ -678,9 +694,18 @@ bool testClockProbe() {
     config.routes.push_back({"second", "midi:port:1:usb-keys", "midi:port:1:usb-synth"});
     CHECK(bay.Apply(config).success);
     const auto baseline = *bay.Snapshot({}, 0).clockTrace;
+    bool first = true;
+    state.afterSend = [&] {
+        if (first) gSteadyNs += 10'000'000;
+        first = false;
+    };
     state.handler(cookieOf(state, "usb-keys"), &tick, 1, 0);
     const auto parallel = *bay.Snapshot({}, baseline.cursor).clockTrace;
+    state.afterSend = {};
     CHECK(parallel.samples.size() == 3);
+    CHECK(parallel.samples[1].sendDurationNs == 10'000'000);
+    CHECK(parallel.samples[2].sendDurationNs == 0);
+    CHECK(parallel.samples[2].observedNs - parallel.samples[1].observedNs == 10'000'000);
     CHECK(parallel.samples[1].routeIndex != parallel.samples[2].routeIndex);
     return true;
 }

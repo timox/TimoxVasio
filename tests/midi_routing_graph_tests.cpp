@@ -45,6 +45,21 @@ bool testForwardsUnchangedToEveryRoute() {
     // Nothing is routed from a port without routes.
     graph->Process(1, &note, 1, sink);
     CHECK(sink.sent.size() == 2);
+
+    // A rejected output must not cause retries or discard the other route.
+    struct RejectFirst : MidiOutputSink {
+        unsigned attempts = 0, accepted = 0;
+        bool Send(std::size_t, std::size_t destination, const std::uint32_t*, std::size_t) noexcept override {
+            ++attempts;
+            if (destination != 2) return false;
+            ++accepted;
+            return true;
+        }
+    } load;
+    const std::uint32_t tick = 0x10F80000u;
+    for (unsigned i = 0; i < 100'000; ++i) graph->Process(0, i % 2 ? &tick : &note, 1, load);
+    CHECK(load.attempts == 200'000 && load.accepted == 100'000);
+    CHECK(graph->Forwarded(0) == 1 && graph->Forwarded(1) == 100'001);
     return true;
 }
 

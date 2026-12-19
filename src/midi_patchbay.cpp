@@ -445,7 +445,7 @@ public:
         const bool sent = deadline > 0 ? backend_.SendAt(cookie, message, count, deadline)
                                         : backend_.Send(cookie, message, count);
         if (measuring) probe_->record({source_, destinationIndex, deadline > 0 ? deadline : submission,
-            submission, false, sent, deadline > 0, origin_, routeIndex});
+            submission, false, sent, deadline > 0, origin_, routeIndex, time_() - submission});
         if (sent) for (auto* counters : {targets_[destinationIndex].counters, targets_[destinationIndex].boundCounters}) {
             if (!counters) continue;
             counters->sent.fetch_add(1, std::memory_order_relaxed);
@@ -1478,11 +1478,17 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
         clockGeneration_ = mapping.generation;
         nextTickCardSeconds_ = now;
     }
-    if (external && externalPhaseReset_.exchange(false, std::memory_order_acquire))
+    const bool phaseReset = external && externalPhaseReset_.exchange(false, std::memory_order_acquire);
+    if (phaseReset)
         nextTickCardSeconds_ = mapping.CardSeconds(externalClockLastTickNs_.load(std::memory_order_relaxed));
     const double horizon = mapping.CardSeconds(hostNs + kLookaheadNs);
     const double period = 60.0 / (clockBpm_ * 24.0);  // 24 ticks per quarter note, in card seconds
-    if (nextTickCardSeconds_ < now - 0.05) nextTickCardSeconds_ = now;  // resume after a stall or a card restart
+    // Never replay elapsed clock pulses. Keep the existing phase, including
+    // after a long scheduler stall. A fresh external start can arrive just
+    // behind its timestamp and still owns the initial pulse.
+    const double late = now - nextTickCardSeconds_;
+    if (late > 0 && !(phaseReset && late < period / 2))
+        nextTickCardSeconds_ += std::ceil(late / period) * period;
     while (nextTickCardSeconds_ <= horizon) {
         const auto at = mapping.HostNs(nextTickCardSeconds_);
         EmitEngineClock(*runtime, 0x10F80000u, at > hostNs ? at : 0);

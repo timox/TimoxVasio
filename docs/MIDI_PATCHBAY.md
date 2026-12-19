@@ -184,7 +184,11 @@ CMake génère la projection C++/WinRT avec le `cppwinrt.exe` du Windows SDK et 
 
 ## Repérer un écart d’horloge
 
-Dans **MIDI → Measure clocks…** ou **Performance → Audio & MIDI clocks**, choisir le trajet puis **Start measurement**. La mesure dure au maximum deux minutes. **Stop measurement** conserve les courbes à l’écran pour déplacer le curseur commun. Quitter l’onglet efface le relevé.
+Dans **MIDI → Measure clocks…** ou **Performance → Audio & MIDI clocks**, choisir le trajet puis **Start measurement**. La mesure dure au maximum deux minutes. **Stop measurement** conserve les courbes à l’écran pour déplacer le curseur commun. Quitter l’onglet efface le relevé en cours.
+
+Après l’arrêt, **Save local reference** conserve un seul relevé sur ce poste avec le trajet, la date et les valeurs des courbes. Aucun paquet MIDI brut n’est enregistré. Relancer la mesure sur le même trajet pour comparer les courbes sur les mêmes axes. Les pointillés et les cercles vides indiquent la référence, le trait plein indique la nouvelle mesure. **Replace local reference** remplace ce relevé et **Remove reference** l’efface.
+
+**Slowest MIDI send call** indique le temps maximal passé à soumettre un tick à la sortie choisie, refus compris. Une sortie lente peut retarder la suivante. Comparer cette durée à la marge de programmation et aux incidents audio.
 
 - Comparer la variation des intervalles en entrée et en sortie. Chaque point retient le plus grand écart absolu entre deux intervalles successifs. Un changement de tempo crée aussi un pic. Pour Mixxx, l’entrée est le battement (note 50) et la sortie compte 24 F8 par noire. Les échelles sont alors indépendantes.
 - Sur une route directe, le décalage signé compare l’horodatage de sortie à celui de l’entrée. Pour les envois programmés, une marge négative indique une échéance déjà dépassée au moment de la soumission. Pour les envois immédiats, seule l’heure de soumission est connue.

@@ -73,3 +73,9 @@ Les indices source et destination désignent clockTrace.ports. Des indices ident
 Le lecteur alloue la mémoire. En cas de contention, le chemin MIDI abandonne la mesure et incrémente missed. Les observations écrasées se déduisent de la progression du curseur et du nombre de points reçus. Le relevé ne rejoue aucun message et ne touche pas au callback ASIO.
 
 Chaque sortie porte le routeId de la règle appliquée, même si plusieurs règles partagent les mêmes ports. Le champ windowEndMs de bufferHealth identifie la fenêtre audio déjà comptée quand une mise à jour des autres mesures la renvoie.
+
+## Repérer une sortie lente
+
+Sur un trajet sélectionné, **Slowest MIDI send call** montre la durée maximale des appels d’envoi de F8 par relevé, refus inclus. La sonde lit l’heure au retour de l’appel uniquement pendant la mesure. Le champ facultatif `sendDurationNs` est nul (`null`) à l’entrée. Un pic sur une première sortie peut expliquer une baisse de la marge de programmation sur la suivante. La durée inclut une éventuelle suspension du thread et ne mesure pas le délai jusqu’au matériel.
+
+Le test de routage injecte 100 000 notes et ticks en alternance. Une sortie refuse chaque envoi, l’autre accepte les 100 000 messages. Les 200 000 tentatives vérifient l’absence de renvoi. Ce test fonctionnel ne mesure pas le débit de Windows MIDI Services.

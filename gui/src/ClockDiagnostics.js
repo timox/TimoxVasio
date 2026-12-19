@@ -5,22 +5,44 @@ import { clockPaths, clockReader } from './clock-measurements';
 import './ClockDiagnostics.css';
 
 const seconds = ms => (ms / 1000).toFixed(1) + ' s';
-const format = (n, unit) => Number.isFinite(n) ? n.toFixed(unit === 'events' ? 0 : 1) + ' ' + unit : '—';
+const format = (n, unit) => Number.isFinite(n) ? n.toFixed(unit === 'events' ? 0 : 1) + ' ' + (unit === 'events' && n === 1 ? 'event' : unit) : '—';
 
-function Track({ title, field, color, unit, points, index, range, threshold }) {
-    const values = points.map(p => p[field]).filter(Number.isFinite);
+const referenceKey = 'timox.clockReference.v1';
+
+function loadReference() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(referenceKey));
+        if (typeof saved?.key === 'string' && typeof saved.name === 'string' && Number.isFinite(saved.date)
+            && Array.isArray(saved.points) && saved.points.length && saved.points.length <= 241
+            && saved.points.every(p => Number.isFinite(p?.time) && typeof p.reference === 'string')) return saved;
+    } catch { /* Local storage may be disabled. */ }
+    return null;
+}
+
+function Track({ title, field, color, unit, points, reference, index, range, threshold }) {
+    const values = points.concat(reference).map(p => p[field]).filter(Number.isFinite);
     const high = Math.ceil(Math.max(1, threshold || 0, range || 0, ...values));
     const low = Math.floor(Math.min(0, ...values));
     const y = v => 84 - 74 * (v - low) / (high - low);
-    const x = p => 68 + 718 * p.time / Math.max(1, points.at(-1).time);
+    const duration = Math.max(1, points.at(-1).time, reference.at(-1)?.time || 0);
+    const x = p => 68 + 718 * p.time / duration;
     const value = format(points[index]?.[field], unit);
-    let joined = false;
-    const line = points.map(p => {
-        if (!Number.isFinite(p[field])) { joined = false; return ''; }
-        const command = joined && !p.gap ? 'L' : 'M';
-        joined = true;
-        return command + x(p) + ' ' + y(p[field]);
-    }).join(' ');
+    function series(data, saved) {
+        const stroke = saved ? 'var(--text-secondary)' : color;
+        let joined = false;
+        const line = data.map(p => {
+            if (!Number.isFinite(p[field])) { joined = false; return ''; }
+            const command = joined && !p.gap ? 'L' : 'M';
+            joined = true;
+            return command + x(p) + ' ' + y(p[field]);
+        }).join(' ');
+        return <g>
+            <path d={line} fill="none" stroke={stroke} strokeWidth="2" strokeDasharray={saved ? '6 4' : undefined} />
+            {data.map((p, i) => Number.isFinite(p[field]) && <circle key={i} cx={x(p)} cy={y(p[field])}
+                r={saved ? 3 : i === index ? 4 : 2} stroke={stroke} fill={saved ? 'none' : stroke}>
+                <title>{saved ? 'Reference · ' : ''}{seconds(p.time)} · {format(p[field], unit)}</title></circle>)}
+        </g>;
+    }
     return <div className="analysis-chart clock-track">
         <div className="analysis-chart-heading"><h3>{title} · {unit}</h3><strong>{value}</strong></div>
         {values.length ? <svg viewBox="0 0 800 106" role="img" aria-label={title + ' over time, selected value ' + value}>
@@ -28,10 +50,9 @@ function Track({ title, field, color, unit, points, index, range, threshold }) {
             <line x1="68" x2="786" y1="10" y2="10" className="analysis-grid" />
             {threshold && <line x1="68" x2="786" y1={y(threshold)} y2={y(threshold)} className="analysis-limit" />}
             <text x="0" y="13">{Math.ceil(high)}</text><text x="0" y="87">{Math.floor(low)}</text>
-            <text x="68" y="103">0 s</text><text x="786" y="103" textAnchor="end">{seconds(points.at(-1).time)}</text>
-            <path d={line} fill="none" stroke={color} strokeWidth="2" />
-            {points.map((p, i) => Number.isFinite(p[field]) && <circle key={i} cx={x(p)} cy={y(p[field])}
-                r={i === index ? 4 : 2} fill={color}><title>{seconds(p.time)} · {format(p[field], unit)}</title></circle>)}
+            <text x="68" y="103">0 s</text><text x="786" y="103" textAnchor="end">{seconds(duration)}</text>
+            {reference.length > 0 && series(reference, true)}
+            {series(points, false)}
             <line x1={x(points[index])} x2={x(points[index])} y1="6" y2="88" stroke="var(--text-secondary)" />
         </svg> : <p className="hint">No samples yet</p>}
     </div>;
@@ -44,6 +65,8 @@ export default function ClockDiagnostics({ api = getMidiClient() }) {
     const [points, setPoints] = useState([]);
     const [selected, setSelected] = useState(null);
     const [error, setError] = useState('');
+    const [saved, setSaved] = useState(loadReference);
+    const [storageError, setStorageError] = useState('');
     const path = paths.find(p => p.key === key);
     useEffect(() => {
         let closed = false;
@@ -99,11 +122,21 @@ export default function ClockDiagnostics({ api = getMidiClient() }) {
         return () => { closed = true; clearTimeout(timer); unsubscribe(); };
     }, [active, api]);
 
+    function saveReference(next) {
+        try {
+            if (next) localStorage.setItem(referenceKey, JSON.stringify(next));
+            else localStorage.removeItem(referenceKey);
+            setSaved(next);
+            setStorageError('');
+        } catch { setStorageError('Cannot update the local reference. Check available storage.'); }
+    }
+
+    const reference = saved?.key === key && saved.points !== points ? saved.points : [];
     const index = selected ?? points.length - 1;
     const current = points[index];
     const total = field => points.reduce((n, p) => n + (p[field] || 0), 0);
-    const shared = path?.beat ? undefined : Math.max(1, ...points.flatMap(p => [p.input || 0, p.output || 0]));
-    const track = (field, title, unit, color, range, threshold) => <Track {...{ field, title, unit, color, points, index, range, threshold }} />;
+    const shared = path?.beat ? undefined : Math.max(1, ...points.concat(reference).flatMap(p => [p.input || 0, p.output || 0]));
+    const track = (field, title, unit, color, range, threshold) => <Track {...{ field, title, unit, color, points, reference, index, range, threshold }} />;
     return <section className="section clock-diagnostics" id="performance-panel-clocks" role="tabpanel" aria-labelledby="performance-tab-clocks">
         <h2>Audio &amp; MIDI clocks</h2>
         <p className="hint">Measure for up to two minutes. Leaving this tab ends the session. Output shows timestamps requested for accepted sends, or submission times for immediate sends. Physical delivery requires an independent capture.</p>
@@ -116,6 +149,15 @@ export default function ClockDiagnostics({ api = getMidiClient() }) {
                     setPoints([]); setSelected(null); setError(''); setActive(path);
                 }}>Start measurement</button>}
         </div>
+        {(saved || (!active && current)) && <div className="clock-readout">
+            {saved && <span>Reference · {saved.name} · {new Date(saved.date).toLocaleString()} · {seconds(saved.points.at(-1).time)}</span>}
+            {saved && saved.key !== key && <span>Select the same clock path to compare.</span>}
+            {reference.length > 0 && <span>{current ? 'Dashed line and open circles show the reference. Solid line shows this run.' : 'Start a measurement to compare with this reference.'}</span>}
+            {!active && current && saved?.points !== points && <button type="button" onClick={() =>
+                saveReference({ key, name: path.name, date: Date.now(), points })}>{saved ? 'Replace local reference' : 'Save local reference'}</button>}
+            {saved && <button type="button" onClick={() => saveReference(null)}>Remove reference</button>}
+        </div>}
+        {storageError && <p role="alert">{storageError}</p>}
         {error && <p role="alert">{error}</p>}
         {!paths.length && !error && <p>Enable a route that passes MIDI Clock in the MIDI routing table.</p>}
         {active && !current && <p role="status">Waiting for the first reading…</p>}
@@ -137,11 +179,12 @@ export default function ClockDiagnostics({ api = getMidiClient() }) {
                 {track('output', 'Output F8 variation', 'µs', 'var(--chart-physical)', shared)}
                 {!path.generated && track('shift', 'Largest output shift vs input', 'µs', 'var(--chart-physical)')}
                 {track('lead', 'Minimum scheduling lead', 'µs', 'var(--chart-callback)')}
+                {track('send', 'Slowest MIDI send call', 'µs', 'var(--chart-callback)')}
                 {track('drift', 'Audio drift vs Windows', 'ppm', 'var(--chart-physical)')}
                 {track('incidents', 'Delayed starts + overruns', 'events', 'var(--chart-callback)')}
                 {track('load', 'Slowest audio callback / block', '%', 'var(--chart-cpu)', 100, 100)}
             </div>
-            <p className="hint">Audio windows · {total('delayed')} delayed starts · {total('overruns')} overruns. Negative lead indicates a deadline already past at submission.</p>
+            <p className="hint">Audio windows · {total('delayed')} delayed starts · {total('overruns')} overruns. Send duration includes rejected calls. Negative lead indicates a deadline already past at submission.</p>
         </>}
     </section>;
 }

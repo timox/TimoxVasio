@@ -84,6 +84,7 @@
                     {"routeId", sample.source != sample.destination && sample.routeIndex < snapshot.routes.size()
                         ? Json(snapshot.routes[sample.routeIndex].id) : Json(nullptr)},
                     {"eventNs", std::to_string(sample.eventNs)}, {"observedNs", std::to_string(sample.observedNs)},
+                    {"sendDurationNs", sample.source == sample.destination ? Json(nullptr) : Json(sample.sendDurationNs)},
                     {"originNs", sample.originNs ? Json(std::to_string(sample.originNs)) : Json(nullptr)},
                     {"beat", sample.beat}, {"accepted", sample.accepted}, {"scheduled", sample.scheduled}});
             }
