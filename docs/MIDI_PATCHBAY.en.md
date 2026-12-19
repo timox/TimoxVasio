@@ -4,7 +4,24 @@
 
 Showing a device creates no connection. If Ableton sends directly to the SSL 12, TimoxVasio leaves that traffic and its timing untouched. If you add a parallel path through TimoxVasio, only that copy follows the routing rules. Choose one path to avoid duplicates.
 
-The engine connects MIDI 1.0 ports to each other, like a hardware patchbay. It uses **Windows MIDI Services** (preview 12) but stays **MIDI 1.0 only**: only MIDI 1.0 devices are listed, MIDI 2.0 endpoints are ignored, and only MIDI 1.0 messages travel. ASIO does not carry MIDI: these ports are separate from the audio driver.
+The engine connects MIDI 1.0 ports to each other, like a hardware patchbay. It uses **Windows MIDI Services** but stays **MIDI 1.0 only**: only MIDI 1.0 devices are listed, MIDI 2.0 endpoints are ignored, and only MIDI 1.0 messages travel. ASIO does not carry MIDI: these ports are separate from the audio driver.
+
+<a id="groups"></a>
+
+## Which application sends the clock?
+
+In **MIDI ports and groups…**, enable the virtual device, add a named port for each sender and restart the MIDI module. One device exposes up to 16 groups. Windows can present each group as a separate MIDI 1.0 port. Match the group number even when the application omits your label.
+
+| Application output | TimoxVasio block | Example route |
+| --- | --- | --- |
+| Traktor → TimoxVasio Gr 2 | traktor · Group 2 | Monitor only |
+| Renoise → TimoxVasio Gr 3 | renoise · Group 3 | From apps → TD-3 |
+
+Each group has 16 channels. Clock ticks (`F8`) have no channel or sender ID. If two apps share a group, their ticks mix. A client list cannot identify the sender of each tick. After changing groups, check each app’s output selection. Stop one clock at a time to verify the mapping.
+
+Compare **Monitor incoming MIDI…** on the source with **Monitor sent MIDI…** on the destination. The latter shows what Windows accepted. It cannot confirm delivery to the hardware. The TD-3 input monitor in TimoxVasio shows messages coming **from** the instrument, including any notes it sends back.
+
+At 24 ticks per quarter note, a clock can set the tempo without starting a pattern. Check for Start (`FA`), Continue (`FB`) and Stop (`FC`). SCMixer 0.2.28 tempo detection sends ticks only. Start playback on the receiving device if required.
 
 ## Renoise → TimoxVasio → TD-3
 

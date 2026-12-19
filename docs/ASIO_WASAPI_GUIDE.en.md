@@ -2,7 +2,7 @@
 
 [Français](ASIO_WASAPI_GUIDE.md) | **English**
 
-> **TimoxVasio 1.4.5** — The diagrams show the original design. The optional Windows sound card uses USB/IP. See the [feature guide](FONCTIONS.en.md) for the Windows node and the primary WASAPI bridge.
+> **TimoxVasio 1.5.17** — The diagrams show the original design. The optional Windows sound card uses USB/IP. See the [feature guide](FONCTIONS.en.md) for the Windows node and the primary WASAPI bridge.
 
 Status as of October 22, 2026. This document explains the intended architecture and its constraints; the diagrams do not mean that every component has already shipped.
 

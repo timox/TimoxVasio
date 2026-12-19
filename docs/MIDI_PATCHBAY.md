@@ -4,7 +4,24 @@
 
 Afficher un appareil ne crée aucune connexion. Si Ableton envoie directement à la SSL 12, TimoxVasio ne filtre ni ne recale ce trajet. Si vous ajoutez un trajet parallèle via TimoxVasio, seule cette copie suit les règles de la table. Pour éviter les doublons, choisissez un seul trajet.
 
-Le moteur relie des ports MIDI 1.0 entre eux, comme un patch bay matériel. Il s'appuie sur **Windows MIDI Services** (préversion 12) mais reste **exclusivement MIDI 1.0** : seuls les appareils MIDI 1.0 sont listés, les endpoints MIDI 2.0 sont ignorés, et seuls les messages MIDI 1.0 circulent. ASIO ne transporte pas le MIDI : ces ports sont distincts du pilote audio.
+Le moteur relie des ports MIDI 1.0 entre eux, comme un patch bay matériel. Il s'appuie sur **Windows MIDI Services** mais reste **exclusivement MIDI 1.0** : seuls les appareils MIDI 1.0 sont listés, les endpoints MIDI 2.0 sont ignorés, et seuls les messages MIDI 1.0 circulent. ASIO ne transporte pas le MIDI : ces ports sont distincts du pilote audio.
+
+<a id="groups"></a>
+
+## Quelle application envoie l’horloge ?
+
+Dans **MIDI ports and groups…**, activez le périphérique virtuel, ajoutez un port nommé par émetteur et redémarrez le module MIDI. Un même périphérique peut exposer 16 groupes. Windows peut présenter chaque groupe comme un port MIDI 1.0 distinct. Si l’application omet le nom choisi, repérez le numéro du groupe.
+
+| Sortie choisie dans l’application | Bloc dans TimoxVasio | Exemple de trajet |
+| --- | --- | --- |
+| Traktor → TimoxVasio Gr 2 | traktor · Group 2 | Surveillance seule |
+| Renoise → TimoxVasio Gr 3 | renoise · Group 3 | From apps → TD-3 |
+
+Chaque groupe dispose de 16 canaux. Un tick d’horloge (`F8`) ne porte ni canal ni identité de l’émetteur. Si deux logiciels partagent un groupe, leurs ticks se mélangent. La liste des clients connectés ne permet pas de les attribuer. Après une modification des groupes, revérifiez la sortie choisie dans chaque logiciel. Coupez une horloge à la fois pour vérifier la correspondance.
+
+Comparez **Monitor incoming MIDI…** sur la source et **Monitor sent MIDI…** sur la destination. Ce dernier montre les envois acceptés par Windows, sans garantie de réception physique. Sur le bloc TD-3, le moniteur entrant affiche les messages **émis par la TD-3**, y compris les notes qu’elle peut renvoyer.
+
+Une horloge à 24 ticks par noire peut donner le tempo sans lancer le motif. Vérifiez la présence de Start (`FA`), Continue (`FB`) et Stop (`FC`). La détection de tempo de SCMixer 0.2.28 envoie uniquement des ticks. Lancez la lecture sur l’appareil si nécessaire.
 
 ## Renoise → TimoxVasio → TD-3
 

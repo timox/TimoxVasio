@@ -2,7 +2,7 @@
 
 [Français](FONCTIONS.md) | **English**
 
-This guide describes the interface of [TimoxVasio 1.4.5](https://github.com/timox/TimoxVasio/releases/tag/v1.4.5) (see the [changelog](../CHANGELOG.md)). The interface is in English. The icon rail on the left opens the views:
+This guide describes the interface of [TimoxVasio 1.5.17](https://github.com/timox/TimoxVasio/releases/tag/v1.5.17) (see the [changelog](../CHANGELOG.md)). The interface is in English. The icon rail on the left opens the views:
 
 | View | Main use |
 | --- | --- |
@@ -10,6 +10,10 @@ This guide describes the interface of [TimoxVasio 1.4.5](https://github.com/timo
 | Performance | Inspect engine measurements and the graph profiler for each client. |
 | Audio setup | Choose the master device, clock and default channel counts. |
 | Logs | Inspect engine and routing command logs. |
+
+## ASIO channels and MIDI groups
+
+**Configure ASIO channels** remembers the input and output counts for every instance with the same executable name. The host still needs to open those channels. Routes remain specific to the running process. [MIDI groups](MIDI_PATCHBAY.en.md#groups) separate application traffic independently of audio channels.
 
 ## Choose an output and add bridges
 
