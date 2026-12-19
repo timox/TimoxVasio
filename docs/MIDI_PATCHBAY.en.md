@@ -126,7 +126,7 @@ A card has its own real frequency, slightly different from its nominal value (48
   - `start` and `continue` require a running reference clock (`409 NO_REFERENCE_CLOCK`).
   - If the reference clock stops, the engine clock waits (`waitingForReferenceClock`) without sending ticks, then resumes when it returns.
 - **Reclocked incoming clock** (`reclock: true` on a route).
-  - The optional clock correction estimates the period from up to 48 ticks and allows a 2 ms scheduling margin. The first ticks pass through immediately. A scheduled message that expires before submission is dropped. No lost tick is replayed.
+  - The optional clock correction estimates the period from up to 48 ticks and allows a 2 ms scheduling margin. The first ticks pass through immediately. Windows sends past-due messages immediately, including Stop and Note Off. No lost tick is replayed.
   - Start, stop and continue reset the estimate. Without an audio reference, direct routes pass ticks through and synchronized routes wait for audio.
 - **Tempo measurement.** The tempo shown for a port is measured in reference clock samples, by a fit over the last 48 ticks: it is the tempo the audio recording will show.
 

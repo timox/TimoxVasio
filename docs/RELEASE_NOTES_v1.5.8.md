@@ -4,7 +4,7 @@ Le pilote ASIO reste en version 1.2.9. Le module MIDI est facultatif.
 
 ### Sorties MIDI indépendantes
 
-Les appels Windows de chaque connexion de sortie sont exécutés séparément. Les groupes du même endpoint partagent cette connexion. Le routeur tente le dépôt immédiatement, sans attendre de place et sans renvoyer les refus. Une saturation peut perdre des messages, y compris des Note Off. Un message programmé périmé est abandonné.
+Les appels Windows de chaque connexion de sortie sont exécutés séparément. Les groupes du même endpoint partagent cette connexion. Le routeur tente le dépôt immédiatement, sans attendre de place et sans renvoyer les refus. Une saturation peut perdre des messages, y compris des Note Off. Windows traite immédiatement les messages dont l’échéance est passée, y compris Stop et Note Off.
 
 ### Diagnostic
 

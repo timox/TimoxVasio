@@ -134,7 +134,7 @@ Une carte a sa propre fréquence réelle, légèrement différente de sa valeur 
   - `start` et `continue` exigent une horloge de référence en marche (`409 NO_REFERENCE_CLOCK`).
   - Si l'horloge de référence s'arrête, l'horloge du moteur attend (`waitingForReferenceClock`) sans envoyer de tick, puis repart dès qu'elle revient.
 - **Horloge entrante recalée** (`reclock: true` sur une route).
-  - La correction facultative estime la période sur 48 ticks au maximum et prévoit une marge de 2 ms. Les premiers ticks directs partent immédiatement. Un message programmé qui expire avant son envoi est abandonné. Un tick perdu reste perdu.
+  - La correction facultative estime la période sur 48 ticks au maximum et prévoit une marge de 2 ms. Les premiers ticks directs partent immédiatement. Windows envoie immédiatement un message déjà échu, y compris Stop et Note Off. Un tick perdu reste perdu.
   - Start, stop et continue réinitialisent l’estimation. Sans référence audio, les routes directes transmettent les ticks et les routes synchronisées attendent la reprise de l’audio.
 - **Mesure du tempo.** Le tempo affiché pour un port est mesuré en échantillons de l'horloge de référence, par régression sur les 48 derniers ticks : c'est le tempo que l'enregistrement audio montrera.
 

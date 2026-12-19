@@ -19,6 +19,11 @@ std::int64_t deadlineClock() { return outputThread ? 1'002'000'000 : 1'000'000'0
 struct DeadlineBackend final : FakeBackend {
     using FakeBackend::FakeBackend;
     bool IsolateOutputs() const noexcept override { return true; }
+    OutputResult SendOutput(std::uint64_t cookie, const std::uint32_t* words, std::size_t count,
+                            std::int64_t at) noexcept override {
+        if (words[0] == 0x20B01301) return OutputResult::Refused;
+        return MidiBackend::SendOutput(cookie, words, count, at);
+    }
     bool BeginOutputThread() noexcept override { outputThread = true; return true; }
 };
 
@@ -32,21 +37,26 @@ bool testOutputDeadlines() {
     config.routes.push_back({"A", "midi:port:1:usb-keys", "midi:port:1:usb-synth"});
     CHECK(bay.Apply(config).success);
     const auto source = cookieOf(state, "usb-keys");
-    const std::uint32_t due[] = {0x20903c64, 0x20B04000, 0x10F80000};
-    const std::uint32_t live[] = {0x10FA0000, 0x10F80000, 0x10FC0000, 0x20903c00};
-    state.handler(source, due, 3, 1'001'000'000);
-    state.handler(source, due, 3, 1'006'000'000);
-    state.handler(source, live, 4, 999'000'000);
+    // The worker is 2 ms behind. Even the 1 ms timestamp must reach
+    // Windows unchanged, once, in order. Windows decides when it is due.
+    const std::uint32_t words[] = {0x10FA0000, 0x20903c64, 0x10F80000, 0x20803c40,
+        0x20903c00, 0x20B04000, 0x20B07800, 0x20B07B00, 0x10FC0000};
+    constexpr auto count = std::size(words);
+    const std::int64_t times[] = {1'001'000'000, 1'006'000'000, 0};
+    for (auto at : times) state.handler(source, words, count, at ? at : 999'000'000);
+    const std::uint32_t refusalThenStop[] = {0x20B01301, 0x10FC0000};
+    state.handler(source, refusalThenStop, 2, 0);
     const auto limit = steady_clock::now() + seconds(1);
-    while (steady_clock::now() < limit && bay.Snapshot().routes.front().forwarded < 7)
+    while (steady_clock::now() < limit && bay.Snapshot().routes.front().forwarded < count * std::size(times) + 1)
         std::this_thread::yield();
     const auto snapshot = bay.Snapshot();
     bay.Stop();
-    CHECK(findPort(snapshot, "midi:port:1:usb-synth")->refused == 3);
-    CHECK(state.sent.size() == 7);
-    for (unsigned i = 0; i < 7; ++i) {
-        CHECK(state.sentAt[i] == (i < 3 ? 1'006'000'000 : 0));
-        CHECK(state.sent[i].second.front() == (i < 3 ? due[i] : live[i-3]));
+    CHECK(findPort(snapshot, "midi:port:1:usb-synth")->refused == 1);
+    CHECK(state.sent.size() == count * std::size(times) + 1);
+    CHECK(state.sent.back().second.front() == 0x10FC0000 && state.sentAt.back() == 0);
+    for (std::size_t i = 0; i < count * std::size(times); ++i) {
+        CHECK(state.sentAt[i] == times[i / count]);
+        CHECK(state.sent[i].second.front() == words[i % count]);
     }
     return true;
 }
@@ -56,25 +66,27 @@ struct HeldBackend final : FakeBackend {
     std::binary_semaphore entered{0}, resume{0};
     std::uint64_t idA = 0, idB = 0;
     std::vector<unsigned> a, b;
+    bool monitorTest = false;
     bool IsolateOutputs() const noexcept override { return true; }
-    bool Send(std::uint64_t cookie, const std::uint32_t* words, std::size_t n) noexcept override {
-        if (n != 1 || (cookie != idA && cookie != idB)) return false;
+    OutputResult SendOutput(std::uint64_t cookie, const std::uint32_t* words, std::size_t n, std::int64_t) noexcept override {
+        if (n != 1 || (cookie != idA && cookie != idB)) return OutputResult::Closed;
         const unsigned value = words[0] & 127;
         if (cookie == idA && value == 1) {
             entered.release();
             resume.try_acquire_for(seconds(5));
-            return false;
+            if (!monitorTest) return OutputResult::Closed;
         }
         (cookie == idA ? a : b).push_back(value);
-        return true;
+        return OutputResult::Sent;
     }
 };
 
-bool testHeldEndpoint(unsigned last) {
+bool testHeldEndpoint(unsigned last, bool monitor = false) {
     FakeBackend::State state;
     state.endpoints = endpoints();
     auto backend = std::make_unique<HeldBackend>(state);
     auto& io = *backend;
+    io.monitorTest = monitor;
     MidiPatchbay bay(std::move(backend), tempStore("held-output.json"));
     bay.SetTimeSourcesForTesting(benchNow, fakeUnixMs);
     CHECK(bay.Start().success);
@@ -97,6 +109,17 @@ bool testHeldEndpoint(unsigned last) {
         } while (steady_clock::now() < limit);
         return false;
     };
+    if (monitor) {
+        const std::uint32_t pair[] = {0x20903c01, 0x20803c00};
+        state.handler(source, pair, 2, 0);
+        CHECK(io.entered.try_acquire_for(seconds(1)));
+        bay.Refresh(false, std::set<std::string>{"midi:port:1:usb-keys"});
+        io.resume.release();
+        CHECK(waitFor(0, 2) && waitFor(1, 2));
+        bay.Stop();
+        CHECK(io.a == std::vector<unsigned>({1, 0}));
+        return true;
+    }
     send(0);
     CHECK(waitFor(0, 1) && waitFor(1, 1));
     send(1);

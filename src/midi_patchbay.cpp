@@ -569,8 +569,10 @@ struct MixxxClock {
 }
 
 struct MidiPatchbay::Runtime : std::enable_shared_from_this<Runtime> {
-    mutable std::atomic<bool> active{true};
-    std::vector<std::shared_ptr<Output>> outputs;
+    // Monitor-only snapshots share route lifetime. Packets keep their snapshot
+    // alive, so the reverse reference to each output must be weak.
+    std::shared_ptr<std::atomic<bool>> active = std::make_shared<std::atomic<bool>>(true);
+    std::vector<std::weak_ptr<Output>> outputs;
     mutable ClockProbe probe;
     std::shared_ptr<MidiRoutingGraph> graph;
     std::unordered_map<std::uint64_t, std::size_t> sourceIndices;  // by sourceKey(cookie, group)
@@ -598,7 +600,7 @@ struct MidiPatchbay::Runtime : std::enable_shared_from_this<Runtime> {
 // on a MIDI input or clock thread. Only the consumer calls the transport.
 struct MidiPatchbay::Output {
     struct Packet {
-        std::weak_ptr<const Runtime> runtime;
+        std::shared_ptr<const Runtime> runtime;
         std::array<std::uint32_t, 4> words{};
         std::size_t count, route, source, destination;
         std::uint32_t original;
@@ -671,8 +673,8 @@ struct MidiPatchbay::Output {
         }
     }
     void send(const Packet& p) noexcept {
-        auto runtime = p.runtime.lock();
-        if (!runtime || !runtime->active.load()) return;
+        const auto& runtime = p.runtime;
+        if (!runtime || !runtime->active->load()) return;
         const auto& target = runtime->targets[p.destination];
         bool valid = p.start > discardThrough;
         if (valid && p.generation) {
@@ -680,16 +682,13 @@ struct MidiPatchbay::Output {
             valid = card.referenceRunning && card.generation == *p.generation;
         }
         const auto at = owner.steadyNs_();
-        // A live input timestamp records history. Only an explicitly scheduled
-        // output has an expiry, for every message type.
-        if (p.deadline > 0 && p.deadline <= at) valid = false;
-        const bool sent = valid && (p.deadline > 0
-            ? owner.backend_->SendAt(target.cookie, p.words.data(), p.count, p.deadline)
-            : owner.backend_->Send(target.cookie, p.words.data(), p.count));
-        // The transport can report failure only on return. Discard arrivals
-        // from the unavailable interval instead of playing them on recovery.
-        const auto finished = p.measuring || (valid && !sent) ? owner.steadyNs_() : 0;
-        if (valid && !sent) discardThrough = finished;
+        using Result = MidiBackend::OutputResult;
+        const auto result = valid ? owner.backend_->SendOutput(target.cookie, p.words.data(), p.count, p.deadline)
+                                  : Result::Refused;
+        const bool sent = result == Result::Sent;
+        // A refused message says nothing about the next one (possibly Stop).
+        const auto finished = p.measuring || result == Result::Closed ? owner.steadyNs_() : 0;
+        if (result == Result::Closed) discardThrough = finished;
         if (p.measuring) runtime->probe.record({p.source, p.destination, p.deadline > 0 ? p.deadline : at,
             at, false, sent, p.deadline > 0, p.origin, p.route, valid ? finished - at : -1, at - p.start});
         if (!sent) { target.counters->refused.fetch_add(1, std::memory_order_relaxed); return; }
@@ -746,8 +745,8 @@ public:
         }
         const bool measuring = probe_ && isClockTick(message[0]) && probe_->active(steadyNs_);
         if (runtime_ && !runtime_->outputs.empty()) {
-            const auto& output = runtime_->outputs[destinationIndex];
-            Output::Packet p{runtime_->weak_from_this(), {}, count, routeIndex, source_, destinationIndex,
+            const auto output = runtime_->outputs[destinationIndex].lock();
+            Output::Packet p{runtime_->shared_from_this(), {}, count, routeIndex, source_, destinationIndex,
                 original_, steadyNs_, deadline, origin_, {}, corrected, measuring, direct};
             if (event_ && synchronized) p.generation = event_->generation;
             else if (generation) p.generation = generation;
@@ -760,13 +759,7 @@ public:
             // The consumer records forwarding only after the actual backend call.
             return false;
         }
-        const auto submission = (measuring || deadline > 0) ? time_() : 0;
-        if (deadline > 0 && deadline <= submission) {
-            targets_[destinationIndex].counters->refused.fetch_add(1, std::memory_order_relaxed);
-            if (measuring) probe_->record({source_, destinationIndex, deadline, submission,
-                false, false, true, origin_, routeIndex, -1, submission - steadyNs_});
-            return false;
-        }
+        const auto submission = measuring ? time_() : 0;
         const bool sent = deadline > 0 ? backend_.SendAt(cookie, message, count, deadline)
                                         : backend_.Send(cookie, message, count);
         if (measuring) probe_->record({source_, destinationIndex, deadline > 0 ? deadline : submission,
@@ -1075,7 +1068,7 @@ void MidiPatchbay::Stop() noexcept {
     std::lock_guard<std::mutex> lock(controlMutex_);
     {
         std::lock_guard<std::mutex> runtimeLock(runtimeMutex_);
-        if (runtime_) runtime_->active.store(false);
+        if (runtime_) runtime_->active->store(false);
         runtime_.reset();
     }
     for (auto& entry : outputs_) entry.second->stop();
@@ -1379,7 +1372,8 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
     {
         std::lock_guard<std::mutex> runtimeLock(runtimeMutex_);
         previous = std::move(runtime_);
-        if (previous && !onlyMonitorsChanged) previous->active.store(false);
+        if (previous && onlyMonitorsChanged) runtime->active = previous->active;
+        else if (previous) previous->active->store(false);
         runtime_ = std::move(runtime);
     }
     for (auto& entry : outputs_) if (!outputs.count(entry.first)) entry.second->stop();

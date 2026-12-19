@@ -91,9 +91,16 @@ public:
     // Sends at a host time (std::chrono::steady_clock, ns). Windows MIDI
     // Services holds messages with a future timestamp and sends them on time;
     // this is how clock ticks follow the sound card instead of thread wake-ups.
-    // A positive output deadline must not be downgraded to an immediate send.
+    // Windows dispatches zero and elapsed timestamps immediately.
     virtual bool SendAt(std::uint64_t cookie, const std::uint32_t* words, std::size_t count,
                         std::int64_t /*hostNs*/) noexcept {
         return Send(cookie, words, count);
+    }
+
+    enum class OutputResult { Sent, Refused, Closed };
+    virtual OutputResult SendOutput(std::uint64_t cookie, const std::uint32_t* words, std::size_t count,
+                                    std::int64_t hostNs) noexcept {
+        const bool sent = hostNs > 0 ? SendAt(cookie, words, count, hostNs) : Send(cookie, words, count);
+        return sent ? OutputResult::Sent : OutputResult::Refused;
     }
 };
