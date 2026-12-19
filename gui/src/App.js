@@ -47,7 +47,7 @@ const { configurationFromState } = require('./api-contract');
 const openApiDocument = require('./openapi-spec.generated');
 const midiModuleLabels = {
     absent: 'Non installé', starting: 'Démarrage…', running: 'Actif', stopped: 'Arrêté',
-    invalid: 'Fichiers incompatibles ou incomplets', unavailable: 'Échec du démarrage'
+    invalid: 'Fichiers incompatibles ou incomplets', unavailable: 'Indisponible'
 };
 function MidiStartup({ capabilities = {}, about = false, onDiagnostic }) {
     const [ports, setPorts] = useState(false);
@@ -62,9 +62,10 @@ function MidiStartup({ capabilities = {}, about = false, onDiagnostic }) {
     const label = about ? midiModuleLabels[state] : ({
         starting: 'Starting', absent: 'Not installed', invalid: 'Invalid files', unavailable: 'Unavailable', stopped: 'Stopped'
     })[state];
-    const status = <p role="status">{about ? 'Module MIDI' : 'MIDI'} · {label || 'Unavailable'}
+    const shuttingDown = midiDetail?.startsWith('MIDI shutdown pending');
+    const status = <p role="status">{about ? 'Module MIDI' : 'MIDI'} · {shuttingDown ? (about ? 'Arrêt en attente' : 'Shutdown pending') : label || 'Unavailable'}
         {seconds !== null && <> · {seconds} s</>}
-        {midiDetail && <> · {state === 'running' && 'Au démarrage · '}{midiDetail}</>}</p>;
+        {shuttingDown ? midiDetail.slice('MIDI shutdown pending'.length) : midiDetail && <> · {state === 'running' && 'Au démarrage · '}{midiDetail}</>}</p>;
     if (about) return status;
     return <section className="section">
         <h2>MIDI patchbay</h2>

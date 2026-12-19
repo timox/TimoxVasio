@@ -836,7 +836,7 @@ test('named groups stay on TimoxVasio and a Beat does not require F8', async () 
     const api = fakeApi(state);
     api.midiVirtualEnabled = jest.fn(async () => false);
     api.enableMidiVirtual = jest.fn(async () => {});
-    api.restartMidiModule = jest.fn(async () => { throw new Error('MidiSrv STOP_PENDING'); });
+    api.restartMidiModule = jest.fn(async () => { throw new Error("Error invoking remote method 'midi:restart-module': Error: MidiSrv STOP_PENDING"); });
     api.getMidiGroups = jest.fn(async () => ['Mixxx']);
     api.saveMidiGroups = jest.fn(async () => {});
     const view = await mount(api);
@@ -853,7 +853,7 @@ test('named groups stay on TimoxVasio and a Beat does not require F8', async () 
         await act(async () => dialog.getByRole('checkbox').click());
         expect(api.enableMidiVirtual).toHaveBeenCalledWith(true);
         await act(async () => dialogButton('Restart MIDI module').click());
-        expect(dialog.getByRole('alert').textContent).toContain('STOP_PENDING');
+        expect(dialog.getByRole('alert').textContent).toBe('MidiSrv STOP_PENDING');
         await act(async () => dialogButton('Remove Mixxx').click());
         await act(async () => dialogButton('Confirm removal').click());
         expect(api.saveMidiGroups).toHaveBeenLastCalledWith([null, 'Renoise']);

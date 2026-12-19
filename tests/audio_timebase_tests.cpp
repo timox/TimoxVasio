@@ -110,6 +110,22 @@ bool testConcurrentPublishUpdateAndRead() {
     return true;
 }
 
+bool testMidiConsumerReplacement() {
+    AudioTimebase clock;
+    clock.Begin(48000, AudioTimebaseSource::Asio);
+    clock.Publish(0, 1000000000);
+    const auto first = clock.Update();
+    CHECK(first.referenceRunning);
+    clock.Publish(480, 1010000000);
+    clock.ResetConsumerAfterExit();
+    CHECK(!clock.Current().referenceRunning && !clock.Update().referenceRunning);
+    clock.Publish(960, 1020000000);
+    const auto resumed = clock.Update();
+    CHECK(resumed.referenceRunning && resumed.generation == first.generation);
+    CHECK(resumed.framesAtOrigin == 960 && resumed.source == AudioTimebaseSource::Asio);
+    return true;
+}
+
 bool testAnchorExpiry() {
     AudioTimebase clock;
     clock.Begin(48000, AudioTimebaseSource::Asio);
@@ -139,6 +155,7 @@ int main() {
     probe.Process(block.data(), block.size(), 48000, now + 3'000'000'000);
     if (probe.Active(now + 3'000'000'000)) return 4;
     bool ok = testAnchorExpiry();
+    ok &= testMidiConsumerReplacement();
     ok &= testMeasuresCardDriftAgainstHostClock();
     ok &= testRestartForgetsThePreviousCard();
     ok &= testDropoutsDoNotLookLikeDrift();

@@ -33,13 +33,16 @@ export function MidiRestart({ api = getMidiClient() }) {
         try {
             await api.restartMidiModule();
             setMessage('Restart requested. Check MIDI status.');
-        } catch (e) { setMessage(e.message); }
+        } catch (e) {
+            setMessage(e.message.replace(/^Error invoking remote method 'midi:restart-module': (Error: )?/, ''));
+        }
         finally { setBusy(false); }
     };
-    return <>{api?.restartMidiModule && <button type="button" disabled={busy} onClick={restart}>
-        {busy ? 'Waiting for MIDI module…' : 'Restart MIDI module'}</button>}
-        {message && <span role="alert">{message}</span>}
-    </>;
+    return api?.restartMidiModule && <div>
+        <button type="button" disabled={busy} onClick={restart}>
+        {busy ? 'Restarting MIDI module…' : 'Restart MIDI module'}</button>
+        {message && <p role="alert">{message}</p>}
+    </div>;
 }
 
 export function MidiGroupsDialog({ api, midi, onClose }) {
@@ -84,7 +87,7 @@ export function MidiGroupsDialog({ api, midi, onClose }) {
     };
     return <Modal label="MIDI ports and groups" onClose={onClose}>
         {enabled !== null && <>
-            <p>Creating virtual ports can freeze Windows MIDI Services and require a Windows restart (Microsoft MIDI issue 1047).</p>
+            <p>Close MIDI apps before restarting. If the module does not exit within 3 seconds, TimoxVasio will force it to close.</p>
             <label><input type="checkbox" checked={enabled} disabled={busy}
                 onChange={event => toggle(event.target.checked)} /> Enable the TimoxVasio virtual device on each MIDI module startup</label>
             <p>Turning this off removes the device at the next module startup and keeps your group names.</p>
