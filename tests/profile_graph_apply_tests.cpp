@@ -1,10 +1,12 @@
 // Applying a profile graph: explicit bindings only, verified against the bound processes, adaptation
 // proposed and never imposed silently, connections created only on channels actually open.
 // No engine process is started: the controller runs in this process with a temporary configuration,
-// and the ASIO client is this process's own mapping.
+// and the ASIO client is this process's own mapping. Like the SDK harness, inject the ASIO catalog
+// so software-clock tests do not require a registered driver on the Windows runner.
 #include "audio_controller.h"
 #include "audio_configuration_store.h"
 #include "profile_graph.h"
+#include "physical_asio_host.h"
 #include "vasio_client_manager.h"
 
 #include <windows.h>
@@ -265,7 +267,7 @@ bool controllerTests() {
     if (!AudioConfigurationStore(configuration).Save(stored, error)) return require(false, "configuration fixture");
 
     VasioClientManager clients;
-    AudioController controller(clients, configuration, profiles);
+    AudioController controller(clients, configuration, profiles, [] { return std::make_unique<PhysicalAsioHost>(); });
     std::mutex linesMutex;
     std::vector<std::string> lines;
     controller.SetEventSink([&](bool, const std::string& line) {
@@ -444,7 +446,7 @@ bool lifecycleTests() {
     if (!AudioConfigurationStore(configuration).Save(stored, error)) return require(false, "lifecycle configuration fixture");
 
     VasioClientManager clients;
-    AudioController controller(clients, configuration, profiles);
+    AudioController controller(clients, configuration, profiles, [] { return std::make_unique<PhysicalAsioHost>(); });
     std::mutex linesMutex;
     std::vector<std::string> lines;
     controller.SetEventSink([&](bool, const std::string& line) {
@@ -612,7 +614,7 @@ bool announcedCountsTests() {
     std::string error;
     if (!AudioConfigurationStore(configuration).Save(stored, error)) return require(false, "announced configuration fixture");
     VasioClientManager clients;
-    AudioController controller(clients, configuration, profiles);
+    AudioController controller(clients, configuration, profiles, [] { return std::make_unique<PhysicalAsioHost>(); });
     passed = require(controller.Start(), "announced: controller starts") && passed;
     const auto attached = IsolatedAsioClients::attach(clients, L"Renoise.exe");
     passed = require(attached != nullptr, "announced: an in-process ASIO client is attached") && passed;

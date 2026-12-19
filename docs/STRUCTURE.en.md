@@ -4,7 +4,7 @@
 
 ## Current architecture
 
-`TimoxVasio.dll` is the only virtual ASIO driver. Its capacity is 256 inputs and 256 outputs; it announces to each client the channel count the engine sets for it (global value `defaultClientChannels` or the node of an applied profile), and each client selects its channels with `createBuffers`. The engine identifies clients by PID and process creation time (`processStart`), never by executable name, and maintains a versioned shared mapping for each client.
+`TimoxVasio.dll` is the only virtual ASIO driver. Its capacity is 256 inputs and 256 outputs; it announces to each client the channel count the engine sets for it (global value `defaultClientChannels`, remembered counts by executable name or the node of an applied profile), and each client selects its channels with `createBuffers`. The engine identifies clients by PID and process creation time (`processStart`), never by executable name, and maintains a versioned shared mapping for each client.
 
 ```mermaid
 flowchart LR
