@@ -18,6 +18,10 @@
 
 // Plays the host side of an ASIO client inside this process: the manager tracks it as attached.
 struct IsolatedAsioClients {
+    static auto defaults(VasioClientManager& clients, const std::wstring& name) {
+        std::lock_guard<std::mutex> lock(clients.mutex_);
+        return clients.DefaultsForLocked(name);
+    }
     // The host's side (the driver's mapping); the engine's side is returned.
     static inline std::unique_ptr<AudioClientMapping> host;
     static std::shared_ptr<AudioClientMapping> attach(VasioClientManager& clients, const std::wstring& name) {
@@ -597,6 +601,7 @@ bool announcedCountsTests() {
     bool passed = true;
     const auto configuration = temporaryPath(L"-announced-configuration.json");
     const auto profiles = temporaryPath(L"-announced-profile-graphs.json");
+    DeleteFileW((profiles + L".channels.json").c_str());
     DeleteFileW(configuration.c_str());
     DeleteFileW(profiles.c_str());
     DeleteFileW((profiles + L".previous").c_str());
@@ -635,7 +640,35 @@ bool announcedCountsTests() {
         [](const AudioRoute&, const std::vector<VasioClientSnapshot>&, bool) -> std::optional<std::string> { return std::nullopt; });
     passed = require(result.code == ProfileApplyResult::Code::Applied && attached->AnnouncedChannels() == announced,
         "announced: saved then applied to the same process, no adaptation") && passed;
+    request.rememberChannels = true;
+    const auto channelPath = profiles + L".channels.json";
+    passed = require(controller.ApplyProfile(request, {}).code == ProfileApplyResult::Code::Failed,
+        "remember: reject graphs with cables") && passed;
+    graph.nodes.resize(1);
+    graph.nodes[0].inputChannels = 16;
+    graph.nodes[0].outputChannels = 8;
+    graph.connections.clear();
+    request.bindings.resize(1);
+    passed = require(controller.PutProfile(graph).success, "remember: channel-only graph") && passed;
+    const auto proposal = controller.ApplyProfile(request, {});
+    passed = require(proposal.code == ProfileApplyResult::Code::AdaptationRequired &&
+        GetFileAttributesW(channelPath.c_str()) == INVALID_FILE_ATTRIBUTES, "remember: proposal saves nothing") && passed;
+    request.acceptProposalId = proposal.proposalId;
+    const auto applied = controller.ApplyProfile(request, {});
+    passed = require((applied.code == ProfileApplyResult::Code::WaitingForClientReset ||
+        applied.code == ProfileApplyResult::Code::Applied) && attached->AnnouncedChannels() == std::make_pair(16L, 8L),
+        "remember: validated counts applied") && passed;
     controller.Stop();
+    {
+        VasioClientManager fresh;
+        AudioController reopened(fresh, configuration, profiles);
+        fresh.SetDefaultChannels(3, 5);
+        passed = require(IsolatedAsioClients::defaults(fresh, L"RENOISE.EXE") == VasioClientManager::Counts{16, 8} &&
+            IsolatedAsioClients::defaults(fresh, L"Other.exe") == VasioClientManager::Counts{3, 5},
+            "remember: independent of PID, case, and global defaults after restart") && passed;
+    }
+    DeleteFileW(channelPath.c_str());
+    DeleteFileW((channelPath + L".previous").c_str());
     DeleteFileW(configuration.c_str());
     DeleteFileW(profiles.c_str());
     DeleteFileW((profiles + L".previous").c_str());

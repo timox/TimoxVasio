@@ -147,6 +147,16 @@ std::pair<std::uint32_t, std::uint32_t> VasioClientManager::DefaultChannels() co
     return {defaultInputChannels_, defaultOutputChannels_};
 }
 
+void VasioClientManager::SetApplicationChannels(ApplicationChannels channels) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    applicationChannels_.swap(channels);
+}
+
+VasioClientManager::Counts VasioClientManager::DefaultsForLocked(const std::wstring& name) const {
+    const auto found = applicationChannels_.find(name);
+    return found == applicationChannels_.end() ? Counts{defaultInputChannels_, defaultOutputChannels_} : found->second;
+}
+
 void VasioClientManager::SetDefaultChannels(std::uint32_t inputs, std::uint32_t outputs) {
     constexpr std::uint32_t limit = AudioClientMapping::kChannelCount;
     // An invalid value keeps the previous valid one.
@@ -154,9 +164,9 @@ void VasioClientManager::SetDefaultChannels(std::uint32_t inputs, std::uint32_t 
     std::lock_guard<std::mutex> lock(mutex_);
     defaultInputChannels_ = inputs;
     defaultOutputChannels_ = outputs;
-    const std::pair<long, long> announced{static_cast<long>(inputs), static_cast<long>(outputs)};
     for (auto& client : clients_) {
         if (overrides_.count({client.info.processId, client.control->ProcessCreationTime()})) continue;
+        const std::pair<long, long> announced = DefaultsForLocked(client.info.processName);
         if (client.control->AnnouncedChannels() == announced) continue;
         // A running driver sees the change and asks its host for a reset.
         if (client.control->SetAnnouncedChannels(announced.first, announced.second))
@@ -191,10 +201,11 @@ void VasioClientManager::ClearClientChannels(const ClientIdentity& identity) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!overrides_.erase({identity.pid, identity.processStart})) return;
     for (auto& client : clients_)
-        if (client.info.processId == identity.pid && client.control->ProcessCreationTime() == identity.processStart &&
-            client.control->SetAnnouncedChannels(static_cast<long>(defaultInputChannels_),
-                static_cast<long>(defaultOutputChannels_)))
-            client.control->SignalClient();
+        if (client.info.processId == identity.pid && client.control->ProcessCreationTime() == identity.processStart) {
+            const auto counts = DefaultsForLocked(client.info.processName);
+            if (client.control->SetAnnouncedChannels(static_cast<long>(counts.first), static_cast<long>(counts.second)))
+                client.control->SignalClient();
+        }
 }
 
 // Under mutex_: the process ended; its override goes with it.
@@ -285,18 +296,18 @@ void VasioClientManager::Scan() {
             mapping->SetPreferredBufferFrames(preferredBufferFrames_);
             mapping->SetBlockFrames(preferredBufferFrames_);
             if (sampleRate_) mapping->SetSampleRate(sampleRate_);
-            // A process with an override (e.g. a host recreating the driver after a reset) keeps it.
-            const auto own = overrides_.find({key.second, mapping->ProcessCreationTime()});
-            const auto counts = own != overrides_.end() ? own->second :
-                std::make_pair(defaultInputChannels_, defaultOutputChannels_);
-            mapping->SetAnnouncedChannels(static_cast<long>(counts.first), static_cast<long>(counts.second));
-            mapping->SetEngineAttached(true);
-            mapping->SignalClient();   // wakes the driver's init(), which waits for this attachment
             std::wstring processName;
             const auto processEntry = std::find_if(processes.begin(), processes.end(), [&](const auto& item) {
                 return item.th32ProcessID == key.second;
             });
             if (processEntry != processes.end()) processName = processEntry->szExeFile;
+            // A process with an override (e.g. a host recreating the driver after a reset) keeps it.
+            const auto own = overrides_.find({key.second, mapping->ProcessCreationTime()});
+            const auto counts = own != overrides_.end() ? own->second :
+                DefaultsForLocked(processName);
+            mapping->SetAnnouncedChannels(static_cast<long>(counts.first), static_cast<long>(counts.second));
+            mapping->SetEngineAttached(true);
+            mapping->SignalClient();   // wakes the driver's init(), which waits for this attachment
             auto control = std::shared_ptr<AudioClientMapping>(std::move(mapping));
             clients_.push_back({{key.first, key.second, std::move(processName)},
                 control, control});

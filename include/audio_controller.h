@@ -120,6 +120,7 @@ struct ProfileApplyRequest {
     std::optional<std::uint64_t> expectedConfigurationRevision;
     std::optional<std::string> acceptProposalId;
     ConnectionChurn::Origin origin;
+    bool rememberChannels = false;
 };
 
 struct ProfileApplyResult {
@@ -364,6 +365,8 @@ private:
     VasioClientManager& clients_;
     AudioConfigurationStore configurationStore_;
     ProfileGraphStore profileGraphs_;
+    ProfileGraphStore channelDefaults_;
+    bool LoadChannelDefaults(const ProfileNode* update, std::string& error);
     std::mutex profileGraphsMutex_;
     struct PendingProfile { PendingProfileApplication application; ConnectionChurn::Origin origin; };
     std::vector<PendingProfile> pendingProfiles_;   // Controller worker only.

@@ -117,6 +117,12 @@ int wmain(int argc, wchar_t** argv) {
     clients.SetEventSink([&diagnostics](const std::string& line) {
         diagnostics.Write(EngineDiagnostics::Level::Info, "clients", line);
     });
+    AudioController controller(clients,
+        AudioConfigurationStore::DefaultPath(),ProfileGraphStore::DefaultPath(),
+        {},{},{},[] {
+            // Flux natif servi par la carte son virtuelle USB/IP (pilotes Microsoft et usbip-win2 déjà signés).
+            return timox::usbip_audio::CreateUsbipNativeAudioTransport();
+        });
     if (!clients.Start()) {
         diagnostics.Write(EngineDiagnostics::Level::Error, "clients", "Unable to start VASIO client discovery");
         std::fprintf(stderr, "Impossible de démarrer la découverte des clients VASIO.\n");
@@ -127,12 +133,6 @@ int wmain(int argc, wchar_t** argv) {
     module.Start();
     diagnostics.Write(EngineDiagnostics::Level::Info, "midi", module.State());
 #endif
-    AudioController controller(clients,
-        AudioConfigurationStore::DefaultPath(),ProfileGraphStore::DefaultPath(),
-        {},{},{},[] {
-            // Flux natif servi par la carte son virtuelle USB/IP (pilotes Microsoft et usbip-win2 déjà signés).
-            return timox::usbip_audio::CreateUsbipNativeAudioTransport();
-        });
     controller.SetEventSink([&diagnostics](bool error, const std::string& line) {
         diagnostics.Write(error ? EngineDiagnostics::Level::Error : EngineDiagnostics::Level::Info, "audio", line);
     });

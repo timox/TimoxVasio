@@ -2276,8 +2276,12 @@ struct ControlApiServer::Impl {
                 const auto body = Json::parse(request.body);
                 if (!body.is_object() || !body.contains("bindings") || !body["bindings"].is_array() ||
                     body["bindings"].size() > ProfileGraphs::kMaximumNodes ||
-                    body.size() != 1u + body.contains("expectedConfigurationRevision") + body.contains("acceptProposalId"))
-                    return invalid("Expected bindings, and optionally expectedConfigurationRevision and acceptProposalId");
+                    body.size() != 1u + body.contains("expectedConfigurationRevision") + body.contains("acceptProposalId") + body.contains("rememberChannels"))
+                    return invalid("Expected bindings, and optionally expectedConfigurationRevision, acceptProposalId and rememberChannels");
+                if (body.contains("rememberChannels")) {
+                    if (!body["rememberChannels"].is_boolean()) return invalid("rememberChannels must be boolean");
+                    apply.rememberChannels = body["rememberChannels"].get<bool>();
+                }
                 if (body.contains("expectedConfigurationRevision")) {
                     if (!body["expectedConfigurationRevision"].is_number_unsigned())
                         return invalid("expectedConfigurationRevision must be a non-negative integer");
