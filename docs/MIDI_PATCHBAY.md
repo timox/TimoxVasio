@@ -87,7 +87,7 @@ Les cartes MIDI et audio restent séparées. Seule la référence temporelle pas
 
 Vérifiez le choix entre F8 seul et F8 avec transport. Vérifiez qu’une autre application n’envoie pas déjà son horloge à la sortie. Si une liaison existe, utilisez les propriétés du câble. La source conserve un seul historique temporel pour tous les participants. Chaque tick reçoit une position en échantillons et une échéance communes, y compris pour une sortie qui rejoint le groupe en cours de jeu. Un redémarrage de l’horloge réinitialise cet historique. La latence physique des appareils et des câbles peut encore varier.
 
-Pour simuler une source, choisissez **Clock out · Internal** en mode manuel puis **Route engine clock**. Réglez le tempo et commandez le démarrage ou l’arrêt depuis le bloc TimoxVasio. Le générateur suit la référence active et fonctionne aussi avec l’horloge logicielle. Ajouter une liaison ne démarre pas le générateur.
+Pour simuler une source, choisissez **Clock out · Internal** en mode manuel puis **Route engine clock**. Un clic droit sur TimoxVasio puis **Show internal clock** affiche le générateur sans le démarrer. Sur le bloc **Internal clock**, réglez le tempo puis démarrez ou arrêtez la génération. **Hide internal clock** masque le bloc une fois arrêté et sans liaison. Les ticks entrants restent visibles sur leur port. Le générateur suit la référence active et fonctionne aussi avec l’horloge logicielle. Ajouter une liaison ne démarre pas le générateur.
 
 ### Capture passive
 

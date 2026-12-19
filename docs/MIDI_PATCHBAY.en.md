@@ -80,7 +80,7 @@ The MIDI and audio maps stay separate. Only the time reference crosses between t
 
 Check whether the route carries F8 alone or includes transport. Check for another clock sent directly by other software. Use the existing cable properties when the destination already has a clock connection. The source keeps one timing history across participants. Each tick gets one sample position and deadline, including for a newly joined output. A clock restart discards the timing history. Device and cable latency may still differ.
 
-To simulate a source, choose **Clock out · Internal** in manual mode and use **Route engine clock**. Set tempo and start or stop from the TimoxVasio block. The generator follows the current reference and also works with the software clock. It does not start when adding a route.
+To simulate a source, choose **Clock out · Internal** in manual mode and use **Route engine clock**. Right-click TimoxVasio and choose **Show internal clock** to display the generator without starting it. Set tempo and start or stop from **Internal clock**. Use **Hide internal clock** when stopped and disconnected. Incoming ticks remain visible on their port. The generator follows the current reference and also works with the software clock. It does not start when adding a route.
 
 ### Passive capture
 

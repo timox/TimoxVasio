@@ -77,7 +77,7 @@ export function MidiEndpointNode({ node, observations, stale, now, tint, roleOve
 export const CLOCK_NODE = 'midi-clock-block';
 export const CLOCK_INPUT = 'clock-reference';
 export function externalClockStatus(clock, input) {
-    if (clock.transport === 'stop') return 'Stopped';
+    if (clock.transport === 'stop') return 'Transport stopped';
     if (!input?.running) {
         const playing = ['start', 'continue'].includes(clock.transport);
         return playing && input?.lastTickUnixMs && input.lastTickUnixMs >= (input.transportUnixMs || 0)
@@ -87,32 +87,34 @@ export function externalClockStatus(clock, input) {
 }
 
 export function MidiClockNode({ clock, input, name, destinations, stale }) {
+    const internal = !clock.mode || clock.mode === 'manual';
     const light = ['mixxx', 'mixxx-sync', 'mixxx-link'].includes(clock.mode);
     const external = clock.mode === 'midi-clock';
+    const hasInput = external || light || clock.mode === 'midi-learn';
     const sending = !stale && clock.running && !clock.waitingForReferenceClock && clock.mode !== 'mixxx-link';
     const state = stale ? 'Last known state' : clock.mode === 'mixxx-link' ? (clock.linkPeers ? 'Link only · Generator off' : 'No Link peers')
         : clock.mode === 'link' && !clock.linkPeers ? 'No Link peers'
         : clock.waitingForReferenceClock ? 'Waiting for the reference clock'
         : external && externalClockStatus(clock, input) ? externalClockStatus(clock, input)
         : light && !sending ? 'Waiting for Beat'
-        : sending ? 'Running' : 'Stopped';
-    return <div className="patchbay-interface midi-node midi-clock-node" role="group" aria-label="MIDI clock"
+        : sending ? 'Running' : internal ? 'Generator idle' : 'Clock out inactive';
+    return <div className="patchbay-interface midi-node midi-clock-node" role="group" aria-label={internal ? 'Internal clock' : 'MIDI clock'}
         data-node-id={CLOCK_NODE} style={{ '--block-tint': 'var(--routing-midi-clock)' }}>
         <div className="patchbay-interface-title midi-node-heading">
-            <span className="routing-type-badge">F8</span><strong>MIDI clock</strong>
+            <span className="routing-type-badge">F8</span><strong>{internal ? 'Internal clock' : 'MIDI clock'}</strong>
         </div>
-        <div className="midi-node-summary midi-clock-app">{name}</div>
-        <div className="patchbay-node-ports">
-            <div className="patchbay-node-inputs">
+        {!internal && <div className="midi-node-summary midi-clock-app">{name}</div>}
+        <div className={!hasInput ? 'patchbay-node-ports single-column' : 'patchbay-node-ports'}>
+            {hasInput && <div className="patchbay-node-inputs">
                 <span className="patchbay-port-heading">Reference</span>
                 <ul className="patchbay-port-group"><li className="patchbay-port destination">
                     <Handle type="target" id={CLOCK_INPUT} position={Position.Left} className="patchbay-flow-handle midi-handle" />
                     <span className="midi-port-name">Clock in</span>
-                    <span className="midi-clock-badge">{light ? 'MIDI for light' : external ? input?.running && !stale ? formatBpm(input) + ' BPM' : 'No ticks' : 'External F8'}</span>
+                    <span className="midi-clock-badge">{light ? 'MIDI for light' : external ? input?.running && !stale ? formatBpm(input) + ' BPM' : 'No ticks' : 'MIDI Learn'}</span>
                 </li></ul>
-            </div>
+            </div>}
             <div className="patchbay-node-outputs">
-                <span className="patchbay-port-heading">Generated</span>
+                <span className="patchbay-port-heading">{internal ? 'Generated' : 'Output'}</span>
                 <ul className="patchbay-port-group"><li className="patchbay-port source">
                     <span aria-hidden="true">→</span><span className="midi-port-name">Clock out</span>
                     <span className="midi-clock-badge">{sending && (!external || clock.locked) ? formatBpm(clock) + ' BPM' : '—'}</span>

@@ -9,7 +9,7 @@ test('clock loss preserves transport and explicit Stop wins even with continuing
     const input = { running: false, lastTickUnixMs: 200, transportUnixMs: 100 };
     expect(externalClockStatus({ transport: 'start' }, input)).toContain('transport still active');
     expect(externalClockStatus({ transport: 'continue' }, { ...input, transportUnixMs: 300 })).toBe('Waiting for F8');
-    expect(externalClockStatus({ transport: 'stop' }, { ...input, running: true })).toBe('Stopped');
+    expect(externalClockStatus({ transport: 'stop' }, { ...input, running: true })).toBe('Transport stopped');
 });
 
 // A light React Flow: renders node contents and exposes the callbacks so tests
@@ -279,6 +279,25 @@ test('missing Windows MIDI Services explains the required framework and no fallb
     } finally { await view.unmount(); }
 });
 
+test('incoming F8 stays visible independently of the optional internal clock across visits', async () => {
+    const state = document_({ virtualPorts: [], routes: [] }, { engineClock: { mode: 'manual', bpm: 120, running: false } });
+    state.ports[2].clock = { running: true, bpm: 135 };
+    const api = fakeApi(state);
+    const storage = memoryStorage();
+    for (const visible of [false, true, false]) {
+        const view = await mount(api, storage);
+        try {
+            const router = view.container.querySelector('[data-flow-node="midi-router"]');
+            expect(router.textContent).toContain('135.0 BPM');
+            expect(router.textContent).not.toContain('Stopped');
+            expect(!!view.container.querySelector('[data-flow-node="midi-clock-block"]')).toBe(visible);
+            await choose(router, visible ? 'Hide internal clock' : 'Show internal clock');
+        } finally { await view.unmount(); }
+    }
+    expect(api.setMidiClock).not.toHaveBeenCalled();
+    expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
+});
+
 test('the engine clock follows the reference clock and is driven from its block menu', async () => {
     const configuration = { virtualPorts: [], routes: [
         { id: 'keys-to-synth', source: 'midi:port:1:usb', destination: 'midi:port:2:usb', enabled: true }] };
@@ -293,7 +312,16 @@ test('the engine clock follows the reference clock and is driven from its block 
         expect(view.container.querySelector('.midi-reference-clock').textContent)
             .toBe('Reference clock: sound card 48000.48 Hz (+10.0 ppm vs Windows counter)');
         await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
+        const router = view.container.querySelector('[data-flow-node="midi-router"]');
+        expect(view.container.querySelector('[data-flow-node="midi-clock-block"]')).toBeNull();
+        await choose(router, 'Show internal clock');
+        await choose(router, 'Hide internal clock');
+        expect(view.container.querySelector('[data-flow-node="midi-clock-block"]')).toBeNull();
+        await choose(router, 'Show internal clock');
+        expect(api.setMidiClock).not.toHaveBeenCalled();
         const block = view.container.querySelector('[data-flow-node="midi-clock-block"]');
+        expect(block.textContent).toContain('Internal clock');
+        expect(block.textContent).not.toContain('Clock in');
         expect(block.textContent).not.toContain('120.0');
         expect(block.querySelector('button')).toBeNull();
         await choose(block, 'Clock outputs…');
@@ -390,7 +418,7 @@ test.each([['midi-clock', false], ['midi-clock', true], ['midi-learn', true]])(
         const block = view.container.querySelector('[data-flow-node="midi-router"]');
         await act(async () => Simulate.contextMenu(block, { clientX: 10, clientY: 10 }));
         for (const action of ['Start clock', 'Continue clock', 'Stop clock', 'Set tempo…']) {
-            expect(menuItem(action).disabled).toBe(true);
+            expect(menuItem(action)).toBeUndefined();
         }
         expect(menuItem('MIDI clock source…').disabled).toBe(false);
     } finally { await view.unmount(); }
