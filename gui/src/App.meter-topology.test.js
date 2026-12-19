@@ -5,7 +5,8 @@ import { getByRole } from '@testing-library/dom';
 import App from './App';
 
 jest.mock('./RoutingPatchbay', () => props =>
-    <pre data-testid="graph-observations">{JSON.stringify({ meters: props.meters, sources: props.sourceGroups })}</pre>);
+    <><button onClick={() => props.onCreateConnection([])}>Add connection</button>
+    <pre data-testid="graph-observations">{JSON.stringify({ meters: props.meters, sources: props.sourceGroups })}</pre></>);
 
 const endpointId = 'virtual:TimoxVasio:42:output:1';
 const initialState = {
@@ -21,10 +22,10 @@ const initialState = {
     routes: [], configuredRoutes: [], configuredWasapiBridges: [], wasapiBridges: [], wasapiDevices: [], stereoPairs: []
 };
 
-async function withApp(check) {
+async function withApp(check, state = initialState) {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     window.localStorage.clear();
-    window.vasio = { getState: jest.fn().mockResolvedValue(initialState),
+    window.vasio = { getState: jest.fn().mockResolvedValue(state),
         getDiagnostics: jest.fn().mockResolvedValue({ level: 'info', entries: [] }),
         subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}) };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}), onEngineDiagnostic: jest.fn(() => () => {}) };
@@ -35,7 +36,7 @@ async function withApp(check) {
         await act(async () => Simulate.click(getByRole(container, 'button', { name: 'Routing' })));
         const publish = async message => act(async () => window.vasio.subscribeEvents.mock.calls[0][0](message));
         const read = () => JSON.parse(container.querySelector('[data-testid="graph-observations"]').textContent);
-        await check(publish, read);
+        await check(publish, read, container);
     } finally {
         await act(async () => root.unmount()); container.remove();
         delete window.vasio; delete window.electronAPI;
@@ -146,4 +147,34 @@ test.each(['process replacement', 'engine stopped'])('the state read on engine.s
         await act(async () => { await Promise.resolve(); await Promise.resolve(); });
         expect(read().meters[endpointId]).toBeUndefined();
     });
+});
+
+test('Mixxx 1–2 can connect to scsynth 9–10 when it opens more inputs, and loses access when they close', async () => {
+    const ports = (pid, direction, count) => Array.from({ length: count }, (_, i) => ({
+        id: `virtual:TimoxVasio:${pid}:${direction}:${i + 1}`, channel: i + 1, direction
+    }));
+    const outputs = ports(8716, 'output', 2);
+    const inputs = ports(21696, 'input', 16);
+    const inventory = count => ({ physicalDrivers: [], stereoPairs: [], virtualDrivers: [{
+        id: 'TimoxVasio', clients: [
+            { pid: 8716, processName: 'mixxx.exe', outputPorts: outputs, inputPorts: [], inputChannels: [], outputChannels: [1, 2] },
+            { pid: 21696, processName: 'scsynth.exe', inputPorts: inputs.map(p => ({ ...p, isOpen: p.channel <= count })),
+                outputPorts: [], inputChannels: inputs.slice(0, count).map(p => p.channel), outputChannels: [] }
+        ], inputEndpoints: inputs.slice(0, count), outputEndpoints: outputs
+    }] });
+    const snapshot = count => ({ ...initialState, ...inventory(count),
+        connectionPoints: [...outputs, ...inputs.slice(0, count)].map(p => ({ endpointId: p.id, state: 'available' })) });
+    await withApp(async (publish, read, container) => {
+        await act(async () => getByRole(container, 'button', { name: 'Add connection' }).click());
+        const select = getByRole(document.body, 'combobox', { name: 'Quick route destination channels' });
+        await act(async () => Simulate.change(select, { target: { value: inputs[8].id } }));
+        const add = getByRole(document.body, 'button', { name: 'Add routes' });
+        expect(add.disabled).toBe(true);
+        for (const count of [16, 8]) {
+            window.vasio.getState.mockResolvedValue(snapshot(count));
+            await publish({ event: 'devices.changed', payload: inventory(count) });
+            expect(select.value).toBe(inputs[8].id);
+            expect(add.disabled).toBe(count === 8);
+        }
+    }, snapshot(8));
 });

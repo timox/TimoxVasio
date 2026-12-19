@@ -88,11 +88,13 @@ export function EngineClientProvider({ applicationProductName, children }) {
 
     const updateMeterTopology = useCallback(state => {
         const key = deviceTopologyKey(state);
-        if (deviceTopologyRef.current !== key || (state.engine && state.engine.state !== 'running')) {
+        const changed = deviceTopologyRef.current !== key;
+        if (changed || (state.engine && state.engine.state !== 'running')) {
             metersRef.current = {};
             setMeters({});
         }
         deviceTopologyRef.current = key;
+        return changed;
     }, []);
 
     const refreshState = useCallback(async ({ resetDraft = false } = {}) => {
@@ -182,7 +184,9 @@ export function EngineClientProvider({ applicationProductName, children }) {
             if (message.event === 'audio.performance')
                 setApiState(current => current && ({ ...current, ...message.payload }));
             if (message.event === 'devices.changed') {
-                updateMeterTopology(message.payload);
+                // devices.changed carries the ports, but only /state includes their connection permissions.
+                const changed = updateMeterTopology(message.payload);
+                if (changed && apiStateRef.current?.connectionPoints) requestRefresh();
                 const { midiModule, midiDetail, midiStartedAt, ...inventory } = message.payload;
                 setApiState(current => current && ({ ...current, ...inventory,
                     ...(midiModule && { capabilities: { ...current.capabilities, midiModule, midiDetail, midiStartedAt, midiPatchbay: midiModule === 'running' } })
