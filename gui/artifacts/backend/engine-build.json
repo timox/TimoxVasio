@@ -4,11 +4,11 @@
   "component": "engine",
   "version": "1.5.8",
   "apiVersion": "2.0",
-  "revision": "40dc12c86740507ce340dfd11828807f38dd5c93",
+  "revision": "a6841e96319771e580e4647219abf55e3ea6c891",
   "dirty": false,
   "windowsMidiServices": true,
   "pwarClientVersion": "0.1.0-alpha.1",
   "pwarClientRevision": "7609ba72769d673e29c6d849741b87261e5d1801",
   "pwarClientSha256": "0f74dc3a31328d01a116e6d0663a4301dd3f0948c1ad9222c2acd51a4da534f4",
-  "binarySha256": "ccde839dc99ac1991928548fc01dee08f0d6487ae875a791d36b19431922f158"
+  "binarySha256": "959662d536a22408620c0838bd52cd581d85d52979fb05874a3ba7c6bac3b1dc"
 }
