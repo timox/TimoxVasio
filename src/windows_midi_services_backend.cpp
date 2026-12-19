@@ -141,18 +141,23 @@ public:
 
     ~WindowsMidiServicesBackend() override {
         worker_.Run([this] {
+            if (shutdown_) shutdown_(MidiStage::StopWatcher);
             try { if (watcher_) watcher_.Stop(); } catch (...) {}
             watcher_ = nullptr;
             std::unordered_map<std::uint64_t, std::shared_ptr<Connection>> remaining;
             { std::lock_guard<std::mutex> lock(mutex_); remaining.swap(connections_); }
             for (auto& entry : remaining) Disconnect(*entry.second);
+            if (shutdown_) shutdown_(MidiStage::ReleaseDevices);
             published_.clear();
+            if (shutdown_) shutdown_(MidiStage::CloseSession);
             try { if (session_) session_.Close(); } catch (...) {}
             session_ = nullptr;
+            if (shutdown_) shutdown_(MidiStage::ExitWorker);
         });
     }
 
     bool Initialize(std::string& reason, bool publishTimox, const MidiProgress& progress) {
+        shutdown_ = progress;
         bool ok = false;
         worker_.Run([&] {
             try {
@@ -544,6 +549,7 @@ private:
         // In-flight sends hold a shared reference. Leave its WinRT handle immutable.
     }
 
+    MidiProgress shutdown_;
     MtaWorker worker_;
     MidiEndpointDeviceWatcher watcher_{nullptr};
     MidiSession session_{nullptr};

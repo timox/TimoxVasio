@@ -45,6 +45,12 @@ void AudioTimebase::Publish(std::uint64_t framePosition, std::int64_t hostNs) no
     head_.store(head + 1, std::memory_order_release);
 }
 
+void AudioTimebase::ResetConsumerAfterExit() noexcept {
+    tail_.store(head_.load(std::memory_order_acquire), std::memory_order_release);
+    Reset(generation_.load(std::memory_order_acquire));
+    Store({});
+}
+
 void AudioTimebase::Reset(std::uint64_t generation) noexcept {
     fitGeneration_ = generation;
     pointCount_ = pointNext_ = 0;
@@ -131,7 +137,8 @@ AudioTimebase::Mapping AudioTimebase::Update(std::int64_t nowNs) noexcept {
 // Single-writer sequence lock without fences: the odd sequence is stored
 // before any field, fields are released, readers acquire them and recheck.
 void AudioTimebase::Store(const Mapping& mapping) noexcept {
-    const auto sequence = sequence_.load(std::memory_order_relaxed);
+    // A previous consumer may have exited halfway through publication.
+    const auto sequence = sequence_.load(std::memory_order_relaxed) & ~1u;
     sequence_.store(sequence + 1, std::memory_order_relaxed);
     cardLocked_.store(mapping.referenceRunning, std::memory_order_release);
     mappedNominal_.store(mapping.nominalRate, std::memory_order_release);

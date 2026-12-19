@@ -1058,7 +1058,8 @@ void MidiPatchbay::ClockThread() {
     }
 }
 
-void MidiPatchbay::Stop() noexcept {
+void MidiPatchbay::Stop(const MidiProgress& progress) noexcept {
+    if (progress) progress(MidiStage::StopClock);
     if (clockThread_.joinable()) {
         { std::lock_guard<std::mutex> wakeLock(clockThreadMutex_); clockThreadStop_ = true; }
         clockThreadWake_.notify_all();
@@ -1071,8 +1072,10 @@ void MidiPatchbay::Stop() noexcept {
         if (runtime_) runtime_->active->store(false);
         runtime_.reset();
     }
+    if (progress) progress(MidiStage::StopOutputs);
     for (auto& entry : outputs_) entry.second->stop();
     outputs_.clear();
+    if (progress) progress(MidiStage::ClosePorts);
     if (backend_)
         for (const auto& entry : connections_) backend_->Close(entry.second.cookie);
     connections_.clear();
