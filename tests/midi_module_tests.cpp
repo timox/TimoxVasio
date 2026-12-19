@@ -12,6 +12,22 @@ struct MidiModuleHostTest {
         if (!host.process_) return false;
         auto* audio = &AudioTimebase::Shared();
         const auto oldPid = GetProcessId(host.process_);
+        const auto step = [&](MidiStage stage, const char* expected) {
+            host.channel_->stage.store(stage);
+            host.channel_->NotifyProgress(host.Updates());
+            unsigned version = 0;
+            bool progress = false;
+            std::string data;
+            return WaitForSingleObject(host.Updates(), 500) == WAIT_OBJECT_0 &&
+                !host.TakeUpdate(version, data, progress) && progress &&
+                std::string_view(host.State()) == "starting" && host.Detail() == expected;
+        };
+        bool tracked = step(MidiStage::CreateDevice, "MidiVirtualDeviceManager::CreateVirtualDevice") &&
+            step(MidiStage::OpenEndpoint, "MidiEndpointConnection::Open") && host.StartupWaitMs() != INFINITE;
+        host.launchTick_ -= 90001;
+        tracked = tracked && host.StartupWaitMs() == INFINITE &&
+            std::string_view(host.State()) == "unavailable" &&
+            host.Detail().find("MidiEndpointConnection::Open") != std::string::npos;
         host.channel_->stage.store(MidiStage::CloseSession);
         std::string error, recovery;
         bool launched;
@@ -24,7 +40,7 @@ struct MidiModuleHostTest {
             GetProcessId(host.process_) == oldPid || audio != &AudioTimebase::Shared()) return false;
         for (int i = 0; i < 400 && std::string_view(host.State()) == "starting"; ++i) Sleep(50);
         std::string response;
-        return host.Request(R"({"path":"/api/v1/midi","body":"","params":[]})", response) == 200;
+        return tracked && host.Request(R"({"path":"/api/v1/midi","body":"","params":[]})", response) == 200;
     }
 };
 
@@ -51,10 +67,12 @@ int main(int argc, char** argv) {
         if (code != 200 || response.find("\"available\"") == std::string::npos) return 5;
         code = host.Request(R"({"path":"/api/v1/midi/clock","body":"{}","params":[]})", response);
         if (code != 400) return 6;
+        ResetEvent(host.Updates());
         host.Subscribe(17); // epoch 1, map only
         if (WaitForSingleObject(host.Updates(), 5000) != WAIT_OBJECT_0) return 12;
         unsigned version = 0;
-        if (!host.TakeUpdate(version, response) || version != 17 ||
+        bool progress = false;
+        if (!host.TakeUpdate(version, response, progress) || !progress || version != 17 ||
             response.find("\"ports\"") == std::string::npos ||
             response.find("\"clockTrace\"") != std::string::npos) return 13;
         host.Subscribe(32);

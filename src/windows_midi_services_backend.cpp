@@ -141,23 +141,23 @@ public:
 
     ~WindowsMidiServicesBackend() override {
         worker_.Run([this] {
-            if (shutdown_) shutdown_(MidiStage::StopWatcher);
+            if (progress_) progress_(MidiStage::StopWatcher);
             try { if (watcher_) watcher_.Stop(); } catch (...) {}
             watcher_ = nullptr;
             std::unordered_map<std::uint64_t, std::shared_ptr<Connection>> remaining;
             { std::lock_guard<std::mutex> lock(mutex_); remaining.swap(connections_); }
             for (auto& entry : remaining) Disconnect(*entry.second);
-            if (shutdown_) shutdown_(MidiStage::ReleaseDevices);
+            if (progress_) progress_(MidiStage::ReleaseDevices);
             published_.clear();
-            if (shutdown_) shutdown_(MidiStage::CloseSession);
+            if (progress_) progress_(MidiStage::CloseSession);
             try { if (session_) session_.Close(); } catch (...) {}
             session_ = nullptr;
-            if (shutdown_) shutdown_(MidiStage::ExitWorker);
+            if (progress_) progress_(MidiStage::ExitWorker);
         });
     }
 
     bool Initialize(std::string& reason, bool publishTimox, const MidiProgress& progress) {
-        shutdown_ = progress;
+        progress_ = progress;
         bool ok = false;
         worker_.Run([&] {
             try {
@@ -201,7 +201,7 @@ public:
                 Publish("test-peer", "Test peer");
 #endif
             } catch (const winrt::hresult_error& error) {
-                publicationError_ = "TimoxVasio MIDI device unavailable: " + describe(error);
+                publicationError_ = std::string(midiStageLabel(lastStep_)) + " failed: " + describe(error);
             }
         });
         return ok;
@@ -209,12 +209,17 @@ public:
 
     void WatchDevices(std::function<void()> notify) override {
         worker_.Run([&] {
+            step(MidiStage::CreateWatcher);
             watcher_ = MidiEndpointDeviceWatcher::Create();
             if (!watcher_) return;
             const auto changed = [notify](const auto&, const auto&) { notify(); };
+            step(MidiStage::WatchAdded);
             watcher_.Added(changed);
+            step(MidiStage::WatchRemoved);
             watcher_.Removed(changed);
+            step(MidiStage::WatchUpdated);
             watcher_.Updated(changed);
+            step(MidiStage::StartWatcher);
             watcher_.Start();
         });
     }
@@ -460,9 +465,16 @@ private:
         MidiEndpointConnection connection{nullptr};
     };
 
+    void step(MidiStage stage) {
+        lastStep_ = stage;
+        if (progress_) progress_(stage);
+    }
+
     void Publish(const std::string& id, const std::string& name) {
         publicationError_ = "Windows MIDI Services Virtual Device transport unavailable";
+        step(MidiStage::Transport);
         if (!MidiVirtualDeviceManager::IsTransportAvailable()) return;
+        step(MidiStage::Description);
         MidiDeclaredEndpointInfo info{};
         info.Name(wide(name));
         info.ProductInstanceId(wide(id));
@@ -475,6 +487,7 @@ private:
 #ifdef TIMOX_MIDI_GROUPS
         if (const auto local = _wgetenv(L"LOCALAPPDATA"); local && *local && id == "timox-bridge") {
             try {
+                step(MidiStage::Groups);
                 ports = timoxMidiGroups(std::filesystem::path(local) / L"TimoxVasio" / L"midi-groups.json");
             } catch (const std::exception&) {
                 publicationError_ = "Invalid midi-groups.json. Check MIDI ports in TimoxVasio.";
@@ -483,8 +496,10 @@ private:
         }
 #endif
         info.DeclaredFunctionBlockCount(static_cast<std::uint8_t>(ports.size()));
+        step(MidiStage::Config);
         MidiVirtualDeviceCreationConfig config(wide(name), L"MIDI bridge", L"TimoxVasio", info);
         config.CreateOnlyUmpEndpoints(false);
+        step(MidiStage::Blocks);
         for (const auto& port : ports) {
             MidiFunctionBlock block{};
             block.Number(static_cast<std::uint8_t>(config.FunctionBlocks().Size()));
@@ -496,18 +511,37 @@ private:
             config.FunctionBlocks().Append(block);
         }
         publicationError_ = "Could not publish " + name + " in Windows MIDI Services";
+        step(MidiStage::CreateDevice);
         auto plugin = MidiVirtualDeviceManager::CreateVirtualDevice(config);
-        if (!plugin) return;
-        auto connection = session_.CreateEndpointConnection(plugin.DeviceEndpointDeviceId(), MidiEndpointConnectionSettings(false));
-        if (!connection) return;
-        if (connection.AddMessageProcessingPlugin(plugin) != MidiMessageProcessingPluginAddResult::Succeeded ||
-            !connection.Open()) {
-            session_.DisconnectEndpointConnection(connection.ConnectionId());
+        if (!plugin) { publicationError_ = "CreateVirtualDevice returned no device"; return; }
+        step(MidiStage::DeviceId);
+        const auto deviceId = plugin.DeviceEndpointDeviceId();
+        step(MidiStage::Settings);
+        const MidiEndpointConnectionSettings settings(false);
+        step(MidiStage::Connect);
+        auto connection = session_.CreateEndpointConnection(deviceId, settings);
+        if (!connection) { publicationError_ = "CreateEndpointConnection returned no connection"; return; }
+        step(MidiStage::Plugin);
+        const auto added = connection.AddMessageProcessingPlugin(plugin);
+        bool opened = false;
+        if (added == MidiMessageProcessingPluginAddResult::Succeeded) {
+            step(MidiStage::OpenEndpoint);
+            opened = connection.Open();
+            if (!opened) publicationError_ = "MidiEndpointConnection::Open returned false";
+        } else {
+            publicationError_ = "AddMessageProcessingPlugin failed (" + std::to_string(static_cast<int>(added)) + ")";
+        }
+        if (!opened) {
+            step(MidiStage::ConnectionId);
+            const auto failedId = connection.ConnectionId();
+            step(MidiStage::DisconnectFailed);
+            session_.DisconnectEndpointConnection(failedId);
             return;
         }
+        publicationError_.clear();
+        step(MidiStage::Published);
         // Keep the device registered even when no route or monitor is subscribed.
         published_.emplace(id, PublishedDevice{name, std::move(ports), plugin, connection});
-        publicationError_.clear();
     }
 
     void Subscribe(std::uint64_t cookie, Connection& connection) {
@@ -549,7 +583,8 @@ private:
         // In-flight sends hold a shared reference. Leave its WinRT handle immutable.
     }
 
-    MidiProgress shutdown_;
+    MidiStage lastStep_ = MidiStage::Publish;
+    MidiProgress progress_;
     MtaWorker worker_;
     MidiEndpointDeviceWatcher watcher_{nullptr};
     MidiSession session_{nullptr};

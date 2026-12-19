@@ -39,6 +39,7 @@ void MidiModuleHost::launch(DWORD flags) {
         // The ASIO callback keeps this exact clock address throughout the restart.
         ResetEvent(request_);
         ResetEvent(updates_);
+        channel_->progressChanged.store(false);
         channel_->full.store(false);
         channel_->delayed.store(false);
         ResetEvent(response_);
@@ -74,6 +75,7 @@ void MidiModuleHost::launch(DWORD flags) {
             }, updates_, nullptr);
             if (processExit_) SetThreadpoolWait(processExit_, process_, nullptr);
             launchTick_ = GetTickCount64();
+            channel_->NotifyProgress(updates_);
             if (&AudioTimebase::Shared() != &channel_->clock) AudioTimebase::BindShared(&channel_->clock);
         }
         DeleteProcThreadAttributeList(startup.lpAttributeList);
@@ -89,10 +91,21 @@ void MidiModuleHost::Subscribe(unsigned subscription) {
     SetEvent(changed_);
 }
 
-bool MidiModuleHost::TakeUpdate(unsigned& version, std::string& data) {
+DWORD MidiModuleHost::StartupWaitMs() const {
+    std::shared_lock lock(lifecycle_);
+    if (!process_ || channel_->ready.load() || channel_->stopping.load() ||
+        WaitForSingleObject(process_, 0) != WAIT_TIMEOUT) return INFINITE;
+    const auto elapsed = GetTickCount64() - launchTick_;
+    return elapsed >= startupLimitMs ? INFINITE : static_cast<DWORD>(startupLimitMs - elapsed);
+}
+
+bool MidiModuleHost::TakeUpdate(unsigned& version, std::string& data, bool& progressChanged) {
+    progressChanged = false;
     std::shared_lock lock(lifecycle_);
     if (!channel_) return false;
+    progressChanged = channel_->progressChanged.exchange(false);
     if (process_ && WaitForSingleObject(process_, 0) == WAIT_OBJECT_0) {
+        progressChanged = true;
         version = channel_->subscription.load();
         data = R"({"error":"MIDI module stopped. Check Diagnostic."})";
         return true;

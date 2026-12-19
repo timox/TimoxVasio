@@ -10,13 +10,19 @@
 // Anonymous, inherited by exactly one child of the same revision. Only the
 // engine writes clock anchors. Control traffic never runs on the audio thread.
 struct MidiChannel {
-    static constexpr unsigned version = 4;
+    static constexpr unsigned version = 5;
     unsigned protocol = version;
     char revision[41] = TIMOX_ENGINE_REVISION;
     AudioTimebase clock;
     std::atomic<bool> ready{false};
     std::atomic<bool> stopping{false};
     std::atomic<MidiStage> stage{MidiStage::Launch};
+    // Progress and a stream frame may share one auto-reset event wakeup.
+    std::atomic<bool> progressChanged{false};
+    void NotifyProgress(HANDLE updates) noexcept {
+        progressChanged.store(true);
+        SetEvent(updates);
+    }
     std::atomic<DWORD> lostService{MAXDWORD};
     char startupError[1024]{};
     unsigned bytes = 0;
@@ -38,7 +44,8 @@ public:
     void Start();
     HANDLE Updates() const { return updates_; }
     void Subscribe(unsigned subscription);
-    bool TakeUpdate(unsigned& version, std::string& data);
+    bool TakeUpdate(unsigned& version, std::string& data, bool& progressChanged);
+    DWORD StartupWaitMs() const;
     bool Restart(std::string& error, std::string& recovery);
     const char* State() const;
     std::string Detail() const;
@@ -50,7 +57,8 @@ private:
     bool restartChild(std::string& error, std::string& recovery);
     // Slow device enumeration can exceed a minute. Do not kill a Windows
     // session on timeout or retry it in parallel. Late readiness is accepted.
-    bool startupOverdue() const { return GetTickCount64() - launchTick_ >= 90000; }
+    static constexpr DWORD startupLimitMs = 90000;
+    bool startupOverdue() const { return GetTickCount64() - launchTick_ >= startupLimitMs; }
     ULONGLONG launchTick_ = 0;
     std::atomic<unsigned long long> startedAt_{0};
     mutable std::shared_mutex lifecycle_;

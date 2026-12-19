@@ -68,7 +68,9 @@ int wmain(int argc, wchar_t** argv) {
     if (!store.empty()) commands.diagnostics.Initialize((store.parent_path() / L"logs" / L"midi").wstring(), error);
     const auto report = [&](MidiStage stage) {
         channel->stage.store(stage);
-        commands.diagnostics.Write(EngineDiagnostics::Level::Info, "midi", midiStageLabel(stage));
+        channel->NotifyProgress(updates);
+        commands.diagnostics.Write(EngineDiagnostics::Level::Info, "midi",
+            std::string(midiStageLabel(stage)) + " · PID " + std::to_string(GetCurrentProcessId()));
     };
     report(MidiStage::Service);
     std::string reason;
@@ -86,6 +88,7 @@ int wmain(int argc, wchar_t** argv) {
     auto devicesChanged = std::make_shared<std::atomic<bool>>(false);
     if (backend) {
         try {
+            report(MidiStage::Watch);
             backend->WatchDevices([devicesChanged, changed] {
                 if (!devicesChanged->exchange(true)) SetEvent(changed);
             });
@@ -93,6 +96,7 @@ int wmain(int argc, wchar_t** argv) {
             commands.diagnostics.Write(EngineDiagnostics::Level::Warning, "midi", "Device notifications unavailable. Refresh MIDI devices manually.");
         }
     }
+    report(MidiStage::PrepareRoutes);
     MidiPatchbay patchbay(std::move(backend), store, reason, MidiPatchbay::Ports::ExistingOnly);
     patchbay.SetActivityListener([channel, changed] {
         if (channel->subscription.load() & 1u) SetEvent(changed);
@@ -101,12 +105,13 @@ int wmain(int argc, wchar_t** argv) {
     commands.configureMidiRoutes();
     const auto started = patchbay.Start(report);
     if (!started.success) commands.diagnostics.Write(EngineDiagnostics::Level::Error, "midi", started.error);
-    else report(MidiStage::Ready);
     // Immutable once ready is published. Include partial availability in diagnostics.
     const auto& detail = started.success ? warning : started.error;
     strcpy_s(channel->startupError, detail.size() < sizeof(channel->startupError)
         ? detail.c_str() : "See the MIDI log for startup details.");
     channel->ready.store(true);
+    if (started.success) report(MidiStage::Ready);
+    else channel->NotifyProgress(updates);
     // Independent of traffic: a steady stream of requests must not starve the check.
     auto nextCheck = GetTickCount64();
     MidiCommands::StreamCursor stream;

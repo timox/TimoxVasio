@@ -936,7 +936,10 @@ struct ControlApiServer::Impl {
         unsigned version;
 #ifdef TIMOX_MIDI_COMPANION
         std::string data;
-        if (!module->TakeUpdate(version, data)) return;
+        bool progressChanged;
+        const bool frame = module->TakeUpdate(version, data, progressChanged);
+        if (progressChanged) Trigger();
+        if (!frame) return;
         auto snapshot = Json::parse(data);
 #else
         { std::lock_guard<std::mutex> guard(connectionsMutex); version = midiSubscription; }
@@ -958,12 +961,16 @@ struct ControlApiServer::Impl {
             if (client->subscribedAt(version, 1u)) client->Send(message);
     }
 
-    // One callback per signal. Only an explicit measurement has a deadline.
+    // One callback per signal. Wake once at the startup deadline even if an SDK call stalls.
     void armMidiWait() {
         std::lock_guard<std::mutex> lock(midiWaitMutex);
         if (!midiWait) return;
 #ifdef TIMOX_MIDI_COMPANION
-        SetThreadpoolWait(midiWait, module->Updates(), nullptr);
+        const DWORD delay = module->StartupWaitMs();
+        LARGE_INTEGER relative;
+        relative.QuadPart = -10000LL * delay;
+        FILETIME due{relative.LowPart, static_cast<DWORD>(relative.HighPart)};
+        SetThreadpoolWait(midiWait, module->Updates(), delay == INFINITE ? nullptr : &due);
 #else
         FILETIME due{};
         const bool measuring = (midiCursor.version & 2u) != 0;
@@ -978,8 +985,13 @@ struct ControlApiServer::Impl {
 #endif
     }
 
-    static void CALLBACK midiReady(PTP_CALLBACK_INSTANCE, void* context, PTP_WAIT, TP_WAIT_RESULT) {
+    static void CALLBACK midiReady(PTP_CALLBACK_INSTANCE, void* context, PTP_WAIT, TP_WAIT_RESULT result) {
         auto* self = static_cast<Impl*>(context);
+#ifdef TIMOX_MIDI_COMPANION
+        if (result == WAIT_TIMEOUT) self->Trigger();
+#else
+        (void)result;
+#endif
         try { self->deliverMidiUpdate(); }
         catch (const std::exception& e) {
             self->diagnostics.Write(EngineDiagnostics::Level::Error, "midi", e.what());
