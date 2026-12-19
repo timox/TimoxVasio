@@ -132,6 +132,13 @@ private:
 
 class WindowsMidiServicesBackend final : public MidiBackend {
 public:
+    bool IsolateOutputs() const noexcept override { return true; }
+    bool BeginOutputThread() noexcept override {
+        try { winrt::init_apartment(winrt::apartment_type::multi_threaded); return true; }
+        catch (...) { return false; }
+    }
+    void EndOutputThread() noexcept override { winrt::uninit_apartment(); }
+
     ~WindowsMidiServicesBackend() override {
         worker_.Run([this] {
             try { if (watcher_) watcher_.Stop(); } catch (...) {}
@@ -324,7 +331,10 @@ public:
         const auto ticksPerSecond = static_cast<std::uint64_t>(frequency.QuadPart);
         const auto ns = static_cast<std::uint64_t>(hostNs);
         const auto ticks = (ns / 1'000'000'000ull) * ticksPerSecond + (ns % 1'000'000'000ull) * ticksPerSecond / 1'000'000'000ull;
-        if (ticks <= static_cast<std::uint64_t>(now.QuadPart)) return Send(cookie, words, count);
+        if (ticks <= static_cast<std::uint64_t>(now.QuadPart)) {
+            if (count && (words[0] & 0xF0FF0000u) == 0x10F80000u) return false;
+            return Send(cookie, words, count);
+        }
         return SendWithTimestamp(cookie, words, count, ticks);
     }
 

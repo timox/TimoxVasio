@@ -442,7 +442,7 @@ if(WIN32)
 
     add_executable(MidiRoutingGraphTests tests/midi_routing_graph_tests.cpp)
     add_executable(MidiPatchbayTests tests/midi_patchbay_tests.cpp)
-    # Only the test fixture uses C++20 semaphores. The MIDI library stays C++17.
+    target_compile_features(TimoxMidiPatchbay PRIVATE cxx_std_20)
     target_compile_features(MidiPatchbayTests PRIVATE cxx_std_20)
     target_compile_definitions(MidiPatchbayTests PRIVATE TIMOX_FANOUT_TEST)
     target_include_directories(MidiPatchbayTests PRIVATE "${CMAKE_SOURCE_DIR}/vendor")

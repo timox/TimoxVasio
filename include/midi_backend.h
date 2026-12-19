@@ -58,6 +58,10 @@ public:
         std::size_t count, std::int64_t hostNs)>;
 
     virtual ~MidiBackend() = default;
+    // A transport that can wait for space needs an independent output context.
+    virtual bool IsolateOutputs() const noexcept { return false; }
+    virtual bool BeginOutputThread() noexcept { return true; }
+    virtual void EndOutputThread() noexcept {}
     virtual void WatchDevices(std::function<void()>) {}
     virtual std::uint32_t ServicePid() const { return 0; }
     virtual std::string PublicationError() const { return {}; }

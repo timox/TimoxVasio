@@ -103,6 +103,7 @@ struct MidiPortStatus {
     // sent: messages the engine delivered to the port. 0 = never.
     std::uint64_t received = 0;
     std::uint64_t sent = 0;
+    std::uint64_t refused = 0;
     std::int64_t lastReceivedUnixMs = 0;
     std::int64_t lastSentUnixMs = 0;
     // What arrived from the port, split so clock ticks never look like playing:
@@ -169,6 +170,7 @@ struct MidiClockSample {
     std::int64_t originNs = 0; // original F8 event for forwarded ticks
     std::size_t routeIndex = 0; // output only
     std::int64_t sendDurationNs = 0; // backend call, not delivery
+    std::int64_t dispatchNs = 0;
 };
 
 struct MidiClockTrace {
@@ -266,6 +268,9 @@ public:
 
 private:
     struct Runtime;
+    struct Output;
+    class BackendSink;
+    std::map<std::uint64_t, std::shared_ptr<Output>> outputs_;
     struct PortCounters;
     struct OpenConnection {
         std::uint64_t cookie = 0;

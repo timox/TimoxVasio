@@ -1518,6 +1518,7 @@ bool testExistingPortsOnly() {
 #endif
 int main(int argc, char** argv) {
 #ifdef TIMOX_FANOUT_TEST
+    if (!testHeldEndpoint(10) || !testHeldEndpoint(100)) return 1;
     if (argc == 2 && std::string(argv[1]) == "--fanout") return fanoutExperiment() ? 0 : 1;
 #endif
     bool ok = true;

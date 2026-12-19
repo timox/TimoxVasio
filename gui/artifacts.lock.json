@@ -73,14 +73,14 @@
     },
     {
       "path": "api/schemas/api-v1.json",
-      "sha256": "25ee438752dcbcd3ebdb2561698d71a1602ad7bca711f954bac6d5d40249c1d4"
+      "sha256": "a3f9e29b1ead3adac3e8963ec0977cfa274cf82895043758d6f8d25935d0256f"
     }
   ],
   "release": {
     "channel": "stable",
-    "productVersion": "1.5.7",
-    "guiVersion": "1.5.7",
-    "status": "1.5.7-release",
+    "productVersion": "1.5.8",
+    "guiVersion": "1.5.8",
+    "status": "1.5.8-release",
     "driver": {
       "repository": "timox/TimoxVasio",
       "version": "1.2.9",
@@ -91,7 +91,7 @@
     "engine": {
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "version": "1.5.7",
+      "version": "1.5.8",
       "revision": "6e4e64d3b98005e714c8de9a22846263cf06bc28",
       "apiVersion": "2.0",
       "windowsMidiServices": true

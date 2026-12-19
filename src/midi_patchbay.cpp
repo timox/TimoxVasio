@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cmath>
 #include <fstream>
+#include <future>
 #include <set>
 #include <sstream>
 #include <system_error>
@@ -251,7 +252,7 @@ struct MidiPatchbay::PortCounters {
             output.push_back(messages[seq % messages.size()]);
     }
     std::atomic<std::uint64_t> received{0};
-    std::atomic<std::uint64_t> sent{0};
+    std::atomic<std::uint64_t> sent{0}, refused{0};
     std::atomic<std::int64_t> lastReceivedUnixMs{0};
     std::atomic<std::int64_t> lastSentUnixMs{0};
     std::atomic<std::uint64_t> activity{0};
@@ -405,69 +406,6 @@ struct ClockProbe {
         if (after <= cursor) first = std::max(first, after);
         for (auto i = first; i < cursor; ++i) trace.samples.push_back(ring[i % capacity]);
     }
-};
-
-// Sends to the destination port's connection, on that port's group.
-template <class Counters>
-class BackendSink final : public MidiOutputSink {
-public:
-    void measure(ClockProbe& probe, std::size_t source, MidiPatchbay::TimeSource time, std::int64_t origin = 0) noexcept {
-        probe_ = &probe;
-        source_ = source;
-        time_ = time;
-        origin_ = origin;
-    }
-    // atHostNs: 0 sends now, otherwise schedules for that host time.
-    BackendSink(MidiBackend& backend, const std::vector<PortTarget<Counters>>& targets,
-                std::int64_t steadyNs, std::int64_t unixMs, std::int64_t atHostNs = 0,
-                AudioTimebase* timebase = nullptr, const FrameEvent* event = nullptr,
-                const std::vector<bool>* bridgePorts = nullptr)
-        : backend_(backend), targets_(targets), steadyNs_(steadyNs), unixMs_(unixMs), atHostNs_(atHostNs),
-          timebase_(timebase), event_(event), bridgePorts_(bridgePorts) {}
-    bool Send(std::size_t routeIndex, std::size_t destinationIndex, const std::uint32_t* words, std::size_t count) noexcept override {
-        if (destinationIndex >= targets_.size() || !targets_[destinationIndex].destination || count == 0 || count > 4)
-            return false;
-        std::uint32_t message[4];
-        for (std::size_t i = 0; i < count; ++i) message[i] = words[i];
-        message[0] = midi_ump::WithGroup(message[0], targets_[destinationIndex].group);
-        const auto cookie = targets_[destinationIndex].cookie;
-        auto deadline = atHostNs_;
-        const bool synchronized = !bridgePorts_ || (destinationIndex < bridgePorts_->size() && (*bridgePorts_)[destinationIndex]);
-        if (bridgePorts_ && synchronized && !event_) return false;
-        if (event_ && synchronized) {
-            const auto mapping = timebase_->Current();
-            if (!mapping.referenceRunning || mapping.generation != event_->generation) return false;
-            deadline = mapping.HostNs(event_->frame / mapping.nominalRate);
-            if (deadline <= steadyNs_) deadline = 0;
-        }
-        const bool measuring = probe_ && isClockTick(message[0]) && probe_->active(steadyNs_);
-        const auto submission = measuring ? time_() : 0;
-        const bool sent = deadline > 0 ? backend_.SendAt(cookie, message, count, deadline)
-                                        : backend_.Send(cookie, message, count);
-        if (measuring) probe_->record({source_, destinationIndex, deadline > 0 ? deadline : submission,
-            submission, false, sent, deadline > 0, origin_, routeIndex, time_() - submission});
-        if (sent) for (auto* counters : {targets_[destinationIndex].counters, targets_[destinationIndex].boundCounters}) {
-            if (!counters) continue;
-            counters->sent.fetch_add(1, std::memory_order_relaxed);
-            counters->lastSentUnixMs.store(unixMs_, std::memory_order_relaxed);
-            // Recognize a clock echoed back by a receiving application.
-            if (isClockTick(message[0])) counters->lastClockSentSteadyNs.store(steadyNs_, std::memory_order_relaxed);
-        }
-        return sent;
-    }
-private:
-    ClockProbe* probe_ = nullptr;
-    std::size_t source_ = 0;
-    MidiPatchbay::TimeSource time_ = nullptr;
-    std::int64_t origin_ = 0;
-    MidiBackend& backend_;
-    const std::vector<PortTarget<Counters>>& targets_;
-    std::int64_t steadyNs_;
-    std::int64_t unixMs_;
-    std::int64_t atHostNs_;
-    AudioTimebase* timebase_;
-    const FrameEvent* event_;
-    const std::vector<bool>* bridgePorts_;
 };
 
 std::uint64_t sourceKey(std::uint64_t cookie, std::uint8_t group) {
@@ -630,7 +568,9 @@ struct MixxxClock {
 };
 }
 
-struct MidiPatchbay::Runtime {
+struct MidiPatchbay::Runtime : std::enable_shared_from_this<Runtime> {
+    mutable std::atomic<bool> active{true};
+    std::vector<std::shared_ptr<Output>> outputs;
     mutable ClockProbe probe;
     std::shared_ptr<MidiRoutingGraph> graph;
     std::unordered_map<std::uint64_t, std::size_t> sourceIndices;  // by sourceKey(cookie, group)
@@ -652,6 +592,201 @@ struct MidiPatchbay::Runtime {
     std::size_t engineClockIndex = 0;
     struct ReclockTarget { std::size_t routeIndex, destination; std::shared_ptr<std::atomic<std::uint64_t>> sent; };
     std::vector<std::vector<ReclockTarget>> reclocks;               // by source port index
+};
+
+// One preallocated MPSC ring per routed endpoint. Never wait for an endpoint
+// on a MIDI input or clock thread. Only the consumer calls the transport.
+struct MidiPatchbay::Output {
+    struct Packet {
+        std::weak_ptr<const Runtime> runtime;
+        std::array<std::uint32_t, 4> words{};
+        std::size_t count, route, source, destination;
+        std::uint32_t original;
+        std::int64_t start, deadline, origin;
+        std::optional<std::uint64_t> generation;
+        std::shared_ptr<std::atomic<std::uint64_t>> corrected;
+        bool measuring, direct;
+    };
+    struct Slot { Packet packet{}; std::atomic<bool> ready{false}; };
+    static constexpr unsigned capacity = 64;
+    std::array<Slot, capacity> slots;
+    std::atomic<unsigned> head{0}, tail{0};
+    std::atomic<std::uint64_t> wake{0};
+    std::atomic<bool> stopped{false};
+    std::int64_t discardThrough = 0; // consumer only
+    MidiPatchbay& owner;
+    std::thread thread;
+
+    explicit Output(MidiPatchbay& bay) : owner(bay) {
+        std::promise<bool> started;
+        auto ready = started.get_future();
+        thread = std::thread([this, &started] {
+            const bool ok = owner.backend_->BeginOutputThread();
+            started.set_value(ok);
+            if (!ok) return;
+            drain();
+            owner.backend_->EndOutputThread();
+        });
+        if (!ready.get()) {
+            thread.join();
+            throw std::runtime_error("MIDI output thread initialization failed");
+        }
+    }
+    void signal() noexcept {
+        wake.fetch_add(1, std::memory_order_release);
+        wake.notify_one();
+    }
+    void stop() noexcept {
+        stopped.store(true);
+        signal();
+        if (thread.joinable()) thread.join();
+    }
+    ~Output() { stop(); }
+
+    bool submit(Packet packet) noexcept {
+        auto ticket = head.load(std::memory_order_relaxed);
+        do {
+            if (stopped.load() || ticket - tail.load(std::memory_order_acquire) >= capacity) return false;
+        } while (!head.compare_exchange_weak(ticket, ticket + 1, std::memory_order_relaxed));
+        auto& slot = slots[ticket % capacity];
+        slot.packet = std::move(packet);
+        slot.ready.store(true, std::memory_order_release);
+        signal();
+        return true;
+    }
+    void drain() noexcept {
+        unsigned index = 0;
+        for (;;) {
+            auto observed = wake.load(std::memory_order_acquire);
+            if (stopped.load()) return;
+            auto& slot = slots[index % capacity];
+            if (!slot.ready.load(std::memory_order_acquire)) {
+                wake.wait(observed, std::memory_order_acquire);
+                continue;
+            }
+            auto packet = std::move(slot.packet);
+            slot.ready.store(false, std::memory_order_relaxed);
+            tail.store(++index, std::memory_order_release);
+            send(packet);
+        }
+    }
+    void send(const Packet& p) noexcept {
+        auto runtime = p.runtime.lock();
+        if (!runtime || !runtime->active.load()) return;
+        const auto& target = runtime->targets[p.destination];
+        bool valid = p.start > discardThrough;
+        if (valid && p.generation) {
+            const auto card = owner.timebase_->Current();
+            valid = card.referenceRunning && card.generation == *p.generation;
+        }
+        const auto at = owner.steadyNs_();
+        // An input timestamp describes when the message happened. Only a
+        // scheduled F8 has an output deadline. Never replay a missed tick.
+        if (isClockTick(p.words[0]) && p.deadline > 0 && p.deadline <= at) valid = false;
+        const bool sent = valid && (p.deadline > 0
+            ? owner.backend_->SendAt(target.cookie, p.words.data(), p.count, p.deadline)
+            : owner.backend_->Send(target.cookie, p.words.data(), p.count));
+        // The transport can report failure only on return. Discard arrivals
+        // from the unavailable interval instead of playing them on recovery.
+        const auto finished = owner.steadyNs_();
+        if (valid && (!sent || finished - at >= 2'000'000)) discardThrough = finished;
+        if (p.measuring) runtime->probe.record({p.source, p.destination, p.deadline > 0 ? p.deadline : at,
+            at, false, sent, p.deadline > 0, p.origin, p.route, valid ? finished - at : -1, at - p.start});
+        if (!sent) { target.counters->refused.fetch_add(1, std::memory_order_relaxed); return; }
+        if (p.corrected) p.corrected->fetch_add(1, std::memory_order_relaxed);
+        else if (p.direct) runtime->graph->RecordForwarded(p.route, p.original);
+        const auto wall = owner.unixMs_();
+        for (auto* counters : {target.counters, target.boundCounters}) {
+            if (!counters) continue;
+            counters->sent.fetch_add(1, std::memory_order_relaxed);
+            counters->lastSentUnixMs.store(wall, std::memory_order_relaxed);
+            if (isClockTick(p.words[0])) counters->lastClockSentSteadyNs.store(at, std::memory_order_relaxed);
+        }
+    }
+};
+
+// Sends to the destination port's connection, on that port's group.
+class MidiPatchbay::BackendSink final : public MidiOutputSink {
+public:
+    bool direct = true;
+    std::optional<std::uint64_t> generation;
+    std::shared_ptr<std::atomic<std::uint64_t>> corrected;
+    const Runtime* runtime_ = nullptr;
+    std::uint32_t original_ = 0;
+    void measure(const Runtime& runtime, std::uint32_t original, std::size_t source, MidiPatchbay::TimeSource time, std::int64_t origin = 0) noexcept {
+        runtime_ = &runtime;
+        original_ = original;
+        probe_ = &runtime.probe;
+        source_ = source;
+        time_ = time;
+        origin_ = origin;
+    }
+    // atHostNs: 0 sends now, otherwise schedules for that host time.
+    BackendSink(MidiBackend& backend, const std::vector<PortTarget<PortCounters>>& targets,
+                std::int64_t steadyNs, std::int64_t unixMs, std::int64_t atHostNs = 0,
+                AudioTimebase* timebase = nullptr, const FrameEvent* event = nullptr,
+                const std::vector<bool>* bridgePorts = nullptr)
+        : backend_(backend), targets_(targets), steadyNs_(steadyNs), unixMs_(unixMs), atHostNs_(atHostNs),
+          timebase_(timebase), event_(event), bridgePorts_(bridgePorts) {}
+    bool Send(std::size_t routeIndex, std::size_t destinationIndex, const std::uint32_t* words, std::size_t count) noexcept override {
+        if (destinationIndex >= targets_.size() || !targets_[destinationIndex].destination || count == 0 || count > 4)
+            return false;
+        std::uint32_t message[4];
+        for (std::size_t i = 0; i < count; ++i) message[i] = words[i];
+        message[0] = midi_ump::WithGroup(message[0], targets_[destinationIndex].group);
+        const auto cookie = targets_[destinationIndex].cookie;
+        auto deadline = atHostNs_;
+        const bool synchronized = !bridgePorts_ || (destinationIndex < bridgePorts_->size() && (*bridgePorts_)[destinationIndex]);
+        if (bridgePorts_ && synchronized && !event_) return false;
+        if (event_ && synchronized) {
+            const auto mapping = timebase_->Current();
+            if (!mapping.referenceRunning || mapping.generation != event_->generation) return false;
+            deadline = mapping.HostNs(event_->frame / mapping.nominalRate);
+            if (deadline <= steadyNs_) deadline = 0;
+        }
+        const bool measuring = probe_ && isClockTick(message[0]) && probe_->active(steadyNs_);
+        if (runtime_ && !runtime_->outputs.empty()) {
+            const auto& output = runtime_->outputs[destinationIndex];
+            Output::Packet p{runtime_->weak_from_this(), {}, count, routeIndex, source_, destinationIndex,
+                original_, steadyNs_, deadline, origin_, {}, corrected, measuring, direct};
+            if (event_ && synchronized) p.generation = event_->generation;
+            else if (generation) p.generation = generation;
+            std::copy_n(message, count, p.words.begin());
+            if (!output || !output->submit(std::move(p))) {
+                targets_[destinationIndex].counters->refused.fetch_add(1, std::memory_order_relaxed);
+                if (measuring) probe_->record({source_, destinationIndex, deadline ? deadline : steadyNs_,
+                    steadyNs_, false, false, deadline > 0, origin_, routeIndex, -1, -1});
+            }
+            // The consumer records forwarding only after the actual backend call.
+            return false;
+        }
+        const auto submission = measuring ? time_() : 0;
+        const bool sent = deadline > 0 ? backend_.SendAt(cookie, message, count, deadline)
+                                        : backend_.Send(cookie, message, count);
+        if (measuring) probe_->record({source_, destinationIndex, deadline > 0 ? deadline : submission,
+            submission, false, sent, deadline > 0, origin_, routeIndex, time_() - submission});
+        if (sent) for (auto* counters : {targets_[destinationIndex].counters, targets_[destinationIndex].boundCounters}) {
+            if (!counters) continue;
+            counters->sent.fetch_add(1, std::memory_order_relaxed);
+            counters->lastSentUnixMs.store(unixMs_, std::memory_order_relaxed);
+            // Recognize a clock echoed back by a receiving application.
+            if (isClockTick(message[0])) counters->lastClockSentSteadyNs.store(steadyNs_, std::memory_order_relaxed);
+        }
+        return sent;
+    }
+private:
+    ClockProbe* probe_ = nullptr;
+    std::size_t source_ = 0;
+    MidiPatchbay::TimeSource time_ = nullptr;
+    std::int64_t origin_ = 0;
+    MidiBackend& backend_;
+    const std::vector<PortTarget<PortCounters>>& targets_;
+    std::int64_t steadyNs_;
+    std::int64_t unixMs_;
+    std::int64_t atHostNs_;
+    AudioTimebase* timebase_;
+    const FrameEvent* event_;
+    const std::vector<bool>* bridgePorts_;
 };
 
 bool MidiPatchbay::ParsePortId(const std::string& portId, std::uint8_t& group, std::string& endpointId) {
@@ -934,8 +1069,11 @@ void MidiPatchbay::Stop() noexcept {
     std::lock_guard<std::mutex> lock(controlMutex_);
     {
         std::lock_guard<std::mutex> runtimeLock(runtimeMutex_);
+        if (runtime_) runtime_->active.store(false);
         runtime_.reset();
     }
+    for (auto& entry : outputs_) entry.second->stop();
+    outputs_.clear();
     if (backend_)
         for (const auto& entry : connections_) backend_->Close(entry.second.cookie);
     connections_.clear();
@@ -1213,10 +1351,33 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
     for (auto it = reclocked_.begin(); it != reclocked_.end();)
         it = reclockIds.count(it->first) ? std::next(it) : reclocked_.erase(it);
 
+    std::map<std::uint64_t, std::shared_ptr<Output>> outputs;
+    if (backend_->IsolateOutputs()) {
+        runtime->outputs.resize(ports.size());
+        try {
+            for (const auto& route : routes) {
+                if (!route.enabled) continue;
+                const auto index = indexOf(route.destinationPortId);
+                const auto cookie = runtime->targets[index].cookie;
+                if (!cookie || !runtime->targets[index].destination) continue;
+                auto& output = outputs[cookie];
+                if (!output) {
+                    const auto old = outputs_.find(cookie);
+                    output = old != outputs_.end() ? old->second : std::make_shared<Output>(*this);
+                }
+                runtime->outputs[index] = output;
+            }
+        } catch (const std::exception& e) { rollback(); return {false, e.what()}; }
+    }
+    std::shared_ptr<const Runtime> previous;
     {
         std::lock_guard<std::mutex> runtimeLock(runtimeMutex_);
+        previous = std::move(runtime_);
+        if (previous && !onlyMonitorsChanged) previous->active.store(false);
         runtime_ = std::move(runtime);
     }
+    for (auto& entry : outputs_) if (!outputs.count(entry.first)) entry.second->stop();
+    outputs_ = std::move(outputs);
     for (const auto& entry : connections_) {
         const auto kept = next.find(entry.first);
         if (kept == next.end() || kept->second.cookie != entry.second.cookie) backend_->Close(entry.second.cookie);
@@ -1341,20 +1502,21 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
             EmitEngineClock(runtime, emitted, hostNs > steady ? hostNs : 0);
         }
     }
-    BackendSink<PortCounters> sink(*backend_, runtime.targets, steady, wall, hostNs > steady ? hostNs : 0);
-    sink.measure(runtime.probe, sourceIndex, steadyNs_, eventNs);
+    BackendSink sink(*backend_, runtime.targets, steady, wall, hostNs > steady ? hostNs : 0);
+    sink.measure(runtime, words[0], sourceIndex, steadyNs_, eventNs);
     runtime.graph->Process(sourceIndex, words, count, sink);
     const auto alias = runtime.bridgeSources.find(sourceIndex);
     if (runtime.bridgeEnabled && frame && alias != runtime.bridgeSources.end()) {
         runtime.counters[alias->second]->Observe(words, count, eventNs, wall, card, hostNs > 0, frame, mapping.generation);
         const FrameEvent event{*frame, mapping.generation};
-        BackendSink<PortCounters> synchronized(*backend_, runtime.targets, steady, wall, 0, timebase_, &event);
-        synchronized.measure(runtime.probe, alias->second, steadyNs_, eventNs);
+        BackendSink synchronized(*backend_, runtime.targets, steady, wall, 0, timebase_, &event);
+        synchronized.measure(runtime, words[0], alias->second, steadyNs_, eventNs);
         runtime.graph->Process(alias->second, words, count, synchronized);
     }
     if (!isClockTick(words[0])) return;
     if (!frame) {
         // Preserve the direct route fallback. The synchronized domain waits for audio.
+        sink.direct = false;
         for (const auto& target : runtime.reclocks[sourceIndex]) sink.Send(target.routeIndex, target.destination, words, 1);
         return;
     }
@@ -1364,12 +1526,14 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
     const FrameEvent tick{std::round(tickTime * mapping.nominalRate), mapping.generation};
     // Do not introduce a fractional-sample wait on the first or a late tick.
     const auto at = tickTime == card && eventNs <= steady ? 0 : mapping.HostNs(tick.frame / mapping.nominalRate);
-    BackendSink<PortCounters> timed(*backend_, runtime.targets, steady, wall, at > steady ? at : 0);
+    BackendSink timed(*backend_, runtime.targets, steady, wall, at > steady ? at : 0);
+    timed.generation = tick.generation;
     const auto sendTick = [&](std::size_t index) {
-        timed.measure(runtime.probe, index, steadyNs_, eventNs);
+        timed.measure(runtime, words[0], index, steadyNs_, eventNs);
         for (const auto& target : runtime.reclocks[index]) {
             const auto current = timebase_->Current();
             if (!current.referenceRunning || current.generation != tick.generation) return;
+            timed.corrected = target.sent;
             if (timed.Send(target.routeIndex, target.destination, words, 1))
                 target.sent->fetch_add(1, std::memory_order_relaxed);
         }
@@ -1382,9 +1546,9 @@ void MidiPatchbay::EmitEngineClock(const Runtime& runtime, std::uint32_t word, s
     const auto steady = steadyNs_();
     const auto mapping = timebase_->Current();
     const FrameEvent event{std::round(mapping.CardSeconds(atHostNs > 0 ? atHostNs : steady) * mapping.nominalRate), mapping.generation};
-    BackendSink<PortCounters> sink(*backend_, runtime.targets, steady, unixMs_(), atHostNs, timebase_,
+    BackendSink sink(*backend_, runtime.targets, steady, unixMs_(), atHostNs, timebase_,
         runtime.bridgeEnabled && mapping.referenceRunning ? &event : nullptr, &runtime.bridgePorts);
-    sink.measure(runtime.probe, runtime.engineClockIndex, steadyNs_);
+    sink.measure(runtime, word, runtime.engineClockIndex, steadyNs_);
     runtime.graph->Process(runtime.engineClockIndex, &word, 1, sink);
     activityChanged_.store(true, std::memory_order_relaxed);
 }
@@ -1793,6 +1957,7 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot(const std::map<std::string, std::uin
         if (counters == counters_.end()) continue;
         status.received = counters->second->received.load(std::memory_order_relaxed);
         status.sent = counters->second->sent.load(std::memory_order_relaxed);
+        status.refused = counters->second->refused.load(std::memory_order_relaxed);
         status.lastReceivedUnixMs = counters->second->lastReceivedUnixMs.load(std::memory_order_relaxed);
         status.lastSentUnixMs = counters->second->lastSentUnixMs.load(std::memory_order_relaxed);
         const auto& c = *counters->second;
