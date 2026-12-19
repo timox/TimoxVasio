@@ -2,6 +2,8 @@
 #include "midi_groups.h"
 
 #include <algorithm>
+#include <chrono>
+#include <thread>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -16,7 +18,7 @@ namespace {
 #define CHECK(condition) do { if (!(condition)) { \
     std::fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #condition); return false; } } while (0)
 
-class FakeBackend final : public MidiBackend {
+class FakeBackend : public MidiBackend {
 public:
     struct State {
         std::vector<MidiEndpointInfo> endpoints;
@@ -1510,7 +1512,14 @@ bool testExistingPortsOnly() {
     return true;
 }
 
-int main() {
+#ifdef TIMOX_FANOUT_TEST
+#include <semaphore>
+#include "midi_fanout.inl"
+#endif
+int main(int argc, char** argv) {
+#ifdef TIMOX_FANOUT_TEST
+    if (argc == 2 && std::string(argv[1]) == "--fanout") return fanoutExperiment() ? 0 : 1;
+#endif
     bool ok = true;
     ok &= testRouteActions();
     ok &= testBidirectionalApplicationDevice();
