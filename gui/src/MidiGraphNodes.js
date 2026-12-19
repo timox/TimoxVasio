@@ -61,11 +61,11 @@ export function MidiEndpointNode({ node, observations, stale, now, tint, roleOve
     const router = node.kind === 'router';
     const input = router && node.ports.find(port => port.id === TIMOX_PORT && port.side === 'source')?.portRef;
     const incoming = input && portObservation(input, observations).clock;
-    const app = incoming?.running && !stale && midiClockApps(input, incoming, multiple);
+    const app = incoming?.running && !stale && midiClockApps(input, incoming, node.shared || multiple);
     return <div className="patchbay-interface midi-node" role="group" data-node-id={node.id}
         title={router ? undefined : formatEndpointSummary(node.ports[0]?.portRef)}
-        aria-label={router ? 'TimoxVasio MIDI' : `MIDI device ${node.label}`} style={{ '--block-tint': tint }}>
-        {nodeHeading(router ? 'MIDI' : midiEndpointBadge(node, roleOverride), node.label)}
+        aria-label={router ? node.label + ' MIDI' : `MIDI device ${node.label}`} style={{ '--block-tint': tint }}>
+        {nodeHeading(router ? (node.shared && node.id !== 'midi-router' ? 'TimoxVasio' : 'MIDI') : midiEndpointBadge(node, roleOverride), node.label)}
         {router && !node.online && <div className="midi-node-summary">Windows MIDI port unavailable</div>}
         {app?.candidate && <div className="midi-node-summary midi-clock-app" title={app.names}>
             Likely F8 source · {app.candidate}

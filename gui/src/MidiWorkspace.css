@@ -71,6 +71,8 @@
     background: var(--surface-panel);
 }
 .midi-monitor-panel.open {
+    max-block-size: max(var(--length-390), min(var(--length-66-vh), var(--length-700)));
+    overflow: auto;
     flex: 0 1 var(--midi-monitor-panel-width);
     min-inline-size: 0;
     max-inline-size: var(--midi-monitor-panel-max-width);

@@ -12,7 +12,7 @@ Right-click **From apps → TD-3** and select **Turn on clock correction** or **
 
 Send clock and transport from Renoise to TimoxVasio. Show the TD-3 in **MIDI endpoints** and select the corresponding external sync on the device.
 
-- Existing **From apps** cable to the TD-3 input. Right-click it, open **Connection properties…** and select **Clock + transport**. This replaces the filter. Keep any additional note types you need checked.
+- Existing **From apps** cable to the TD-3 input. Right-click it, open **Connection properties…** and select **Clock + transport + position**. This replaces the filter. Keep any additional note types you need checked.
 - Using the **MIDI clock** generator. Remove F8 from the direct path first. Drag **From apps** to **Clock in**, confirm, then drag **Clock out** to the TD-3 input. Check transport and restart playback in Renoise. No MIDI return cable is needed.
 
 F8 carries 24 ticks per quarter note. Start (FA) restarts from the beginning and Continue (FB) resumes on the next tick. Stop (FC) halts playback. Song Position (F2) counts six-tick units when supported. Equal tempos do not guarantee step alignment.
@@ -23,7 +23,7 @@ Right-click the cable and choose **Measure BPM change…**. Enable physical SSL 
 
 1. In **MIDI**, right-click **TimoxVasio** and choose **MIDI ports and groups…**. Enter `Mixxx` and click **Add port**. Group 1 keeps its connections. Each addition creates a group with one MIDI 1.0 input and output on the same device, up to 16 groups. Use **Remove** to delete a named port. Other group numbers stay unchanged. Legacy MIDI apps may shorten long names.
 2. Check **Enable the TimoxVasio virtual device** after reading the Windows MIDI Services warning. Close MIDI apps, click **Restart MIDI module**, then reopen the apps. The choice persists. Clear the checkbox and restart the module to withdraw the device.
-3. In Mixxx, send **MIDI for light** to the Mixxx group output and enable **Beat**. Reserve this port for Mixxx. Right-click the TimoxVasio block and choose **Monitor TimoxVasio Mixxx…**. Start playback, then stop it.
+3. In Mixxx, send **MIDI for light** to the Mixxx group output and enable **Beat**. Reserve this port for Mixxx. Right-click the Mixxx group and choose **Monitor incoming MIDI…**. Start playback, then stop it.
 4. **MIDI for light · Beat** indicates a Note On 50 at velocity 100 received within the past 3.5 seconds. The **F8** counter may remain empty. If only other messages arrive, check the script's Beat setting. The badge identifies the message and group. Another application can send the same note on that port.
 
 ## TimoxVasio in Windows
@@ -84,11 +84,21 @@ To simulate a source, choose **Clock out · Internal** in manual mode and use **
 
 ### Passive capture
 
+Each TimoxVasio group has a separate block with its Windows group number. Its name is a user label and cannot identify the sending process. For example, connect **From apps** on **Traktor · Group 2** to both the TD-3 input and **To apps** on **Renoise · Group 3**. Arrows indicate direction and each cable shows its filter.
+
+Right-click the TD-3 and choose **Monitor sent MIDI…**. **Sent to** shows final packets after filtering, transformations and destination group selection, only when accepted by the MIDI API. Times show host submission (`submission`) or the requested deadline (`scheduled`). Acceptance does not confirm hardware delivery. Refusals are separate from display gaps. Open **Monitor incoming MIDI…** as well to compare with notes emitted or echoed by the TD-3.
+
+Right-click an existing cable and select **Connection properties… → Allow only selected messages → Clock + transport + position → Save**. F8 ticks set the rate. Start plays from the beginning, Stop halts playback and Continue resumes it. Song Position Pointer (F2) expresses a location in units of six ticks. The source must send these messages and the receiver must support them.
+
+**Hide F8 ticks** hides timing ticks in this monitor only. Start, Continue, Stop and other messages remain visible. This display filter leaves routing unchanged.
+
+Use `monitor=sent:<portId>` and `after=<sequence>:sent:<portId>` to read `recentSentMessages` without opening an input. Each direction has its own sequence.
+
 Right-click an existing MIDI 1.0 source and choose **Monitor incoming MIDI…**. The engine opens or reuses its input. No route, loopback or audio clock is required. Other applications can continue using the endpoint if it supports sharing. A session link identifies an open endpoint. It cannot attribute a packet to a process or reveal private writes to an output.
 
 **Show timing** displays the Windows MIDI Services timestamp converted to monotonic nanoseconds (`service`), or local receipt time (`arrival`) if unavailable. With an active audio reference the monitor and bridge use the same rounded frame position and clock generation. Compare frame numbers only within one generation. Grouped rows show the last packet’s timing.
 
-The engine buffers 1,024 packets per monitored port. The map subscribes over WebSocket when opened. The engine batches incoming traffic and pushes updates even when the monitor is collapsed. Changing the monitor selection opens or closes the corresponding ports. **Remove** stops monitoring. A gap counts packets overwritten before the next read. It cannot detect loss upstream of the engine. The display retains the latest 1,024 packets in memory and initially shows 64 rows.
+The engine buffers 1,024 packets per monitored port and direction. The map subscribes over WebSocket when opened. The engine batches incoming traffic and pushes updates even when the monitor is collapsed. Changing the incoming monitor selection opens or closes the corresponding ports. **Remove** stops monitoring. A gap counts packets overwritten before the next read. It cannot detect loss upstream of the engine. The display retains the latest 1,024 packets in memory and initially shows 64 rows.
 
 For incremental reads use `GET /api/v1/midi?observe=1&monitor=midi:port:1:usb&after=42:midi:port:1:usb`. Repeat both parameters for multiple sources. Use the last sequence per port, starting at zero. Without `after`, each port returns up to 64 packets. `eventNs` is a decimal string to preserve precision. `frame` and `generation` are null without a running audio reference.
 
