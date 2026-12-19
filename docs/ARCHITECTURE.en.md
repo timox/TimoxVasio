@@ -28,7 +28,7 @@ The DLL and engine are separate components. The API is the configuration and inv
 
 ## Capacity and active channels
 
-Standard capacity is 256 inputs and 256 outputs. The engine announces to each client a global value set in Control (`defaultClientChannels`, 8/8 by default), or the counts of a profile node the user applied to that process. No channel count is chosen from the executable name. To work around the 8-bit channel count of the target stable Mixxx version, announce at most 255 channels to Mixxx, through the global value or an applied profile. The shared transport still has 256 slots per direction.
+Standard capacity is 256 inputs and 256 outputs. Before signalling attachment, the engine announces the current process override, falling back to remembered counts for the executable basename and then to `defaultClientChannels` (8/8 by default). Preferences load before client discovery. Cables remain bound to the process. To work around the 8-bit channel count of the target stable Mixxx version, announce at most 255 channels to Mixxx, through the global value or an applied profile. The shared transport still has 256 slots per direction.
 
 Each host chooses channels in `createBuffers`. The inventory then lists only allocated channels. API channel numbers start at 1; ASIO `channelNum` indexes start at 0. A count of 255 therefore covers indexes 0–254; a count of 256 covers 0–255.
 

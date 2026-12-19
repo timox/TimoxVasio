@@ -15,10 +15,10 @@
       "path": "artifacts/backend/TimoxVirtualAsioEngine.exe",
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "revision": "153d5871cbd776a0a5431101f3a277c68c46674a",
-      "sha256": "4d76bc88e590cba2cf5718f40942de2ffd3303fc5ecb2cd76ad4d24404578f8b",
+      "revision": "aff7930c32e7728abf99633785bc76cfb7811d9b",
+      "sha256": "20c113f6ca64ddce82bf825bd74341c92edbd78224fa0612ea6db5537acac7df",
       "sourcePath": "build_codex_110/Release/TimoxVirtualAsioEngine.exe",
-      "sizeBytes": 2091520
+      "sizeBytes": 2099200
     },
     {
       "path": "artifacts/backend/PwarAsioClient.exe",
@@ -61,8 +61,8 @@
       "repository": "timox/TimoxVasio",
       "component": "midi",
       "sourcePath": "build_codex_110/Release/midi/TimoxMidiModule.exe",
-      "revision": "153d5871cbd776a0a5431101f3a277c68c46674a",
-      "sha256": "4baa97fd85203c6a7c79a7cc26db6bc7d5e7773fe4d8c997060f0e6fdd188bc4",
+      "revision": "aff7930c32e7728abf99633785bc76cfb7811d9b",
+      "sha256": "c30431451c5803f0269b907d20bf83255b4e2cc47a9c52808c533aa2f2feab07",
       "sizeBytes": 890880
     }
   ],
@@ -73,14 +73,14 @@
     },
     {
       "path": "api/schemas/api-v1.json",
-      "sha256": "4d1d06e8d23919a1fef02e983e74d92a3147849336348acb2df878d0af4e7959"
+      "sha256": "2d4ca995f7ee1721f84564c2520e25850b9aff2fa6980af774578bc96f32bf5c"
     }
   ],
   "release": {
     "channel": "stable",
-    "productVersion": "1.5.16",
-    "guiVersion": "1.5.16",
-    "status": "1.5.16-release",
+    "productVersion": "1.5.17",
+    "guiVersion": "1.5.17",
+    "status": "1.5.17-release",
     "driver": {
       "repository": "timox/TimoxVasio",
       "version": "1.2.9",
@@ -91,8 +91,8 @@
     "engine": {
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "version": "1.5.16",
-      "revision": "153d5871cbd776a0a5431101f3a277c68c46674a",
+      "version": "1.5.17",
+      "revision": "aff7930c32e7728abf99633785bc76cfb7811d9b",
       "apiVersion": "2.0",
       "windowsMidiServices": true
     },
@@ -123,8 +123,8 @@
       "optional": true,
       "defaultSelected": false,
       "executable": "TimoxMidiModule.exe",
-      "version": "1.5.15",
-      "revision": "153d5871cbd776a0a5431101f3a277c68c46674a",
+      "version": "1.5.17",
+      "revision": "aff7930c32e7728abf99633785bc76cfb7811d9b",
       "protocol": 1
     }
   },

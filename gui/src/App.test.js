@@ -181,10 +181,10 @@ test('ASIO process context menu saves and applies channel counts to the selected
             id: 'asio-42', type: 'asio-client', targetApplication: 'AudioApp.exe', inputChannels: 8, outputChannels: 16
         }], connections: [] }));
         const id = saveProfile.mock.calls[0][0].id;
-        expect(applyProfile).toHaveBeenCalledWith(id, { bindings: [{ nodeId: 'asio-42', pid: 42, processStart: '4200' }], expectedConfigurationRevision: 7 });
+        expect(applyProfile).toHaveBeenCalledWith(id, { rememberChannels: true, bindings: [{ nodeId: 'asio-42', pid: 42, processStart: '4200' }], expectedConfigurationRevision: 7 });
         expect(dialog.getByRole('region', { name: 'Proposed changes' }).textContent).toContain('2 → 8');
         await act(async () => Simulate.click(dialog.getByRole('button', { name: 'Validate' })));
-        expect(applyProfile).toHaveBeenLastCalledWith(id, { bindings: [{ nodeId: 'asio-42', pid: 42, processStart: '4200' }], expectedConfigurationRevision: 7, acceptProposalId: 'channels-42' });
+        expect(applyProfile).toHaveBeenLastCalledWith(id, { rememberChannels: true, bindings: [{ nodeId: 'asio-42', pid: 42, processStart: '4200' }], expectedConfigurationRevision: 7, acceptProposalId: 'channels-42' });
         expect(dialog.getByRole('status').textContent).toContain('waiting for the application');
         expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
     }, { saveProfile, applyProfile });

@@ -79,11 +79,13 @@ jobs:
         run: cmake -S . -B build/proof-engine -A x64 -DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF
       - name: Build isolated software engine
         run: |
-          cmake --build build/proof-engine --config Release --target SdkProofEngineHarness AudioControllerWasapiTests AudioConfigurationStoreTests WasapiRoutingRuntimeTests --parallel 3 2>&1 | ForEach-Object {
+          cmake --build build/proof-engine --config Release --target SdkProofEngineHarness ProfileGraphApplyTests AudioControllerWasapiTests AudioConfigurationStoreTests WasapiRoutingRuntimeTests --parallel 3 2>&1 | ForEach-Object {
             Write-Host $_
             if ($_ -match 'error (C|LNK)[0-9]+') { Write-Host "::error::$_" }
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check ASIO profiles and remembered application channels
+        run: ctest --test-dir build/proof-engine -C Release -R "^ProfileGraphApplyTests$" --no-tests=error --output-on-failure
       - name: Check master clock selection and WASAPI rendering without hardware
         run: |
           & ./build/proof-engine/Release/AudioControllerWasapiTests.exe --master

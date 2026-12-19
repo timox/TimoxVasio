@@ -134,7 +134,9 @@ L’état décrit le graphe sans rien bloquer ni détruire :
 
 ### Fichiers des versions précédentes
 
-Les associations par nom d’exécutable ne sont plus lues. Au premier démarrage, `application-profiles.json` est renommé `application-profiles.json.pre-profile-graphs.bak`. Si `configuration.json` contient des routes sans identité de processus (anciens identifiants `app:<exe>` ou PID seul), le moteur les ignore, copie d’abord le fichier sous `configuration.json.pre-profile-graphs.bak` et l’écrit au journal. Une copie existante n’est jamais remplacée. Ces routes ne sont ni appliquées ni converties.
+Sur `POST /api/v1/profiles/{id}/apply`, `rememberChannels: true` mémorise les nombres d’entrées et sorties pour les prochaines instances du même exécutable, sans distinction de casse ou de dossier. Le profil doit contenir un seul client ASIO sans connexion. Conservez ce champ lors de la validation de la proposition. Une proposition seule ne change rien. Par défaut, l’application reste limitée au processus choisi. Le moteur conserve ces réglages séparément dans `profile-graphs.json.channels.json`. Aucun câble n’est rétabli.
+
+Les anciennes associations par nom d’exécutable ne sont plus lues. Au premier démarrage, `application-profiles.json` est renommé `application-profiles.json.pre-profile-graphs.bak`. Si `configuration.json` contient des routes sans identité de processus (anciens identifiants `app:<exe>` ou PID seul), le moteur les ignore, copie d’abord le fichier sous `configuration.json.pre-profile-graphs.bak` et l’écrit au journal. Une copie existante n’est jamais remplacée. Ces routes ne sont ni appliquées ni converties.
 
 ## Profils-graphes
 

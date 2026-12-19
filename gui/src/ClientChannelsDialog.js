@@ -22,7 +22,7 @@ export default function ClientChannelsDialog({ client, revision, saveProfile, ap
                     inputChannels: inputs, outputChannels: outputs }], connections: []
             });
             setSaved(profile);
-            const answer = await applyProfile(profile.id, { bindings: [{ nodeId: `asio-${client.pid}`,
+            const answer = await applyProfile(profile.id, { rememberChannels: true, bindings: [{ nodeId: `asio-${client.pid}`,
                 pid: client.pid, processStart: client.processStart }],
                 ...(Number.isInteger(revision) ? { expectedConfigurationRevision: revision } : {}),
                 ...(acceptProposalId ? { acceptProposalId } : {}) });
@@ -34,7 +34,7 @@ export default function ClientChannelsDialog({ client, revision, saveProfile, ap
     };
     return <ProfileDialogFrame title="Configure ASIO channels" onClose={onClose}>
         <p>{client.processName} · PID {client.pid}</p>
-        <p className="hint">Save a channel profile and apply it to this process. The application must reset its ASIO channels before the new counts take effect.</p>
+        <p className="hint">Remember these counts whenever {client.processName} opens ASIO. Cables are not restored. The application may need to reopen ASIO to use the new channels.</p>
         <fieldset disabled={busy || !!proposal}>
             <label className="field">Inputs<input type="number" min="1" max="256" step="1" aria-label="Inputs"
                 value={inputs} onChange={event => { setInputs(Number(event.target.value)); setResult(null); }} /></label>
