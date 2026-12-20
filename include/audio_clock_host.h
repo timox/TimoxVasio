@@ -93,6 +93,8 @@ public:
     virtual bool consumeSampleRateChange() noexcept = 0;
     virtual std::uint32_t consumeErrorCode() noexcept { return 0; }
     // ASIO kAsioResetRequest or kAsioBufferSizeChange received since the last call.
+    virtual bool readAsioLatencies(long&, long&) noexcept { return false; }
+    virtual bool consumeLatencyChange() noexcept { return false; }
     virtual bool consumeResetRequest() noexcept { return false; }
     virtual AudioClockTimingCounters consumeTimingCounters() noexcept = 0;
     virtual void setStageMeasurementsEnabled(bool enabled) noexcept = 0;

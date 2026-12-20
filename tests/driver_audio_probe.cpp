@@ -242,6 +242,24 @@ int wmain(int argc, wchar_t** argv) {
     if (passed) passed = engine->SetSampleRate(48000);
     if (passed) passed = driver->setSampleRate(48000.0) == ASE_OK;
 
+    if (passed) {
+        long in = 0, out = 0;
+        auto reports = [&](long expectedIn, long expectedOut) {
+            return driver->getLatencies(&in, &out) == ASE_OK && in == expectedIn && out == expectedOut;
+        };
+        const auto block = static_cast<long>(engine->BlockFrames());
+        passed = reports(block, block);
+        engine->SetAsioLatencies(728, 984);
+        passed = passed && reports(728, 984 + block);
+        engine->SetAsioLatencies(728, 408);
+        passed = passed && reports(728, 408 + block);
+        engine->SetAsioLatencies(123, LONG_MAX);
+        passed = passed && reports(block, block);
+        engine->SetAsioLatencies(-1, -1);
+        passed = passed && reports(block, block);
+        if (!passed) std::fprintf(stderr, "ASIO latency propagation failed: %ld/%ld\n", in, out);
+    }
+
     const long commonChannels = (std::min)(announcedChannels.inputs, announcedChannels.outputs);
     gSelectedChannels = {{0, (std::min)(127L, commonChannels - 2), commonChannels - 1}};
     for (long index = 0; index < kChannelsPerDirection; ++index) {

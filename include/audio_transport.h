@@ -78,6 +78,8 @@ public:
     ClientStageCounters ConsumeClientStageCounters() noexcept;
     bool EngineProcessAlive() const noexcept;
     std::uint32_t SampleRate() const noexcept;
+    void SetAsioLatencies(long input, long output) noexcept;
+    std::uint64_t AsioLatencies() const noexcept;
     std::uint32_t BlockFrames() const noexcept;
     std::uint32_t PreferredBufferFrames() const noexcept;
     bool SetSampleRate(std::uint32_t sampleRate) noexcept;

@@ -27,6 +27,7 @@ std::atomic<void*> gActiveSession{nullptr};
 BufferDispatch gBufferDispatch = nullptr;
 std::atomic<bool>* gRateChanged = nullptr;
 std::atomic<bool>* gResetRequested = nullptr;
+std::atomic<bool> gLatencyChanged{false};
 HWND gHostWindow = nullptr;   // the controller's window, given to the driver's init()
 
 // The driver may call back from any thread: post once to wake the controller.
@@ -35,6 +36,7 @@ void wakeHost() noexcept { if (gHostWindow) PostMessageW(gHostWindow, WM_APP, 0,
 void clearSessionSignals() noexcept {
     gRateChanged = nullptr;
     gResetRequested = nullptr;
+    gLatencyChanged.store(false, std::memory_order_relaxed);
     gHostWindow = nullptr;
 }
 
@@ -58,7 +60,12 @@ void asioSampleRateChanged(ASIOSampleRate) {
 long asioMessage(long selector, long value, void*, double*) {
     if (selector == kAsioSelectorSupported)
         return value == kAsioSupportsTimeInfo || value == kAsioEngineVersion ||
-            value == kAsioResetRequest || value == kAsioBufferSizeChange ? 1 : 0;
+            value == kAsioLatenciesChanged || value == kAsioResetRequest || value == kAsioBufferSizeChange ? 1 : 0;
+    if (selector == kAsioLatenciesChanged) {
+        gLatencyChanged.store(true, std::memory_order_release);
+        wakeHost();
+        return 1;
+    }
     if (selector == kAsioSupportsTimeInfo) return 1;
     if (selector == kAsioEngineVersion) return 2;
     // The driver asks the host to stop, dispose and reopen (ASIO SDK): the controller reapplies.
@@ -573,6 +580,15 @@ bool PhysicalAsioHost::refreshCapabilities(PhysicalAsioCapabilities& capabilitie
         if (driver.canSampleRate(rate) == ASE_OK) refreshed.supportedSampleRates.push_back(rate);
     capabilities = std::move(refreshed);
     return true;
+}
+
+bool PhysicalAsioHost::readAsioLatencies(long& input, long& output) noexcept {
+    return session_ && session_->started &&
+        session_->driver->getLatencies(&input, &output) == ASE_OK && input >= 0 && output >= 0;
+}
+
+bool PhysicalAsioHost::consumeLatencyChange() noexcept {
+    return gLatencyChanged.exchange(false, std::memory_order_acq_rel);
 }
 
 bool PhysicalAsioHost::consumeResetRequest() noexcept {

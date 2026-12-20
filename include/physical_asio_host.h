@@ -31,6 +31,8 @@ public:
     bool setSampleRate(double sampleRate, std::string& error) override;
     bool refreshCapabilities(PhysicalAsioCapabilities& capabilities, std::string& error) override;
     bool consumeSampleRateChange() noexcept override;
+    bool readAsioLatencies(long&, long&) noexcept override;
+    bool consumeLatencyChange() noexcept override;
     bool consumeResetRequest() noexcept override;
     PhysicalAsioTimingCounters consumeTimingCounters() noexcept override;
     void setStageMeasurementsEnabled(bool enabled) noexcept override;

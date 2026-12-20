@@ -250,8 +250,14 @@ ASIOError VASIODriver::getChannels(long* inputs, long* outputs) {
 
 ASIOError VASIODriver::getLatencies(long* input, long* output) {
     if (!input || !output) return ASE_InvalidParameter;
-    const auto confirmedFrames = transport_ && transport_->EngineAttached()
-        ? transport_->BlockFrames() : static_cast<std::uint32_t>(bufferFrames_);
+    const bool attached = transport_ && transport_->EngineAttached();
+    const auto pair = attached ? transport_->AsioLatencies() : 0;
+    if (pair) {
+        *input = static_cast<long>(pair >> 32);
+        *output = static_cast<long>(pair & 0xffffffffu);
+        return ASE_OK;
+    }
+    const auto confirmedFrames = attached ? transport_->BlockFrames() : static_cast<std::uint32_t>(bufferFrames_);
     *input = static_cast<long>(confirmedFrames);
     *output = static_cast<long>(confirmedFrames);
     return ASE_OK;
@@ -489,9 +495,14 @@ void VASIODriver::callbackLoop() noexcept {
                 running_.store(false);
                 break;
             }
-            transport_->ReadClientInput(transportBlock_.data(), static_cast<std::uint32_t>(bufferFrames_));
+            const auto frames = static_cast<std::uint32_t>(bufferFrames_);
+            if (inputStride_ != 1) transport_->ReadClientInput(transportBlock_.data(), frames);
             for (const auto& channel : channelBuffers_) {
                 if (!channel.isInput) continue;
+                if (inputStride_ == 1) {
+                    transport_->ReadClientInput(channel.buffers[bufferIndex], frames);
+                    break;
+                }
                 for (long frame = 0; frame < bufferFrames_; ++frame)
                     channel.buffers[bufferIndex][frame] = transportBlock_[static_cast<size_t>(frame) * inputStride_ + channel.slot];
             }
@@ -515,19 +526,24 @@ void VASIODriver::callbackLoop() noexcept {
                 QueryPerformanceCounter(&copyStart);
             }
 
-            std::fill(transportBlock_.begin(), transportBlock_.end(), 0.0f);
+            // createBuffers assigns exactly one descriptor per active output
+            // slot. All published samples are overwritten, even for sparse ASIO IDs.
+            const float* output = transportBlock_.data();
             for (const auto& channel : channelBuffers_) {
                 if (channel.isInput) continue;
+                if (outputStride_ == 1) {
+                    output = channel.buffers[bufferIndex];
+                    break;
+                }
                 for (long frame = 0; frame < bufferFrames_; ++frame)
                     transportBlock_[static_cast<size_t>(frame) * outputStride_ + channel.slot] = channel.buffers[bufferIndex][frame];
             }
             if (measureStage) QueryPerformanceCounter(&copyEnd);
-            const auto frames = static_cast<std::uint32_t>(bufferFrames_);
             const bool exchanged = measureStage
-                ? transport_->WriteClientOutputMeasured(transportBlock_.data(), frames,
+                ? transport_->WriteClientOutputMeasured(output, frames,
                     static_cast<std::uint64_t>(callbackEnd.QuadPart - callbackStart.QuadPart),
                     static_cast<std::uint64_t>(copyEnd.QuadPart - copyStart.QuadPart), 0)
-                : transport_->WriteClientOutput(transportBlock_.data(), frames);
+                : transport_->WriteClientOutput(output, frames);
             transport_->PublishClientExchange(exchanged ? static_cast<std::uint32_t>(bufferFrames_) : 0);
             samplePosition_.fetch_add(static_cast<std::uint64_t>(bufferFrames_), std::memory_order_relaxed);
             bufferIndex ^= 1;
