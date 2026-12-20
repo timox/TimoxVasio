@@ -178,7 +178,7 @@ Les deux effets SC-VST demandent **SuperCollider 3.14.1 x64** installé séparé
 - Une sortie physique reste nécessaire pour écouter le mix. La carte son virtuelle facultative relie les logiciels Windows au graphe.
 - Une route désigne un processus par son PID et son heure de démarrage. Après la relance d’une application, réappliquez le profil.
 - Une seule fréquence et une seule taille de tampon pour tout le graphe, imposées par la sortie principale. Les clients ASIO doivent respecter ce format.
-- Essais matériels sur la **SSL 12** uniquement, avec Ableton Live, Renoise et Mixxx. Aucune mesure de latence de référence publiée ([`vasio-bench`](tools/vasio-bench/README.md)).
+- Essais matériels sur la **SSL 12** uniquement, avec Ableton Live, Renoise et Mixxx. [Mesures sur SSL 12 à 48 kHz, protocole et kit Windows](docs/ssl12-rtl/).
 - Binaires non signés : SmartScreen peut avertir.
 
 ## API et SDK

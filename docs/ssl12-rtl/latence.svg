@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="490" viewBox="0 0 1000 490" role="img" aria-labelledby="title"><title id="title">Latence aller-retour SSL 12 à 48 kHz, en millisecondes</title><rect width="1000" height="490" fill="#f3f7fa"/><g font-family="DejaVu Sans, sans-serif" fill="#102d42">
+<text x="32" y="45" fill="#102d42" font-size="29" font-weight="700">SSL 12  /  Latence aller-retour à 48 kHz</text>
+<text x="32" y="83" fill="#102d42" font-size="20" font-weight="400">Application  →  sortie 3  →  câble jack  →  entrée 2  →  application</text>
+<rect x="32" y="110" width="18" height="18" fill="#087269"/>
+<text x="60" y="126" fill="#102d42" font-size="18" font-weight="400">SSL direct</text>
+<rect x="262" y="110" width="18" height="18" fill="#cc5216"/>
+<text x="290" y="126" fill="#102d42" font-size="18" font-weight="400">Écart avec TimoxVasio</text>
+<text x="800" y="126" fill="#102d42" font-size="17" font-weight="700">Total avec Timox</text>
+<rect x="145" y="169" width="1" height="253" fill="#c6d3dc"/>
+<text x="139" y="161" fill="#102d42" font-size="15" font-weight="400">0</text>
+<rect x="265" y="169" width="1" height="253" fill="#c6d3dc"/>
+<text x="259" y="161" fill="#102d42" font-size="15" font-weight="400">10</text>
+<rect x="385" y="169" width="1" height="253" fill="#c6d3dc"/>
+<text x="379" y="161" fill="#102d42" font-size="15" font-weight="400">20</text>
+<rect x="505" y="169" width="1" height="253" fill="#c6d3dc"/>
+<text x="499" y="161" fill="#102d42" font-size="15" font-weight="400">30</text>
+<rect x="625" y="169" width="1" height="253" fill="#c6d3dc"/>
+<text x="619" y="161" fill="#102d42" font-size="15" font-weight="400">40</text>
+<rect x="745" y="169" width="1" height="253" fill="#c6d3dc"/>
+<text x="739" y="161" fill="#102d42" font-size="15" font-weight="400">50</text>
+<text x="767" y="161" fill="#102d42" font-size="15" font-weight="400">ms</text>
+<text x="32" y="204" fill="#102d42" font-size="19" font-weight="700">512 tr.</text>
+<rect x="145" y="178" width="450.75" height="38" fill="#087269"/>
+<rect x="595.75" y="178" width="127.75" height="38" fill="#cc5216"/>
+<text x="155" y="204" fill="white" font-size="18" font-weight="700">37,56</text>
+<text x="733.5" y="204" fill="#ab420c" font-size="18" font-weight="700">+10,65</text>
+<text x="810" y="204" fill="#102d42" font-size="21" font-weight="700">48,21 ms</text>
+<text x="32" y="268" fill="#102d42" font-size="19" font-weight="700">256 tr.</text>
+<rect x="145" y="242" width="287.75" height="38" fill="#087269"/>
+<rect x="432.75" y="242" width="60.75" height="38" fill="#cc5216"/>
+<text x="155" y="268" fill="white" font-size="18" font-weight="700">23,98</text>
+<text x="503.5" y="268" fill="#ab420c" font-size="18" font-weight="700">+5,06</text>
+<text x="810" y="268" fill="#102d42" font-size="21" font-weight="700">29,04 ms</text>
+<text x="32" y="332" fill="#102d42" font-size="19" font-weight="700">128 tr.</text>
+<rect x="145" y="306" width="155.25" height="38" fill="#087269"/>
+<rect x="300.25" y="306" width="33.5" height="38" fill="#cc5216"/>
+<text x="155" y="332" fill="white" font-size="18" font-weight="700">12,94</text>
+<text x="343.75" y="332" fill="#ab420c" font-size="18" font-weight="700">+2,79</text>
+<text x="810" y="332" fill="#102d42" font-size="21" font-weight="700">15,73 ms</text>
+<text x="32" y="396" fill="#102d42" font-size="19" font-weight="700">64 tr.</text>
+<rect x="145" y="370" width="92.5" height="38" fill="#087269"/>
+<rect x="237.5" y="370" width="13.25" height="38" fill="#cc5216"/>
+<text x="155" y="396" fill="white" font-size="18" font-weight="700">7,71</text>
+<text x="260.75" y="396" fill="#ab420c" font-size="18" font-weight="700">+1,10</text>
+<text x="810" y="396" fill="#102d42" font-size="21" font-weight="700">8,81 ms</text>
+<text x="32" y="462" fill="#102d42" font-size="17" font-weight="400">Médianes de 12 retours par réglage et par pilote. Les valeurs sont arrondies séparément.</text>
+</g></svg>
