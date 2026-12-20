@@ -1,5 +1,5 @@
 // Separate shared objects via driver namespace, synthetic PIDs for graph endpoints.
-static bool soakHosts(unsigned n, unsigned count) {
+static bool soakHosts(unsigned n, unsigned count, bool stallFirst = false) {
     using M = AudioClientMapping;
     std::vector<std::unique_ptr<M>> hosts, owners;
     AudioRoutingLayout l;
@@ -39,6 +39,10 @@ static bool soakHosts(unsigned n, unsigned count) {
             int b=h.ClientBufferIndex();
             if(b<0) return;
             h.MarkCallbackEntry();
+            if (stallFirst && !i) {
+                // Complete only after the engine has rejected this turn.
+                Sleep(4);
+            }
             std::fill_n(h.Plane(false,b,0),n,(i+1)*0.125f);
             h.MarkCallbackExit(); h.CompleteClientTurn();
         }
@@ -53,11 +57,15 @@ static bool soakHosts(unsigned n, unsigned count) {
             if(out[i][0]==0) all=false;
             else if(out[i][0]!=(i+1)*0.125f) ok=false;
         }
-        if(all) ++good;
+        if (stallFirst) {
+            if (out[0][0] != 0) ok = false;
+            if (out[1][0] == 0.25f) ++good;
+        } else if(all) ++good;
         Sleep(2);
     }
     stop=true;
     for(auto& w:workers) w.join();
+    if (stallFirst) std::printf("stalled first host, second host only: ");
     std::printf("multi %u x %u: %u/256 complete turns\n",count,n,good);
     return ok && good>0;
 }

@@ -568,7 +568,7 @@ void AudioClientMapping::PublishInputs(PlaneTurn turn, LONG64 graphStart) noexce
     const auto issue = graphStart ? stamp() : 0;
     const auto cursor = InterlockedExchangeAdd64(&audio_->engineWriteFrame, planeFrames_) + planeFrames_;
     SignalClient();
-    if (graphStart) timing_ = {graphStart, issue, stamp(), 0, 0, cursor};
+    if (graphStart) timing_ = {graphStart, issue, stamp(), 0, 0, cursor, 0};
 }
 
 void AudioClientMapping::AnnounceSynchronousTurn(bool enabled) noexcept {
@@ -654,43 +654,50 @@ void AudioClientMapping::MarkCallbackEntry() noexcept {
 // Only the engine calls this after PublishInputs. A late host keeps ownership
 // until it completes. Never reissue its half or replay this turn on a graph swap.
 bool AudioClientMapping::FinishSynchronousTurn(PlaneTurn turn, LONG64 deadline) noexcept {
-    InterlockedExchange(&audio_->expired, 1);
-    const auto issued = ReadAcquire64(&audio_->engineWriteFrame);
-    auto result = SyncResult::Invalidated;
-    const auto interval = ReadAcquire64(&shared_->status.qpcFrequency) / 25000; // 40 us
-    auto handoff = timing_.issue + interval;
-    LARGE_INTEGER now{};
     for (;;) {
-        // Poll without repeatedly taking exclusive ownership of the DLL's cache line.
-        const bool done = ReadAcquire64(&audio_->clientWriteFrame) == issued;
-        if (!QueryPerformanceCounter(&now)) break;
+        bool yield = false;
+        const auto status = PollSynchronousTurn(turn, deadline, yield);
+        if (status != Poll::Pending) return status == Poll::Ready;
+        if (yield) SwitchToThread();
+        else YieldProcessor();
+    }
+}
+
+AudioClientMapping::Poll AudioClientMapping::PollSynchronousTurn(
+    PlaneTurn turn, LONG64 deadline, bool& yield) noexcept {
+    const auto issued = ReadAcquire64(&audio_->engineWriteFrame);
+    const bool done = ReadAcquire64(&audio_->clientWriteFrame) == issued;
+    LARGE_INTEGER now{};
+    auto result = SyncResult::Invalidated;
+    if (QueryPerformanceCounter(&now)) {
         if (now.QuadPart >= deadline) {
             result = done ? SyncResult::ObservedLate :
                 ReadAcquire64(&audio_->sampledOutput[0].firstFrame) == issued ?
                     SyncResult::InCallback : SyncResult::BeforeCallback;
-            break;
+        } else if (!done) {
+            if (cooperative_ && timing_.issue) {
+                const auto interval = ReadAcquire64(&shared_->status.qpcFrequency) / 25000; // 40 us
+                if (!timing_.handoff) timing_.handoff = timing_.issue + interval;
+                if (now.QuadPart >= timing_.handoff &&
+                    ReadAcquire64(&audio_->sampledOutput[0].firstFrame) != issued) {
+                    yield = true;
+                    timing_.handoff = now.QuadPart + interval;
+                }
+            }
+            return Poll::Pending;
+        } else if (EngineAttached() && AudioEpoch() == PublishedAudioEpoch() &&
+                   PublishedClientState() == ClientState::Running &&
+                   ReadAcquire64(&audio_->runGeneration) == turn.generation) {
+            result = SyncResult::Ready;
         }
-        if (done) {
-            if (EngineAttached() && AudioEpoch() == PublishedAudioEpoch() &&
-                PublishedClientState() == ClientState::Running &&
-                ReadAcquire64(&audio_->runGeneration) == turn.generation)
-                result = SyncResult::Ready;
-            break;
-        }
-        // PAUSE alone cannot give a runnable client the current logical CPU.
-        // Never extend the absolute cutoff or sleep for a timer tick.
-        if (cooperative_ && timing_.issue && now.QuadPart >= handoff &&
-            ReadAcquire64(&audio_->sampledOutput[0].firstFrame) != issued) {
-            SwitchToThread();
-            handoff = now.QuadPart + interval;
-        } else YieldProcessor();
     }
+    InterlockedExchange(&audio_->expired, 1);
     timing_.deadline = deadline;
     timing_.observed = now.QuadPart;
     syncCounts_[static_cast<unsigned>(result)].fetch_add(1, std::memory_order_relaxed);
-    if (result == SyncResult::Ready) return true;
+    if (result == SyncResult::Ready) return Poll::Ready;
     InterlockedIncrement64(&shared_->outputUnderruns);
-    return false;
+    return Poll::Missed;
 }
 
 int AudioClientMapping::ClientBufferIndex() const noexcept {

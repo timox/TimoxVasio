@@ -102,6 +102,8 @@ public:
         LONG64 generation = 0;
     };
     void AnnounceSynchronousTurn(bool enabled) noexcept;
+    enum class Poll { Pending, Ready, Missed };
+    Poll PollSynchronousTurn(PlaneTurn turn, LONG64 deadline, bool& yield) noexcept;
     bool FinishSynchronousTurn(PlaneTurn turn, LONG64 deadline) noexcept;
     void ReportWorkerPriority(bool critical, bool fallback) noexcept;
     const char* WorkerPriority() const noexcept;
@@ -186,7 +188,7 @@ private:
     void RecordPhase(Phase phase, LONG64 a, LONG64 b, LONG64 deadline) noexcept;
     std::array<PhaseCounters, static_cast<unsigned>(Phase::Count)> phases_{};
     struct TurnTiming {
-        LONG64 start, issue, signalled, observed, deadline, cursor;
+        LONG64 start, issue, signalled, observed, deadline, cursor, handoff;
     } timing_{};
     bool cooperative_ = true;
     HANDLE mapping_ = nullptr;

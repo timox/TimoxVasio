@@ -104,6 +104,7 @@ private:
         std::vector<std::size_t> inputEndpointIndices;
         std::vector<std::size_t> outputEndpointIndices;
         AudioClientMapping::PlaneTurn turn;
+        bool awaiting = false;
         std::vector<float> clientOutput;
         std::vector<float> clientInput;
     };

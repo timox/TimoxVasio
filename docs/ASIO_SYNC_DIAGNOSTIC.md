@@ -1,6 +1,6 @@
 # Diagnostic du mode ASIO synchrone expérimental
 
-Le mode S est optionnel. À 48 kHz et 256 trames, une période dure 5,333 ms. Le moteur accepte la réponse dans le cycle courant jusqu’à la plus petite valeur entre un tiers de période et 1,5 ms, à compter de l’entrée du graphe. Ce délai limite l’acceptation d’une réponse. Windows peut suspendre le moteur plus longtemps. Une réponse arrivée hors délai ne sera pas rejouée.
+Le mode S est optionnel. À 48 kHz et 256 trames, une période dure 5,333 ms. Le moteur accepte la réponse dans le cycle courant jusqu’à la plus petite valeur entre une demi-période et 2,5 ms, à compter de l’entrée du graphe. Le moteur vérifie à tour de rôle toutes les réponses en attente avant de céder le processeur. Les clients partagent une seule échéance. Ce délai limite l’acceptation d’une réponse. Windows peut suspendre le moteur plus longtemps. Une réponse arrivée hors délai ne sera pas rejouée.
 
 ```text
 Entrée du graphe   Publication       DLL voit le bloc     Appel hôte

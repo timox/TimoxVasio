@@ -570,16 +570,33 @@ void AudioRoutingRuntime::ProcessSynchronous(LONG64 start, bool precleared) noex
         }
         mapping.PublishInputs(turn, start);
     }
+    // Check every pending client before yielding. A slow first host must
+    // never consume the observation window of a faster one.
+    using Poll = AudioClientMapping::Poll;
+    unsigned pending = 0;
     for (auto& c : clients_) {
-        auto& mapping = *c.client.mapping;
-        const auto turn = c.turn;
-        if (turn.input < 0) continue;
-        if (mapping.FinishSynchronousTurn(turn, start + syncBudgetTicks_)) {
+        c.awaiting = c.turn.input >= 0;
+        if (c.awaiting) ++pending;
+    }
+    while (pending) {
+        bool yield = false;
+        for (auto& c : clients_) {
+            if (!c.awaiting) continue;
+            auto& mapping = *c.client.mapping;
+            const auto result = mapping.PollSynchronousTurn(c.turn, start + syncBudgetTicks_, yield);
+            if (result == Poll::Pending) continue;
+            c.awaiting = false;
+            --pending;
+            if (result != Poll::Ready) continue;
             for (unsigned i = 0; i < c.outputStride; ++i) {
                 const auto endpoint = c.outputEndpointIndices[i];
                 if (endpoint != static_cast<std::size_t>(-1))
-                    sourceBlocks_[endpoint] = mapping.Plane(false, turn.input, i);
+                    sourceBlocks_[endpoint] = mapping.Plane(false, c.turn.input, i);
             }
+        }
+        if (pending) {
+            if (yield) SwitchToThread();
+            else YieldProcessor();
         }
     }
     for (long i = 0; i < physicalOutputChannels_; ++i)
