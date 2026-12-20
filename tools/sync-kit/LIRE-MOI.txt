@@ -15,10 +15,13 @@ Matrix et les hôtes ASIO. Vérifier les réglages ci-dessous câble débranché
    Aucun autre retour vers la sortie 3. Ne charge pas un autre profil.
    Ces réglages matériels ne sont pas vérifiables par le programme.
 2. Lancer Mesure.cmd, choisir A. Dans TimoxVasio, vérifier SSL ASIO Driver 1
-   à 48 kHz, 256 trames, aucun autre client ou pont, aucune route sur les
+   à 48 kHz, 256 trames, aucun autre client ASIO, aucune route sur les
    ports du test. Garder le même Safe Mode pendant les essais.
-3. Brancher uniquement après vérification. Confirmer dans la console.
-   La sonde contrôle le mode actif et crée deux routes temporaires.
+   La carte Windows peut rester active. Garder son état identique pour A et S.
+3. Confirmer d’abord câble débranché. La sonde crée deux routes temporaires
+   et vérifie le mode à silence numérique. Attendre « Mode valide ».
+   Seulement à cette invite, relier Line Out 3 à Line In 2, saisir O et Entrée.
+   Si le mode est refusé, laisser le câble débranché et conserver le JSON.
    Après mesure, débrancher le câble et quitter complètement TimoxVasio.
    Vérifier après interruption qu’aucune route rtl- ne subsiste.
 4. Recommencer avec S. Conserver les deux JSON (RTL-async et RTL-sync).

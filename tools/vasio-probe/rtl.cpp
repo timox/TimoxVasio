@@ -17,9 +17,11 @@ static AsioSampleConversion::DecodeBlockFn decode;
 static std::atomic<bool> armed{false}, fault{false};
 static std::atomic<int> cursor{0};
 static int frames;
+static std::atomic<unsigned> callbacks{0};
 static void block(long i,ASIOBool) {
     if(i<0||i>1){fault=true; return;}
     auto out=static_cast<uint8_t*>(io[1].buffers[i]);
+    if (!armed) callbacks.fetch_add(1, std::memory_order_relaxed);
     int pos=cursor.load();
     if(!armed||fault||cancel||pos>=length) {encode(out,silence,frames);return;}
     decode(recorded+pos,static_cast<uint8_t*>(io[0].buffers[i]),frames);
@@ -178,12 +180,60 @@ static Json run(const std::string& mode,int n,bool expectSync,Json& diagnostic){
         if(mode=="B"){
             view=AudioClientMapping::OpenEngine(1,GetCurrentProcessId(),48000);
             check(view && view->EngineAttached() && view->PlaneFrames()==n,"Planes inactif. Relancer le moteur avec le lanceur.");
+            const auto deadline=GetTickCount64()+5000;
+            unsigned stable=0;
+            auto last=callbacks.load();
+            while(!cancel && !fault && GetTickCount64()<deadline && stable<5) {
+                MSG msg{};
+                while(PeekMessage(&msg,nullptr,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessage(&msg);}
+                Sleep(50);
+                const auto now=callbacks.load();
+                stable=(last!=now && view->EngineAttached() && view->AudioEpoch()==view->PublishedAudioEpoch() &&
+                        expectSync==view->SynchronousTurnActive()) ? stable+1 : 0;
+                last=now;
+            }
+            const auto epoch=view->AudioEpoch();
+            const auto pre=state();
+            const auto setup=describeAudioSetup(pre,GetCurrentProcessId());
+            diagnostic["otherAsioClients"]=setup.at("otherAsioClients");
+            diagnostic["nativeEnabled"]=pre.value("nativeAudio",Json::object()).value("enabled",false);
+            diagnostic["wasapiCount"]=pre.value("wasapiBridges",Json::array()).size();
+            diagnostic["stableChecks"]=stable;
             const bool synchronous=view->SynchronousTurnActive();
             result["transport"]=synchronous?"sync":"async";
             std::cout<<"Mode effectif : "<<result.at("transport")<<std::endl;
             diagnostic["transport"]=result.at("transport");
             diagnostic["before"]=syncSnapshot();
             check(synchronous==expectSync,"Mode inattendu. Mesure annulee avant emission.");
+            check(stable==5 && !cancel && !fault && setup.at("otherAsioClients")==0,
+                  "Client ou mode instable. Garder le jack debranche.");
+            const auto& engine=pre.at("engine");
+            check(engine.at("sampleRate")==48000 && engine.at("bufferFrames")==256 &&
+                  setup.at("physicalInterface").at("name")=="SSL ASIO Driver 1","Verifier le moteur SSL.");
+            const auto prefix="physical:"+engine.at("physicalDriverId").get<std::string>()+":";
+            int ins=0,outs=0;
+            for(const auto& route:pre.at("configuredRoutes")) {
+                if(route.at("destinationEndpointId")==prefix+"output:3") {
+                    check(route.at("id")==tag,"Sortie 3 occupee."); ++outs;
+                }
+                if(route.at("sourceEndpointId")==prefix+"input:2") {
+                    check(route.at("id")==tag+"-in","Entree 2 occupee."); ++ins;
+                }
+            }
+            check(ins==1 && outs==1,"Routes de mesure absentes.");
+            std::cout<<"Mode valide. Ecoutes coupees, LINE 2, gain mini, 48V off, aucun retour 2 vers 3."<<std::endl
+                     <<"Si tout est verifie, brancher Line Out 3 vers Line In 2. Pret ? O puis Entree : "<<std::flush;
+            std::string answer;
+            std::getline(std::cin,answer);
+            check(answer=="O" || answer=="o","Annule sans emission.");
+            const auto live=state();
+            check(!cancel && !fault && live.at("configurationRevision")==pre.at("configurationRevision") &&
+                  live.at("configuredRoutes")==pre.at("configuredRoutes") &&
+                  describeAudioSetup(live,GetCurrentProcessId()).at("otherAsioClients")==0 &&
+                  view->EngineAttached() && view->AudioEpoch()==epoch && view->PublishedAudioEpoch()==epoch &&
+                  view->SynchronousTurnActive()==expectSync,"Configuration modifiee. Debrancher le jack.");
+            diagnostic["before"]=syncSnapshot();
+            if(driver->getLatencies(&in,&out)==ASE_OK)result["reportedFrames"]=in+out;
             underruns=view->ClientOutputUnderruns();
             overruns=view->ClientInputOverruns();
         }
