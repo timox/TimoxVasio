@@ -27,7 +27,7 @@ for k, path in [("driver",r"Steinberg\VirtualASIO\1.2.9\TimoxVasio.dll"),("engin
 checks.append("echo Alpha.4 verifiee. Mode demande = %mode%")
 launcher.write_bytes(s.replace('start "" "%app%"','\n'.join(checks)+'\nstart "" "%app%"').replace('\n','\r\n').encode('ascii'))
 shortcut=launcher.read_text(encoding="ascii")
-shortcut=shortcut[:shortcut.index("choice /C ASQ")]+'set "mode=sync"\n'+shortcut[shortcut.index('set "TIMOX_ASIO_PLANES=1"'):]
+shortcut=shortcut[:shortcut.index("choice /C ASQ")]+'set "mode=sync"\n'+shortcut[shortcut.index('set "TIMOX_ASIO_SPIN_ONLY="'):]
 assert 'set "TIMOX_ASIO_SPIN_ONLY="' in shortcut and 'Alpha.4' in shortcut
 (kit/"Test-S.cmd").write_bytes(shortcut.replace("Mesure.cmd","Test-S.cmd").replace("\n","\r\n").encode("ascii"))
 (kit/"Diagnostic.html").write_bytes(Path("tools/alpha4/Diagnostic.html").read_bytes())
