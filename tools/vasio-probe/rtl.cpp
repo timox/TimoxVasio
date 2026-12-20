@@ -1,4 +1,5 @@
 #include "series_engine.h"
+#include "audio_transport.h"
 #include "asiolist.h"
 #include "iasiodrv.h"
 #include "asio_sample_conversion.h"
@@ -111,7 +112,7 @@ static int matrixFrames(long preferred){
           "Matrix : choisir 128, 256, 512 ou 64 trames sur le maitre SSL.");
     return static_cast<int>(preferred);
 }
-static Json run(const std::string& mode,int n){
+static Json run(const std::string& mode,int n,bool expectSync){
     const bool direct=mode=="A",ci=mode=="ci",matrix=mode=="C";
     AsioDriverList list; int idx=-1;
     std::string name=direct?"SSL ASIO Driver 1":matrix?"VB-Matrix VASIO-8":"TimoxVasio";
@@ -161,12 +162,31 @@ static Json run(const std::string& mode,int n){
                 result["reportedBeforeStartFrames"]=result.at("reportedFrames");
             result["reportedFrames"]=in+out;
         }
+        std::unique_ptr<AudioClientMapping> view;
+        std::uint64_t underruns=0, overruns=0;
+        if(mode=="B"){
+            view=AudioClientMapping::OpenEngine(1,GetCurrentProcessId(),48000);
+            check(view && view->EngineAttached() && view->PlaneFrames()==n,"Planes inactif. Relancer le moteur avec le lanceur.");
+            const bool synchronous=view->SynchronousTurnActive();
+            result["transport"]=synchronous?"sync":"async";
+            std::cout<<"Mode effectif : "<<result.at("transport")<<std::endl;
+            check(synchronous==expectSync,"Mode inattendu. Quitter completement le moteur avant de changer de mode.");
+            underruns=view->ClientOutputUnderruns();
+            overruns=view->ClientInputOverruns();
+        }
         armed=true;
         auto start=GetTickCount64();
         while(cursor<length&&!cancel&&!fault&&GetTickCount64()-start<8000){
             MSG msg{};
             while(PeekMessage(&msg,nullptr,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessage(&msg);}
             Sleep(5);
+        }
+        if(view) {
+            result["missedOutputs"]=view->ClientOutputUnderruns()-underruns;
+            result["missedInputs"]=view->ClientInputOverruns()-overruns;
+            check(view->EngineAttached() && view->AudioEpoch()==view->PublishedAudioEpoch() &&
+                  expectSync==view->SynchronousTurnActive(),"Changement de transport");
+            std::cout<<"Sorties manquees : "<<result.at("missedOutputs")<<std::endl;
         }
         check(!fault,"Niveau trop fort ou reinitialisation ASIO");
         check(cursor>=length&&!cancel,"Test interrompu ou incomplet");
@@ -195,7 +215,9 @@ int main(int argc,char** argv) try {
         return 0;
     }
     check(argc==3&&std::string(argv[2])=="line3-2","Utiliser le lanceur.");
-    std::string mode=argv[1];
+    const std::string request=argv[1];
+    check(request=="sync" || request=="async","Utiliser Mesure.cmd");
+    std::string mode="B";
     bool ci=mode=="ci",timox=ci||mode=="B";
     check(timox||mode=="A"||mode=="C","Mode inconnu");
     check(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)>=0,"COM");
@@ -209,26 +231,26 @@ int main(int argc,char** argv) try {
             auto p="physical:"+initial.at("physicalDriverId").get<std::string>()+":";
             for(auto& x:s.at("configuredRoutes"))check(x.at("destinationEndpointId")!=p+"output:3"&&x.at("sourceEndpointId")!=p+"input:2","Liberer entree 2 et sortie 3");
         }
+        check(initial.at("bufferFrames")==256,"Choisir 256 trames avant de brancher le cable.");
         std::cout<<"Tampon initial : "<<initial.at("bufferFrames")<<std::endl;
     }
-    std::string path="RTL-"+mode+"-"+std::to_string(GetTickCount64())+".json";
-    Json report={{"mode",mode},{"runs",Json::array()}};
+    std::string path="RTL-"+request+"-"+std::to_string(GetTickCount64())+".json";
+    Json report={{"requested",request},{"mode",mode},{"runs",Json::array()}};
     bool ok=true;
     // VASIO follows the Matrix master. Never change its buffer or routes.
-    const std::vector<int> sizes=mode=="C"?std::vector<int>{0}:std::vector<int>{512,256,128,64};
+    const std::vector<int> sizes{256};
     for(int n:sizes){
         if(cancel){ok=false;break;}
         try{
             if(n)std::cout<<n<<" trames..."<<std::endl;
-            if(timox)setFrames(initial,n);
-            auto r=run(mode,n);
+
+            auto r=run(mode,n,request=="sync");
             report["runs"].push_back(r);
             check(r.contains("medianMs"),"Retour trop faible ou absent. Verifier Line 3 et entree 2.");
             std::cout<<r.at("medianMs")<<" ms ("<<r.at("valid")<<"/12)"<<std::endl;
         }catch(const std::exception& ex){report["error"]=ex.what();std::cerr<<ex.what()<<std::endl;ok=false;break;}
     }
-    if(timox)try{setFrames(initial,initial.at("bufferFrames").get<int>());report["restoredBuffer"]=true;}
-    catch(...){ok=false;report["restoredBuffer"]=false;std::cerr<<"Verifier le tampon initial dans Clock."<<std::endl;}
+
     std::ofstream file(path);file<<report.dump(2)<<std::endl;check(file.good(),"Ecriture impossible");
     std::cout<<path<<std::endl;
     CoUninitialize();return ok?0:1;

@@ -558,6 +558,11 @@ void AudioClientMapping::PublishInputs(PlaneTurn turn) noexcept {
     SignalClient();
 }
 
+bool AudioClientMapping::SynchronousTurnActive() const noexcept {
+    return PlaneFrames() && AudioEpoch() && AudioEpoch()==PublishedAudioEpoch() &&
+        AudioEpoch()==static_cast<std::uint64_t>(InterlockedCompareExchange64(&shared_->synchronousEpoch,0,0));
+}
+
 void AudioClientMapping::AnnounceSynchronousTurn(bool enabled) noexcept {
     const auto epoch = enabled ? static_cast<LONG64>(AudioEpoch()) : 0;
     if (InterlockedCompareExchange64(&shared_->synchronousEpoch, 0, 0) != epoch)

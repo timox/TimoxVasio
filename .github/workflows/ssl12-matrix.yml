@@ -2,7 +2,7 @@ name: SSL 12 ASIO comparison
 on:
   workflow_dispatch:
   push:
-    branches: [test/matrix-ssl12]
+    branches: [test/sync-kit]
 permissions:
   contents: read
 jobs:
@@ -21,13 +21,13 @@ jobs:
           build/Release/ssl-rtl.exe selftest
           build/Release/vasio-probe.exe list --output drivers.json
           mkdir kit
-          cp build/Release/{ssl-rtl,vasio-probe}.exe tools/vasio-probe/thresholds.json kit/
-          cp docs/ssl12-rtl/{*.cmd,Comparer.html,LIRE-MOI.txt} kit/
+          cp build/Release/ssl-rtl.exe kit/
+          cp tools/sync-kit/* kit/
           cp --parents LICENSE asiosdk/LICENSE.txt vendor/nlohmann/LICENSE.MIT vendor/cpp-httplib/LICENSE kit/
           echo "https://github.com/timox/TimoxVasio/tree/$GITHUB_SHA" > kit/SOURCE.txt
           cd kit
           sha256sum *.exe > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: SSL12-ABC
+          name: SSL12-Sync-256
           path: kit/

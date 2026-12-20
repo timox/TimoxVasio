@@ -1,0 +1,27 @@
+SSL 12 — essai mono de TimoxVasio 1.5.19-alpha.1 uniquement, sonde à −36 dBFS.
+Installer le Setup complet. Fermer complètement TimoxVasio, moteur compris,
+Matrix et les hôtes ASIO. Vérifier les réglages ci-dessous câble débranché.
+1. Câble débranché, ferme les applications audio. Coupe enceintes et casques.
+   Dans SSL 360°, active LINE sur Analogue 2, coupe 48 V et mets le gain au minimum.
+   Coupe l’envoi Analogue 2 vers LINE 3 et mets-le au minimum.
+   Dans PLAYBACK RTNS, règle PLAYBACK 3-4 sur DIR vers LINE 3-4.
+   Laisse INST 2 en façade libre. Loopback Source sur None.
+   Réserve la sortie 3 au test. Débranche toute enceinte de cette sortie.
+   Note les réglages initiaux. Dans Settings > Monitor Control Assignment,
+   décocher Line Output 3 la libère du bouton de volume et peut envoyer le
+   plein niveau. Ne le fais que sortie 3 débranchée et écoutes coupées.
+   Décoche uniquement Line Output 3. Sur Line 3 Bus, désactive Follow Mix 1-2
+   et CUT, puis règle son fader à 0 dB. Ne modifie pas le master Monitor.
+   Aucun autre retour vers la sortie 3. Ne charge pas un autre profil.
+   Ces réglages matériels ne sont pas vérifiables par le programme.
+2. Lancer Mesure.cmd, choisir A. Dans TimoxVasio, vérifier SSL ASIO Driver 1
+   à 48 kHz, 256 trames, aucun autre client ou pont, aucune route sur les
+   ports du test. Garder le même Safe Mode pendant les essais.
+3. Brancher uniquement après vérification. Confirmer dans la console.
+   La sonde contrôle le mode actif et crée deux routes temporaires.
+   Après mesure, débrancher le câble et quitter complètement TimoxVasio.
+   Vérifier après interruption qu’aucune route rtl- ne subsiste.
+4. Recommencer avec S. Conserver les deux JSON (RTL-async et RTL-sync).
+   Les compteurs de blocs manqués couvrent la fenêtre de capture.
+   Pour une série plus longue, alterner les modes sur plusieurs redémarrages.
+   Les variables sont locales. Un lancement normal revient au mode par défaut.

@@ -97,6 +97,7 @@ public:
         int input = -1, output = -1;
         LONG64 generation = 0;
     };
+    bool SynchronousTurnActive() const noexcept;
     void AnnounceSynchronousTurn(bool enabled) noexcept;
     bool FinishSynchronousTurn(PlaneTurn turn, LONG64 deadline) noexcept;
     PlaneTurn BeginEngineTurn() noexcept;
