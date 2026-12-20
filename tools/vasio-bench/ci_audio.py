@@ -51,7 +51,7 @@ try:
             for n, sizes in enumerate(["64,128,256,512", "512,256,128,64", "128,512,64,256"], 1):
                 output = Path(f"results/run-{n}.json")
                 result = subprocess.run(["build/Release/vasio-bench.exe", "--buffers", sizes,
-                                         "--seconds", "20", "--output", output], timeout=200)
+                                         "--seconds", "20", "--output", output], timeout=200, check=True)
                 report = json.loads(output.read_text(encoding="utf-8-sig"))
                 if not report.get("restored") or len(report["runs"]) != 4 or any(
                         not run.get("latency", {}).get("measured") for run in report["runs"]):
