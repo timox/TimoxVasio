@@ -122,6 +122,9 @@ test('virtual sound card shows a Windows block whose microphone accepts a graph 
             .toEqual(['native:windows:input:1', 'native:windows:input:2']);
         expect(node.textContent).toContain('→ Micro des applis L');
         expect(node.textContent).toContain('Son des applis L');
+        await chooseContextAction(node, 'TimoxVasio virtual sound card…');
+        const cardDialog = getByRole(document.body, 'dialog', { name: 'TimoxVasio virtual sound card' });
+        await act(async () => Simulate.click(button(cardDialog, 'Close')));
         expect([...node.querySelectorAll('.patchbay-port-heading')].map(item => item.textContent))
             .toEqual(['Sorties vers Windows', 'Entrées depuis Windows']);
         await chooseContextAction(getByRole(container, 'region', { name: 'Graphical connections' }), 'Add signal generator');
