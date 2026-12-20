@@ -108,20 +108,6 @@ bool checkDormantMetadata(httplib::Client& client,
 }
 
 int wmain(int argc, wchar_t** argv) {
-    std::set_terminate([] {
-        if (auto failure = std::current_exception()) {
-            try { std::rethrow_exception(failure); }
-            catch (const std::exception& e) { std::fprintf(stderr, "API test exception: %s\n", e.what()); }
-            catch (...) { std::fputs("Unknown API test exception\n", stderr); }
-        }
-        ExitProcess(1);
-    });
-    SetUnhandledExceptionFilter([](EXCEPTION_POINTERS* info) -> LONG {
-        const auto address = reinterpret_cast<std::uintptr_t>(info->ExceptionRecord->ExceptionAddress);
-        const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
-        std::fprintf(stderr, "API test exception %lx at RVA %llx\n", info->ExceptionRecord->ExceptionCode, static_cast<unsigned long long>(address - base));
-        return EXCEPTION_EXECUTE_HANDLER;
-    });
 #ifndef TIMOX_ISOLATED_API_TESTS
     if (LiveTimoxEngineRunning()) {
         std::fputs("SKIP: a TimoxVasio engine is running; this test would detach its live clients.\n", stderr);
@@ -381,13 +367,15 @@ int wmain(int argc, wchar_t** argv) {
             "engine.start is acknowledged after audio stop") && passed;
         passed = require(!stopRequested.load(), "engine.stop does not shut down the API process") && passed;
         const auto clockCommand = [&](const nlohmann::json& request) {
-            if (!websocket.send(request.dump())) return nlohmann::json{};
+            if (!websocket.send(request.dump())) { passed=false; return nlohmann::json::object(); }
             for (int attempt = 0; attempt < 30; ++attempt) {
                 if (websocket.read(websocketMessage) != httplib::ws::Text) break;
                 const auto reply = nlohmann::json::parse(websocketMessage);
                 if (reply.value("id", std::string{}) == request["id"].get<std::string>()) return reply;
             }
-            return nlohmann::json{};
+            std::fprintf(stderr,"No reply to %s after 30 frames or read timeout\n",request.at("id").dump().c_str());
+            passed=false;
+            return nlohmann::json::object();
         };
         auto routingReport = nlohmann::json{
             {"clientId", "scmixer"}, {"processId", GetCurrentProcessId()},
@@ -455,7 +443,6 @@ int wmain(int argc, wchar_t** argv) {
                 if (routingWebSocket.is_open()) {
                     for (int event = 0; event < 6; ++event) routingWebSocket.read(websocketMessage);
                     const auto routingCommand = [&](const nlohmann::json& request, bool* changedEvent = nullptr) {
-                        std::fprintf(stderr, "API request %s\n", request.at("id").get<std::string>().c_str());
                         if (!routingWebSocket.send(request.dump())) return nlohmann::json{};
                         nlohmann::json response;
                         for (int attempt = 0; attempt < 30; ++attempt) {
@@ -535,9 +522,7 @@ int wmain(int argc, wchar_t** argv) {
                         }
                         auto reply = routingCommand({{"id", "resize-" + std::to_string(highest)},
                             {"command", "client.routing.publish"}, {"payload", managed}});
-                        std::fprintf(stderr, "ASIO resize reply %s\n", reply.dump().c_str());
                         const auto updated = clientMetadata();
-                        std::fprintf(stderr, "ASIO state %s\n", updated.dump().c_str());
                         const auto wanted = highest ? nlohmann::json::array({highest-1, highest}) : nlohmann::json::array();
                         passed = require(reply.value("success", false) &&
                             updated.at("publishedInputs") == wanted &&
@@ -759,6 +744,7 @@ int wmain(int argc, wchar_t** argv) {
                         CloseHandle(pluginProcess.hThread);
                         CloseHandle(pluginProcess.hProcess);
                     }
+                    try {
                     const auto beforeResponse = client.Get("/api/v1/state");
                     const auto before = nlohmann::json::parse(beforeResponse->body);
                     const auto dest = "virtual:TimoxVasio:" + std::to_string(routingProcess.dwProcessId) + "@" +
@@ -786,6 +772,10 @@ int wmain(int argc, wchar_t** argv) {
                     if (!activeRoute) std::fprintf(stderr, "vclient apply reply: %s\n", applied.dump().c_str());
                     passed = require(activeRoute, "vclient cable is saved and active at the attached PID after apply") && passed;
                     if (activeRoute) std::puts("PASS: vclient configuration applied, saved and active.");
+                    } catch (const std::exception& e) {
+                        std::fprintf(stderr, "client-apply: %s\n", e.what());
+                        passed = false;
+                    }
                     routingWebSocket.close();
                     bool cleared = false;
                     for (int attempt = 0; attempt < 40 && !cleared; ++attempt) {
