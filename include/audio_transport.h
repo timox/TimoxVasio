@@ -15,6 +15,12 @@ public:
     // Engine process only. Does not change the DLL or shared memory ABI.
     enum class Mode { Startup, Async, Sync };
     inline static std::atomic<Mode> requestedMode{Mode::Startup};
+    static bool SyncRequested(Mode mode) noexcept {
+        if (mode != Mode::Startup) return mode == Mode::Sync;
+        wchar_t value[2]{};
+        return GetEnvironmentVariableW(L"TIMOX_ASIO_PLANES", value, 2) == 1 && value[0] == L'1' &&
+               GetEnvironmentVariableW(L"TIMOX_ASIO_SYNC", value, 2) == 1 && value[0] == L'1';
+    }
     static constexpr std::uint32_t kChannelCount = 256;
     static constexpr std::uint32_t kRingCapacityFrames = 16384;
     static constexpr std::size_t kChannelMaskWords = kChannelCount / 64;

@@ -428,8 +428,7 @@ std::unique_ptr<AudioRoutingRuntime> AudioRoutingRuntime::Create(AudioRoutingLay
     if (layout.physicalAsioClock && !runtime->clients_.empty() &&
         runtime->clients_.size() <= (multi ? 4u : 1u) &&
         layout.clients.size() == runtime->clients_.size() &&
-        (selected || (mode == AudioClientMapping::Mode::Startup &&
-            GetEnvironmentVariableW(L"TIMOX_ASIO_SYNC", opt, 2) == 1 && opt[0] == L'1'))) {
+        AudioClientMapping::SyncRequested(mode)) {
 
         const bool simple = std::all_of(layout.routes.begin(), layout.routes.end(), [](const AudioRoute& r) {
             return r.sourceEndpointId.rfind("virtual:", 0) != 0 ||
