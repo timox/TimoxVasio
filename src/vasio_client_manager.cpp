@@ -119,7 +119,11 @@ std::vector<VasioClientSnapshot> VasioClientManager::GetClientSnapshots() const 
     std::lock_guard<std::mutex> lock(mutex_);
     std::vector<VasioClientSnapshot> result;
     result.reserve(clients_.size());
-    for (const auto& client : clients_) result.push_back({client.info, client.mapping});
+    for (const auto& client : clients_) {
+        const auto key = std::make_pair(client.info.processId, client.control->ProcessCreationTime());
+        result.push_back({client.info, client.mapping, reserved_.count(key) ? PortAllocation::Reserved :
+            overrides_.count(key) ? PortAllocation::Explicit : PortAllocation::Default});
+    }
     return result;
 }
 
@@ -252,6 +256,7 @@ void VasioClientManager::ClearClientChannels(const ClientIdentity& identity) {
 
 // Under mutex_: the process ended; its override goes with it.
 void VasioClientManager::EndLocked(const EndedVasioClient& client) {
+    reserved_.erase({client.identity.pid, client.identity.processStart});
     overrides_.erase({client.identity.pid, client.identity.processStart});
     ended_.push_back(client);
 }
@@ -356,8 +361,10 @@ void VasioClientManager::Scan() {
                     const auto start = processCreationTime(parent);
                     if (!start || start > born) break;
                     if (_wcsicmp(entry->szExeFile, L"sclang.exe") == 0) {
-                        if (auto reserved = TakePreparedLocked(parent, start, born))
+                        if (auto reserved = TakePreparedLocked(parent, start, born)) {
+                            reserved_.insert({key.second, childStart});
                             overrides_[{key.second, childStart}] = *reserved;
+                        }
                         break;
                     }
                     if (_wcsicmp(entry->szExeFile, L"cmd.exe") != 0) break;
@@ -376,7 +383,9 @@ void VasioClientManager::Scan() {
             clients_.push_back({{key.first, key.second, std::move(processName)},
                 control, control});
             WatchExit(clients_.back());
-            events.lines.push_back("Client added: " + describeClient(clients_.back().info) + " (client mapping found)");
+            events.lines.push_back("Client added: " + describeClient(clients_.back().info) +
+                (reserved_.count({key.second, childStart}) ? " ASIO reserved " : " ASIO announced ") +
+                std::to_string(counts.first) + " in / " + std::to_string(counts.second) + " out");
         }
         // OpenEngine returns an independent view of the newly published immutable epoch.
         for (auto& client : clients_) {
@@ -412,6 +421,28 @@ void VasioClientManager::Scan() {
     // released the driver, which publishes Detached and signals the change.
     std::lock_guard<std::mutex> lock(mutex_);
     if (shutdownReserved_) return;
+    for (auto& client : clients_) {
+        const auto resets = client.control->ResetRequestCount();
+        const auto epoch = client.mapping->AudioEpoch();
+        if (resets != client.loggedResets) {
+            client.loggedResets = resets;
+            events.lines.push_back(describeClient(client.info) + " ASIO kAsioResetRequest dispatched, total " +
+                std::to_string(resets));
+        }
+        if (epoch == client.loggedEpoch) continue;
+        AudioClientMapping::ChannelMask inputs{}, outputs{};
+        if (!client.mapping->GetActiveChannels(inputs, outputs)) continue;
+        client.loggedEpoch = epoch;
+        const auto counts = client.control->AnnouncedChannels();
+        const auto opened = [](const AudioClientMapping::ChannelMask& mask) {
+            unsigned n = 0;
+            for (auto word : mask) for (; word; word &= word - 1) ++n;
+            return std::to_string(n);
+        };
+        events.lines.push_back(describeClient(client.info) + " ASIO buffers open/announced: inputs " +
+            opened(inputs) + "/" + std::to_string(counts.first) + ", outputs " + opened(outputs) + "/" +
+            std::to_string(counts.second) + ", epoch " + std::to_string(epoch));
+    }
     clients_.erase(std::remove_if(clients_.begin(), clients_.end(), [&](Client& client) {
         const bool running = std::any_of(processes.begin(), processes.end(), [&](const auto& entry) {
             return entry.th32ProcessID == client.info.processId;

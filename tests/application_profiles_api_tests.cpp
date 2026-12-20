@@ -507,6 +507,27 @@ int wmain(int argc, wchar_t** argv) {
                             reports[0]["routes"].size() == 2 && reports[0]["routes"][1]["outputId"] == "cue",
                             "state retains the SCMixer source, master/cue buses and internal routes") && passed;
                     } else passed = false;
+                    auto managed = routingReport;
+                    managed["manageInputs"] = true;
+                    managed["processStart"] = metadata["processStart"];
+                    for (unsigned highest : {16u, 10u, 0u}) {
+                        managed["revision"] = 20u - highest;
+                        if (highest) managed["sources"][0]["inputChannels"] = {highest-1, highest};
+                        else {
+                            managed["sources"] = nlohmann::json::array();
+                            managed["routes"] = nlohmann::json::array();
+                        }
+                        auto reply = routingCommand({{"id", "resize-" + std::to_string(highest)},
+                            {"command", "client.routing.publish"}, {"payload", managed}});
+                        const auto updated = clientMetadata();
+                        const auto wanted = highest ? nlohmann::json::array({highest-1, highest}) : nlohmann::json::array();
+                        passed = require(reply.value("success", false) &&
+                            updated.at("publishedInputs") == wanted &&
+                            updated.at("announcedInputChannels") == (highest ? highest : 1u) &&
+                            updated.at("missingInputs") == (highest == 16 ? wanted : nlohmann::json::array()) &&
+                            updated.at("inputChannels") == nlohmann::json::array({9,10}),
+                            "publication grows and shrinks without claiming the host opened missing buffers") && passed;
+                    }
                     for (const int count : {128, 256, 257}) {
                         auto capacityReport = routingReport;
                         capacityReport["revision"] = count + 10;

@@ -502,3 +502,11 @@ Avant que le pilote interroge le moteur, SCMixer envoie sur le WebSocket une dem
 La réponse de succès contient `result.accepted`, `result.inputs` et `result.outputs`. Chaque nombre de canaux doit être entier entre 1 et 256. Une demande invalide produit `INVALID_CLIENT_ROUTING`. L’association utilise le PID et la date de création du lanceur. Elle est consommée au premier attachement de son scsynth, direct ou via cmd.exe. Une demande ultérieure pour le même lanceur remplace la précédente avant consommation. Aucun profil ni réglage global ne change.
 
 Après ouverture, `client.routing.publish` déclare les paires et sorties. Le client vérifie sa révision dans `clientRoutings` et les canaux effectivement ouverts dans `virtualDrivers`. L’acquittement de la préparation ne confirme pas le démarrage audio.
+
+### Publication complète des entrées ASIO
+
+Si la réponse de `client.routing.prepare` contient `manageInputs: true`, le client peut envoyer `manageInputs: true` dans `client.routing.publish`, avec le PID et `processStart`, sans `attachment` ni `cables`. La liste des sources remplace la précédente. Une liste vide retire toutes les entrées publiées. Pour une instance préparée, le graphe suit les affectations sans réduire la réserve ASIO. Une entrée déjà câblée reste accessible pour retirer le câble.
+
+Hors réserve, une publication qui demande la gestion ajuste le nombre annoncé au dernier numéro demandé (minimum technique de 1). Les sorties restent inchangées. Le pilote en activité peut demander une réinitialisation ASIO. Seule l’application peut rouvrir les buffers. Les publications classiques sans cette option restent descriptives.
+
+L’acquittement valide la publication. Lire ensuite `GET /api/v1/state` puis suivre `devices.changed` pour la même instance. Dans `virtualDrivers[].clients[]`, `publishedInputs` indique les numéros publiés en gestion automatique, `inputChannels` et `outputChannels` les buffers ouverts, `missingInputs` et `missingOutputs` les canaux attendus qui ne sont pas ouverts. Contrôler aussi la révision du rapport, l’état audio et la progression des callbacks. Les écarts et leur résolution sont journalisés dans la catégorie clients.

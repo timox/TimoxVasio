@@ -663,6 +663,8 @@ struct ControlApiServer::Impl {
         std::uint64_t processStart = 0;
     };
     mutable std::mutex clientRoutingMutex;
+    mutable std::mutex allocationLogMutex;
+    mutable std::map<std::pair<std::uint32_t, std::uint64_t>, std::string> allocationIssues;
     // Serialises publications from the stale check to the store, so a publication accepted by the
     // check cannot become stale before it is stored, whatever AddConnections takes in between.
     std::mutex publishMutex;
@@ -1136,6 +1138,8 @@ struct ControlApiServer::Impl {
             const auto announced = client.mapping->AnnouncedChannels();
             Json inputPorts = Json::array(), outputPorts = Json::array();
             bool timoxAware = false;
+            std::set<unsigned> requestedInputs, requestedOutputs;
+            bool managedInputs = client.allocation == PortAllocation::Reserved;
             if (includePortMetadata) {
                 std::lock_guard<std::mutex> lock(clientRoutingMutex);
                 const auto identity = std::to_string(client.info.processId) + "@" + processStart;
@@ -1147,6 +1151,13 @@ struct ControlApiServer::Impl {
                         routing.processStart == client.mapping->ProcessCreationTime()) reports.push_back(&routing.payload);
                 }
                 timoxAware = !reports.empty();
+                for (const auto* report : reports) {
+                    managedInputs |= report->value("manageInputs", false);
+                    for (const auto& source : report->at("sources"))
+                        for (const auto& ch : source.at("inputChannels")) requestedInputs.insert(ch.get<unsigned>());
+                    for (const auto& output : report->at("outputs"))
+                        for (const auto& ch : output.at("outputChannels")) requestedOutputs.insert(ch.get<unsigned>());
+                }
                 const auto ports = [&](bool input, long count, Json& result) {
                     const std::string direction = input ? "input" : "output";
                     for (long channel = 1; channel <= count && channel <= static_cast<long>(AudioClientMapping::kChannelCount); ++channel) {
@@ -1267,10 +1278,54 @@ struct ControlApiServer::Impl {
                 {"inputChannels", std::move(inputChannels)},
                 {"outputChannels", std::move(outputChannels)},
                 // What the engine announces to this process (its own counts or the default): what profiles compare.
+                {"channelAllocation", client.allocation == PortAllocation::Reserved ? "reserved" :
+                    client.allocation == PortAllocation::Explicit ? "explicit" : "default"},
                 {"announcedInputChannels", announced.first},
                 {"announcedOutputChannels", announced.second},
                 {"timoxAware", timoxAware}, {"inputPorts", std::move(inputPorts)}, {"outputPorts", std::move(outputPorts)},
                 {"activity", std::move(activity)}});
+            if (includePortMetadata) {
+                auto& row = clientArray.back();
+                if (managedInputs) row["publishedInputs"] = requestedInputs;
+                const auto missing = [](const std::set<unsigned>& wanted, const AudioClientMapping::ChannelMask& mask) {
+                    Json closed = Json::array();
+                    for (auto channel : wanted) {
+                        const auto i = channel - 1;
+                        if (!(mask[i / 64] & (std::uint64_t{1} << (i % 64)))) closed.push_back(channel);
+                    }
+                    return closed;
+                };
+                if (client.allocation == PortAllocation::Explicit && !managedInputs && !timoxAware) {
+                    for (long i=1; i<=announced.first; ++i) requestedInputs.insert(i);
+                    for (long i=1; i<=announced.second; ++i) requestedOutputs.insert(i);
+                }
+                const auto ins = missing(requestedInputs, activeInputs);
+                const auto outs = missing(requestedOutputs, activeOutputs);
+                row["missingInputs"] = ins;
+                row["missingOutputs"] = outs;
+                const auto key = std::make_pair(client.info.processId, client.mapping->ProcessCreationTime());
+                const auto problem = ins.empty() && outs.empty() ? std::string{} :
+                    "inputs " + ins.dump() + " outputs " + outs.dump();
+                bool changed = false;
+                {
+                    std::lock_guard<std::mutex> lock(allocationLogMutex);
+                    if (problem.empty()) changed = allocationIssues.erase(key) != 0;
+                    else if (allocationIssues[key] != problem) {
+                        allocationIssues[key] = problem;
+                        changed = true;
+                    }
+                }
+                if (changed) diagnostics.Write(problem.empty() ? EngineDiagnostics::Level::Info :
+                    EngineDiagnostics::Level::Warning, "clients", utf8(client.info.processName) + " pid " + std::to_string(client.info.processId) +
+                    (problem.empty() ? " ASIO allocation issue cleared" : " ASIO channels not open: " + problem));
+            }
+        }
+        if (includePortMetadata) {
+            std::lock_guard<std::mutex> lock(allocationLogMutex);
+            for (auto it = allocationIssues.begin(); it != allocationIssues.end();) {
+                if (!activePids.count(it->first.first)) it = allocationIssues.erase(it);
+                else ++it;
+            }
         }
         processCpu.Retain(activePids);
         Json rate = state.sampleRate ? Json(*state.sampleRate) : Json(nullptr);
@@ -1770,8 +1825,10 @@ struct ControlApiServer::Impl {
             if (lang == table.end() || _stricmp(lang->second.name.c_str(), "sclang.exe") != 0 ||
                 !clients.PrepareScsynth(pid, {p["inputs"].get<std::uint32_t>(), p["outputs"].get<std::uint32_t>()}))
                 return invalid();
+            diagnostics.Write(EngineDiagnostics::Level::Info, "clients", "ASIO preparation sclang pid " +
+                std::to_string(pid) + " inputs " + p["inputs"].dump() + " outputs " + p["outputs"].dump());
             return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true},
-                {"inputs", p["inputs"]}, {"outputs", p["outputs"]}}}};
+                {"inputs", p["inputs"]}, {"outputs", p["outputs"]}, {"manageInputs", true}}}};
         }
         if (request["command"] == "client.routing.publish") {
             if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object())
@@ -1826,12 +1883,14 @@ struct ControlApiServer::Impl {
                     return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid host attachment", "validate");
             }
             if (payload.size() != 7u + payload.contains("processStart") + payload.contains("attachment") + payload.contains("displayName") +
-                    payload.contains("cables") ||
+                    payload.contains("cables") + payload.contains("manageInputs") ||
+                (payload.contains("manageInputs") && (!payload["manageInputs"].is_boolean() ||
+                    !payload.contains("processStart") || payload.contains("attachment") || payload.contains("cables"))) ||
                 (payload.contains("displayName") && !stringField(payload, "displayName", 260)) || !stringField(payload, "clientId", 128) ||
                 !unsignedField(payload, "processId") || payload["processId"].get<std::uint64_t>() == 0 ||
                 payload["processId"].get<std::uint64_t>() > UINT32_MAX || !stringField(payload, "processName", 260) || (payload.contains("processStart") && !stringField(payload, "processStart", 32)) ||
                 !unsignedField(payload, "revision") || !payload.contains("sources") || !payload["sources"].is_array() ||
-                payload["sources"].empty() || payload["sources"].size() > 256 || !payload.contains("outputs") ||
+                (payload["sources"].empty() && !payload.value("manageInputs", false)) || payload["sources"].size() > 256 || !payload.contains("outputs") ||
                 !payload["outputs"].is_array() || payload["outputs"].empty() || payload["outputs"].size() > 64 ||
                 !payload.contains("routes") || !payload["routes"].is_array() || payload["routes"].size() > 4096)
                 return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Invalid client routing envelope", "validate");
@@ -1988,6 +2047,33 @@ struct ControlApiServer::Impl {
                     return errorEnvelope(id, "AUDIO_CONFIGURATION_FAILED", added.error, "apply");
                 controller.StopTestSignal();
                 testSignalActive.store(false, std::memory_order_release);
+            }
+            const bool manage = payload.value("manageInputs", false) || process->allocation == PortAllocation::Reserved;
+            if (manage) {
+                std::set<unsigned> wanted;
+                for (const auto& source : payload["sources"])
+                    for (const auto& ch : source["inputChannels"]) wanted.insert(ch.get<unsigned>());
+                const auto counts = process->mapping->AnnouncedChannels();
+                const long target = wanted.empty() ? 1L : static_cast<long>(*wanted.rbegin());
+                const bool resize = target > counts.first ||
+                    (target < counts.first && process->allocation != PortAllocation::Reserved);
+                if (resize && !clients.SetClientChannels(processId, process->mapping->ProcessCreationTime(),
+                        static_cast<unsigned>(target), static_cast<unsigned>(counts.second)))
+                    return errorEnvelope(id, "CLIENT_NOT_ATTACHED", "ASIO input resize failed", "apply");
+                bool changed = true;
+                {
+                    std::lock_guard<std::mutex> lock(clientRoutingMutex);
+                    const auto previous = clientRoutings.find(clientId);
+                    if (previous != clientRoutings.end() && previous->second.processStart == process->mapping->ProcessCreationTime()) {
+                        std::set<unsigned> old;
+                        for (const auto& source : previous->second.payload.at("sources"))
+                            for (const auto& ch : source.at("inputChannels")) old.insert(ch.get<unsigned>());
+                        changed = wanted != old;
+                    }
+                }
+                if (changed || resize) diagnostics.Write(EngineDiagnostics::Level::Info, "clients",
+                    "ASIO publish pid " + std::to_string(processId) + " inputs " + Json(wanted).dump() +
+                    (resize ? " requested capacity " + std::to_string(target) : " capacity unchanged"));
             }
             {
                 std::lock_guard<std::mutex> lock(clientRoutingMutex);

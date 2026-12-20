@@ -96,3 +96,28 @@ export const callbackBlockPercent = (callback, period, observed = false) => {
     return fraction != null ? fraction * 100 :
         callback?.worstNs != null && period ? callback.worstNs * 100 / period : null;
 };
+
+// Physical ASIO capacity may be larger than the current SCMixer patchbay.
+export function publishedPorts(driver, client, direction, routes) {
+    const ports = clientChannelEndpoints(driver, client, direction);
+    if (direction !== 'input' || !Array.isArray(client.publishedInputs)) return ports;
+    const visible = new Set(client.publishedInputs);
+    // Keep an existing cable accessible for removal, even after its source strip disappears.
+    const wired = new Set((routes || []).map(route => route.destinationEndpointId));
+    return ports.filter(port => visible.has(port.channel) || wired.has(port.id) ||
+        wired.has(`virtual:${driver.id}:${client.pid}@${client.processStart}:input:${port.channel}`));
+}
+
+export function portWarning(client) {
+    const ranges = numbers => {
+        const parts = [];
+        for (const n of numbers || []) {
+            const last = parts[parts.length - 1];
+            if (last && last[1] + 1 === n) last[1] = n;
+            else parts.push([n, n]);
+        }
+        return parts.map(([a, b]) => a === b ? a : a + '–' + b).join(', ');
+    };
+    return [client.missingInputs?.length && 'In ' + ranges(client.missingInputs),
+        client.missingOutputs?.length && 'Out ' + ranges(client.missingOutputs)].filter(Boolean).join(' · ');
+}

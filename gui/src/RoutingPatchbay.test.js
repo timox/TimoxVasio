@@ -449,6 +449,11 @@ test('SCMixer ConAPI annotates scsynth ports without adding endpoints', async ()
         await act(async () => root.render(<RoutingPatchbay sourceGroups={graphSources}
             destinationGroups={graphDestinations} routes={[]} clientRoutings={[refreshedReport]} />));
         expect(container.textContent).toContain('Renoise refreshed');
+        const closed = graphDestinations.map(g => g === scsynthInput
+            ? { ...g, clientPid: 99, allocationWarning: 'In 9–16' } : g);
+        await act(async () => root.render(<RoutingPatchbay sourceGroups={graphSources}
+            destinationGroups={closed} routes={[]} clientRoutings={[refreshedReport]} />));
+        expect(container.querySelector('.asio-allocation-warning')?.textContent).toContain('ASIO · Not open · In 9–16');
         await act(async () => root.render(<RoutingPatchbay sourceGroups={graphSources}
             destinationGroups={graphDestinations} routes={[]} clientRoutings={[]} />));
         expect(container.querySelector('[data-port-id="virtual:TimoxVasio:99:input:1"]')).toBeNull();

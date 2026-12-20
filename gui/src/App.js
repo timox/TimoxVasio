@@ -42,7 +42,7 @@ import releaseInfo from './release-info';
 import { apiConsoleClient, engineClient, getMidiClient } from './engine-client';
 import { EngineClientProvider, useEngineSession } from './EngineClientProvider';
 import { navigation } from './navigation';
-import { blockPeriod, callbackBlockPercent, clientChannelEndpoints, describeEndpoint, indexAudioEndpoints,
+import { blockPeriod, callbackBlockPercent, publishedPorts, portWarning, describeEndpoint, indexAudioEndpoints,
     isPhysicalEndpoint, physicalBlockPercent, softwareClockLimits, suggestedBufferSizes } from './audio-capabilities';
 const { configurationFromState } = require('./api-contract');
 const openApiDocument = require('./openapi-spec.generated');
@@ -313,7 +313,8 @@ function App() {
                 routingInstance: client.routingInstance,
                 activity: client.activity,
                 kind: direction === 'output' ? 'virtual-output' : 'virtual-input',
-                endpoints: clientChannelEndpoints(driver, client, direction)
+                allocationWarning: portWarning(client),
+                endpoints: publishedPorts(driver, client, direction, configuration?.routes)
             };
         }));
             for (const route of configuration?.routes || []) {
