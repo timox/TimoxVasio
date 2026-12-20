@@ -490,3 +490,15 @@ Le moteur en déduit, une seule fois à la publication, le processus qui charge 
 Le moteur garde ouverts le client, le processus du plug-in et l’hôte, et Windows le prévient de leur fin. Dès que l’un d’eux se termine, le rapport est retiré, `clientRoutingsRevision` augmente et `client.routing.changed` est diffusé. Rien n’est revérifié à la lecture. Si Windows refuse d’attendre la fin de l’un d’eux, par exemple un hôte lancé en administrateur, le rattachement est accepté avec `verified: false`. `pluginFormat` (`vst3`, `au`, `clap`) et `latency` sont des informations d’affichage facultatives.
 
 Une source peut déclarer `hostSide: "replacesTrackInput"`, une sortie `hostSide: "replacesTrackOutput"`. Dans les deux cas, `active: false` signifie que ce côté utilise la piste du DAW. Le patchbay dessine un client rattaché comme un cercle posé sur le bandeau de son hôte ; le bandeau n’est pas une route. Les câbles audio et le format du flux restent indépendants de ces métadonnées.
+
+### Préparer la capacité ASIO avant le lancement de scsynth
+
+Avant que le pilote interroge le moteur, SCMixer envoie sur le WebSocket une demande pour le prochain scsynth lancé par son processus sclang vivant.
+
+```json
+{"id":"prepare-1","command":"client.routing.prepare","payload":{"sclangPid":42,"inputs":16,"outputs":8}}
+```
+
+La réponse de succès contient `result.accepted`, `result.inputs` et `result.outputs`. Chaque nombre de canaux doit être entier entre 1 et 256. Une demande invalide produit `INVALID_CLIENT_ROUTING`. L’association utilise le PID et la date de création du lanceur. Elle est consommée au premier attachement de son scsynth, direct ou via cmd.exe. Une demande ultérieure pour le même lanceur remplace la précédente avant consommation. Aucun profil ni réglage global ne change.
+
+Après ouverture, `client.routing.publish` déclare les paires et sorties. Le client vérifie sa révision dans `clientRoutings` et les canaux effectivement ouverts dans `virtualDrivers`. L’acquittement de la préparation ne confirme pas le démarrage audio.

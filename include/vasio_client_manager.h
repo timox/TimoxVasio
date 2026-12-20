@@ -84,6 +84,7 @@ public:
         }
     };
     using ApplicationChannels = std::map<std::wstring, Counts, ApplicationLess>;
+    bool PrepareScsynth(std::uint32_t launcher, Counts counts);
     void SetApplicationChannels(ApplicationChannels channels);
     void SetDefaultChannels(std::uint32_t inputs, std::uint32_t outputs);
     std::pair<std::uint32_t, std::uint32_t> DefaultChannels() const;
@@ -150,6 +151,9 @@ private:
     std::vector<EndedVasioClient> ended_;
     // Per-process channel counts set by SetClientChannels, by (pid, processStart). Under mutex_.
     std::map<std::pair<std::uint32_t, std::uint64_t>, std::pair<std::uint32_t, std::uint32_t>> overrides_;
+    struct Reservation { std::uint64_t start; Counts counts; };
+    std::map<std::uint32_t, Reservation> prepared_;
+    std::optional<Counts> TakePreparedLocked(std::uint32_t pid, std::uint64_t start, std::uint64_t childStart);
     ApplicationChannels applicationChannels_;
     Counts DefaultsForLocked(const std::wstring& name) const;
     void EndLocked(const EndedVasioClient& client);

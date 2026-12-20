@@ -1755,6 +1755,24 @@ struct ControlApiServer::Impl {
             if (name.empty()) names.names.erase(key); else names.names[key] = name;
             return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
         }
+        if (request["command"] == "client.routing.prepare") {
+            const auto invalid = [&] { return errorEnvelope(id, "INVALID_CLIENT_ROUTING",
+                "Expected a running sclang PID and input/output counts from 1 to 256", "validate"); };
+            if (request.size() != 3 || !request.contains("payload")) return invalid();
+            const auto& p = request["payload"];
+            if (!p.is_object() || p.size() != 3) return invalid();
+            for (const auto* key : {"sclangPid", "inputs", "outputs"})
+                if (!p.contains(key) || !p[key].is_number_unsigned() || p[key] == 0 || p[key] > UINT32_MAX)
+                    return invalid();
+            const auto pid = p["sclangPid"].get<std::uint32_t>();
+            const auto table = processTable();
+            const auto lang = table.find(pid);
+            if (lang == table.end() || _stricmp(lang->second.name.c_str(), "sclang.exe") != 0 ||
+                !clients.PrepareScsynth(pid, {p["inputs"].get<std::uint32_t>(), p["outputs"].get<std::uint32_t>()}))
+                return invalid();
+            return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true},
+                {"inputs", p["inputs"]}, {"outputs", p["outputs"]}}}};
+        }
         if (request["command"] == "client.routing.publish") {
             if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object())
                 return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Expected a complete routing payload", "validate");

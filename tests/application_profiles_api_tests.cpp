@@ -18,6 +18,17 @@
 
 // Inject test clients without scanning or attaching to other ASIO processes on this machine.
 struct IsolatedAsioClients {
+    static bool reservation(VasioClientManager& clients) {
+        std::lock_guard<std::mutex> lock(clients.mutex_);
+        clients.prepared_[123] = {100, {16, 8}};
+        if (clients.TakePreparedLocked(124, 100, 101) || clients.TakePreparedLocked(123, 99, 101) ||
+            clients.TakePreparedLocked(123, 100, 98)) return false;
+        const auto first = clients.TakePreparedLocked(123, 100, 101);
+        if (!first || first->first != 16 || first->second != 8 || clients.TakePreparedLocked(123, 100, 101)) return false;
+        clients.prepared_[123] = {102, {8, 8}};
+        const auto next = clients.TakePreparedLocked(123, 102, 103);
+        return next && next->first == 8;
+    }
     static void attach(VasioClientManager& clients, std::uint32_t pid,
             const std::shared_ptr<AudioClientMapping>& mapping) {
         std::lock_guard<std::mutex> lock(clients.mutex_);
@@ -145,7 +156,8 @@ int wmain(int argc, wchar_t** argv) {
     }
 
     httplib::Client client("127.0.0.1", port);
-    bool passed = true;
+    bool passed = require(IsolatedAsioClients::reservation(clients),
+        "ASIO preparation follows the exact launcher once and allows shrinking");
     const auto initialState = client.Get("/api/v1/state");
     passed = require(initialState && initialState->status == 200 &&
         nlohmann::json::parse(initialState->body).contains("configuredRoutes"),

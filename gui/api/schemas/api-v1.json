@@ -23,6 +23,7 @@
     { "$ref": "#/definitions/testSignalStopCommand" },
     { "$ref": "#/definitions/recordingStartCommand" },
     { "$ref": "#/definitions/recordingStopCommand" },
+    { "$ref": "#/definitions/clientRoutingPrepareCommand" },
     { "$ref": "#/definitions/clientRoutingPublishCommand" },
     { "$ref": "#/definitions/clientPortRenameCommand" },
     { "$ref": "#/definitions/asioSyncSetCommand" },
@@ -1805,6 +1806,21 @@
         }
       }, "additionalProperties": false
     },
+    "clientRoutingPrepareCommand": {
+      "type": "object", "additionalProperties": false, "required": ["id", "command", "payload"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "command": { "const": "client.routing.prepare" },
+        "payload": {
+          "type": "object", "additionalProperties": false, "required": ["sclangPid", "inputs", "outputs"],
+          "properties": {
+            "sclangPid": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+            "inputs": { "type": "integer", "minimum": 1, "maximum": 256 },
+            "outputs": { "type": "integer", "minimum": 1, "maximum": 256 }
+          }
+        }
+      }
+    },
     "clientRoutingPublishCommand": {
       "type": "object", "required": ["id", "command", "payload"],
       "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "command": { "const": "client.routing.publish" }, "payload": { "$ref": "#/definitions/clientRoutingReport" } },
@@ -1874,6 +1890,7 @@
         { "$ref": "#/definitions/testSignalStopCommand" },
         { "$ref": "#/definitions/recordingStartCommand" },
         { "$ref": "#/definitions/recordingStopCommand" },
+        { "$ref": "#/definitions/clientRoutingPrepareCommand" },
         { "$ref": "#/definitions/clientRoutingPublishCommand" },
         { "$ref": "#/definitions/clientPortRenameCommand" },
         { "$ref": "#/definitions/performanceMeasurementsSetCommand" },
