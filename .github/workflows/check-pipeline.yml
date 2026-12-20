@@ -1,0 +1,24 @@
+name: Check ASIO pipeline
+on:
+  push:
+    branches: [test/ssl12-pipeline]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - shell: bash
+        run: |
+          git rev-parse --show-toplevel
+          git status
+          cmake -S . -B engine -A x64 -DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF
+          cmake --build engine --config Release --target AudioRoutingRuntimeTests VasioClientManagerProbe AudioTransportProbe --parallel 4
+          cmake -S . -B dll -A x64 -DVASIO_BUILD_DRIVERS=ON
+          cmake --build dll --config Release --target TimoxVasio --parallel 4
+          engine/Release/AudioRoutingRuntimeTests.exe
+          engine/Release/VasioClientManagerProbe.exe --dll "$(cygpath -aw dll/Release/TimoxVasio.dll)"

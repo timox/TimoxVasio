@@ -73,6 +73,13 @@ int wmain(int argc, wchar_t** argv) {
         long inputs = 0, outputs = 0;
         const bool announced = configured &&
             driver->getChannels(&inputs, &outputs) == ASE_OK && inputs == 6 && outputs == 4;
+        // With no physical backend configured, verify the DLL's fallback through IASIO.
+        long inputLatency = 0, outputLatency = 0;
+        const bool latencies = configured &&
+            driver->getLatencies(&inputLatency, &outputLatency) == ASE_OK &&
+            inputLatency == preferred && outputLatency == preferred;
+        std::printf("IASIO getLatencies: input %ld, output %ld, buffer %ld\n",
+            inputLatency, outputLatency, preferred);
         if (announced) Sleep(linger ? 1000 : 4000);
         if (driver) driver->Release();
         if (factory) factory->Release();
@@ -82,6 +89,7 @@ int wmain(int argc, wchar_t** argv) {
         if (!attached) return 12;
         if (!configured) return 13;
         if (!announced) return 14;
+        if (!latencies) return 17;
         std::puts("PASS: ASIO initialization received the configured sample rate, preferred buffer size and channel counts.");
         return 0;
     }
