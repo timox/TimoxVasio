@@ -166,3 +166,39 @@ test('solo synchronous measurement ignores pre-test peaks and rejects lost obser
     delete run.intervals[9].health;
     expect(summarizeTail(run).complete).toBe(false);
 });
+
+test('65 s button arms before Renoise opens, ignores idle hosts and does not require direct cables', async () => {
+    jest.useFakeTimers();
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const root = createRoot(document.body.appendChild(document.createElement('div')));
+    let state = fixture(256, true, 0);
+    window.vasio = { getState: jest.fn(async () => state) };
+    function View() {
+        return <StabilityPanel model={useStability(true)} />;
+    }
+    try {
+        await act(async () => root.render(<View />));
+        await act(async () => fireEvent.click(screen.getByText(/Mesurer le mixage et la sortie/)));
+        expect(screen.getByText(/Annuler l’attente/)).toBeTruthy();
+        state = fixture();
+        state.routes = [];
+        state.virtualDrivers[0].clients[1].activity = { state: 'stopped' };
+        state.virtualDrivers[0].clients[0].activity.syncTurns.active = false;
+        await act(async () => { jest.advanceTimersByTime(1000); });
+        expect(screen.getByText(/fonctionne en asynchrone/)).toBeTruthy();
+        state.virtualDrivers[0].clients[0].activity.syncTurns.active = true;
+        await act(async () => { jest.advanceTimersByTime(1000); });
+        expect(screen.getByText(/Fin automatique dans 65/)).toBeTruthy();
+        state.virtualDrivers[0].clients[0].activity.callbackCount += 188;
+        state.virtualDrivers[0].clients[0].activity.syncTurns.ready += 188;
+        await act(async () => { jest.advanceTimersByTime(1000); });
+        expect(screen.getByText('188')).toBeTruthy();
+        expect(screen.queryByText('Mixxx')).toBeNull();
+    } finally {
+        act(() => root.unmount());
+        document.body.replaceChildren();
+        delete window.vasio;
+        delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+        jest.useRealTimers();
+    }
+});
