@@ -6,7 +6,7 @@ Vérification locale du détecteur avec `node tools/ssl-continuity/test.cjs`. Un
 
 ## Mesure TimoxVasio
 
-Dans le test de stabilité synchrone, exporter le JSON. Chaque nouvelle fenêtre de cinq secondes contient `intervals[].health.syncTail`. Le moteur mesure au compteur QPC, sans modification de la règle d’attente. Seules les mesures passent par une file fixe de 8 192 éléments. Un débordement invalide la fenêtre et n’interrompt pas le son.
+Dans le test de stabilité synchrone, exporter le JSON. Chaque nouvelle fenêtre de cinq secondes contient `intervals[].health.syncTail`. Le moteur mesure au compteur QPC, sans modification de la règle d’attente. Seules les mesures passent par une file préallouée pour huit secondes au démarrage (plafond de 524 288 éléments). Un débordement invalide la fenêtre et n’interrompt pas le son.
 
 - Mix couvre la préparation des pointeurs de destination et le mixage du graphe après décision sur les clients.
 - Output couvre la conversion vers les buffers du pilote, l’éventuel appel outputReady et le chronométrage associé.

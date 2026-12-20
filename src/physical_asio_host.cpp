@@ -747,6 +747,7 @@ bool PhysicalAsioHost::start(std::uint32_t bufferFrames,
         static_cast<long double>(session.timingFrequency) * bufferFrames / currentRate);
     session.previousCallbackStart = 0;
     session.syncHistory = {};
+    session.tailMeter.prepare(currentRate, bufferFrames);
     session.process = callback;
     session.processContext = context;
     session.inputSamples.assign(routedInputChannels.size() * bufferFrames, 0.0f);
