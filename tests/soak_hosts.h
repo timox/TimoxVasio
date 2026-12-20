@@ -1,0 +1,63 @@
+// Separate shared objects via driver namespace, synthetic PIDs for graph endpoints.
+static bool soakHosts(unsigned n, unsigned count) {
+    using M = AudioClientMapping;
+    std::vector<std::unique_ptr<M>> hosts, owners;
+    AudioRoutingLayout l;
+    l.physicalDriverId = "{loop}";
+    l.physicalAsioClock = true;
+    l.sampleRate = 48000;
+    l.bufferFrames = n;
+    l.physicalInputChannels = 1;
+    l.physicalOutputChannels = count;
+    const auto pid = GetCurrentProcessId();
+    M::ChannelMask mask{}, empty{};
+    mask[0] = 1;
+    for (unsigned i=0;i<count;++i) {
+        auto h=M::CreateClient(i+1,pid,48000,n);
+        auto o=M::OpenEngine(i+1,pid,48000);
+        if (!h || !o || !o->SetEngineAttached(true) || !h->SetActiveChannels(i?empty:mask,mask,n)) return false;
+        std::shared_ptr<M> view=M::OpenEngine(i+1,pid,48000);
+        if (!view) return false;
+        l.clients.push_back({{1,pid+i,L"host.exe"},view});
+        auto id=std::to_string(i+1);
+        l.routes.push_back({"out"+id,"virtual:TimoxVasio:"+std::to_string(pid+i)+":output:1","physical:{loop}:output:"+id,0.,false});
+        h->PublishClientState(M::ClientState::Running);
+        hosts.push_back(std::move(h)); owners.push_back(std::move(o));
+    }
+    std::string err;
+    auto r=AudioRoutingRuntime::Create(std::move(l),err);
+    if (!r) { std::fprintf(stderr,"%s\n",err.c_str()); return false; }
+    float in[256]{}, out[4][256]{};
+    const float* inputs[]={in};
+    float* outputs[]={out[0],out[1],out[2],out[3]};
+    std::atomic<bool> stop{false};
+    std::vector<std::thread> workers;
+    for (unsigned i=0;i<count;++i) workers.emplace_back([&,i]{
+        auto& h=*hosts[i];
+        while (!stop.load()) if (h.WaitForClientSignal(25) && h.ClientInputAvailable()==n) {
+            h.MarkWorkerObservation();
+            int b=h.ClientBufferIndex();
+            if(b<0) return;
+            h.MarkCallbackEntry();
+            std::fill_n(h.Plane(false,b,0),n,(i+1)*0.125f);
+            h.MarkCallbackExit(); h.CompleteClientTurn();
+        }
+    });
+    unsigned good=0;
+    bool ok=true;
+    for(unsigned k=0;k<256;++k) {
+        r->Process(inputs,outputs,n);
+        bool all=true;
+        for(unsigned i=0;i<count;++i) {
+            if (!hosts[i]->SynchronousTurnActive()) ok=false;
+            if(out[i][0]==0) all=false;
+            else if(out[i][0]!=(i+1)*0.125f) ok=false;
+        }
+        if(all) ++good;
+        Sleep(2);
+    }
+    stop=true;
+    for(auto& w:workers) w.join();
+    std::printf("multi %u x %u: %u/256 complete turns\n",count,n,good);
+    return ok && good>0;
+}

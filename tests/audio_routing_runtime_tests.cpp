@@ -164,10 +164,16 @@ static bool TestClientPipeline(std::uint32_t frames) {
 }
 
 #include "asio_plane_roundtrip.h"
+#include "soak_hosts.h"
 
 int main(int argc, char** argv) {
     const bool benchmark = argc == 2 && std::string(argv[1]) == "--planes";
     if (!SetEnvironmentVariableW(L"TIMOX_ASIO_PLANES", L"1")) return 31;
+    if (argc==2 && std::string(argv[1])=="--multi") {
+        SetEnvironmentVariableW(L"TIMOX_TEST_MULTI",L"1"); SetEnvironmentVariableW(L"TIMOX_ASIO_SYNC",L"1");
+        for (unsigned n : {128u,256u}) for(unsigned c : {2u,3u,4u}) if(!soakHosts(n,c)) return 42;
+        return 0;
+    }
     if (argc == 2 && std::string(argv[1]) == "--contention") {
         DWORD_PTR mask{}, system{};
         // Force competition for a single logical CPU only in this test process.

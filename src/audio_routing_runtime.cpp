@@ -435,7 +435,7 @@ std::unique_ptr<AudioRoutingRuntime> AudioRoutingRuntime::Create(AudioRoutingLay
         LARGE_INTEGER hz{};
         if (simple && std::all_of(runtime->clients_.begin(), runtime->clients_.end(), [&](const auto& c) {
                 return c.client.mapping->PlaneFrames() == layout.bufferFrames &&
-                    c.inputStride && c.outputStride && c.inputStride <= 8 && c.outputStride <= 8;
+                    (multi || c.inputStride) && c.outputStride && c.inputStride <= 8 && c.outputStride <= 8;
             }) &&
             QueryPerformanceFrequency(&hz)) {
             // Absolute cutoff from Process entry, including the first graph pass.

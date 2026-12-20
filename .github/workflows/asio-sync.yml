@@ -2,7 +2,7 @@ name: ASIO synchronous turn experiment
 on:
   workflow_dispatch:
   push:
-    branches: [perf/sync-turn]
+    branches: [perf/sync-turn, test/ssl-multi-sync]
 permissions:
   contents: read
 jobs:
@@ -26,6 +26,7 @@ jobs:
           cmake --build native --config Release --target NativeAudioRoutingTests --parallel 3
           native/Release/NativeAudioRoutingTests.exe
           build/Release/WasapiRoutingRuntimeTests.exe
+          build/Release/AudioRoutingRuntimeTests.exe --multi
           build/Release/AudioRoutingRuntimeTests.exe --sync
           build/Release/AudioRoutingRuntimeTests.exe --contention
       - shell: bash
