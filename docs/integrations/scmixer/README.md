@@ -6,7 +6,9 @@ SCMixer accepte **64 paires d’entrée par session**. La limite de **256 source
 
 ## Passer de 8 à 16 entrées
 
-Dans TimoxVasio, ouvrez **Configure ASIO channels** sur le bloc SCMixer (`scsynth.exe`). Réglez **Inputs** sur 16 et conservez le nombre de sorties voulu. Appliquez puis validez. Ce réglage concerne aussi les autres usages de `scsynth.exe`. Les anciens câbles ne reviennent pas au lancement suivant.
+Avec les versions qui prennent en charge `client.routing.prepare`, SCMixer demande la capacité avant chaque lancement de scsynth. La capacité couvre le canal le plus élevé, même si certaines paires intermédiaires sont libres. Les autres applications gardent leurs propres réglages.
+
+Pour les versions antérieures, dans TimoxVasio, ouvrez **Configure ASIO channels** sur le bloc SCMixer (`scsynth.exe`). Réglez **Inputs** sur 16 et conservez le nombre de sorties voulu. Appliquez puis validez. Ce réglage concerne aussi les autres usages de `scsynth.exe`. Les anciens câbles ne reviennent pas au lancement suivant.
 
 Dans SCMixer, affectez les paires 9–10 à 15–16 aux sources et enregistrez. Si les entrées restent fermées, faites rouvrir le pilote ASIO par le moteur de SCMixer. Une fois les deux canaux ouverts, reliez les sorties 1–2 de Mixxx aux entrées 9–10 dans TimoxVasio.
 

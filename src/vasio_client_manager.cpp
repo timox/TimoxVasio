@@ -165,6 +165,30 @@ std::pair<std::uint32_t, std::uint32_t> VasioClientManager::DefaultChannels() co
     return {defaultInputChannels_, defaultOutputChannels_};
 }
 
+// The reservation belongs to one live sclang instance, not to the executable profile.
+bool VasioClientManager::PrepareScsynth(std::uint32_t launcher, Counts counts) {
+    if (!launcher || !counts.first || !counts.second || counts.first > AudioClientMapping::kChannelCount ||
+        counts.second > AudioClientMapping::kChannelCount) return false;
+    const auto start = processCreationTime(launcher);
+    if (!start) return false;
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (auto it = prepared_.begin(); it != prepared_.end();) {
+        if (ProcessEnded({it->first, it->second.start})) it = prepared_.erase(it);
+        else ++it;
+    }
+    prepared_[launcher] = {start, counts};
+    return true;
+}
+
+std::optional<VasioClientManager::Counts> VasioClientManager::TakePreparedLocked(
+        std::uint32_t pid, std::uint64_t start, std::uint64_t childStart) {
+    const auto it = prepared_.find(pid);
+    if (it == prepared_.end() || it->second.start != start || start > childStart) return std::nullopt;
+    const auto counts = it->second.counts;
+    prepared_.erase(it);
+    return counts;
+}
+
 void VasioClientManager::SetApplicationChannels(ApplicationChannels channels) {
     std::lock_guard<std::mutex> lock(mutex_);
     applicationChannels_.swap(channels);
@@ -320,7 +344,28 @@ void VasioClientManager::Scan() {
             });
             if (processEntry != processes.end()) processName = processEntry->szExeFile;
             // A process with an override (e.g. a host recreating the driver after a reset) keeps it.
-            const auto own = overrides_.find({key.second, mapping->ProcessCreationTime()});
+            const auto childStart = mapping->ProcessCreationTime();
+            if (!prepared_.empty() && _wcsicmp(processName.c_str(), L"scsynth.exe") == 0) {
+                auto parent = processEntry->th32ParentProcessID;
+                auto born = childStart;
+                // sclang can launch scsynth directly or via cmd.exe.
+                for (int level = 0; level < 2; ++level) {
+                    const auto entry = std::find_if(processes.begin(), processes.end(),
+                        [parent](const auto& p) { return p.th32ProcessID == parent; });
+                    if (entry == processes.end()) break;
+                    const auto start = processCreationTime(parent);
+                    if (!start || start > born) break;
+                    if (_wcsicmp(entry->szExeFile, L"sclang.exe") == 0) {
+                        if (auto reserved = TakePreparedLocked(parent, start, born))
+                            overrides_[{key.second, childStart}] = *reserved;
+                        break;
+                    }
+                    if (_wcsicmp(entry->szExeFile, L"cmd.exe") != 0) break;
+                    parent = entry->th32ParentProcessID;
+                    born = start;
+                }
+            }
+            const auto own = overrides_.find({key.second, childStart});
             const auto counts = own != overrides_.end() ? own->second :
                 DefaultsForLocked(processName);
             mapping->SetAnnouncedChannels(static_cast<long>(counts.first), static_cast<long>(counts.second));
