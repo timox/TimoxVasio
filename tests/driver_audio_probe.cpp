@@ -107,17 +107,18 @@ bool measureResponse(AudioClientMapping& engine, const std::vector<float>& input
     if (!QueryPerformanceFrequency(&hz)) return false;
     const auto period = hz.QuadPart * kFrames / 48000;
     const auto budget = asioSyncBudget(hz.QuadPart, kFrames, 48000);
-    if (budget <= hz.QuadPart / 4000 || budget > period / 3) return false;
+    if (budget != hz.QuadPart / 400 || budget > period / 2 ||
+        asioSyncBudget(hz.QuadPart, 128, 48000) != hz.QuadPart * 128 / 96000) return false;
     engine.AnnounceSynchronousTurn(true);
     using Phase = AudioClientMapping::Phase;
     constexpr unsigned phaseCount = static_cast<unsigned>(Phase::Count);
     std::uint64_t totals[phaseCount]{}, samples[phaseCount]{}, crossings[phaseCount]{};
     using Sync = AudioClientMapping::SyncResult;
-    for (int delay : {0, 400, 2000}) {
+    for (int delay : {0, 400, 2000, 3500}) {
         for (auto limit : {hz.QuadPart / 4000, budget}) {
             InterlockedExchange64(&injectedTicks, hz.QuadPart * delay / 1000000);
             std::vector<double> wake, host, total;
-            const int count = delay == 2000 ? 8 : 256;
+            const int count = delay >= 2000 ? 8 : 256;
             const auto misses = engine.ClientOutputUnderruns();
             const auto before = engine.SyncCount(Sync::BeforeCallback);
             const auto during = engine.SyncCount(Sync::InCallback);
