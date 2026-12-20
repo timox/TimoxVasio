@@ -61,7 +61,13 @@ static bool soakHosts(unsigned n, unsigned count, bool stallFirst = false) {
             if (out[0][0] != 0) ok = false;
             if (out[1][0] == 0.25f) ++good;
         } else if(all) ++good;
-        Sleep(2);
+        if (stallFirst) {
+            // Begin every trial with both hosts idle. Otherwise a skipped
+            // busy host could let serial observation pass this test.
+            const auto until = GetTickCount64() + 500;
+            while (!hosts[0]->ClientOutputAvailable() && GetTickCount64() < until) Sleep(1);
+            if (!hosts[0]->ClientOutputAvailable()) { ok = false; break; }
+        } else Sleep(2);
     }
     stop=true;
     for(auto& w:workers) w.join();
