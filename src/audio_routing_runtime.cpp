@@ -1,4 +1,5 @@
 #include "audio_routing_runtime.h"
+#include "asio_sync_budget.h"
 #include "wasapi_master.h"
 #include "spsc_audio_ring.h"
 #include "native_audio_backend.h"
@@ -434,8 +435,7 @@ std::unique_ptr<AudioRoutingRuntime> AudioRoutingRuntime::Create(AudioRoutingLay
             c.inputStride && c.outputStride && c.inputStride <= 8 && c.outputStride <= 8 &&
             QueryPerformanceFrequency(&hz)) {
             // Absolute cutoff from Process entry, including the first graph pass.
-            runtime->syncBudgetTicks_ = (std::min)(hz.QuadPart / 4000,
-                hz.QuadPart * layout.bufferFrames / (8LL * layout.sampleRate));
+            runtime->syncBudgetTicks_ = asioSyncBudget(hz.QuadPart, layout.bufferFrames, layout.sampleRate);
             runtime->syncInputs_.resize(actualEndpointCount);
             runtime->syncOutputs_.resize(actualEndpointCount);
         }

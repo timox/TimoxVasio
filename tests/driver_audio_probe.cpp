@@ -1,4 +1,5 @@
 #include "audio_transport.h"
+#include "asio_sync_budget.h"
 
 #include <windows.h>
 #include <objbase.h>
@@ -30,7 +31,21 @@ volatile LONG gSelfStopResult = 0;
 bool gResetStops = false;
 volatile LONG gResetStopResult = 0;
 
+bool profileTurns = false;
+volatile LONG64 callbackStart = 0, callbackEnd = 0, injectedTicks = 0;
+LONG64 timestamp() {
+    LARGE_INTEGER now{};
+    QueryPerformanceCounter(&now);
+    return now.QuadPart;
+}
+
 void bufferSwitch(long index, ASIOBool) {
+    if (profileTurns) {
+        const auto start = timestamp();
+        InterlockedExchange64(&callbackStart, start);
+        const auto delay = InterlockedCompareExchange64(&injectedTicks, 0, 0);
+        while (timestamp() - start < delay) YieldProcessor();
+    }
     const auto frames = InterlockedCompareExchange(&gFrames, 0, 0);
     for (const auto& info : gBuffers) {
         auto* samples = static_cast<float*>(info.buffers[index]);
@@ -53,6 +68,10 @@ void bufferSwitch(long index, ASIOBool) {
             gDriver->Release();
             gDriver = nullptr;
         }
+    }
+    if (profileTurns) {
+        InterlockedExchange64(&callbackEnd, timestamp());
+        return;
     }
     SetEvent(gCallbackEvent);
 }
@@ -81,6 +100,58 @@ long asioMessages(long selector, long value, void*, double*) {
 ASIOTime* bufferSwitchTimeInfo(ASIOTime*, long index, ASIOBool direct) {
     bufferSwitch(index, direct);
     return nullptr;
+}
+
+bool measureResponse(AudioClientMapping& engine, const std::vector<float>& input) {
+    LARGE_INTEGER hz{};
+    if (!QueryPerformanceFrequency(&hz)) return false;
+    const auto period = hz.QuadPart * kFrames / 48000;
+    const auto budget = asioSyncBudget(hz.QuadPart, kFrames, 48000);
+    if (budget <= hz.QuadPart / 4000 || budget > period / 3) return false;
+    engine.AnnounceSynchronousTurn(true);
+    for (int delay : {0, 400, 2000}) {
+        for (auto limit : {hz.QuadPart / 4000, budget}) {
+            InterlockedExchange64(&injectedTicks, hz.QuadPart * delay / 1000000);
+            std::vector<double> wake, host, total;
+            const int count = delay == 2000 ? 8 : 256;
+            const auto misses = engine.ClientOutputUnderruns();
+            int late = 0;
+            for (int i = 0; i < count; ++i) {
+                auto turn = engine.BeginEngineTurn();
+                if (turn.input < 0 || turn.output >= 0) return false;
+                std::copy_n(input.data(), kFrames, engine.Plane(true, turn.input, 0));
+                const auto t = timestamp();
+                engine.PublishInputs(turn);
+                const bool ready = engine.FinishSynchronousTurn(turn, t + limit);
+                const auto observed = timestamp();
+                if (!ready) {
+                    ++late;
+                    // Test only. Let the worker finish before sampling the failed turn.
+                    while (!engine.ClientOutputAvailable()) {
+                        if (timestamp() - t > hz.QuadPart) return false;
+                        YieldProcessor();
+                    }
+                }
+                const auto start = InterlockedCompareExchange64(&callbackStart, 0, 0);
+                const auto end = InterlockedCompareExchange64(&callbackEnd, 0, 0);
+                if (start < t || end < start || (ready && observed < end)) return false;
+                wake.push_back((start-t)*1.e6/hz.QuadPart);
+                host.push_back((end-start)*1.e6/hz.QuadPart);
+                total.push_back(((ready ? observed : timestamp())-t)*1.e6/hz.QuadPart);
+                while (timestamp() - t < period) {
+                    if (timestamp() - t < period / 2) Sleep(1);
+                    else YieldProcessor();
+                }
+            }
+            if (engine.ClientOutputUnderruns() - misses != static_cast<unsigned>(late) ||
+                (hz.QuadPart * delay / 1000000 > limit && late != count)) return false;
+            for (auto* values : {&wake, &host, &total}) std::sort(values->begin(), values->end());
+            std::printf("response limit=%.1fus injected=%d misses=%d/%d wake_p50/p99=%.1f/%.1f host=%.1f/%.1f total=%.1f/%.1f max=%.1f us\n",
+                limit*1.e6/hz.QuadPart, delay, late, count, wake[count/2], wake[count*99/100],
+                host[count/2], host[count*99/100], total[count/2], total[count*99/100], total.back());
+        }
+    }
+    return !gCallbackErrors;
 }
 
 bool sendInput(AudioClientMapping& mapping, const std::vector<float>& input, unsigned frames) {
@@ -157,7 +228,8 @@ bool verifyBufferLimits(IASIO* driver, ASIOCallbacks* callbacks) {
 }
 
 int wmain(int argc, wchar_t** argv) {
-    const bool mono = argc == 6 && std::wstring(argv[5]) == L"--mono";
+    profileTurns = argc == 6 && std::wstring(argv[5]) == L"--response";
+    const bool mono = profileTurns || argc == 6 && std::wstring(argv[5]) == L"--mono";
     const bool stereo = argc == 6 && std::wstring(argv[5]) == L"--stereo";
     channelsPerDirection = mono ? 1 : stereo ? 2 : 3;
     gBuffers.resize(2 * channelsPerDirection);
@@ -374,6 +446,8 @@ int wmain(int argc, wchar_t** argv) {
                     static_cast<float>(channel + 1) * 0.01f;
             }
         const bool direct = engine->PlaneFrames() == kFrames;
+        if (profileTurns) passed = direct && measureResponse(*engine, input);
+        else {
         passed = direct == engine->SupportsPlanes() && sendInput(*engine, input, kFrames);
         passed = passed && WaitForSingleObject(gCallbackEvent, 3000) == WAIT_OBJECT_0;
         passed = passed && waitOutput(*engine);
@@ -405,6 +479,7 @@ int wmain(int argc, wchar_t** argv) {
                 WaitForSingleObject(gCallbackEvent, 3000) == WAIT_OBJECT_0 && waitOutput(*engine) &&
                 InterlockedCompareExchange(&gCallbackErrors, 0, 0) == 0;
             if (passed) std::printf("PASS: planar restart without a pending wakeup.\n");
+        }
         }
         if (gSelfStop) passed = passed && InterlockedCompareExchange(&gSelfStopResult, 0, 0) == 2;
     }

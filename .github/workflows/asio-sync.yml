@@ -28,3 +28,4 @@ jobs:
           cmake -S . -B driver -A x64 -DVASIO_BUILD_DRIVERS=ON
           cmake --build driver --config Release --target TimoxVasio DriverAudioProbe --parallel 3
           TIMOX_ASIO_PLANES=1 driver/Release/DriverAudioProbe.exe --dll "$PWD/driver/Release/TimoxVasio.dll" --id 1 --stereo
+          TIMOX_ASIO_PLANES=1 driver/Release/DriverAudioProbe.exe --dll "$PWD/driver/Release/TimoxVasio.dll" --id 1 --response
