@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import time
 import urllib.request
@@ -25,7 +26,11 @@ Path("results").mkdir()
 (folder / "configuration.json").write_text(json.dumps(dict(
     version=1, physicalDriverId=None, clockSource={"kind": "software"},
     sampleRate=48000, bufferFrames=256, routes=[])))
-subprocess.run(["regsvr32.exe", "/s", driver], check=True)
+installed = Path(os.environ["ProgramFiles"]) / "Steinberg/VirtualASIO/1.2.9"
+installed.mkdir(parents=True)
+shutil.copy2(driver, installed)
+register = ["cmd.exe", "/d", "/c", "install\\register_drivers.cmd"]
+subprocess.run(register + ["install"], check=True)
 try:
     with subprocess.Popen([engine.resolve()]) as proc:
         try:
@@ -52,4 +57,4 @@ try:
         finally:
             proc.terminate()
 finally:
-    subprocess.run(["regsvr32.exe", "/s", "/u", driver], check=True)
+    subprocess.run(register + ["uninstall"], check=True)
