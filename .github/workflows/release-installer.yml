@@ -12,9 +12,9 @@ on:
         type: string
         default: ""
       use_pinned_driver:
-        description: "Réutiliser le pilote ASIO figé (décocher uniquement pour une nouvelle version du pilote)"
+        description: "Pilote figé (seulement après validation de la compatibilité synchrone)"
         type: boolean
-        default: true
+        default: false
       draft_release:
         description: "Créer une release GitHub en brouillon (tag v<version de gui/package.json>)"
         type: boolean
