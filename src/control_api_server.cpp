@@ -2054,7 +2054,19 @@ struct ControlApiServer::Impl {
                 for (const auto& source : payload["sources"])
                     for (const auto& ch : source["inputChannels"]) wanted.insert(ch.get<unsigned>());
                 const auto counts = process->mapping->AnnouncedChannels();
-                const long target = wanted.empty() ? 1L : static_cast<long>(*wanted.rbegin());
+                long target = wanted.empty() ? 1L : static_cast<long>(*wanted.rbegin());
+                // Only this publisher's previous report is replaced. Keep every other live input addressable.
+                {
+                    std::lock_guard<std::mutex> lock(clientRoutingMutex);
+                    for (const auto& [otherId, other] : clientRoutings) {
+                        if (otherId == clientId || (other.watch && other.watch->exited) ||
+                            other.payload.at("processId") != processId ||
+                            other.processStart != process->mapping->ProcessCreationTime()) continue;
+                        for (const auto& source : other.payload.at("sources"))
+                            for (const auto& ch : source.at("inputChannels"))
+                                target = (std::max)(target, ch.get<long>());
+                    }
+                }
                 const bool resize = target > counts.first ||
                     (target < counts.first && process->allocation != PortAllocation::Reserved);
                 if (resize && !clients.SetClientChannels(processId, process->mapping->ProcessCreationTime(),

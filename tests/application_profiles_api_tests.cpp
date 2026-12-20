@@ -460,7 +460,7 @@ int wmain(int argc, wchar_t** argv) {
                     };
                     routingReport["displayName"] = "Host - Track 1";
                     const auto clientMetadata = [&]() {
-                        const auto response = client.Get("/api/v1/drivers");
+                        const auto response = client.Get("/api/v1/state");
                         if (!response || response->status != 200) return nlohmann::json{};
                         const auto body = nlohmann::json::parse(response->body);
                         for (const auto& item : body["virtualDrivers"][0]["clients"])
@@ -577,6 +577,20 @@ int wmain(int argc, wchar_t** argv) {
                     passed = require(!staleReply.value("success", true) &&
                         staleReply.value("error", nlohmann::json{}).value("code", std::string{}) == "STALE_CLIENT_ROUTING",
                         "ConAPI rejects a repeated revision on one publisher connection") && passed;
+
+                    auto second = routingReport;
+                    second["clientId"] = "second";
+                    second["manageInputs"] = true;
+                    second["processStart"] = metadata["processStart"];
+                    second["sources"][0]["inputChannels"] = {1, 2};
+                    const auto sharedReply = routingCommand({{"id", "shared-inputs"},
+                        {"command", "client.routing.publish"}, {"payload", second}});
+                    const auto sharedState = clientMetadata();
+                    passed = require(sharedReply.value("success", false) &&
+                        sharedState.at("announcedInputChannels") == 10 &&
+                        sharedState.at("publishedInputs") == nlohmann::json::array({1, 2, 9, 10}) &&
+                        sharedState.at("missingInputs") == nlohmann::json::array({1, 2}),
+                        "state retains inputs requested by another publisher on the same instance") && passed;
 
                     // Plug-in attachment. The process chain is real: this test process is the host,
                     // a --plugin-child process is the plug-in process, and its own idle child is the
