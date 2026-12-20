@@ -1772,7 +1772,9 @@ struct ControlApiServer::Impl {
         std::string id;
         if (request.is_object() && request.contains("id") && request["id"].is_string())
             id = request["id"].get<std::string>();
-        if (id.empty() || id.size() > 128 || !request.is_object() ||
+        const bool notification = request.is_object() && !request.contains("id") &&
+            request.contains("command") && request["command"] == "client.routing.publish";
+        if ((!notification && id.empty()) || id.size() > 128 || !request.is_object() ||
             !request.contains("command") || !request["command"].is_string())
             return errorEnvelope(id, "INVALID_CONFIGURATION", "Invalid request envelope", "validate");
         diagnostics.Write(EngineDiagnostics::Level::Debug, "api", "Received command " + request["command"].get<std::string>());
@@ -1831,7 +1833,7 @@ struct ControlApiServer::Impl {
                 {"inputs", p["inputs"]}, {"outputs", p["outputs"]}, {"manageInputs", true}}}};
         }
         if (request["command"] == "client.routing.publish") {
-            if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object())
+            if (request.size() != (notification ? 2u : 3u) || !request.contains("payload") || !request["payload"].is_object())
                 return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Expected a complete routing payload", "validate");
             const auto& payload = request["payload"];
             const auto stringField = [](const Json& object, const char* key, std::size_t maximum) {
@@ -2897,7 +2899,11 @@ struct ControlApiServer::Impl {
                         reply["error"].value("operation", std::string{}) != "apply")
                         diagnostics.Write(EngineDiagnostics::Level::Error, "audio", "Audio configuration rejected: " +
                             reply["error"].value("message", std::string{}));
-                    if (!websocket.send(reply.dump())) break;
+                    if (command == "client.routing.publish" && !request.contains("id")) {
+                        if (!reply.value("success", false))
+                            diagnostics.Write(EngineDiagnostics::Level::Warning, "clients",
+                                "Routing publication rejected: " + reply.at("error").dump());
+                    } else if (!websocket.send(reply.dump())) break;
                     if (reply.is_object() && reply.value("success", false)) {
                         if (command == "configuration.apply") {
                             if (connection->Wants("routes.changed")) {

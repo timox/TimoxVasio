@@ -1831,7 +1831,7 @@
       }
     },
     "clientRoutingPublishCommand": {
-      "type": "object", "required": ["id", "command", "payload"],
+      "type": "object", "required": ["command", "payload"],
       "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "command": { "const": "client.routing.publish" }, "payload": { "$ref": "#/definitions/clientRoutingReport" } },
       "additionalProperties": false
     },
