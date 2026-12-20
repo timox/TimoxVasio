@@ -26,10 +26,10 @@ jobs:
           id=$(jq -er --arg n "TimoxVasio-1.5.19-alpha.3-$rev" '.artifacts[]|select(.name==$n and .expired==false)|.id' list.json)
           hash=$(jq -er --argjson id "$id" '.artifacts[]|select(.id==$id)|.digest|ltrimstr("sha256:")' list.json)
           gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > installer.zip
-          gh api "repos/$GH_REPO/actions/artifacts/17368160577/zip" > probe.zip
+          gh api "repos/$GH_REPO/actions/artifacts/17367608909/zip" > probe.zip
           gh api "repos/$GH_REPO/actions/artifacts/17367513434/zip" > TimoxVasio-DLL-response.zip
           echo "$hash  installer.zip" | sha256sum -c -
-          echo '27d3df6557492bdbeb8e7f52bdb2188ebe38924295d10774b15cef92d93a6d5a  probe.zip' | sha256sum -c -
+          echo '829b7b3f3fae51b22a6249725a8fe02fce88985f957f1c951b4865069c11a724  probe.zip' | sha256sum -c -
           echo '833b2116c15dd2fa3543af36aeea52aff3f7c8f53744fa9eabec1f7f07dfa6fa  TimoxVasio-DLL-response.zip' | sha256sum -c -
           unzip installer.zip -d assets
           unzip probe.zip -d kit

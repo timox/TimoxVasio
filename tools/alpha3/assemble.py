@@ -15,7 +15,7 @@ for k,path in [("driver","TimoxVasio.dll"),("engine","TimoxVirtualAsioEngine.exe
     assert record["revision"]==sha and pins[k]==record["sha256"]==digest("checked/"+path)
     assert record["sizeBytes"]==Path("checked",path).stat().st_size
 assert digest("driver/TimoxVasio.dll")==pins["driver"]
-assert "4cfe6691ceffa020bbbb9d4a26a0aadadd06e300" in (kit/"SOURCE.txt").read_text()
+assert "549b9dea534f8610714196f8cebcab17f8084e30" in (kit/"SOURCE.txt").read_text()
 launcher=kit/"Mesure.cmd"
 s=launcher.read_text(encoding="ascii")
 assert s.count('start "" "%app%"')==1

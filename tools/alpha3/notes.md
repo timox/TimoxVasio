@@ -10,8 +10,8 @@ La carte native et les ponts WASAPI peuvent rester actifs pendant les deux essai
 
 1. Débrancher le câble de boucle et fermer TimoxVasio ainsi que les applications ASIO. Installer **TimoxVasio-1.5.19-alpha.3-Setup.exe**. Le programme installe le moteur et la DLL ensemble. Le ZIP du pilote et le SDK sont facultatifs.
 2. Extraire **SSL12-Sync-256-alpha3.zip** dans un nouveau dossier. Lire **LIRE-MOI.txt** avant tout branchement. Garder les enceintes et casques coupés. Ne jamais renvoyer l’entrée 2 vers la sortie 3.
-3. Lancer **Mesure.cmd** en mode A, puis débrancher le câble et quitter complètement TimoxVasio. Relancer en mode S. Conserver 48 kHz, 256 trames et le même réglage Safe Mode. Confirmer une première fois câble débranché. Attendre « Mode valide » avant de brancher Line Out 3 sur Line In 2 et de confirmer la mesure par O puis Entrée.
-4. Après le dernier essai, débrancher le câble avant de rétablir les écoutes. Ouvrir **Comparer.html** et sélectionner les deux JSON. Les fichiers restent locaux.
+3. Lancer **Mesure.cmd** en mode A, puis débrancher le câble et fermer la fenêtre TimoxVasio. Relancer en mode S. Si le moteur précédent reste actif, arrêter les enregistrements et utiliser **Audio setup → Diagnostic → Restart engine → Confirm restart** dans la fenêtre ouverte par le lanceur. Conserver 48 kHz, 256 trames et le même réglage Safe Mode. Confirmer une première fois câble débranché. Attendre « Mode valide » avant de brancher Line Out 3 sur Line In 2 et de confirmer la mesure par O puis Entrée.
+4. Après le dernier essai, débrancher le câble avant de rétablir les écoutes. Ouvrir **Comparer.html** et sélectionner les deux JSON. Les fichiers restent locaux. Pour revenir au fonctionnement normal, fermer la fenêtre, ouvrir TimoxVasio sans le lanceur et redémarrer le moteur dans Diagnostic.
 
 ### Critères de lecture
 
