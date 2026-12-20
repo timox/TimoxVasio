@@ -716,7 +716,7 @@ struct ControlApiServer::Impl {
             for (auto& client : driver["clients"]) {
                 client.erase("processCpuPercent");
                 client.erase("processCpuWindowMs");
-                for (const char* counter : {"callbackCount", "successfulExchangeCount", "exchangedFrames", "lastCallbackAgeMs"})
+                for (const char* counter : {"callbackCount", "successfulExchangeCount", "exchangedFrames", "lastCallbackAgeMs", "syncTurns"})
                     client["activity"].erase(counter);
             }
         return devices.dump();

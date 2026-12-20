@@ -1119,6 +1119,20 @@
                   "callbackCount": { "type": ["integer", "null"], "minimum": 0, "description": "ASIO callbacks observed by this client since start." },
                   "successfulExchangeCount": { "type": ["integer", "null"], "minimum": 0, "description": "Callbacks that exchanged a complete block with the Timox engine." },
                   "exchangedFrames": { "type": ["integer", "null"], "minimum": 0 },
+                  "syncTurns": {
+                    "type": "object",
+                    "description": "Optional experimental planar transport counters for this audio mapping. Independent reads. No entry may also mean an older DLL. Priority is the result of the worker's request.",
+                    "required": ["workerPriority", "ready", "noEntryObserved", "enteredWithoutReturn", "observedLate", "invalidated"],
+                    "properties": {
+                      "workerPriority": { "enum": ["unknown", "mmcss-pro-audio-critical", "thread-time-critical", "priority-request-failed"] },
+                      "ready": { "type": "integer", "minimum": 0 },
+                      "noEntryObserved": { "type": "integer", "minimum": 0 },
+                      "enteredWithoutReturn": { "type": "integer", "minimum": 0 },
+                      "observedLate": { "type": "integer", "minimum": 0 },
+                      "invalidated": { "type": "integer", "minimum": 0 }
+                    },
+                    "additionalProperties": false
+                  },
                   "lastCallbackAgeMs": { "type": ["integer", "null"], "minimum": 0, "description": "Age of the most recent callback at this API read; null if none was observed or timing is unavailable." },
                   "requestedSampleRate": { "type": ["integer", "null"], "minimum": 1 },
                   "requestedBufferFrames": { "type": ["integer", "null"], "minimum": 1 }
