@@ -27,6 +27,7 @@ jobs:
           native/Release/NativeAudioRoutingTests.exe
           build/Release/WasapiRoutingRuntimeTests.exe
           build/Release/AudioRoutingRuntimeTests.exe --sync
+          build/Release/AudioRoutingRuntimeTests.exe --contention
       - shell: bash
         run: |
           cmake -S . -B driver -A x64 -DVASIO_BUILD_DRIVERS=ON

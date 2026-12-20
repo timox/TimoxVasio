@@ -168,6 +168,21 @@ static bool TestClientPipeline(std::uint32_t frames) {
 int main(int argc, char** argv) {
     const bool benchmark = argc == 2 && std::string(argv[1]) == "--planes";
     if (!SetEnvironmentVariableW(L"TIMOX_ASIO_PLANES", L"1")) return 31;
+    if (argc == 2 && std::string(argv[1]) == "--contention") {
+        DWORD_PTR mask{}, system{};
+        // Force competition for a single logical CPU only in this test process.
+        if (!GetProcessAffinityMask(GetCurrentProcess(), &mask, &system) || !mask ||
+            !SetProcessAffinityMask(GetCurrentProcess(), mask & (~mask + 1)) ||
+            !SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST)) return 38;
+        SetEnvironmentVariableW(L"TIMOX_TEST_SHARED_CPU", L"1");
+        SetEnvironmentVariableW(L"TIMOX_ASIO_SYNC", L"1");
+        for (bool spin : {true, false}) {
+            SetEnvironmentVariableW(L"TIMOX_ASIO_SPIN_ONLY", spin ? L"1" : nullptr);
+            std::printf("Contention spin-only=%d\n", spin);
+            if (!planeRoundTrip(256, 1, true, false, true, true)) return 39;
+        }
+        return 0;
+    }
     if (argc == 2 && std::string(argv[1]) == "--sync") {
         SetEnvironmentVariableW(L"TIMOX_ASIO_SYNC", L"1");
         if (!syncBridgeTimeout()) return 37;

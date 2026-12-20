@@ -9,10 +9,13 @@ static bool measureTurns(AudioRoutingRuntime& runtime, AudioClientMapping& host,
     using Clock = std::chrono::steady_clock;
     const auto channels = inputs.size();
     auto echo = [&] {
+        host.MarkWorkerObservation();
         const int half = host.ClientBufferIndex();
         if (half < 0) return false;
+        host.MarkCallbackEntry();
         for (unsigned c = 0; c < channels; ++c)
             std::copy_n(host.Plane(true, half, c), n, host.Plane(false, half, c));
+        host.MarkCallbackExit();
         host.CompleteClientTurn();
         return true;
     };
@@ -28,8 +31,11 @@ static bool measureTurns(AudioRoutingRuntime& runtime, AudioClientMapping& host,
         runtime.Process(inputs.data(), outputs.data(), n);
         if (outputs[0][0] != 0 || host.ClientInputAvailable() != n || !echo()) return false;
     }
+    const bool contention = GetEnvironmentVariableW(L"TIMOX_TEST_SHARED_CPU", nullptr, 0) != 0;
     std::atomic<bool> stop{false}, failed{false};
     std::thread worker([&]{
+        if (contention && !SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL))
+            failed = true;
         while (!stop.load()) {
             if (host.WaitForClientSignal(25) && host.ClientInputAvailable() == n && !echo()) {
                 failed = true;
@@ -65,5 +71,19 @@ static bool measureTurns(AudioRoutingRuntime& runtime, AudioClientMapping& host,
     std::sort(us.begin(), us.end());
     std::printf("turn,%s,%u,%zu,%u,%u,%u,%.2f,%.2f,%.2f\n", sync?"sync":"async", n,
         channels, sync?0:n, hits, misses, us[count/2], us[253], us.back());
-    return hits && !failed.load();
+    if (sync && n == 256 && channels == 1) {
+        LARGE_INTEGER hz{};
+        QueryPerformanceFrequency(&hz);
+        using Phase = AudioClientMapping::Phase;
+        for (unsigned i = 0; i < static_cast<unsigned>(Phase::Count); ++i) {
+            const auto& p = engine.Timing(static_cast<Phase>(i));
+            const auto samples = p.samples.load();
+            if (samples)
+                std::printf("graph %s n=%llu avg=%.2fus crossed=%llu\n", AudioClientMapping::phaseNames[i],
+                    samples, 1.e6*p.ticks.load()/hz.QuadPart/samples, p.crossed.load());
+        }
+        if (!engine.Timing(Phase::Prepare).samples.load() || !engine.Timing(Phase::Render).samples.load())
+            return false;
+    }
+    return (hits || contention) && !failed.load();
 }
