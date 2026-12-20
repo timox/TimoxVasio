@@ -1,0 +1,22 @@
+name: Compare base clock and path
+on:
+  push:
+    branches: [test/asio-clock-base]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - shell: bash
+        run: |
+          git rev-parse --show-toplevel
+          git status
+          cmake -S . -B engine -A x64 -DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF
+          cmake --build engine --config Release --target AudioControllerClockTests --parallel 4
+          cd engine/Release
+          ./AudioControllerClockTests.exe
