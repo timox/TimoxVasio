@@ -141,7 +141,7 @@ private:
             throw std::runtime_error("Command send failed. Check engine state before retrying.");
     }
     void connect() {
-        Internet request(WinHttpOpenRequest(connection.h,L"GET",L"/api/v1/ws",nullptr,
+        Internet request(WinHttpOpenRequest(connection.h,L"GET",L"/api/v1/ws?events=",nullptr,
             WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,0));
         configure(request.h);
         if(!WinHttpSetOption(request.h,WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET,nullptr,0) ||
