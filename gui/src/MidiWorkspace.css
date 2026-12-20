@@ -73,8 +73,8 @@
 .midi-monitor-panel.open {
     max-block-size: max(var(--length-390), min(var(--length-66-vh), var(--length-700)));
     overflow: auto;
-    flex: 0 1 var(--midi-monitor-panel-width);
-    min-inline-size: 0;
+    flex: 0 1 min(50%, var(--midi-monitor-panel-width));
+    min-inline-size: min(45%, var(--length-300));
     max-inline-size: var(--midi-monitor-panel-max-width);
 }
 .midi-monitor-panel .patchbay-toolbar-actions { flex-wrap: wrap; gap: var(--space-2); margin-block: var(--space-2); }
@@ -137,3 +137,32 @@
 
 .midi-flow .midi-clock-node { border-color: var(--routing-midi-clock); }
 .midi-clock-node .midi-clock-badge { font-variant-numeric: tabular-nums; }
+
+.midi-divider {
+    flex: 0 0 var(--space-3);
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+    display: grid;
+    justify-items: center;
+    padding-block: var(--space-2);
+}
+.midi-divider::before {
+    content: "";
+    inline-size: var(--length-3);
+    background: var(--border-control);
+    border-radius: var(--radius-control);
+}
+.midi-divider:is(:hover, :focus-visible, :active)::before { background: var(--accent); }
+.midi-monitor-panel section { padding: var(--space-2); border-inline-start: var(--length-3) solid transparent; }
+.midi-monitor-panel section[data-selected-monitor] { border-color: var(--accent); background: var(--accent-surface); }
+.midi-monitor-heading h3 { overflow-wrap: anywhere; }
+.midi-monitor-table { user-select: text; }
+.midi-flow button.midi-trace-link {
+    height: auto;
+    font-weight: var(--weight-title);
+    color: var(--accent);
+    background: var(--accent-surface);
+    border-color: var(--accent);
+}
+.midi-flow button.midi-trace-link:is(:hover, [aria-pressed="true"]) { background: var(--accent); color: var(--on-accent); }

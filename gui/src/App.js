@@ -747,6 +747,14 @@ function App() {
             {engineClient.ssl12ModuleInstalled && <main className="main-content" hidden={activeView !== 'ssl12'}>
                 <Ssl12Workspace apiState={apiState} active={activeView === 'ssl12'} />
             </main>}
+            {midiPatchbayAvailable ? <MidiWorkspace active={activeView === 'midi'} embedded
+                onDiagnostics={() => { setActiveView('performance'); setPerformanceTab('clocks'); }} />
+                : activeView === 'midi' && <main className="main-content">
+                    <MidiStartup capabilities={apiState?.capabilities} onDiagnostic={() => {
+                        setActiveView('configuration');
+                        setSetupTab('diagnostic');
+                    }} />
+                </main>}
             {activeView === 'about' ? <main className="main-content api-console about-content">
                 <div className="workspace-heading"><div><h2>À propos de {releaseInfo.product.name}</h2></div></div>
                 <section className="section about-panel" aria-labelledby="about-components-title">
@@ -761,13 +769,7 @@ function App() {
                     {apiState?.capabilities?.midiModule && <MidiStartup capabilities={apiState.capabilities} about />}
                     <dl className="about-contracts"><div><dt>Version GUI</dt><dd>{releaseInfo.product.version}</dd></div><div><dt>API requise</dt><dd>{releaseInfo.apiVersion}</dd></div></dl>
                 </section>
-            </main> : activeView === 'ssl12' ? null
-                : activeView === 'midi' ? <main className="main-content">
-                    {midiPatchbayAvailable ? <MidiWorkspace onDiagnostics={() => { setActiveView('performance'); setPerformanceTab('clocks'); }} /> : <MidiStartup capabilities={apiState?.capabilities} onDiagnostic={() => {
-                        setActiveView('configuration');
-                        setSetupTab('diagnostic');
-                    }} />}
-                </main>
+            </main> : activeView === 'ssl12' || activeView === 'midi' ? null
                 : activeView === 'recording' ? <main className="main-content api-console">
                 <div className="workspace-heading"><h2>Recording</h2></div>
                 <AudioRecordingPanel apiState={apiState} engine={engine} onRefresh={refreshState} />

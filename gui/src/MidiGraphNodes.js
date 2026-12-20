@@ -4,7 +4,7 @@ import { ENGINE_CLOCK_PORT, clockStateLabel, formatBpm, formatEndpointSummary, i
 
 export const outHandle = portId => `out:${portId}`;
 export const inHandle = portId => `in:${portId}`;
-export function MidiEndpointNode({ node, observations, stale, now, tint, roleOverride, usageByPort }) {
+export function MidiEndpointNode({ node, observations, stale, now, tint, roleOverride, usageByPort, onReveal, selectedMonitor }) {
     const multiple = new Set(node.ports.map(item => item.portRef.group).filter(Boolean)).size > 1;
     const renderPort = port => {
         const observed = portObservation(port.portRef, observations);
@@ -12,6 +12,8 @@ export function MidiEndpointNode({ node, observations, stale, now, tint, roleOve
         const clock = port.side === 'source' && observed.clock?.running ? observed.clock : null;
         const beat = port.portRef.clock?.lastLightBeatUnixMs;
         const usage = (usageByPort?.get(port.id) || []).filter(tag => !tag.side || tag.side === port.side);
+        const sent = port.side === 'destination';
+        const monitorKey = sent ? 'sent:' + port.id : port.id;
         return <li key={`${port.side}:${port.id}`} className={`patchbay-port ${port.side}`}>
             {port.side === 'destination' && <Handle type="target" id={inHandle(port.id)} position={Position.Left}
                 className="patchbay-flow-handle midi-handle" />}
@@ -27,7 +29,14 @@ export function MidiEndpointNode({ node, observations, stale, now, tint, roleOve
             {clock && <span className={`midi-clock-badge${clock.echoSuspected ? ' echo' : ''}`}
                 title={clockStateLabel(clock)}>{formatBpm(clock)} BPM</span>}
             {!!usage.length && <span className="midi-port-usage" aria-label="TimoxVasio port usage">
-                {usage.map(tag => <span className="midi-usage-tag" key={tag.id} title={tag.title}>
+                {usage.map(tag => tag.id === 'monitor' || tag.id === 'sent-monitor'
+                    ? <button type="button" className="midi-usage-tag midi-trace-link nodrag nopan" key={tag.id}
+                        aria-pressed={selectedMonitor === monitorKey}
+                        title={tag.title} aria-label={`Show ${sent ? 'sent' : 'incoming'} trace for ${port.portRef.name}`}
+                        onClick={event => { event.stopPropagation(); onReveal(monitorKey); }}>
+                        {sent ? '↗ SEND' : '↙ IN'} · Monitor
+                    </button>
+                    : <span className="midi-usage-tag" key={tag.id} title={tag.title}>
                     {tag.label.replace(/^Timox · /, '')}
                 </span>)}
             </span>}

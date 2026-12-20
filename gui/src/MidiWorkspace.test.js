@@ -67,8 +67,9 @@ async function mount(api, storage = memoryStorage()) {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
-    await act(async () => root.render(<MidiWorkspace api={api} storage={storage} now={NOW} />));
-    return { container, storage, unmount: async () => { await act(async () => root.unmount()); container.remove(); } };
+    const display = active => act(async () => root.render(<MidiWorkspace active={active} api={api} storage={storage} now={NOW} />));
+    await display(true);
+    return { container, storage, display, unmount: async () => { await act(async () => root.unmount()); container.remove(); } };
 }
 
 const menuItem = label => [...document.querySelectorAll('.patchbay-context-menu [role="menuitem"]')]
@@ -598,7 +599,7 @@ test('Mixxx input shows the received clock separately from monitoring and Link',
         expect(block.querySelector('.midi-clock-badge').textContent).toBe('129.8 BPM');
         expect(block.querySelector('.source .midi-port-name').textContent).toBe('From apps');
         expect([...block.querySelectorAll('.source .midi-usage-tag')].map(tag => tag.textContent))
-            .toEqual(['Monitor', 'Mixxx beats']);
+            .toEqual(['↙ IN · Monitor', 'Mixxx beats']);
     } finally { await view.unmount(); }
 });
 
@@ -970,9 +971,24 @@ test('Traktor to Renoise connects two groups and independent monitors separate r
         expect(sent.textContent).toContain('Timing clock');
         expect(sent.textContent).not.toContain('Note on');
         const panel = within(sent.closest('section'));
+        await act(async () => getByText(view.container, 'Collapse monitor').click());
+        await act(async () => within(block).getByRole('button', { name: 'Show sent trace for TimoxVasio Renoise' }).click());
+        expect(document.activeElement).toBe(panel.getByRole('table').closest('section'));
+        expect(document.activeElement.dataset.selectedMonitor).toBe('true');
         await act(async () => panel.getByRole('checkbox', { name: 'Hide F8 ticks' }).click());
-        expect(sent.textContent).not.toContain('Timing clock');
-        for (const type of ['Start', 'Continue', 'Stop']) expect(sent.textContent).toContain(type);
+        const filtered = panel.getByRole('table');
+        expect(filtered.textContent).not.toContain('Timing clock');
+        for (const type of ['Start', 'Continue', 'Stop']) expect(filtered.textContent).toContain(type);
+        const writeText = jest.fn(async () => {});
+        const previous = navigator.clipboard;
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+        try {
+            await act(async () => panel.getByText('Copy displayed rows').click());
+            const copied = writeText.mock.calls[0][0];
+            expect(copied).toContain('Sent\tTimoxVasio Renoise');
+            expect(copied).toContain('12FA0000');
+            expect(copied).not.toContain('Timing clock');
+        } finally { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: previous }); }
         expect(api.observeMidi).toHaveBeenCalledTimes(2);
         expect(getByRole(view.container, 'table', { name: 'Received MIDI messages' }).textContent).toContain('Note on');
         expect(view.container.textContent).toContain('9 accepted · 1 refused');
@@ -1079,5 +1095,45 @@ test('stop remains available on the live map and excludes simultaneous restarts'
         expect(panel.getByText('Restart MIDI module').disabled).toBe(false);
         expect(api.restartMidiModule).not.toHaveBeenCalled();
         expect(api.restartMidiService).not.toHaveBeenCalled();
+    } finally { await view.unmount(); }
+});
+
+test('a monitor keeps capturing across navigation, retains its filters and resizes to the left', async () => {
+    const state = document_({ virtualPorts: [], routes: [] });
+    const [source] = state.ports;
+    const api = fakeApi(state);
+    let deliver;
+    const stop = jest.fn();
+    api.watchMidi = jest.fn((_kind, _input, receive) => { deliver = receive; return stop; });
+    const snapshot = (sequence, word) => ({ ...state, ports: [
+        { ...source, open: true, recentMessages: [{ sequence, unixMs: NOW, words: [word] }] }, state.ports[1]
+    ] });
+    api.observeMidi = jest.fn(async () => snapshot(1, 0x10FA0000));
+    const view = await mount(api);
+    const ui = within(view.container);
+    try {
+        await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
+        await choose(view.container.querySelector('[data-flow-node="midi-device:usb"]'), 'Monitor incoming MIDI…');
+        await act(async () => ui.getByText('Show raw UMP').click());
+        const divider = ui.getByRole('separator', { name: 'MIDI monitor width' });
+        divider.parentElement.getBoundingClientRect = () => ({ width: 1000, right: 1100 });
+        divider.hasPointerCapture = () => true;
+        await act(async () => Simulate.pointerMove(divider, { clientX: 400 }));
+        expect(view.container.querySelector('.midi-monitor-panel').style.flexBasis).toBe('70%');
+        await act(async () => Simulate.keyDown(divider, { key: 'End' }));
+        expect(view.container.querySelector('.midi-monitor-panel').style.flexBasis).toBe('85%');
+        await view.display(false);
+        expect(stop).not.toHaveBeenCalled();
+        await act(async () => deliver(snapshot(2, 0x10FC0000)));
+        await view.display(true);
+        expect(api.observeMidi).toHaveBeenCalledTimes(1);
+        const table = ui.getByRole('table', { name: 'Received MIDI messages' });
+        expect(table.textContent).toContain('10FA0000');
+        expect(table.textContent).toContain('10FC0000');
+        await act(async () => ui.getByRole('button', { name: 'Show incoming trace for UM-ONE In' }).click());
+        expect(document.activeElement).toBe(table.closest('section'));
+        await act(async () => ui.getByText('Remove').click());
+        await view.display(false);
+        expect(stop).toHaveBeenCalledTimes(1);
     } finally { await view.unmount(); }
 });
