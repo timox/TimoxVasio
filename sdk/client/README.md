@@ -108,3 +108,5 @@ uses nanoseconds on `std::chrono::steady_clock`; past timestamps send immediatel
 Close connections and destroy the backend before destroying callback state.
 When the service or matching runtime is unavailable, the factory returns null
 and explains why. Do not silently substitute a simulated MIDI backend.
+
+`Control::publish` sends once without waiting for a reply when HTTP state advertises `routingPublishNoReply`. Older engines still receive an identified command. See the SDK proof for a bounded HTTP check of the process instance and revision, including `clientRoutingErrors`.

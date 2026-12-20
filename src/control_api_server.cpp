@@ -1398,6 +1398,14 @@ struct ControlApiServer::Impl {
             {"frequencyHz", 1000}, {"levelDbfs", -30}};
     }
 
+    std::unordered_map<std::uint64_t, Json> clientRoutingErrors;
+    Json routingErrorsJson() const {
+        Json errors = Json::array();
+        std::lock_guard<std::mutex> lock(clientRoutingMutex);
+        for (const auto& entry : clientRoutingErrors) errors.push_back(entry.second);
+        return errors;
+    }
+
     Json clientRoutingsJson() const {
         Json result = Json::array();
         std::lock_guard<std::mutex> lock(clientRoutingMutex);
@@ -1616,6 +1624,8 @@ struct ControlApiServer::Impl {
             {"stereoPairs", stereoPairsJson()}, {"testSignal", testSignalStateJson()},
             {"recording", recordingJson()},
             {"clientRoutingsRevision", clientRoutingsRevision.load()},
+            {"routingPublishNoReply", true},
+            {"clientRoutingErrors", routingErrorsJson()},
             {"clientRoutings", clientRoutingsJson()},
             {"pendingProfileApplications", pendingProfileApplicationsJson(state)}};
         addGraphHealth(result, state, routeClients);
@@ -2092,6 +2102,7 @@ struct ControlApiServer::Impl {
             {
                 std::lock_guard<std::mutex> lock(clientRoutingMutex);
                 manualPortNames.erase(std::to_string(processId) + "@" + std::to_string(process->mapping->ProcessCreationTime()));
+                clientRoutingErrors.erase(websocketId);
                 clientRoutings[clientId] = ClientRouting{websocketId, std::move(stored), std::move(watch), process->mapping->ProcessCreationTime()};
                 ++clientRoutingsRevision;
             }
@@ -2900,9 +2911,23 @@ struct ControlApiServer::Impl {
                         diagnostics.Write(EngineDiagnostics::Level::Error, "audio", "Audio configuration rejected: " +
                             reply["error"].value("message", std::string{}));
                     if (command == "client.routing.publish" && !request.contains("id")) {
-                        if (!reply.value("success", false))
+                        if (!reply.value("success", false)) {
                             diagnostics.Write(EngineDiagnostics::Level::Warning, "clients",
                                 "Routing publication rejected: " + reply.at("error").dump());
+                            const auto& p = request.contains("payload") ? request.at("payload") : request;
+                            if (p.is_object() && p.contains("clientId") && p["clientId"].is_string() &&
+                                p["clientId"].get_ref<const std::string&>().size() <= 128 &&
+                                p.contains("processStart") && p["processStart"].is_string() &&
+                                p["processStart"].get_ref<const std::string&>().size() <= 32 &&
+                                p.contains("processId") && p["processId"].is_number_unsigned() &&
+                                p.contains("revision") && p["revision"].is_number_unsigned()) {
+                                std::lock_guard<std::mutex> lock(clientRoutingMutex);
+                                clientRoutingErrors[websocketId] = Json{{"clientId", p["clientId"]},
+                                    {"processId", p["processId"]}, {"processStart", p["processStart"]},
+                                    {"revision", p["revision"]}, {"error", reply.at("error")}};
+                                ++clientRoutingsRevision;
+                            }
+                        }
                     } else if (!websocket.send(reply.dump())) break;
                     if (reply.is_object() && reply.value("success", false)) {
                         if (command == "configuration.apply") {
@@ -2933,6 +2958,7 @@ struct ControlApiServer::Impl {
                 }
                 {
                     std::lock_guard<std::mutex> lock(clientRoutingMutex);
+                    if (clientRoutingErrors.erase(websocketId)) ++clientRoutingsRevision;
                     for (auto it = clientRoutings.begin(); it != clientRoutings.end();) {
                         if (it->second.connectionId != websocketId) { ++it; continue; }
                         it = clientRoutings.erase(it);
@@ -3009,7 +3035,7 @@ struct ControlApiServer::Impl {
         virtualSoundCard.Stop(); // retire la carte et refuse toute nouvelle attache avant l'arrêt de l'API
         StopDispatcher();
         // Exit callbacks reach this object: unregister them before it is destroyed.
-        { std::lock_guard<std::mutex> lock(clientRoutingMutex); clientRoutings.clear(); }
+        { std::lock_guard<std::mutex> lock(clientRoutingMutex); clientRoutings.clear(); clientRoutingErrors.clear(); }
         if (!running.exchange(false) && !listenerThread.joinable()) return;
         server.stop();
         if (listenerThread.joinable() && listenerThread.get_id() != std::this_thread::get_id())

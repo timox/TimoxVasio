@@ -288,3 +288,9 @@ The engine derives, once at publication, the process that loaded the plug-in (`p
 The engine keeps the client, the plug-in process and the host open, and Windows reports their exit. As soon as one exits, the report is removed, `clientRoutingsRevision` increases and `client.routing.changed` is broadcast. Nothing is rechecked on read. If Windows denies waiting for one of them, for example a host started as administrator, the attachment is accepted with `verified: false`. `pluginFormat` (`vst3`, `au`, `clap`) and `latency` are optional display metadata.
 
 Sources may specify `hostSide: "replacesTrackInput"` and outputs `hostSide: "replacesTrackOutput"`. On either side, `active: false` means the insert uses the DAW track. The patchbay draws an attached client as a circle on its host's band; the band is not a route. Audio routes and the stream format are independent of this report.
+
+### Checking a one-way routing publication
+
+When state advertises `routingPublishNoReply`, send one complete `client.routing.publish` without an ID and keep the socket open. Check `GET /api/v1/state` for the same `clientId`, `processId`, `processStart` and `revision` in `clientRoutings` or `clientRoutingErrors`. The latter retains the latest identifiable rejection per socket until a successful publication or disconnect. A stale snapshot can be read again after `client.routing.changed` within the configuration deadline. Never resend to advance a revision. Identified commands retain their reply.
+
+A prepared scsynth reserves 256 inputs and eight outputs. With negotiated `manageInputs`, an empty source list clears the published inputs. An unreserved process needs capacity up to the highest channel across its publishers, with a minimum of one. Compare `publishedInputs`, `missingInputs` and `missingOutputs` against the actual open channels on the same process instance. Check callback progress before activation. A reset request alone does not open host buffers.

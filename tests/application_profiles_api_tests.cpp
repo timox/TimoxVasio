@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
-#include <exception>
 #include <memory>
 #include <string>
 #include <vector>
@@ -29,6 +28,11 @@ struct IsolatedAsioClients {
         clients.prepared_[123] = {102, {8, 8}};
         const auto next = clients.TakePreparedLocked(123, 102, 103);
         return next && next->first == 8;
+    }
+    static void reserve(VasioClientManager& clients, std::uint32_t pid, std::uint64_t start, bool enabled) {
+        std::lock_guard<std::mutex> lock(clients.mutex_);
+        if (enabled) clients.reserved_.insert({pid, start});
+        else clients.reserved_.erase({pid, start});
     }
     static void attach(VasioClientManager& clients, std::uint32_t pid,
             const std::shared_ptr<AudioClientMapping>& mapping) {
@@ -367,14 +371,16 @@ int wmain(int argc, wchar_t** argv) {
             "engine.start is acknowledged after audio stop") && passed;
         passed = require(!stopRequested.load(), "engine.stop does not shut down the API process") && passed;
         const auto clockCommand = [&](const nlohmann::json& request) {
-            if (!websocket.send(request.dump())) { passed=false; return nlohmann::json::object(); }
-            for (int attempt = 0; attempt < 30; ++attempt) {
-                if (websocket.read(websocketMessage) != httplib::ws::Text) break;
-                const auto reply = nlohmann::json::parse(websocketMessage);
-                if (reply.value("id", std::string{}) == request["id"].get<std::string>()) return reply;
+            // Other clients can queue any number of events while this socket is idle.
+            if (websocket.send(request.dump())) {
+                const auto deadline = GetTickCount64() + 3000;
+                while (GetTickCount64() < deadline && websocket.read(websocketMessage) == httplib::ws::Text) {
+                    const auto reply = nlohmann::json::parse(websocketMessage);
+                    if (reply.value("id", std::string{}) == request.at("id")) return reply;
+                }
             }
-            std::fprintf(stderr,"No reply to %s after 30 frames or read timeout\n",request.at("id").dump().c_str());
-            passed=false;
+            std::fprintf(stderr, "No reply to %s\n", request.at("id").dump().c_str());
+            passed = false;
             return nlohmann::json::object();
         };
         auto routingReport = nlohmann::json{
@@ -437,17 +443,19 @@ int wmain(int argc, wchar_t** argv) {
             if (attached) {
                 routingReport["processId"] = routingProcess.dwProcessId;
                 routingReport["processName"] = selfName;
-                httplib::ws::WebSocketClient routingWebSocket("ws://127.0.0.1:" + std::to_string(port) + "/api/v1/ws", websocketHeaders);
+                httplib::ws::WebSocketClient routingWebSocket("ws://127.0.0.1:" + std::to_string(port) + "/api/v1/ws?events=client.routing.changed", websocketHeaders);
                 routingWebSocket.set_read_timeout(0, 100000);
                 passed = require(static_cast<bool>(routingWebSocket.connect()), "ConAPI publisher opens a separate WebSocket") && passed;
                 if (routingWebSocket.is_open()) {
-                    for (int event = 0; event < 6; ++event) routingWebSocket.read(websocketMessage);
                     const auto routingCommand = [&](const nlohmann::json& request, bool* changedEvent = nullptr) {
                         if (!routingWebSocket.send(request.dump())) return nlohmann::json{};
                         nlohmann::json response;
-                        for (int attempt = 0; attempt < 30; ++attempt) {
+                        const auto deadline = GetTickCount64() + 3000;
+                        while (GetTickCount64() < deadline) {
                             if (routingWebSocket.read(websocketMessage) != httplib::ws::Text) continue;
                             const auto message = nlohmann::json::parse(websocketMessage);
+                            passed = require(message.contains("event") || message.value("id", std::string{}) == request.at("id"),
+                                "one-way publications send no reply before the next identified command") && passed;
                             if (message.value("event", std::string{}) == "client.routing.changed" && changedEvent) {
                                 const auto reports = message["payload"]["clientRoutings"];
                                 if (reports.is_array() && !reports.empty() && reports[0].value("clientId", std::string{}) == "scmixer")
@@ -513,6 +521,27 @@ int wmain(int argc, wchar_t** argv) {
                     auto managed = routingReport;
                     managed["manageInputs"] = true;
                     managed["processStart"] = metadata["processStart"];
+                    const auto publish = [&](const nlohmann::json& report, bool reject = false) {
+                        const nlohmann::json envelope{{"command","client.routing.publish"},{"payload",report}};
+                        if (!routingWebSocket.send(envelope.dump())) return false;
+                        for (DWORD wait : {0u, 100u}) {
+                            if (wait) Sleep(wait);
+                            const auto state = client.Get("/api/v1/state");
+                            if (!state || state->status != 200) return false;
+                            const auto body = nlohmann::json::parse(state->body);
+                            if (!body.value("routingPublishNoReply",false)) return false;
+                            for (const auto& item : body.at(reject ? "clientRoutingErrors" : "clientRoutings")) {
+                                if (item.at("clientId") == report.at("clientId") && item.at("processId") == report.at("processId") &&
+                                    item.value("processStart", std::string{}) == report.at("processStart") && item.at("revision") == report.at("revision"))
+                                    return !reject || !item.at("error").at("message").empty();
+                            }
+                        }
+                        return false;
+                    };
+                    auto rejected = managed;
+                    rejected["processStart"] = "1";
+                    rejected["revision"] = 2;
+                    passed = require(publish(rejected, true), "state explains rejected one-way publication") && passed;
                     for (unsigned highest : {16u, 10u, 0u}) {
                         managed["revision"] = 20u - highest;
                         if (highest) managed["sources"][0]["inputChannels"] = {highest-1, highest};
@@ -520,17 +549,39 @@ int wmain(int argc, wchar_t** argv) {
                             managed["sources"] = nlohmann::json::array();
                             managed["routes"] = nlohmann::json::array();
                         }
-                        auto reply = routingCommand({{"id", "resize-" + std::to_string(highest)},
-                            {"command", "client.routing.publish"}, {"payload", managed}});
+                        const bool found = publish(managed);
                         const auto updated = clientMetadata();
                         const auto wanted = highest ? nlohmann::json::array({highest-1, highest}) : nlohmann::json::array();
-                        passed = require(reply.value("success", false) &&
+                        passed = require(found &&
                             updated.at("publishedInputs") == wanted &&
                             updated.at("announcedInputChannels") == (highest ? highest : 1u) &&
                             updated.at("missingInputs") == (highest == 16 ? wanted : nlohmann::json::array()) &&
                             updated.at("inputChannels") == nlohmann::json::array({9,10}),
                             "publication grows and shrinks without claiming the host opened missing buffers") && passed;
                     }
+                    const auto pid = routingProcess.dwProcessId;
+                    const auto start = routingClientMapping->ProcessCreationTime();
+                    passed = require(clients.SetClientChannels(pid, start, 256, 8), "reserve 256/8") && passed;
+                    IsolatedAsioClients::reserve(clients, pid, start, true);
+                    unsigned revision = 20;
+                    for (unsigned count : {8u,16u,8u,0u,4u}) {
+                        auto channels = nlohmann::json::array();
+                        if (count == 4) channels = {1,2,255,256};
+                        else for (unsigned n = 1; n <= count; ++n) channels.push_back(n);
+                        managed["revision"] = ++revision;
+                        managed["sources"] = nlohmann::json::array();
+                        if (count) {
+                            managed["sources"] = routingReport["sources"];
+                            managed["sources"][0]["inputChannels"] = channels;
+                        }
+                        const bool found = publish(managed);
+                        const auto current = clientMetadata();
+                        passed = require(found && current.at("publishedInputs") == channels &&
+                            current.at("announcedInputChannels") == 256 && current.at("announcedOutputChannels") == 8 &&
+                            current.at("inputChannels") == nlohmann::json::array({9,10}),
+                            "reserved client keeps 256/8 and real buffers across sparse publications") && passed;
+                    }
+                    IsolatedAsioClients::reserve(clients, pid, start, false);
                     for (const int count : {128, 256, 257}) {
                         auto capacityReport = routingReport;
                         capacityReport["revision"] = count + 10;
@@ -744,7 +795,6 @@ int wmain(int argc, wchar_t** argv) {
                         CloseHandle(pluginProcess.hThread);
                         CloseHandle(pluginProcess.hProcess);
                     }
-                    try {
                     const auto beforeResponse = client.Get("/api/v1/state");
                     const auto before = nlohmann::json::parse(beforeResponse->body);
                     const auto dest = "virtual:TimoxVasio:" + std::to_string(routingProcess.dwProcessId) + "@" +
@@ -772,10 +822,6 @@ int wmain(int argc, wchar_t** argv) {
                     if (!activeRoute) std::fprintf(stderr, "vclient apply reply: %s\n", applied.dump().c_str());
                     passed = require(activeRoute, "vclient cable is saved and active at the attached PID after apply") && passed;
                     if (activeRoute) std::puts("PASS: vclient configuration applied, saved and active.");
-                    } catch (const std::exception& e) {
-                        std::fprintf(stderr, "client-apply: %s\n", e.what());
-                        passed = false;
-                    }
                     routingWebSocket.close();
                     bool cleared = false;
                     for (int attempt = 0; attempt < 40 && !cleared; ++attempt) {
