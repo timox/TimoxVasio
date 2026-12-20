@@ -15,6 +15,8 @@ export function MidiEndpointNode({ node, observations, stale, now, tint, roleOve
         const sent = port.side === 'destination';
         const monitorKey = sent ? 'sent:' + port.id : port.id;
         return <li key={`${port.side}:${port.id}`} className={`patchbay-port ${port.side}`}>
+            {sent && <Handle type="source" id={'tap:' + port.id} position={Position.Left}
+                isConnectable={false} style={{ opacity: 0, pointerEvents: 'none' }} />}
             {port.side === 'destination' && <Handle type="target" id={inHandle(port.id)} position={Position.Left}
                 className="patchbay-flow-handle midi-handle" />}
             {port.side === 'source' && <span className={`midi-led${active ? ' on' : ''}`} role="img"

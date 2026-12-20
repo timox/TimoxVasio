@@ -9,17 +9,24 @@ function cell(value, csv) {
     return csv ? '"' + text.replace(/"/g, '""') + '"' : text;
 }
 
-export function traceText(port, rows, csv) {
+export function traceLines(port, rows, csv) {
     const header = ['Direction', 'Port', 'Port ID', 'Sequence', 'Count', 'Latest UTC', 'Message', 'Channel',
         'Data', 'Raw UMP', 'Event ns', 'Timestamp source', 'Frame', 'Generation'];
-    return [header, ...rows.map(row => [
-        port.sent ? 'Sent' : 'Incoming', port.name, port.id, row.sequence, row.count,
+    return [header, ...rows.map(row => {
+        const source = row.port || port;
+        return [
+        source.sent ? 'Sent' : 'Incoming', source.name, source.id, row.sequence, row.count,
         Number.isFinite(row.latest) ? new Date(row.latest).toISOString() : '', row.type, row.channel, row.detail, formatMidiWords(row.words),
         row.eventNs, row.timestampSource, row.frame, row.generation
-    ])].map(line => line.map(value => cell(value, csv)).join(csv ? ',' : '\t')).join('\r\n');
+        ];
+    })].map(line => line.map(value => cell(value, csv)).join(csv ? ',' : '\t'));
 }
 
-export function TraceActions({ port, rows, capture }) {
+export function traceText(port, rows, csv) {
+    return traceLines(port, rows, csv).join('\r\n');
+}
+
+export function TraceActions({ port, rows, capture, conversation }) {
     const [status, setStatus] = useState('');
     const copy = async () => {
         try {
@@ -28,10 +35,10 @@ export function TraceActions({ port, rows, capture }) {
         } catch { setStatus('Clipboard unavailable. Select rows or export CSV.'); }
     };
     const download = () => {
-        const packets = midiMonitorRows(capture.packets, 0, false).reverse();
+        const packets = conversation || midiMonitorRows(capture.packets, 0, false).reverse();
         const blob = new Blob(['\uFEFF', traceText(port, packets, true)], { type: 'text/csv;charset=utf-8' });
         const link = document.createElement('a');
-        link.download = 'MIDI-' + (port.sent ? 'sent-' : 'incoming-') +
+        link.download = conversation ? 'MIDI-conversation-' + Date.now() + '.csv' : 'MIDI-' + (port.sent ? 'sent-' : 'incoming-') +
             port.name.replace(/[^\p{L}\p{N}._-]/gu, '_').slice(0, 64) + '-' + Date.now() + '.csv';
         const url = URL.createObjectURL(blob);
         link.href = url;
@@ -40,7 +47,7 @@ export function TraceActions({ port, rows, capture }) {
     };
     return <div className="patchbay-toolbar-actions">
         <button type="button" disabled={!rows.length} onClick={copy}>Copy displayed rows</button>
-        <button type="button" disabled={!capture?.packets.length} onClick={download}
+        <button type="button" disabled={!conversation?.length && !capture?.packets.length} onClick={download}
             title="All retained packets, oldest first, including hidden ticks">Export all CSV</button>
         {status && <span role="status">{status}</span>}
     </div>;

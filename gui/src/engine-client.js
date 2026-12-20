@@ -105,6 +105,7 @@ const midiClient = {
     },
     midiVirtualEnabled: () => window.vasio.midiVirtualEnabled(),
     enableMidiVirtual: enabled => window.vasio.enableMidiVirtual(enabled),
+    recordMidi: (action, id, rows) => window.vasio.recordMidi(action, id, rows),
     stopMidiModule: () => window.vasio.stopMidiModule(),
     restartMidiModule: () => window.vasio.restartMidiModule(),
     restartMidiService: () => window.vasio.restartMidiService(),

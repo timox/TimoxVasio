@@ -166,3 +166,21 @@
     border-color: var(--accent);
 }
 .midi-flow button.midi-trace-link:is(:hover, [aria-pressed="true"]) { background: var(--accent); color: var(--on-accent); }
+
+.trace-tabs, .trace-filter { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding-block: var(--space-2); }
+.trace-tabs { position: sticky; inset-block-start: 0; z-index: 2; background: var(--surface-panel); }
+.trace-tabs button[aria-pressed=true] { color: var(--on-accent); background: var(--accent); }
+.trace-tabs button:last-child { margin-inline-start: auto; }
+.trace-device { border: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-surface); margin-block: var(--space-2); }
+.trace-device .trace-group { width: 100%; text-align: left; background: var(--surface-header); font-weight: var(--weight-title); }
+.trace-device summary, .trace-filter summary { cursor: pointer; color: var(--accent); font-size: var(--text-control); }
+.trace-filter input { min-width: 0; flex: 1; font-family: monospace; }
+.trace-filter details[open] { width: 100%; }
+.trace-in { color: var(--accent); }
+.trace-send { color: var(--routing-midi-device); }
+.trace-node, .trace-recorder { border-radius: var(--radius-surface); padding: var(--space-2); background: var(--warning-surface); overflow-wrap: anywhere; }
+.trace-node { border: var(--length-1) solid var(--warning); }
+.trace-recorder { display: grid; gap: var(--space-1); }
+.trace-recorder progress { width: 100%; accent-color: var(--warning); }
+.trace-recorder .patchbay-toolbar-actions { flex-wrap: wrap; }
+.midi-monitor-panel [hidden] { display: none; }
