@@ -1438,7 +1438,12 @@ function BridgeDialog({ dialog, bridges, routes, devices, endpointIndex, runtime
     return createPortal(<div className="routing-dialog-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
         <div className="routing-dialog" role="dialog" aria-modal="true" aria-label={dialog.kind === 'remove' ? 'Remove Windows audio bridge' : 'Configure Windows audio bridge'} ref={dialogRef}>
             <div className="routing-dialog-heading"><h2>{dialog.kind === 'remove' ? 'Remove Windows audio bridge' : 'Windows audio bridge'}</h2><button type="button" onClick={onClose}>Close</button></div>
-            {dialog.kind === 'remove' ? <><p>Remove {draft.id} and {usedRoutes.length} saved connection{usedRoutes.length === 1 ? '' : 's'}? This takes effect when you apply the configuration.</p>
+            {dialog.kind === 'remove' ? <><p>Remove {draft.id} and {usedRoutes.length} saved connection{usedRoutes.length === 1 ? '' : 's'}?</p>
+                <p>Keep the bridge and its connections to switch it back on later in Audio setup → WASAPI.</p>
+                <button type="button" disabled={disabled || (!draft.enabled && !valid)}
+                    onClick={() => onSave({ ...dialog.bridge, enabled: !draft.enabled })}>
+                    {draft.enabled ? 'Disable and keep connections' : 'Enable and keep connections'}
+                </button>
                 <button type="button" disabled={disabled} onClick={() => onRemove(draft.id)}>Remove bridge and its connections</button></> : <>
                 <label className="field">Bridge ID<input aria-label="Bridge ID" maxLength="128" disabled={disabled || dialog.kind !== 'add'} value={draft.id} onChange={event => set('id', event.target.value)} /></label>
                 <p className="hint">Use letters, digits, underscores or hyphens. The ID stays fixed so saved channel connections remain stable.</p>

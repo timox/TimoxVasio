@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../src/spsc_audio_ring.h"
+#include "native_audio_backend.h"
 #include <algorithm>
 #include <chrono>
 #include <string>
@@ -149,5 +150,71 @@ static bool planeRoundTrip(unsigned n, unsigned channels, bool direct, bool benc
         std::printf("ROUNDTRIP %s frames=%u channels=%u p50=%.3f p95=%.3f p99=%.3f us age=1 reference=0\n",
             direct ? "planes" : "ring", n, channels, timings[count/2], timings[count*95/100], timings[count*99/100]);
     }
+    return true;
+}
+
+// A missing client must not mute unrelated Windows routes or replay its last output.
+static bool syncBridgeTimeout() {
+    constexpr unsigned n = 256, channels = 1;
+    constexpr bool direct = true, measure = true;
+    using Mapping = AudioClientMapping;
+    const auto pid = GetCurrentProcessId();
+    auto host = Mapping::CreateClient(1, pid, 48000, n);
+    auto control = Mapping::OpenEngine(1, pid, 48000);
+    if (!host || !control || !control->SetEngineAttached(true)) return false;
+    Mapping::ChannelMask mask{};
+    mask[0] = (1ULL << channels) - 1;
+    if (!host->SetActiveChannels(mask, mask, direct ? n : 0)) return false;
+    std::shared_ptr<Mapping> engine = Mapping::OpenEngine(1, pid, 48000);
+    if (!engine || engine->PlaneFrames() != (direct ? n : 0)) return false;
+    AudioRoutingLayout layout;
+    layout.physicalDriverId = "{loop}";
+    layout.physicalAsioClock = measure;
+    layout.sampleRate = 48000;
+    layout.bufferFrames = n;
+    layout.physicalInputChannels = channels;
+    layout.physicalOutputChannels = channels + 1;
+    layout.clients.push_back({{1, pid, L"loop.exe"}, engine});
+    const auto endpoint = "virtual:TimoxVasio:" + std::to_string(pid);
+
+    const auto io = [](WasapiBridgeDirection direction) {
+        return std::make_shared<WasapiBridgeIo>(WasapiBridgeFormat{direction, 2, 48000, 256, 1, 1024});
+    };
+    auto capture = io(WasapiBridgeDirection::Capture), render = io(WasapiBridgeDirection::Render);
+    auto source = io(WasapiBridgeDirection::Capture), destination = io(WasapiBridgeDirection::Render);
+    layout.wasapiBindings = {{"capture", capture, L"in", false}, {"render", render, L"out", false}};
+    layout.nativeBindings = {{"windows", std::make_shared<NativeAudioGeneration>(
+        NativeAudioGeneration{1, 1, source, destination})}};
+    layout.routes = {
+        {"source", "native:windows:input:1", "wasapi:render:output:2", 0., false},
+        {"capture", "wasapi:capture:input:1", "native:windows:output:1", 0., false},
+        {"clientIn", "wasapi:capture:input:2", endpoint + ":input:1", 0., false},
+        {"clientOut", endpoint + ":output:1", "wasapi:render:output:1", 0., false}
+    };
+    std::string error;
+    auto runtime = AudioRoutingRuntime::Create(std::move(layout), error);
+    if (!runtime) return false;
+    host->PublishClientState(Mapping::ClientState::Running);
+    engine->SetAsioLatencies(100, 200);
+    float data[2*n], out[2*n];
+    for (float value : {0.25f, 0.f}) {
+        std::fill_n(data, 2*n, value);
+        if (capture->WriteCaptureInterleaved(data, n, 2*n) != n ||
+            source->WriteCaptureInterleaved(data, n, 2*n) != n) return false;
+        runtime->Process(nullptr, nullptr, n, true);
+        if (host->AsioLatencies() != ((100ULL << 32) | 200)) return false;
+        if (value) {
+            if (host->ClientInputAvailable() != n || host->ClientBufferIndex() < 0 ||
+                host->Plane(true, host->ClientBufferIndex(), 0)[0] != value) return false;
+            std::fill_n(host->Plane(false, host->ClientBufferIndex(), 0), n, .9f);
+        }
+        if (render->ReadRenderInterleaved(out, n, 2*n) != n) return false;
+        for (unsigned f = 0; f < n; ++f)
+            if (out[2*f] != 0 || out[2*f+1] != value) return false;
+        if (destination->ReadRenderInterleaved(out, n, 2*n) != n) return false;
+        for (unsigned f = 0; f < n; ++f)
+            if (out[2*f] != value || out[2*f+1] != 0) return false;
+    }
+    host->CompleteClientTurn();
     return true;
 }

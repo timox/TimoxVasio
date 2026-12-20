@@ -423,12 +423,12 @@ std::unique_ptr<AudioRoutingRuntime> AudioRoutingRuntime::Create(AudioRoutingLay
     // virtual chains, which would need a topological scheduler.
     wchar_t opt[2]{};
     if (layout.physicalAsioClock && runtime->clients_.size() == 1 &&
-        runtime->bridges_.empty() && layout.clients.size() == 1 &&
+        layout.clients.size() == 1 &&
         GetEnvironmentVariableW(L"TIMOX_ASIO_SYNC", opt, 2) == 1 && opt[0] == L'1') {
         const auto& c = runtime->clients_.front();
-        const bool simple = std::all_of(layout.routes.begin(), layout.routes.end(), [&](const AudioRoute& r) {
-            return r.sourceEndpointId.rfind(physicalPrefix + "input:", 0) == 0 ||
-                   r.destinationEndpointId.rfind(physicalPrefix + "output:", 0) == 0;
+        const bool simple = std::all_of(layout.routes.begin(), layout.routes.end(), [](const AudioRoute& r) {
+            return r.sourceEndpointId.rfind("virtual:", 0) != 0 ||
+                   r.destinationEndpointId.rfind("virtual:", 0) != 0;
         });
         LARGE_INTEGER hz{};
         if (simple && c.client.mapping->PlaneFrames() == layout.bufferFrames &&
@@ -438,6 +438,13 @@ std::unique_ptr<AudioRoutingRuntime> AudioRoutingRuntime::Create(AudioRoutingLay
             runtime->syncBudgetTicks_ = asioSyncBudget(hz.QuadPart, layout.bufferFrames, layout.sampleRate);
             runtime->syncInputs_.resize(actualEndpointCount);
             runtime->syncOutputs_.resize(actualEndpointCount);
+            // Capture is available before the client turn. Mix bridge renders
+            // once alongside physical outputs, including on a client timeout.
+            for (const auto& bridge : runtime->bridges_)
+                for (std::size_t channel = 0; channel < bridge.renderPlanes.size(); ++channel) {
+                    const auto index = bridge.endpointBase + channel;
+                    runtime->syncOutputs_[index] = runtime->destinationSamples_.data() + index * layout.bufferFrames;
+                }
         }
     }
     return runtime;

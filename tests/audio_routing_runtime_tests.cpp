@@ -169,6 +169,8 @@ int main(int argc, char** argv) {
     const bool benchmark = argc == 2 && std::string(argv[1]) == "--planes";
     if (!SetEnvironmentVariableW(L"TIMOX_ASIO_PLANES", L"1")) return 31;
     if (argc == 2 && std::string(argv[1]) == "--sync") {
+        SetEnvironmentVariableW(L"TIMOX_ASIO_SYNC", L"1");
+        if (!syncBridgeTimeout()) return 37;
         for (unsigned n : {128u, 256u, 512u})
             for (unsigned channels : {1u, 2u})
                 for (bool sync : {false,true}) {
