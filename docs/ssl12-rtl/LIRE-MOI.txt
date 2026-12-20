@@ -1,0 +1,43 @@
+SSL 12  •  Latence physique  •  48 kHz  •  Windows x64
+
+1. Câble débranché, ferme les applications audio. Coupe enceintes et casques.
+   Dans SSL 360°, active LINE sur Analogue 2, coupe 48 V et mets le gain au minimum.
+   Coupe l’envoi Analogue 2 vers LINE 3 et mets-le au minimum.
+   Dans PLAYBACK RTNS, règle PLAYBACK 3-4 sur DIR vers LINE 3-4.
+   Laisse INST 2 en façade libre. Loopback Source sur None.
+   Réserve la sortie 3 au test. Débranche toute enceinte de cette sortie.
+   Note les réglages initiaux. Dans Settings > Monitor Control Assignment,
+   décocher Line Output 3 la libère du bouton de volume et peut envoyer le
+   plein niveau. Ne le fais que sortie 3 débranchée et écoutes coupées.
+   Décoche uniquement Line Output 3. Sur Line 3 Bus, désactive Follow Mix 1-2
+   et CUT, puis règle son fader à 0 dB. Ne modifie pas le master Monitor.
+   Aucun autre retour vers la sortie 3. Ne charge pas un autre profil.
+   Ces réglages matériels ne sont pas vérifiables par le programme.
+2. A : quitte TimoxVasio. B : démarre TimoxVasio à 48 kHz sur SSL ASIO Driver 1.
+   Vérifie les réglages après chaque changement, câble débranché. N’utilise
+   qu’un seul logiciel de contrôle matériel. Laisse libres entrée 2 et sortie 3.
+3. Relie Line Out 3 à Line In 2 uniquement après ces vérifications.
+   Lance Test-Latence.cmd et choisis A ou B. Ne ferme pas la fenêtre.
+   À la fin, débranche le câble avant de modifier les réglages ou les écoutes.
+4. Répète pour l’autre pilote. Après les deux tests, câble débranché,
+   rétablis les niveaux et affectations d’origine avant de rebrancher
+   les écoutes. Ouvre Comparer.html et sélectionne les deux JSON.
+   Les rapports RTL-A et RTL-B sont dans le dossier du kit. Aucun son enregistré
+   n’est exporté. Si le retour est absent, débranche avant de vérifier le routage.
+   Ne monte pas les niveaux à l’aveugle. Ne lance pas les anciens tests avec le câble.
+
+Le programme joue 12 balayages de 21 ms par taille, à environ −36 dBFS crête.
+Il recherche la meilleure corrélation sur 100 ms et exige au moins 10 retours
+valides sur 12 pour afficher la médiane. Le décalage est exprimé en trames,
+sans soustraction de la latence déclarée. Une trame dure environ 20,83 µs.
+Un trajet numérique parallèle peut fausser le résultat. Un contrôle utile
+consiste à vérifier que le signal disparaît sans le câble.
+Le trajet A utilise les canaux ASIO 3 en sortie et 2 en entrée.
+Le trajet B ajoute au moteur deux routes temporaires pour le client ssl-rtl
+(canal virtuel 1 dans chaque sens). Il tente de les retirer après chaque taille
+et de rétablir le tampon de départ à la fin. En cas d’interruption vérifie
+les routes rtl- et Audio setup > Clock avant de reprendre une session.
+
+Sources GPL-3.0-only et protocole complet dans le dépôt TimoxVasio
+https://github.com/timox/TimoxVasio/tree/e69f2c6d1d3212f6f74b75b8de1c6f71b2d54b98
+Programme de mesure dans tools/vasio-probe/rtl.cpp. Voir les licences jointes.

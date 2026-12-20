@@ -1,0 +1,89 @@
+{
+  "error": "Retour trop faible ou absent. Verifier Line 3 et entree 2.",
+  "mode": "B",
+  "restoredBuffer": true,
+  "runs": [
+    {
+      "bufferFrames": 512,
+      "driver": "TimoxVasio",
+      "mode": "B",
+      "pulses": [
+        {
+          "correlation": 0.0533884681349175,
+          "frames": 4157,
+          "peak": 1.6294419765472412e-05,
+          "valid": false
+        },
+        {
+          "correlation": 0.069610218147135,
+          "frames": 472,
+          "peak": 1.6909092664718628e-05,
+          "valid": false
+        },
+        {
+          "correlation": 0.04761078093847614,
+          "frames": 4079,
+          "peak": 1.6089528799057007e-05,
+          "valid": false
+        },
+        {
+          "correlation": 0.052297894335891014,
+          "frames": 2109,
+          "peak": 1.85258686542511e-05,
+          "valid": false
+        },
+        {
+          "correlation": 0.0561124182395957,
+          "frames": 264,
+          "peak": 1.7860904335975647e-05,
+          "valid": false
+        },
+        {
+          "correlation": 0.04762304275473354,
+          "frames": 3313,
+          "peak": 1.5072524547576904e-05,
+          "valid": false
+        },
+        {
+          "correlation": 0.058433847861408886,
+          "frames": 75,
+          "peak": 1.6421079635620117e-05,
+          "valid": false
+        },
+        {
+          "correlation": 0.05227296592112336,
+          "frames": 2807,
+          "peak": 1.8903985619544983e-05,
+          "valid": false
+        },
+        {
+          "correlation": 0.05656402196023374,
+          "frames": 3955,
+          "peak": 1.6083940863609314e-05,
+          "valid": false
+        },
+        {
+          "correlation": 0.0544176394678247,
+          "frames": 1222,
+          "peak": 1.665763556957245e-05,
+          "valid": false
+        },
+        {
+          "correlation": 0.04850282632865249,
+          "frames": 1391,
+          "peak": 1.5692785382270813e-05,
+          "valid": false
+        },
+        {
+          "correlation": 0.04860454885946153,
+          "frames": 3400,
+          "peak": 1.5446916222572327e-05,
+          "valid": false
+        }
+      ],
+      "reportedFrames": 1024,
+      "sampleRate": 48000,
+      "valid": 0
+    }
+  ]
+}

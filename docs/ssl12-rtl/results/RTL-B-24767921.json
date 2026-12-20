@@ -1,0 +1,350 @@
+{
+  "mode": "B",
+  "restoredBuffer": true,
+  "runs": [
+    {
+      "bufferFrames": 512,
+      "driver": "TimoxVasio",
+      "maxFrames": 2314,
+      "medianFrames": 2314.0,
+      "medianMs": 48.208333333333336,
+      "minFrames": 2314,
+      "mode": "B",
+      "pulses": [
+        {
+          "correlation": 0.9429870708933227,
+          "frames": 2314,
+          "peak": 0.027151569724082947,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429917751342568,
+          "frames": 2314,
+          "peak": 0.027155857533216476,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429913222619907,
+          "frames": 2314,
+          "peak": 0.02715025097131729,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429988347802359,
+          "frames": 2314,
+          "peak": 0.02714661881327629,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429935825237508,
+          "frames": 2314,
+          "peak": 0.027146421372890472,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429931173721381,
+          "frames": 2314,
+          "peak": 0.02714909054338932,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429947698197236,
+          "frames": 2314,
+          "peak": 0.027150360867381096,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429884509297846,
+          "frames": 2314,
+          "peak": 0.027150215581059456,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429927915122743,
+          "frames": 2314,
+          "peak": 0.02714320458471775,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429928157759382,
+          "frames": 2314,
+          "peak": 0.02715335041284561,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429924443824681,
+          "frames": 2314,
+          "peak": 0.02714730240404606,
+          "valid": true
+        },
+        {
+          "correlation": 0.942989741500426,
+          "frames": 2314,
+          "peak": 0.02715272456407547,
+          "valid": true
+        }
+      ],
+      "reportedFrames": 1024,
+      "sampleRate": 48000,
+      "valid": 12
+    },
+    {
+      "bufferFrames": 256,
+      "driver": "TimoxVasio",
+      "maxFrames": 1394,
+      "medianFrames": 1394.0,
+      "medianMs": 29.041666666666668,
+      "minFrames": 1394,
+      "mode": "B",
+      "pulses": [
+        {
+          "correlation": 0.9429904809881076,
+          "frames": 1394,
+          "peak": 0.027149055153131485,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429888421556339,
+          "frames": 1394,
+          "peak": 0.027150025591254234,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429908792531332,
+          "frames": 1394,
+          "peak": 0.027152931317687035,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429936957829925,
+          "frames": 1394,
+          "peak": 0.027150379493832588,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429914738987427,
+          "frames": 1394,
+          "peak": 0.027146007865667343,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429916152929753,
+          "frames": 1394,
+          "peak": 0.027146682143211365,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429950971628992,
+          "frames": 1394,
+          "peak": 0.027149101719260216,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429942437470438,
+          "frames": 1394,
+          "peak": 0.027148809283971786,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429901636590066,
+          "frames": 1394,
+          "peak": 0.027152953669428825,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429892738491049,
+          "frames": 1394,
+          "peak": 0.027148183435201645,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429962135331016,
+          "frames": 1394,
+          "peak": 0.027151865884661674,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429901692117394,
+          "frames": 1394,
+          "peak": 0.027152709662914276,
+          "valid": true
+        }
+      ],
+      "reportedFrames": 512,
+      "sampleRate": 48000,
+      "valid": 12
+    },
+    {
+      "bufferFrames": 128,
+      "driver": "TimoxVasio",
+      "maxFrames": 755,
+      "medianFrames": 755.0,
+      "medianMs": 15.729166666666666,
+      "minFrames": 755,
+      "mode": "B",
+      "pulses": [
+        {
+          "correlation": 0.9429906244774139,
+          "frames": 755,
+          "peak": 0.027154995128512383,
+          "valid": true
+        },
+        {
+          "correlation": 0.942989904470415,
+          "frames": 755,
+          "peak": 0.027146685868501663,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429933605566637,
+          "frames": 755,
+          "peak": 0.027155328541994095,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429864751943349,
+          "frames": 755,
+          "peak": 0.027153896167874336,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429898906452817,
+          "frames": 755,
+          "peak": 0.02714531496167183,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429928415112883,
+          "frames": 755,
+          "peak": 0.027152134105563164,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429912346103887,
+          "frames": 755,
+          "peak": 0.027150029316544533,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429908123771954,
+          "frames": 755,
+          "peak": 0.0271527711302042,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429934811096614,
+          "frames": 755,
+          "peak": 0.027148377150297165,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429865193385133,
+          "frames": 755,
+          "peak": 0.02715260162949562,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429873617660093,
+          "frames": 755,
+          "peak": 0.027149135246872902,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429963986274508,
+          "frames": 755,
+          "peak": 0.027154365554451942,
+          "valid": true
+        }
+      ],
+      "reportedFrames": 256,
+      "sampleRate": 48000,
+      "valid": 12
+    },
+    {
+      "bufferFrames": 64,
+      "driver": "TimoxVasio",
+      "maxFrames": 423,
+      "medianFrames": 423.0,
+      "medianMs": 8.8125,
+      "minFrames": 423,
+      "mode": "B",
+      "pulses": [
+        {
+          "correlation": 0.9429896333029703,
+          "frames": 423,
+          "peak": 0.027150675654411316,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429895588983146,
+          "frames": 423,
+          "peak": 0.027152767404913902,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429906976268403,
+          "frames": 423,
+          "peak": 0.027148490771651268,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429895893630988,
+          "frames": 423,
+          "peak": 0.02714814431965351,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429950694610039,
+          "frames": 423,
+          "peak": 0.02715017832815647,
+          "valid": true
+        },
+        {
+          "correlation": 0.942994774396593,
+          "frames": 423,
+          "peak": 0.027149945497512817,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429897851538965,
+          "frames": 423,
+          "peak": 0.02715199440717697,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429892822080748,
+          "frames": 423,
+          "peak": 0.027152564376592636,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429883194107408,
+          "frames": 423,
+          "peak": 0.027145037427544594,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429996817447504,
+          "frames": 423,
+          "peak": 0.027145307511091232,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429948293917289,
+          "frames": 423,
+          "peak": 0.027149615809321404,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429866284914958,
+          "frames": 423,
+          "peak": 0.027149904519319534,
+          "valid": true
+        }
+      ],
+      "reportedFrames": 128,
+      "sampleRate": 48000,
+      "valid": 12
+    }
+  ]
+}

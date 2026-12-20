@@ -1,0 +1,2 @@
+results/**/*.json -text whitespace=cr-at-eol
+*.cmd text eol=crlf

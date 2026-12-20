@@ -1,0 +1,209 @@
+#include "series_engine.h"
+#include "asiolist.h"
+#include "iasiodrv.h"
+#include "asio_sample_conversion.h"
+#include <cmath>
+#include <algorithm>
+#include <vector>
+
+// The only generated output is a short, tapered, -36 dBFS peak sweep.
+// No captured audio is sent to any output or stored in the report.
+constexpr int L=1024, span=12000, count=12, length=span*(count+2);
+static float signalBlock[length+512]{}, recorded[length+512]{}, silence[512]{};
+static ASIOBufferInfo io[2]{};
+static AsioSampleConversion::EncodeBlockFn encode;
+static AsioSampleConversion::DecodeBlockFn decode;
+static std::atomic<bool> armed{false}, fault{false};
+static std::atomic<int> cursor{0};
+static int frames;
+static void block(long i,ASIOBool) {
+    if(i<0||i>1){fault=true; return;}
+    auto out=static_cast<uint8_t*>(io[1].buffers[i]);
+    int pos=cursor.load();
+    if(!armed||fault||cancel||pos>=length) {encode(out,silence,frames);return;}
+    decode(recorded+pos,static_cast<uint8_t*>(io[0].buffers[i]),frames);
+    for(int f=0;f<frames;f++) if(!(std::abs(recorded[pos+f])<0.7f)) fault=true;
+    encode(out,fault?silence:signalBlock+pos,frames);
+    cursor.store(pos+frames);
+}
+static ASIOTime* timed(ASIOTime* t,long i,ASIOBool b){block(i,b);return t;}
+static void changed(ASIOSampleRate){fault=true;}
+static long message(long s,long v,void*,double*) {
+    if(s==kAsioSelectorSupported) return v==kAsioSupportsTimeInfo||v==kAsioEngineVersion||
+        v==kAsioResetRequest||v==kAsioResyncRequest||v==kAsioBufferSizeChange;
+    if(s==kAsioEngineVersion)return 2;
+    if(s==kAsioSupportsTimeInfo)return 1;
+    if(s==kAsioResetRequest||s==kAsioBufferSizeChange||s==kAsioResyncRequest){if(armed)fault=true;return 1;}
+    return 0;
+}
+static void generate(){
+    for(int k=1;k<=count;k++)for(int i=0;i<L;i++){
+        double u=double(i)/L;
+        signalBlock[k*span+i]=float(.0158*std::pow(std::sin(3.14159265*u),2)*
+            std::sin(6.283185307*L*u*(500+7500*u)/48000));
+    }
+}
+static Json analyse(){
+    Json results=Json::array();
+    std::vector<int> delays;
+    double ref=0;
+    for(int i=0;i<L;i++) ref+=signalBlock[span+i]*signalBlock[span+i];
+    for(int k=1;k<=count;k++){
+        const auto x=recorded+k*span;
+        double best=0,energy=0,peak=0; int lag=0;
+        for(int i=0;i<span;i++)peak=std::max(peak,std::abs(double(x[i])));
+        for(int j=0;j<=4800;j++){
+            double dot=0;
+            for(int i=0;i<L;i++)dot+=signalBlock[span+i]*x[j+i];
+            if(std::abs(dot)>best){best=std::abs(dot);lag=j;}
+        }
+        for(int i=0;i<L;i++)energy+=x[lag+i]*x[lag+i];
+        double score=energy>0?best/std::sqrt(ref*energy):0;
+        bool ok=lag>0&&lag<4800&&score>.45&&peak>.00001;
+        if(ok)delays.push_back(lag);
+        results.push_back({{"valid",ok},{"frames",lag},{"correlation",score},{"peak",peak}});
+    }
+    Json r={{"pulses",results},{"valid",delays.size()}};
+    if(delays.size()>=10){
+        std::sort(delays.begin(),delays.end());
+        double median=(delays[(delays.size()-1)/2]+delays[delays.size()/2])/2.;
+        r["medianFrames"]=median;r["medianMs"]=median/48.;r["minFrames"]=delays.front();r["maxFrames"]=delays.back();
+    }
+    return r;
+}
+static void applyRoutes(const Json& s,Json routes){
+    auto c=planLoopbackConfiguration(s).originalConfiguration;
+    c["routes"]=routes;c["expectedConfigurationRevision"]=s.at("configurationRevision");
+    std::string err;
+    if(!api.applyConfiguration(c,err))throw std::runtime_error(err);
+}
+static std::string tag;
+static void cleanup(){
+    auto s=state(); auto r=s.at("configuredRoutes");
+    auto n=r.size();
+    r.erase(std::remove_if(r.begin(),r.end(),[](const Json& x){
+        auto id=x.at("id").get<std::string>();return id==tag||id==tag+"-in";
+    }),r.end());
+    if(n!=r.size())applyRoutes(s,r);
+}
+static void route(bool ci){
+    for(int i=0;i<60;i++){
+        auto s=state(); auto plan=planLoopbackConfiguration(s);
+        if(!addLoopbackRoute(plan,s,GetCurrentProcessId(),1,tag)){Sleep(50);continue;}
+        auto r=s.at("configuredRoutes");
+        if(ci)r.push_back(plan.route);
+        else{
+            std::string p="physical:"+s.at("engine").at("physicalDriverId").get<std::string>()+":";
+            auto out=plan.route,in=plan.route;
+            for(auto& x:r)check(x.at("destinationEndpointId")!=p+"output:3" &&
+                x.at("sourceEndpointId")!=p+"input:2" &&
+                x.at("destinationEndpointId")!=out.at("destinationEndpointId") &&
+                x.at("sourceEndpointId")!=out.at("sourceEndpointId"),"Route existante sur les ports du test.");
+            out["destinationEndpointId"]=p+"output:3";in["sourceEndpointId"]=p+"input:2";in["id"]=tag+"-in";
+            r.push_back(out);r.push_back(in);
+        }
+        applyRoutes(s,r);return;
+    }
+    throw std::runtime_error("Client ASIO introuvable.");
+}
+static Json run(bool direct,bool ci,int n){
+    AsioDriverList list; int idx=-1;
+    std::string name=direct?"SSL ASIO Driver 1":"TimoxVasio";
+    for(int i=0;i<list.asioGetNumDev();i++){
+        char label[MAXDRVNAMELEN]{};
+        if(!list.asioGetDriverName(i,label,sizeof(label))&&name==label){check(idx<0,"Pilote ambigu");idx=i;}
+    }
+    IASIO* driver=nullptr;
+    check(idx>=0&&!list.asioOpenDriver(idx,reinterpret_cast<void**>(&driver))&&driver,"Pilote indisponible");
+    bool created=false,running=false,touched=false;
+    std::string error;
+    ASIOCallbacks cb{};
+    cb.bufferSwitch=block;cb.bufferSwitchTimeInfo=timed;cb.sampleRateDidChange=changed;cb.asioMessage=message;
+    frames=n;cursor=0;fault=false;armed=false;
+    tag="rtl-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64());
+    Json result={{"mode",direct?"A":ci?"ci":"B"},{"driver",name},{"sampleRate",48000},{"bufferFrames",n}};
+    try{
+        check(driver->init(GetConsoleWindow())==ASIOTrue,"Initialisation ASIO refusee");
+        ASIOSampleRate rate=0;long lo=0,hi=0,pref=0,gran=0,inputs=0,outputs=0;
+        check(driver->getSampleRate(&rate)==ASE_OK&&rate==48000,"Regler 48000 Hz");
+        check(driver->getBufferSize(&lo,&hi,&pref,&gran)==ASE_OK&&n>=lo&&n<=hi,"Tampon indisponible");
+        check(driver->getChannels(&inputs,&outputs)==ASE_OK&&inputs>=(direct?2:1)&&outputs>=(direct?3:1),"Ports absents");
+        for(int i=0;i<2;i++){
+            io[i]={}; io[i].isInput=i?ASIOFalse:ASIOTrue; io[i].channelNum=direct?i+1:0;
+            ASIOChannelInfo info{}; info.channel=io[i].channelNum;info.isInput=io[i].isInput;
+            check(driver->getChannelInfo(&info)==ASE_OK,"Canal absent");
+            if(i) encode=AsioSampleConversion::SelectEncoder(info.type);
+            else decode=AsioSampleConversion::SelectDecoder(info.type);
+        }
+        check(encode&&decode,"Format non pris en charge");
+        created=driver->createBuffers(io,2,n,&cb)==ASE_OK;check(created,"Tampon refuse");
+        for(auto ptr:io[1].buffers)encode(static_cast<uint8_t*>(ptr),silence,n);
+        long in=0,out=0;
+        if(driver->getLatencies(&in,&out)==ASE_OK)result["reportedFrames"]=in+out;
+        running=driver->start()==ASE_OK;check(running,"Demarrage refuse");
+        if(!direct){touched=true;route(ci);}
+        Sleep(800);
+        armed=true;
+        auto start=GetTickCount64();
+        while(cursor<length&&!cancel&&!fault&&GetTickCount64()-start<8000){
+            MSG msg{};
+            while(PeekMessage(&msg,nullptr,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessage(&msg);}
+            Sleep(5);
+        }
+        check(!fault,"Niveau trop fort ou reinitialisation ASIO");
+        check(cursor>=length&&!cancel,"Test interrompu ou incomplet");
+    }catch(const std::exception& ex){error=ex.what();}
+    armed=false;
+    if(touched)try{cleanup();}catch(...){error="Controle les routes temporaires rtl- dans TimoxVasio";}
+    if(running&&driver->stop()!=ASE_OK)error="Arret ASIO refuse";
+    if(created)driver->disposeBuffers();
+    list.asioCloseDriver(idx);
+    if(!error.empty())throw std::runtime_error(error);
+    result.update(analyse());
+    return result;
+}
+int main(int argc,char** argv) try {
+    generate();
+    if(argc==2&&std::string(argv[1])=="selftest"){
+        check(analyse()["valid"]==0,"Silence");
+        for(int i=0;i<length-137;i++)recorded[i+137]=-.01f*signalBlock[i];
+        check(analyse()["medianFrames"]==137,"Delay");
+        return 0;
+    }
+    check(argc==3&&std::string(argv[2])=="line3-2","Utiliser le lanceur.");
+    std::string mode=argv[1];
+    bool ci=mode=="ci",direct=mode=="A";
+    check(ci||direct||mode=="B","Mode inconnu");
+    check(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)>=0,"COM");
+    SetConsoleCtrlHandler(interrupt,TRUE);
+    Json initial;
+    if(!direct){
+        auto s=state();initial=s.at("engine");auto setup=describeAudioSetup(s,0);
+        check(initial.at("state")=="running"&&initial.at("sampleRate")==48000&&setup.at("otherAsioClients")==0,"Moteur 48 kHz requis sans autre client ASIO");
+        check(ci?setup.at("clockSource")=="software":setup.at("clockSource")=="asio"&&setup.at("physicalInterface").at("name")=="SSL ASIO Driver 1","Choisir SSL ASIO Driver 1");
+        if(!ci){
+            auto p="physical:"+initial.at("physicalDriverId").get<std::string>()+":";
+            for(auto& x:s.at("configuredRoutes"))check(x.at("destinationEndpointId")!=p+"output:3"&&x.at("sourceEndpointId")!=p+"input:2","Liberer entree 2 et sortie 3");
+        }
+        std::cout<<"Tampon initial : "<<initial.at("bufferFrames")<<std::endl;
+    }
+    std::string path="RTL-"+mode+"-"+std::to_string(GetTickCount64())+".json";
+    Json report={{"mode",mode},{"runs",Json::array()}};
+    bool ok=true;
+    for(int n:{512,256,128,64}){
+        if(cancel){ok=false;break;}
+        try{
+            std::cout<<n<<" trames..."<<std::endl;
+            if(!direct)setFrames(initial,n);
+            auto r=run(direct,ci,n);
+            report["runs"].push_back(r);
+            check(r.contains("medianMs"),"Retour trop faible ou absent. Verifier Line 3 et entree 2.");
+            std::cout<<r.at("medianMs")<<" ms ("<<r.at("valid")<<"/12)"<<std::endl;
+        }catch(const std::exception& ex){report["error"]=ex.what();std::cerr<<ex.what()<<std::endl;ok=false;break;}
+    }
+    if(!direct)try{setFrames(initial,initial.at("bufferFrames").get<int>());report["restoredBuffer"]=true;}
+    catch(...){ok=false;report["restoredBuffer"]=false;std::cerr<<"Verifier le tampon initial dans Clock."<<std::endl;}
+    std::ofstream file(path);file<<report.dump(2)<<std::endl;check(file.good(),"Ecriture impossible");
+    std::cout<<path<<std::endl;
+    CoUninitialize();return ok?0:1;
+}catch(const std::exception& ex){std::cerr<<ex.what()<<std::endl;return 1;}
