@@ -527,6 +527,7 @@ void VASIODriver::callbackLoop() noexcept {
             }
         }
         while (running_.load() && transport_->ClientInputAvailable() >= static_cast<std::uint32_t>(bufferFrames_)) {
+            transport_->MarkWorkerObservation();
             if (transport_->SampleRate() != static_cast<std::uint32_t>(sampleRate_) ||
                 transport_->BlockFrames() != static_cast<std::uint32_t>(bufferFrames_) ||
                 announcedChannelsChanged()) {
@@ -569,7 +570,6 @@ void VASIODriver::callbackLoop() noexcept {
             if (measureStage) QueryPerformanceCounter(&callbackStart);
             // This worker runs outside the physical callback. Ask planar hosts to
             // finish in this call, before handing their planes back to the graph.
-            if (planar) transport_->MarkCallbackEntry();
             const auto directProcess = planar ? ASIOTrue : ASIOFalse;
             if (callbacks_->bufferSwitchTimeInfo) {
                 ASIOTime timeInfo{};
@@ -577,10 +577,13 @@ void VASIODriver::callbackLoop() noexcept {
                 splitSamplePosition(position, &timeInfo.timeInfo.samplePosition);
                 splitTimestamp(queryPerformanceNanoseconds(), &timeInfo.timeInfo.systemTime);
                 timeInfo.timeInfo.flags = kSystemTimeValid | kSamplePositionValid;
+                if (planar) transport_->MarkCallbackEntry();
                 callbacks_->bufferSwitchTimeInfo(&timeInfo, bufferIndex, directProcess);
             } else if (callbacks_->bufferSwitch) {
+                if (planar) transport_->MarkCallbackEntry();
                 callbacks_->bufferSwitch(bufferIndex, directProcess);
             }
+            if (planar) transport_->MarkCallbackExit();
             if (measureStage) {
                 QueryPerformanceCounter(&callbackEnd);
                 if (!planar) QueryPerformanceCounter(&copyStart);

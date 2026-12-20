@@ -1129,6 +1129,19 @@
                       "noEntryObserved": { "type": "integer", "minimum": 0 },
                       "enteredWithoutReturn": { "type": "integer", "minimum": 0 },
                       "observedLate": { "type": "integer", "minimum": 0 },
+                      "qpcHz": { "type": "integer", "minimum": 1 },
+                      "phases": {
+                        "description": "Cumulative QPC ticks and completed samples per stage. crossed counts deadlines within that interval. signal overlaps dispatch. render follows the decision.",
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "object", "required": ["samples", "ticks", "crossed"],
+                          "properties": {
+                            "samples": { "type": "integer", "minimum": 0 },
+                            "ticks": { "type": "integer", "minimum": 0 },
+                            "crossed": { "type": "integer", "minimum": 0 }
+                          }, "additionalProperties": false
+                        }
+                      },
                       "invalidated": { "type": "integer", "minimum": 0 }
                     },
                     "additionalProperties": false

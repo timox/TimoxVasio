@@ -1238,6 +1238,17 @@ struct ControlApiServer::Impl {
                     {"enteredWithoutReturn", m.SyncCount(Sync::InCallback)},
                     {"observedLate", m.SyncCount(Sync::ObservedLate)},
                     {"invalidated", m.SyncCount(Sync::Invalidated)}};
+                LARGE_INTEGER hz{};
+                if (QueryPerformanceFrequency(&hz)) {
+                    auto& turns = activity["syncTurns"];
+                    turns["qpcHz"] = hz.QuadPart;
+                    for (unsigned i = 0; i < static_cast<unsigned>(AudioClientMapping::Phase::Count); ++i) {
+                        const auto& phase = m.Timing(static_cast<AudioClientMapping::Phase>(i));
+                        turns["phases"][AudioClientMapping::phaseNames[i]] = {
+                            {"samples", phase.samples.load()}, {"ticks", phase.ticks.load()},
+                            {"crossed", phase.crossed.load()}};
+                    }
+                }
             }
             clientArray.push_back({{"pid", client.info.processId},
                 {"processName", utf8(client.info.processName)},

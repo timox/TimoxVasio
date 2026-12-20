@@ -558,7 +558,7 @@ void AudioRoutingRuntime::ProcessSynchronous(LONG64 start, bool precleared) noex
                 std::copy_n(syncInputs_[endpoint], bufferFrames_, plane);
             else std::fill_n(plane, bufferFrames_, 0.f);
         }
-        mapping.PublishInputs(turn);
+        mapping.PublishInputs(turn, start);
         if (mapping.FinishSynchronousTurn(turn, start + syncBudgetTicks_)) {
             for (unsigned i = 0; i < c.outputStride; ++i) {
                 const auto endpoint = c.outputEndpointIndices[i];
@@ -570,6 +570,7 @@ void AudioRoutingRuntime::ProcessSynchronous(LONG64 start, bool precleared) noex
     for (long i = 0; i < physicalOutputChannels_; ++i)
         syncOutputs_[physicalOutputBase_ + i] = destinationBlocks_[physicalOutputBase_ + i];
     graph_->Process(sourceBlocks_.data(), syncOutputs_.data(), bufferFrames_, precleared);
+    if (turn.input >= 0) mapping.MarkRenderEnd();
 }
 
 void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* const* physicalOutputs,

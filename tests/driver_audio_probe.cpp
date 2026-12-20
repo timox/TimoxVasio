@@ -109,6 +109,9 @@ bool measureResponse(AudioClientMapping& engine, const std::vector<float>& input
     const auto budget = asioSyncBudget(hz.QuadPart, kFrames, 48000);
     if (budget <= hz.QuadPart / 4000 || budget > period / 3) return false;
     engine.AnnounceSynchronousTurn(true);
+    using Phase = AudioClientMapping::Phase;
+    constexpr unsigned phaseCount = static_cast<unsigned>(Phase::Count);
+    std::uint64_t totals[phaseCount]{}, samples[phaseCount]{}, crossings[phaseCount]{};
     using Sync = AudioClientMapping::SyncResult;
     for (int delay : {0, 400, 2000}) {
         for (auto limit : {hz.QuadPart / 4000, budget}) {
@@ -126,7 +129,7 @@ bool measureResponse(AudioClientMapping& engine, const std::vector<float>& input
                 if (turn.input < 0 || turn.output >= 0) return false;
                 std::copy_n(input.data(), kFrames, engine.Plane(true, turn.input, 0));
                 const auto t = timestamp();
-                engine.PublishInputs(turn);
+                engine.PublishInputs(turn, t);
                 const bool ready = engine.FinishSynchronousTurn(turn, t + limit);
                 const auto observed = timestamp();
                 if (!ready) {
@@ -147,6 +150,18 @@ bool measureResponse(AudioClientMapping& engine, const std::vector<float>& input
                     if (timestamp() - t < period / 2) Sleep(1);
                     else YieldProcessor();
                 }
+            }
+            engine.BeginEngineTurn(); // collect the last completed turn without publishing a request
+            for (unsigned j = 0; j < phaseCount; ++j) {
+                const auto& p = engine.Timing(static_cast<Phase>(j));
+                const auto n = p.samples.load() - samples[j];
+                const auto ticks = p.ticks.load() - totals[j];
+                const auto crossed = p.crossed.load() - crossings[j];
+                if (n) std::printf("phase %s n=%llu avg=%.2fus crossed=%llu\n",
+                    AudioClientMapping::phaseNames[j], n, ticks * 1.e6 / hz.QuadPart / n, crossed);
+                if (j <= static_cast<unsigned>(Phase::Return) && n != static_cast<unsigned>(count)) return false;
+                if (j == static_cast<unsigned>(Phase::Host) && delay == 2000 && !crossed && !late) return false;
+                samples[j] += n; totals[j] += ticks; crossings[j] += crossed;
             }
             const auto noEntry = engine.SyncCount(Sync::BeforeCallback)-before;
             const auto noReturn = engine.SyncCount(Sync::InCallback)-during;
@@ -241,6 +256,12 @@ bool verifyBufferLimits(IASIO* driver, ASIOCallbacks* callbacks) {
 
 int wmain(int argc, wchar_t** argv) {
     profileTurns = argc == 6 && std::wstring(argv[5]) == L"--response";
+    if (profileTurns && GetEnvironmentVariableW(L"TIMOX_TEST_SHARED_CPU", nullptr, 0)) {
+        DWORD_PTR mask{}, system{};
+        if (!GetProcessAffinityMask(GetCurrentProcess(), &mask, &system) || !mask ||
+            !SetProcessAffinityMask(GetCurrentProcess(), mask & (~mask + 1))) return 21;
+        std::puts("Test only: one logical processor");
+    }
     const bool mono = profileTurns || (argc == 6 && std::wstring(argv[5]) == L"--mono");
     const bool stereo = argc == 6 && std::wstring(argv[5]) == L"--stereo";
     channelsPerDirection = mono ? 1 : stereo ? 2 : 3;

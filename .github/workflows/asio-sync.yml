@@ -33,6 +33,10 @@ jobs:
           cmake --build driver --config Release --target TimoxVasio DriverAudioProbe --parallel 3
           TIMOX_ASIO_PLANES=1 driver/Release/DriverAudioProbe.exe --dll "$PWD/driver/Release/TimoxVasio.dll" --id 1 --stereo
           TIMOX_ASIO_PLANES=1 driver/Release/DriverAudioProbe.exe --dll "$PWD/driver/Release/TimoxVasio.dll" --id 1 --response
+          for spin in 1 0; do
+            echo "shared CPU spin-only=$spin"
+            TIMOX_TEST_SHARED_CPU=1 TIMOX_ASIO_SPIN_ONLY=$spin TIMOX_ASIO_PLANES=1 driver/Release/DriverAudioProbe.exe --dll "$PWD/driver/Release/TimoxVasio.dll" --id 1 --response
+          done
           mkdir response
           cp driver/Release/{TimoxVasio.dll,DriverAudioProbe.exe} tests/Response.cmd LICENSE response/
           cp --parents asiosdk/LICENSE.txt response/

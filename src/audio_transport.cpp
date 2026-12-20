@@ -40,6 +40,12 @@ std::wstring audioName(std::uint32_t pid, std::uint32_t driver,
     return objectName(L"Audio", pid, driver, creation) + L"-" + std::to_wstring(epoch);
 }
 
+LONG64 stamp() noexcept {
+    LARGE_INTEGER now{};
+    QueryPerformanceCounter(&now);
+    return now.QuadPart;
+}
+
 void moduleMarker() noexcept {}
 
 void recordTicks(volatile LONG64* samples, volatile LONG64* sum,
@@ -90,7 +96,10 @@ std::wstring ownModulePath() {
 }
 
 AudioClientMapping::AudioClientMapping(HANDLE mapping, HANDLE eventHandle, Shared* shared, bool engineOwner) noexcept
-    : mapping_(mapping), event_(eventHandle), shared_(shared), engineOwner_(engineOwner) {}
+    : mapping_(mapping), event_(eventHandle), shared_(shared), engineOwner_(engineOwner) {
+    wchar_t opt[2]{};
+    cooperative_ = !(GetEnvironmentVariableW(L"TIMOX_ASIO_SPIN_ONLY", opt, 2) == 1 && opt[0] == L'1');
+}
 
 AudioClientMapping::~AudioClientMapping() {
     if (shared_) UnmapViewOfFile(shared_);
@@ -539,6 +548,7 @@ AudioClientMapping::PlaneTurn AudioClientMapping::BeginEngineTurn() noexcept {
         InterlockedIncrement64(&shared_->inputOverruns);
         return {};
     }
+    if (timing_.cursor) CollectTiming(issued);
     const auto generation = InterlockedCompareExchange64(&audio_->runGeneration, 0, 0);
     const bool sameRun = issued &&
         generation == InterlockedCompareExchange64(&audio_->requestGeneration, 0, 0);
@@ -549,13 +559,15 @@ AudioClientMapping::PlaneTurn AudioClientMapping::BeginEngineTurn() noexcept {
     return {sameRun ? (last ^ 1) : 0, ready ? last : -1, generation};
 }
 
-void AudioClientMapping::PublishInputs(PlaneTurn turn) noexcept {
+void AudioClientMapping::PublishInputs(PlaneTurn turn, LONG64 graphStart) noexcept {
     if (turn.input < 0 || !planeFrames_) return;
     InterlockedExchange(&audio_->expired, 0);
     InterlockedExchange64(&audio_->requestGeneration, turn.generation);
     InterlockedExchange64(&audio_->engineReadFrame, turn.input);
-    InterlockedExchangeAdd64(&audio_->engineWriteFrame, planeFrames_);
+    const auto issue = graphStart ? stamp() : 0;
+    const auto cursor = InterlockedExchangeAdd64(&audio_->engineWriteFrame, planeFrames_) + planeFrames_;
     SignalClient();
+    if (graphStart) timing_ = {graphStart, issue, stamp(), 0, 0, cursor};
 }
 
 void AudioClientMapping::AnnounceSynchronousTurn(bool enabled) noexcept {
@@ -581,10 +593,61 @@ const char* AudioClientMapping::WorkerPriority() const noexcept {
     }
 }
 
+// Only planar mappings leave sampledOutput unused. Slot 2 belongs to the
+// worker until clientWriteFrame publishes completion. No layout or ABI change.
+bool AudioClientMapping::SynchronousTurnActive() const noexcept {
+    return planeFrames_ && audio_ && ReadAcquire64(&shared_->synchronousEpoch) == static_cast<LONG64>(audio_->epoch);
+}
+
+void AudioClientMapping::MarkWorkerObservation() noexcept {
+    if (planeFrames_ && SynchronousTurnActive())
+        InterlockedExchange64(&audio_->sampledOutput[2].firstFrame, stamp());
+}
+
+void AudioClientMapping::MarkCallbackExit() noexcept {
+    if (planeFrames_ && SynchronousTurnActive())
+        InterlockedExchange64(&audio_->sampledOutput[2].generation, stamp());
+}
+
+void AudioClientMapping::RecordPhase(Phase phase, LONG64 a, LONG64 b, LONG64 deadline) noexcept {
+    if (!a || b < a) return;
+    auto& p = phases_[static_cast<unsigned>(phase)];
+    p.ticks.fetch_add(b-a, std::memory_order_relaxed);
+    if (a < deadline && b >= deadline) p.crossed.fetch_add(1, std::memory_order_relaxed);
+    p.samples.fetch_add(1, std::memory_order_relaxed);
+}
+
+void AudioClientMapping::CollectTiming(LONG64 issued) noexcept {
+    const auto t = timing_;
+    timing_ = {};
+    if (issued != t.cursor || !t.deadline) return;
+    RecordPhase(Phase::Prepare, t.start, t.issue, t.deadline);
+    // SetEvent can return after the worker starts. Report it separately.
+    RecordPhase(Phase::Signal, t.issue, t.signalled, 0);
+    if (ReadAcquire64(&audio_->sampledOutput[0].firstFrame) != issued) return;
+    auto& w = audio_->sampledOutput[2];
+    const auto seen = ReadAcquire64(&w.firstFrame);
+    const auto entry = ReadAcquire64(&w.epoch);
+    const auto exit = ReadAcquire64(&w.generation);
+    const auto publish = ReadAcquire64(&w.publishQpc);
+    if (seen < t.issue || entry < seen || exit < entry || publish < exit) return;
+    RecordPhase(Phase::Dispatch, t.issue, seen, t.deadline);
+    RecordPhase(Phase::Driver, seen, entry, t.deadline);
+    RecordPhase(Phase::Host, entry, exit, t.deadline);
+    RecordPhase(Phase::Return, exit, publish, t.deadline);
+    RecordPhase(Phase::Observe, publish, t.observed, t.deadline);
+}
+
+void AudioClientMapping::MarkRenderEnd() noexcept {
+    if (timing_.observed) RecordPhase(Phase::Render, timing_.observed, stamp(), 0);
+}
+
 // Tag callback entry with the issued cursor. An older DLL leaves this zero.
 void AudioClientMapping::MarkCallbackEntry() noexcept {
-    if (planeFrames_ && ReadAcquire64(&shared_->synchronousEpoch) == static_cast<LONG64>(AudioEpoch()))
+    if (planeFrames_ && SynchronousTurnActive()) {
+        InterlockedExchange64(&audio_->sampledOutput[2].epoch, stamp());
         InterlockedExchange64(&audio_->sampledOutput[0].firstFrame, ReadAcquire64(&audio_->engineWriteFrame));
+    }
 }
 
 // Only the engine calls this after PublishInputs. A late host keeps ownership
@@ -593,10 +656,12 @@ bool AudioClientMapping::FinishSynchronousTurn(PlaneTurn turn, LONG64 deadline) 
     InterlockedExchange(&audio_->expired, 1);
     const auto issued = ReadAcquire64(&audio_->engineWriteFrame);
     auto result = SyncResult::Invalidated;
+    const auto interval = ReadAcquire64(&shared_->status.qpcFrequency) / 25000; // 40 us
+    auto handoff = timing_.issue + interval;
+    LARGE_INTEGER now{};
     for (;;) {
         // Poll without repeatedly taking exclusive ownership of the DLL's cache line.
         const bool done = ReadAcquire64(&audio_->clientWriteFrame) == issued;
-        LARGE_INTEGER now{};
         if (!QueryPerformanceCounter(&now)) break;
         if (now.QuadPart >= deadline) {
             result = done ? SyncResult::ObservedLate :
@@ -611,8 +676,16 @@ bool AudioClientMapping::FinishSynchronousTurn(PlaneTurn turn, LONG64 deadline) 
                 result = SyncResult::Ready;
             break;
         }
-        YieldProcessor();
+        // PAUSE alone cannot give a runnable client the current logical CPU.
+        // Never extend the absolute cutoff or sleep for a timer tick.
+        if (cooperative_ && timing_.issue && now.QuadPart >= handoff &&
+            ReadAcquire64(&audio_->sampledOutput[0].firstFrame) != issued) {
+            SwitchToThread();
+            handoff = now.QuadPart + interval;
+        } else YieldProcessor();
     }
+    timing_.deadline = deadline;
+    timing_.observed = now.QuadPart;
     syncCounts_[static_cast<unsigned>(result)].fetch_add(1, std::memory_order_relaxed);
     if (result == SyncResult::Ready) return true;
     InterlockedIncrement64(&shared_->outputUnderruns);
@@ -628,6 +701,7 @@ int AudioClientMapping::ClientBufferIndex() const noexcept {
 void AudioClientMapping::CompleteClientTurn(std::uint64_t callbackTicks) noexcept {
     if (!planeFrames_) return;
     const auto start = InterlockedExchangeAdd64(&audio_->clientReadFrame, planeFrames_);
+    if (SynchronousTurnActive()) InterlockedExchange64(&audio_->sampledOutput[2].publishQpc, stamp());
     InterlockedExchange64(&audio_->clientWriteFrame, start + planeFrames_);
     if (callbackTicks && StageMeasurementsEnabled()) {
         if (auto* bank = enterStageBank(&shared_->stageCounterGeneration, shared_->stageCounterBanks)) {
