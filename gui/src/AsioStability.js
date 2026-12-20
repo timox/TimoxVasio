@@ -80,7 +80,7 @@ export function advance(test, next) {
         if (losses.some(k => row[k]) || prev.callbackCount === c.callbackCount || (base.sync && prev.ready === c.ready))
             incidents = true;
         const expected = elapsed * base.hz / (1000 * base.frames);
-        if (elapsed >= totalMs && [row.callbackCount, ...(base.sync ? [row.ready] : [])].some(v => Math.abs(v / expected - 1) > 0.01))
+        if (elapsed >= test.durationMs && [row.callbackCount, ...(base.sync ? [row.ready] : [])].some(v => Math.abs(v / expected - 1) > 0.01))
             incidents = true;
         rows.push(row);
     }

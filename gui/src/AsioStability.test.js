@@ -136,3 +136,11 @@ test('guided Mixxx playback uses elapsed time and ends at five minutes even with
     expect(current.status).toBe('Incident détecté');
     expect(current.intervals).toHaveLength(300);
 });
+
+test('guided run checks callback cadence at its own end', () => {
+    let run = startTest(snapshot(fixture(), 0), true);
+    for (let i = 1; i <= 300; ++i)
+        run = advance(run, snapshot(fixture(256, true, 2, 1 + i * 160), i * 1000));
+    expect(run.status).toBe('Incident détecté');
+    expect(run.rows[0].missedOutputs).toBe(0);
+});
