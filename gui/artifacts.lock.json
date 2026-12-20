@@ -78,9 +78,9 @@
   ],
   "release": {
     "channel": "stable",
-    "productVersion": "1.16.1",
-    "guiVersion": "1.16.1",
-    "status": "1.16.1-release",
+    "productVersion": "1.16.2",
+    "guiVersion": "1.16.2",
+    "status": "1.16.2-release",
     "driver": {
       "repository": "timox/TimoxVasio",
       "version": "1.2.9",
@@ -91,7 +91,7 @@
     "engine": {
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "version": "1.16.1",
+      "version": "1.16.2",
       "revision": "aff7930c32e7728abf99633785bc76cfb7811d9b",
       "apiVersion": "2.0",
       "windowsMidiServices": true

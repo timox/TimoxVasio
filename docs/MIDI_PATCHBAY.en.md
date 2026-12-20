@@ -125,6 +125,14 @@ After enabling monitoring, click **↙ IN** (incoming) or **↗ SEND** (accepted
 
 Capture continues in other TimoxVasio tabs. **Copy displayed rows** copies the filtered and grouped display as tab-separated text. **Export all CSV** saves all retained packets for that stream, oldest first, including hidden ticks, UMP words and timestamps. Import `Event ns` as text in spreadsheets to preserve every digit. Export before removing the monitor, restarting the module or quitting TimoxVasio.
 
+### Conversations and filters
+
+Open monitors from the block context menu. **Monitors** groups streams by device and direction. Click an IN or SEND badge to reveal its stream. Select streams in **Conversation**. Dashed links to the Trace block copy monitored packets without creating MIDI routes.
+
+**Record CSV…** writes new observations to a new file, sorted by timestamp within each incoming batch. **Pause** skips packets until **Resume**. **Stop** closes the file and unlocks the selection. Recording ends before a complete row would exceed 5,000,000 UTF-8 bytes including the header. Existing files are never overwritten. Monitor gaps are reported during capture. Missing packets cannot be recovered.
+
+Each stream and the conversation have independent filters. Use `all` to clear, `message!=clock` to hide F8, `message=cc data=74 valeur=96` to match controller 74 at value 96, `message=note canal=1` for notes on channel 1, `code=0xF8` for status F8 and `sens=send` for sent packets. Spaces combine conditions. Filters affect display and copy only.
+
 The engine buffers 1,024 packets per monitored port and direction. The map subscribes over WebSocket when opened. The engine batches incoming traffic and pushes updates even when the monitor is collapsed. Changing the incoming monitor selection opens or closes the corresponding ports. **Remove** stops monitoring. A gap counts packets overwritten before the next read. It cannot detect loss upstream of the engine. The display retains the latest 1,024 packets in memory and initially shows 64 rows.
 
 For incremental reads use `GET /api/v1/midi?observe=1&monitor=midi:port:1:usb&after=42:midi:port:1:usb`. Repeat both parameters for multiple sources. Use the last sequence per port, starting at zero. Without `after`, each port returns up to 64 packets. `eventNs` is a decimal string to preserve precision. `frame` and `generation` are null without a running audio reference.

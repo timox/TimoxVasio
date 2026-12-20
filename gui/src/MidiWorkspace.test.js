@@ -381,6 +381,7 @@ test('opening an incoming monitor requests its source and displays incoming cloc
         expect(view.container.querySelector('.patchbay-port.source').textContent).toContain('Monitor');
         expect(getByRole(view.container, 'table', { name: 'Received MIDI messages' }).textContent).toMatch(/clock/i);
         expect(view.container.textContent).toContain('2 packets missed between reads');
+        await act(async () => getByText(view.container, 'Display & statistics').click());
         await act(async () => getByRole(view.container, 'checkbox', { name: 'Show timing' }).click());
         expect(view.container.textContent).toContain('9007199254740993 ns · service · Frame 0 · Generation 2');
         await act(async () => getByRole(view.container, 'button', { name: 'Remove monitor for UM-ONE In' }).click());
@@ -599,7 +600,7 @@ test('Mixxx input shows the received clock separately from monitoring and Link',
         expect(block.querySelector('.midi-clock-badge').textContent).toBe('129.8 BPM');
         expect(block.querySelector('.source .midi-port-name').textContent).toBe('From apps');
         expect([...block.querySelectorAll('.source .midi-usage-tag')].map(tag => tag.textContent))
-            .toEqual(['↙ IN · Monitor', 'Mixxx beats']);
+            .toEqual(['IN · Monitor', 'Mixxx beats']);
     } finally { await view.unmount(); }
 });
 
@@ -975,7 +976,7 @@ test('Traktor to Renoise connects two groups and independent monitors separate r
         await act(async () => within(block).getByRole('button', { name: 'Show sent trace for TimoxVasio Renoise' }).click());
         expect(document.activeElement).toBe(panel.getByRole('table').closest('section'));
         expect(document.activeElement.dataset.selectedMonitor).toBe('true');
-        await act(async () => panel.getByRole('checkbox', { name: 'Hide F8 ticks' }).click());
+        await act(async () => Simulate.change(panel.getByRole('searchbox'), { target: { value: 'message!=clock' } }));
         const filtered = panel.getByRole('table');
         expect(filtered.textContent).not.toContain('Timing clock');
         for (const type of ['Start', 'Continue', 'Stop']) expect(filtered.textContent).toContain(type);
@@ -1135,5 +1136,45 @@ test('a monitor keeps capturing across navigation, retains its filters and resiz
         await act(async () => ui.getByText('Remove').click());
         await view.display(false);
         expect(stop).toHaveBeenCalledTimes(1);
+    } finally { await view.unmount(); }
+});
+
+test('conversation taps copy IN and SEND across navigation without filtering the recorder or editing routes', async () => {
+    const state = document_({ virtualPorts: [], routes: [] });
+    const api = fakeApi(state);
+    let deliver;
+    api.watchMidi = jest.fn((_kind, _input, receive) => { deliver = receive; return jest.fn(); });
+    api.observeMidi = jest.fn(async () => state);
+    api.recordMidi = jest.fn(async action => ({ id: 'test', name: 'test.csv', bytes: 42, running: action !== 'finish' }));
+    const view = await mount(api);
+    const ui = within(view.container);
+    try {
+        const block = view.container.querySelector('[data-flow-node="midi-router"]');
+        await choose(block, 'Monitor incoming MIDI…');
+        await choose(block, 'Monitor sent MIDI…');
+        expect(view.container.querySelectorAll('.trace-device')).toHaveLength(1);
+        expect(globalThis.__midiFlow.edges.filter(e => e.target === 'midi-conversation')).toHaveLength(2);
+        await act(async () => ui.getByText('Conversation').click());
+        const panel = within(view.container.querySelector('aside'));
+        await act(async () => Simulate.change(panel.getByRole('searchbox'), { target: { value: 'message=cc' } }));
+        await act(async () => panel.getByText('Record CSV…').click());
+        await view.display(false);
+        const snapshot = { ...state, ports: [{ ...state.ports[2],
+            recentSentMessages: [{ sequence: 1, unixMs: NOW, words: [0x10f80000] }],
+            recentMessages: [{ sequence: 1, unixMs: NOW + 1, words: [0x20b04a60] }]
+        }] };
+        await act(async () => { deliver(snapshot); deliver(snapshot); });
+        expect(api.recordMidi.mock.calls).toHaveLength(2);
+        expect(api.recordMidi.mock.calls[1]).toEqual(['append', 'test', [
+            expect.stringContaining('"Sent"'), expect.stringContaining('"Incoming"')
+        ]]);
+        await view.display(true);
+        const table = panel.getByRole('table', { name: 'MIDI conversation' });
+        expect(table.textContent).toContain('Control change');
+        expect(table.textContent).not.toContain('Timing clock');
+        await act(async () => panel.getByText('Stop').click());
+        await act(async () => panel.getByRole('checkbox', { name: /SEND/ }).click());
+        expect(globalThis.__midiFlow.edges.filter(e => e.target === 'midi-conversation')).toHaveLength(1);
+        expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
     } finally { await view.unmount(); }
 });

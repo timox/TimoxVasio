@@ -126,6 +126,27 @@ L’API accepte `monitor=sent:<portId>` et `after=<séquence>:sent:<portId>` pou
 
 Sur une source MIDI 1.0 existante, choisir **Monitor incoming MIDI…** dans le menu contextuel. Le moteur ouvre ou réutilise son entrée. Aucune route, aucun loopback ni aucune horloge audio ne sont nécessaires. Les autres applications peuvent continuer à utiliser le port s’il accepte le partage. Un lien de session indique l’ouverture du port. Il ne permet ni d’attribuer un paquet à un processus, ni de lire les envois privés vers une sortie.
 
+### Conversations et filtres
+
+Ouvrez les moniteurs avec le menu contextuel des blocs. Le panneau **Monitors** regroupe les flux par bloc, puis par sens. **IN** désigne les messages du périphérique vers TimoxVasio. **SEND** correspond aux envois acceptés par Windows vers la destination. Cliquez sur le badge du port pour déplier sa trace.
+
+Le bloc **Trace** apparaît avec le premier moniteur. Dans **Conversation**, cochez les flux à comparer. Les liaisons pointillées copient uniquement les observations et ne modifient aucune route. La chronologie contient les paquets retenus, y compris ceux capturés avant le début de l’enregistrement.
+
+**Record CSV…** demande un nouveau fichier et écrit les nouveaux paquets observés après le démarrage. **Pause** suspend l’écriture et **Resume** reprend sans rattraper la pause. **Stop** ferme le fichier et permet de modifier la sélection. Les lignes sont ordonnées par heure dans chaque lot reçu. Le fichier se ferme avant de dépasser 5 000 000 octets UTF-8, en-tête compris. Aucun fichier existant ne sera écrasé. Les sauts de séquence détectés sont signalés pendant la capture. Un message manqué par le moniteur ne peut pas être reconstitué.
+
+Le champ de chaque flux et celui de la conversation sont indépendants. Les espaces cumulent les conditions. La copie suit la vue, les exports CSV et l’enregistrement ignorent les filtres.
+
+| Expression | Affichage |
+| --- | --- |
+| `all` ou champ vide | Tous les messages |
+| `message=cc data=74 valeur=96` | Contrôleur 74 de valeur 96 |
+| `message=note canal=1` | Note On et Note Off du canal 1 |
+| `message!=clock` | Masquer les ticks F8 |
+| `code=0xF8` | Octet de statut F8 |
+| `sens=send` ou `sens=in` | Un sens de la conversation |
+
+Pour les messages courts MIDI 1.0, `data` et `valeur` désignent respectivement les premier et second octets de données lorsqu’ils existent. Les nombres sont décimaux ou précédés de `0x`.
+
 **Show timing** affiche l’horodatage de Windows MIDI Services converti en nanosecondes monotones (`service`) ou, à défaut, l’heure monotone locale de réception (`arrival`). Lorsque la référence audio fonctionne, le moniteur et le bridge partagent la même position arrondie en échantillons et la même génération d’horloge. Comparer les positions au sein d’une même génération. Une ligne groupée affiche l’heure du dernier paquet.
 
 Une fois la surveillance activée, cliquez sur **↙ IN** (réception) ou **↗ SEND** (envoi accepté) sur la carte pour ouvrir et surligner la trace correspondante. Glissez le séparateur vers la gauche ou utilisez les flèches du clavier pour élargir le panneau. Un double-clic rétablit la largeur automatique.

@@ -34,7 +34,7 @@ export function MidiEndpointNode({ node, observations, stale, now, tint, roleOve
                         aria-pressed={selectedMonitor === monitorKey}
                         title={tag.title} aria-label={`Show ${sent ? 'sent' : 'incoming'} trace for ${port.portRef.name}`}
                         onClick={event => { event.stopPropagation(); onReveal(monitorKey); }}>
-                        {sent ? '↗ SEND' : '↙ IN'} · Monitor
+                        <span className={sent ? 'trace-send' : 'trace-in'}>{sent ? 'SEND' : 'IN'}</span> · Monitor
                     </button>
                     : <span className="midi-usage-tag" key={tag.id} title={tag.title}>
                     {tag.label.replace(/^Timox · /, '')}
@@ -71,6 +71,8 @@ export function MidiEndpointNode({ node, observations, stale, now, tint, roleOve
     const input = router && node.ports.find(port => port.id === TIMOX_PORT && port.side === 'source')?.portRef;
     const incoming = input && portObservation(input, observations).clock;
     const app = incoming?.running && !stale && midiClockApps(input, incoming, node.shared || multiple);
+    const taps = node.ports.filter(port => port.side !== 'absent' && port.id !== ENGINE_CLOCK_PORT)
+        .sort((a, b) => a.side.localeCompare(b.side));
     return <div className="patchbay-interface midi-node" role="group" data-node-id={node.id}
         title={router ? undefined : formatEndpointSummary(node.ports[0]?.portRef)}
         aria-label={router ? node.label + ' MIDI' : `MIDI device ${node.label}`} style={{ '--block-tint': tint }}>
@@ -80,6 +82,9 @@ export function MidiEndpointNode({ node, observations, stale, now, tint, roleOve
             Likely F8 source · {app.candidate}
         </div>}
         {renderPorts(node)}
+        {taps.map((port, index) => <Handle key={port.side + port.id} type="source" position={Position.Bottom}
+            id={'tap:' + port.side + ':' + port.id} isConnectable={false}
+            style={{ left: (index + 1) * 100 / (taps.length + 1) + '%', pointerEvents: 'none', opacity: 0 }} />)}
     </div>;
 }
 
