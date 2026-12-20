@@ -1107,6 +1107,12 @@
               "outputChannels": { "type": "array", "uniqueItems": true, "description": "ASIO output channels allocated by createBuffers; these are sources for graph routes. May be empty while the ASIO client remains attached.", "items": { "type": "integer", "minimum": 1, "maximum": 256 } },
               "announcedInputChannels": { "type": "integer", "minimum": 0, "maximum": 256, "description": "ASIO input channel count the engine announces to this process: its own count (kept from an applied profile) or defaultClientChannels. Profiles compare node counts with it, so a profile saved from the graph uses it as the node's inputChannels. 0 only before the engine has announced counts." },
               "announcedOutputChannels": { "type": "integer", "minimum": 0, "maximum": 256, "description": "ASIO output channel count the engine announces to this process: its own count (kept from an applied profile) or defaultClientChannels. Profiles compare node counts with it, so a profile saved from the graph uses it as the node's outputChannels. 0 only before the engine has announced counts." },
+              "routingConfiguration": { "enum": ["unpublished", "published", "configured"], "description": "Per ASIO process instance. Published means accepted but announced capacity is insufficient. Configured means every published input and output fits even with audio stopped." },
+              "buffersReady": { "type": "boolean", "description": "A report exists and all published channels have open host buffers. Does not indicate callback activity." },
+              "missingInputs": { "type": "array", "uniqueItems": true, "items": { "type": "integer", "minimum": 1, "maximum": 256 } },
+              "missingOutputs": { "type": "array", "uniqueItems": true, "items": { "type": "integer", "minimum": 1, "maximum": 256 } },
+              "publishedInputs": { "type": "array", "uniqueItems": true, "items": { "type": "integer", "minimum": 1, "maximum": 256 } },
+              "channelAllocation": { "enum": ["default", "explicit", "reserved"], "description": "ASIO capacity source for this process instance. Reserved inputs are exposed by source publications." },
               "timoxAware": { "type": "boolean", "description": "True while this exact process has a live accepted client.routing.publish report; false means classic. This does not claim that a silent client is incapable of publishing." },
               "inputPorts": { "type": "array", "maxItems": 256, "description": "All configured inputs, including unopened channels; length equals announcedInputChannels. Available since engine 1.3.8.", "items": { "$ref": "#/definitions/clientPort" } },
               "outputPorts": { "type": "array", "maxItems": 256, "description": "All configured outputs, including unopened channels; length equals announcedOutputChannels. Available since engine 1.3.8.", "items": { "$ref": "#/definitions/clientPort" } },
@@ -1379,6 +1385,10 @@
         "nodeHealth": { "type": "array", "description": "One entry per TimoxVasio process attached or named by a configured route, per physical driver and per bridge. nodeId carries its kind so ids never collide: process:<pid>@<processStart> (process:<pid> if a route names a process without its start), physical:<driverId> or bridge:<bridgeId>. A configured bridge that is not running is dead with its state as reason, and its routes are unusable, never orphan; the same holds for the fixed native:windows ports.", "items": { "$ref": "#/definitions/nodeHealth" } },
         "graphLoops": { "type": "array", "description": "Circuits of the configured graph: strongly connected nodes (two or more, or one node routed to itself). A TimoxVasio process transmits its inputs to its outputs; a physical driver, a bridge and native Windows audio have a source side and a sink side, and the sink does not feed the source. Detected and reported only: no command is blocked.", "items": { "$ref": "#/definitions/graphLoop" } },
         "contestedConnections": { "type": "array", "description": "Pairs of points created and destroyed at least 3 times (alternations) within the last 10 s by at least two different origins. A pair leaves the list once fewer than 3 alternations remain in the window. Detected and reported only: no command is blocked.", "items": { "$ref": "#/definitions/contestedConnection" } },
+        "routingPublishNoReply": { "type": "boolean" },
+        "clientRoutingErrors": { "type": "array", "items": { "type": "object", "required": ["clientId","processId","processStart","revision","error"], "properties": {
+          "clientId": {"type":"string"}, "processId": {"type":"integer"}, "processStart": {"type":"string"}, "revision": {"type":"integer"}, "error": {"type":"object"}
+        } } },
         "clientRoutingsRevision": { "type": "integer", "minimum": 0, "description": "Increases on each publication, closed publisher connection and exit of a followed attachment process." },
         "clientRoutings": { "type": "array", "items": { "$ref": "#/definitions/clientRoutingReport" } },
         "pendingProfileApplications": { "type": "array", "description": "Accepted profile applications waiting for their bound clients to reopen with the imposed channels, kept in memory only. One leaves the list when its connections are created, when a bound process ends, when a new application binds one of its processes, or when the configuration changes (configurationRevision) by anything else.", "items": { "$ref": "#/definitions/pendingProfileApplication" } }
@@ -1745,7 +1755,12 @@
     },
     "clientRoutingReport": {
       "type": "object", "required": ["clientId", "processId", "processName", "revision", "sources", "outputs", "routes"],
+      "allOf": [
+        { "if": { "required": ["manageInputs"] }, "then": { "required": ["processStart"], "not": { "anyOf": [{ "required": ["attachment"] }, { "required": ["cables"] }] } } },
+        { "if": { "required": ["manageInputs"], "properties": { "manageInputs": { "const": true } } }, "else": { "properties": { "sources": { "minItems": 1 } } } }
+      ],
       "properties": {
+        "manageInputs": { "type": "boolean", "description": "Publish the complete input set for this exact ASIO instance. Requires processStart, without cables or attachment." },
         "clientId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "processId": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
         "processStart": { "type": "string", "pattern": "^[1-9][0-9]*$", "description": "Process creation time in FILETIME ticks, as virtualDrivers[].clients[].processStart. Optional: when present, with processId it is the client identity and the engine rejects a report whose pair does not match an attached client; when absent, the client attached under processId is used." },
@@ -1784,7 +1799,7 @@
           }, "additionalProperties": false
         },
         "revision": { "type": "integer", "minimum": 0 },
-        "sources": { "type": "array", "minItems": 1, "maxItems": 256, "items": { "type": "object", "required": ["id", "name", "inputChannels", "gain", "mute"], "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "name": { "type": "string", "minLength": 1, "maxLength": 128 }, "active": { "type": "boolean" }, "hostSide": { "const": "replacesTrackInput" }, "inputChannels": { "$ref": "#/definitions/clientRoutingChannels" }, "gain": { "type": "number", "minimum": 0, "maximum": 16 }, "mute": { "type": "boolean" } }, "additionalProperties": false } },
+        "sources": { "type": "array", "minItems": 0, "maxItems": 256, "items": { "type": "object", "required": ["id", "name", "inputChannels", "gain", "mute"], "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "name": { "type": "string", "minLength": 1, "maxLength": 128 }, "active": { "type": "boolean" }, "hostSide": { "const": "replacesTrackInput" }, "inputChannels": { "$ref": "#/definitions/clientRoutingChannels" }, "gain": { "type": "number", "minimum": 0, "maximum": 16 }, "mute": { "type": "boolean" } }, "additionalProperties": false } },
         "outputs": { "type": "array", "minItems": 1, "maxItems": 64, "items": { "type": "object", "required": ["id", "name", "outputChannels", "gain"], "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "name": { "type": "string", "minLength": 1, "maxLength": 128 }, "active": { "type": "boolean" }, "hostSide": { "const": "replacesTrackOutput" }, "outputChannels": { "$ref": "#/definitions/clientRoutingChannels" }, "gain": { "type": "number", "minimum": 0, "maximum": 16 } }, "additionalProperties": false } },
         "routes": { "type": "array", "maxItems": 4096, "items": { "type": "object", "required": ["sourceId", "outputId", "gain"], "properties": { "sourceId": { "type": "string", "minLength": 1, "maxLength": 128 }, "outputId": { "type": "string", "minLength": 1, "maxLength": 128 }, "gain": { "type": "number", "minimum": 0, "maximum": 16 } }, "additionalProperties": false } }
       }, "additionalProperties": false
@@ -1823,7 +1838,7 @@
       }
     },
     "clientRoutingPublishCommand": {
-      "type": "object", "required": ["id", "command", "payload"],
+      "type": "object", "required": ["command", "payload"],
       "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "command": { "const": "client.routing.publish" }, "payload": { "$ref": "#/definitions/clientRoutingReport" } },
       "additionalProperties": false
     },

@@ -144,7 +144,7 @@ class Shell {
         if (client.apply(payload).at("accepted") != true) throw std::runtime_error("Configuration refusée.");
         const auto engine = client.state().at("engine");
         const bool ok = engine.at("physicalDriverId") == selected.id && engine.at("clockSource").at("kind") == kind()
-            && (engine.at("state") == "running" || (!playback() && engine.at("state") == "idle"));
+            && (engine.at("state") == "running" || engine.at("state") == "stopped" || engine.at("state") == "idle");
         reset();
         if (!ok) throw std::runtime_error("Résultat non confirmé. Vérifiez show state avant toute nouvelle action.");
         out << "Configuration confirmée. Choisissez TimoxVasio dans votre application ASIO, puis reliez ses sorties dans Routing.\n";
@@ -212,11 +212,21 @@ public:
         }
         const auto state = client.state();
         if (what == "state") out << state.at("engine").dump(2) << '\n';
+        else if (what == "clients") {
+            Json clients=Json::array();
+            for(const auto& driver:state.at("virtualDrivers")) for(const auto& item:driver.at("clients")) {
+                Json row={{"driver",driver.at("id")}};
+                for(auto key:{"pid","processStart","processName","routingConfiguration","buffersReady","missingInputs","missingOutputs","activity"})
+                    if(item.contains(key)) row[key]=item.at(key);
+                clients.push_back(row);
+            }
+            out << clients.dump(2) << '\n';
+        }
         else if (what == "routes") out << state.at("configuredRoutes").dump(2) << '\n';
         else if (what == "devices") {
             out << "ASIO\n"; showList(devices(state,false));
             out << "WASAPI\n"; showList(devices(state,true));
-        } else throw std::runtime_error("show state | devices | routes | midi | midi-clock | midi-routes | midi-config");
+        } else throw std::runtime_error("show state | clients | devices | routes | midi | midi-clock | midi-routes | midi-config");
     }
     void run() {
         out << "TimoxVasio · setup pour le guide, ? pour les commandes, exit pour quitter.\n";
@@ -237,7 +247,7 @@ public:
                 words >> extra;
                 if (!extra.empty()) throw std::runtime_error("Trop de paramètres.");
                 if (line == "?" || line == "help") {
-                    out << "setup | show state | show devices | show routes | show midi | show midi-clock | show midi-routes | show midi-config | midi clock|learn|apply JSON | asio | wasapi | exit\n";
+                    out << "setup | show state | show clients | show devices | show routes | show midi | show midi-clock | show midi-routes | show midi-config | midi clock|learn|apply JSON | asio | wasapi | exit\n";
                     if (!context.empty()) out << "list | select N | " << (playback() ? "test | mode shared|exclusive" :
                         "rate Hz|default | buffer N|default") << " | review | apply | back (annuler)\n";
                 } else if (line == "setup") setup();

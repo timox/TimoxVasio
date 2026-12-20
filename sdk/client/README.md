@@ -1,6 +1,6 @@
-# TimoxVasio client SDK 1.2.0
+# TimoxVasio client SDK 1.3.0
 
-TimoxVasio Setup offers the C++ client SDK and TimoxConsole independently. Select both to install the console binary alongside the developer files. Copy the installed `SDK` directory to a writable workspace before building examples. The standalone ZIP `TimoxVasio-SDK-1.2.0-win-x64.zip` includes both options and requires a separately installed engine. Extract the entire ZIP to keep the relative paths intact. See [TimoxConsole](../../examples/sdk-console/README.md) for a guided control client.
+TimoxVasio Setup offers the C++ client SDK and TimoxConsole independently. Select both to install the console binary alongside the developer files. Copy the installed `SDK` directory to a writable workspace before building examples. The standalone ZIP `TimoxVasio-SDK-1.3.0-win-x64.zip` includes both options and requires a separately installed engine. Extract the entire ZIP to keep the relative paths intact. See [TimoxConsole](../../examples/sdk-console/README.md) for a guided control client.
 
 Windows x64, C++17, API 2.0 and shared-memory transport v10.
 `TimoxVasio::Client` compiles the engine’s transport source. For control alone, link `TimoxVasio::Control`.
@@ -108,3 +108,11 @@ uses nanoseconds on `std::chrono::steady_clock`; past timestamps send immediatel
 Close connections and destroy the backend before destroying callback state.
 When the service or matching runtime is unavailable, the factory returns null
 and explains why. Do not silently substitute a simulated MIDI backend.
+
+`Control::publish` sends once without waiting for a reply when HTTP state advertises `routingPublishNoReply`. Older engines still receive an identified command. See the SDK proof for a bounded HTTP check of the process instance and revision, including `clientRoutingErrors`.
+
+### Confirm channel configuration separately from audio
+
+SDK 1.3.0 adds `Control::publicationStatus(snapshot, report)`. Pass the result of `state()` and the complete published report including `processStart`. The helper performs no I/O. It checks client ID, PID, creation time and revision. A matching rejection returns `error`. If `published` is false with no error, the snapshot has not confirmed the report.
+
+For a matching report, `routingConfiguration` describes capacity across the process. Older servers without this field only confirm publication. `buffersReady` and `activity` can be null when unavailable. Confirm actual audio separately with open buffers and a running engine and client whose callback count advances. See `examples/sdk-proof`. Use `TimoxConsole show clients` to inspect the same fields.

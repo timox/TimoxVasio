@@ -184,6 +184,7 @@ public:
         std::uint32_t bufferFrames) noexcept;
     void PublishClientExchange(std::uint32_t frames) noexcept;
     void PublishResetRequest() noexcept;
+    std::uint64_t ResetRequestCount() const noexcept;
     // The event clients set on every ASIO state change (PublishClientState); the engine waits on it.
     static HANDLE CreateEngineChangeEvent() noexcept;
 

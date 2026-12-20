@@ -48,6 +48,11 @@ std::string session(Fake& client,const std::string& commands) {
 void check(bool ok, const char* name) { if(!ok) throw std::runtime_error(name); }
 
 int main() try {
+    Fake stopped;
+    stopped.stateData["virtualDrivers"][0]["id"]="TimoxVasio";
+    stopped.stateData["virtualDrivers"][0]["clients"][0]={{"pid",42},{"routingConfiguration","configured"},{"buffersReady",false},{"activity",{{"state","stopped"}}}};
+    const auto clients=session(stopped,"show clients\n");
+    check(clients.find("configured")!=std::string::npos && clients.find("stopped")!=std::string::npos,"separate configuration and audio");
     Fake midi;
     const auto output=session(midi,R"(show midi
 midi clock {"bpm": 125}

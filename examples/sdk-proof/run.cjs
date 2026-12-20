@@ -141,7 +141,9 @@ async function main(args=process.argv.slice(2)) {
       }
       const [receiver,sender]=pair;state=await get('state');
       for(const [from,to] of [[sender,receiver],[receiver,sender]]){from.send('publish');from.send(JSON.stringify(cables(state,from.identity,to.identity)));
-        await from.event('client.published');}
+        const report=await from.event('client.published');
+        assert.equal(report.routingConfiguration,'configured');
+        assert.equal(report.buffersReady,true);}
       state=await get('state');assert.equal(state.configuredRoutes.length,4);assert.equal(state.clientRoutings.length,2);
       const desired={expectedConfigurationRevision:state.configurationRevision,physicalDriverId:state.engine.physicalDriverId,
         sampleRate:state.engine.sampleRate,bufferFrames:state.engine.bufferFrames,routes:state.configuredRoutes};

@@ -5,7 +5,7 @@ const run = promisify(execFile);
 
 // TimoxConsole supports these one-shot queries. No command line is passed to a shell.
 async function showDiagnostic(client, executable, topic, execute = run) {
-    if (!['state', 'devices', 'routes', 'midi', 'midi-config', 'midi-routes', 'midi-clock'].includes(topic)) throw new Error('Unknown show command');
+    if (!['state', 'clients', 'devices', 'routes', 'midi', 'midi-config', 'midi-routes', 'midi-clock'].includes(topic)) throw new Error('Unknown show command');
     if (executable && existsSync(executable)) {
         const port = new URL(client.baseUrl).port;
         const { stdout } = await execute(executable, ['--port', port, 'show', topic],
@@ -22,6 +22,9 @@ async function showDiagnostic(client, executable, topic, execute = run) {
     }
     const state = await client.getState();
     if (topic === 'state') return JSON.stringify(state.engine, null, 2);
+    if (topic === 'clients') return JSON.stringify(state.virtualDrivers.flatMap(driver =>
+        driver.clients.map(({pid,processStart,processName,routingConfiguration,buffersReady,missingInputs,missingOutputs,activity}) =>
+            ({driver:driver.id,pid,processStart,processName,routingConfiguration,buffersReady,missingInputs,missingOutputs,activity}))),null,2);
     if (topic === 'routes') return JSON.stringify(state.configuredRoutes, null, 2);
     return ['ASIO', 'WASAPI'].map(kind => {
         const list = state.physicalDrivers.filter(driver => driver.id.startsWith('wasapi-') === (kind === 'WASAPI'));

@@ -23,7 +23,7 @@ int main(int argc, char** argv) try {
         shell.midiCommand(argv[i+1],console::Json::parse(input.str()));
     }
     else {
-        std::cerr << "TimoxConsole [--port N] [setup | show state|devices|routes|midi|midi-clock|midi-routes|midi-config | midi clock|learn|apply < JSON]\n";
+        std::cerr << "TimoxConsole [--port N] [setup | show state|clients|devices|routes|midi|midi-clock|midi-routes|midi-config | midi clock|learn|apply < JSON]\n";
         return 2;
     }
     return 0;

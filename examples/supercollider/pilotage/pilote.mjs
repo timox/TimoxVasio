@@ -45,7 +45,7 @@ function commandeApi(command, payload) {
   const url = exigerApi().replace(/^http/, 'ws') + '/api/v1/ws';
   const id = `node-${Date.now()}`;
   return new Promise((resoudre, rejeter) => {
-    const ws = new WebSocket(url);
+    const ws = new WebSocket(url + '?events=', 'vasio.api.v1');
     const delai = setTimeout(() => { ws.close(); rejeter(new Error('délai dépassé')); }, 10000);
     ws.onopen = () => ws.send(JSON.stringify({ id, command, ...(payload ? { payload } : {}) }));
     ws.onmessage = (msg) => {

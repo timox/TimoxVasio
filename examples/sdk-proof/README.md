@@ -108,3 +108,5 @@ session dédiée ; cette campagne ne les déclare jamais réussis par substituti
 
 Le signal numérique de diagnostic n'est pas destiné à l'écoute. Le script ne crée
 aucune route matérielle et ne modifie pas la configuration du moteur installé.
+
+The proof uses SDK 1.3.0 to check HTTP publication identity, process configuration and buffer readiness before starting the separate audio exchange test. The published event is local to the proof client. The engine sends no acknowledgement for an unidentified publication.

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(TimoxVasioClient VERSION 1.2.0 LANGUAGES CXX)
+project(TimoxVasioClient VERSION 1.3.0 LANGUAGES CXX)
 
 if(NOT WIN32)
     message(FATAL_ERROR "The TimoxVasio shared-memory client requires Windows.")

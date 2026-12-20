@@ -245,3 +245,5 @@ Invoke-RestMethod `
 Les journaux sont enregistrés sous `%LOCALAPPDATA%\TimoxVasio\logs\engine.log`.
 Le mode `debug` ajoute des événements de contrôle; aucun échantillon audio
 n’est écrit.
+
+Avec le SDK 1.3.0, utilisez `TimoxConsole.exe show clients` pour distinguer la capacité configurée, les buffers ouverts et les callbacks. Consultez [le contrat ASIO](API.md#configuration-et-activité-asio) avant d’activer des routes.
