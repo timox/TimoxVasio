@@ -119,6 +119,11 @@ static bool planeRoundTrip(unsigned n, unsigned channels, bool direct, bool benc
         host->CompleteClientTurn();
         runtime->Process(inputs.data(), outputs.data(), n);
         if (out[0][0] != 0 || host->ClientBufferIndex() != 0) return false;
+        host->CompleteClientTurn();
+        host->PublishClientState(Mapping::ClientState::Stopped);
+        host->PublishClientState(Mapping::ClientState::Running);
+        runtime->Process(inputs.data(), outputs.data(), n);
+        if (out[0][0] != 0 || host->ClientBufferIndex() != 0) return false;
     }
     host->PublishClientState(Mapping::ClientState::Stopped);
     if (benchmark) {

@@ -533,16 +533,20 @@ AudioClientMapping::PlaneTurn AudioClientMapping::BeginEngineTurn() noexcept {
         return {};
     }
     const auto generation = InterlockedCompareExchange64(&audio_->runGeneration, 0, 0);
-    const int next = static_cast<int>((issued / planeFrames_) & 1);
-    const bool ready = issued && !InterlockedCompareExchange(&audio_->expired, 0, 0) &&
+    const bool sameRun = issued &&
         generation == InterlockedCompareExchange64(&audio_->requestGeneration, 0, 0);
-    return {next, ready ? next ^ 1 : -1, generation};
+    // In a planar mapping engineReadFrame holds the last issued ASIO half.
+    // Restart at A even if the previous run ended with an odd number of calls.
+    const int last = static_cast<int>(InterlockedCompareExchange64(&audio_->engineReadFrame, 0, 0) & 1);
+    const bool ready = sameRun && !InterlockedCompareExchange(&audio_->expired, 0, 0);
+    return {sameRun ? (last ^ 1) : 0, ready ? last : -1, generation};
 }
 
 void AudioClientMapping::PublishInputs(PlaneTurn turn) noexcept {
     if (turn.input < 0 || !planeFrames_) return;
     InterlockedExchange(&audio_->expired, 0);
     InterlockedExchange64(&audio_->requestGeneration, turn.generation);
+    InterlockedExchange64(&audio_->engineReadFrame, turn.input);
     InterlockedExchangeAdd64(&audio_->engineWriteFrame, planeFrames_);
     SignalClient();
 }
@@ -550,7 +554,7 @@ void AudioClientMapping::PublishInputs(PlaneTurn turn) noexcept {
 int AudioClientMapping::ClientBufferIndex() const noexcept {
     if (!planeFrames_ || InterlockedCompareExchange64(&audio_->requestGeneration, 0, 0) !=
         InterlockedCompareExchange64(&audio_->runGeneration, 0, 0)) return -1;
-    return static_cast<int>((InterlockedCompareExchange64(&audio_->clientReadFrame, 0, 0) / planeFrames_) & 1);
+    return static_cast<int>(InterlockedCompareExchange64(&audio_->engineReadFrame, 0, 0) & 1);
 }
 
 void AudioClientMapping::CompleteClientTurn(std::uint64_t callbackTicks) noexcept {

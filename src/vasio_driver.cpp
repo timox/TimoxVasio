@@ -191,7 +191,8 @@ ASIOError VASIODriver::start() {
     }
     bool expected = false;
     if (!running_.compare_exchange_strong(expected, true)) return ASE_InvalidMode;
-    if (transport_) transport_->PublishClientState(AudioClientMapping::ClientState::Running);
+    if (transport_->PlaneFrames()) samplePosition_.store(0, std::memory_order_relaxed);
+    transport_->PublishClientState(AudioClientMapping::ClientState::Running);
     try {
         std::lock_guard<std::mutex> lock(callbackThreadMutex_);
         NonDelegatingAddRef();
@@ -562,15 +563,18 @@ void VASIODriver::callbackLoop() noexcept {
                 (++stageCallbackNumber % 16u == 0u);
             LARGE_INTEGER callbackStart{}, callbackEnd{}, copyStart{}, copyEnd{};
             if (measureStage) QueryPerformanceCounter(&callbackStart);
+            // This worker runs outside the physical callback. Ask planar hosts to
+            // finish in this call, before handing their planes back to the graph.
+            const auto directProcess = planar ? ASIOTrue : ASIOFalse;
             if (callbacks_->bufferSwitchTimeInfo) {
                 ASIOTime timeInfo{};
                 const auto position = samplePosition_.load(std::memory_order_relaxed);
                 splitSamplePosition(position, &timeInfo.timeInfo.samplePosition);
                 splitTimestamp(queryPerformanceNanoseconds(), &timeInfo.timeInfo.systemTime);
                 timeInfo.timeInfo.flags = kSystemTimeValid | kSamplePositionValid;
-                callbacks_->bufferSwitchTimeInfo(&timeInfo, bufferIndex, ASIOFalse);
+                callbacks_->bufferSwitchTimeInfo(&timeInfo, bufferIndex, directProcess);
             } else if (callbacks_->bufferSwitch) {
-                callbacks_->bufferSwitch(bufferIndex, ASIOFalse);
+                callbacks_->bufferSwitch(bufferIndex, directProcess);
             }
             if (measureStage) {
                 QueryPerformanceCounter(&callbackEnd);
