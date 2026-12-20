@@ -721,7 +721,7 @@ void AudioController::RefreshMeasurementWindowsOnWorker() {
             const auto assessment = bufferHealthPolicy_.Assess(window);
             { std::lock_guard<std::mutex> lock(bufferHealthMutex_);
               bufferHealth_ = {true, window, assessment,
-                  std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count()}; }
+                  std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count(), counters.syncTail}; }
             bufferWindowStart_ = now;
         }
     } else {

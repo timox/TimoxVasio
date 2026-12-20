@@ -1457,6 +1457,7 @@
         "blockPeriodNs": { "type": "integer", "minimum": 1 },
         "worstProcessingNs": { "type": "integer", "minimum": 0 },
         "worstMarginNs": { "type": "integer" },
+        "syncTail": {"type": "object", "description": "Synchronous physical callback after client decisions, in ns. Full-wait slack models the later of deadline and actual decision. Discard incomplete windows.", "required": ["samples", "dropped", "meanMixNs", "worstMixNs", "meanOutputNs", "worstOutputNs", "meanTailNs", "worstTailNs", "minFullWaitSlackNs"], "properties": {"samples": {"type": "integer", "minimum": 0}, "dropped": {"type": "integer", "minimum": 0}, "meanMixNs": {"type": "integer", "minimum": 0}, "worstMixNs": {"type": "integer", "minimum": 0}, "meanOutputNs": {"type": "integer", "minimum": 0}, "worstOutputNs": {"type": "integer", "minimum": 0}, "meanTailNs": {"type": "integer", "minimum": 0}, "worstTailNs": {"type": "integer", "minimum": 0}, "minFullWaitSlackNs": {"type": "integer"}}, "additionalProperties": false},
         "worstBlockFraction": {"type":"number","minimum":0,"description":"Worst physical callback as a fraction of the block budget. 1 uses the full budget."}
       },
       "additionalProperties": false

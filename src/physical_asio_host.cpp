@@ -171,6 +171,7 @@ struct PhysicalAsioHost::Session {
     std::uint64_t timingFrequency = 0;
     std::uint64_t timingPeriodTicks = 0;
     AsioDeadlineHistory syncHistory;
+    AsioTailMeter tailMeter;
     std::uint64_t previousCallbackStart = 0; // Physical callback thread only.
     std::atomic<std::uint64_t> timingCallbacks{0};
     std::atomic<std::uint64_t> timingDelayedStarts{0};
@@ -237,7 +238,7 @@ struct PhysicalAsioHost::Session {
         const bool sampleOutputCopy = stageMeasurementsEnabled.load(std::memory_order_relaxed) &&
             (++stageSampleIndex % 16u == 0);
         LARGE_INTEGER outputCopyStart{};
-        if (sampleOutputCopy) QueryPerformanceCounter(&outputCopyStart);
+        if (sampleOutputCopy || window.decided) QueryPerformanceCounter(&outputCopyStart);
         const auto outputBase = inputCount;
         for (std::size_t channel = 0; channel < outputCount; ++channel) {
             const auto& info = outputChannels[channel];
@@ -261,6 +262,8 @@ struct PhysicalAsioHost::Session {
         LARGE_INTEGER callbackEnd{};
         QueryPerformanceCounter(&callbackEnd);
         window.finish(callbackEnd.QuadPart);
+        tailMeter.record(window.start, window.period, window.limit, window.decided,
+                         window.mixed, outputCopyStart.QuadPart, callbackEnd.QuadPart);
         const auto endTick = static_cast<std::uint64_t>(callbackEnd.QuadPart);
         if (endTick >= startTick) {
             const auto elapsed = endTick - startTick;
@@ -608,6 +611,7 @@ PhysicalAsioTimingCounters PhysicalAsioHost::consumeTimingCounters() noexcept {
     if (!session_ || !session_->started) return {};
     auto& session = *session_;
     PhysicalAsioTimingCounters counters;
+    counters.syncTail = session.tailMeter.consume(session.timingFrequency);
     counters.callbacks = session.timingCallbacks.exchange(0, std::memory_order_relaxed);
     counters.delayedStarts = session.timingDelayedStarts.exchange(0, std::memory_order_relaxed);
     counters.processingOverruns = session.timingOverruns.exchange(0, std::memory_order_relaxed);
