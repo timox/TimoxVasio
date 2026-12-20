@@ -125,6 +125,26 @@ static Json syncSnapshot(){
     } catch (const std::exception&) {}
     return nullptr;
 }
+// Subtract monotonic snapshots outside the ASIO callback. Signal overlaps
+// dispatch and render happens after the decision. Neither is a deadline bin.
+static Json phaseSummary(const Json& before,const Json& after) {
+    Json summary=Json::object();
+    if(!before.contains("phases") || !after.contains("phases") ||
+       before.at("qpcHz")!=after.at("qpcHz")) return summary;
+    for(const auto& item:after.at("phases").items()) {
+        const auto& a=before.at("phases").at(item.key());
+        const auto& b=item.value();
+        const auto delta=[&](const char* key){
+            return b.at(key).get<long long>()-a.at(key).get<long long>();
+        };
+        auto n=delta("samples"), ticks=delta("ticks"), late=delta("crossed");
+        if(n<=0 || ticks<0 || late<0) continue;
+        summary[item.key()]={{"samples",n},{"meanUs",ticks*1e6/after.at("qpcHz").get<double>()/n},{"crossed",late}};
+        std::cout<<item.key()<<" : "<<summary[item.key()]["meanUs"]<<" us, echeances franchies : "<<late<<std::endl;
+    }
+    return summary;
+}
+
 static Json run(const std::string& mode,int n,bool expectSync,Json& diagnostic){
     const bool direct=mode=="A",ci=mode=="ci",matrix=mode=="C";
     AsioDriverList list; int idx=-1;
@@ -221,6 +241,28 @@ static Json run(const std::string& mode,int n,bool expectSync,Json& diagnostic){
                 }
             }
             check(ins==1 && outs==1,"Routes de mesure absentes.");
+            if(expectSync) {
+                std::cout<<"Diagnostic silencieux de 4 secondes. Garder le jack debranche."<<std::endl;
+                const auto before=syncSnapshot();
+                const auto drops=view->ClientOutputUnderruns(), gaps=view->ClientInputOverruns();
+                const auto first=callbacks.load();
+                const auto until=GetTickCount64()+4000;
+                while(!cancel && !fault && GetTickCount64()<until) {
+                    MSG msg{};
+                    while(PeekMessage(&msg,nullptr,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessage(&msg);}
+                    Sleep(5);
+                }
+                const auto turns=callbacks.load()-first;
+                const auto missed=view->ClientOutputUnderruns()-drops, skipped=view->ClientInputOverruns()-gaps;
+                const auto after=syncSnapshot();
+                diagnostic["silent"]={{"before",before},{"after",after},{"callbacks",turns},
+                    {"missedOutputs",missed},{"missedInputs",skipped},{"phases",phaseSummary(before,after)}};
+                std::cout<<turns<<" callbacks, "<<missed<<" sorties manquees, "<<skipped<<" entrees manquees."<<std::endl;
+                check(!cancel && !fault && turns && !missed && !skipped && view->EngineAttached() &&
+                      view->SynchronousTurnActive() && view->AudioEpoch()==epoch &&
+                      view->PublishedAudioEpoch()==epoch && state().at("configurationRevision")==pre.at("configurationRevision"),
+                      "Diagnostic instable. Aucune emission. Garder le jack debranche.");
+            }
             std::cout<<"Mode valide. Ecoutes coupees, LINE 2, gain mini, 48V off, aucun retour 2 vers 3."<<std::endl
                      <<"Si tout est verifie, brancher Line Out 3 vers Line In 2. Pret ? O puis Entree : "<<std::flush;
             std::string answer;
@@ -250,6 +292,7 @@ static Json run(const std::string& mode,int n,bool expectSync,Json& diagnostic){
             check(view->EngineAttached() && view->AudioEpoch()==view->PublishedAudioEpoch() &&
                   expectSync==view->SynchronousTurnActive(),"Changement de transport");
             diagnostic["after"]=syncSnapshot();
+            if(expectSync)diagnostic["phases"]=phaseSummary(diagnostic.at("before"),diagnostic.at("after"));
             std::cout<<"Sorties manquees : "<<result.at("missedOutputs")<<std::endl;
         }
         check(!fault,"Niveau trop fort ou reinitialisation ASIO");
@@ -319,6 +362,11 @@ int main(int argc,char** argv) try {
         const auto issues=blockers(sample,facts);
         check(issues.find("44100")!=std::string::npos && issues.find("stopped")!=std::string::npos &&
               issues.find("host.exe")!=std::string::npos && issues.find("7777777")!=std::string::npos,"Missing preflight details");
+        Json a={{"qpcHz",10000000}}, b=a;
+        a["phases"]["dispatch"]={{"samples",5},{"ticks",400},{"crossed",1}};
+        b["phases"]["dispatch"]={{"samples",7},{"ticks",2400},{"crossed",2}};
+        auto summary=phaseSummary(a,b).at("dispatch");
+        check(summary.at("meanUs")==100. && summary.at("crossed")==1,"phase delta");
         check(matrixFrames(256)==256,"Matrix");
         for(long bad:{0,192,1024}){
             bool rejected=false;
@@ -354,7 +402,9 @@ int main(int argc,char** argv) try {
             report["engineRevision"]=initial.at("revision");
             auto r=run(mode,n,request=="sync",report["diagnostic"]);
             report["runs"].push_back(r);
-            check(r.contains("medianMs"),"Retour trop faible ou absent. Verifier Line 3 et entree 2.");
+            if(!r.contains("medianMs") && (r.at("missedOutputs")!=0 || r.at("missedInputs")!=0))
+                throw std::runtime_error("Blocs audio manques. Latence non valide. Garder les reglages SSL.");
+            check(r.contains("medianMs"),"Moins de 10 impulsions reconnues sur 12. Latence non valide.");
             if(r.at("missedOutputs")!=0 || r.at("missedInputs")!=0 || r.at("valid")!=count){
                 ok=false;
                 report["warning"]="Blocs manques ou impulsions invalides. Stabilite non validee.";

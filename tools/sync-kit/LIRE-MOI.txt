@@ -23,6 +23,9 @@ Matrix et les hôtes ASIO. Vérifier les réglages ci-dessous câble débranché
    La carte Windows peut rester active. Garder son état identique pour A et S.
 3. Confirmer d’abord câble débranché. La sonde crée deux routes temporaires
    et vérifie le mode à silence numérique. Attendre « Mode valide ».
+   En mode S, le moteur tourne quatre secondes en silence. Si des blocs manquent,
+   la mesure s’arrête automatiquement et le JSON contient diagnostic.silent.
+   Tant que « Mode valide » ne s’affiche pas, laisser le jack débranché.
    Seulement à cette invite, relier Line Out 3 à Line In 2, saisir O et Entrée.
    Si le mode est refusé, laisser le câble débranché et conserver le JSON.
    Après mesure, débrancher le câble et fermer la fenêtre TimoxVasio.

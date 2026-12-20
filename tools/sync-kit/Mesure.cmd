@@ -12,6 +12,7 @@ choice /C ASQ /M "A = Planes asynchrone, S = Planes synchrone, Q = quitter"
 if errorlevel 3 goto done
 if not errorlevel 1 goto done
 if errorlevel 2 (set "mode=sync") else (set "mode=async")
+set "TIMOX_ASIO_SPIN_ONLY="
 set "TIMOX_ASIO_PLANES=1"
 set "TIMOX_ASIO_SYNC="
 if "%mode%"=="sync" set "TIMOX_ASIO_SYNC=1"
