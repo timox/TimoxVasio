@@ -264,9 +264,61 @@ static Json run(const std::string& mode,int n,bool expectSync,Json& diagnostic){
     result.update(analyse());
     return result;
 }
+static std::string blockers(const Json& s, Json& facts) {
+    const auto setup=describeAudioSetup(s,GetCurrentProcessId());
+    const auto& e=s.at("engine");
+    const auto& device=setup.at("physicalInterface");
+    const auto name=device.is_object()?device.value("name",std::string{}):std::string{};
+    facts={{"state",e.at("state")},{"sampleRate",e.at("sampleRate")},{"bufferFrames",e.at("bufferFrames")},
+           {"clock",setup.at("clockSource")},{"driver",name},{"otherAsioClients",setup.at("otherAsioClients")}};
+    std::string why;
+    if(e.at("state")!="running") why+="Moteur : "+e.at("state").dump()+". ";
+    if(setup.at("clockSource")!="asio" || name!="SSL ASIO Driver 1")
+        why+="Pilote actuel : "+(name.empty()?setup.at("clockSource").dump():name)+". Attendu : SSL ASIO Driver 1. ";
+    if(e.at("sampleRate")!=48000) why+="Frequence actuelle : "+e.at("sampleRate").dump()+" Hz. Attendu : 48000 Hz. ";
+    if(e.at("bufferFrames")!=256) why+="Tampon actuel : "+e.at("bufferFrames").dump()+". Attendu : 256 trames. ";
+    for(const auto& d:s.value("virtualDrivers",Json::array()))
+        for(const auto& c:d.value("clients",Json::array()))
+            if(c.at("pid")!=GetCurrentProcessId())
+                why+="Client ASIO ouvert : "+c.value("processName",std::string{"inconnu"})+" (PID "+c.at("pid").dump()+"). ";
+    return why;
+}
+static Json preflight(Json& facts) {
+    const auto until=GetTickCount64()+15000;
+    std::string why;
+    do {
+        Json s;
+        if(!api.get("/api/v1/state",s,why)) why="Moteur inaccessible sur le port 52525. "+why;
+        else {
+            why=blockers(s,facts);
+            if(why.empty()) {
+                const auto& e=s.at("engine");
+                auto p="physical:"+e.at("physicalDriverId").get<std::string>()+":";
+                for(const auto& x:s.at("configuredRoutes")){
+                    check(x.at("destinationEndpointId")!=p+"output:3","Sortie 3 deja utilisee.");
+                    check(x.at("sourceEndpointId")!=p+"input:2","Entree 2 deja utilisee.");
+                }
+                std::cout<<"SSL ASIO Driver 1 - 48000 Hz - 256 trames - aucun autre client ASIO."<<std::endl;
+                return e;
+            }
+        }
+        Sleep(350);
+    } while(!cancel && GetTickCount64()<until);
+    throw std::runtime_error(why);
+}
 int main(int argc,char** argv) try {
     generate();
     if(argc==2&&std::string(argv[1])=="selftest"){
+        Json sample={{"engine",{{"state","running"},{"physicalDriverId","ssl"},{"sampleRate",48000},{"bufferFrames",256}}}};
+        sample["physicalDrivers"]=Json::array({Json{{"id","ssl"},{"name","SSL ASIO Driver 1"}}});
+        Json facts;
+        check(blockers(sample,facts).empty(),"Ready SSL rejected");
+        sample["engine"]["sampleRate"]=44100;
+        sample["engine"]["state"]="stopped";
+        sample["virtualDrivers"][0]["clients"][0]={{"pid",7777777},{"processName","host.exe"}};
+        const auto issues=blockers(sample,facts);
+        check(issues.find("44100")!=std::string::npos && issues.find("stopped")!=std::string::npos &&
+              issues.find("host.exe")!=std::string::npos && issues.find("7777777")!=std::string::npos,"Missing preflight details");
         check(matrixFrames(256)==256,"Matrix");
         for(long bad:{0,192,1024}){
             bool rejected=false;
@@ -287,17 +339,6 @@ int main(int argc,char** argv) try {
     check(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)>=0,"COM");
     SetConsoleCtrlHandler(interrupt,TRUE);
     Json initial;
-    if(timox){
-        auto s=state();initial=s.at("engine");auto setup=describeAudioSetup(s,0);
-        check(initial.at("state")=="running"&&initial.at("sampleRate")==48000&&setup.at("otherAsioClients")==0,"Moteur 48 kHz requis sans autre client ASIO");
-        check(ci?setup.at("clockSource")=="software":setup.at("clockSource")=="asio"&&setup.at("physicalInterface").at("name")=="SSL ASIO Driver 1","Choisir SSL ASIO Driver 1");
-        if(!ci){
-            auto p="physical:"+initial.at("physicalDriverId").get<std::string>()+":";
-            for(auto& x:s.at("configuredRoutes"))check(x.at("destinationEndpointId")!=p+"output:3"&&x.at("sourceEndpointId")!=p+"input:2","Liberer entree 2 et sortie 3");
-        }
-        check(initial.at("bufferFrames")==256,"Choisir 256 trames avant de brancher le cable.");
-        std::cout<<"Tampon initial : "<<initial.at("bufferFrames")<<std::endl;
-    }
     std::string path="RTL-"+request+"-"+std::to_string(GetTickCount64())+".json";
     Json report={{"requested",request},{"mode",mode},{"runs",Json::array()}};
     bool ok=true;
@@ -306,7 +347,8 @@ int main(int argc,char** argv) try {
     for(int n:sizes){
         if(cancel){ok=false;break;}
         try{
-            if(n)std::cout<<n<<" trames..."<<std::endl;
+            std::cout<<"Verification du moteur, jack debranche (15 s maximum hors delais reseau)..."<<std::endl;
+            initial=preflight(report["preflight"]);
 
             report["engineVersion"]=initial.at("version");
             report["engineRevision"]=initial.at("revision");
