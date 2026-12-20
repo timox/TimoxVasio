@@ -13,16 +13,27 @@ SSL 12  •  Latence physique  •  48 kHz  •  Windows x64
    et CUT, puis règle son fader à 0 dB. Ne modifie pas le master Monitor.
    Aucun autre retour vers la sortie 3. Ne charge pas un autre profil.
    Ces réglages matériels ne sont pas vérifiables par le programme.
-2. A : quitte TimoxVasio. B : démarre TimoxVasio à 48 kHz sur SSL ASIO Driver 1.
+2. A et B : ferme Matrix. A : quitte TimoxVasio. B : démarre TimoxVasio
+   à 48 kHz sur SSL ASIO Driver 1.
+   C : quitte TimoxVasio et les autres hôtes. Dans VB-Audio Matrix,
+   sélectionne SSL ASIO Driver 1 comme maître à 48 kHz, VASIO8 en ligne.
+   Vérifie les deux seuls chemins de la sonde, sans gain ni traitement :
+   sortie application VASIO8 1 → sortie SSL 3
+   entrée SSL 2 → entrée application VASIO8 1
+   Aucun renvoi interne de VASIO8 vers lui-même ni d’entrée 2 vers sortie 3.
+   La sonde ne peut vérifier ni le maître physique ni les routes Matrix.
+   Vérifie que le tampon du maître correspond à celui de VASIO8.
    Vérifie les réglages après chaque changement, câble débranché. N’utilise
    qu’un seul logiciel de contrôle matériel. Laisse libres entrée 2 et sortie 3.
 3. Relie Line Out 3 à Line In 2 uniquement après ces vérifications.
-   Lance Test-Latence.cmd et choisis A ou B. Ne ferme pas la fenêtre.
+   Lance Test-Latence.cmd et choisis A, B ou C. Ne ferme pas la fenêtre.
    À la fin, débranche le câble avant de modifier les réglages ou les écoutes.
-4. Répète pour l’autre pilote. Après les deux tests, câble débranché,
+4. C mesure le tampon courant. Câble débranché, change la taille côté maître
+   puis recommence pour chaque taille souhaitée (512, 256, 128, 64 facultatif).
+   Conserve le même Safe Mode et les mêmes niveaux. Après les tests, câble débranché,
    rétablis les niveaux et affectations d’origine avant de rebrancher
-   les écoutes. Ouvre Comparer.html et sélectionne les deux JSON.
-   Les rapports RTL-A et RTL-B sont dans le dossier du kit. Aucun son enregistré
+   les écoutes. Ouvre Comparer.html et sélectionne les JSON RTL.
+   Les rapports RTL-A, RTL-B et RTL-C sont dans le dossier du kit. Aucun son enregistré
    n’est exporté. Si le retour est absent, débranche avant de vérifier le routage.
    Ne monte pas les niveaux à l’aveugle. Ne lance pas les anciens tests avec le câble.
 
@@ -39,5 +50,8 @@ et de rétablir le tampon de départ à la fin. En cas d’interruption vérifie
 les routes rtl- et Audio setup > Clock avant de reprendre une session.
 
 Sources GPL-3.0-only et protocole complet dans le dépôt TimoxVasio
-https://github.com/timox/TimoxVasio/tree/e69f2c6d1d3212f6f74b75b8de1c6f71b2d54b98
+Voir SOURCE.txt pour la révision exacte.
 Programme de mesure dans tools/vasio-probe/rtl.cpp. Voir les licences jointes.
+
+Cadence seule, sans câble : Cadence-Matrix.cmd teste le tampon actif
+pendant 60 secondes. Les JSON de cadence ne mesurent pas la latence physique.
