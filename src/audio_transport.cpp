@@ -947,6 +947,15 @@ void AudioClientMapping::PublishClientRequestedFormat(std::uint32_t sampleRate,
 void AudioClientMapping::PublishResetRequest() noexcept {
     if (!shared_ || engineOwner_ || shared_->version != kVersion) return;
     InterlockedIncrement64(&shared_->status.resetRequests);
+    // Called by the reset worker, outside the audio callback.
+    if (HANDLE changed = CreateEngineChangeEvent()) {
+        SetEvent(changed);
+        CloseHandle(changed);
+    }
+}
+
+std::uint64_t AudioClientMapping::ResetRequestCount() const noexcept {
+    return static_cast<std::uint64_t>(InterlockedCompareExchange64(&shared_->status.resetRequests, 0, 0));
 }
 
 void AudioClientMapping::PublishClientExchange(std::uint32_t frames) noexcept {

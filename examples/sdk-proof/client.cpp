@@ -75,8 +75,21 @@ int wmain(int argc,wchar_t** argv) try {
     // The orchestrator supplies only the peer's opaque endpoints, obtained from confirmed API state.
     if(!std::getline(std::cin,command))throw std::runtime_error("missing cable declarations");
     report["cables"]=Json::parse(command);control.publish(report);
-    const auto confirmed=control.state();bool published=false;
-    for(const auto& item:confirmed.at("clientRoutings"))if(item.value("clientId","")==report["clientId"])published=true;
+    const auto sameRevision = [&](const Json& item) {
+        return item.at("clientId")==report.at("clientId") && item.at("processId")==report.at("processId") &&
+            item.contains("processStart") && item.at("processStart")==report.at("processStart") &&
+            item.at("revision")==report.at("revision");
+    };
+    bool published=false;
+    for (DWORD delay : {0u, 100u}) {
+        if (delay) Sleep(delay);
+        const auto confirmed=control.state();
+        for(const auto& item:confirmed.at("clientRoutings")) if(sameRevision(item)) published=true;
+        if(published) break;
+        if(confirmed.contains("clientRoutingErrors"))
+            for(const auto& item:confirmed.at("clientRoutingErrors"))
+                if(sameRevision(item)) throw std::runtime_error(item.at("error").dump());
+    }
     if(!published)throw std::runtime_error("routing publication not confirmed by HTTP state");
     std::cout<<Json{{"event","client.published"},{"role",TIMOX_PROOF_ROLE}}.dump()<<std::endl;
     if(!std::getline(std::cin,command)||command!="go")throw std::runtime_error("expected go command");

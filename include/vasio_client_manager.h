@@ -11,6 +11,7 @@
 #include <thread>
 #include <functional>
 #include <map>
+#include <set>
 #include <vector>
 
 struct VasioClientInfo {
@@ -35,9 +36,12 @@ struct EndedVasioClient {
     std::wstring processName;   // display text only
 };
 
+enum class PortAllocation { Default, Explicit, Reserved };
+
 struct VasioClientSnapshot {
     VasioClientInfo info;
     std::shared_ptr<AudioClientMapping> mapping;
+    PortAllocation allocation = PortAllocation::Default;
 };
 
 inline ClientIdentity IdentityOf(const VasioClientSnapshot& client) {
@@ -125,6 +129,8 @@ private:
         // Windows signals the client's exit through these; no periodic check.
         HANDLE process = nullptr;
         HANDLE exitWait = nullptr;
+        std::uint64_t loggedResets = 0;
+        std::int64_t loggedEpoch = -1;
     };
 
     // A client whose host released the driver: its process exit is still watched.
@@ -154,6 +160,7 @@ private:
     struct Reservation { std::uint64_t start; Counts counts; };
     std::map<std::uint32_t, Reservation> prepared_;
     std::optional<Counts> TakePreparedLocked(std::uint32_t pid, std::uint64_t start, std::uint64_t childStart);
+    std::set<std::pair<std::uint32_t, std::uint64_t>> reserved_;
     ApplicationChannels applicationChannels_;
     Counts DefaultsForLocked(const std::wstring& name) const;
     void EndLocked(const EndedVasioClient& client);

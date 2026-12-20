@@ -1,4 +1,4 @@
-import { clientChannelEndpoints, callbackBlockPercent, describeEndpoint, indexAudioEndpoints, meterFraction,
+import { portWarning, publishedPorts, clientChannelEndpoints, callbackBlockPercent, describeEndpoint, indexAudioEndpoints, meterFraction,
     physicalBlockPercent, routeAllowed, signalPresent, softwareClockLimits, suggestedBufferSizes } from './audio-capabilities';
 import { routesForOtherDrivers, transferRoutesToDriver } from './hardware-transfer';
 
@@ -46,4 +46,17 @@ test('a saved route is transferred by its structured ports even with opaque IDs'
     expect(transferRoutesToDriver(routes, driver, index)).toEqual({
         routes: [{ ...routes[0], sourceEndpointId: replacement.id }], missing: []
     });
+});
+
+test('SCMixer publishes sparse pairs within one open reserve without hiding existing cables', () => {
+    const driver = { id: 'TimoxVasio' };
+    const client = { pid: 3, processStart: '45', inputPorts: Array.from({ length: 256 }, (_, i) =>
+        ({ id: 'virtual:TimoxVasio:3:input:' + (i + 1), channel: i + 1, isOpen: true })) };
+    const show = (publishedInputs, routes) => publishedPorts(driver, { ...client, publishedInputs }, 'input', routes).map(p => p.channel);
+    expect(show([1, 2, 9, 10, 255, 256])).toEqual([1, 2, 9, 10, 255, 256]);
+    expect(show([1, 2], [{ destinationEndpointId: 'virtual:TimoxVasio:3@45:input:9' }])).toEqual([1, 2, 9]);
+    expect(show([])).toEqual([]);
+    expect(show(undefined)).toHaveLength(256);
+    expect(portWarning(client)).toBe('');
+    expect(portWarning({missingInputs:[9,10,11,12,16], missingOutputs:[3,4]})).toBe('In 9–12, 16 · Out 3–4');
 });

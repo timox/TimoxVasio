@@ -6,7 +6,7 @@ import App from './App';
 
 jest.mock('./RoutingPatchbay', () => props =>
     <><button onClick={() => props.onCreateConnection([])}>Add connection</button>
-    <pre data-testid="graph-observations">{JSON.stringify({ meters: props.meters, sources: props.sourceGroups })}</pre></>);
+    <pre data-testid="graph-observations">{JSON.stringify({ meters: props.meters, sources: props.sourceGroups, destinations: props.destinationGroups })}</pre></>);
 
 const endpointId = 'virtual:TimoxVasio:42:output:1';
 const initialState = {
@@ -159,6 +159,7 @@ test.each([9, 11, 13, 15])('Mixxx stereo to scsynth starting at input %i follows
         id: 'TimoxVasio', clients: [
             { pid: 8716, processStart: '123', processName: 'mixxx.exe', outputPorts: outputs, inputPorts: [], inputChannels: [], outputChannels: [1, 2] },
             { pid: 21696, processStart: '456', processName: 'scsynth.exe', inputPorts: inputs.map(p => ({ ...p, isOpen: p.channel <= count })),
+                missingInputs: inputs.slice(count).map(p => p.channel),
                 outputPorts: [], inputChannels: inputs.slice(0, count).map(p => p.channel), outputChannels: [] }
         ], inputEndpoints: inputs.slice(0, count), outputEndpoints: outputs
     }] });
@@ -176,6 +177,7 @@ test.each([9, 11, 13, 15])('Mixxx stereo to scsynth starting at input %i follows
             await publish({ event: 'devices.changed', payload: inventory(count) });
             expect(select.value).toBe(inputs[first - 1].id);
             expect(add.disabled).toBe(count !== 16);
+            expect(!!read().destinations.find(d => d.clientPid === 21696).allocationWarning).toBe(count !== 16);
             if (count === 16) expect(document.body.textContent).toContain(`scsynth.exe · PID 21696 ${first}–${first + 1}`);
         }
         window.vasio.applyConfiguration = jest.fn(async ({ routes }) => {

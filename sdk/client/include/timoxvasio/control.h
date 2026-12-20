@@ -18,6 +18,7 @@ struct Internet {
 };
 class Control {
     Internet session, connection, socket;
+    bool capabilitiesKnown = false, noReply = false;
     unsigned long long serial = 0;
     static void configure(HINTERNET request) {
         DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
@@ -85,10 +86,16 @@ public:
     Json state() {
         auto result=http(L"/api/v1/state");
         if(result.value("apiVersion","")!="2.0")throw std::runtime_error("API 2.0 required");
+        noReply=result.value("routingPublishNoReply",false);
+        capabilitiesKnown=true;
         return result;
     }
     // Keep a publication socket open for the lifetime of the publishing client.
-    void publish(const Json& payload) { command("client.routing.publish", payload); }
+    void publish(const Json& payload) {
+        if (!capabilitiesKnown) state();
+        if (noReply) send(Json{{"command","client.routing.publish"},{"payload",payload}});
+        else command("client.routing.publish", payload);
+    }
 
     Json testOutput(const std::string& driverId) {
         const auto result = command("wasapi.output.test", {{"driverId",driverId}});
@@ -99,15 +106,10 @@ public:
 
     // Synchronous control operations only. Use one Control per thread.
     Json command(const std::string& name, const Json& payload = nullptr) {
-        if (!socket.h) connect();
         const auto id = "sdk-" + std::to_string(++serial);
         Json envelope{{"id",id},{"command",name}};
         if (!payload.is_null()) envelope["payload"] = payload;
-        auto text = envelope.dump();
-        if (text.size() > 16*1024*1024) throw std::runtime_error("Command too large");
-        if (WinHttpWebSocketSend(socket.h,WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
-                text.data(),static_cast<DWORD>(text.size())) != NO_ERROR)
-            throw std::runtime_error("Command send failed. Check engine state before retrying.");
+        send(envelope);
         std::string message;
         const auto deadline = GetTickCount64() + 20000;
         while (GetTickCount64() < deadline) {
@@ -130,8 +132,16 @@ public:
         throw std::runtime_error("Command timed out. Check engine state before retrying.");
     }
 private:
+    void send(const Json& envelope) {
+        if (!socket.h) connect();
+        auto text = envelope.dump();
+        if (text.size() > 16*1024*1024) throw std::runtime_error("Command too large");
+        if (WinHttpWebSocketSend(socket.h,WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
+                text.data(),static_cast<DWORD>(text.size())) != NO_ERROR)
+            throw std::runtime_error("Command send failed. Check engine state before retrying.");
+    }
     void connect() {
-        Internet request(WinHttpOpenRequest(connection.h,L"GET",L"/api/v1/ws",nullptr,
+        Internet request(WinHttpOpenRequest(connection.h,L"GET",L"/api/v1/ws?events=",nullptr,
             WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,0));
         configure(request.h);
         if(!WinHttpSetOption(request.h,WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET,nullptr,0) ||

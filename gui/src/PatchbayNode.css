@@ -50,3 +50,12 @@
     background: var(--warning-surface);
     color: var(--warning);
 }
+.patchbay .patchbay-flow .patchbay-interface.asio-allocation-warning {
+    border-color: var(--warning);
+}
+.asio-allocation-message {
+    padding: var(--length-6) var(--length-8);
+    background: var(--warning-surface);
+    color: var(--warning);
+    overflow-wrap: anywhere;
+}
