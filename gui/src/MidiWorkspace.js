@@ -1182,7 +1182,7 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
                             aria-label={`${monitorPort.sent ? 'Sent to' : 'Received from'} ${monitorPort.name}`}>
                             <div className="midi-monitor-heading">
                                 <strong><span className={monitorPort.sent ? 'trace-send' : 'trace-in'}>
-                                    {monitorPort.sent ? '↗ SEND' : '↙ IN'}</span> {monitorPort.name}</strong>
+                                    {monitorPort.sent ? 'SEND' : 'IN'}</span> {monitorPort.name}</strong>
                                 <button type="button" disabled={trace.locked && trace.ports.includes(monitorPort)}
                                     title={trace.locked ? 'Stop recording before removing a recorded stream' : undefined}
                                     aria-label={`Remove ${monitorPort.sent ? 'sent ' : ''}monitor for ${monitorPort.name}`}

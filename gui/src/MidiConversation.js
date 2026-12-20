@@ -7,7 +7,7 @@ import { TraceActions, traceLines } from './MidiTraceTools';
 
 const chronological = (a, b) => a.latest - b.latest ||
     String(a.eventNs ?? 0).padStart(20, '0').localeCompare(String(b.eventNs ?? 0).padStart(20, '0'));
-const direction = port => port.sent ? '↗ SEND' : '↙ IN';
+const direction = port => port.sent ? 'SEND' : 'IN';
 
 export function TraceFilter({ label, query, change, count, total, error }) {
     return <>
@@ -144,10 +144,14 @@ export function Conversation({ trace, monitors, captures, visible }) {
 
 export const TRACE_NODE = 'midi-conversation';
 export function addTraceBlock(nodes, edges, owners, layout, trace, open) {
-    const position = layout[TRACE_NODE] || { x: 400, y: Math.max(0, ...nodes.map(node => node.position.y)) + 300 };
+    const sources = nodes.filter(node => trace.ports.some(port => owners.get(port.id)?.id === node.id));
+    const x = sources.length ? sources.reduce((sum, node) => sum + node.position.x, 0) / sources.length : 400;
+    const position = layout[TRACE_NODE] || { x, y: Math.max(0, ...nodes.map(node => node.position.y)) + 300 };
     nodes.push({ id: TRACE_NODE, type: 'midi', position, ariaLabel: 'MIDI trace', data: { render: () =>
         <div className="trace-node">
-            <Handle type="target" position={Position.Left} isConnectable={false} id="trace-input" />
+            {['send', 'in'].map((side, index) => <Handle key={side} type="target" position={Position.Top}
+                style={{ left: index ? '68%' : '32%', background: 'var(--warning)', pointerEvents: 'none' }}
+                isConnectable={false} id={'trace-' + side} />)}
             <div className="midi-monitor-heading"><strong>Trace · {trace.ports.length} streams</strong>
                 <button className="nodrag nopan" type="button" onClick={open}>Open →</button></div>
             <Recorder trace={trace} />
@@ -156,7 +160,8 @@ export function addTraceBlock(nodes, edges, owners, layout, trace, open) {
         const owner = owners.get(port.id);
         if (!owner) continue;
         edges.push({ id: 'trace/' + port.key, source: owner.id, target: TRACE_NODE,
-            sourceHandle: (port.sent ? 'tap:' : 'out:') + port.id, targetHandle: 'trace-input',
+            sourceHandle: (port.sent ? 'tap:destination:' : 'tap:source:') + port.id,
+            targetHandle: port.sent ? 'trace-send' : 'trace-in',
             type: 'smoothstep', selectable: false, focusable: false, ariaLabel: direction(port) + ' · ' + port.name,
             style: { stroke: 'var(--warning)', strokeDasharray: '6 5' } });
     }

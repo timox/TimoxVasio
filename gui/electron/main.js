@@ -183,19 +183,21 @@ async function attachToExistingEngine() {
 
 const midiRecorder = require('./midi-recorder').createRecorder();
 let choosingTrace = false;
+let midiEpoch = 0;
 ipcMain.handle('midi:record', async (event, action, id, rows) => {
     if (!mainWindow || event.senderFrame !== mainWindow.webContents.mainFrame)
         throw new Error('MIDI recording requires the main window.');
     if (action !== 'start') return midiRecorder.command(id, action, rows);
     if (choosingTrace) throw new Error('Already choosing a MIDI file.');
     choosingTrace = true;
+    const epoch = midiEpoch;
     try {
         const result = await dialog.showSaveDialog(mainWindow, {
             title: 'New MIDI conversation · choose an unused filename',
             defaultPath: 'MIDI-' + Date.now() + '.csv',
             filters: [{ name: 'CSV', extensions: ['csv'] }]
         });
-        if (result.canceled || !midiStream.map) return null;
+        if (result.canceled || !midiStream.map || epoch !== midiEpoch) return null;
         if (path.extname(result.filePath).toLowerCase() !== '.csv') throw new Error('Choose a .csv file.');
         return await midiRecorder.start(result.filePath, rows[0]);
     } catch (error) {
@@ -207,7 +209,10 @@ ipcMain.handle('midi:record', async (event, action, id, rows) => {
 let midiStream = {};
 function setMidiStream({ map, trace, input1, tempo }) {
     midiStream = { map: !!map, trace: !!trace, input1: !!input1, tempo: !!tempo };
-    if (!map) midiRecorder.close().catch(error => console.error(error));
+    if (!map) {
+        ++midiEpoch;
+        midiRecorder.close().catch(error => console.error(error));
+    }
     apiClient?.setMidiStream(midiStream);
 }
 

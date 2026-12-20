@@ -600,7 +600,7 @@ test('Mixxx input shows the received clock separately from monitoring and Link',
         expect(block.querySelector('.midi-clock-badge').textContent).toBe('129.8 BPM');
         expect(block.querySelector('.source .midi-port-name').textContent).toBe('From apps');
         expect([...block.querySelectorAll('.source .midi-usage-tag')].map(tag => tag.textContent))
-            .toEqual(['↙ IN · Monitor', 'Mixxx beats']);
+            .toEqual(['IN · Monitor', 'Mixxx beats']);
     } finally { await view.unmount(); }
 });
 

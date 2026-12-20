@@ -7,8 +7,8 @@ const LIMIT = 5_000_000;
 // One writer per window. Reserve bytes before scheduling asynchronous writes so
 // concurrent batches cannot exceed the limit. Only complete CSV records fit.
 function createRecorder(limit = LIMIT) {
-    let current, opening = false;
-    async function close(file = current) {
+    let current, opening;
+    async function closeFile(file = current) {
         if (!file || file.closed) return;
         file.running = false;
         if (!file.closing) file.closing = file.tail.finally(() => file.handle.close()).finally(() => { file.closed = true; });
@@ -34,29 +34,43 @@ function createRecorder(limit = LIMIT) {
             });
         }
         try {
-            if (file.full) await close(file);
+            if (file.full) await closeFile(file);
             else await file.tail;
         } catch (error) {
-            await close(file).catch(() => {});
+            await closeFile(file).catch(() => {});
             throw error;
         }
         return status(file);
     }
+    async function close() {
+        if (opening) {
+            opening.cancelled = true;
+            await opening.task;
+        }
+        await closeFile();
+    }
     async function start(filename, header) {
         if (opening || (current && !current.closing)) throw new Error('Already recording MIDI');
-        opening = true;
-        try {
-            await close();
+        const request = { cancelled: false };
+        opening = request;
+        request.task = (async () => {
+            await closeFile();
+            if (request.cancelled) return null;
             const handle = await fs.open(filename, 'wx', 0o600);
             current = { handle, name: path.basename(filename), id: randomUUID(), running: true,
                 full: false, tail: Promise.resolve(), reserved: 0, written: 0 };
-            return await append(current, ['\uFEFF' + header]);
-        } finally { opening = false; }
+            const result = await append(current, ['\uFEFF' + header]);
+            if (!request.cancelled) return result;
+            await closeFile(current);
+            return null;
+        })();
+        try { return await request.task; }
+        finally { opening = null; }
     }
     async function command(id, action, rows) {
         const file = current;
         if (!file || file.id !== id) throw new Error('Unknown MIDI recording');
-        if (action === 'finish') { await close(file); return status(file); }
+        if (action === 'finish') { await closeFile(file); return status(file); }
         if (file.closing) { await file.closing; return status(file); }
         if (action === 'append' && file.running) return append(file, rows);
         if (action === 'pause' || action === 'resume') {
@@ -66,7 +80,7 @@ function createRecorder(limit = LIMIT) {
         }
         return status(file);
     }
-    return { start, command, close, pending: () => !!current && !current.closed };
+    return { start, command, close, pending: () => !!opening || (!!current && !current.closed) };
 }
 
 module.exports = { createRecorder, LIMIT };

@@ -54,3 +54,14 @@ test('exactly 5 MB stops automatically, including BOM and CRLF', async t => {
     assert.equal(final.full, true);
     assert.equal((await fs.stat(filename)).size, 5000000);
 });
+
+test('reload cancels an opening session and leaves the next window free to record', async t => {
+    const { recorder, filename } = await fixture(t);
+    const opening = recorder.start(filename, 'UTC,Port');
+    assert.equal(recorder.pending(), true);
+    await Promise.resolve(); // allow the asynchronous open to start
+    await recorder.close();
+    assert.equal(await opening, null);
+    assert.equal(recorder.pending(), false);
+    assert.equal((await recorder.start(filename + '.csv', 'UTC,Port')).running, true);
+});

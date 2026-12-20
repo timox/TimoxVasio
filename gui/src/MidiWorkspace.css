@@ -184,3 +184,15 @@
 .trace-recorder progress { width: 100%; accent-color: var(--warning); }
 .trace-recorder .patchbay-toolbar-actions { flex-wrap: wrap; }
 .midi-monitor-panel [hidden] { display: none; }
+.trace-tabs { inset-block-start: calc(-1 * var(--space-2)); }
+.midi-trace-link :is(.trace-in, .trace-send) { color: inherit; }
+.trace-in::before, .trace-send::before {
+    content: "";
+    display: inline-block;
+    width: var(--space-10);
+    height: var(--space-10);
+    margin-inline-end: var(--space-1);
+    background: currentColor;
+    clip-path: polygon(0 86%, 66% 20%, 19% 20%, 19% 0, 100% 0, 100% 81%, 80% 81%, 80% 34%, 14% 100%);
+}
+.trace-in::before { transform: rotate(180deg); }
