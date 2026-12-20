@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TimoxVasio · Diagnostic du cycle ASIO</title>
+<style>
+*{box-sizing:border-box}body{max-width:970px;margin:6vh auto;padding:0 20px;font:16px/1.5 system-ui;color:#162d40;background:#f2f6f7}
+header{color:#056257;font-weight:650;letter-spacing:.1em}h1{font-size:clamp(24px,4vw,36px);margin:8px 0}
+section{padding:18px 22px;background:white;border:1px solid #d6e0e5;border-radius:12px;margin:16px 0}label{display:block;font-weight:600}
+input,select{max-width:100%;margin:12px 0;font:inherit}select,::file-selector-button{border:1px solid #176a67;padding:8px 12px;border-radius:6px;color:#075552;background:#e8f6f3;cursor:pointer}
+#status{font-size:1.15em;font-weight:650}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:right;border-bottom:1px solid #dae5e7;padding:11px 3px}th:first-child,td:first-child{text-align:left;width:53%}small{display:block;color:#466075}
+.bar{margin-top:5px;height:7px;background:#128477;border-radius:5px}.late{color:#ae3d14;font-weight:bold}.late .bar{background:#ce582b}footer{color:#455c69}p{margin:8px 0}
+</style>
+<header>TIMOXVASIO · ASIO</header><h1>Où le bloc a-t-il pris du retard ?</h1>
+<p>Moteur → DLL → application → DLL → moteur</p>
+<section><label for="file">Ouvrir un fichier RTL-sync de l’alpha.4</label><input id="file" type="file" accept=".json"><small>Le fichier reste sur cet ordinateur.</small>
+<div id="status" role="status"></div></section>
+<section id="panel" hidden>
+<label for="windowSelect">Fenêtre analysée</label><select id="windowSelect"><option value="silent">Diagnostic silencieux</option><option value="physical">Mesure physique</option></select>
+<p id="info"></p>
+<table><thead><tr><th>Étape</th><th>Moyenne</th><th>Échéances<br>franchies</th></tr></thead><tbody id="rows"></tbody></table>
+<p id="signal"></p><small>La barre représente le temps moyen par rapport à l’étape la plus lente. Orange indique que l’échéance est tombée pendant cette étape. L’étape précédente a pu consommer une partie du budget.</small>
+</section>
+<footer>La mesure commence à l’entrée du graphe. Le délai de détection inclut le réveil Windows et les premières vérifications de la DLL. Le temps de rendu couvre le mixage final dans le graphe. Les lectures des compteurs sont indépendantes et peuvent différer de quelques cycles. Une réponse manquante ou incomplète peut rester sans attribution.</footer>
+<script>
+const el=id=>document.getElementById(id)
+const phases={prepare:'Préparation des entrées',dispatch:'Publication → détection par la DLL',driver:'DLL → appel de l’application',host:'Traitement de l’application',return:'Retour → publication des sorties',observe:'Publication → détection par le moteur',render:'Mixage final'}
+const us=v=>v.toLocaleString('fr-FR',{maximumFractionDigits:2})+' µs'
+let report
+function display(){
+ const silent=el('windowSelect').value==='silent'
+ const part=silent?report.diagnostic.silent:report.runs?.[0]
+ const data=silent?part?.phases:report.diagnostic.phases
+ el('rows').replaceChildren()
+ el('info').textContent=el('signal').textContent=''
+ if(!part||!data){el('status').textContent='Aucune donnée pour cette fenêtre.';return}
+ const good=p=>p&&Number.isFinite(p.meanUs)&&p.meanUs>=0&&Number.isSafeInteger(p.crossed)&&p.crossed>=0&&Number.isSafeInteger(p.samples)&&p.samples>0
+ const entries=Object.entries(phases).filter(([id])=>good(data[id]))
+ if(!entries.length){el('status').textContent='Chronométrage indisponible.';return}
+ el('status').textContent=part.missedOutputs+' sorties manquées · '+part.missedInputs+' entrées manquées'
+ el('info').textContent=silent?part.callbacks+' appels de la sonde en silence':part.valid+' impulsions reconnues sur 12'
+ const timer=report.diagnostic.timerBefore?.systemResolutionMs
+ if(silent&&Number.isFinite(timer))el('info').textContent+=' · résolution système avant essai à '+timer.toLocaleString('fr-FR')+' ms'
+ const scale=Math.max(.001,...entries.map(([key])=>data[key].meanUs))
+ for(const [key,name] of entries){
+  const row=el('rows').insertRow(),p=data[key],title=row.insertCell()
+  title.textContent=name
+  const bar=document.createElement('div')
+  bar.className='bar';bar.style.width=(100*p.meanUs/scale)+'%';title.appendChild(bar)
+  row.insertCell().textContent=us(p.meanUs)
+  row.insertCell().textContent=key==='render'?'—':p.crossed+' / '+p.samples
+  if(p.crossed)row.className='late'
+ }
+ if(good(data.signal))el('signal').textContent='Signal Windows et publication du curseur · '+us(data.signal.meanUs)+' en moyenne. Cette durée se chevauche avec les autres étapes.'
+}
+el('windowSelect').onchange=display
+el('file').onchange=async e=>{
+ el('panel').hidden=true
+ try{
+  const f=e.target.files[0]
+  if(!f||f.size>2000000)throw Error()
+  report=JSON.parse(await f.text())
+  if(!report?.diagnostic?.silent?.phases)throw Error()
+  el('windowSelect').value='silent'
+  el('windowSelect').options[1].disabled=!report.diagnostic.phases
+  display();el('panel').hidden=false
+ }catch{el('status').textContent='Fichier sans diagnostic silencieux exploitable. Utiliser le JSON du test S alpha.4.'}
+}
+</script></html>
