@@ -265,15 +265,16 @@ ipcMain.handle('api:diagnostic-show', async (_event, topic) => {
 const groups = require('./midi-groups').midiGroups(process.env.LOCALAPPDATA);
 ipcMain.handle('midi:virtual-enabled', () => groups.enabled());
 ipcMain.handle('midi:enable-virtual', (_event, enabled) => groups.enable(enabled));
-let restartingMidi = false;
-async function restartMidi(event, service) {
+let midiActionPending = false;
+async function midiAction(event, action) {
     if (!mainWindow || event.senderFrame !== mainWindow.webContents.mainFrame)
-        throw new Error('MIDI restart requires the main window.');
-    if (restartingMidi) throw new Error('MIDI recovery already in progress.');
-    restartingMidi = true;
+        throw new Error('MIDI recovery requires the main window.');
+    if (midiActionPending) throw new Error('MIDI recovery already in progress.');
+    midiActionPending = true;
     try {
-        const { recover, restartModule } = require('./midi-service');
-        if (!service) return await restartModule(await getApiClient());
+        const { recover, restartModule, confirmStopModule } = require('./midi-service');
+        if (action === 'stop') return await confirmStopModule(getApiClient, options => dialog.showMessageBox(mainWindow, options));
+        if (action === 'restart') return await restartModule(await getApiClient());
         const { response } = await dialog.showMessageBox(mainWindow, {
             type: 'warning', message: 'Restart Windows MIDI Services?',
             detail: 'This interrupts MIDI in all applications. Save your work first. Windows may ask for administrator approval. A forced service stop requires separate confirmation.',
@@ -289,10 +290,11 @@ async function restartMidi(event, service) {
             message: failure || 'Windows MIDI Services and the TimoxVasio MIDI module are running.',
             detail: 'You may need to reopen MIDI devices in other applications.'
         });
-    } finally { restartingMidi = false; }
+    } finally { midiActionPending = false; }
 }
-ipcMain.handle('midi:restart-module', event => restartMidi(event, false));
-ipcMain.handle('midi:restart-service', event => restartMidi(event, true));
+ipcMain.handle('midi:stop-module', event => midiAction(event, 'stop'));
+ipcMain.handle('midi:restart-module', event => midiAction(event, 'restart'));
+ipcMain.handle('midi:restart-service', event => midiAction(event, 'service'));
 ipcMain.handle('midi:groups', () => groups.read());
 ipcMain.handle('midi:save-groups', (_event, names) => groups.save(names));
 ipcMain.handle('midi:stream', async (_event, settings) => {

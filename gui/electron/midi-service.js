@@ -11,8 +11,22 @@ async function restartService() {
 
 const restartModule = client => client.updateMidi('module/restart', { restart: true });
 
+const stopModule = client => client.updateMidi('module/stop', { stop: true });
+
+async function confirmStopModule(getClient, ask) {
+    const { response } = await ask({
+        type: 'warning', message: 'Stop the TimoxVasio MIDI module?',
+        detail: 'This interrupts TimoxVasio MIDI ports and routes. If TimoxMidiModule.exe does not respond within 3 seconds of the shutdown request, the engine will force it to exit. Audio and Windows MIDI Services keep running. Use Restart MIDI module to resume.',
+        buttons: ['Cancel', 'Stop MIDI module'], defaultId: 0, cancelId: 0
+    });
+    if (response !== 1) return false;
+    const result = await stopModule(await getClient());
+    if (result?.status !== 'stopped') throw new Error('Could not confirm MIDI module shutdown.');
+    return true;
+}
+
 async function recover(client, enabled, run = restartService, sleep = delay) {
-    await client.updateMidi('module/stop', { stop: true });
+    await stopModule(client);
     let issue;
     try {
         await run();
@@ -54,4 +68,4 @@ async function recover(client, enabled, run = restartService, sleep = delay) {
     if (issue) throw new Error(issue + ' MIDI module restored.');
 }
 
-module.exports = { recover, restartModule };
+module.exports = { recover, restartModule, confirmStopModule };

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { recover } = require('./midi-service');
+const { recover, confirmStopModule } = require('./midi-service');
 
 function fixture(code, midi = {}) {
     const calls = [];
@@ -56,4 +56,22 @@ test('pending service error shows its PID without the stopped companion PID or s
             throw new Error('Cannot reconnect · PID 0 · CreateVirtualDevice · MidiSrv STOP_PENDING (PID 8848, Win32 0)');
     };
     await assert.rejects(run, { message: 'Could not verify the MIDI service process. No forced stop.\nMidiSrv STOP_PENDING (PID 8848, Win32 0)' });
+});
+
+test('cancelling the force warning leaves MIDI untouched', async () => {
+    assert.equal(await confirmStopModule(() => assert.fail('unexpected client'), options => {
+        assert.equal(options.defaultId, 0);
+        assert.equal(options.cancelId, 0);
+        assert.match(options.detail, /force it to exit/);
+        return { response: 0 };
+    }), false);
+});
+
+test('confirmed stop leaves the module stopped without touching MidiSrv', async () => {
+    const calls = [];
+    const client = { updateMidi(...args) { calls.push(args); return { status: 'stopped' }; } };
+    assert.equal(await confirmStopModule(() => client, () => ({ response: 1 })), true);
+    assert.deepEqual(calls, [['module/stop', { stop: true }]]);
+    await assert.rejects(confirmStopModule(() => ({ updateMidi: () => ({ status: 'starting' }) }),
+        () => ({ response: 1 })), /Could not confirm/);
 });

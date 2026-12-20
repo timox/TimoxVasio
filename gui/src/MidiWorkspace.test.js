@@ -1062,3 +1062,22 @@ test('pattern restart splits only the displayed cable and edits its one underlyi
         expect(globalThis.__midiFlow.edges).toHaveLength(1);
     } finally { await view.unmount(); }
 });
+
+test('stop remains available on the live map and excludes simultaneous restarts', async () => {
+    const api = fakeApi(document_({ routes: [] }));
+    let finish;
+    api.stopMidiModule = jest.fn(() => new Promise(resolve => { finish = resolve; }));
+    api.restartMidiModule = jest.fn();
+    api.restartMidiService = jest.fn();
+    const view = await mount(api);
+    try {
+        const panel = within(view.container);
+        await act(async () => panel.getByText('Stop MIDI module…').click());
+        expect(panel.getByText('Restart MIDI module').disabled).toBe(true);
+        expect(panel.getByText('Restart Windows MIDI Services…').disabled).toBe(true);
+        await act(async () => finish(true));
+        expect(panel.getByText('Restart MIDI module').disabled).toBe(false);
+        expect(api.restartMidiModule).not.toHaveBeenCalled();
+        expect(api.restartMidiService).not.toHaveBeenCalled();
+    } finally { await view.unmount(); }
+});
