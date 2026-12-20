@@ -1,5 +1,9 @@
 # Diagnostic du mode ASIO synchrone expérimental
 
+![Trajet des blocs entre la SSL 12, le moteur, la mémoire partagée et chaque application](asio-trajet.svg)
+
+![Exemple de deux clients dont les réponses arrivent à 0,25 et 3 ms](asio-echeances.svg)
+
 Le mode synchrone reste expérimental. À partir de l’alpha.7, une échéance commune part de l’entrée du callback ASIO physique. Le temps de préparation des entrées compte donc dans le délai. Le moteur vérifie chaque client à tour de rôle et passe au mixage dès que toutes les réponses sont disponibles. Il ne rejoue jamais une réponse expirée et ne rajoute aucun tampon.
 
 À 48 kHz, le plafond est de 4 ms à 256 trames et 2 ms à 128 trames. Le moteur réserve au moins un quart de période pour finir. Il mesure le temps entre la dernière décision et la fin du callback physique, y compris le mixage, la conversion et l’appel éventuel à outputReady. Si le pic récent augmenté d’un huitième de période dépasse la réserve, celle-ci augmente immédiatement au cycle suivant. Le pic est borné aux trois quarts de la période et décroît de 1/128 par cycle. Un intervalle long entre deux callbacks peut provenir de livraisons groupées. Il réduit uniquement le supplément accordé au-delà du budget alpha.6. La préparation des entrées et la réserve de sortie mesurée peuvent toutefois réduire le temps disponible sous cette limite. Cette estimation ne garantit pas la date de livraison USB. Sans horloge physique exploitable, le moteur conserve la limite alpha.6.
