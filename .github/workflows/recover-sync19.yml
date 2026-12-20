@@ -1,0 +1,27 @@
+name: Assemble verified sync alpha draft
+on:
+  push:
+    branches: [build/recover-sync19]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: timox/TimoxVasio
+        run: |
+          set -eu
+          gh api repos/timox/TimoxVasio/actions/artifacts/17346709315/zip > installer.zip
+          gh api repos/timox/TimoxVasio/actions/artifacts/17347825412/zip > SSL12-Sync-256.zip
+          echo '776a6696d4153b3568be11615bffe87323344f6e76355f4da98fdff30d3a4d11  installer.zip' | sha256sum -c -
+          echo '7c86d340fc4f20305afac17bee086505f8b6c2a21c487e2b5e0afa3a0a563b65  SSL12-Sync-256.zip' | sha256sum -c -
+          unzip installer.zip -d assets
+          mv SSL12-Sync-256.zip assets/
+          cd assets
+          sha256sum -c SHA256SUMS.txt
+          sha256sum SSL12-Sync-256.zip >> SHA256SUMS.txt
+          jq -e '.driver.revision == "b1b9e708cc16be7e02c2732ea3a2c2c736d0a32b" and .engine.revision == .driver.revision and .testOnly == true' release-manifest.json
+          gh release create v1.5.19-alpha.1 --target b1b9e708cc16be7e02c2732ea3a2c2c736d0a32b --draft --prerelease --title "TimoxVasio 1.5.19-alpha.1" --notes "Essai ASIO synchrone" ./*
