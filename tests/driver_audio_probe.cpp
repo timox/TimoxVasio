@@ -152,6 +152,7 @@ bool measureResponse(AudioClientMapping& engine, const std::vector<float>& input
                 }
             }
             engine.BeginEngineTurn(); // collect the last completed turn without publishing a request
+            std::uint64_t attributed = 0;
             for (unsigned j = 0; j < phaseCount; ++j) {
                 const auto& p = engine.Timing(static_cast<Phase>(j));
                 const auto n = p.samples.load() - samples[j];
@@ -160,9 +161,10 @@ bool measureResponse(AudioClientMapping& engine, const std::vector<float>& input
                 if (n) std::printf("phase %s n=%llu avg=%.2fus crossed=%llu\n",
                     AudioClientMapping::phaseNames[j], n, ticks * 1.e6 / hz.QuadPart / n, crossed);
                 if (j <= static_cast<unsigned>(Phase::Return) && n != static_cast<unsigned>(count)) return false;
-                if (j == static_cast<unsigned>(Phase::Host) && delay == 2000 && !crossed && !late) return false;
+                attributed += crossed;
                 samples[j] += n; totals[j] += ticks; crossings[j] += crossed;
             }
+            if (attributed != static_cast<unsigned>(late)) return false;
             const auto noEntry = engine.SyncCount(Sync::BeforeCallback)-before;
             const auto noReturn = engine.SyncCount(Sync::InCallback)-during;
             const auto finished = engine.SyncCount(Sync::ObservedLate)-observedLate;

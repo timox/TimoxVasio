@@ -31,6 +31,19 @@ static bool measureTurns(AudioRoutingRuntime& runtime, AudioClientMapping& host,
         runtime.Process(inputs.data(), outputs.data(), n);
         if (outputs[0][0] != 0 || host.ClientInputAvailable() != n || !echo()) return false;
     }
+    // Exclude the deliberately withheld warmup callback from phase means.
+    using Phase = AudioClientMapping::Phase;
+    constexpr unsigned phaseCount = static_cast<unsigned>(Phase::Count);
+    std::uint64_t prior[phaseCount]{}, ticks[phaseCount]{}, late[phaseCount]{};
+    if (sync) {
+        engine.BeginEngineTurn();
+        for (unsigned i = 0; i < phaseCount; ++i) {
+            const auto& p = engine.Timing(static_cast<Phase>(i));
+            prior[i] = p.samples.load();
+            ticks[i] = p.ticks.load();
+            late[i] = p.crossed.load();
+        }
+    }
     const bool contention = GetEnvironmentVariableW(L"TIMOX_TEST_SHARED_CPU", nullptr, 0) != 0;
     std::atomic<bool> stop{false}, failed{false};
     std::thread worker([&]{
@@ -74,16 +87,17 @@ static bool measureTurns(AudioRoutingRuntime& runtime, AudioClientMapping& host,
     if (sync && n == 256 && channels == 1) {
         LARGE_INTEGER hz{};
         QueryPerformanceFrequency(&hz);
-        using Phase = AudioClientMapping::Phase;
-        for (unsigned i = 0; i < static_cast<unsigned>(Phase::Count); ++i) {
+        if (engine.ClientOutputAvailable()) engine.BeginEngineTurn();
+        for (unsigned i = 0; i < phaseCount; ++i) {
             const auto& p = engine.Timing(static_cast<Phase>(i));
-            const auto samples = p.samples.load();
+            const auto samples = p.samples.load() - prior[i];
             if (samples)
                 std::printf("graph %s n=%llu avg=%.2fus crossed=%llu\n", AudioClientMapping::phaseNames[i],
-                    samples, 1.e6*p.ticks.load()/hz.QuadPart/samples, p.crossed.load());
+                    samples, 1.e6*(p.ticks.load()-ticks[i])/hz.QuadPart/samples, p.crossed.load()-late[i]);
         }
         if (!engine.Timing(Phase::Prepare).samples.load() || !engine.Timing(Phase::Render).samples.load())
             return false;
     }
-    return (hits || contention) && !failed.load();
+    const bool baseline = contention && GetEnvironmentVariableW(L"TIMOX_ASIO_SPIN_ONLY", nullptr, 0);
+    return (hits || baseline) && !failed.load();
 }
