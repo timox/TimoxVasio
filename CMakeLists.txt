@@ -647,6 +647,11 @@ if(WIN32)
         if(EXISTS "${ASIO_SDK_PATH}/host/pc/patched_asiolist.cpp")
             set(VASIO_PROBE_ASIO_LIST "${ASIO_SDK_PATH}/host/pc/patched_asiolist.cpp")
         endif()
+        add_executable(ssl-rtl EXCLUDE_FROM_ALL tools/vasio-probe/rtl.cpp src/asio_sample_conversion.cpp ${VASIO_PROBE_ASIO_LIST})
+        target_include_directories(ssl-rtl PRIVATE include vendor vendor/cpp-httplib tools/vasio-bench)
+        target_compile_definitions(ssl-rtl PRIVATE NOMINMAX)
+        target_compile_options(ssl-rtl PRIVATE /EHsc /utf-8)
+        target_link_libraries(ssl-rtl PRIVATE ws2_32 crypt32 user32 ole32 advapi32)
         add_executable(vasio-probe
             ${CMAKE_SOURCE_DIR}/tools/vasio-probe/main.cpp
             ${CMAKE_SOURCE_DIR}/tools/vasio-probe/lifecycle.cpp

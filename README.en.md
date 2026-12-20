@@ -178,7 +178,7 @@ Both SC-VST effects require **SuperCollider 3.14.1 x64**, installed separately.
 - You need a physical output for listening. The optional virtual sound card connects Windows applications to the graph.
 - A route identifies a process by its PID and start time. After restarting an application, apply the profile again.
 - One sample rate and one buffer size for the whole graph, set by the main output. ASIO clients must match the graph format.
-- Hardware testing on the **SSL 12** only, with Ableton Live, Renoise and Mixxx. No reference latency measurement published ([`vasio-bench`](tools/vasio-bench/README.md)).
+- Hardware testing on the **SSL 12** only, with Ableton Live, Renoise and Mixxx. [SSL 12 at 48 kHz, physical round-trip measurements and Windows kit (French)](docs/ssl12-rtl/).
 - Binaries are unsigned: SmartScreen may warn.
 
 ## API and SDK
