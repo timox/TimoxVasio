@@ -14,13 +14,14 @@
 
 namespace {
 constexpr long kFrames = 256;
-constexpr long kChannelsPerDirection = 3;
+long channelsPerDirection = 3;
 volatile LONG gFrames = kFrames;
-std::array<long, kChannelsPerDirection> gSelectedChannels{};
-std::array<ASIOBufferInfo, kChannelsPerDirection * 2> gBuffers{};
+std::array<long, 3> gSelectedChannels{};
+std::vector<ASIOBufferInfo> gBuffers;
 HANDLE gCallbackEvent = nullptr;
 HANDLE gResetEvent = nullptr;
 volatile LONG gCallbackErrors = 0;
+volatile LONG gLatencyChanges = 0;
 volatile LONG gResetRequests = 0;
 IASIO* gDriver = nullptr;
 bool gSelfStop = false;
@@ -58,7 +59,12 @@ void bufferSwitch(long index, ASIOBool) {
 
 void sampleRateChanged(ASIOSampleRate) {}
 long asioMessages(long selector, long value, void*, double*) {
-    if (selector == kAsioSelectorSupported) return value == kAsioResetRequest ? 1 : 0;
+    if (selector == kAsioSelectorSupported)
+        return value == kAsioResetRequest || value == kAsioLatenciesChanged ? 1 : 0;
+    if (selector == kAsioLatenciesChanged) {
+        InterlockedIncrement(&gLatencyChanges);
+        return 1;
+    }
     if (selector == kAsioResetRequest) {
         InterlockedIncrement(&gResetRequests);
         if (gResetStops) {
@@ -139,6 +145,10 @@ bool verifyBufferLimits(IASIO* driver, ASIOCallbacks* callbacks) {
 }
 
 int wmain(int argc, wchar_t** argv) {
+    const bool mono = argc == 6 && std::wstring(argv[5]) == L"--mono";
+    const bool stereo = argc == 6 && std::wstring(argv[5]) == L"--stereo";
+    channelsPerDirection = mono ? 1 : stereo ? 2 : 3;
+    gBuffers.resize(2 * channelsPerDirection);
     const bool expectUnavailable = argc == 6 && std::wstring(argv[5]) == L"--expect-unavailable";
     const bool expectReset = argc == 6 && std::wstring(argv[5]) == L"--expect-reset";
     const bool selfStop = argc == 6 && std::wstring(argv[5]) == L"--self-stop";
@@ -146,7 +156,7 @@ int wmain(int argc, wchar_t** argv) {
     const bool releaseBeforeReset = argc == 6 && std::wstring(argv[5]) == L"--release-before-reset";
     const bool resetStops = argc == 6 && std::wstring(argv[5]) == L"--reset-stops";
     const bool reinitAfterDetach = argc == 6 && std::wstring(argv[5]) == L"--reinit-after-detach";
-    if ((argc != 5 && !expectUnavailable && !expectReset && !selfStop && !selfStopReleases &&
+    if ((argc != 5 && !mono && !stereo && !expectUnavailable && !expectReset && !selfStop && !selfStopReleases &&
          !releaseBeforeReset && !resetStops && !reinitAfterDetach) ||
         std::wstring(argv[1]) != L"--dll" || std::wstring(argv[3]) != L"--id") {
         std::fwprintf(stderr, L"Usage: DriverAudioProbe --dll <path> --id 1 [--expect-unavailable|--expect-reset]\n");
@@ -242,16 +252,35 @@ int wmain(int argc, wchar_t** argv) {
     if (passed) passed = engine->SetSampleRate(48000);
     if (passed) passed = driver->setSampleRate(48000.0) == ASE_OK;
 
+    if (passed) {
+        long in = 0, out = 0;
+        auto reports = [&](long expectedIn, long expectedOut) {
+            return driver->getLatencies(&in, &out) == ASE_OK && in == expectedIn && out == expectedOut;
+        };
+        const auto block = static_cast<long>(engine->BlockFrames());
+        passed = reports(block, block);
+        engine->SetAsioLatencies(728, 984);
+        passed = passed && reports(728, 984 + block);
+        engine->SetAsioLatencies(728, 408);
+        passed = passed && reports(728, 408 + block);
+        engine->SetAsioLatencies(123, LONG_MAX);
+        passed = passed && reports(block, block);
+        engine->SetAsioLatencies(-1, -1);
+        passed = passed && reports(block, block);
+        if (!passed) std::fprintf(stderr, "ASIO latency propagation failed: %ld/%ld\n", in, out);
+    }
+
     const long commonChannels = (std::min)(announcedChannels.inputs, announcedChannels.outputs);
     gSelectedChannels = {{0, (std::min)(127L, commonChannels - 2), commonChannels - 1}};
-    for (long index = 0; index < kChannelsPerDirection; ++index) {
+    if (mono || stereo) gSelectedChannels = {{commonChannels - 1, 0, 1}};
+    for (long index = 0; index < channelsPerDirection; ++index) {
         const long channel = gSelectedChannels[index];
         gBuffers[index] = {};
         gBuffers[index].isInput = ASIOTrue;
         gBuffers[index].channelNum = channel;
-        gBuffers[kChannelsPerDirection + index] = {};
-        gBuffers[kChannelsPerDirection + index].isInput = ASIOFalse;
-        gBuffers[kChannelsPerDirection + index].channelNum = channel;
+        gBuffers[channelsPerDirection + index] = {};
+        gBuffers[channelsPerDirection + index].isInput = ASIOFalse;
+        gBuffers[channelsPerDirection + index].channelNum = channel;
     }
     ASIOCallbacks callbacks{};
     callbacks.bufferSwitch = bufferSwitch;
@@ -269,6 +298,17 @@ int wmain(int argc, wchar_t** argv) {
     auto activeEngine = acknowledged.get();
     passed = passed && activeEngine != nullptr;
     if (activeEngine) engine = std::move(activeEngine);
+
+    if (passed && (mono || stereo)) {
+        engine->SetAsioLatencies(728, 408);
+        engine->SignalClient();
+        const auto until = GetTickCount64() + 2000;
+        while (!InterlockedCompareExchange(&gLatencyChanges, 0, 0) && GetTickCount64() < until)
+            Sleep(1);
+        long in = 0, out = 0;
+        passed = gLatencyChanges == 1 && driver->getLatencies(&in, &out) == ASE_OK &&
+            in == 728 && out == 408 + kFrames;
+    }
 
     if (passed && reinitAfterDetach) {
         passed = engine->SetEngineAttached(false) &&
@@ -310,7 +350,7 @@ int wmain(int argc, wchar_t** argv) {
     if (passed) {
         std::vector<float> input(kFrames * engine->InputStride());
         for (long frame = 0; frame < kFrames; ++frame)
-            for (long channelIndex = 0; channelIndex < kChannelsPerDirection; ++channelIndex) {
+            for (long channelIndex = 0; channelIndex < channelsPerDirection; ++channelIndex) {
                 const auto channel = gSelectedChannels[channelIndex];
                 input[frame * engine->InputStride() + engine->InputSlot(channel)] =
                     static_cast<float>(channel + 1) * 0.01f;
@@ -321,7 +361,7 @@ int wmain(int argc, wchar_t** argv) {
         std::vector<float> output(kFrames * engine->OutputStride());
         passed = passed && engine->ReadClientOutput(output.data(), kFrames) == kFrames;
         for (long frame = 0; frame < kFrames && passed; ++frame)
-            for (long channelIndex = 0; channelIndex < kChannelsPerDirection; ++channelIndex) {
+            for (long channelIndex = 0; channelIndex < channelsPerDirection; ++channelIndex) {
                 const auto channel = gSelectedChannels[channelIndex];
                 if (output[frame * engine->OutputStride() + engine->OutputSlot(channel)] !=
                     static_cast<float>(channel + 1) * 0.1f)
@@ -370,7 +410,7 @@ int wmain(int argc, wchar_t** argv) {
         if (passed) {
             std::vector<float> input(512 * engine->InputStride());
             for (long frame = 0; frame < 512; ++frame)
-                for (long channelIndex = 0; channelIndex < kChannelsPerDirection; ++channelIndex) {
+                for (long channelIndex = 0; channelIndex < channelsPerDirection; ++channelIndex) {
                     const auto channel = gSelectedChannels[channelIndex];
                     input[frame * engine->InputStride() + engine->InputSlot(channel)] =
                         static_cast<float>(channel + 1) * 0.01f;

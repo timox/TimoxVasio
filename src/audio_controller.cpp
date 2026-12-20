@@ -151,6 +151,14 @@ bool supportedBufferFrames(const PhysicalAsioCapabilities& capabilities, std::ui
     return capabilities.bufferGranularity == 0;
 }
 
+// Controller thread only, after the physical driver has negotiated outputReady
+// and created its actual buffers. No device queries in the callback.
+void publishAsioLatencies(AudioClockHost& host, VasioClientManager& clients) {
+    long input = -1, output = -1;
+    if (host.readAsioLatencies(input, output)) clients.SetAsioLatencies(input, output);
+    else clients.SetAsioLatencies(-1, -1);
+}
+
 void configureVasioClients(VasioClientManager& clients, std::uint32_t bufferFrames,
                            std::uint32_t sampleRate) {
     clients.SetDriverConfiguration(bufferFrames, sampleRate);
@@ -316,6 +324,7 @@ void AudioController::StopPhysicalRuntime() noexcept {
     }
     ResetPerformanceMeasurementsWindow();
     nativePublishedEpoch_=0;
+    clients_.SetAsioLatencies(-1, -1);
     if (physicalHost_) physicalHost_->stop();
     callbackSlot_.WaitForQuiescence();
     retiredRecording_.reset();
@@ -1491,6 +1500,8 @@ void AudioController::Run() noexcept {
                 failed.lastError = "Physical ASIO driver reported a sample-rate change; reapply the configuration to resynchronize TimoxVasio";
                 SetStatus(failed);
             }
+            if (!clockError && physicalHost_ && physicalHost_->consumeLatencyChange() && !audioStoppedByCommand_)
+                publishAsioLatencies(*physicalHost_, clients_);
             // kAsioResetRequest / kAsioBufferSizeChange: the driver asks to be reopened once.
             if (!clockError && physicalHost_ && physicalHost_->consumeResetRequest() && !audioStoppedByCommand_)
                 ApplyConfigurationCore(desiredConfiguration_);
@@ -2007,6 +2018,7 @@ AudioControllerResult AudioController::ApplyConfigurationCore(
     hostPhysicalInputs_ = std::move(reservedInputs);
     hostPhysicalOutputs_ = std::move(reservedOutputs);
     physicalHost_->setStageMeasurementsEnabled(ReadPerformanceMeasurements().enabled);
+    publishAsioLatencies(*physicalHost_, clients_);
     acknowledgePublishedGenerations(generationClients, sampleRate, physicalBufferFrames);
     next.state = "running";
     next.physicalDriverId = configuration.physicalDriverId;

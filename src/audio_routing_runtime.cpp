@@ -543,6 +543,10 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
         for (std::uint32_t slot = 0; slot < client.outputStride; ++slot) {
             const auto sourceIndex = client.outputEndpointIndices[slot];
             if (sourceIndex != static_cast<std::size_t>(-1)) {
+                if (client.outputStride == 1) {
+                    sourceBlocks_[sourceIndex] = client.clientOutput.data();
+                    continue;
+                }
                 auto* plane = sourceSamples_.data() + sourceIndex * bufferFrames_;
                 for (std::uint32_t frame = 0; frame < frames; ++frame)
                     plane[frame] = client.clientOutput[static_cast<std::size_t>(frame) *
@@ -607,6 +611,33 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
         if ((observedClient || !bridges_.empty()) && routingEnd.QuadPart >= routingStart.QuadPart)
             routingTiming_.Add(static_cast<std::uint64_t>(routingEnd.QuadPart - routingStart.QuadPart));
     }
+    // Publish as soon as the graph has produced all inputs. Metering, recording
+    // and bridge rendering below only read this cycle's private planes.
+    for (auto& client : clients_) {
+        auto& mapping = *client.client.mapping;
+        if (!mapping.EngineAttached()) continue;
+        const bool currentGeneration = mapping.AudioEpoch() &&
+            mapping.AudioEpoch() == mapping.PublishedAudioEpoch();
+        // The layout is immutable. Unmapped slots stay zero from construction.
+        const float* input = client.clientInput.data();
+        for (std::uint32_t slot = 0; slot < client.inputStride; ++slot) {
+            const auto sourceIndex = client.inputEndpointIndices[slot];
+            if (sourceIndex == static_cast<std::size_t>(-1)) continue;
+            const auto* source = destinationSamples_.data() + sourceIndex * bufferFrames_;
+            if (client.inputStride == 1) {
+                input = source;
+                break;
+            }
+            for (std::uint32_t frame = 0; frame < frames; ++frame) {
+                client.clientInput[static_cast<std::size_t>(frame) *
+                    client.inputStride + slot] =
+                    source[frame];
+            }
+        }
+        if (currentGeneration) mapping.WriteEngineInput(input, frames);
+        mapping.SignalClient();
+    }
+
     for (auto& bridge : bridges_)
         if (!bridge.capture)
             bridge.io->WriteRenderBlock(bridge.renderPlanes.data(), frames, bridge.renderPlanes.size());
@@ -746,25 +777,6 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
         peakLinear_[index].store(peak, std::memory_order_release);
     }
 
-    for (auto& client : clients_) {
-        auto& mapping = *client.client.mapping;
-        if (!mapping.EngineAttached()) continue;
-        const bool currentGeneration = mapping.AudioEpoch() &&
-            mapping.AudioEpoch() == mapping.PublishedAudioEpoch();
-        std::fill(client.clientInput.begin(), client.clientInput.end(), 0.0f);
-        for (std::uint32_t slot = 0; slot < client.inputStride; ++slot) {
-            const auto sourceIndex = client.inputEndpointIndices[slot];
-            if (sourceIndex == static_cast<std::size_t>(-1)) continue;
-            const auto* source = destinationSamples_.data() + sourceIndex * bufferFrames_;
-            for (std::uint32_t frame = 0; frame < frames; ++frame) {
-                client.clientInput[static_cast<std::size_t>(frame) *
-                    client.inputStride + slot] =
-                    source[frame];
-            }
-        }
-        if (currentGeneration) mapping.WriteEngineInput(client.clientInput.data(), frames);
-        mapping.SignalClient();
-    }
 }
 
 void AudioRoutingRuntime::SetStageMeasurementsEnabled(bool enabled) noexcept {

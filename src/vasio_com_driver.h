@@ -50,7 +50,6 @@ private:
     struct ChannelBuffer {
         bool isInput;
         long channel;
-        std::uint32_t slot;
         float* buffers[2];
     };
 
@@ -59,6 +58,9 @@ private:
     bool announcedChannelsChanged() const noexcept;
     bool joinCallbackWorker(bool onlyIfStopped = false) noexcept;
     static DWORD WINAPI reapCallbackWorker(void* context) noexcept;
+    static DWORD WINAPI deliverLatencyChange(void* context) noexcept;
+    std::atomic<std::uint64_t> lastLatency_{0};
+    std::atomic<bool> latencyPending_{false};
     static DWORD WINAPI deliverResetRequest(void* context) noexcept;
 
     int driverId_;
@@ -72,7 +74,9 @@ private:
     ASIOCallbacks* callbacks_;
     std::atomic<bool> running_;
     std::vector<std::unique_ptr<float[]>> buffers_;
-    std::vector<ChannelBuffer> channelBuffers_;
+    // Sorted once by compact transport slot, independent of host channel order.
+    using Plane = std::array<float*, 2>;
+    std::vector<Plane> inputPlanes_, outputPlanes_;
     std::vector<float> transportBlock_;
     std::uint32_t inputStride_ = 0;
     std::uint32_t outputStride_ = 0;

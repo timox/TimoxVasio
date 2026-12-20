@@ -130,12 +130,22 @@ bool VasioClientManager::TryReserveShutdown() {
     return true;
 }
 
+void VasioClientManager::SetAsioLatencies(long input, long output) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    asioInput_ = input;
+    asioOutput_ = output;
+    for (auto& client : clients_)
+        client.control->SetAsioLatencies(input, output);
+}
+
 void VasioClientManager::SetDriverConfiguration(
     std::uint32_t preferredBufferFrames, std::uint32_t sampleRate) {
     std::lock_guard<std::mutex> lock(mutex_);
+    asioInput_ = asioOutput_ = -1;
     preferredBufferFrames_ = preferredBufferFrames;
     sampleRate_ = sampleRate;
     for (auto& client : clients_) {
+        client.control->SetAsioLatencies(-1, -1);
         client.control->SetPreferredBufferFrames(preferredBufferFrames_);
         client.control->SetBlockFrames(preferredBufferFrames_);
         if (sampleRate_) client.control->SetSampleRate(sampleRate_);
@@ -306,6 +316,7 @@ void VasioClientManager::Scan() {
             const auto counts = own != overrides_.end() ? own->second :
                 DefaultsForLocked(processName);
             mapping->SetAnnouncedChannels(static_cast<long>(counts.first), static_cast<long>(counts.second));
+            mapping->SetAsioLatencies(asioInput_, asioOutput_);
             mapping->SetEngineAttached(true);
             mapping->SignalClient();   // wakes the driver's init(), which waits for this attachment
             auto control = std::shared_ptr<AudioClientMapping>(std::move(mapping));

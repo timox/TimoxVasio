@@ -73,6 +73,7 @@ public:
     // Pins the mapping lifetime while a controller builds or publishes an audio snapshot.
     std::vector<VasioClientSnapshot> GetClientSnapshots() const;
     bool TryReserveShutdown();
+    void SetAsioLatencies(long input, long output);
     void SetDriverConfiguration(std::uint32_t preferredBufferFrames, std::uint32_t sampleRate);
     // Channel counts announced to clients without counts of their own (kChannelCount until set).
     using Counts = std::pair<std::uint32_t, std::uint32_t>;
@@ -154,6 +155,7 @@ private:
     std::function<void(const std::string&)> events_;
     std::mutex listenerMutex_;
     std::function<void()> changed_;
+    long asioInput_ = -1, asioOutput_ = -1;
     std::uint32_t preferredBufferFrames_{256};
     std::uint32_t sampleRate_{};
     std::uint32_t defaultInputChannels_{AudioClientMapping::kChannelCount};

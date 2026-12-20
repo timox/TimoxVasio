@@ -243,6 +243,21 @@ std::uint32_t AudioClientMapping::SampleRate() const noexcept {
         const_cast<volatile LONG*>(&shared_->sampleRate), 0, 0));
 }
 
+void AudioClientMapping::SetAsioLatencies(long input, long output) noexcept {
+    static_assert(offsetof(Shared, status) == 448, "Preserve v10 status offset");
+    if (!engineOwner_) return;
+    // One atomic pair. Add the asynchronous output cycle exactly once.
+    const auto frames = BlockFrames();
+    std::uint64_t pair = 0;
+    if (input >= 0 && output >= 0 && frames && frames <= LONG_MAX - output)
+        pair = (static_cast<std::uint64_t>(input) << 32) | (output + frames);
+    InterlockedExchange64(&shared_->asioLatencies, static_cast<LONG64>(pair));
+}
+
+std::uint64_t AudioClientMapping::AsioLatencies() const noexcept {
+    return static_cast<std::uint64_t>(InterlockedCompareExchange64(&shared_->asioLatencies, 0, 0));
+}
+
 std::uint32_t AudioClientMapping::BlockFrames() const noexcept {
     return static_cast<std::uint32_t>(InterlockedCompareExchange(
         const_cast<volatile LONG*>(&shared_->blockFrames), 0, 0));

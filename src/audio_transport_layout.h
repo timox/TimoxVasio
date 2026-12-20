@@ -42,6 +42,8 @@ struct alignas(64) AudioClientMapping::Shared {
     volatile LONG stageCounterConsumer;
     alignas(8) volatile LONG64 stageCounterEpoch;
     StageCounterBank stageCounterBanks[2];
+    // Use existing v10 alignment padding, zeroed by legacy clients.
+    alignas(8) volatile LONG64 asioLatencies;
     ClientStatusV2 status;
 };
 
