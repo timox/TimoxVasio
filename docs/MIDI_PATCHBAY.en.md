@@ -121,6 +121,10 @@ Right-click an existing MIDI 1.0 source and choose **Monitor incoming MIDI…**.
 
 **Show timing** displays the Windows MIDI Services timestamp converted to monotonic nanoseconds (`service`), or local receipt time (`arrival`) if unavailable. With an active audio reference the monitor and bridge use the same rounded frame position and clock generation. Compare frame numbers only within one generation. Grouped rows show the last packet’s timing.
 
+After enabling monitoring, click **↙ IN** (incoming) or **↗ SEND** (accepted sends) on the map to open and highlight the matching trace. Drag the divider left or use its arrow keys to widen the panel. Double-click to restore automatic sizing.
+
+Capture continues in other TimoxVasio tabs. **Copy displayed rows** copies the filtered and grouped display as tab-separated text. **Export all CSV** saves all retained packets for that stream, oldest first, including hidden ticks, UMP words and timestamps. Import `Event ns` as text in spreadsheets to preserve every digit. Export before removing the monitor, restarting the module or quitting TimoxVasio.
+
 The engine buffers 1,024 packets per monitored port and direction. The map subscribes over WebSocket when opened. The engine batches incoming traffic and pushes updates even when the monitor is collapsed. Changing the incoming monitor selection opens or closes the corresponding ports. **Remove** stops monitoring. A gap counts packets overwritten before the next read. It cannot detect loss upstream of the engine. The display retains the latest 1,024 packets in memory and initially shows 64 rows.
 
 For incremental reads use `GET /api/v1/midi?observe=1&monitor=midi:port:1:usb&after=42:midi:port:1:usb`. Repeat both parameters for multiple sources. Use the last sequence per port, starting at zero. Without `after`, each port returns up to 64 packets. `eventNs` is a decimal string to preserve precision. `frame` and `generation` are null without a running audio reference.

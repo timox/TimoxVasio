@@ -16,6 +16,7 @@ import MidiSignalPaths from './MidiSignalPaths';
 import MidiAppearanceForm from './MidiAppearanceForm';
 import { makeMidiGraphEdges } from './midi-graph-edges';
 import { captureMidi, midiMonitorRows } from './midi-monitor-messages';
+import { MonitorDivider, TraceActions } from './MidiTraceTools';
 import './MidiWorkspace.css';
 import {
     ACTIVITY_WINDOW_MS, BRIDGE_PREFIX, isTimoxPort, isMixxxClock, validMidiRoute, ENGINE_CLOCK_PORT, TIMOX_PORT, MESSAGE_CATEGORIES, MIDI_CHANNELS,
@@ -524,15 +525,19 @@ function MidiLearnDialog({ api, engineClock, ports, onChanged, onClose }) {
 
 const monitorPackets = (port, sent) => sent ? port?.recentSentMessages : port?.recentMessages;
 
-function MidiMonitor({ current, capture, sent }) {
+function MidiMonitor({ current, capture, port, visible }) {
+    const { sent } = port;
     const [timing, setTiming] = useState(false);
     const [expanded, setExpanded] = useState(false);
     const [showRaw, setShowRaw] = useState(false);
     const [groupRepeats, setGroupRepeats] = useState(false);
     const [hideClock, setHideClock] = useState(false);
-    const allRows = useMemo(() => midiMonitorRows(capture?.packets || [], 0, groupRepeats), [capture, groupRepeats]);
+    const allRows = useMemo(() => visible ? midiMonitorRows(capture?.packets || [], 0, groupRepeats) : [], [capture, groupRepeats, visible]);
+    if (!visible) return null;
     const rows = hideClock ? allRows.filter(row => row.type !== 'Timing clock') : allRows;
+    const displayed = expanded ? rows : rows.slice(0, 64);
     return <>
+        <TraceActions port={port} rows={displayed} capture={capture} />
         {sent && <p className="hint">{current.sent || 0} accepted · {current.refused || 0} refused since startup.
             Windows accepts sends without confirming device reception.</p>}
         <p className="hint">{capture?.received || 0} packets captured · {capture?.packets.length || 0} retained · newest first</p>
@@ -559,7 +564,7 @@ function MidiMonitor({ current, capture, sent }) {
                 <table className="midi-monitor-table" aria-label={sent ? 'Sent MIDI messages' : 'Received MIDI messages'}>
                     <thead><tr><th scope="col">Time</th><th scope="col">Message</th><th scope="col">Channel</th>
                         <th scope="col">Data</th>{showRaw && <th scope="col">Raw UMP</th>}</tr></thead>
-                    <tbody>{(expanded ? rows : rows.slice(0, 64)).map(row => <React.Fragment key={row.sequence}><tr>
+                    <tbody>{displayed.map(row => <React.Fragment key={row.sequence}><tr>
                         <td><time>{new Date(row.latest).toLocaleTimeString(undefined, {
                             hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3
                         })}</time></td>
@@ -578,11 +583,14 @@ function MidiMonitor({ current, capture, sent }) {
     </>;
 }
 
-export default function MidiWorkspace(props) {
-    return <ReactFlowProvider><MidiGraph {...props} /></ReactFlowProvider>;
+export default function MidiWorkspace({ active = true, embedded, ...props }) {
+    const [monitoring, setMonitoring] = useState(false);
+    if (!active && !monitoring) return null;
+    const graph = <ReactFlowProvider><MidiGraph {...props} active={active} onMonitoring={setMonitoring} /></ReactFlowProvider>;
+    return embedded ? <main className="main-content" hidden={!active}>{graph}</main> : graph;
 }
 
-function MidiGraph({ api = getMidiClient(), onDiagnostics,
+function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
     storage = typeof window !== 'undefined' ? window.localStorage : undefined, now: fixedNow }) {
     const [midi, setMidi] = useState(null);
     const [error, setError] = useState('');
@@ -603,7 +611,32 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
     const history = useRef(new Map());
     const [captures, setCaptures] = useState(history.current);
     const [monitorOpen, setMonitorOpen] = useState(false);
+    const [selected, setSelected] = useState(null);
+    const [width, setWidth] = useState(() => {
+        try {
+            const saved = Number(storage?.getItem('midi.monitor.percent'));
+            return saved >= 20 && saved <= 85 ? saved : null;
+        } catch { return null; }
+    });
+    useEffect(() => {
+        try { storage?.setItem('midi.monitor.percent', String(width ?? '')); } catch { /* optional preference */ }
+    }, [width, storage]);
+    useEffect(() => { onMonitoring(monitorPorts.length > 0); }, [monitorPorts.length, onMonitoring]);
+    useEffect(() => {
+        if (!active) { setMenu(null); setDialog(null); }
+    }, [active]);
     const graphRef = useRef(null);
+    const reveal = key => {
+        setMonitorOpen(true);
+        setSelected({ key });
+    };
+    useEffect(() => {
+        if (!active || !monitorOpen || !selected) return;
+        const trace = graphRef.current?.querySelector('[data-selected-monitor]');
+        trace?.focus({ preventScroll: true });
+        const panel = trace?.closest('aside');
+        if (panel) panel.scrollTop += trace.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    }, [active, selected, monitorOpen]);
     const menuRef = useRef(null);
     const menuTrigger = useRef(null);
     const scanning = dialog?.kind === 'clock-outputs';
@@ -633,6 +666,17 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
     }, [api]);
 
     useEffect(() => { refresh(); }, [refresh]);
+    // Keep collecting in other views without redrawing the graph on every MIDI batch.
+    const foreground = useRef(active);
+    const backgroundSnapshot = useRef(null);
+    React.useLayoutEffect(() => {
+        foreground.current = active;
+        if (active && backgroundSnapshot.current) {
+            setMidi(backgroundSnapshot.current);
+            setCaptures(history.current);
+            backgroundSnapshot.current = null;
+        }
+    }, [active]);
     const receive = React.useCallback(next => {
         if (monitorPorts.length) {
             const updated = new Map();
@@ -643,9 +687,10 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
                 updated.set(port, captureMidi(previous, monitorPackets(source, port.sent)));
             }
             history.current = updated;
-            setCaptures(updated);
+            if (foreground.current) setCaptures(updated);
         }
-        setMidi(next);
+        if (foreground.current) setMidi(next);
+        else backgroundSnapshot.current = next;
         setReadError('');
     }, [monitorPorts]);
     const receiver = useRef(receive);
@@ -679,14 +724,14 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
         if (monitored.current) api?.observeMidi?.([]).catch(() => {});
     }, [api]);
     useEffect(() => {
-        if (!api?.subscribeEvents) return undefined;
+        if (!active || !api?.subscribeEvents) return undefined;
         return api.subscribeEvents(message => {
             if (message.event === 'supervision.observations' && message.payload?.midi) {
                 setObservations(observationsByPort(message.payload.midi));
                 setLive({ engineClock: message.payload.midi.engineClock, referenceClock: message.payload.midi.referenceClock });
             }
         });
-    }, [api]);
+    }, [api, active]);
     useEffect(() => {
         if (fixedNow != null) return undefined;
         let deadline = Infinity;
@@ -853,7 +898,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
         id: node.id, type: 'midi', ariaLabel: `MIDI device ${node.label}`,
         position: positionFor(node, index),
         data: { model: node, render: () => <MidiEndpointNode node={node} engineClock={engineClock} clockName={clockName}
-            observations={observations} stale={!!readError} now={now} usageByPort={usageByPort} roleOverride={preferences.blocks[node.id]?.role}
+            observations={observations} stale={!!readError} now={now} usageByPort={usageByPort} onReveal={reveal} selectedMonitor={monitorOpen && selected?.key} roleOverride={preferences.blocks[node.id]?.role}
             tint={midiPalette(node.kind, preferences.blocks[node.id]?.palette).cable} /> }
     }));
     const reference = engineClock?.mode === 'midi-clock' ? portById.get(masterPortId) : null;
@@ -1068,7 +1113,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
             {!!conflicts.size && <strong role="alert">Multiple F8 routes to {[...conflicts].join(', ')}. Keep one clock per destination.</strong>}
         </div>}
         <div className="midi-graph-area" ref={graphRef} tabIndex="-1">
-        {showPaths ? <MidiSignalPaths {...{ configuration, portLabel, statusById, clockName, referenceClock }}
+        {!active ? null : showPaths ? <MidiSignalPaths {...{ configuration, portLabel, statusById, clockName, referenceClock }}
             busy={busy || !midi?.available || !!readError} stale={!!readError}
             onMenu={openRuleMenu} />
         : <div className="patchbay-flow midi-flow" role="region" aria-label="MIDI connections" tabIndex="0"
@@ -1088,18 +1133,20 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
                 onNodeContextMenu={(event, id) => openMenu(event, 'node', id)}
                 onEdgeContextMenu={(event, id) => id === CLOCK_INPUT ? openMenu(event, 'node', CLOCK_NODE) : openMenu(event, 'edge', id)} />
         </div>}
-        {monitorPorts.length > 0 && <aside className={`midi-monitor-panel${monitorOpen ? ' open' : ''}`} aria-label="MIDI monitor">
+        {monitorPorts.length > 0 && monitorOpen && <MonitorDivider width={width} setWidth={setWidth} />}
+        {monitorPorts.length > 0 && <aside style={width && monitorOpen ? { flexBasis: width + '%' } : undefined} className={`midi-monitor-panel${monitorOpen ? ' open' : ''}`} aria-label="MIDI monitor">
             <button type="button" aria-expanded={monitorOpen} aria-controls="midi-monitor-content"
                 onClick={() => setMonitorOpen(open => !open)}>{monitorOpen ? 'Collapse monitor' : 'Expand monitor'}</button>
             <div id="midi-monitor-content" hidden={!monitorOpen}>
-                {monitorOpen && monitorPorts.map(monitorPort => <section key={monitorPort.key} aria-label={`${monitorPort.sent ? 'Sent to' : 'Received from'} ${monitorPort.name}`}>
+                {monitorPorts.map(monitorPort => <section key={monitorPort.key} tabIndex={-1}
+                    data-selected-monitor={selected?.key === monitorPort.key || undefined} aria-label={`${monitorPort.sent ? 'Sent to' : 'Received from'} ${monitorPort.name}`}>
                     <div className="midi-monitor-heading">
                         <h3>{monitorPort.sent ? 'Sent to' : 'Received from'} {monitorPort.name}</h3>
                         <button type="button" aria-label={`Remove ${monitorPort.sent ? 'sent ' : ''}monitor for ${monitorPort.name}`}
                             onClick={() => setMonitorPorts(ports => ports.filter(port => port.key !== monitorPort.key))}>Remove</button>
                     </div>
                     <MidiMonitor current={midi?.ports?.find(port => port.id === monitorPort.id) || { recentMessages: [] }}
-                        sent={monitorPort.sent} capture={captures.get(monitorPort)} />
+                        port={monitorPort} visible={active && monitorOpen} capture={captures.get(monitorPort)} />
                 </section>)}
             </div>
         </aside>}
@@ -1187,7 +1234,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
                             key, sent, id: port.id, name: port.portRef.name,
                             baseline: monitorPackets(port.portRef, sent)?.at(-1)?.sequence ?? 0
                         }]);
-                        setMonitorOpen(true);
+                        reveal(key);
                     })}>{label}{contextMonitorPorts.filter(item => item.side === port.side).length > 1 && ' · ' + port.name}…</button>;
                 })}
             </>}
