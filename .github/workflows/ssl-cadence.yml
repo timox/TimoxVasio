@@ -41,3 +41,4 @@ jobs:
             build/Release/vasio-probe.exe
             build/Release/vasio-series.exe
             build/Release/SHA256SUMS
+            build/Release/thresholds.json

@@ -116,7 +116,56 @@ bool TestDetachedClientDoesNotBlock() {
     return runtime && error.empty();
 }
 
+// One physical input and one physical output, as in the SSL 12 cable test.
+// The client echoes each captured block immediately after the engine signals it.
+// Check both shared-memory cursors through more than two full ring wraps.
+static bool TestClientPipeline(std::uint32_t frames) {
+    const auto pid = GetCurrentProcessId();
+    auto client = AudioClientMapping::CreateClient(1, pid, 48000, frames);
+    AudioClientMapping::ChannelMask mono{};
+    mono[0] = 1;
+    if (!client || !client->SetActiveChannels(mono, mono)) return false;
+    auto engine = AudioClientMapping::OpenEngine(1, pid, 48000);
+    if (!engine || !engine->SetEngineAttached(true)) return false;
+    AudioRoutingLayout layout;
+    layout.physicalDriverId = "{ssl-test}";
+    layout.sampleRate = 48000;
+    layout.bufferFrames = frames;
+    layout.physicalInputChannels = 2;
+    layout.physicalOutputChannels = 3;
+    layout.clients.push_back({{1, pid, L"probe.exe"}, std::shared_ptr<AudioClientMapping>(std::move(engine))});
+    const auto port = "virtual:TimoxVasio:" + std::to_string(pid);
+    layout.routes = {
+        {"capture", "physical:{ssl-test}:input:2", port + ":input:1", 0.0, false},
+        {"playback", port + ":output:1", "physical:{ssl-test}:output:3", 0.0, false}};
+    std::string error;
+    auto runtime = AudioRoutingRuntime::Create(std::move(layout), error);
+    if (!runtime) return false;
+    std::vector<float> input(frames), output(frames), captured(frames);
+    const float* inputs[]{nullptr, input.data()};
+    float* outputs[]{nullptr, nullptr, output.data()};
+    const auto cycles = 2 * AudioClientMapping::kRingCapacityFrames / frames + 3;
+    float previous = 0;
+    for (std::uint32_t i = 0; i < cycles; ++i) {
+        input[0] = (i + 1) / 1024.0f;
+        runtime->Process(inputs, outputs, frames);
+        if (!closeTo(output[0], previous) || client->ClientOutputAvailable() != 0 ||
+            !client->WaitForClientSignal(0) || client->ClientInputAvailable() != frames ||
+            client->ReadClientInput(captured.data(), frames) != frames ||
+            captured != input || client->ClientInputAvailable() != 0) return false;
+        // A missing response leaves silence on the next cycle, not a replay.
+        if (i == 2) { previous = 0; continue; }
+        if (!client->WriteClientOutput(captured.data(), frames) ||
+            client->ClientOutputAvailable() != frames) return false;
+        previous = input[0];
+    }
+    std::printf("PASS: %u frames, %u cycles, response at N+1, silence on missing output\n", frames, cycles);
+    return true;
+}
+
 int main() {
+    for (auto frames : {64u, 128u, 256u, 512u})
+        if (!TestClientPipeline(frames)) return 31;
     if (!TestDetachedClientDoesNotBlock()) {
         std::fprintf(stderr, "A detached client blocked the routing runtime.\n");
         return 30;

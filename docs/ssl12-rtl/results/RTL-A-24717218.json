@@ -1,0 +1,349 @@
+{
+  "mode": "A",
+  "runs": [
+    {
+      "bufferFrames": 512,
+      "driver": "SSL ASIO Driver 1",
+      "maxFrames": 1803,
+      "medianFrames": 1803.0,
+      "medianMs": 37.5625,
+      "minFrames": 1803,
+      "mode": "A",
+      "pulses": [
+        {
+          "correlation": 0.9429911549846148,
+          "frames": 1803,
+          "peak": 0.027148183435201645,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429943984543527,
+          "frames": 1803,
+          "peak": 0.02714928239583969,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429941208031178,
+          "frames": 1803,
+          "peak": 0.027153607457876205,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429981874839618,
+          "frames": 1803,
+          "peak": 0.027151431888341904,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429930853202616,
+          "frames": 1803,
+          "peak": 0.02715272270143032,
+          "valid": true
+        },
+        {
+          "correlation": 0.942991333641482,
+          "frames": 1803,
+          "peak": 0.027142228558659554,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429919794126026,
+          "frames": 1803,
+          "peak": 0.0271455068141222,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429892480045324,
+          "frames": 1803,
+          "peak": 0.0271559190005064,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429885611174311,
+          "frames": 1803,
+          "peak": 0.027147019281983376,
+          "valid": true
+        },
+        {
+          "correlation": 0.942995843179728,
+          "frames": 1803,
+          "peak": 0.02715013548731804,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429927627242867,
+          "frames": 1803,
+          "peak": 0.02714991569519043,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429874395841473,
+          "frames": 1803,
+          "peak": 0.02714490331709385,
+          "valid": true
+        }
+      ],
+      "reportedFrames": 1712,
+      "sampleRate": 48000,
+      "valid": 12
+    },
+    {
+      "bufferFrames": 256,
+      "driver": "SSL ASIO Driver 1",
+      "maxFrames": 1151,
+      "medianFrames": 1151.0,
+      "medianMs": 23.979166666666668,
+      "minFrames": 1151,
+      "mode": "A",
+      "pulses": [
+        {
+          "correlation": 0.9429910784594617,
+          "frames": 1151,
+          "peak": 0.027149446308612823,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429922638568177,
+          "frames": 1151,
+          "peak": 0.027146724984049797,
+          "valid": true
+        },
+        {
+          "correlation": 0.942992622277721,
+          "frames": 1151,
+          "peak": 0.027145953848958015,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429936287744468,
+          "frames": 1151,
+          "peak": 0.02714940719306469,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429939687452421,
+          "frames": 1151,
+          "peak": 0.027152419090270996,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429943486881284,
+          "frames": 1151,
+          "peak": 0.02714741788804531,
+          "valid": true
+        },
+        {
+          "correlation": 0.942997038020946,
+          "frames": 1151,
+          "peak": 0.027151942253112793,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429912029346484,
+          "frames": 1151,
+          "peak": 0.027152739465236664,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429958084111901,
+          "frames": 1151,
+          "peak": 0.027149194851517677,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429885183261542,
+          "frames": 1151,
+          "peak": 0.027144091203808784,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429887096617967,
+          "frames": 1151,
+          "peak": 0.02714727260172367,
+          "valid": true
+        },
+        {
+          "correlation": 0.942994585484984,
+          "frames": 1151,
+          "peak": 0.027144121006131172,
+          "valid": true
+        }
+      ],
+      "reportedFrames": 1072,
+      "sampleRate": 48000,
+      "valid": 12
+    },
+    {
+      "bufferFrames": 128,
+      "driver": "SSL ASIO Driver 1",
+      "maxFrames": 621,
+      "medianFrames": 621.0,
+      "medianMs": 12.9375,
+      "minFrames": 621,
+      "mode": "A",
+      "pulses": [
+        {
+          "correlation": 0.942991347607949,
+          "frames": 621,
+          "peak": 0.02714121900498867,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429913654794176,
+          "frames": 621,
+          "peak": 0.0271503534168005,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429921572764202,
+          "frames": 621,
+          "peak": 0.027147812768816948,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429839436137115,
+          "frames": 621,
+          "peak": 0.027149872854351997,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429904835888712,
+          "frames": 621,
+          "peak": 0.027148671448230743,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429930356481674,
+          "frames": 621,
+          "peak": 0.02714834176003933,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429875795392646,
+          "frames": 621,
+          "peak": 0.0271479319781065,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429892698879183,
+          "frames": 621,
+          "peak": 0.027148842811584473,
+          "valid": true
+        },
+        {
+          "correlation": 0.942992742209898,
+          "frames": 621,
+          "peak": 0.02714337594807148,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429946292142982,
+          "frames": 621,
+          "peak": 0.027153380215168,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429946771614136,
+          "frames": 621,
+          "peak": 0.027153044939041138,
+          "valid": true
+        },
+        {
+          "correlation": 0.942989162351678,
+          "frames": 621,
+          "peak": 0.027151048183441162,
+          "valid": true
+        }
+      ],
+      "reportedFrames": 560,
+      "sampleRate": 48000,
+      "valid": 12
+    },
+    {
+      "bufferFrames": 64,
+      "driver": "SSL ASIO Driver 1",
+      "maxFrames": 370,
+      "medianFrames": 370.0,
+      "medianMs": 7.708333333333333,
+      "minFrames": 370,
+      "mode": "A",
+      "pulses": [
+        {
+          "correlation": 0.9429949797133516,
+          "frames": 370,
+          "peak": 0.027147138491272926,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429918865676916,
+          "frames": 370,
+          "peak": 0.02715233713388443,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429911652656134,
+          "frames": 370,
+          "peak": 0.02714696153998375,
+          "valid": true
+        },
+        {
+          "correlation": 0.9430001974168798,
+          "frames": 370,
+          "peak": 0.02714621275663376,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429884440549621,
+          "frames": 370,
+          "peak": 0.027149558067321777,
+          "valid": true
+        },
+        {
+          "correlation": 0.942990843814282,
+          "frames": 370,
+          "peak": 0.027146674692630768,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429945693234659,
+          "frames": 370,
+          "peak": 0.027145566418766975,
+          "valid": true
+        },
+        {
+          "correlation": 0.9430005559875169,
+          "frames": 370,
+          "peak": 0.027140958234667778,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429885811595585,
+          "frames": 370,
+          "peak": 0.02714286558330059,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429825683150246,
+          "frames": 370,
+          "peak": 0.02714589238166809,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429950588757926,
+          "frames": 370,
+          "peak": 0.02715173549950123,
+          "valid": true
+        },
+        {
+          "correlation": 0.9429938290281064,
+          "frames": 370,
+          "peak": 0.027144180610775948,
+          "valid": true
+        }
+      ],
+      "reportedFrames": 304,
+      "sampleRate": 48000,
+      "valid": 12
+    }
+  ]
+}

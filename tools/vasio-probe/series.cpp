@@ -1,7 +1,12 @@
 #include "series_engine.h"
+#include <filesystem>
 int main(int argc,char** argv) try {
     if (argc<2) return 2;
     const bool smoke=std::string(argv[1])=="ci";
+    if (smoke && argc < 3) return 2;
+    check(std::filesystem::is_regular_file("thresholds.json") && std::filesystem::is_regular_file("vasio-probe.exe"),
+          "Lance la serie depuis le dossier contenant vasio-probe.exe et thresholds.json.");
+    std::filesystem::create_directories("Resultats");
     auto s=state();
     auto initial=s.at("engine");
     auto info=describeAudioSetup(s,0);

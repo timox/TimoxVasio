@@ -51,7 +51,6 @@ try:
             dest = Path("build/Release")
             shutil.copy2("tools/vasio-probe/thresholds.json", dest)
             out = dest / "Resultats"
-            out.mkdir()
             subprocess.run([str((dest / "vasio-series.exe").resolve()),"ci","512","256","128","64"],cwd=dest,check=True,timeout=120)
             assert sorted(json.loads(f.read_text())["bufferFrames"] for f in out.glob("*.json")) == [64,128,256,512]
             subprocess.run([str((dest / "ssl-rtl.exe").resolve()),"ci","line3-2"],cwd=dest,check=True,timeout=100)

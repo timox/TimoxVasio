@@ -1,0 +1,28 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><title>SSL 12 • Latence physique</title>
+<style>body{font:16px/1.5 system-ui;background:#ecf2f6;color:#162f42;max-width:820px;margin:5vh auto;padding:18px}article{padding:18px;background:white;margin:16px 0;border-radius:8px}i{display:inline-block;height:12px;background:#057277;margin:0 12px}p{margin:6px}h2{font-size:18px}</style>
+<h1>SSL 12 · Aller-retour physique</h1>
+<p>Sélectionne un rapport RTL-A et un rapport RTL-B. Lecture locale des médianes à 48 kHz. Les barres ont la même échelle.</p>
+<input type=file multiple accept=".json"><main></main>
+<script>
+const main=document.querySelector('main');
+function put(parent,t,x){const e=document.createElement(t);e.textContent=x;parent.append(e);return e}
+document.querySelector('input').onchange=async function(){
+ main.replaceChildren();let data={},max=1;
+ try{
+ for(const f of this.files){const d=JSON.parse(await f.text());if(!['A','B'].includes(d.mode)||data[d.mode]||!Array.isArray(d.runs))throw Error('Choisis un seul fichier par mode.');
+ data[d.mode]=d.runs;
+ if(d.error)put(main,'p',d.mode+' — '+d.error);
+ for(const r of d.runs)if(Number.isFinite(r.medianMs))max=Math.max(max,r.medianMs)}
+ for(const n of [512,256,128,64]){
+ const root=put(main,'article','');put(root,'h2',n+' trames');let ms={};
+ for(const k of ['A','B']){
+ const r=data[k]?.find(r=>r.bufferFrames===n&&r.sampleRate===48000);
+ let p=put(root,'p',k==='A'?'SSL direct':'TimoxVasio');
+ if(!r||!Number.isFinite(r.medianMs)){p.append(' · mesure indisponible');continue}
+ ms[k]=r.medianMs;let bar=put(p,'i','');bar.style.width=45*ms[k]/max+'%';if(k==='B')bar.style.background='#4b55a2';
+ p.append(ms[k].toFixed(3)+' ms · '+r.medianFrames+' tr. · '+r.valid+'/12')}
+ if(ms.A&&ms.B)put(root,'b','Écart B − A = '+(ms.B-ms.A).toFixed(3)+' ms')
+ }
+ }catch(e){put(main,'p',e.message)}
+}
+</script></html>
