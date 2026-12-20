@@ -1,7 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { screen, fireEvent } from '@testing-library/dom';
-import { advance, snapshot, startTest, StabilityPanel, useStability } from './AsioStability';
+import { advance, summarizeTail, snapshot, startTest, StabilityPanel, useStability } from './AsioStability';
 
 function fixture(frames = 256, sync = true, count = 2, ticks = 1) {
     const clients = ['Renoise', 'Mixxx', 'Traktor', 'Deck'].slice(0, count).map((processName, i) => ({
@@ -143,4 +143,26 @@ test('guided run checks callback cadence at its own end', () => {
         run = advance(run, snapshot(fixture(256, true, 2, 1 + i * 160), i * 1000));
     expect(run.status).toBe('Incident détecté');
     expect(run.rows[0].missedOutputs).toBe(0);
+});
+
+test('solo synchronous measurement ignores pre-test peaks and rejects lost observations', () => {
+    const base = snapshot(fixture(256, true, 1), 0);
+    expect(base.hint).toBe('');
+    expect(snapshot(fixture(256, false, 1)).hint).toBeTruthy();
+    let run = startTest(base, false, true);
+    for (let i = 1; i <= 65; ++i) {
+        const state = fixture(256, true, 1, 1 + Math.round(i * 48000 / 256));
+        if (!(i % 5)) state.bufferHealth = { windowEndMs: i * 1000, windowDurationMs: 5000,
+            bufferFrames: 256, sampleRate: 48000, callbackCount: 938, syncTail: {
+                samples: 938, dropped: 0, meanMixNs: 10, meanOutputNs: 20, meanTailNs: 35,
+                worstMixNs: 25, worstOutputNs: 40, worstTailNs: i === 5 ? 500 : 60, minFullWaitSlackNs: -i } };
+        run = advance(run, snapshot(state, i * 1000));
+    }
+    expect(run.status).toMatch(/^Terminé/);
+    expect(summarizeTail(run)).toMatchObject({ complete: true, coveredMs: 60000,
+        meanTailNs: 35, worstTailNs: 60, minFullWaitSlackNs: -65 });
+    run.intervals[9].health.syncTail.dropped++;
+    expect(summarizeTail(run).complete).toBe(false);
+    delete run.intervals[9].health;
+    expect(summarizeTail(run).complete).toBe(false);
 });

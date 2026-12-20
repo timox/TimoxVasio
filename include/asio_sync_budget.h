@@ -41,7 +41,7 @@ struct AsioCallbackWindow {
     AsioCallbackWindow* const outer;
     const Tick start, previous, period, frequency;
     AsioDeadlineHistory& history;
-    Tick decided = 0;
+    Tick decided = 0, mixed = 0, limit = 0;
 
     AsioCallbackWindow(Tick now, Tick prev, Tick length, Tick hz, AsioDeadlineHistory& h) noexcept
         : outer(current), start(now), previous(prev), period(length), frequency(hz), history(h) {

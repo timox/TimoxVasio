@@ -1483,6 +1483,13 @@ struct ControlApiServer::Impl {
                 {"blockPeriodNs", bufferHealth.assessment.blockPeriodNs},
                 {"worstProcessingNs", bufferHealth.window.worstProcessingNs},
                 {"worstMarginNs", bufferHealth.assessment.worstMarginNs}};
+            const auto& tail = bufferHealth.syncTail;
+            if (tail.samples || tail.dropped)
+                bufferHealthJson["syncTail"] = {{"samples", tail.samples}, {"dropped", tail.dropped},
+                    {"meanMixNs", tail.meanMix}, {"worstMixNs", tail.worstMix},
+                    {"meanOutputNs", tail.meanOutput}, {"worstOutputNs", tail.worstOutput},
+                    {"meanTailNs", tail.meanTail}, {"worstTailNs", tail.worstTail},
+                    {"minFullWaitSlackNs", tail.minSlack}};
             if (bufferHealth.assessment.blockPeriodNs > 0)
                 bufferHealthJson["worstBlockFraction"] = static_cast<double>(bufferHealth.window.worstProcessingNs) /
                     bufferHealth.assessment.blockPeriodNs;

@@ -156,6 +156,7 @@ struct AudioBufferHealthSnapshot {
     AsioBufferWindow window{};
     AsioBufferAssessment assessment{};
     std::int64_t windowEndMs = 0;
+    AsioTailStats syncTail{};
 };
 
 struct PerformanceDuration {

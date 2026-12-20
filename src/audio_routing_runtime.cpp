@@ -604,11 +604,16 @@ void AudioRoutingRuntime::ProcessSynchronous(LONG64 start, bool precleared) noex
     }
     if (window) {
         LARGE_INTEGER decision{};
+        window->limit = deadline;
         if (QueryPerformanceCounter(&decision)) window->decided = decision.QuadPart;
     }
     for (long i = 0; i < physicalOutputChannels_; ++i)
         syncOutputs_[physicalOutputBase_ + i] = destinationBlocks_[physicalOutputBase_ + i];
     graph_->Process(sourceBlocks_.data(), syncOutputs_.data(), bufferFrames_, precleared);
+    if (window) {
+        LARGE_INTEGER mixed{};
+        if (QueryPerformanceCounter(&mixed)) window->mixed = mixed.QuadPart;
+    }
     for (auto& c : clients_) {
         if (c.turn.input >= 0) c.client.mapping->MarkRenderEnd();
         c.turn = {};

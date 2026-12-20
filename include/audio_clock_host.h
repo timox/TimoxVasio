@@ -1,5 +1,6 @@
 #pragma once
 
+#include "asio_tail.h"
 #include <atomic>
 #include <memory>
 #include <string>
@@ -30,6 +31,7 @@ struct AudioClockTimingCounters {
     std::uint64_t delayedStarts = 0;
     std::uint64_t processingOverruns = 0;
     std::uint64_t worstProcessingNs = 0;
+    AsioTailStats syncTail{};
 };
 
 struct StageTimingCounters {
