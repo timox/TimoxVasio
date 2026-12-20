@@ -15,6 +15,7 @@ export function snapshot(state, now = performance.now()) {
             [c.pid, c.pid + '@' + c.processStart].some(id => r.sourceEndpointId.startsWith('virtual:TimoxVasio:' + id + ':output:')) &&
             r.destinationEndpointId.startsWith('physical:' + e.physicalDriverId + ':output:'));
         return { name: c.processName, pid: c.pid, processStart: c.processStart, routed,
+            unstable: a.stable === false && a.callbackCount == null,
             running: a.state === 'running', cpu: c.processCpuPercent, callbackCount: a.callbackCount, ...t };
     }).sort((a, b) => a.pid - b.pid);
     let hint = '';
@@ -34,24 +35,36 @@ export function snapshot(state, now = performance.now()) {
     }
     const identity = JSON.stringify([e.revision, e.physicalDriverId, e.sampleRate, e.bufferFrames, sync,
         clients.map(c => [c.pid, c.processStart, c.epoch]), state.routes]);
-    return { now, sync, clients, hint, identity, hz: e.sampleRate, frames: e.bufferFrames,
+    return { now, sync, clients, hint, identity, engineRunning: e.state === 'running', hz: e.sampleRate, frames: e.bufferFrames,
         driver: e.physicalDriverId, revision: e.revision, health: state.bufferHealth };
 }
 
 export function startTest(base) {
     return { base, last: base, started: new Date().toISOString(), elapsed: 0, status: 'En cours',
-        incidents: false, windowsOverrun: 0, samples: 0, rows: base.clients.map(c => ({
+        incidents: false, windowsOverrun: 0, healthEnd: base.health?.windowEndMs ?? null,
+        samples: 0, skippedReads: 0, intervals: [], rows: base.clients.map(c => ({
             name: c.name, pid: c.pid, peakCpu: c.cpu, ...Object.fromEntries(counters.map(k => [k, 0])) })) };
 }
 const interrupted = (test, reason) => ({ ...test, status: 'Incomplet', reason });
 export function advance(test, next) {
     const { base, last } = test;
-    if (next.hint || next.identity !== base.identity)
+    const transient = next.engineRunning && next.clients.some(c => c.unstable) &&
+        next.clients.every(c => c.running && c.routed && c.active === next.sync && c.epoch &&
+            (c.unstable || c.callbackCount) &&
+            counters.every(k => (c.unstable && k === 'callbackCount') || Number.isSafeInteger(c[k])));
+    if (next.identity !== base.identity || (next.hint && !transient))
         return interrupted(test, next.hint || 'Applications, mode ou routage modifiés.');
     if (next.now - last.now > 5000) return interrupted(test, 'Suivi interrompu plus de 5 secondes.');
     const elapsed = next.now - base.now;
-    const overrun = next.health?.windowEndMs > (last.health?.windowEndMs ?? Infinity) && next.health.processingOverrunCount > 0;
+    const end = next.health?.windowEndMs;
+    const fresh = Number.isFinite(end) && (test.healthEnd == null || end > test.healthEnd);
+    const overrun = fresh && next.health.processingOverrunCount > 0;
     let incidents = test.incidents || overrun;
+    const health = { healthEnd: fresh ? end : test.healthEnd,
+        windowsOverrun: test.windowsOverrun + Number(overrun) };
+    // A counter publication can overlap a read. Retry on the next poll,
+    // keeping the previous good baseline and the original five-second limit.
+    if (transient) return { ...test, ...health, incidents, skippedReads: test.skippedReads + 1 };
     const rows = [];
     for (const [i, c] of next.clients.entries()) {
         const prev = last.clients[i];
@@ -66,8 +79,25 @@ export function advance(test, next) {
             incidents = true;
         rows.push(row);
     }
-    return { ...test, rows, elapsed, last: next, samples: test.samples + 1, incidents,
-        windowsOverrun: test.windowsOverrun + Number(overrun),
+    // Keep only deltas from existing reads. No extra API call or audio-thread work.
+    const interval = { elapsedMs: Math.round(elapsed), durationMs: Math.round(next.now - last.now),
+        clients: next.clients.map((c, i) => {
+            const prev = last.clients[i];
+            const delta = { pid: c.pid, cpuPercent: c.cpu };
+            for (const key of [...counters, 'deadlineTurns', 'deadlineTicks', 'shortenedTurns', 'readyAfterReference']) {
+                if (Number.isSafeInteger(c[key]) && Number.isSafeInteger(prev[key])) delta[key] = c[key] - prev[key];
+            }
+            const host = c.phases?.host, oldHost = prev.phases?.host;
+            if (host && oldHost) {
+                delta.hostTicks = host.ticks - oldHost.ticks;
+                delta.hostSamples = host.samples - oldHost.samples;
+                delta.hostCrossed = host.crossed - oldHost.crossed;
+            }
+            return delta;
+        }) };
+    if (fresh) interval.health = next.health;
+    return { ...test, ...health, rows, elapsed, last: next, samples: test.samples + 1, incidents,
+        intervals: [...test.intervals, interval],
         status: elapsed < totalMs ? 'En cours' : incidents ? 'Incident détecté' : 'Terminé sans incident détecté' };
 }
 

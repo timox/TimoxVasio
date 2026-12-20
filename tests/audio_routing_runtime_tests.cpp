@@ -166,6 +166,7 @@ static bool TestClientPipeline(std::uint32_t frames) {
 
 #include "asio_plane_roundtrip.h"
 #include "soak_hosts.h"
+#include "asio_playback_stop.h"
 
 int main(int argc, char** argv) {
     const bool benchmark = argc == 2 && std::string(argv[1]) == "--planes";
@@ -177,6 +178,7 @@ int main(int argc, char** argv) {
         for (unsigned n : {128u,256u}) for(unsigned c : {2u,3u,4u}) if(!soakHosts(n,c)) return 42;
         if (!soakHosts(256, 2, true)) return 43;
         if (!soakHosts(256, 2, false, true)) return 45;
+        if (!playbackStopRegression()) return 46;
         return 0;
     }
     if (argc == 2 && std::string(argv[1]) == "--contention") {

@@ -83,3 +83,40 @@ test('select before opening apps, then monitor across navigation without restart
         jest.useRealTimers();
     }
 });
+
+test('counts the first health window exactly once, including during an unstable read', () => {
+    const run = startTest(snapshot(fixture(), 0));
+    const s = fixture(256, true, 2, 189);
+    s.bufferHealth = { windowEndMs: 12000, processingOverrunCount: 2 };
+    const unstable = s.virtualDrivers[0].clients[0].activity;
+    unstable.stable = false;
+    unstable.callbackCount = null;
+    const retry = advance(run, snapshot(s, 1000));
+    expect(retry).toMatchObject({ status: 'En cours', skippedReads: 1, windowsOverrun: 1, incidents: true });
+    expect(retry.last).toBe(run.base);
+    expect(advance(retry, snapshot(s, 5100)).status).toBe('Incomplet');
+    const recovered = fixture(256, true, 2, 376);
+    recovered.bufferHealth = s.bufferHealth;
+    const next = advance(retry, snapshot(recovered, 2000));
+    expect(next.windowsOverrun).toBe(1);
+    expect(next.intervals[0].clients[0].callbackCount).toBe(375);
+    s.routes[1].mute = true;
+    expect(advance(retry, snapshot(s, 2000)).status).toBe('Incomplet');
+});
+
+test('export intervals separate deadlines and host crossings without duplicating losses', () => {
+    function sample(t, missed) {
+        const s = fixture(256, true, 2, 1 + t * 188);
+        Object.assign(s.virtualDrivers[0].clients[0].activity.syncTurns, {
+            missedOutputs: missed, shortenedTurns: 40*t, deadlineTurns: 188*t,
+            phases: { host: { ticks: 110*t, samples: 188*t, crossed: missed } }
+        });
+        return snapshot(s, t * 1000);
+    }
+    const run = startTest(sample(0, 7));
+    const report = advance(advance(run, sample(1, 10)), sample(2, 10));
+    expect(report.intervals.map(x => x.clients[0].missedOutputs)).toEqual([3, 0]);
+    expect(report.intervals[0].clients[0]).toMatchObject({ hostCrossed: 3, shortenedTurns: 40, hostTicks: 110 });
+    expect(report.intervals[1].clients[1].missedOutputs).toBe(0);
+    expect(report.rows[0].missedOutputs).toBe(3);
+});
