@@ -313,6 +313,8 @@ function App() {
                 routingInstance: client.routingInstance,
                 activity: client.activity,
                 kind: direction === 'output' ? 'virtual-output' : 'virtual-input',
+                routingConfiguration: client.routingConfiguration,
+                buffersReady: client.buffersReady,
                 allocationWarning: portWarning(client),
                 endpoints: publishedPorts(driver, client, direction, configuration?.routes)
             };

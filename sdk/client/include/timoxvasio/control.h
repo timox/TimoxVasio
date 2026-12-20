@@ -27,7 +27,7 @@ class Control {
             throw std::runtime_error("Cannot configure loopback request");
     }
 public:
-    explicit Control(unsigned short port = 52525):session(WinHttpOpen(L"TimoxVasioClient/1.2",WINHTTP_ACCESS_TYPE_NO_PROXY,
+    explicit Control(unsigned short port = 52525):session(WinHttpOpen(L"TimoxVasioClient/1.3",WINHTTP_ACCESS_TYPE_NO_PROXY,
         WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0)),
         connection(WinHttpConnect(session.h,L"127.0.0.1",static_cast<INTERNET_PORT>(port),0)) {}
 private:
@@ -95,6 +95,34 @@ public:
         if (!capabilitiesKnown) state();
         if (noReply) send(Json{{"command","client.routing.publish"},{"payload",payload}});
         else command("client.routing.publish", payload);
+    }
+
+    // Inspect one HTTP snapshot. The application decides when to read it.
+    static Json publicationStatus(const Json& snapshot, const Json& report) {
+        const auto matches = [&](const Json& item) {
+            for (auto key : {"clientId", "processId", "processStart", "revision"})
+                if (!item.contains(key) || item.at(key) != report.at(key)) return false;
+            return true;
+        };
+        for (const auto& item : snapshot.at("clientRoutings")) {
+            if (!matches(item)) continue;
+            for (const auto& driver : snapshot.at("virtualDrivers")) {
+                if (driver.value("id","") != "TimoxVasio") continue;
+                for (const auto& client : driver.at("clients")) {
+                    if (client.at("pid") != report.at("processId") ||
+                        client.at("processStart") != report.at("processStart")) continue;
+                    if (client.value("routingConfiguration","") == "unpublished") continue;
+                    return Json{{"published",true},
+                        {"routingConfiguration",client.value("routingConfiguration","published")},
+                        {"buffersReady",client.value("buffersReady",Json(nullptr))},
+                        {"activity",client.value("activity",Json(nullptr))}};
+                }
+            }
+        }
+        if (snapshot.contains("clientRoutingErrors"))
+            for (const auto& item : snapshot.at("clientRoutingErrors"))
+                if (matches(item)) return Json{{"published",false},{"error",item.at("error")}};
+        return Json{{"published",false}};
     }
 
     Json testOutput(const std::string& driverId) {

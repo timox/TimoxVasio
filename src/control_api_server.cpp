@@ -1117,7 +1117,28 @@ struct ControlApiServer::Impl {
         return result;
     }
 
-    Json virtualDriversJson(bool includePortMetadata = true) const {
+    // Derive the client flags and the published reports from the same registry snapshot.
+    struct RoutingSnapshot {
+        std::uint64_t revision;
+        Json reports = Json::array(), errors = Json::array();
+        std::vector<std::uint64_t> processStarts; // Also covers legacy reports without processStart.
+    };
+    RoutingSnapshot routingSnapshot() const {
+        std::lock_guard<std::mutex> lock(clientRoutingMutex);
+        RoutingSnapshot snapshot{};
+        snapshot.revision = clientRoutingsRevision.load();
+        for (const auto& entry : clientRoutings) {
+            const auto& routing = entry.second;
+            if (routing.watch && routing.watch->exited) continue;
+            snapshot.reports.push_back(routing.payload);
+            snapshot.processStarts.push_back(routing.processStart);
+        }
+        for (const auto& entry : clientRoutingErrors) snapshot.errors.push_back(entry.second);
+        return snapshot;
+    }
+    Json virtualDriversJson(bool includePortMetadata = true, const RoutingSnapshot* snapshot = nullptr) const {
+        const auto local = includePortMetadata && !snapshot ? routingSnapshot() : RoutingSnapshot{};
+        const auto& registry = snapshot ? *snapshot : local;
         const auto attachedClients = clients.GetClientSnapshots();
         const auto state = controller.Snapshot();
         Json clientArray = Json::array();
@@ -1145,10 +1166,10 @@ struct ControlApiServer::Impl {
                 const auto identity = std::to_string(client.info.processId) + "@" + processStart;
                 const auto manual = manualPortNames.find(identity);
                 std::vector<const Json*> reports;
-                for (const auto& [reportId, routing] : clientRoutings) {
-                    (void)reportId;
-                    if ((!routing.watch || !routing.watch->exited) && routing.payload["processId"] == client.info.processId &&
-                        routing.processStart == client.mapping->ProcessCreationTime()) reports.push_back(&routing.payload);
+                for (std::size_t i = 0; i < registry.reports.size(); ++i) {
+                    const auto& report = registry.reports[i];
+                    if (report["processId"] == client.info.processId &&
+                        registry.processStarts[i] == client.mapping->ProcessCreationTime()) reports.push_back(&report);
                 }
                 timoxAware = !reports.empty();
                 for (const auto* report : reports) {
@@ -1301,6 +1322,11 @@ struct ControlApiServer::Impl {
                 }
                 const auto ins = missing(requestedInputs, activeInputs);
                 const auto outs = missing(requestedOutputs, activeOutputs);
+                // Capacity belongs to configuration. Only the host can open buffers and run callbacks.
+                const bool configured = (requestedInputs.empty() || static_cast<long>(*requestedInputs.rbegin()) <= announced.first) &&
+                    (requestedOutputs.empty() || static_cast<long>(*requestedOutputs.rbegin()) <= announced.second);
+                row["routingConfiguration"] = !timoxAware ? "unpublished" : configured ? "configured" : "published";
+                row["buffersReady"] = timoxAware && ins.empty() && outs.empty();
                 row["missingInputs"] = ins;
                 row["missingOutputs"] = outs;
                 const auto key = std::make_pair(client.info.processId, client.mapping->ProcessCreationTime());
@@ -1399,22 +1425,7 @@ struct ControlApiServer::Impl {
     }
 
     std::unordered_map<std::uint64_t, Json> clientRoutingErrors;
-    Json routingErrorsJson() const {
-        Json errors = Json::array();
-        std::lock_guard<std::mutex> lock(clientRoutingMutex);
-        for (const auto& entry : clientRoutingErrors) errors.push_back(entry.second);
-        return errors;
-    }
-
-    Json clientRoutingsJson() const {
-        Json result = Json::array();
-        std::lock_guard<std::mutex> lock(clientRoutingMutex);
-        for (const auto& [clientId, routing] : clientRoutings) {
-            (void)clientId;
-            if (!routing.watch || !routing.watch->exited) result.push_back(routing.payload);
-        }
-        return result;
-    }
+    Json clientRoutingsJson() const { return routingSnapshot().reports; }
 
     // bufferHealth and performanceMeasurements: measurement windows, closed on read. Shared by
     // the state and the audio.performance measurement stream.
@@ -1601,6 +1612,7 @@ struct ControlApiServer::Impl {
 #elif defined(TIMOX_ENGINE_MIDI)
         capabilities["midiPatchbay"] = midi != nullptr;
 #endif
+        auto registry = routingSnapshot();
         Json result{{"apiVersion", "2.0"}, {"configurationRevision", state.configurationRevision},
             {"capabilities", std::move(capabilities)},
             {"routeEndpoints", std::move(routeEndpoints)},
@@ -1610,7 +1622,7 @@ struct ControlApiServer::Impl {
                          {"clockCapabilities", clockCapabilitiesJson(state)}, {"physicalDriverId", std::move(physicalId)},
                          {"sampleRate", std::move(sampleRate)}, {"bufferFrames", std::move(bufferFrames)},
                          {"lastError", std::move(lastError)}}},
-            {"physicalDrivers", physicalDriversJson()}, {"virtualDrivers", virtualDriversJson()},
+            {"physicalDrivers", physicalDriversJson()}, {"virtualDrivers", virtualDriversJson(true, &registry)},
             {"wasapiDevices", wasapiDevicesJson(state)},
             {"wasapiInventoryError", state.wasapiInventoryError.empty() ? Json(nullptr) : Json(state.wasapiInventoryError)},
             {"configuredWasapiBridges", wasapiConfigurationsJson(state.configuredWasapiBridges)},
@@ -1623,10 +1635,10 @@ struct ControlApiServer::Impl {
             {"routes", std::move(routes)}, {"configuredRoutes", std::move(configuredRoutes)},
             {"stereoPairs", stereoPairsJson()}, {"testSignal", testSignalStateJson()},
             {"recording", recordingJson()},
-            {"clientRoutingsRevision", clientRoutingsRevision.load()},
+            {"clientRoutingsRevision", registry.revision},
             {"routingPublishNoReply", true},
-            {"clientRoutingErrors", routingErrorsJson()},
-            {"clientRoutings", clientRoutingsJson()},
+            {"clientRoutingErrors", std::move(registry.errors)},
+            {"clientRoutings", std::move(registry.reports)},
             {"pendingProfileApplications", pendingProfileApplicationsJson(state)}};
         addGraphHealth(result, state, routeClients);
         return result;

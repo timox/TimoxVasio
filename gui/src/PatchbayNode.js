@@ -70,6 +70,9 @@ export default function PatchbayNode({ node, fullNode, layout, palette, routes, 
             <span>{linkCount} {linkCount === 1 ? 'link' : 'links'}</span>
         </div>
         </div>
+        {client?.routingConfiguration && client.routingConfiguration !== 'unpublished' &&
+            <div className="patchbay-node-health">{client.routingConfiguration === 'configured' ? 'Configured' : 'Published · insufficient capacity'}
+                {client.buffersReady ? ' · Buffers open' : ' · Waiting for buffers'}</div>}
         {client?.allocationWarning && <div className="asio-allocation-message" role="status">
             <strong>ASIO · Not open · {client.allocationWarning}</strong>
             <div>Check the audio channels in {client.report?.displayName || client.label}.</div>
