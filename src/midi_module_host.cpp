@@ -51,6 +51,20 @@ void MidiModuleHost::launch(DWORD flags) {
         for (auto handle : {mapping_, request_, response_, updates_, changed_})
             if (!SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)) return;
     }
+    // Restart engine can terminate this process without running destructors.
+    // Bind the child at creation, even if it hangs before its parent wait.
+    // The engine alone owns the non-inheritable lifetime handle.
+    if (!childJob_) {
+        HANDLE job = CreateJobObjectW(nullptr, nullptr);
+        if (!job) return;
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits))) {
+            CloseHandle(job);
+            return;
+        }
+        childJob_ = job;
+    }
     HANDLE parent = OpenProcess(SYNCHRONIZE, TRUE, GetCurrentProcessId());
     if (!parent) return;
     HANDLE handles[] = {mapping_, request_, response_, parent, updates_, changed_};
@@ -59,13 +73,15 @@ void MidiModuleHost::launch(DWORD flags) {
     STARTUPINFOEXW startup{};
     startup.StartupInfo.cb = sizeof(startup);
     SIZE_T size = 0;
-    InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+    InitializeProcThreadAttributeList(nullptr, 2, 0, &size);
     std::vector<unsigned char> storage(size);
     startup.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
-    if (InitializeProcThreadAttributeList(startup.lpAttributeList, 1, 0, &size)) {
+    if (InitializeProcThreadAttributeList(startup.lpAttributeList, 2, 0, &size)) {
         PROCESS_INFORMATION child{};
         if (UpdateProcThreadAttribute(startup.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
                 handles, sizeof(handles), nullptr, nullptr) &&
+            UpdateProcThreadAttribute(startup.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST,
+                &childJob_, sizeof(childJob_), nullptr, nullptr) &&
             CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, TRUE,
                 EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | flags, nullptr, directory.c_str(), &startup.StartupInfo, &child)) {
             CloseHandle(child.hThread);
@@ -276,6 +292,7 @@ MidiModuleHost::~MidiModuleHost() {
         WaitForSingleObject(process_, 3000); // Child retains its own mapping until it exits.
         closeProcess();
     }
+    if (childJob_) CloseHandle(childJob_);
     if (channel_ && &AudioTimebase::Shared() == &channel_->clock) AudioTimebase::BindShared(nullptr);
     if (channel_) UnmapViewOfFile(channel_);
     for (auto handle : {mapping_, request_, response_, updates_, changed_}) if (handle) CloseHandle(handle);

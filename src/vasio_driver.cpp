@@ -494,6 +494,7 @@ void VASIODriver::callbackLoop() noexcept {
     }
     const bool fallbackPriority = !criticalPriority &&
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) != FALSE;
+    transport_->ReportWorkerPriority(criticalPriority, fallbackPriority);
     long bufferIndex = 0;
     std::uint32_t stageCallbackNumber = 0;
     bool formatChanged = false;
@@ -526,6 +527,7 @@ void VASIODriver::callbackLoop() noexcept {
             }
         }
         while (running_.load() && transport_->ClientInputAvailable() >= static_cast<std::uint32_t>(bufferFrames_)) {
+            transport_->MarkWorkerObservation();
             if (transport_->SampleRate() != static_cast<std::uint32_t>(sampleRate_) ||
                 transport_->BlockFrames() != static_cast<std::uint32_t>(bufferFrames_) ||
                 announcedChannelsChanged()) {
@@ -575,10 +577,13 @@ void VASIODriver::callbackLoop() noexcept {
                 splitSamplePosition(position, &timeInfo.timeInfo.samplePosition);
                 splitTimestamp(queryPerformanceNanoseconds(), &timeInfo.timeInfo.systemTime);
                 timeInfo.timeInfo.flags = kSystemTimeValid | kSamplePositionValid;
+                if (planar) transport_->MarkCallbackEntry();
                 callbacks_->bufferSwitchTimeInfo(&timeInfo, bufferIndex, directProcess);
             } else if (callbacks_->bufferSwitch) {
+                if (planar) transport_->MarkCallbackEntry();
                 callbacks_->bufferSwitch(bufferIndex, directProcess);
             }
+            if (planar) transport_->MarkCallbackExit();
             if (measureStage) {
                 QueryPerformanceCounter(&callbackEnd);
                 if (!planar) QueryPerformanceCounter(&copyStart);

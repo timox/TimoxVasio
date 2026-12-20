@@ -574,7 +574,7 @@
               { "$ref": "#/components/schemas/Event" }
             ]
           },
-          "commands": ["engine.start", "engine.stop", "configuration.apply", "audio.correlation.start", "audio.correlation.stop", "wasapi.output.test", "audio.testSignal.start", "audio.testSignal.stop", "audio.recording.start", "audio.recording.stop", "client.routing.publish", "client.port.rename", "performance.measurements.set", "pwar.client.start", "pwar.client.stop"],
+          "commands": ["engine.start", "engine.stop", "configuration.apply", "audio.correlation.start", "audio.correlation.stop", "wasapi.output.test", "audio.testSignal.start", "audio.testSignal.stop", "audio.recording.start", "audio.recording.stop", "client.routing.publish", "client.port.rename", "asio.sync.set", "performance.measurements.set", "pwar.client.start", "pwar.client.stop"],
           "events": ["engine.status", "devices.changed", "clients.activity", "audio.performance", "routes.changed", "routes.contested", "audio.meter", "audio.stereoPairs.changed", "audio.correlation", "audio.testSignal.changed", "audio.recording.changed", "client.routing.changed", "pwar.client.status", "connection.recovery.changed", "engine.error"]
         }
       }

@@ -1,4 +1,5 @@
 #include "audio_routing_runtime.h"
+#include "asio_sync_budget.h"
 #include "wasapi_master.h"
 #include "spsc_audio_ring.h"
 #include "native_audio_backend.h"
@@ -418,6 +419,40 @@ std::unique_ptr<AudioRoutingRuntime> AudioRoutingRuntime::Create(AudioRoutingLay
         }
         runtime->meterBindings_.push_back(std::move(binding));
     }
+    // This prototype is a single dependency barrier. Reject feedback and
+    // virtual chains, which would need a topological scheduler.
+    wchar_t opt[2]{};
+    const auto mode = AudioClientMapping::requestedMode.load();
+    const bool selected = mode == AudioClientMapping::Mode::Sync;
+    const bool multi = selected || (GetEnvironmentVariableW(L"TIMOX_TEST_MULTI", opt, 2) == 1 && opt[0] == L'1');
+    if (layout.physicalAsioClock && !runtime->clients_.empty() &&
+        runtime->clients_.size() <= (multi ? 4u : 1u) &&
+        layout.clients.size() == runtime->clients_.size() &&
+        AudioClientMapping::SyncRequested(mode)) {
+
+        const bool simple = std::all_of(layout.routes.begin(), layout.routes.end(), [](const AudioRoute& r) {
+            return r.sourceEndpointId.rfind("virtual:", 0) != 0 ||
+                   r.destinationEndpointId.rfind("virtual:", 0) != 0;
+        });
+        LARGE_INTEGER hz{};
+        if (simple && std::all_of(runtime->clients_.begin(), runtime->clients_.end(), [&](const auto& c) {
+                return c.client.mapping->PlaneFrames() == layout.bufferFrames &&
+                    (multi || c.inputStride) && c.outputStride && c.inputStride <= 8 && c.outputStride <= 8;
+            }) &&
+            QueryPerformanceFrequency(&hz)) {
+            // Absolute cutoff from Process entry, including the first graph pass.
+            runtime->syncBudgetTicks_ = asioSyncBudget(hz.QuadPart, layout.bufferFrames, layout.sampleRate);
+            runtime->syncInputs_.resize(actualEndpointCount);
+            runtime->syncOutputs_.resize(actualEndpointCount);
+            // Capture is available before the client turn. Mix bridge renders
+            // once alongside physical outputs, including on a client timeout.
+            for (const auto& bridge : runtime->bridges_)
+                for (std::size_t channel = 0; channel < bridge.renderPlanes.size(); ++channel) {
+                    const auto index = bridge.endpointBase + channel;
+                    runtime->syncOutputs_[index] = runtime->destinationSamples_.data() + index * layout.bufferFrames;
+                }
+        }
+    }
     return runtime;
 }
 
@@ -511,6 +546,75 @@ AudioCorrelationSnapshot AudioRoutingRuntime::ReadCorrelation() const noexcept {
         correlationValue_.load(std::memory_order_relaxed)};
 }
 
+void AudioRoutingRuntime::ProcessSynchronous(LONG64 start, bool precleared) noexcept {
+    for (auto& c : clients_)
+        for (auto endpoint : c.inputEndpointIndices)
+            if (endpoint != static_cast<std::size_t>(-1))
+                syncInputs_[endpoint] = destinationBlocks_[endpoint];
+    graph_->Process(sourceBlocks_.data(), syncInputs_.data(), bufferFrames_);
+    // Wake every independent host before waiting. One deadline for the entire graph.
+    for (auto& c : clients_) {
+        auto& mapping = *c.client.mapping;
+        const auto turn = c.turn;
+        if (turn.input < 0 || !mapping.EngineAttached() || mapping.AudioEpoch() != mapping.PublishedAudioEpoch()) {
+            c.turn = {};
+            continue;
+        }
+        for (unsigned i = 0; i < c.inputStride; ++i) {
+            auto* plane = mapping.Plane(true, turn.input, i);
+            const auto endpoint = c.inputEndpointIndices[i];
+            if (endpoint != static_cast<std::size_t>(-1))
+                std::copy_n(syncInputs_[endpoint], bufferFrames_, plane);
+            else std::fill_n(plane, bufferFrames_, 0.f);
+        }
+        mapping.PublishInputs(turn, start);
+    }
+    // Check every pending client before yielding. A slow first host must
+    // never consume the observation window of a faster one.
+    using Poll = AudioClientMapping::Poll;
+    auto* window = AsioCallbackWindow::current;
+    const LONG64 reference = start + syncBudgetTicks_;
+    const LONG64 deadline = window ? window->deadline(reference) : reference;
+    unsigned pending = 0;
+    for (auto& c : clients_) {
+        c.awaiting = c.turn.input >= 0;
+        if (c.awaiting) ++pending;
+    }
+    while (pending) {
+        bool yield = false;
+        for (auto& c : clients_) {
+            if (!c.awaiting) continue;
+            auto& mapping = *c.client.mapping;
+            const auto result = mapping.PollSynchronousTurn(c.turn, deadline, yield);
+            if (result == Poll::Pending) continue;
+            c.awaiting = false;
+            --pending;
+            if (window) mapping.RecordSyncDeadline(start, deadline, reference, result);
+            if (result != Poll::Ready) continue;
+            for (unsigned i = 0; i < c.outputStride; ++i) {
+                const auto endpoint = c.outputEndpointIndices[i];
+                if (endpoint != static_cast<std::size_t>(-1))
+                    sourceBlocks_[endpoint] = mapping.Plane(false, c.turn.input, i);
+            }
+        }
+        if (pending) {
+            if (yield) SwitchToThread();
+            else YieldProcessor();
+        }
+    }
+    if (window) {
+        LARGE_INTEGER decision{};
+        if (QueryPerformanceCounter(&decision)) window->decided = decision.QuadPart;
+    }
+    for (long i = 0; i < physicalOutputChannels_; ++i)
+        syncOutputs_[physicalOutputBase_ + i] = destinationBlocks_[physicalOutputBase_ + i];
+    graph_->Process(sourceBlocks_.data(), syncOutputs_.data(), bufferFrames_, precleared);
+    for (auto& c : clients_) {
+        if (c.turn.input >= 0) c.client.mapping->MarkRenderEnd();
+        c.turn = {};
+    }
+}
+
 void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* const* physicalOutputs,
                                   std::uint32_t frames, bool physicalOutputsPrecleared) noexcept {
     if (frames != bufferFrames_ || !graph_) {
@@ -524,7 +628,7 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
     const bool sampleStages = stageMeasurementsEnabled_.load(std::memory_order_relaxed) &&
         (++stageSampleIndex_ % 16u == 0);
     LARGE_INTEGER readStart{};
-    if (sampleStages) QueryPerformanceCounter(&readStart);
+    if (sampleStages || syncBudgetTicks_) QueryPerformanceCounter(&readStart);
     bool observedClient = false;
 
     std::fill(sourceBlocks_.begin(), sourceBlocks_.end(), nullptr);
@@ -542,6 +646,8 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
             mapping.AudioEpoch() == mapping.PublishedAudioEpoch();
         if (mapping.PlaneFrames()) {
             client.turn = {};
+            if (attached && currentGeneration)
+                mapping.AnnounceSynchronousTurn(syncBudgetTicks_ != 0);
             if (attached && currentGeneration && mapping.PlaneFrames() == frames) {
                 observedClient = true;
                 client.turn = mapping.BeginEngineTurn();
@@ -552,14 +658,14 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
             for (std::uint32_t slot = 0; slot < client.outputStride; ++slot) {
                 const auto endpoint = client.outputEndpointIndices[slot];
                 if (endpoint != static_cast<std::size_t>(-1))
-                    sourceBlocks_[endpoint] = client.turn.output >= 0
+                    sourceBlocks_[endpoint] = !syncBudgetTicks_ && client.turn.output >= 0
                         ? mapping.Plane(false, client.turn.output, slot) : client.clientOutput.data();
             }
             // The input mix remains observable by meters and recording even
             // when the application cannot take ownership of another block.
             for (std::uint32_t slot = 0; slot < client.inputStride; ++slot) {
                 const auto endpoint = client.inputEndpointIndices[slot];
-                auto* plane = client.turn.input >= 0 ? mapping.Plane(true, client.turn.input, slot) : nullptr;
+                auto* plane = !syncBudgetTicks_ && client.turn.input >= 0 ? mapping.Plane(true, client.turn.input, slot) : nullptr;
                 if (endpoint != static_cast<std::size_t>(-1))
                     destinationBlocks_[endpoint] = plane ? plane : destinationSamples_.data() + endpoint * bufferFrames_;
                 else if (plane)
@@ -636,8 +742,8 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
     LARGE_INTEGER routingStart = readEnd;
     if (sampleStages && !bridges_.empty()) QueryPerformanceCounter(&routingStart);
 
-    graph_->Process(sourceBlocks_.data(), destinationBlocks_.data(), frames,
-        physicalOutputsPrecleared);
+    if (syncBudgetTicks_) ProcessSynchronous(readStart.QuadPart, physicalOutputsPrecleared);
+    else graph_->Process(sourceBlocks_.data(), destinationBlocks_.data(), frames, physicalOutputsPrecleared);
     if (sampleStages) {
         LARGE_INTEGER routingEnd{};
         QueryPerformanceCounter(&routingEnd);

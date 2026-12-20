@@ -716,7 +716,7 @@ struct ControlApiServer::Impl {
             for (auto& client : driver["clients"]) {
                 client.erase("processCpuPercent");
                 client.erase("processCpuWindowMs");
-                for (const char* counter : {"callbackCount", "successfulExchangeCount", "exchangedFrames", "lastCallbackAgeMs"})
+                for (const char* counter : {"callbackCount", "successfulExchangeCount", "exchangedFrames", "lastCallbackAgeMs", "syncTurns"})
                     client["activity"].erase(counter);
             }
         return devices.dump();
@@ -1228,6 +1228,37 @@ struct ControlApiServer::Impl {
                 {"requestedSampleRate", activityAvailable ? Json(clientStatus.requestedSampleRate) : Json(nullptr)},
                 {"requestedBufferFrames", activityAvailable ? Json(clientStatus.requestedBufferFrames) : Json(nullptr)}
             };
+            using Sync = AudioClientMapping::SyncResult;
+            const auto& m = *client.mapping;
+            if (m.AudioEpoch()) {
+                activity["syncTurns"] = {
+                    {"workerPriority", m.WorkerPriority()},
+                    {"ready", m.SyncCount(Sync::Ready)},
+                    {"noEntryObserved", m.SyncCount(Sync::BeforeCallback)},
+                    {"enteredWithoutReturn", m.SyncCount(Sync::InCallback)},
+                    {"observedLate", m.SyncCount(Sync::ObservedLate)},
+                    {"invalidated", m.SyncCount(Sync::Invalidated)}};
+                LARGE_INTEGER hz{};
+                if (QueryPerformanceFrequency(&hz)) {
+                    auto& turns = activity["syncTurns"];
+                    turns["active"] = m.SynchronousTurnActive();
+                    turns["epoch"] = m.AudioEpoch();
+                    turns["missedInputs"] = m.ClientInputOverruns();
+                    turns["missedOutputs"] = m.ClientOutputUnderruns();
+                    turns["qpcHz"] = hz.QuadPart;
+                    const auto& d = m.DeadlineMeasurements();
+                    turns["deadlineTurns"] = d.turns.load();
+                    turns["deadlineTicks"] = d.ticks.load();
+                    turns["shortenedTurns"] = d.shortened.load();
+                    turns["readyAfterReference"] = d.readyAfterReference.load();
+                    for (unsigned i = 0; i < static_cast<unsigned>(AudioClientMapping::Phase::Count); ++i) {
+                        const auto& phase = m.Timing(static_cast<AudioClientMapping::Phase>(i));
+                        turns["phases"][AudioClientMapping::phaseNames[i]] = {
+                            {"samples", phase.samples.load()}, {"ticks", phase.ticks.load()},
+                            {"crossed", phase.crossed.load()}};
+                    }
+                }
+            }
             clientArray.push_back({{"pid", client.info.processId},
                 {"processName", utf8(client.info.processName)},
                 {"processStart", std::to_string(client.mapping->ProcessCreationTime())},
@@ -1512,6 +1543,7 @@ struct ControlApiServer::Impl {
             {"routeEndpoints", std::move(routeEndpoints)},
             {"engine", {{"state", driverNotResponding ? std::string("error") : state.state}, {"version", TIMOX_ENGINE_VERSION},
                          {"revision", TIMOX_ENGINE_REVISION}, {"clockSource", clockSourceJson(state)},
+                         {"asioSyncRequested", AudioClientMapping::SyncRequested(AudioClientMapping::requestedMode.load())},
                          {"clockCapabilities", clockCapabilitiesJson(state)}, {"physicalDriverId", std::move(physicalId)},
                          {"sampleRate", std::move(sampleRate)}, {"bufferFrames", std::move(bufferFrames)},
                          {"lastError", std::move(lastError)}}},
@@ -1974,6 +2006,15 @@ struct ControlApiServer::Impl {
                 return errorEnvelope(id, "PWAR_CLIENT_STOP_FAILED", error, "stop");
             diagnostics.Write(EngineDiagnostics::Level::Info, "pwar-client", "Supervised PWAR ASIO client stopped");
             return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}, {"client", pwarClient.Snapshot()}}}};
+        }
+        if (request["command"] == "asio.sync.set") {
+            if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object() ||
+                request["payload"].size() != 1 || !request["payload"].contains("enabled") ||
+                !request["payload"]["enabled"].is_boolean())
+                return errorEnvelope(id, "INVALID_COMMAND", "Expected payload.enabled boolean", "validate");
+            if (!clients.SelectSync(request["payload"]["enabled"].get<bool>()))
+                return errorEnvelope(id, "ENGINE_CLIENTS_CONNECTED", "Close ASIO applications before changing mode.", "apply");
+            return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
         }
         if (request["command"] == "performance.measurements.set") {
             if (request.size() != 3 || !request.contains("payload") ||

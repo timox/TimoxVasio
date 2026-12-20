@@ -122,6 +122,9 @@ test('virtual sound card shows a Windows block whose microphone accepts a graph 
             .toEqual(['native:windows:input:1', 'native:windows:input:2']);
         expect(node.textContent).toContain('→ Micro des applis L');
         expect(node.textContent).toContain('Son des applis L');
+        await chooseContextAction(node, 'TimoxVasio virtual sound card…');
+        const cardDialog = getByRole(document.body, 'dialog', { name: 'TimoxVasio virtual sound card' });
+        await act(async () => Simulate.click(button(cardDialog, 'Close')));
         expect([...node.querySelectorAll('.patchbay-port-heading')].map(item => item.textContent))
             .toEqual(['Sorties vers Windows', 'Entrées depuis Windows']);
         await chooseContextAction(getByRole(container, 'region', { name: 'Graphical connections' }), 'Add signal generator');
@@ -425,6 +428,16 @@ test('API 1.1 bridges create, edit, disable and remove through context actions a
     });
     const bridge = { id: 'desk', kind: 'capture', endpointId: 'mic-device', enabled: false, bufferDuration100ns: 0 };
     const route = { id: 'saved', sourceEndpointId: 'wasapi:desk:input:1', destinationEndpointId: 'virtual:TimoxVasio:42@4200:input:1', gainDb: 0, mute: false };
+    for (const enabled of [true, false]) {
+        await withClockApp({ ...initial, configuredWasapiBridges: [{ ...bridge, enabled }], configuredRoutes: [route] }, async container => {
+            await act(async () => Simulate.click(sectionButton(container, 'Routing')));
+            await chooseContextAction(container.querySelector('[data-node-key="wasapi:desk"]'), 'Remove Windows audio bridge…');
+            await act(async () => Simulate.click(button(document.body, enabled ? 'Disable and keep connections' : 'Enable and keep connections')));
+            expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({
+                wasapiBridges: [{ ...bridge, enabled: !enabled }], routes: [route]
+            }));
+        });
+    }
     await withClockApp({ ...initial, configuredWasapiBridges: [bridge], configuredRoutes: [route] }, async container => {
         await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         await chooseContextAction(container.querySelector('[data-node-key="wasapi:desk"]'), 'Remove Windows audio bridge…');

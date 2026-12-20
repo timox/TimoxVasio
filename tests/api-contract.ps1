@@ -159,6 +159,7 @@ $fixtures = @(
     @{ name = 'diagnose named driver command'; value = @{ id = 'request-diagnose-named'; command = 'driver.diagnose'; payload = @{ driverId = '{C0E4A803-D72F-4B6E-89B1-903E90F1F71B}' } } },
     @{ name = 'start correlation command'; value = @{ id = 'request-correlation-start'; command = 'audio.correlation.start'; payload = @{ stereoPairId = 'stereo:TimoxVasio:42:output:1-2' } } },
     @{ name = 'stop correlation command'; value = @{ id = 'request-correlation-stop'; command = 'audio.correlation.stop' } },
+    @{ name = 'select ASIO transport'; value = @{ id = 'request-sync'; command = 'asio.sync.set'; payload = @{ enabled = $true } } },
     @{ name = 'set performance measurements command'; value = @{ id = 'request-performance'; command = 'performance.measurements.set'; payload = @{ enabled = $true } } },
     @{ name = 'success response'; value = @{ id = 'request-1'; success = $true; result = @{ accepted = $true } } },
     @{ name = 'error response'; value = @{ id = 'request-1'; success = $false; error = @{ code = 'INVALID_CONFIGURATION'; message = 'Invalid route' } } },

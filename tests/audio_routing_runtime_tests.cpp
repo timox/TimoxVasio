@@ -1,4 +1,5 @@
 #include "audio_routing_runtime.h"
+#include "asio_deadline_test.h"
 
 #include <windows.h>
 
@@ -164,10 +165,52 @@ static bool TestClientPipeline(std::uint32_t frames) {
 }
 
 #include "asio_plane_roundtrip.h"
+#include "soak_hosts.h"
+#include "asio_playback_stop.h"
 
 int main(int argc, char** argv) {
     const bool benchmark = argc == 2 && std::string(argv[1]) == "--planes";
     if (!SetEnvironmentVariableW(L"TIMOX_ASIO_PLANES", L"1")) return 31;
+    if (argc==2 && std::string(argv[1])=="--multi") {
+        if (!testAdaptiveDeadline()) return 44;
+        SetEnvironmentVariableW(L"TIMOX_ASIO_PLANES", nullptr);
+        AudioClientMapping::requestedMode.store(AudioClientMapping::Mode::Sync);
+        for (unsigned n : {128u,256u}) for(unsigned c : {2u,3u,4u}) if(!soakHosts(n,c)) return 42;
+        if (!soakHosts(256, 2, true)) return 43;
+        if (!soakHosts(256, 2, false, true)) return 45;
+        if (!playbackStopRegression()) return 46;
+        return 0;
+    }
+    if (argc == 2 && std::string(argv[1]) == "--contention") {
+        DWORD_PTR mask{}, system{};
+        // Force competition for a single logical CPU only in this test process.
+        if (!GetProcessAffinityMask(GetCurrentProcess(), &mask, &system) || !mask ||
+            !SetProcessAffinityMask(GetCurrentProcess(), mask & (~mask + 1)) ||
+            !SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST)) return 38;
+        SetEnvironmentVariableW(L"TIMOX_TEST_SHARED_CPU", L"1");
+        SetEnvironmentVariableW(L"TIMOX_ASIO_SYNC", L"1");
+        for (bool spin : {true, false}) {
+            SetEnvironmentVariableW(L"TIMOX_ASIO_SPIN_ONLY", spin ? L"1" : nullptr);
+            std::printf("Contention spin-only=%d\n", spin);
+            if (!planeRoundTrip(256, 1, true, false, true, true)) return 39;
+        }
+        return 0;
+    }
+    if (argc == 2 && std::string(argv[1]) == "--sync") {
+        SetEnvironmentVariableW(L"TIMOX_ASIO_SYNC", L"1");
+        if (!syncBridgeTimeout()) return 37;
+        for (unsigned n : {128u, 256u, 512u})
+            for (unsigned channels : {1u, 2u})
+                for (bool sync : {false,true}) {
+                    SetEnvironmentVariableW(L"TIMOX_ASIO_SYNC", sync ? L"1" : nullptr);
+                    if (!planeRoundTrip(n, channels, true, false, true, sync)) return 35;
+                }
+        return 0;
+    }
+    // A non-ASIO clock must retain its normal pipeline even with the opt-in.
+    SetEnvironmentVariableW(L"TIMOX_ASIO_SYNC", L"1");
+    if (!planeRoundTrip(256, 2, true, false)) return 36;
+    SetEnvironmentVariableW(L"TIMOX_ASIO_SYNC", nullptr);
     for (unsigned pass = 0; pass < (benchmark ? 4u : 1u); ++pass)
         for (unsigned n : {128u, 256u, 512u})
             for (unsigned channels : {2u, 8u})

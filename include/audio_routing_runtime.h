@@ -46,6 +46,7 @@ struct AudioRoutingLayout {
     std::vector<AudioRoute> routes;
     std::vector<WasapiRoutingBinding> wasapiBindings;
     std::vector<NativeRoutingBinding> nativeBindings;
+    bool physicalAsioClock = false;
 };
 
 // All vectors and the immutable graph are built off the audio thread. Process()
@@ -103,6 +104,7 @@ private:
         std::vector<std::size_t> inputEndpointIndices;
         std::vector<std::size_t> outputEndpointIndices;
         AudioClientMapping::PlaneTurn turn;
+        bool awaiting = false;
         std::vector<float> clientOutput;
         std::vector<float> clientInput;
     };
@@ -141,6 +143,9 @@ private:
     std::vector<float> destinationSamples_;
     std::vector<const float*> sourceBlocks_;
     std::vector<float*> destinationBlocks_;
+    LONG64 syncBudgetTicks_ = 0;
+    std::vector<float*> syncInputs_, syncOutputs_;
+    void ProcessSynchronous(LONG64 start, bool precleared) noexcept;
     std::size_t testSignalEndpointIndex_ = static_cast<std::size_t>(-1);
     std::vector<float> testSignalSine_;
     std::atomic<bool> testSignalActive_{false};

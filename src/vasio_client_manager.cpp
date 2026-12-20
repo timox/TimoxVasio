@@ -123,6 +123,14 @@ std::vector<VasioClientSnapshot> VasioClientManager::GetClientSnapshots() const 
     return result;
 }
 
+bool VasioClientManager::SelectSync(bool enabled) {
+    // Serialize with attachment. Hosts retain their chosen ASIO buffers until closed.
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (shutdownReserved_ || !clients_.empty()) return false;
+    AudioClientMapping::requestedMode.store(enabled ? AudioClientMapping::Mode::Sync : AudioClientMapping::Mode::Async);
+    return true;
+}
+
 bool VasioClientManager::TryReserveShutdown() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (shutdownReserved_ || !clients_.empty()) return false;

@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -11,6 +12,15 @@
 // Private data plane shared by a VASIO client and its routing engine.
 class AudioClientMapping final {
 public:
+    // Engine process only. Does not change the DLL or shared memory ABI.
+    enum class Mode { Startup, Async, Sync };
+    inline static std::atomic<Mode> requestedMode{Mode::Startup};
+    static bool SyncRequested(Mode mode) noexcept {
+        if (mode != Mode::Startup) return mode == Mode::Sync;
+        wchar_t value[2]{};
+        return GetEnvironmentVariableW(L"TIMOX_ASIO_PLANES", value, 2) == 1 && value[0] == L'1' &&
+               GetEnvironmentVariableW(L"TIMOX_ASIO_SYNC", value, 2) == 1 && value[0] == L'1';
+    }
     static constexpr std::uint32_t kChannelCount = 256;
     static constexpr std::uint32_t kRingCapacityFrames = 16384;
     static constexpr std::size_t kChannelMaskWords = kChannelCount / 64;
@@ -97,8 +107,47 @@ public:
         int input = -1, output = -1;
         LONG64 generation = 0;
     };
+    void AnnounceSynchronousTurn(bool enabled) noexcept;
+    enum class Poll { Pending, Ready, Missed };
+    Poll PollSynchronousTurn(PlaneTurn turn, LONG64 deadline, bool& yield) noexcept;
+    bool FinishSynchronousTurn(PlaneTurn turn, LONG64 deadline) noexcept;
+    // Engine-local counters only. No changes to the mapped driver layout.
+    struct DeadlineStats {
+        std::atomic<std::uint64_t> turns{0}, ticks{0}, shortened{0}, readyAfterReference{0};
+    };
+    const DeadlineStats& DeadlineMeasurements() const noexcept { return deadlines_; }
+    void RecordSyncDeadline(LONG64 start, LONG64 end, LONG64 reference, Poll result) noexcept {
+        deadlines_.ticks.fetch_add(end > start ? end - start : 0, std::memory_order_relaxed);
+        if (end < reference) deadlines_.shortened.fetch_add(1, std::memory_order_relaxed);
+        if (result == Poll::Ready && timing_.observed >= reference)
+            deadlines_.readyAfterReference.fetch_add(1, std::memory_order_relaxed);
+        deadlines_.turns.fetch_add(1, std::memory_order_relaxed);
+    }
+    void ReportWorkerPriority(bool critical, bool fallback) noexcept;
+    const char* WorkerPriority() const noexcept;
+    bool SynchronousTurnActive() const noexcept;
+    void MarkWorkerObservation() noexcept;
+    void MarkCallbackExit() noexcept;
+    // QPC intervals are accumulated by the engine on the following turn,
+    // including the eventual completion of an expired callback.
+    enum class Phase : unsigned { Prepare, Dispatch, Driver, Host, Return, Observe, Signal, Render, Count };
+    struct PhaseCounters {
+        std::atomic<std::uint64_t> samples{0}, ticks{0}, crossed{0};
+    };
+    static constexpr const char* phaseNames[] = {
+        "prepare", "dispatch", "driver", "host", "return", "observe", "signal", "render"
+    };
+    const PhaseCounters& Timing(Phase phase) const noexcept {
+        return phases_[static_cast<unsigned>(phase)];
+    }
+    void MarkRenderEnd() noexcept;
+    void MarkCallbackEntry() noexcept;
+    enum class SyncResult : unsigned { Ready, BeforeCallback, InCallback, ObservedLate, Invalidated, Count };
+    std::uint64_t SyncCount(SyncResult result) const noexcept {
+        return syncCounts_[static_cast<unsigned>(result)].load(std::memory_order_relaxed);
+    }
     PlaneTurn BeginEngineTurn() noexcept;
-    void PublishInputs(PlaneTurn turn) noexcept;
+    void PublishInputs(PlaneTurn turn, LONG64 graphStart = 0) noexcept;
     int ClientBufferIndex() const noexcept;
     void CompleteClientTurn(std::uint64_t callbackTicks = 0) noexcept;
     bool RetireAudioGeneration() noexcept;
@@ -151,6 +200,16 @@ private:
         volatile LONG64* write, const float* ring, volatile LONG64* underruns,
         std::uint32_t stride) noexcept;
 
+    // Engine-local, reset with the mapping. Never change the shared v10 layout.
+    std::array<std::atomic<std::uint64_t>, static_cast<unsigned>(SyncResult::Count)> syncCounts_{};
+    void CollectTiming(LONG64 issued) noexcept;
+    void RecordPhase(Phase phase, LONG64 a, LONG64 b, LONG64 deadline) noexcept;
+    std::array<PhaseCounters, static_cast<unsigned>(Phase::Count)> phases_{};
+    struct TurnTiming {
+        LONG64 start, issue, signalled, observed, deadline, cursor, handoff;
+    } timing_{};
+    DeadlineStats deadlines_;
+    bool cooperative_ = true;
     HANDLE mapping_ = nullptr;
     HANDLE event_ = nullptr;
     Shared* shared_ = nullptr;

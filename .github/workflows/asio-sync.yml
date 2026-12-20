@@ -1,0 +1,53 @@
+name: ASIO synchronous turn experiment
+on:
+  workflow_dispatch:
+  push:
+    branches: [perf/sync-turn]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - shell: bash
+        run: |
+          git rev-parse --show-toplevel
+          git status
+          cmake -S . -B build -A x64 -DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF
+          cmake --build build --config Release --target AudioRoutingRuntimeTests AudioRoutingHotSwapTests WasapiRoutingRuntimeTests ApplicationProfilesApiTests ssl-rtl --parallel 3
+          build/Release/ssl-rtl.exe selftest
+          build/Release/AudioRoutingRuntimeTests.exe
+          build/Release/AudioRoutingHotSwapTests.exe
+          cmake -S . -B native -A x64 -DVASIO_BUILD_NATIVE_TRANSPORT_TESTS_ONLY=ON
+          cmake --build native --config Release --target NativeAudioRoutingTests --parallel 3
+          native/Release/NativeAudioRoutingTests.exe
+          build/Release/WasapiRoutingRuntimeTests.exe
+          build/Release/AudioRoutingRuntimeTests.exe --multi
+          build/Release/ApplicationProfilesApiTests.exe
+          build/Release/AudioRoutingRuntimeTests.exe --sync
+          build/Release/AudioRoutingRuntimeTests.exe --contention
+      - shell: bash
+        run: |
+          cmake -S . -B driver -A x64 -DVASIO_BUILD_DRIVERS=ON
+          cmake --build driver --config Release --target TimoxVasio DriverAudioProbe --parallel 3
+          TIMOX_ASIO_PLANES=1 driver/Release/DriverAudioProbe.exe --dll "$PWD/driver/Release/TimoxVasio.dll" --id 1 --stereo
+          TIMOX_ASIO_PLANES=1 driver/Release/DriverAudioProbe.exe --dll "$PWD/driver/Release/TimoxVasio.dll" --id 1 --response
+          for spin in 1 0; do
+            echo "shared CPU spin-only=$spin"
+            TIMOX_TEST_SHARED_CPU=1 TIMOX_ASIO_SPIN_ONLY=$spin TIMOX_ASIO_PLANES=1 driver/Release/DriverAudioProbe.exe --dll "$PWD/driver/Release/TimoxVasio.dll" --id 1 --response
+          done
+          mkdir response
+          cp driver/Release/{TimoxVasio.dll,DriverAudioProbe.exe} tests/Response.cmd LICENSE response/
+          cp --parents asiosdk/LICENSE.txt response/
+          cd response
+          echo "$GITHUB_SHA" > source.txt
+          sha256sum *.dll *.exe > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TimoxVasio-DLL-response
+          path: response/

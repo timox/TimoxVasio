@@ -36,6 +36,7 @@ export const engineClient = {
     testWasapiOutput: driverId => window.vasio.testWasapiOutput(driverId),
     diagnoseDriver: driverId => window.vasio.diagnoseDriver(driverId),
     restartEngine: () => window.vasio.restartEngine(),
+    setAsioSync: enabled => window.vasio.setAsioSync(enabled),
     setPerformanceMeasurements: enabled => window.vasio.setPerformanceMeasurements(enabled),
     startTestSignal: () => window.vasio.startTestSignal(),
     stopTestSignal: () => window.vasio.stopTestSignal(),
