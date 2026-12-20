@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>TimoxVasio · Mesure SSL 12</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:4vw;max-width:980px;color:#162c45;background:#f2f6f9;font:16px/1.5 system-ui}
+header{color:#006768;font-weight:700;letter-spacing:.08em}h1{font-size:clamp(25px,4vw,36px);line-height:1.2}
+section{padding:24px;background:white;border-radius:15px;margin:18px 0;border:1px solid #dfe7ee}
+input{max-width:100%}input::file-selector-button{background:#154069;color:white;border:0;border-radius:8px;padding:12px 16px;cursor:pointer}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:8px 0;border-bottom:1px solid #e3eaf0}
+th:first-child,td:first-child{text-align:left}h2{font-size:20px;margin-top:0}p{margin:10px 0}
+.bar{background:#e8eef3;height:16px;border-radius:8px;overflow:hidden;margin:5px 0 16px}
+i{display:block;height:100%;background:#345d8b}#syncBar{background:#00867c}
+small{color:#455c71}.ok{color:#00685b}.warn{color:#993101}b{float:right}#msg{font-weight:650}
+</style>
+<header>SSL 12  /  48 kHz  /  256 TRAMES</header>
+<h1>Le mode synchrone tient-il le rythme ?</h1>
+<section>
+<label for="files">Sélectionne les deux fichiers JSON produits par Mesure.cmd, un A et un S.</label>
+<p><input id="files" type="file" multiple accept=".json"></p>
+<small>Lecture locale. Garde le même réglage Safe Mode et les mêmes câbles pour les deux essais.</small>
+<p role="status" id="msg"></p>
+</section>
+<main hidden id="results">
+<section><h2>Aller-retour physique médian</h2>
+Asynchrone <b id="a"></b><div class="bar"><i id="asyncBar"></i></div>
+Synchrone <b id="s"></b><div class="bar"><i id="syncBar"></i></div>
+<p id="diff"></p>
+<table><thead><tr><th>Mesure</th><th>A</th><th>S</th></tr></thead><tbody id="metrics"></tbody></table>
+<small>La médiane porte uniquement sur les impulsions valides. Une sortie manquée correspond à un bloc. Une impulsion peut couvrir plusieurs blocs.</small>
+</section>
+<section><h2>Diagnostic du moteur en mode S</h2><p id="priority"></p>
+<table><tbody id="turns"></tbody></table>
+<small>Les compteurs encadrent la capture avec quelques cycles supplémentaires. Ils indiquent ce que le moteur a observé. Ils ne mesurent pas la durée d’une interruption Windows.</small>
+</section>
+</main>
+<script>
+const el=id=>document.getElementById(id)
+const ms=n=>(n/48).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})+' ms'
+const integer=n=>Number.isSafeInteger(n)&&n>=0
+function read(d){
+ if(d.error)throw Error('Essai interrompu. '+String(d.error).slice(0,200))
+ const r=d.runs?.[0]
+ if(d.runs?.length!==1||!r||!['async','sync'].includes(d.requested)||r.transport!==d.requested||
+    r.driver!=='TimoxVasio'||r.sampleRate!==48000||r.bufferFrames!==256||
+    !Array.isArray(r.pulses)||r.pulses.length!==12||![r.missedInputs,r.missedOutputs,r.reportedFrames].every(integer))
+    throw Error('Rapport incompatible. Utilise les fichiers A et S à 48 kHz et 256 trames.')
+ const good=r.pulses.filter(p=>p?.valid===true).map(p=>p.frames).sort((a,b)=>a-b)
+ const n=good.length
+ if(n!==r.valid||n<10||!good.every(integer))throw Error('Nombre insuffisant ou incohérent d’impulsions valides.')
+ const median=(good[Math.floor((n-1)/2)]+good[Math.floor(n/2)])/2
+ if(median!==r.medianFrames)throw Error('Médiane incohérente.')
+ return {d,r,median,clean:n===12&&!r.missedInputs&&!r.missedOutputs&&!d.warning}
+}
+function row(id,values){
+ const tr=el(id).insertRow()
+ for(const v of values)tr.insertCell().textContent=v
+}
+function show(data){
+ const pair=data.map(read)
+ const A=pair.find(x=>x.r.transport==='async'), S=pair.find(x=>x.r.transport==='sync')
+ if(!A||!S)throw Error('Il faut un rapport asynchrone et un rapport synchrone.')
+ if(A.d.engineRevision!==S.d.engineRevision||A.d.engineVersion!==S.d.engineVersion)throw Error('Les deux versions du moteur diffèrent.')
+ const current=S.d.engineVersion==='1.5.19-alpha.3'&&String(S.d.engineRevision).startsWith('79ef5b4c')
+ if(current && ['nativeEnabled','wasapiCount'].some(k=>A.d.diagnostic?.[k]!==S.d.diagnostic?.[k]))throw Error('État de la carte Windows ou nombre de ponts différent entre A et S.')
+ const clean=A.clean&&S.clean
+ el('msg').className=clean&&current?'ok':'warn'
+ el('msg').textContent=(current?'':'Version alpha.3 non confirmée. ')+(clean?'Aucun bloc manqué sur ces deux essais.':'Mesure dégradée. La stabilité reste à vérifier.')
+ const scale=Math.max(A.median,S.median,1)
+ for(const [id,x] of [['a',A],['s',S]]){
+  el(id).textContent=ms(x.median)
+  el(x.r.transport+'Bar').style.width=x.median*100/scale+'%'
+ }
+ const delta=A.median-S.median
+ el('diff').textContent=delta===0?'Médianes identiques.':('En mode S, '+ms(Math.abs(delta))+(delta>0?' de moins':' de plus')+' sur les impulsions valides.')
+ el('metrics').replaceChildren()
+ for(const [name,key] of [['Trames mesurées','medianFrames'],['Trames déclarées','reportedFrames'],['Impulsions valides sur 12','valid'],['Entrées manquées','missedInputs'],['Sorties manquées','missedOutputs']])
+  row('metrics',[name,A.r[key],S.r[key]])
+ const {before,after}=S.d.diagnostic||{}
+ el('turns').replaceChildren()
+ el('priority').textContent='Priorité du thread de la DLL — '+(after?.workerPriority||'inconnue')
+ const fields={ready:'Bloc accepté',noEntryObserved:'Entrée en callback non observée',enteredWithoutReturn:'Callback commencé, retour non observé',observedLate:'Fin visible au contrôle tardif',invalidated:'Tour invalidé'}
+ for(const [key,name] of Object.entries(fields)){
+  const a=before?.[key],b=after?.[key]
+  row('turns',[name,integer(a)&&integer(b)&&b>=a?b-a:'indisponible'])
+ }
+ el('results').hidden=false
+}
+el('files').onchange=async e=>{
+ el('results').hidden=true
+ el('msg').textContent=''
+ try{
+  const files=[...e.target.files]
+  if(files.length!==2||files.some(f=>f.size>1000000))throw Error('Sélectionne deux fichiers JSON de moins de 1 Mo chacun.')
+  show(await Promise.all(files.map(async f=>JSON.parse(await f.text()))))
+ }catch(err){el('msg').className='warn';el('msg').textContent=err.message}
+}
+</script></html>
