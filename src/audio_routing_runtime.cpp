@@ -555,13 +555,15 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
                     sourceBlocks_[endpoint] = client.turn.output >= 0
                         ? mapping.Plane(false, client.turn.output, slot) : client.clientOutput.data();
             }
-            if (client.turn.input >= 0) {
-                for (std::uint32_t slot = 0; slot < client.inputStride; ++slot) {
-                    const auto endpoint = client.inputEndpointIndices[slot];
-                    auto* plane = mapping.Plane(true, client.turn.input, slot);
-                    if (endpoint != static_cast<std::size_t>(-1)) destinationBlocks_[endpoint] = plane;
-                    else std::fill_n(plane, frames, 0.0f);
-                }
+            // The input mix remains observable by meters and recording even
+            // when the application cannot take ownership of another block.
+            for (std::uint32_t slot = 0; slot < client.inputStride; ++slot) {
+                const auto endpoint = client.inputEndpointIndices[slot];
+                auto* plane = client.turn.input >= 0 ? mapping.Plane(true, client.turn.input, slot) : nullptr;
+                if (endpoint != static_cast<std::size_t>(-1))
+                    destinationBlocks_[endpoint] = plane ? plane : destinationSamples_.data() + endpoint * bufferFrames_;
+                else if (plane)
+                    std::fill_n(plane, frames, 0.0f);
             }
             continue;
         }

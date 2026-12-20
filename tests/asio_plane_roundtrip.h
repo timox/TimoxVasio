@@ -105,7 +105,7 @@ static bool planeRoundTrip(unsigned n, unsigned channels, bool direct, bool benc
         const float held = host->Plane(true, index, 0)[0];
         SpscAudioRing recording(2, n);
         std::vector<float> recorded(2 * n);
-        if (!runtime->SetRecordingEndpoints(endpoint + ":output:1", "physical:{loop}:input:1", &recording))
+        if (!runtime->SetRecordingEndpoints(endpoint + ":output:1", endpoint + ":input:1", &recording))
             return false;
         auto recordedSilenceAndInput = [&] {
             if (recording.Read(recorded.data(), n) != n) return false;
