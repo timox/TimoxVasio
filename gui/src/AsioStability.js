@@ -39,8 +39,13 @@ export function snapshot(state, now = performance.now()) {
         driver: e.physicalDriverId, revision: e.revision, health: state.bufferHealth };
 }
 
-export function startTest(base) {
-    return { base, last: base, started: new Date().toISOString(), elapsed: 0, status: 'En cours',
+const mixxxPlan = ['play', 'stop', 'play', 'stop', 'play'].map((action, minute) => ({
+    atMs: minute * 60000, action
+}));
+
+export function startTest(base, guided = false) {
+    return { base, last: base, durationMs: guided ? 300000 : totalMs,
+        plannedMixxxActions: guided ? mixxxPlan : undefined, started: new Date().toISOString(), elapsed: 0, status: 'En cours',
         incidents: false, windowsOverrun: 0, healthEnd: base.health?.windowEndMs ?? null,
         samples: 0, skippedReads: 0, intervals: [], rows: base.clients.map(c => ({
             name: c.name, pid: c.pid, peakCpu: c.cpu, ...Object.fromEntries(counters.map(k => [k, 0])) })) };
@@ -98,7 +103,7 @@ export function advance(test, next) {
     if (fresh) interval.health = next.health;
     return { ...test, ...health, rows, elapsed, last: next, samples: test.samples + 1, incidents,
         intervals: [...test.intervals, interval],
-        status: elapsed < totalMs ? 'En cours' : incidents ? 'Incident détecté' : 'Terminé sans incident détecté' };
+        status: elapsed < test.durationMs ? 'En cours' : incidents ? 'Incident détecté' : 'Terminé sans incident détecté' };
 }
 
 function download(report) {
@@ -145,7 +150,7 @@ export function useStability(visible) {
         else read();
         return () => { cancelled = true; clearTimeout(timer); };
     }, [poll, busy, running]);
-    async function perform(mode) {
+    async function perform(mode, guided = false) {
         setBusy(true);
         ++generation.current;
         setError('');
@@ -153,12 +158,25 @@ export function useStability(visible) {
             if (mode !== undefined) await engineClient.setAsioSync(mode);
             const current = snapshot(await engineClient.getState());
             setLive(current);
-            if (mode === undefined && !current.hint) setReport(startTest(current));
+            if (mode === undefined && !current.hint) setReport(startTest(current, guided));
         } catch (e) { setError(e.message); }
         finally { setBusy(false); }
     }
     return { live, report, busy, error, running, perform,
         stop: () => setReport(old => old?.status === 'En cours' ? interrupted(old, 'Arrêt manuel') : old) };
+}
+
+function MixxxGuide({ elapsed }) {
+    const minute = Math.floor(elapsed / 60);
+    const action = mixxxPlan[minute]?.action;
+    const next = mixxxPlan[minute + 1]?.action;
+    const label = next === 'stop' ? 'STOP' : next === 'play' ? 'LECTURE' : 'Fin automatique';
+    if (!action) return <p>Dernier relevé en cours…</p>;
+    return <div>
+        <strong role="status">{action === 'stop' ? 'Mixxx · STOP sur la platine' : 'Mixxx · LECTURE sur la platine'}</strong>
+        <span> · {label} dans {60 - elapsed % 60} s</span>
+        <p>Garde Mixxx ouvert et Renoise en boucle. Stop à 1 et 3 min, reprise à 2 et 4 min.</p>
+    </div>;
 }
 
 export function StabilityPanel({ model }) {
@@ -180,6 +198,11 @@ export function StabilityPanel({ model }) {
         {!running && !!live?.clients.length && <p className="hint">Pour changer de mode, ferme les applications ASIO. Laisse TimoxVasio ouvert.</p>}
         {!running && !!live?.clients.length && <p>{live.clients.map(c =>
             c.name + ' · ' + (c.active == null ? 'en attente' : c.active ? 'synchrone' : 'asynchrone')).join(' / ')}</p>}
+        {!running && !report && <p>Test Mixxx · Lance les deux lectures avant le départ. Garde Renoise en boucle pendant 5 min.</p>}
+        {running && report.plannedMixxxActions && <MixxxGuide elapsed={elapsed} />}
+        {!running && report?.plannedMixxxActions && <p>Test arrêté. Exporte le rapport JSON avant de recommencer.</p>}
+        {!running && <button type="button" disabled={busy || !live || !!live.hint}
+            onClick={() => perform(undefined, true)}>Démarrer le suivi Mixxx (5 min)</button>}
         {running ? <button type="button" onClick={stop}>Arrêter le test</button> :
             <button type="button" disabled={busy || !live || !!live.hint} onClick={() => perform()}>Démarrer le test de stabilité (30 min)</button>}
         {report && <>

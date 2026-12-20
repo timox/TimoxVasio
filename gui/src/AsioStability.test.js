@@ -120,3 +120,19 @@ test('export intervals separate deadlines and host crossings without duplicating
     expect(report.intervals[1].clients[1].missedOutputs).toBe(0);
     expect(report.rows[0].missedOutputs).toBe(3);
 });
+
+test('guided Mixxx playback uses elapsed time and ends at five minutes even with losses', () => {
+    const run = startTest(snapshot(fixture(), 0), true);
+    expect(run.plannedMixxxActions.map(a => [a.atMs, a.action])).toEqual([
+        [0, 'play'], [60000, 'stop'], [120000, 'play'], [180000, 'stop'], [240000, 'play']
+    ]);
+    let current = run;
+    for (let i = 1; i <= 300; ++i) {
+        const state = fixture(256, true, 2, 1 + Math.round(i * 48000 / 256));
+        state.virtualDrivers[0].clients[0].activity.syncTurns.missedOutputs = 1;
+        expect(current.status).toBe('En cours');
+        current = advance(current, snapshot(state, i * 1000));
+    }
+    expect(current.status).toBe('Incident détecté');
+    expect(current.intervals).toHaveLength(300);
+});
