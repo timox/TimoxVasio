@@ -164,7 +164,7 @@ ASIOError VASIODriver::start() {
     if (!transport_) failure = "TimoxVasio start called before init";
     else if (!transport_->EngineAttached()) failure = "TimoxVasio engine is not attached to this client";
     else if (!transport_->EngineProcessAlive()) failure = "TimoxVasio engine process is not reachable";
-    else if (!callbacks_ || channelBuffers_.empty()) failure = "ASIO buffers and callbacks are not ready";
+    else if (!callbacks_ || (inputPlanes_.empty() && outputPlanes_.empty())) failure = "ASIO buffers and callbacks are not ready";
     if (failure) {
         std::strncpy(error_, failure, sizeof(error_) - 1);
         error_[sizeof(error_) - 1] = '\0';
@@ -252,6 +252,7 @@ ASIOError VASIODriver::getLatencies(long* input, long* output) {
     if (!input || !output) return ASE_InvalidParameter;
     const bool attached = transport_ && transport_->EngineAttached();
     const auto pair = attached ? transport_->AsioLatencies() : 0;
+    lastLatency_.store(pair, std::memory_order_relaxed);
     if (pair) {
         *input = static_cast<long>(pair >> 32);
         *output = static_cast<long>(pair & 0xffffffffu);
@@ -382,7 +383,7 @@ ASIOError VASIODriver::createBuffers(ASIOBufferInfo* infos, long count, long fra
         if (!left || !right) return ASE_NoMemory;
         infos[i].buffers[0] = left.get();
         infos[i].buffers[1] = right.get();
-        pendingChannels.push_back({infos[i].isInput != 0, infos[i].channelNum, 0,
+        pendingChannels.push_back({infos[i].isInput != 0, infos[i].channelNum,
                                    {left.get(), right.get()}});
         pending.push_back(std::move(left));
         pending.push_back(std::move(right));
@@ -396,7 +397,10 @@ ASIOError VASIODriver::createBuffers(ASIOBufferInfo* infos, long count, long fra
         if (activeOutputs[word] & bit) ++outputStride;
     }
     std::vector<float> pendingTransportBlock;
+    std::vector<Plane> inputs, outputs;
     try {
+        inputs.resize(inputStride);
+        outputs.resize(outputStride);
         pendingTransportBlock.assign(static_cast<std::size_t>(frames) *
             (std::max)(inputStride, outputStride), 0.0f);
     } catch (...) {
@@ -407,11 +411,13 @@ ASIOError VASIODriver::createBuffers(ASIOBufferInfo* infos, long count, long fra
         const auto slot = channel.isInput
             ? transport_->InputSlot(static_cast<std::uint32_t>(channel.channel))
             : transport_->OutputSlot(static_cast<std::uint32_t>(channel.channel));
-        if (slot < 0) return ASE_NotPresent;
-        channel.slot = static_cast<std::uint32_t>(slot);
+        auto& planes = channel.isInput ? inputs : outputs;
+        if (slot < 0 || static_cast<size_t>(slot) >= planes.size()) return ASE_NotPresent;
+        planes[slot] = {channel.buffers[0], channel.buffers[1]};
     }
     buffers_ = std::move(pending);
-    channelBuffers_ = std::move(pendingChannels);
+    inputPlanes_ = std::move(inputs);
+    outputPlanes_ = std::move(outputs);
     transportBlock_ = std::move(pendingTransportBlock);
     inputStride_ = transport_->InputStride();
     outputStride_ = transport_->OutputStride();
@@ -432,7 +438,8 @@ ASIOError VASIODriver::disposeBuffers() {
     if (!joinCallbackWorker()) return ASE_InvalidMode;
     if (transport_ && !transport_->RetireAudioGeneration()) return ASE_NotPresent;
     buffers_.clear();
-    channelBuffers_.clear();
+    inputPlanes_.clear();
+    outputPlanes_.clear();
     transportBlock_.clear();
     inputStride_ = 0;
     outputStride_ = 0;
@@ -487,6 +494,18 @@ void VASIODriver::callbackLoop() noexcept {
             break;
         }
         if (!transport_->WaitForClientSignal(250)) continue;
+        // The physical clock can open after the host's initial latency query.
+        // Never call arbitrary host control code from the audio worker.
+        const auto latency = transport_->AsioLatencies();
+        if (latency != lastLatency_.load(std::memory_order_relaxed) &&
+            resetMessage_.load(std::memory_order_acquire) && !latencyPending_.exchange(true)) {
+            lastLatency_.store(latency, std::memory_order_relaxed);
+            NonDelegatingAddRef();
+            if (!QueueUserWorkItem(&VASIODriver::deliverLatencyChange, this, WT_EXECUTEDEFAULT)) {
+                latencyPending_.store(false);
+                NonDelegatingRelease();
+            }
+        }
         while (running_.load() && transport_->ClientInputAvailable() >= static_cast<std::uint32_t>(bufferFrames_)) {
             if (transport_->SampleRate() != static_cast<std::uint32_t>(sampleRate_) ||
                 transport_->BlockFrames() != static_cast<std::uint32_t>(bufferFrames_) ||
@@ -496,15 +515,22 @@ void VASIODriver::callbackLoop() noexcept {
                 break;
             }
             const auto frames = static_cast<std::uint32_t>(bufferFrames_);
-            if (inputStride_ != 1) transport_->ReadClientInput(transportBlock_.data(), frames);
-            for (const auto& channel : channelBuffers_) {
-                if (!channel.isInput) continue;
-                if (inputStride_ == 1) {
-                    transport_->ReadClientInput(channel.buffers[bufferIndex], frames);
-                    break;
+            auto* block = transportBlock_.data();
+            // Always consume the clock tick, even when there are no inputs.
+            transport_->ReadClientInput(inputStride_ == 1 ? inputPlanes_[0][bufferIndex] : block, frames);
+            if (inputStride_ == 2) {
+                auto* left = inputPlanes_[0][bufferIndex];
+                auto* right = inputPlanes_[1][bufferIndex];
+                for (std::uint32_t f = 0; f < frames; ++f) {
+                    left[f] = block[2*f];
+                    right[f] = block[2*f+1];
                 }
-                for (long frame = 0; frame < bufferFrames_; ++frame)
-                    channel.buffers[bufferIndex][frame] = transportBlock_[static_cast<size_t>(frame) * inputStride_ + channel.slot];
+            } else if (inputStride_ > 2) {
+                for (std::uint32_t slot = 0; slot < inputStride_; ++slot) {
+                    auto* plane = inputPlanes_[slot][bufferIndex];
+                    for (std::uint32_t f = 0; f < frames; ++f)
+                        plane[f] = block[f * inputStride_ + slot];
+                }
             }
 
             const bool measureStage = transport_->StageMeasurementsEnabled() &&
@@ -528,15 +554,22 @@ void VASIODriver::callbackLoop() noexcept {
 
             // createBuffers assigns exactly one descriptor per active output
             // slot. All published samples are overwritten, even for sparse ASIO IDs.
-            const float* output = transportBlock_.data();
-            for (const auto& channel : channelBuffers_) {
-                if (channel.isInput) continue;
-                if (outputStride_ == 1) {
-                    output = channel.buffers[bufferIndex];
-                    break;
+            const float* output = block;
+            if (outputStride_ == 1) {
+                output = outputPlanes_[0][bufferIndex];
+            } else if (outputStride_ == 2) {
+                const auto* left = outputPlanes_[0][bufferIndex];
+                const auto* right = outputPlanes_[1][bufferIndex];
+                for (std::uint32_t f = 0; f < frames; ++f) {
+                    block[2*f] = left[f];
+                    block[2*f+1] = right[f];
                 }
-                for (long frame = 0; frame < bufferFrames_; ++frame)
-                    transportBlock_[static_cast<size_t>(frame) * outputStride_ + channel.slot] = channel.buffers[bufferIndex][frame];
+            } else {
+                for (std::uint32_t slot = 0; slot < outputStride_; ++slot) {
+                    const auto* plane = outputPlanes_[slot][bufferIndex];
+                    for (std::uint32_t f = 0; f < frames; ++f)
+                        block[f * outputStride_ + slot] = plane[f];
+                }
             }
             if (measureStage) QueryPerformanceCounter(&copyEnd);
             const bool exchanged = measureStage
@@ -577,6 +610,18 @@ void VASIODriver::callbackLoop() noexcept {
 DWORD WINAPI VASIODriver::reapCallbackWorker(void* context) noexcept {
     auto* driver = static_cast<VASIODriver*>(context);
     driver->joinCallbackWorker(true);
+    driver->NonDelegatingRelease();
+    return 0;
+}
+
+DWORD WINAPI VASIODriver::deliverLatencyChange(void* context) noexcept {
+    auto* driver = static_cast<VASIODriver*>(context);
+    const auto message = driver->resetMessage_.load(std::memory_order_acquire);
+    if (message && driver->running_.load() &&
+        message(kAsioSelectorSupported, kAsioLatenciesChanged, nullptr, nullptr) == 1 &&
+        driver->running_.load() && message == driver->resetMessage_.load(std::memory_order_acquire))
+        message(kAsioLatenciesChanged, 0, nullptr, nullptr);
+    driver->latencyPending_.store(false);
     driver->NonDelegatingRelease();
     return 0;
 }

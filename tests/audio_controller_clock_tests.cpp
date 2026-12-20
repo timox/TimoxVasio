@@ -113,8 +113,10 @@ int main() {
         require(controller.StartAudio().success && controller.Snapshot().sampleRate == 96000,
             "audio restart restores confirmed configuration");
         config.bufferFrames = 63;
-        require(!controller.ApplyConfiguration(config).success && !state.opened,
-            "unsupported quantum fails with stopped host");
+        require(!controller.ApplyConfiguration(config).success, "unsupported quantum is rejected");
+        const auto restored = controller.Snapshot();
+        require(state.opened && restored.state == "idle" && restored.bufferFrames == 64 &&
+                restored.sampleRate == 96000, "failed change restores the last confirmed host format");
         config.bufferFrames = 64;
         state.refuseRate = true;
         require(!controller.ApplyConfiguration(config).success && controller.Snapshot().state == "error",
