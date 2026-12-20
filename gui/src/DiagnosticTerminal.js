@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { engineClient } from './engine-client';
 
-const help = '? · show state · show devices · show routes · show midi · show midi-routes · show midi-clock · show midi-config · diagnose · diagnose midi · clear';
+const help = '? · show state · show clients · show devices · show routes · show midi · show midi-routes · show midi-clock · show midi-config · diagnose · diagnose midi · clear';
 
 export default function DiagnosticTerminal({ driverId, resetLabel, locked, manageEngine }) {
     const [lines, setLines] = useState([]);
@@ -49,7 +49,7 @@ export default function DiagnosticTerminal({ driverId, resetLabel, locked, manag
             } else if (command === '?' || command === 'help') {
                 write({ text: help });
                 return;
-            } else if (/^show (state|devices|routes|midi|midi-routes|midi-clock|midi-config)$/.test(command)) {
+            } else if (/^show (state|clients|devices|routes|midi|midi-routes|midi-clock|midi-config)$/.test(command)) {
                 write({ text: await engineClient.diagnosticShow(command.slice(5)) });
                 return;
             } else if (command === 'diagnose midi') {
@@ -75,6 +75,7 @@ export default function DiagnosticTerminal({ driverId, resetLabel, locked, manag
                 onClick={() => run('diagnose')}>Diagnose driver</button>}
             <button type="button" disabled={!!busy} onClick={() => run('show state')}>Show state</button>
             <button type="button" disabled={!!busy} onClick={() => run('show devices')}>Show devices</button>
+            <button type="button" disabled={!!busy} onClick={() => run('show clients')}>Show clients</button>
             <button type="button" disabled={!!busy} onClick={() => run('show routes')}>Show routes</button>
             <button type="button" disabled={!!busy} onClick={() => run('show midi')}>Show MIDI</button>
             <button type="button" disabled={!!busy} onClick={() => run('diagnose midi')}>Diagnose MIDI</button>

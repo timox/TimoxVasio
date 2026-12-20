@@ -235,7 +235,7 @@ const topics = {
         title: 'Driver diagnostic',
         intro: 'Reset reopens the saved configuration and briefly interrupts audio.',
         sections: [['Choose a check', [
-            'Type ? for commands. Use show state, show devices or show routes to read the engine through TimoxConsole or the local API. Use the up and down arrows for command history.',
+            'Type ? for commands. Use show state, show devices or show routes to read the engine through TimoxConsole or the local API. Use show clients to compare ASIO configuration, buffers and activity. Use the up and down arrows for command history.',
             'Type diagnose to run driver tests in this tab. The reset and restart buttons control audio separately.',
             'Diagnose driver checks the physical ASIO driver selected in ASIO. Reset acts on the current engine.',
             'For WASAPI, test the output in Windows Sound settings, then refresh Windows endpoints in WASAPI.'

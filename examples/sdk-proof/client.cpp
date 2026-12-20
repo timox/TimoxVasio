@@ -75,23 +75,16 @@ int wmain(int argc,wchar_t** argv) try {
     // The orchestrator supplies only the peer's opaque endpoints, obtained from confirmed API state.
     if(!std::getline(std::cin,command))throw std::runtime_error("missing cable declarations");
     report["cables"]=Json::parse(command);control.publish(report);
-    const auto sameRevision = [&](const Json& item) {
-        return item.at("clientId")==report.at("clientId") && item.at("processId")==report.at("processId") &&
-            item.contains("processStart") && item.at("processStart")==report.at("processStart") &&
-            item.at("revision")==report.at("revision");
-    };
-    bool published=false;
-    for (DWORD delay : {0u, 100u}) {
-        if (delay) Sleep(delay);
-        const auto confirmed=control.state();
-        for(const auto& item:confirmed.at("clientRoutings")) if(sameRevision(item)) published=true;
-        if(published) break;
-        if(confirmed.contains("clientRoutingErrors"))
-            for(const auto& item:confirmed.at("clientRoutingErrors"))
-                if(sameRevision(item)) throw std::runtime_error(item.at("error").dump());
+    auto status=Control::publicationStatus(control.state(),report);
+    if(!status.at("published").get<bool>() && !status.contains("error")) {
+        Sleep(100);
+        status=Control::publicationStatus(control.state(),report);
     }
-    if(!published)throw std::runtime_error("routing publication not confirmed by HTTP state");
-    std::cout<<Json{{"event","client.published"},{"role",TIMOX_PROOF_ROLE}}.dump()<<std::endl;
+    if(status.contains("error"))throw std::runtime_error(status.at("error").dump());
+    if(!status.at("published").get<bool>())throw std::runtime_error("routing publication not confirmed by HTTP state");
+    status["event"]="client.published";
+    status["role"]=TIMOX_PROOF_ROLE;
+    std::cout<<status.dump()<<std::endl;
     if(!std::getline(std::cin,command)||command!="go")throw std::runtime_error("expected go command");
     std::vector<float> input(frames*2),output(frames*2);AudioTrace audio;
     std::uint64_t blocks=0,sentFrames=0,processedFrames=0,writeFailures=0;

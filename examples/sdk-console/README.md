@@ -1,4 +1,4 @@
-# TimoxConsole · SDK client TimoxVasio 1.2.0
+# TimoxConsole · SDK client TimoxVasio 1.3.0
 
 ## Démarrage sous Windows x64
 
@@ -73,3 +73,7 @@ ctest --test-dir build/console -C Release --output-on-failure
 Le client de configuration utilise `TimoxVasio::Control`. Pour échanger des blocs audio avec le moteur, voir `TimoxVasio::Client` et les exemples émetteur/récepteur dans `examples/sdk-proof`. Le transport audio reste en version 10. Les sources MIDI sont facultatives et nécessitent Windows MIDI Services. Voir `sdk/client/README.md`, `api/openapi-v1.json` et `docs/API.md`.
 
 Licence du code TimoxVasio : GPL-3.0-only. Le fichier `vendor/nlohmann/LICENSE.MIT` couvre la bibliothèque JSON. Le manifeste du ZIP indique la révision et le SHA-256 de la console.
+
+### Vérifier les canaux ASIO
+
+`TimoxConsole.exe show clients` affiche les processus, leur configuration, leurs buffers, les canaux manquants et l’activité. Une configuration `configured` peut avoir `buffersReady: false` quand l’application est arrêtée. Un compteur de callbacks isolé ne prouve pas une activité en cours. Les champs absents sur un ancien moteur restent omis.

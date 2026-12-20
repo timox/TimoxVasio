@@ -177,7 +177,7 @@
         view.clients.replaceChildren();
         const clients = snapshot.virtualDrivers.flatMap(driver => driver.clients || []);
         if (clients.length === 0) showEmpty(view.clients, 'Aucune application ASIO connectée.');
-        for (const client of clients) addItem(view.clients, client.processName, `PID ${client.pid} · sorties ${client.outputChannels.join(', ') || 'aucune'}`);
+        for (const client of clients) addItem(view.clients, client.processName, `PID ${client.pid} · ${client.routingConfiguration ?? 'configuration inconnue'} · ${client.activity?.state ?? 'activité inconnue'} · sorties ${client.outputChannels.join(', ') || 'aucune'}`);
         view.routes.replaceChildren();
         if (snapshot.routes.length === 0) showEmpty(view.routes, 'Aucune route active.');
         for (const route of snapshot.routes) addItem(view.routes, `${route.gainDb} dB${route.mute ? ' · muet' : ''}`, `${route.sourceEndpointId} → ${route.destinationEndpointId}`);
@@ -225,6 +225,9 @@
         if (message.event === 'engine.status') {
           snapshot.engine = message.payload;
           renderState();
+        } else if (message.event === 'devices.changed' && message.payload.virtualDrivers) {
+          snapshot.virtualDrivers = message.payload.virtualDrivers;
+          renderState();
         } else if (message.event === 'routes.changed') {
           snapshot.routes = message.payload.routes;
           renderState();
@@ -253,7 +256,7 @@
           const response = await fetch(`http://127.0.0.1:${port}/api/v1/state`, { cache: 'no-store' });
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           const state = await response.json();
-          if (!['1.0', '1.1'].includes(state.apiVersion) || !Array.isArray(state.virtualDrivers)) throw new Error('Ce port ne répond pas comme l’API TimoxVasio v1.');
+          if (!['1.0', '1.1', '2.0'].includes(state.apiVersion) || !Array.isArray(state.virtualDrivers)) throw new Error('Ce port ne répond pas comme l’API TimoxVasio v1.');
           snapshot = state;
           renderState();
           addLog('GET', { path: '/api/v1/state', engine: state.engine.state });

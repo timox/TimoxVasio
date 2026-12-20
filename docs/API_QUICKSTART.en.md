@@ -174,3 +174,5 @@ Invoke-RestMethod `
 ```
 
 Logs are stored at `%LOCALAPPDATA%\TimoxVasio\logs\engine.log`. `debug` adds control events; it does not log audio samples.
+
+With SDK 1.3.0, use `TimoxConsole.exe show clients` to distinguish configured capacity, open buffers and callbacks. See [ASIO configuration and activity](API.en.md#asio-configuration-and-activity).

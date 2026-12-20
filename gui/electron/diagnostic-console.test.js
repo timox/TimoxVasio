@@ -36,3 +36,9 @@ test('MIDI diagnostics only observe and omit monitor history', async () => {
     assert.equal((await show('midi-clock')).referenceClock.source, 'asio');
     await assert.rejects(show('midi apply'), /Unknown/);
 });
+
+test('clients keep configured ports distinct from stopped audio', async () => {
+    const row = { pid: 3, routingConfiguration: 'configured', buffersReady: false, activity: {state: 'stopped'} };
+    const client = { getState: async () => ({virtualDrivers:[{id:'TimoxVasio',clients:[row]}]}) };
+    assert.deepEqual(JSON.parse(await showDiagnostic(client,null,'clients')), [{driver:'TimoxVasio',...row}]);
+});
