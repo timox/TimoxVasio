@@ -593,6 +593,8 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
         contextMenuSections.push({ items: [{ label: 'Appearance…', opensAppearance: true }] });
         const items = [];
         const { type, label, key, bridgeId, readOnly } = contextNode;
+        if (key === 'native:windows' && onShowNativeAudio)
+            items.push({ label: 'TimoxVasio virtual sound card…', action: onShowNativeAudio });
         if (!readOnly) {
             items.push({ label: 'Rename block…', action: () => {
                 setEditingNodeKey(key);
