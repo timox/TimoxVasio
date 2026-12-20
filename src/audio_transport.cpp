@@ -316,6 +316,7 @@ bool AudioClientMapping::SupportsPlanes() const noexcept {
 
 bool AudioClientMapping::SetActiveChannels(const ChannelMask& inputs, const ChannelMask& outputs,
                                            std::uint32_t planarFrames) noexcept {
+    static_assert(offsetof(Audio, clientToEngine) == 656512, "Preserve v10 ring offset");
     if (planarFrames && (planarFrames > kRingCapacityFrames / 2 || !SupportsPlanes())) return false;
     if (engineOwner_ || !shared_ ||
         InterlockedCompareExchange(&shared_->status.state, 0, 0) ==
@@ -507,6 +508,11 @@ std::uint32_t AudioClientMapping::Available(volatile LONG64* write, volatile LON
 }
 
 std::uint32_t AudioClientMapping::ClientOutputAvailable() const noexcept {
+    if (planeFrames_) {
+        const auto issued = InterlockedCompareExchange64(&audio_->engineWriteFrame, 0, 0);
+        return issued && issued == InterlockedCompareExchange64(&audio_->clientWriteFrame, 0, 0)
+            ? planeFrames_ : 0;
+    }
     return audio_ ? Available(&audio_->clientWriteFrame, &audio_->engineReadFrame) : 0;
 }
 // SPSC rendezvous. Equal cursors transfer ownership to the engine.
@@ -611,11 +617,12 @@ std::uint32_t AudioClientMapping::Read(float* dst, std::uint32_t frames, volatil
 }
 
 bool AudioClientMapping::WriteClientOutput(const float* data, std::uint32_t frames) noexcept {
-    return audio_ && Write(data, frames, &audio_->clientWriteFrame, &audio_->engineReadFrame,
+    return audio_ && !planeFrames_ && Write(data, frames, &audio_->clientWriteFrame, &audio_->engineReadFrame,
         audio_->clientToEngine, &shared_->outputOverruns, audio_->outputStride);
 }
 bool AudioClientMapping::WriteClientOutputMeasured(const float* data, std::uint32_t frames,
     std::uint64_t callbackTicks, std::uint64_t copyTicks, std::uint64_t publishQpc) noexcept {
+    if (planeFrames_) return false;
     if (!audio_ || !StageMeasurementsEnabled()) return WriteClientOutput(data, frames);
     if ((!data && audio_->outputStride) || frames > kCapacity) return false;
     const auto w = static_cast<std::uint64_t>(InterlockedCompareExchange64(&audio_->clientWriteFrame, 0, 0));
@@ -661,7 +668,7 @@ bool AudioClientMapping::WriteClientOutputMeasured(const float* data, std::uint3
     return true;
 }
 std::uint32_t AudioClientMapping::ReadClientOutput(float* data, std::uint32_t frames) noexcept {
-    if (!audio_) return 0;
+    if (!audio_ || planeFrames_) return 0;
     bool matched = false;
     std::uint64_t published = 0;
     std::uint64_t sampledGeneration = 0;
@@ -723,11 +730,11 @@ std::uint32_t AudioClientMapping::ReadClientOutput(float* data, std::uint32_t fr
     return count;
 }
 bool AudioClientMapping::WriteEngineInput(const float* data, std::uint32_t frames) noexcept {
-    return audio_ && Write(data, frames, &audio_->engineWriteFrame, &audio_->clientReadFrame,
+    return audio_ && !planeFrames_ && Write(data, frames, &audio_->engineWriteFrame, &audio_->clientReadFrame,
         audio_->engineToClient, &shared_->inputOverruns, audio_->inputStride);
 }
 std::uint32_t AudioClientMapping::ReadClientInput(float* data, std::uint32_t frames) noexcept {
-    return audio_ ? Read(data, frames, &audio_->clientReadFrame, &audio_->engineWriteFrame,
+    return audio_ && !planeFrames_ ? Read(data, frames, &audio_->clientReadFrame, &audio_->engineWriteFrame,
         audio_->engineToClient, &shared_->inputUnderruns, audio_->inputStride) : 0;
 }
 bool AudioClientMapping::SignalClient() noexcept { return SetEvent(event_) != FALSE; }

@@ -68,13 +68,28 @@ static bool planeRoundTrip(unsigned n, unsigned channels, bool direct, bool benc
             host->CompleteClientTurn();
         } else {
             if (host->ReadClientInput(scratch.data(), n) != n) return false;
-            for (unsigned c = 0; c < channels; ++c)
-                for (unsigned f = 0; f < n; ++f) hostIn[c*n+f] = scratch[f*channels+c];
+            if (channels == 2) {
+                for (unsigned f = 0; f < n; ++f) {
+                    hostIn[f] = scratch[2*f];
+                    hostIn[n+f] = scratch[2*f+1];
+                }
+            } else {
+                for (unsigned c = 0; c < channels; ++c)
+                    for (unsigned f = 0; f < n; ++f) hostIn[c*n+f] = scratch[f*channels+c];
+            }
             std::copy_n(hostIn.data(), n * channels, hostOut.data());
-            for (unsigned c = 0; c < channels; ++c)
-                for (unsigned f = 0; f < n; ++f) scratch[f*channels+c] = hostOut[c*n+f];
+            if (channels == 2) {
+                for (unsigned f = 0; f < n; ++f) {
+                    scratch[2*f] = hostOut[f];
+                    scratch[2*f+1] = hostOut[n+f];
+                }
+            } else {
+                for (unsigned c = 0; c < channels; ++c)
+                    for (unsigned f = 0; f < n; ++f) scratch[f*channels+c] = hostOut[c*n+f];
+            }
             if (!host->WriteClientOutput(scratch.data(), n)) return false;
         }
+        host->PublishClientExchange(n);
         const auto end = std::chrono::steady_clock::now();
         if (k >= 32) timings.push_back(std::chrono::duration<double, std::micro>(end - start).count());
         if (out.back() != in.front()) return false;
