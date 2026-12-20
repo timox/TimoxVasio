@@ -1,0 +1,29 @@
+name: Verify latency on Windows
+on:
+  push:
+    branches: [test/latency-windows]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - shell: bash
+        run: |
+          git rev-parse --show-toplevel
+          git status
+          cmake -S . -B dll -A x64 -DVASIO_BUILD_DRIVERS=ON
+          cmake --build dll --config Release --target TimoxVasio DriverAudioProbe --parallel 4
+          dll/Release/DriverAudioProbe.exe --dll "$(cygpath -aw dll/Release/TimoxVasio.dll)" --id 1
+          cmake -S . -B engine -A x64 -DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF
+          cmake --build engine --config Release --target AudioRoutingRuntimeTests VasioClientManagerProbe AudioTransportProbe AudioRoutingHotSwapTests AudioControllerClockTests --parallel 4
+          cd engine/Release
+          ./AudioRoutingRuntimeTests.exe
+          ./AudioTransportProbe.exe
+          ./AudioRoutingHotSwapTests.exe
+          ./VasioClientManagerProbe.exe --dll "$(cygpath -aw ../../dll/Release/TimoxVasio.dll)"
+          ./AudioControllerClockTests.exe
