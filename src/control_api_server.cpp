@@ -1301,6 +1301,11 @@ struct ControlApiServer::Impl {
                 }
                 const auto ins = missing(requestedInputs, activeInputs);
                 const auto outs = missing(requestedOutputs, activeOutputs);
+                // Capacity belongs to configuration. Only the host can open buffers and run callbacks.
+                const bool configured = (requestedInputs.empty() || static_cast<long>(*requestedInputs.rbegin()) <= announced.first) &&
+                    (requestedOutputs.empty() || static_cast<long>(*requestedOutputs.rbegin()) <= announced.second);
+                row["routingConfiguration"] = !timoxAware ? "unpublished" : configured ? "configured" : "published";
+                row["buffersReady"] = timoxAware && ins.empty() && outs.empty();
                 row["missingInputs"] = ins;
                 row["missingOutputs"] = outs;
                 const auto key = std::make_pair(client.info.processId, client.mapping->ProcessCreationTime());

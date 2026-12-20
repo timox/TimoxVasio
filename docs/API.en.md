@@ -294,3 +294,9 @@ Sources may specify `hostSide: "replacesTrackInput"` and outputs `hostSide: "rep
 When state advertises `routingPublishNoReply`, send one complete `client.routing.publish` without an ID and keep the socket open. Check `GET /api/v1/state` for the same `clientId`, `processId`, `processStart` and `revision` in `clientRoutings` or `clientRoutingErrors`. The latter retains the latest identifiable rejection per socket until a successful publication or disconnect. A stale snapshot can be read again after `client.routing.changed` within the configuration deadline. Never resend to advance a revision. Identified commands retain their reply.
 
 A prepared scsynth reserves 256 inputs and eight outputs. With negotiated `manageInputs`, an empty source list clears the published inputs. An unreserved process needs capacity up to the highest channel across its publishers, with a minimum of one. Compare `publishedInputs`, `missingInputs` and `missingOutputs` against the actual open channels on the same process instance. Check callback progress before activation. A reset request alone does not open host buffers.
+
+### ASIO configuration and activity
+
+In `GET /api/v1/state`, match the accepted revision above to `virtualDrivers[].clients[]` by `pid` and `processStart`. The process-wide `routingConfiguration` is `unpublished` without a report, `published` if any declared channel exceeds announced capacity, and `configured` once capacity covers all publishers’ inputs and outputs, even with audio stopped.
+
+`buffersReady` requires a report and open buffers for all declared channels. See `missingInputs` and `missingOutputs` for gaps. Confirm audio activity separately with a running engine, running client and increasing `activity.callbackCount` on that instance via `clients.activity`. Stopped callbacks do not invalidate configuration. A session without an attached process stays local until startup.

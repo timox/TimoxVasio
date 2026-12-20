@@ -512,3 +512,14 @@ Hors réserve, une publication qui demande la gestion ajuste le nombre annoncé 
 Envoyer `client.routing.publish` sans `id`, puis demander immédiatement `GET /api/v1/state`. Le serveur ne répond pas à cet envoi. Si la révision lue est ancienne, relire l’état. Le journal signale les publications rejetées. Les clients historiques qui fournissent un `id` conservent la réponse générique. Suivre ensuite `devices.changed` pour la même instance. Dans `virtualDrivers[].clients[]`, `publishedInputs` indique les numéros publiés en gestion automatique, `inputChannels` et `outputChannels` les buffers ouverts, `missingInputs` et `missingOutputs` les canaux attendus qui ne sont pas ouverts. Contrôler aussi la révision du rapport, l’état audio et la progression des callbacks. Les écarts et leur résolution sont journalisés dans la catégorie clients.
 
 Le SDK reconnaît la publication sans réponse grâce à `routingPublishNoReply` dans l’état. Le tableau `clientRoutingErrors` conserve le dernier refus identifiable de chaque connexion jusqu’à sa prochaine publication réussie ou sa fermeture. Comparer les quatre champs `clientId`, `processId`, `processStart` et `revision` avant de présenter l’erreur. Si la lecture précède le traitement de la publication, `client.routing.changed` permet de relire l’état dans le délai de configuration, sans republier.
+
+### Configuration et activité ASIO
+
+Dans `GET /api/v1/state`, identifier la publication dans `clientRoutings` par `clientId`, `processId`, `processStart` et `revision`. Retrouver la même instance par `pid` et `processStart` dans `virtualDrivers[].clients[]`.
+
+- `routingConfiguration = unpublished` indique l’absence de déclaration pour cette instance.
+- `published` indique une déclaration acceptée dont au moins un canal dépasse la capacité annoncée.
+- `configured` confirme que la capacité couvre toutes les entrées et sorties déclarées par les éditeurs de ce processus. Cette configuration reste valable quand le moteur audio est arrêté.
+- `buffersReady` indique que l’hôte a ouvert tous les buffers déclarés. `missingInputs` et `missingOutputs` détaillent les écarts.
+
+Pour confirmer l’activité, vérifier aussi que le moteur et `activity.state` valent `running` et que `activity.callbackCount` progresse sur la même instance. Utiliser les événements `clients.activity` pour comparer les compteurs. Un compteur immobile ne remet pas en cause la configuration. Sans processus attaché, la session reste locale et la publication attend le démarrage.

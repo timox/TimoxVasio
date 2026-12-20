@@ -480,6 +480,7 @@ int wmain(int argc, wchar_t** argv) {
                     };
                     auto metadata = clientMetadata();
                     passed = require(metadata.value("timoxAware", true) == false &&
+                        metadata.at("routingConfiguration") == "unpublished" && !metadata.at("buffersReady").get<bool>() &&
                         metadata.value("inputPorts", nlohmann::json::array()).size() == metadata["announcedInputChannels"] &&
                         metadata["inputPorts"][0]["isOpen"] == false,
                         "classic clients expose configured ports separately from open channels") && passed;
@@ -554,6 +555,8 @@ int wmain(int argc, wchar_t** argv) {
                         const auto wanted = highest ? nlohmann::json::array({highest-1, highest}) : nlohmann::json::array();
                         passed = require(found &&
                             updated.at("publishedInputs") == wanted &&
+                            updated.at("routingConfiguration") == "configured" &&
+                            updated.at("buffersReady") == (highest != 16) &&
                             updated.at("announcedInputChannels") == (highest ? highest : 1u) &&
                             updated.at("missingInputs") == (highest == 16 ? wanted : nlohmann::json::array()) &&
                             updated.at("inputChannels") == nlohmann::json::array({9,10}),
