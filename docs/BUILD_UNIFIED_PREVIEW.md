@@ -5,10 +5,10 @@ Build from committed source in this repository. PWAR uses a revision-specific di
 From the repository root, run:
 
 ```powershell
-pwsh -NoProfile -File .\scripts\build-unified-preview.ps1 -Package -UsePinnedDriver
+pwsh -NoProfile -File .\scripts\build-unified-preview.ps1 -Package
 ```
 
-The script builds PWAR, the audio engine, the separate SSL 12 control module and reuses the verified ASIO driver. It also builds the optional MIDI companion. It stages component receipts and hashes, runs `npm ci` with the committed lockfile, and creates the per-machine NSIS installer. On a fresh install, SSL 12, PWAR, MIDI, TimoxConsole and the C++ SDK are unchecked. The console installs to `bin/TimoxConsole.exe` with a Start menu shortcut that runs `setup`. The independent SDK option installs sources, headers, examples and documentation under `SDK/`. Copy the SDK to a writable directory before building examples. On upgrade, installed modules are preselected and clearing a checkbox removes the corresponding module.
+The script builds PWAR, the audio engine, the separate SSL 12 control module and the ASIO driver. It also builds the optional MIDI companion. It stages component receipts and hashes, runs `npm ci` with the committed lockfile, and creates the per-machine NSIS installer. On a fresh install, SSL 12, PWAR, MIDI, TimoxConsole and the C++ SDK are unchecked. The console installs to `bin/TimoxConsole.exe` with a Start menu shortcut that runs `setup`. The independent SDK option installs sources, headers, examples and documentation under `SDK/`. Copy the SDK to a writable directory before building examples. On upgrade, installed modules are preselected and clearing a checkbox removes the corresponding module.
 
 The installer is built and verified but not installed or launched. Run the script without `-Package` to build and stage the native components only; commit the refreshed artifact lock before packaging in a separate command.
 
@@ -19,7 +19,7 @@ The installer is written to `gui/dist/TimoxVasio-<version>-Setup.exe`. The separ
 The **Installeur Windows (manuel)** workflow (`.github/workflows/release-installer.yml`) runs the same script with `-Package` on a `windows-2025-vs2026` runner. Start it from the Actions tab with **Run workflow** and pick the branch or revision to build.
 
 - `version` (optional) sets a new product version, `X.Y.Z` or `X.Y.Z-alpha.N`, before building. The run calls `scripts/set-version.cjs`, which updates `gui/package.json`, `gui/package-lock.json`, `gui/artifacts.lock.json` (product, GUI and engine versions, channel), `cmake/EngineVersion.cmake` and the engine version shown in About, then commits `Version X.Y.Z` on the selected branch, fetches and rebases onto its current remote tip before pushing, and builds the resulting commit. A rebase conflict stops the run without overwriting remote changes. It stops if the tag `vX.Y.Z` already exists. Leave it empty to build the version already committed. Locally: `node scripts/set-version.cjs 1.3.5`. The driver and PWAR keep their own versions.
-- `use_pinned_driver` (default on) passes `-UsePinnedDriver` and reuses the committed driver. Turn it off only when building a new driver version. A different DLL under the same version can require overwriting a file still loaded by an audio host. After verification, pin the new DLL and its matching manifest entry for subsequent builds.
+- `use_pinned_driver` (default off) requests the committed driver instead of compiling the current sources. Both paths test the selected DLL with DriverAudioProbe in planar stereo mode before packaging. The legacy 1.2.9 pin from 74fafc1c lacks this capability. Leave the option off. A different DLL under the same version can require overwriting a file still loaded by an audio host. After verification, pin the new DLL and its matching manifest entry for subsequent builds.
 - The run uploads an artifact with `TimoxVasio-<version>-Setup.exe`, `TimoxVasio-Driver-<driver version>.zip`, `TimoxVasio-SDK-<SDK version>-win-x64.zip`, `release-manifest.json` and `SHA256SUMS.txt`.
 - `draft_release` also creates a draft GitHub release tagged `v<version>` from `gui/package.json`, with the same files. It stops if the tag already exists on another commit or the release already exists.
 

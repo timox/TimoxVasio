@@ -59,6 +59,8 @@ Invoke-Checked 'cmake' (@('-S', $repo, '-B', $engineBuild) + $toolchain + $midiO
     "-DTIMOX_PWAR_CLIENT_VERSION=0.1.0-alpha.1",
     "-DTIMOX_PWAR_CLIENT_REVISION=$revision", "-DTIMOX_PWAR_CLIENT_SHA256=$pwarSha256"))
 Invoke-Checked 'cmake' @('--build', $engineBuild, '--config', 'Release', '--target', 'TimoxVirtualAsioEngine', 'TimoxSsl12Module', 'EngineBuildInfo')
+Invoke-Checked 'cmake' (@('-S', $repo, '-B', $driverBuild) + $toolchain + @('-DVASIO_BUILD_DRIVERS=ON'))
+Invoke-Checked 'cmake' @('--build', $driverBuild, '--config', 'Release', '--clean-first', '--target', 'DriverAudioProbe')
 if ($UsePinnedDriver) {
     $driver = $lock.artifacts | Where-Object component -eq 'driver'
     $source = Join-Path $gui $driver.path
@@ -68,8 +70,18 @@ if ($UsePinnedDriver) {
     New-Item -ItemType Directory -Force -Path (Join-Path $driverBuild 'Release') | Out-Null
     Copy-Item -LiteralPath $source -Destination (Join-Path $driverBuild 'Release\TimoxVasio.dll') -Force
 } else {
-    Invoke-Checked 'cmake' (@('-S', $repo, '-B', $driverBuild) + $toolchain + @('-DVASIO_BUILD_DRIVERS=ON'))
     Invoke-Checked 'cmake' @('--build', $driverBuild, '--config', 'Release', '--target', 'TimoxVasio')
+}
+
+# Test the actual DLL selected for both Setup and ZIP. A matching version
+# and SHA alone cannot establish that the driver supports synchronous ASIO.
+$previousPlanes = $env:TIMOX_ASIO_PLANES
+try {
+    $env:TIMOX_ASIO_PLANES = '1'
+    Invoke-Checked (Join-Path $driverBuild 'Release\DriverAudioProbe.exe') @(
+        '--dll', (Join-Path $driverBuild 'Release\TimoxVasio.dll'), '--id', '1', '--stereo')
+} finally {
+    $env:TIMOX_ASIO_PLANES = $previousPlanes
 }
 
 $backend = Join-Path $gui 'artifacts\backend'
