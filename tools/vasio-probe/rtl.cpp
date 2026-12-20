@@ -71,7 +71,7 @@ static Json analyse(){
     }
     return r;
 }
-static void apply(const Json& s,Json routes){
+static void applyRoutes(const Json& s,Json routes){
     auto c=planLoopbackConfiguration(s).originalConfiguration;
     c["routes"]=routes;c["expectedConfigurationRevision"]=s.at("configurationRevision");
     std::string err;
@@ -84,7 +84,7 @@ static void cleanup(){
     r.erase(std::remove_if(r.begin(),r.end(),[](const Json& x){
         auto id=x.at("id").get<std::string>();return id==tag||id==tag+"-in";
     }),r.end());
-    if(n!=r.size())apply(s,r);
+    if(n!=r.size())applyRoutes(s,r);
 }
 static void route(bool ci){
     for(int i=0;i<60;i++){
@@ -102,7 +102,7 @@ static void route(bool ci){
             out["destinationEndpointId"]=p+"output:3";in["sourceEndpointId"]=p+"input:2";in["id"]=tag+"-in";
             r.push_back(out);r.push_back(in);
         }
-        apply(s,r);return;
+        applyRoutes(s,r);return;
     }
     throw std::runtime_error("Client ASIO introuvable.");
 }
