@@ -138,7 +138,7 @@ function App() {
     const [routeVisuals, setRouteVisuals] = useState(readRouteVisuals);
     const [activeView, setActiveView] = useState('configuration');
     const [setupTab, setSetupTab] = useState('asio');
-    const stability = useStability(activeView === 'configuration' && setupTab === 'diagnostic');
+    const stability = useStability(activeView === 'configuration' && setupTab === 'diagnostic', apiState, refreshState);
     const [helpTopic, setHelpTopic] = useState(null);
     const [analysisTab, setAnalysisTab] = useState('timeline');
     const [performanceTab, setPerformanceTab] = useState('callback');

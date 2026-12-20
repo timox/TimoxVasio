@@ -1,6 +1,6 @@
 # Mesure du mixage et de la sortie ASIO
 
-Dans Diagnostic, choisir Synchrone avant d’ouvrir Renoise. Lancer le passage chargé et cliquer sur « Mesurer le mixage et la sortie (65 s) ». Aucun câblage ni témoin requis. Le résumé JSON tailSummary exclut la première fenêtre et indique la durée exploitable.
+Dans Diagnostic, choisir Synchrone avant d’ouvrir Renoise. Lancer le passage chargé, rester dans Diagnostic pendant la mesure et cliquer sur « Mesurer le mixage et la sortie (65 s) ». Aucun câblage ni témoin requis. Le résumé JSON tailSummary exclut la première fenêtre et indique la durée exploitable.
 
 Dans le test de stabilité synchrone, exporter le JSON. Chaque nouvelle fenêtre de cinq secondes contient `intervals[].health.syncTail`. Le moteur mesure au compteur QPC, sans modification de la règle d’attente. Seules les mesures passent par une file préallouée pour huit secondes au démarrage (plafond de 524 288 éléments). Un débordement invalide la fenêtre et n’interrompt pas le son.
 
