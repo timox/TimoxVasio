@@ -65,6 +65,7 @@ struct alignas(64) AudioClientMapping::Audio {
     std::uint32_t planarFrames;
     volatile LONG expired;
     volatile LONG64 requestGeneration;
+    volatile LONG64 runGeneration;
     alignas(64) float clientToEngine[kRingCapacityFrames * kChannelCount];
     alignas(64) float engineToClient[kRingCapacityFrames * kChannelCount];
 };

@@ -1,0 +1,115 @@
+#pragma once
+
+#include <algorithm>
+#include <chrono>
+#include <string>
+
+// Real engine graph, separate mapped views, synchronous synthetic host.
+// Include a hardware-only reference route to distinguish block age from CPU time.
+static bool planeRoundTrip(unsigned n, unsigned channels, bool direct, bool benchmark) {
+    using Mapping = AudioClientMapping;
+    const auto pid = GetCurrentProcessId();
+    auto host = Mapping::CreateClient(1, pid, 48000, n);
+    auto control = Mapping::OpenEngine(1, pid, 48000);
+    if (!host || !control || !control->SetEngineAttached(true)) return false;
+    Mapping::ChannelMask mask{};
+    mask[0] = (1ULL << channels) - 1;
+    if (!host->SetActiveChannels(mask, mask, direct ? n : 0)) return false;
+    std::shared_ptr<Mapping> engine = Mapping::OpenEngine(1, pid, 48000);
+    if (!engine || engine->PlaneFrames() != (direct ? n : 0)) return false;
+    AudioRoutingLayout layout;
+    layout.physicalDriverId = "{loop}";
+    layout.sampleRate = 48000;
+    layout.bufferFrames = n;
+    layout.physicalInputChannels = channels;
+    layout.physicalOutputChannels = channels + 1;
+    layout.clients.push_back({{1, pid, L"loop.exe"}, engine});
+    const auto endpoint = "virtual:TimoxVasio:" + std::to_string(pid);
+    std::vector<std::vector<float>> in(channels, std::vector<float>(n));
+    std::vector<std::vector<float>> out(channels + 1, std::vector<float>(n));
+    std::vector<const float*> inputs;
+    std::vector<float*> outputs;
+    for (unsigned c = 0; c < channels; ++c) {
+        const auto id = std::to_string(c + 1);
+        layout.routes.push_back({"in" + id, "physical:{loop}:input:" + id, endpoint + ":input:" + id, 0., false});
+        layout.routes.push_back({"out" + id, endpoint + ":output:" + id, "physical:{loop}:output:" + id, 0., false});
+        inputs.push_back(in[c].data());
+        outputs.push_back(out[c].data());
+    }
+    outputs.push_back(out.back().data());
+    layout.routes.push_back({"reference", "physical:{loop}:input:1",
+        "physical:{loop}:output:" + std::to_string(channels + 1), 0., false});
+    std::string error;
+    auto runtime = AudioRoutingRuntime::Create(std::move(layout), error);
+    if (!runtime) {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return false;
+    }
+
+    host->PublishClientState(Mapping::ClientState::Running);
+    std::vector<float> scratch(channels * n), hostIn(channels * n), hostOut(channels * n);
+    std::vector<double> timings;
+    const unsigned count = benchmark ? 4096 : 16;
+    timings.reserve(count);
+    auto sample = [](unsigned block, unsigned c, unsigned frame) {
+        return float(1 + (block % 64) * 8192 + c * 512 + frame) / 1048576.f;
+    };
+    for (unsigned k = 0; k < count + 32; ++k) {
+        for (unsigned c = 0; c < channels; ++c)
+            for (unsigned f = 0; f < n; ++f) in[c][f] = sample(k, c, f);
+        const auto start = std::chrono::steady_clock::now();
+        runtime->Process(inputs.data(), outputs.data(), n);
+        if (host->ClientInputAvailable() != n) return false;
+        if (direct) {
+            const int index = host->ClientBufferIndex();
+            if (index != int(k % 2)) return false;
+            for (unsigned c = 0; c < channels; ++c)
+                std::copy_n(host->Plane(true, index, c), n, host->Plane(false, index, c));
+            host->CompleteClientTurn();
+        } else {
+            if (host->ReadClientInput(scratch.data(), n) != n) return false;
+            for (unsigned c = 0; c < channels; ++c)
+                for (unsigned f = 0; f < n; ++f) hostIn[c*n+f] = scratch[f*channels+c];
+            std::copy_n(hostIn.data(), n * channels, hostOut.data());
+            for (unsigned c = 0; c < channels; ++c)
+                for (unsigned f = 0; f < n; ++f) scratch[f*channels+c] = hostOut[c*n+f];
+            if (!host->WriteClientOutput(scratch.data(), n)) return false;
+        }
+        const auto end = std::chrono::steady_clock::now();
+        if (k >= 32) timings.push_back(std::chrono::duration<double, std::micro>(end - start).count());
+        if (out.back() != in.front()) return false;
+        for (unsigned c = 0; c < channels; ++c)
+            for (unsigned f = 0; f < n; ++f)
+                if (out[c][f] != (k ? sample(k - 1, c, f) : 0.f)) return false;
+    }
+    if (direct) {
+        runtime->Process(inputs.data(), outputs.data(), n);
+        const int index = host->ClientBufferIndex();
+        if (index != 0) return false;
+        const float held = host->Plane(true, index, 0)[0];
+        in[0][0] = .75f;
+        for (int miss = 0; miss < 3; ++miss) {
+            runtime->Process(inputs.data(), outputs.data(), n);
+            if (out.back()[0] != .75f || out[0][0] != 0 || host->ClientInputAvailable() != n ||
+                host->Plane(true, index, 0)[0] != held) return false;
+        }
+        host->Plane(false, index, 0)[0] = .875f;
+        host->CompleteClientTurn();
+        runtime->Process(inputs.data(), outputs.data(), n);
+        if (out[0][0] != 0 || host->ClientBufferIndex() != 1 || engine->ClientOutputUnderruns() != 3)
+            return false;
+        host->PublishClientState(Mapping::ClientState::Stopped);
+        host->PublishClientState(Mapping::ClientState::Running);
+        if (host->ClientBufferIndex() != -1) return false;
+        host->CompleteClientTurn();
+        runtime->Process(inputs.data(), outputs.data(), n);
+        if (out[0][0] != 0 || host->ClientBufferIndex() != 0) return false;
+    }
+    host->PublishClientState(Mapping::ClientState::Stopped);
+    if (benchmark) {
+        std::sort(timings.begin(), timings.end());
+        std::printf("ROUNDTRIP %s frames=%u channels=%u p50=%.3f p95=%.3f p99=%.3f us age=1 reference=0\n",
+            direct ? "planes" : "ring", n, channels, timings[count/2], timings[count*95/100], timings[count*99/100]);
+    }
+    return true;
+}

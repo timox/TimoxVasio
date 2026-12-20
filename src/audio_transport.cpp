@@ -526,7 +526,7 @@ AudioClientMapping::PlaneTurn AudioClientMapping::BeginEngineTurn() noexcept {
         InterlockedIncrement64(&shared_->inputOverruns);
         return {};
     }
-    const auto generation = InterlockedCompareExchange64(&shared_->status.exchangeGeneration, 0, 0);
+    const auto generation = InterlockedCompareExchange64(&audio_->runGeneration, 0, 0);
     const int next = static_cast<int>((issued / planeFrames_) & 1);
     const bool ready = issued && !InterlockedCompareExchange(&audio_->expired, 0, 0) &&
         generation == InterlockedCompareExchange64(&audio_->requestGeneration, 0, 0);
@@ -543,7 +543,7 @@ void AudioClientMapping::PublishInputs(PlaneTurn turn) noexcept {
 
 int AudioClientMapping::ClientBufferIndex() const noexcept {
     if (!planeFrames_ || InterlockedCompareExchange64(&audio_->requestGeneration, 0, 0) !=
-        InterlockedCompareExchange64(&shared_->status.exchangeGeneration, 0, 0)) return -1;
+        InterlockedCompareExchange64(&audio_->runGeneration, 0, 0)) return -1;
     return static_cast<int>((InterlockedCompareExchange64(&audio_->clientReadFrame, 0, 0) / planeFrames_) & 1);
 }
 
@@ -747,6 +747,7 @@ std::uint64_t AudioClientMapping::ClientOutputUnderruns() const noexcept {
 void AudioClientMapping::PublishClientState(ClientState state) noexcept {
     if (!shared_ || engineOwner_ || shared_->version != kVersion) return;
     if (state == ClientState::Running) {
+        if (planeFrames_) InterlockedIncrement64(&audio_->runGeneration);
         InterlockedIncrement64(&shared_->status.exchangeGeneration);
         InterlockedExchange64(&shared_->status.firstCallbackQpc, 0);
         InterlockedExchange64(&shared_->status.lastCallbackQpc, 0);
