@@ -6,6 +6,15 @@
 // Launch the actual pinned child suspended so it cannot acknowledge shutdown.
 // Exercise the same recovery even on CI machines without MidiSrv.
 struct MidiModuleHostTest {
+    static bool engineExitDuringStartup() {
+        MidiModuleHost host;
+        host.launch(CREATE_SUSPENDED);
+        if (!host.process_ || !host.childJob_) return false;
+        // Simulate loss of the engine handle with no shutdown request.
+        CloseHandle(host.childJob_);
+        host.childJob_ = nullptr;
+        return WaitForSingleObject(host.process_, 3000) == WAIT_OBJECT_0;
+    }
     static bool blockedRestart() {
         MidiModuleHost host;
         host.launch(CREATE_SUSPENDED);
@@ -86,6 +95,7 @@ int main(int argc, char** argv) {
             if (host.Request(R"({"path":"/api/v1/midi","body":"","params":[]})", response) != 200) return 11;
         }
     }
+    if (!MidiModuleHostTest::engineExitDuringStartup()) return 16;
     if (!MidiModuleHostTest::blockedRestart()) return 14;
     return original == &AudioTimebase::Shared() ? 0 : 7;
 }

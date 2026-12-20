@@ -64,6 +64,7 @@ private:
     mutable std::shared_mutex lifecycle_;
     mutable std::atomic<bool> pending_{false};
     std::string diagnostic() const;
+    HANDLE childJob_ = nullptr;
     HANDLE mapping_ = nullptr, request_ = nullptr, response_ = nullptr, process_ = nullptr;
     HANDLE updates_ = nullptr, changed_ = nullptr;
     PTP_WAIT processExit_ = nullptr;
