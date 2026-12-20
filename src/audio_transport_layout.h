@@ -45,6 +45,8 @@ struct alignas(64) AudioClientMapping::Shared {
     // Use existing v10 alignment padding, zeroed by legacy clients.
     alignas(8) volatile LONG64 asioLatencies;
     volatile LONG planarOwnerPid;
+    // Remaining v10 padding. Zero means the normal one-period pipeline.
+    alignas(8) volatile LONG64 synchronousEpoch;
     ClientStatusV2 status;
 };
 

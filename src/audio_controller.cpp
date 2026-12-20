@@ -355,6 +355,7 @@ bool AudioController::TryHotSwapRoutes(const std::vector<AudioRoute>& routes,
         return false;
 
     AudioRoutingLayout layout;
+    layout.physicalAsioClock = current.clockSource == AudioClockSource::Asio;
     layout.physicalDriverId = current.physicalDriverId.value_or("");
     layout.sampleRate = *current.sampleRate;
     layout.bufferFrames = *current.bufferFrames;
@@ -617,6 +618,7 @@ std::optional<AudioControllerResult> AudioController::ApplyPreparedLive(
     const auto routes=PersistentRoutes::ResolveForClock(configuration.routes,clients,current.physicalDriverId,bindings,
         nativeBindings);
     AudioRoutingLayout layout;
+    layout.physicalAsioClock = current.clockSource == AudioClockSource::Asio;
     layout.physicalDriverId=current.physicalDriverId.value_or("");
     layout.sampleRate=*current.sampleRate;layout.bufferFrames=*current.bufferFrames;
     layout.physicalInputChannels=current.physicalCapabilities.inputChannels;
@@ -1947,6 +1949,7 @@ AudioControllerResult AudioController::ApplyConfigurationCore(
         clients_.GetClientSnapshots(),configuration.physicalDriverId,bindings,nativeBindings);
     configureVasioClients(clients_, physicalBufferFrames, sampleRate);
     AudioRoutingLayout layout;
+    layout.physicalAsioClock = configuration.clockSource == AudioClockSource::Asio;
     layout.physicalDriverId = configuration.physicalDriverId.value_or("");
     layout.sampleRate = sampleRate;
     layout.bufferFrames = physicalBufferFrames;

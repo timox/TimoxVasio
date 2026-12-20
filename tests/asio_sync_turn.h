@@ -1,0 +1,68 @@
+#pragma once
+#include <thread>
+
+// One worker, two mapped views, real engine graph and auto-reset event.
+// The worker echoes every channel. Frame tags distinguish lost and stale audio.
+static bool measureTurns(AudioRoutingRuntime& runtime, AudioClientMapping& host,
+        AudioClientMapping& engine, const std::vector<const float*>& inputs,
+        std::vector<float*>& outputs, unsigned n, bool sync) {
+    using Clock = std::chrono::steady_clock;
+    const auto channels = inputs.size();
+    auto echo = [&] {
+        const int half = host.ClientBufferIndex();
+        if (half < 0) return false;
+        for (unsigned c = 0; c < channels; ++c)
+            std::copy_n(host.Plane(true, half, c), n, host.Plane(false, half, c));
+        host.CompleteClientTurn();
+        return true;
+    };
+    engine.SetAsioLatencies(100, 200);
+    if (sync) {
+        // Withhold completion across a deadline and another callback.
+        runtime.Process(inputs.data(), outputs.data(), n);
+        if (host.ClientInputAvailable() != n || host.AsioLatencies() != ((100ULL << 32) | 200)) return false;
+        std::fill_n(host.Plane(false, host.ClientBufferIndex(), 0), n, .9f);
+        runtime.Process(inputs.data(), outputs.data(), n);
+        if (outputs[0][0] != 0 || !engine.ClientOutputUnderruns()) return false;
+        host.CompleteClientTurn();
+        runtime.Process(inputs.data(), outputs.data(), n);
+        if (outputs[0][0] != 0 || host.ClientInputAvailable() != n || !echo()) return false;
+    }
+    std::atomic<bool> stop{false}, failed{false};
+    std::thread worker([&]{
+        while (!stop.load()) {
+            if (host.WaitForClientSignal(25) && host.ClientInputAvailable() == n && !echo()) {
+                failed = true;
+                return;
+            }
+        }
+    });
+    constexpr unsigned count = 256;
+    std::vector<double> us;
+    us.reserve(count);
+    unsigned misses = 0, hits = 0;
+    for (unsigned k = 1; k <= count; ++k) {
+        for (unsigned c = 0; c < channels; ++c)
+            std::fill_n(const_cast<float*>(inputs[c]), n, float(k + c*512) / 8192.f);
+        auto start = Clock::now();
+        runtime.Process(inputs.data(), outputs.data(), n);
+        us.push_back(std::chrono::duration<double, std::micro>(Clock::now()-start).count());
+        if (!std::equal(outputs.back(), outputs.back()+n, inputs[0])) failed = true;
+        if (sync || k > 1) {
+            const bool silence = outputs[0][0] == 0;
+            if (silence) ++misses; else ++hits;
+            for (unsigned c = 0; c < channels; ++c) {
+                const float expected = silence ? 0.f : float(k + c*512 - (sync ? 0 : 1)) / 8192.f;
+                for (unsigned i = 0; i < n; ++i)
+                    if (outputs[c][i] != expected) failed = true;
+            }
+        }
+        std::this_thread::sleep_until(start + std::chrono::microseconds(n * 1000000LL / 48000));
+    }
+    stop = true;
+    worker.join();
+    std::sort(us.begin(), us.end());
+    std::printf("turn,%s,%u,%zu,%u,%u,%u,%.2f,%.2f,%.2f\n", sync?"sync":"async", n,
+        channels, sync?0:n, hits, misses, us[count/2], us[253], us.back());
+    return hits && !failed.load();
+}

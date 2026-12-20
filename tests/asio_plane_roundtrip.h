@@ -4,10 +4,11 @@
 #include <algorithm>
 #include <chrono>
 #include <string>
+#include "asio_sync_turn.h"
 
 // Real engine graph, separate mapped views, synchronous synthetic host.
 // Include a hardware-only reference route to distinguish block age from CPU time.
-static bool planeRoundTrip(unsigned n, unsigned channels, bool direct, bool benchmark) {
+static bool planeRoundTrip(unsigned n, unsigned channels, bool direct, bool benchmark, bool measure=false, bool sync=false) {
     using Mapping = AudioClientMapping;
     const auto pid = GetCurrentProcessId();
     auto host = Mapping::CreateClient(1, pid, 48000, n);
@@ -20,6 +21,7 @@ static bool planeRoundTrip(unsigned n, unsigned channels, bool direct, bool benc
     if (!engine || engine->PlaneFrames() != (direct ? n : 0)) return false;
     AudioRoutingLayout layout;
     layout.physicalDriverId = "{loop}";
+    layout.physicalAsioClock = measure;
     layout.sampleRate = 48000;
     layout.bufferFrames = n;
     layout.physicalInputChannels = channels;
@@ -48,6 +50,7 @@ static bool planeRoundTrip(unsigned n, unsigned channels, bool direct, bool benc
     }
 
     host->PublishClientState(Mapping::ClientState::Running);
+    if (measure) return measureTurns(*runtime, *host, *engine, inputs, outputs, n, sync);
     std::vector<float> scratch(channels * n), hostIn(channels * n), hostOut(channels * n);
     std::vector<double> timings;
     const unsigned count = benchmark ? 4096 : 16;

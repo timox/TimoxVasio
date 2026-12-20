@@ -177,6 +177,7 @@ std::unique_ptr<AudioClientMapping> AudioClientMapping::Open(bool create, std::u
 
 bool AudioClientMapping::SetEngineAttached(bool attached) noexcept {
     ownsEngineAttachment_ = attached;
+    if (engineOwner_) InterlockedExchange64(&shared_->synchronousEpoch, 0);
     wchar_t optIn[2]{};
     const bool planar = attached && engineOwner_ &&
         GetEnvironmentVariableW(L"TIMOX_ASIO_PLANES", optIn, 2) == 1 && optIn[0] == L'1';
@@ -259,7 +260,13 @@ void AudioClientMapping::SetAsioLatencies(long input, long output) noexcept {
 }
 
 std::uint64_t AudioClientMapping::AsioLatencies() const noexcept {
-    return static_cast<std::uint64_t>(InterlockedCompareExchange64(&shared_->asioLatencies, 0, 0));
+    const auto pair = static_cast<std::uint64_t>(InterlockedCompareExchange64(&shared_->asioLatencies, 0, 0));
+    const auto epoch = static_cast<std::uint64_t>(InterlockedCompareExchange64(&shared_->synchronousEpoch, 0, 0));
+    if (pair && epoch && epoch == PublishedAudioEpoch()) {
+        const auto frames = BlockFrames();
+        if (static_cast<std::uint32_t>(pair) >= frames) return pair - frames;
+    }
+    return pair;
 }
 
 std::uint32_t AudioClientMapping::BlockFrames() const noexcept {
@@ -549,6 +556,34 @@ void AudioClientMapping::PublishInputs(PlaneTurn turn) noexcept {
     InterlockedExchange64(&audio_->engineReadFrame, turn.input);
     InterlockedExchangeAdd64(&audio_->engineWriteFrame, planeFrames_);
     SignalClient();
+}
+
+void AudioClientMapping::AnnounceSynchronousTurn(bool enabled) noexcept {
+    const auto epoch = enabled ? static_cast<LONG64>(AudioEpoch()) : 0;
+    if (shared_->synchronousEpoch != epoch)
+        InterlockedExchange64(&shared_->synchronousEpoch, epoch);
+}
+
+// Only the engine calls this after PublishInputs. A late host keeps ownership
+// until it completes. Never reissue its half or replay this turn on a graph swap.
+bool AudioClientMapping::FinishSynchronousTurn(PlaneTurn turn, LONG64 deadline) noexcept {
+    InterlockedExchange(&audio_->expired, 1);
+    const auto issued = InterlockedCompareExchange64(&audio_->engineWriteFrame, 0, 0);
+    for (;;) {
+        const bool done = InterlockedCompareExchange64(&audio_->clientWriteFrame, 0, 0) == issued;
+        LARGE_INTEGER now{};
+        if (!QueryPerformanceCounter(&now) || now.QuadPart >= deadline) break;
+        if (done) {
+            if (EngineAttached() && AudioEpoch() == PublishedAudioEpoch() &&
+                PublishedClientState() == ClientState::Running &&
+                InterlockedCompareExchange64(&audio_->runGeneration, 0, 0) == turn.generation)
+                return true;
+            break;
+        }
+        YieldProcessor();
+    }
+    InterlockedIncrement64(&shared_->outputUnderruns);
+    return false;
 }
 
 int AudioClientMapping::ClientBufferIndex() const noexcept {

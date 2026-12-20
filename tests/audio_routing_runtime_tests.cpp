@@ -168,6 +168,15 @@ static bool TestClientPipeline(std::uint32_t frames) {
 int main(int argc, char** argv) {
     const bool benchmark = argc == 2 && std::string(argv[1]) == "--planes";
     if (!SetEnvironmentVariableW(L"TIMOX_ASIO_PLANES", L"1")) return 31;
+    if (argc == 2 && std::string(argv[1]) == "--sync") {
+        for (unsigned n : {128u, 256u, 512u})
+            for (unsigned channels : {1u, 2u})
+                for (bool sync : {false,true}) {
+                    SetEnvironmentVariableW(L"TIMOX_ASIO_SYNC", sync ? L"1" : nullptr);
+                    if (!planeRoundTrip(n, channels, true, false, true, sync)) return 35;
+                }
+        return 0;
+    }
     for (unsigned pass = 0; pass < (benchmark ? 4u : 1u); ++pass)
         for (unsigned n : {128u, 256u, 512u})
             for (unsigned channels : {2u, 8u})
