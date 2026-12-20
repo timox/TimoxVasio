@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <exception>
 #include <memory>
 #include <string>
 #include <vector>
@@ -107,6 +108,20 @@ bool checkDormantMetadata(httplib::Client& client,
 }
 
 int wmain(int argc, wchar_t** argv) {
+    std::set_terminate([] {
+        if (auto failure = std::current_exception()) {
+            try { std::rethrow_exception(failure); }
+            catch (const std::exception& e) { std::fprintf(stderr, "API test exception: %s\n", e.what()); }
+            catch (...) { std::fputs("Unknown API test exception\n", stderr); }
+        }
+        ExitProcess(1);
+    });
+    SetUnhandledExceptionFilter([](EXCEPTION_POINTERS* info) -> LONG {
+        const auto address = reinterpret_cast<std::uintptr_t>(info->ExceptionRecord->ExceptionAddress);
+        const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+        std::fprintf(stderr, "API test exception %lx at RVA %llx\n", info->ExceptionRecord->ExceptionCode, static_cast<unsigned long long>(address - base));
+        return EXCEPTION_EXECUTE_HANDLER;
+    });
 #ifndef TIMOX_ISOLATED_API_TESTS
     if (LiveTimoxEngineRunning()) {
         std::fputs("SKIP: a TimoxVasio engine is running; this test would detach its live clients.\n", stderr);
@@ -440,6 +455,7 @@ int wmain(int argc, wchar_t** argv) {
                 if (routingWebSocket.is_open()) {
                     for (int event = 0; event < 6; ++event) routingWebSocket.read(websocketMessage);
                     const auto routingCommand = [&](const nlohmann::json& request, bool* changedEvent = nullptr) {
+                        std::fprintf(stderr, "API request %s\n", request.at("id").get<std::string>().c_str());
                         if (!routingWebSocket.send(request.dump())) return nlohmann::json{};
                         nlohmann::json response;
                         for (int attempt = 0; attempt < 30; ++attempt) {
@@ -519,7 +535,9 @@ int wmain(int argc, wchar_t** argv) {
                         }
                         auto reply = routingCommand({{"id", "resize-" + std::to_string(highest)},
                             {"command", "client.routing.publish"}, {"payload", managed}});
+                        std::fprintf(stderr, "ASIO resize reply %s\n", reply.dump().c_str());
                         const auto updated = clientMetadata();
+                        std::fprintf(stderr, "ASIO state %s\n", updated.dump().c_str());
                         const auto wanted = highest ? nlohmann::json::array({highest-1, highest}) : nlohmann::json::array();
                         passed = require(reply.value("success", false) &&
                             updated.at("publishedInputs") == wanted &&
