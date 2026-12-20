@@ -75,6 +75,7 @@ int wmain(int argc,wchar_t** argv) try {
     // The orchestrator supplies only the peer's opaque endpoints, obtained from confirmed API state.
     if(!std::getline(std::cin,command))throw std::runtime_error("missing cable declarations");
     report["cables"]=Json::parse(command);control.publish(report);
+    Sleep(100); // Control thread only, after a publication.
     auto status=Control::publicationStatus(control.state(),report);
     if(!status.at("published").get<bool>() && !status.contains("error")) {
         Sleep(100);

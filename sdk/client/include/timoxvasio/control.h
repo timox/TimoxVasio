@@ -111,6 +111,7 @@ public:
                 for (const auto& client : driver.at("clients")) {
                     if (client.at("pid") != report.at("processId") ||
                         client.at("processStart") != report.at("processStart")) continue;
+                    if (client.value("routingConfiguration","") == "unpublished") continue;
                     return Json{{"published",true},
                         {"routingConfiguration",client.value("routingConfiguration","published")},
                         {"buffersReady",client.value("buffersReady",Json(nullptr))},
