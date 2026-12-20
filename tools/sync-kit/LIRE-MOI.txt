@@ -1,5 +1,5 @@
 SSL 12 — essai mono de TimoxVasio expérimental (PR 112), sonde à −36 dBFS.
-Installer le Setup complet. Fermer complètement TimoxVasio, moteur compris,
+Installer le Setup complet. Fermer la fenêtre TimoxVasio,
 Matrix et les hôtes ASIO. Vérifier les réglages ci-dessous câble débranché.
 1. Câble débranché, ferme les applications audio. Coupe enceintes et casques.
    Dans SSL 360°, active LINE sur Analogue 2, coupe 48 V et mets le gain au minimum.
@@ -14,7 +14,10 @@ Matrix et les hôtes ASIO. Vérifier les réglages ci-dessous câble débranché
    et CUT, puis règle son fader à 0 dB. Ne modifie pas le master Monitor.
    Aucun autre retour vers la sortie 3. Ne charge pas un autre profil.
    Ces réglages matériels ne sont pas vérifiables par le programme.
-2. Lancer Mesure.cmd, choisir A. Dans TimoxVasio, vérifier SSL ASIO Driver 1
+2. Lancer Mesure.cmd, choisir A. Si le lanceur détecte le moteur précédent,
+   terminer les enregistrements puis dans Audio setup → Diagnostic choisir
+   Restart engine → Confirm restart. Attendre le retour du moteur.
+   Vérifier SSL ASIO Driver 1
    à 48 kHz, 256 trames, aucun autre client ASIO, aucune route sur les
    ports du test. Garder le même Safe Mode pendant les essais.
    La carte Windows peut rester active. Garder son état identique pour A et S.
@@ -22,12 +25,13 @@ Matrix et les hôtes ASIO. Vérifier les réglages ci-dessous câble débranché
    et vérifie le mode à silence numérique. Attendre « Mode valide ».
    Seulement à cette invite, relier Line Out 3 à Line In 2, saisir O et Entrée.
    Si le mode est refusé, laisser le câble débranché et conserver le JSON.
-   Après mesure, débrancher le câble et quitter complètement TimoxVasio.
+   Après mesure, débrancher le câble et fermer la fenêtre TimoxVasio.
    Vérifier après interruption qu’aucune route rtl- ne subsiste.
 4. Recommencer avec S. Conserver les deux JSON (RTL-async et RTL-sync).
    Les compteurs de blocs manqués couvrent la fenêtre de capture.
    Pour une série plus longue, alterner les modes sur plusieurs redémarrages.
-   Les variables sont locales. Un lancement normal revient au mode par défaut.
+   Les variables sont locales. Pour sortir du mode expérimental,
+   relancer TimoxVasio normalement puis redémarrer le moteur dans Diagnostic.
 
 Les instantanés diagnostic.before et diagnostic.after encadrent la mesure.
 Ils incluent quelques cycles supplémentaires pendant les lectures API.
