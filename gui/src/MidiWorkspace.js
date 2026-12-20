@@ -27,22 +27,29 @@ import {
 export function MidiRestart({ api = getMidiClient() }) {
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState('');
-    const restart = async service => {
-        setBusy(service ? 'service' : 'module');
+    const run = async action => {
+        setBusy(action);
         setMessage('');
         try {
-            if (service) return await api.restartMidiService();
+            if (action === 'stop') {
+                if (await api.stopMidiModule()) setMessage('MIDI stopped. Use Restart MIDI module to resume.');
+                return;
+            }
+            if (action === 'service') return await api.restartMidiService();
             await api.restartMidiModule();
             setMessage('Restart requested. Check MIDI status.');
         } catch (e) {
-            setMessage(e.message.replace(/^Error invoking remote method 'midi:restart-(module|service)': (Error: )?/, ''));
+            setMessage(e.message.replace(/^Error invoking remote method 'midi:(stop-module|restart-module|restart-service)': (Error: )?/, ''));
         }
         finally { setBusy(false); }
     };
     return api?.restartMidiModule && <div>
-        <button type="button" disabled={!!busy} onClick={() => restart(false)}>
+        {api.stopMidiModule && <button type="button" disabled={!!busy} onClick={() => run('stop')}>
+            {busy === 'stop' ? 'Stopping MIDI module…' : 'Stop MIDI module…'}
+        </button>}
+        <button type="button" disabled={!!busy} onClick={() => run('module')}>
         {busy === 'module' ? 'Restarting MIDI module…' : 'Restart MIDI module'}</button>
-        {api.restartMidiService && <button type="button" disabled={!!busy} onClick={() => restart(true)}>
+        {api.restartMidiService && <button type="button" disabled={!!busy} onClick={() => run('service')}>
             {busy === 'service' ? 'Restarting Windows MIDI Services…' : 'Restart Windows MIDI Services…'}
         </button>}
         {message && <p role="alert">{message}</p>}
@@ -1008,7 +1015,7 @@ function MidiGraph({ api = getMidiClient(), onDiagnostics,
     return <section className="section patchbay midi-workspace" aria-label="MIDI patchbay">
         <div className="workspace-heading"><h2>MIDI</h2>
             {midi?.supportsMidiGroups && <button type="button" onClick={() => setDialog({ kind: 'midi-groups' })}>MIDI ports and groups…</button>}
-            {(unavailable || readError) && <MidiRestart api={api} />}
+            <MidiRestart api={api} />
             <div className="midi-status" role="status">
                 {busy ? 'Applying…' : unavailable ? `MIDI unavailable · ${unavailableMessage}` :
                     midi ? `${flowNodes.length} block${flowNodes.length === 1 ? '' : 's'} · ${configuration.routes.length} connection${configuration.routes.length === 1 ? '' : 's'}` : 'Loading…'}

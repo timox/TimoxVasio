@@ -235,7 +235,7 @@ bool MidiModuleHost::recoverResponse() const {
 std::string MidiModuleHost::Detail() const {
     std::shared_lock lock(lifecycle_);
     if (!process_) {
-        if (std::strcmp(initial_, "stopped") == 0) return "MIDI module stopped for service recovery";
+        if (std::strcmp(initial_, "stopped") == 0) return "MIDI module stopped";
         if (std::strcmp(initial_, "absent") == 0) return "Optional MIDI module not installed";
         if (std::strcmp(initial_, "invalid") == 0) return "MIDI executable or runtime missing or failed integrity check";
         return "Unable to launch TimoxMidiModule.exe";

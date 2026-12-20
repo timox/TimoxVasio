@@ -76,6 +76,7 @@ function MidiStartup({ capabilities = {}, about = false, onDiagnostic }) {
             ? <p>Run TimoxVasio Setup with the MIDI module selected.</p>
             : state === 'starting'
                 ? seconds >= 15 && <p>Still waiting for the module. Export the logs in Diagnostic before restarting the module.</p>
+                : state === 'stopped' ? <p>Use Restart MIDI module to resume MIDI.</p>
                 : <p>Open Diagnostic to check the module and export the logs.</p>}
         {state !== 'absent' && state !== 'invalid' && <>
             <MidiRestart />
