@@ -38,6 +38,7 @@ static bool soakHosts(unsigned n, unsigned count, bool stallFirst = false, bool 
     std::vector<std::thread> workers;
     for (unsigned i=0;i<count;++i) workers.emplace_back([&,i]{
         auto& h=*hosts[i];
+        unsigned sequence = 0;
         while (!stop.load()) if (h.WaitForClientSignal(25) && h.ClientInputAvailable()==n) {
             h.MarkWorkerObservation();
             int b=h.ClientBufferIndex();
@@ -54,17 +55,20 @@ static bool soakHosts(unsigned n, unsigned count, bool stallFirst = false, bool 
                     QueryPerformanceCounter(&now);
                 } while (now.QuadPart - begin.QuadPart < hz.QuadPart * 3 / 1000);
             }
-            std::fill_n(h.Plane(false,b,0),n,(i+1)*0.125f);
+            std::fill_n(h.Plane(false,b,0),n,(i+1)*0.125f + (++sequence)/4096.f);
             h.MarkCallbackExit(); h.CompleteClientTurn();
         }
     });
-    unsigned good=0;
+    unsigned good=0, misses[4]{};
     bool ok=true;
     for(unsigned k=0;k<256;++k) {
         {
             LARGE_INTEGER start{}, end{};
             QueryPerformanceCounter(&start);
-            AsioCallbackWindow window(start.QuadPart, 0, hz.QuadPart*n/48000, hz.QuadPart, history);
+            const auto period = hz.QuadPart*n/48000;
+            // Deliberately vary the previous timestamp independently of Sleep.
+            const auto jitter = loaded ? 0LL : (k % 2 ? 1LL : -1LL)*period*9/16;
+            AsioCallbackWindow window(start.QuadPart, start.QuadPart-period-jitter, period, hz.QuadPart, history);
             r->Process(inputs,outputs,n);
             QueryPerformanceCounter(&end);
             if (!window.decided) ok = false;
@@ -73,29 +77,38 @@ static bool soakHosts(unsigned n, unsigned count, bool stallFirst = false, bool 
         bool all=true;
         for(unsigned i=0;i<count;++i) {
             if (!hosts[i]->SynchronousTurnActive()) ok=false;
-            if(out[i][0]==0) all=false;
-            else if(out[i][0]!=(i+1)*0.125f) ok=false;
+            const bool silent = out[i][0] == 0;
+            if (silent) { all=false; ++misses[i]; }
+            const float expected = silent ? 0.f : (i+1)*0.125f + (k+1)/4096.f;
+            for (unsigned j=0;j<n;++j) if (out[i][j]!=expected) ok=false;
         }
         if (stallFirst) {
             if (out[0][0] != 0) ok = false;
-            if (out[1][0] == 0.25f) ++good;
+            if (out[1][0] != 0) ++good;
         } else if(all) ++good;
-        if (stallFirst) {
-            // Begin every trial with both hosts idle. Otherwise a skipped
-            // busy host could let serial observation pass this test.
-            const auto until = GetTickCount64() + 500;
-            while (!hosts[0]->ClientOutputAvailable() && GetTickCount64() < until) Sleep(1);
-            if (!hosts[0]->ClientOutputAvailable()) { ok = false; break; }
-        } else Sleep(2);
+        // Drain late callbacks outside Process so tag k always denotes trial k.
+        // A skipped pending host must not make a serial wait look successful.
+        const auto until = GetTickCount64() + 500;
+        for (auto& h : hosts) {
+            while (!h->ClientOutputAvailable() && GetTickCount64()<until) Sleep(1);
+            if (!h->ClientOutputAvailable()) { ok = false; break; }
+        }
+        if (!ok) break;
+        if (!stallFirst) Sleep(2);
     }
     stop=true;
     for(auto& w:workers) w.join();
     if (loaded) {
         const auto accepted = first->DeadlineMeasurements().readyAfterReference.load();
         std::printf("3ms callback: %llu accepted after old limit, ", static_cast<unsigned long long>(accepted));
-        if (!accepted) return false;
+        if (accepted < 244) return false;
     }
     if (stallFirst) std::printf("stalled first host, second host only: ");
     std::printf("multi %u x %u: %u/256 complete turns\n",count,n,good);
-    return ok && good>0;
+    for (unsigned i=0;i<count;++i) {
+        std::printf("host %u missed %u/256\n", i, misses[i]);
+        if (hosts[i]->ClientOutputUnderruns() != misses[i]) ok=false;
+    }
+    // Scheduling smoke test only, never a production stability threshold.
+    return ok && good >= 244;
 }

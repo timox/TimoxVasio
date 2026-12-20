@@ -3,7 +3,6 @@
 #include <cstdint>
 
 // Reference for the alpha.6 comparison and fallback without a device clock.
-
 inline std::int64_t asioSyncBudget(std::int64_t frequency, unsigned frames, unsigned rate) noexcept {
     return (std::min)(frequency / 400, frequency * frames / (std::int64_t{2} * rate));
 }
@@ -23,8 +22,14 @@ struct AsioDeadlineHistory {
     Tick allowance(Tick period, Tick frequency, Tick late) const noexcept {
         if (period <= 0 || frequency <= 0) return 0;
         const Tick reserve = (std::max)(period - period * 3 / 4, tailPeak + period / 8);
-        const Tick available = period - reserve - (std::clamp)(late, Tick{0}, period);
-        return (std::clamp)(available, Tick{0}, frequency / 250);
+        // Inter-arrival jitter is not a hardware deadline. A batched driver
+        // can alternate short/long intervals at a perfectly steady sample rate.
+        // Debit jitter only from the extension over the old graph budget.
+        // Actual time spent and the measured render reserve still take priority.
+        const Tick available = (std::min)(period - reserve, frequency / 250);
+        const Tick baseline = (std::min)(period / 2, frequency / 400);
+        const Tick extra = (std::max)(Tick{0}, available - baseline);
+        return available - (std::clamp)(late, Tick{0}, extra);
     }
 };
 
