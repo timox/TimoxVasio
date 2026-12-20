@@ -1228,6 +1228,17 @@ struct ControlApiServer::Impl {
                 {"requestedSampleRate", activityAvailable ? Json(clientStatus.requestedSampleRate) : Json(nullptr)},
                 {"requestedBufferFrames", activityAvailable ? Json(clientStatus.requestedBufferFrames) : Json(nullptr)}
             };
+            using Sync = AudioClientMapping::SyncResult;
+            const auto& m = *client.mapping;
+            if (m.PlaneFrames()) {
+                activity["syncTurns"] = {
+                    {"workerPriority", m.WorkerPriority()},
+                    {"ready", m.SyncCount(Sync::Ready)},
+                    {"noEntryObserved", m.SyncCount(Sync::BeforeCallback)},
+                    {"enteredWithoutReturn", m.SyncCount(Sync::InCallback)},
+                    {"observedLate", m.SyncCount(Sync::ObservedLate)},
+                    {"invalidated", m.SyncCount(Sync::Invalidated)}};
+            }
             clientArray.push_back({{"pid", client.info.processId},
                 {"processName", utf8(client.info.processName)},
                 {"processStart", std::to_string(client.mapping->ProcessCreationTime())},

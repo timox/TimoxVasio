@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -99,6 +100,13 @@ public:
     };
     void AnnounceSynchronousTurn(bool enabled) noexcept;
     bool FinishSynchronousTurn(PlaneTurn turn, LONG64 deadline) noexcept;
+    void ReportWorkerPriority(bool critical, bool fallback) noexcept;
+    const char* WorkerPriority() const noexcept;
+    void MarkCallbackEntry() noexcept;
+    enum class SyncResult : unsigned { Ready, BeforeCallback, InCallback, ObservedLate, Invalidated, Count };
+    std::uint64_t SyncCount(SyncResult result) const noexcept {
+        return syncCounts_[static_cast<unsigned>(result)].load(std::memory_order_relaxed);
+    }
     PlaneTurn BeginEngineTurn() noexcept;
     void PublishInputs(PlaneTurn turn) noexcept;
     int ClientBufferIndex() const noexcept;
@@ -153,6 +161,8 @@ private:
         volatile LONG64* write, const float* ring, volatile LONG64* underruns,
         std::uint32_t stride) noexcept;
 
+    // Engine-local, reset with the mapping. Never change the shared v10 layout.
+    std::array<std::atomic<std::uint64_t>, static_cast<unsigned>(SyncResult::Count)> syncCounts_{};
     HANDLE mapping_ = nullptr;
     HANDLE event_ = nullptr;
     Shared* shared_ = nullptr;

@@ -564,24 +564,57 @@ void AudioClientMapping::AnnounceSynchronousTurn(bool enabled) noexcept {
         InterlockedExchange64(&shared_->synchronousEpoch, epoch);
 }
 
+// The interleaved ring's sampled blocks are unused in a planar generation.
+// This field records successful API requests, not the instantaneous scheduler priority.
+void AudioClientMapping::ReportWorkerPriority(bool critical, bool fallback) noexcept {
+    if (planeFrames_)
+        InterlockedExchange(&audio_->sampledOutput[0].frames, critical ? 1 : fallback ? 2 : 3);
+}
+
+const char* AudioClientMapping::WorkerPriority() const noexcept {
+    if (!planeFrames_) return "unknown";
+    switch (InterlockedCompareExchange(&audio_->sampledOutput[0].frames, 0, 0)) {
+    case 1: return "mmcss-pro-audio-critical";
+    case 2: return "thread-time-critical";
+    case 3: return "priority-request-failed";
+    default: return "unknown";
+    }
+}
+
+// Tag callback entry with the issued cursor. An older DLL leaves this zero.
+void AudioClientMapping::MarkCallbackEntry() noexcept {
+    if (planeFrames_ && ReadAcquire64(&shared_->synchronousEpoch) == static_cast<LONG64>(AudioEpoch()))
+        InterlockedExchange64(&audio_->sampledOutput[0].firstFrame, ReadAcquire64(&audio_->engineWriteFrame));
+}
+
 // Only the engine calls this after PublishInputs. A late host keeps ownership
 // until it completes. Never reissue its half or replay this turn on a graph swap.
 bool AudioClientMapping::FinishSynchronousTurn(PlaneTurn turn, LONG64 deadline) noexcept {
     InterlockedExchange(&audio_->expired, 1);
-    const auto issued = InterlockedCompareExchange64(&audio_->engineWriteFrame, 0, 0);
+    const auto issued = ReadAcquire64(&audio_->engineWriteFrame);
+    auto result = SyncResult::Invalidated;
     for (;;) {
-        const bool done = InterlockedCompareExchange64(&audio_->clientWriteFrame, 0, 0) == issued;
+        // Poll without repeatedly taking exclusive ownership of the DLL's cache line.
+        const bool done = ReadAcquire64(&audio_->clientWriteFrame) == issued;
         LARGE_INTEGER now{};
-        if (!QueryPerformanceCounter(&now) || now.QuadPart >= deadline) break;
+        if (!QueryPerformanceCounter(&now)) break;
+        if (now.QuadPart >= deadline) {
+            result = done ? SyncResult::ObservedLate :
+                ReadAcquire64(&audio_->sampledOutput[0].firstFrame) == issued ?
+                    SyncResult::InCallback : SyncResult::BeforeCallback;
+            break;
+        }
         if (done) {
             if (EngineAttached() && AudioEpoch() == PublishedAudioEpoch() &&
                 PublishedClientState() == ClientState::Running &&
-                InterlockedCompareExchange64(&audio_->runGeneration, 0, 0) == turn.generation)
-                return true;
+                ReadAcquire64(&audio_->runGeneration) == turn.generation)
+                result = SyncResult::Ready;
             break;
         }
         YieldProcessor();
     }
+    syncCounts_[static_cast<unsigned>(result)].fetch_add(1, std::memory_order_relaxed);
+    if (result == SyncResult::Ready) return true;
     InterlockedIncrement64(&shared_->outputUnderruns);
     return false;
 }

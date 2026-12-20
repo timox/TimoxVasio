@@ -109,12 +109,17 @@ bool measureResponse(AudioClientMapping& engine, const std::vector<float>& input
     const auto budget = asioSyncBudget(hz.QuadPart, kFrames, 48000);
     if (budget <= hz.QuadPart / 4000 || budget > period / 3) return false;
     engine.AnnounceSynchronousTurn(true);
+    using Sync = AudioClientMapping::SyncResult;
     for (int delay : {0, 400, 2000}) {
         for (auto limit : {hz.QuadPart / 4000, budget}) {
             InterlockedExchange64(&injectedTicks, hz.QuadPart * delay / 1000000);
             std::vector<double> wake, host, total;
             const int count = delay == 2000 ? 8 : 256;
             const auto misses = engine.ClientOutputUnderruns();
+            const auto before = engine.SyncCount(Sync::BeforeCallback);
+            const auto during = engine.SyncCount(Sync::InCallback);
+            const auto observedLate = engine.SyncCount(Sync::ObservedLate);
+            const auto successes = engine.SyncCount(Sync::Ready);
             int late = 0;
             for (int i = 0; i < count; ++i) {
                 auto turn = engine.BeginEngineTurn();
@@ -143,7 +148,14 @@ bool measureResponse(AudioClientMapping& engine, const std::vector<float>& input
                     else YieldProcessor();
                 }
             }
-            if (engine.ClientOutputUnderruns() - misses != static_cast<unsigned>(late) ||
+            const auto noEntry = engine.SyncCount(Sync::BeforeCallback)-before;
+            const auto noReturn = engine.SyncCount(Sync::InCallback)-during;
+            const auto finished = engine.SyncCount(Sync::ObservedLate)-observedLate;
+            std::printf("worker=%s noEntry=%llu noReturn=%llu observedLate=%llu\n",
+                engine.WorkerPriority(), noEntry, noReturn, finished);
+            if (noEntry + noReturn + finished != static_cast<unsigned>(late) ||
+                engine.SyncCount(Sync::Ready) - successes != static_cast<unsigned>(count-late) ||
+                engine.ClientOutputUnderruns() - misses != static_cast<unsigned>(late) ||
                 (hz.QuadPart * delay / 1000000 > limit && late != count)) return false;
             for (auto* values : {&wake, &host, &total}) std::sort(values->begin(), values->end());
             std::printf("response limit=%.1fus injected=%d misses=%d/%d wake_p50/p99=%.1f/%.1f host=%.1f/%.1f total=%.1f/%.1f max=%.1f us\n",
@@ -229,7 +241,7 @@ bool verifyBufferLimits(IASIO* driver, ASIOCallbacks* callbacks) {
 
 int wmain(int argc, wchar_t** argv) {
     profileTurns = argc == 6 && std::wstring(argv[5]) == L"--response";
-    const bool mono = profileTurns || argc == 6 && std::wstring(argv[5]) == L"--mono";
+    const bool mono = profileTurns || (argc == 6 && std::wstring(argv[5]) == L"--mono");
     const bool stereo = argc == 6 && std::wstring(argv[5]) == L"--stereo";
     channelsPerDirection = mono ? 1 : stereo ? 2 : 3;
     gBuffers.resize(2 * channelsPerDirection);
@@ -448,38 +460,38 @@ int wmain(int argc, wchar_t** argv) {
         const bool direct = engine->PlaneFrames() == kFrames;
         if (profileTurns) passed = direct && measureResponse(*engine, input);
         else {
-        passed = direct == engine->SupportsPlanes() && sendInput(*engine, input, kFrames);
-        passed = passed && WaitForSingleObject(gCallbackEvent, 3000) == WAIT_OBJECT_0;
-        passed = passed && waitOutput(*engine);
-        std::vector<float> output(kFrames * engine->OutputStride());
-        if (direct) {
-            passed = passed && engine->BeginEngineTurn().output == 0;
-            for (unsigned slot = 0; passed && slot < engine->OutputStride(); ++slot)
-                for (unsigned frame = 0; frame < kFrames; ++frame)
-                    output[frame * engine->OutputStride() + slot] = engine->Plane(false, 0, slot)[frame];
-        } else passed = passed && engine->ReadClientOutput(output.data(), kFrames) == kFrames;
-        for (long frame = 0; frame < kFrames && passed; ++frame)
-            for (long channelIndex = 0; channelIndex < channelsPerDirection; ++channelIndex) {
-                const auto channel = gSelectedChannels[channelIndex];
-                if (output[frame * engine->OutputStride() + engine->OutputSlot(channel)] !=
-                    static_cast<float>(channel + 1) * 0.1f)
-                    passed = false;
+            passed = direct == engine->SupportsPlanes() && sendInput(*engine, input, kFrames);
+            passed = passed && WaitForSingleObject(gCallbackEvent, 3000) == WAIT_OBJECT_0;
+            passed = passed && waitOutput(*engine);
+            std::vector<float> output(kFrames * engine->OutputStride());
+            if (direct) {
+                passed = passed && engine->BeginEngineTurn().output == 0;
+                for (unsigned slot = 0; passed && slot < engine->OutputStride(); ++slot)
+                    for (unsigned frame = 0; frame < kFrames; ++frame)
+                        output[frame * engine->OutputStride() + slot] = engine->Plane(false, 0, slot)[frame];
+            } else passed = passed && engine->ReadClientOutput(output.data(), kFrames) == kFrames;
+            for (long frame = 0; frame < kFrames && passed; ++frame)
+                for (long channelIndex = 0; channelIndex < channelsPerDirection; ++channelIndex) {
+                    const auto channel = gSelectedChannels[channelIndex];
+                    if (output[frame * engine->OutputStride() + engine->OutputSlot(channel)] !=
+                        static_cast<float>(channel + 1) * 0.1f)
+                        passed = false;
+                }
+            passed = passed && InterlockedCompareExchange(&gCallbackErrors, 0, 0) == 0;
+            if (direct && passed && stereo && !gSelfStop) {
+                // Complete the engine publication after stop, then consume its wakeup.
+                // No signal is left for the restarted worker to discard the stale turn.
+                const auto old = engine->BeginEngineTurn();
+                passed = old.input == 1 && driver->stop() == ASE_OK;
+                engine->PublishInputs(old);
+                passed = passed && engine->WaitForClientSignal(0) && !engine->WaitForClientSignal(0);
+                passed = passed && driver->start() == ASE_OK && waitOutput(*engine);
+                passed = passed && WaitForSingleObject(gCallbackEvent, 0) == WAIT_TIMEOUT;
+                passed = passed && sendInput(*engine, input, kFrames) &&
+                    WaitForSingleObject(gCallbackEvent, 3000) == WAIT_OBJECT_0 && waitOutput(*engine) &&
+                    InterlockedCompareExchange(&gCallbackErrors, 0, 0) == 0;
+                if (passed) std::printf("PASS: planar restart without a pending wakeup.\n");
             }
-        passed = passed && InterlockedCompareExchange(&gCallbackErrors, 0, 0) == 0;
-        if (direct && passed && stereo && !gSelfStop) {
-            // Complete the engine publication after stop, then consume its wakeup.
-            // No signal is left for the restarted worker to discard the stale turn.
-            const auto old = engine->BeginEngineTurn();
-            passed = old.input == 1 && driver->stop() == ASE_OK;
-            engine->PublishInputs(old);
-            passed = passed && engine->WaitForClientSignal(0) && !engine->WaitForClientSignal(0);
-            passed = passed && driver->start() == ASE_OK && waitOutput(*engine);
-            passed = passed && WaitForSingleObject(gCallbackEvent, 0) == WAIT_TIMEOUT;
-            passed = passed && sendInput(*engine, input, kFrames) &&
-                WaitForSingleObject(gCallbackEvent, 3000) == WAIT_OBJECT_0 && waitOutput(*engine) &&
-                InterlockedCompareExchange(&gCallbackErrors, 0, 0) == 0;
-            if (passed) std::printf("PASS: planar restart without a pending wakeup.\n");
-        }
         }
         if (gSelfStop) passed = passed && InterlockedCompareExchange(&gSelfStopResult, 0, 0) == 2;
     }

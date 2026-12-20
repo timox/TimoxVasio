@@ -494,6 +494,7 @@ void VASIODriver::callbackLoop() noexcept {
     }
     const bool fallbackPriority = !criticalPriority &&
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) != FALSE;
+    transport_->ReportWorkerPriority(criticalPriority, fallbackPriority);
     long bufferIndex = 0;
     std::uint32_t stageCallbackNumber = 0;
     bool formatChanged = false;
@@ -568,6 +569,7 @@ void VASIODriver::callbackLoop() noexcept {
             if (measureStage) QueryPerformanceCounter(&callbackStart);
             // This worker runs outside the physical callback. Ask planar hosts to
             // finish in this call, before handing their planes back to the graph.
+            if (planar) transport_->MarkCallbackEntry();
             const auto directProcess = planar ? ASIOTrue : ASIOFalse;
             if (callbacks_->bufferSwitchTimeInfo) {
                 ASIOTime timeInfo{};
