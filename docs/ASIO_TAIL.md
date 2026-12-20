@@ -1,10 +1,6 @@
-# Continuité numérique et temps de fin de bloc
+# Mesure du mixage et de la sortie ASIO
 
-Ouvrir Controle.html hors ligne, suivre les étapes et comparer le passage chargé au témoin seul. Le détecteur analyse la sortie gauche par fenêtres de 64 trames. La corrélation normalisée doit dépasser 0,97. Les sauts sont mesurés modulo 16 381 trames. Une répétition peut produire deux changements de phase. Ne pas convertir le nombre d’anomalies en un nombre de blocs ASIO perdus. Les silences avant le premier et après le dernier verrouillage sont exclus. Un décrochage de capture, un rééchantillonnage ou un effet sur le témoin peuvent fausser le diagnostic. Un signal intact sur 3–4 ne garantit pas la continuité d'un autre chemin audio. Le loopback numérique ne contrôle pas les convertisseurs.
-
-Vérification locale du détecteur avec `node tools/ssl-continuity/test.cjs`. Un signal intact, une extinction, un saut, une répétition et une insertion de 256 trames sont simulés.
-
-## Mesure TimoxVasio
+Dans Diagnostic, choisir Synchrone avant d’ouvrir Renoise. Lancer le passage chargé et cliquer sur « Mesurer le mixage et la sortie (65 s) ». Aucun câblage ni témoin requis. Le résumé JSON tailSummary exclut la première fenêtre et indique la durée exploitable.
 
 Dans le test de stabilité synchrone, exporter le JSON. Chaque nouvelle fenêtre de cinq secondes contient `intervals[].health.syncTail`. Le moteur mesure au compteur QPC, sans modification de la règle d’attente. Seules les mesures passent par une file préallouée pour huit secondes au démarrage (plafond de 524 288 éléments). Un débordement invalide la fenêtre et n’interrompt pas le son.
 

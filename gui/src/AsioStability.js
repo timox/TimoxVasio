@@ -22,9 +22,9 @@ export function snapshot(state, now = performance.now()) {
     if (typeof sync !== 'boolean') hint = 'Moteur incompatible avec ce test.';
     else if (e.clockSource?.kind !== 'asio' || ![128, 256].includes(e.bufferFrames))
         hint = 'Dans ASIO, choisis le pilote physique et un tampon de 128 ou 256 trames.';
-    else if (!clients.length) hint = sync ? 'Ouvre maintenant Renoise et Mixxx. Choisis TimoxVasio comme pilote ASIO dans chaque application.' : 'Pour tester le mode synchrone, choisis Synchrone avant d’ouvrir Renoise et Mixxx. Sinon, ouvre-les maintenant.';
-    else if (clients.length === 1) hint = 'Ouvre une deuxième application avec le pilote TimoxVasio.';
-    else if (clients.length > 4) hint = 'Garde deux à quatre applications ASIO ouvertes.';
+    else if (!clients.length) hint = sync ? 'Ouvre maintenant Renoise avec le pilote TimoxVasio. Mixxx est facultatif pour la mesure de 65 s.' : 'Pour tester le mode synchrone, choisis Synchrone avant d’ouvrir Renoise et Mixxx. Sinon, ouvre-les maintenant.';
+    else if (!sync && clients.length === 1) hint = 'Ouvre une deuxième application avec le pilote TimoxVasio.';
+    else if (clients.length > 4) hint = 'Garde au maximum quatre applications ASIO ouvertes.';
     else if (e.state !== 'running' || !e.sampleRate) hint = 'En attente du moteur audio.';
     else for (const c of clients) {
         if (!c.running) hint = 'Lance la lecture dans ' + c.name + '.';
@@ -43,8 +43,8 @@ const mixxxPlan = ['play', 'stop', 'play', 'stop', 'play'].map((action, minute) 
     atMs: minute * 60000, action
 }));
 
-export function startTest(base, guided = false) {
-    return { base, last: base, durationMs: guided ? 300000 : totalMs,
+export function startTest(base, guided = false, measureTail = false) {
+    return { base, last: base, measureTail, durationMs: measureTail ? 65000 : guided ? 300000 : totalMs,
         plannedMixxxActions: guided ? mixxxPlan : undefined, started: new Date().toISOString(), elapsed: 0, status: 'En cours',
         incidents: false, windowsOverrun: 0, healthEnd: base.health?.windowEndMs ?? null,
         samples: 0, skippedReads: 0, intervals: [], rows: base.clients.map(c => ({
@@ -106,7 +106,44 @@ export function advance(test, next) {
         status: elapsed < test.durationMs ? 'En cours' : incidents ? 'Incident détecté' : 'Terminé sans incident détecté' };
 }
 
+export function summarizeTail(report) {
+    // The first window may include callbacks from before the click.
+    const observed = report.intervals.filter(i => i.health).map(i => i.health);
+    const windows = observed.slice(1);
+    const valid = windows.filter(h => h.syncTail?.samples > 0 && h.syncTail.dropped === 0 &&
+        h.bufferFrames === report.base.frames && h.sampleRate === report.base.hz &&
+        Math.abs(h.syncTail.samples - h.callbackCount) <= 2);
+    const samples = valid.reduce((sum, h) => sum + h.syncTail.samples, 0);
+    const coveredMs = valid.reduce((sum, h) => sum + h.windowDurationMs, 0);
+    const complete = report.elapsed >= report.durationMs && valid.length === windows.length &&
+        coveredMs >= 55000 && valid.every((h, i) =>
+            Math.abs(h.windowEndMs - observed[i].windowEndMs - h.windowDurationMs) <= 10);
+    const result = { complete, samples, coveredMs, excludedWindows: windows.length - valid.length };
+    if (!samples) return result;
+    for (const phase of ['Mix', 'Output', 'Tail']) {
+        const mean = 'mean' + phase + 'Ns', worst = 'worst' + phase + 'Ns';
+        result[mean] = Math.round(valid.reduce((sum, h) => sum + h.syncTail[mean] * h.syncTail.samples, 0) / samples);
+        result[worst] = Math.max(...valid.map(h => h.syncTail[worst]));
+    }
+    result.minFullWaitSlackNs = Math.min(...valid.map(h => h.syncTail.minFullWaitSlackNs));
+    return result;
+}
+
+function TailResult({ summary }) {
+    const ms = ns => (ns / 1e6).toFixed(3).replace('.', ',');
+    return <div>
+        {!summary.complete && <p>Mesure incomplète. Marge indisponible.</p>}
+        {summary.samples > 0 && <table><thead><tr><th>Étape</th><th>Moyenne (ms)</th><th>Pic (ms)</th></tr></thead>
+            <tbody>{[['Mix', 'Mixage'], ['Output', 'Sortie pilote'], ['Tail', 'Fin de bloc complète']].map(([key, name]) =>
+                <tr key={key}><td>{name}</td><td>{ms(summary['mean' + key + 'Ns'])}</td><td>{ms(summary['worst' + key + 'Ns'])}</td></tr>)}</tbody></table>}
+        {summary.complete && <p>Marge minimale simulée après attente complète · {ms(summary.minFullWaitSlackNs)} ms.
+            Ce temps inclut la réserve de sécurité. Échéance inchangée.</p>}
+        <p>Exporte le rapport JSON pour analyser les retards.</p>
+    </div>;
+}
+
 function download(report) {
+    if (report.measureTail) report = { ...report, tailSummary: summarizeTail(report) };
     const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
@@ -150,7 +187,7 @@ export function useStability(visible) {
         else read();
         return () => { cancelled = true; clearTimeout(timer); };
     }, [poll, busy, running]);
-    async function perform(mode, guided = false) {
+    async function perform(mode, guided = false, measureTail = false) {
         setBusy(true);
         ++generation.current;
         setError('');
@@ -158,7 +195,8 @@ export function useStability(visible) {
             if (mode !== undefined) await engineClient.setAsioSync(mode);
             const current = snapshot(await engineClient.getState());
             setLive(current);
-            if (mode === undefined && !current.hint) setReport(startTest(current, guided));
+            if (mode === undefined && !current.hint && (measureTail ? current.sync : current.clients.length >= 2))
+                setReport(startTest(current, guided, measureTail));
         } catch (e) { setError(e.message); }
         finally { setBusy(false); }
     }
@@ -182,6 +220,7 @@ function MixxxGuide({ elapsed }) {
 export function StabilityPanel({ model }) {
     const { live, report, busy, error, running, perform, stop } = model;
     const elapsed = Math.floor((report?.elapsed || 0) / 1000);
+    const multi = live?.clients.length >= 2;
     return <section aria-label="Stabilité ASIO">
         <h2>Stabilité ASIO</h2>
         <div className="diagnostics-actions">
@@ -190,20 +229,25 @@ export function StabilityPanel({ model }) {
                 onChange={event => perform(event.target.value === 'sync')}>
                 <option value="async">Asynchrone</option><option value="sync">Synchrone (expérimental)</option>
             </select></label>
-            {live && <span>{live.hz} Hz · {live.frames} trames · {live.clients.length} applications</span>}
+            {live && <span>{live.hz} Hz · {live.frames} trames · {live.clients.length} application{live.clients.length > 1 ? 's' : ''}</span>}
         </div>
         {error && <p role="alert">{error}</p>}
         {!running && <p role="status">{!live ? 'En attente du moteur…' : live.hint ||
-            'Lance tes morceaux en boucle, puis démarre le test. Garde TimoxVasio ouvert.'}</p>}
+            (live.sync ? 'Lance le passage chargé dans Renoise, puis clique sur « Mesurer le mixage et la sortie ». Renoise seul suffit.' :
+                'Lance tes morceaux en boucle, puis démarre le test. Garde TimoxVasio ouvert.')}</p>}
         {!running && !!live?.clients.length && <p className="hint">Pour changer de mode, ferme les applications ASIO. Laisse TimoxVasio ouvert.</p>}
         {!running && !!live?.clients.length && <p>{live.clients.map(c =>
             c.name + ' · ' + (c.active == null ? 'en attente' : c.active ? 'synchrone' : 'asynchrone')).join(' / ')}</p>}
-        {!running && !report && <p>Test Mixxx · Lance les deux lectures avant le départ. Garde Renoise en boucle pendant 5 min.</p>}
+        {!running && live?.sync && <button type="button" disabled={busy || !!live.hint}
+            onClick={() => perform(undefined, false, true)}>Mesurer le mixage et la sortie (65 s)</button>}
+        {report?.measureTail && (running ? <p>Laisse jouer sans changer le routage. Fin automatique dans {65 - elapsed} s.</p> :
+            <TailResult summary={summarizeTail(report)} />)}
+        {!running && multi && !report && <p>Test Mixxx · Lance les deux lectures avant le départ. Garde Renoise en boucle pendant 5 min.</p>}
         {running && report.plannedMixxxActions && <MixxxGuide elapsed={elapsed} />}
         {!running && report?.plannedMixxxActions && <p>Test arrêté. Exporte le rapport JSON avant de recommencer.</p>}
-        {!running && <button type="button" disabled={busy || !live || !!live.hint}
+        {!running && multi && <button type="button" disabled={busy || !live || !!live.hint}
             onClick={() => perform(undefined, true)}>Démarrer le suivi Mixxx (5 min)</button>}
-        {running ? <button type="button" onClick={stop}>Arrêter le test</button> :
+        {running ? <button type="button" onClick={stop}>Arrêter le test</button> : multi &&
             <button type="button" disabled={busy || !live || !!live.hint} onClick={() => perform()}>Démarrer le test de stabilité (30 min)</button>}
         {report && <>
             <p role="status">{report.status} · {report.base.sync ? 'Synchrone' : 'Asynchrone'} · {report.base.frames} trames · {Math.floor(elapsed / 60)} min {elapsed % 60} s
