@@ -72,6 +72,7 @@ test('select before opening apps, then monitor across navigation without restart
         await act(async () => { jest.advanceTimersByTime(1000); });
         await act(async () => root.render(<View visible />));
         expect(screen.getAllByText('188')).toHaveLength(2);
+        expect(screen.queryByText(/Incident détecté/)).toBeNull();
         await act(async () => { fireEvent.click(screen.getByText(/Arrêter le test/)); });
         expect(screen.getByText(/Arrêt manuel/)).toBeTruthy();
     } finally {

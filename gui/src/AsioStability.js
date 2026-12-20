@@ -109,9 +109,12 @@ export function useStability(visible) {
             }
             if (!cancelled && ticket === generation.current) timer = setTimeout(read, 1000);
         };
-        read();
+        // perform() already read the baseline. A second immediate read
+        // can precede the next callback and falsely indicate a stall.
+        if (running) timer = setTimeout(read, 1000);
+        else read();
         return () => { cancelled = true; clearTimeout(timer); };
-    }, [poll, busy]);
+    }, [poll, busy, running]);
     async function perform(mode) {
         setBusy(true);
         ++generation.current;

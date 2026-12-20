@@ -1543,7 +1543,7 @@ struct ControlApiServer::Impl {
             {"routeEndpoints", std::move(routeEndpoints)},
             {"engine", {{"state", driverNotResponding ? std::string("error") : state.state}, {"version", TIMOX_ENGINE_VERSION},
                          {"revision", TIMOX_ENGINE_REVISION}, {"clockSource", clockSourceJson(state)},
-                         {"asioSyncRequested", AudioClientMapping::requestedMode.load() == AudioClientMapping::Mode::Sync},
+                         {"asioSyncRequested", AudioClientMapping::SyncRequested(AudioClientMapping::requestedMode.load())},
                          {"clockCapabilities", clockCapabilitiesJson(state)}, {"physicalDriverId", std::move(physicalId)},
                          {"sampleRate", std::move(sampleRate)}, {"bufferFrames", std::move(bufferFrames)},
                          {"lastError", std::move(lastError)}}},
