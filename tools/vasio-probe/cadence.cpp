@@ -126,7 +126,7 @@ void pumpMessages() {
 }
 
 Json runCadence(AsioDriverList& drivers, const std::string& driverName,
-    HWND hostWindow, std::uint32_t durationSeconds, const std::string& eventPath,
+    HWND hostWindow, std::uint32_t durationSeconds, std::uint32_t requestedFrames, const std::string& eventPath,
     const Json& thresholds, std::uint64_t frequency) {
     Json report = {{"mode", "cadence"}, {"driver", driverName},
         {"requestedSeconds", durationSeconds}, {"qpcFrequency", frequency},
@@ -198,7 +198,17 @@ Json runCadence(AsioDriverList& drivers, const std::string& driverName,
         return report;
     }
     report["sampleRate"] = rate;
-    report["bufferFrames"] = preferred;
+    report["preferredFrames"] = preferred;
+    const long frames = requestedFrames ? static_cast<long>(requestedFrames) : preferred;
+    report["bufferFrames"] = frames;
+    if (requestedFrames && (frames < minimum || frames > maximum ||
+        (granularity == -1 && (frames & (frames - 1))) ||
+        (granularity > 0 && (frames - minimum) % granularity))) {
+        report["error"] = "unsupported buffer size";
+        drivers.asioCloseDriver(selected);
+        report["finishedQpc"] = tick();
+        return report;
+    }
     auto context = std::make_unique<Context>();
     ASIOCallbacks callbacks{};
     callbacks.bufferSwitch = onBuffer;
@@ -206,7 +216,7 @@ Json runCadence(AsioDriverList& drivers, const std::string& driverName,
     callbacks.sampleRateDidChange = onRateChanged;
     callbacks.asioMessage = onMessage;
     active.store(context.get(), std::memory_order_release);
-    const bool created = driver->createBuffers(&buffer, 1, preferred, &callbacks) == ASE_OK;
+    const bool created = driver->createBuffers(&buffer, 1, frames, &callbacks) == ASE_OK;
     if (!created) {
         report["findings"].push_back({{"code", "create-buffers-failed"}});
         report["verdict"] = "fail";
@@ -217,7 +227,8 @@ Json runCadence(AsioDriverList& drivers, const std::string& driverName,
     }
     context->buffers[0] = buffer.buffers[0];
     context->buffers[1] = buffer.buffers[1];
-    context->bytesPerBuffer = static_cast<std::size_t>(preferred) * sampleBytes(channel.type);
+    context->bytesPerBuffer = static_cast<std::size_t>(frames) * sampleBytes(channel.type);
+    if (!buffer.isInput) { clearOutput(context.get(), 0); clearOutput(context.get(), 1); }
     std::ofstream eventFile(eventPath, std::ios::binary | std::ios::trunc);
     if (!eventFile) {
         report["findings"].push_back({{"code", "event-file-open-failed"}});
@@ -310,7 +321,7 @@ Json runCadence(AsioDriverList& drivers, const std::string& driverName,
     if (!closed) report["findings"].push_back({{"code", "unload-failed"}});
     if (context->dropped.load(std::memory_order_relaxed))
         report["findings"].push_back({{"code", "callback-ring-overflow"}});
-    const auto stats = summarizeCadence(samples, rate, static_cast<std::uint32_t>(preferred), frequency);
+    const auto stats = summarizeCadence(samples, rate, static_cast<std::uint32_t>(frames), frequency);
     report["statistics"] = {{"measuredCallbacks", stats.callbackCount},
         {"expectedIntervalMs", stats.expectedIntervalMs},
         {"intervalMeanMs", stats.intervalMeanMs}, {"intervalMinMs", stats.intervalMinMs},
@@ -320,7 +331,7 @@ Json runCadence(AsioDriverList& drivers, const std::string& driverName,
         {"backwardsPositions", stats.backwardsPositions},
         {"positionStepErrors", stats.positionStepErrors},
         {"nonMonotonicTimestamps", stats.nonMonotonicTimestamps}, {"driftPpm", stats.driftPpm}};
-    const double theoreticalMs = static_cast<double>(preferred) * 1000.0 / rate;
+    const double theoreticalMs = static_cast<double>(frames) * 1000.0 / rate;
     std::vector<double> callbackJitter;
     double intervalSum = 0.0;
     double intervalMin = 0.0, intervalMax = 0.0;
@@ -371,7 +382,7 @@ Json runCadence(AsioDriverList& drivers, const std::string& driverName,
         {"precision", "QPC polling on the host thread; no per-callback position when TimeInfo is absent"}};
     const double blockSeconds = limits.value("regressionBlockSeconds", 10.0);
     const auto regression = estimateClockRegression(polledPositions, rate,
-        static_cast<std::uint32_t>(preferred), frequency, blockSeconds);
+        static_cast<std::uint32_t>(frames), frequency, blockSeconds);
     report["clockRegression"] = {{"available", regression.available},
         {"source", "ASIOGetSamplePosition polled against QueryPerformanceCounter"},
         {"sampleCount", regression.samples}, {"blockCount", regression.blocks},

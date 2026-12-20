@@ -1,0 +1,32 @@
+name: Build silent ASIO cadence probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [build/ssl-cadence]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - shell: bash
+        run: |
+          git rev-parse --show-toplevel
+          git status
+          cmake -S . -B build -A x64 -DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF
+          cmake --build build --config Release --target vasio-probe VasioCadenceStatsTests VasioProbeRingTests
+          build/Release/VasioCadenceStatsTests.exe
+          build/Release/VasioProbeRingTests.exe
+          cd build/Release
+          ./vasio-probe.exe list --output drivers.json
+          sha256sum vasio-probe.exe > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: silent-probe
+          path: |
+            build/Release/vasio-probe.exe
+            build/Release/SHA256SUMS

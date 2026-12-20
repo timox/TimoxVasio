@@ -50,7 +50,7 @@ void usage() {
     std::puts("Usage: vasio-probe list [--output FILE]\n"
               "       vasio-probe caps --driver NAME [--output FILE]\n"
               "       vasio-probe lifecycle --driver NAME --output FILE --thresholds FILE [--cycles N] [--reload] [--rate HZ] [--buffer FRAMES] [--live-rate HZ]\n"
-              "       vasio-probe cadence --driver NAME --output FILE --thresholds FILE [--seconds N]\n"
+              "       vasio-probe cadence --driver NAME --output FILE --thresholds FILE [--seconds N] [--buffer FRAMES]\n"
               "       vasio-probe loopback --role send|receive|both --driver NAME --output FILE --thresholds FILE [--seconds N] [--channel ZERO_BASED]");
 }
 
@@ -139,8 +139,8 @@ bool parse(int argc, char** argv, Options& options, std::string& error) {
         error = "--reload is only valid for lifecycle";
         return false;
     }
-    if (options.mode != "lifecycle" && (options.requestedRate || options.requestedBuffer || options.liveRate)) {
-        error = "--rate, --buffer and --live-rate are only valid for lifecycle";
+    if (options.mode != "lifecycle" && (options.requestedRate || (options.requestedBuffer && options.mode != "cadence") || options.liveRate)) {
+        error = "--rate and --live-rate require lifecycle; --buffer requires lifecycle or cadence";
         return false;
     }
     if (options.liveRate && (options.cycles != 1 || options.requestedRate)) {
@@ -362,7 +362,7 @@ int main(int argc, char** argv) {
                     const auto thresholds = Json::parse(thresholdFile);
                     if (options.mode == "cadence")
                         report = runCadence(drivers, options.driver, hostWindow,
-                            options.seconds, options.output + ".events.jsonl", thresholds,
+                            options.seconds, options.requestedBuffer, options.output + ".events.jsonl", thresholds,
                             static_cast<std::uint64_t>(frequency.QuadPart));
                     else if (options.mode == "loopback")
                         report = runLoopback(drivers, options.driver, hostWindow,
