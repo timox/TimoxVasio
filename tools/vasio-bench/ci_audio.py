@@ -35,6 +35,8 @@ try:
     with subprocess.Popen([engine.resolve()]) as proc:
         try:
             for attempt in range(40):
+                if proc.poll() is not None:
+                    raise RuntimeError(f"Engine exited with {proc.returncode}")
                 try:
                     with urllib.request.urlopen("http://127.0.0.1:52525/api/v1/state", timeout=2) as res:
                         state = json.load(res)["engine"]
