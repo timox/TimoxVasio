@@ -1,0 +1,55 @@
+"""Isolated Windows Actions VM only. Never change a workstation configuration."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import time
+import urllib.request
+
+if os.getenv("RUNNER_ENVIRONMENT") != "github-hosted" or os.name != "nt":
+    raise SystemExit("Requires a disposable GitHub-hosted Windows runner")
+
+driver = Path("gui/artifacts/driver/TimoxVasio.dll").resolve()
+engine, = Path("app").rglob("TimoxVirtualAsioEngine.exe")
+for binary, expected in [
+    (driver, "e03c4b0f5730b5e287badcb130ac7dbde3fc324b13bdf2d394bacee2b135634b"),
+    (engine, "8e03cc4b31c80fce174700da08d2f25be0f5fbda8ad1bf148fe39b97f8e10153"),
+]:
+    if hashlib.sha256(binary.read_bytes()).hexdigest() != expected:
+        raise SystemExit(f"Unexpected binary: {binary}")
+
+folder = Path(os.environ["LOCALAPPDATA"]) / "TimoxVasio"
+folder.mkdir()
+Path("results").mkdir()
+(folder / "configuration.json").write_text(json.dumps(dict(
+    version=1, physicalDriverId=None, clockSource={"kind": "software"},
+    sampleRate=48000, bufferFrames=256, routes=[])))
+subprocess.run(["regsvr32.exe", "/s", driver], check=True)
+try:
+    with subprocess.Popen([engine.resolve()]) as proc:
+        try:
+            for attempt in range(40):
+                try:
+                    with urllib.request.urlopen("http://127.0.0.1:52525/api/v1/state", timeout=2) as res:
+                        state = json.load(res)["engine"]
+                    if state.get("sampleRate") == 48000:
+                        break
+                except OSError:
+                    pass
+                time.sleep(0.5)
+            else:
+                raise RuntimeError("Engine not ready")
+            print(state, flush=True)
+            for n, sizes in enumerate(["64,128,256,512", "512,256,128,64", "128,512,64,256"], 1):
+                output = Path(f"results/run-{n}.json")
+                result = subprocess.run(["build/Release/vasio-bench.exe", "--buffers", sizes,
+                                         "--seconds", "20", "--output", output], timeout=200)
+                report = json.loads(output.read_text(encoding="utf-8-sig"))
+                if not report.get("restored") or len(report["runs"]) != 4 or any(
+                        not run.get("latency", {}).get("measured") for run in report["runs"]):
+                    raise RuntimeError(f"Incomplete measurement, exit {result.returncode}")
+        finally:
+            proc.terminate()
+finally:
+    subprocess.run(["regsvr32.exe", "/s", "/u", driver], check=True)
