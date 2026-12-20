@@ -1,0 +1,47 @@
+name: Verified alpha 2 test draft
+on:
+  push:
+    branches: [build/assemble-sync-alpha2]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: timox/TimoxVasio
+        run: |
+          set -euo pipefail
+          git rev-parse --show-toplevel
+          git status
+          rev=11de18c6670a4878c75314ce91c43102300d7f8f
+          run=50584053750
+          gh api "repos/$GH_REPO/actions/runs/$run" | jq -e --arg rev "$rev" '.head_sha==$rev and .conclusion=="success" and .path==".github/workflows/release-installer.yml"'
+          gh api "repos/$GH_REPO/actions/runs/$run/artifacts" > list.json
+          id=$(jq -er --arg n "TimoxVasio-1.5.19-alpha.2-$rev" '.artifacts[]|select(.name==$n and .expired==false)|.id' list.json)
+          hash=$(jq -er --argjson id "$id" '.artifacts[]|select(.id==$id)|.digest|ltrimstr("sha256:")' list.json)
+          gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > installer.zip
+          gh api "repos/$GH_REPO/actions/artifacts/17348542847/zip" > probe.zip
+          gh api "repos/$GH_REPO/actions/artifacts/17348084675/zip" > TimoxVasio-DLL-response.zip
+          echo "$hash  installer.zip" | sha256sum -c -
+          echo '63ccf6d2de70626c85a1604ff57681c59da939371fca9f03976c60251c9b988c  probe.zip' | sha256sum -c -
+          echo '861909edeeeb242f4061ad39c52b46feb7221590a367f22f11787a519bf766cd  TimoxVasio-DLL-response.zip' | sha256sum -c -
+          unzip installer.zip -d assets
+          unzip probe.zip -d kit
+          unzip TimoxVasio-DLL-response.zip -d bench
+          for d in assets kit bench; do (cd "$d" && sha256sum -c SHA256SUMS.txt); done
+          unzip assets/TimoxVasio-Driver-1.2.9.zip TimoxVasio.dll -d driver
+          7z e -tNsis -ochecked assets/*Setup.exe -r TimoxVasio.dll app-64.7z
+          7z e -ochecked checked/app-64.7z resources/backend/TimoxVirtualAsioEngine.exe
+          python3 tools/alpha2/assemble.py
+          (cd kit && sha256sum -c SHA256SUMS.txt && zip -qr ../assets/SSL12-Sync-256-alpha2.zip .)
+          mv TimoxVasio-DLL-response.zip assets/
+          cd assets
+          sha256sum SSL12-Sync-256-alpha2.zip TimoxVasio-DLL-response.zip >> SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          gh release create v1.5.19-alpha.2 --draft --prerelease --target "$rev" --title 'TimoxVasio 1.5.19-alpha.2' --notes-file ../tools/alpha2/notes.md ./*
