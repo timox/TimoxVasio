@@ -1,4 +1,4 @@
-SSL 12 — essai mono de TimoxVasio 1.5.19-alpha.1 uniquement, sonde à −36 dBFS.
+SSL 12 — essai mono de TimoxVasio expérimental (PR 112), sonde à −36 dBFS.
 Installer le Setup complet. Fermer complètement TimoxVasio, moteur compris,
 Matrix et les hôtes ASIO. Vérifier les réglages ci-dessous câble débranché.
 1. Câble débranché, ferme les applications audio. Coupe enceintes et casques.
@@ -25,3 +25,9 @@ Matrix et les hôtes ASIO. Vérifier les réglages ci-dessous câble débranché
    Les compteurs de blocs manqués couvrent la fenêtre de capture.
    Pour une série plus longue, alterner les modes sur plusieurs redémarrages.
    Les variables sont locales. Un lancement normal revient au mode par défaut.
+
+Les instantanés diagnostic.before et diagnostic.after encadrent la mesure.
+Ils incluent quelques cycles supplémentaires pendant les lectures API.
+Un moteur plus ancien peut renvoyer null. Pour interpréter noEntryObserved,
+vérifier que workerPriority est connu et que la DLL est celle de cette PR.
+La médiane seule ne valide pas la stabilité.

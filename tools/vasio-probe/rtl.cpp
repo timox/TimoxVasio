@@ -112,7 +112,18 @@ static int matrixFrames(long preferred){
           "Matrix : choisir 128, 256, 512 ou 64 trames sur le maitre SSL.");
     return static_cast<int>(preferred);
 }
-static Json run(const std::string& mode,int n,bool expectSync){
+// Outside the callback. These snapshots bracket the narrower hardware capture.
+static Json syncSnapshot(){
+    try {
+        const auto s=state();
+        const auto& clients=s.at("virtualDrivers").at(0).at("clients");
+        for (const auto& client:clients)
+            if(client.at("pid")==GetCurrentProcessId())
+                return client.at("activity").at("syncTurns");
+    } catch (const std::exception&) {}
+    return nullptr;
+}
+static Json run(const std::string& mode,int n,bool expectSync,Json& diagnostic){
     const bool direct=mode=="A",ci=mode=="ci",matrix=mode=="C";
     AsioDriverList list; int idx=-1;
     std::string name=direct?"SSL ASIO Driver 1":matrix?"VB-Matrix VASIO-8":"TimoxVasio";
@@ -170,7 +181,9 @@ static Json run(const std::string& mode,int n,bool expectSync){
             const bool synchronous=view->SynchronousTurnActive();
             result["transport"]=synchronous?"sync":"async";
             std::cout<<"Mode effectif : "<<result.at("transport")<<std::endl;
-            check(synchronous==expectSync,"Mode inattendu. Quitter completement le moteur avant de changer de mode.");
+            diagnostic["transport"]=result.at("transport");
+            diagnostic["before"]=syncSnapshot();
+            check(synchronous==expectSync,"Mode inattendu. Mesure annulee avant emission.");
             underruns=view->ClientOutputUnderruns();
             overruns=view->ClientInputOverruns();
         }
@@ -186,6 +199,7 @@ static Json run(const std::string& mode,int n,bool expectSync){
             result["missedInputs"]=view->ClientInputOverruns()-overruns;
             check(view->EngineAttached() && view->AudioEpoch()==view->PublishedAudioEpoch() &&
                   expectSync==view->SynchronousTurnActive(),"Changement de transport");
+            diagnostic["after"]=syncSnapshot();
             std::cout<<"Sorties manquees : "<<result.at("missedOutputs")<<std::endl;
         }
         check(!fault,"Niveau trop fort ou reinitialisation ASIO");
@@ -244,9 +258,16 @@ int main(int argc,char** argv) try {
         try{
             if(n)std::cout<<n<<" trames..."<<std::endl;
 
-            auto r=run(mode,n,request=="sync");
+            report["engineVersion"]=initial.at("version");
+            report["engineRevision"]=initial.at("revision");
+            auto r=run(mode,n,request=="sync",report["diagnostic"]);
             report["runs"].push_back(r);
             check(r.contains("medianMs"),"Retour trop faible ou absent. Verifier Line 3 et entree 2.");
+            if(r.at("missedOutputs")!=0 || r.at("missedInputs")!=0 || r.at("valid")!=count){
+                ok=false;
+                report["warning"]="Blocs manques ou impulsions invalides. Stabilite non validee.";
+                std::cerr<<report.at("warning")<<std::endl;
+            }
             std::cout<<r.at("medianMs")<<" ms ("<<r.at("valid")<<"/12)"<<std::endl;
         }catch(const std::exception& ex){report["error"]=ex.what();std::cerr<<ex.what()<<std::endl;ok=false;break;}
     }
