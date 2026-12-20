@@ -125,6 +125,17 @@ static Json syncSnapshot(){
     } catch (const std::exception&) {}
     return nullptr;
 }
+// Read-only system snapshot, outside audio callbacks. This is neither ASIO
+// latency nor a guarantee about user-mode waits on this Windows version.
+static Json timerSnapshot() {
+    using Query = LONG (NTAPI*)(PULONG, PULONG, PULONG);
+    const auto module=GetModuleHandleW(L"ntdll.dll");
+    const auto query=module?reinterpret_cast<Query>(GetProcAddress(module,"NtQueryTimerResolution")):nullptr;
+    ULONG coarse{},fine{},current{};
+    if(!query || query(&coarse,&fine,&current)<0 || !current) return nullptr;
+    return Json{{"systemResolutionMs",current/10000.0},{"finestMs",fine/10000.0},{"coarsestMs",coarse/10000.0}};
+}
+
 // Subtract monotonic snapshots outside the ASIO callback. Signal overlaps
 // dispatch and render happens after the decision. Neither is a deadline bin.
 static Json phaseSummary(const Json& before,const Json& after) {
@@ -243,6 +254,8 @@ static Json run(const std::string& mode,int n,bool expectSync,Json& diagnostic){
             check(ins==1 && outs==1,"Routes de mesure absentes.");
             if(expectSync) {
                 std::cout<<"Diagnostic silencieux de 4 secondes. Garder le jack debranche."<<std::endl;
+                diagnostic["timerBefore"]=timerSnapshot();
+                if(diagnostic.at("timerBefore").is_object()) std::cout<<"Resolution systeme Windows (ms) : "<<diagnostic.at("timerBefore").value("systemResolutionMs",0.0)<<std::endl;
                 const auto before=syncSnapshot();
                 const auto drops=view->ClientOutputUnderruns(), gaps=view->ClientInputOverruns();
                 const auto first=callbacks.load();
@@ -255,6 +268,7 @@ static Json run(const std::string& mode,int n,bool expectSync,Json& diagnostic){
                 const auto turns=callbacks.load()-first;
                 const auto missed=view->ClientOutputUnderruns()-drops, skipped=view->ClientInputOverruns()-gaps;
                 const auto after=syncSnapshot();
+                diagnostic["timerAfter"]=timerSnapshot();
                 diagnostic["silent"]={{"before",before},{"after",after},{"callbacks",turns},
                     {"missedOutputs",missed},{"missedInputs",skipped},{"phases",phaseSummary(before,after)}};
                 std::cout<<turns<<" callbacks, "<<missed<<" sorties manquees, "<<skipped<<" entrees manquees."<<std::endl;
@@ -352,6 +366,7 @@ static Json preflight(Json& facts) {
 int main(int argc,char** argv) try {
     generate();
     if(argc==2&&std::string(argv[1])=="selftest"){
+        std::cout<<"System timer snapshot: "<<timerSnapshot()<<std::endl;
         Json sample={{"engine",{{"state","running"},{"physicalDriverId","ssl"},{"sampleRate",48000},{"bufferFrames",256}}}};
         sample["physicalDrivers"]=Json::array({Json{{"id","ssl"},{"name","SSL ASIO Driver 1"}}});
         Json facts;
