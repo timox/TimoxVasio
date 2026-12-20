@@ -35,6 +35,12 @@ int main(int argc,char** argv) try {
             input>>r;
             check(r.contains("callbackTiming") && r.at("sampleRate")==48000 && r.at("bufferFrames")==std::stoi(n) &&
                 r.at("callbackCount")>1 && r.at("closed")==true && r.at("droppedCallbackEvents")==0,"Mesure incomplete.");
+            const auto verdict = r.at("verdict").get<std::string>();
+            if (status != 0 || verdict != "pass") {
+                std::cerr << path << " : " << verdict << " (code " << status << ") "
+                          << r.at("findings").dump() << std::endl;
+                if (smoke) rc = 1; // Finish the series and restore the original size before failing.
+            }
             std::cout<<path<<"  gigue p99 : "<<r.at("callbackTiming").at("jitterP99Ms")<<" ms"<<std::endl;
         }
     } catch (const std::exception& ex) { std::cerr<<ex.what()<<std::endl; rc=1; }

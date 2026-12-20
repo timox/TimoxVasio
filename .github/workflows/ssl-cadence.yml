@@ -42,3 +42,10 @@ jobs:
             build/Release/vasio-series.exe
             build/Release/SHA256SUMS
             build/Release/thresholds.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cadence-and-rtl-reports
+          path: |
+            build/Release/Resultats/
+            build/Release/RTL-ci-*.json
