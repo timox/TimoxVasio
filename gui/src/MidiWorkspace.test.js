@@ -1064,7 +1064,7 @@ test('pattern restart splits only the displayed cable and edits its one underlyi
 });
 
 test('stop remains available on the live map and excludes simultaneous restarts', async () => {
-    const api = fakeApi(document_({ routes: [] }));
+    const api = fakeApi(document_({ virtualPorts: [], routes: [] }));
     let finish;
     api.stopMidiModule = jest.fn(() => new Promise(resolve => { finish = resolve; }));
     api.restartMidiModule = jest.fn();
