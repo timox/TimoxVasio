@@ -508,6 +508,8 @@ test('inserts of one host are cards in one zone under the host block, without bl
         expect(cards[1].querySelector('[data-handleid="virtual:TimoxVasio:32:input:1"]').classList.contains('connectable')).toBe(false);
         // A route to a card is an ordinary cable to its point.
         await render([31, 32, 20], [route]);
+        // The patchbay schedules a frame, then React Flow schedules its own to measure handles.
+        await act(async () => { await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); });
         expect(container.querySelectorAll('.react-flow__edge')).toHaveLength(1);
         // No default label on a card's cable; a label given in Appearance is shown.
         expect(container.querySelector('.routing-cable-label')).toBeNull();

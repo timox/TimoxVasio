@@ -27,7 +27,7 @@ import ProfileSaveDialog, { graphProfileCandidates } from './ProfileSaveDialog';
 import ProfileApplyDialog from './ProfileApplyDialog';
 import ClientChannelsDialog from './ClientChannelsDialog';
 import DiagnosticTerminal from './DiagnosticTerminal';
-import { StabilityPanel, useStability } from './AsioStability';
+import AsioMode from './AsioMode';
 import BufferTimingDiagram from './BufferTimingDiagram';
 import GraphProfiler from './GraphProfiler';
 import { PerformanceSessions, usePerformanceSessions, CallbackCharts } from './PerformanceSessions';
@@ -138,7 +138,6 @@ function App() {
     const [routeVisuals, setRouteVisuals] = useState(readRouteVisuals);
     const [activeView, setActiveView] = useState('configuration');
     const [setupTab, setSetupTab] = useState('asio');
-    const stability = useStability(activeView === 'configuration' && setupTab === 'diagnostic', apiState, refreshState);
     const [helpTopic, setHelpTopic] = useState(null);
     const [analysisTab, setAnalysisTab] = useState('timeline');
     const [performanceTab, setPerformanceTab] = useState('callback');
@@ -1151,7 +1150,7 @@ function App() {
                 </section>}
 
                 {activeView === 'configuration' && <section className="section setup-panel" id="setup-diagnostic" role="tabpanel" aria-labelledby="setup-tab-diagnostic" hidden={setupTab !== 'diagnostic'}>
-                    <StabilityPanel model={stability} />
+                    <AsioMode state={apiState} refreshState={refreshState} />
                     <h2>Driver diagnostic</h2>
                     <p className="setup-description">Current engine · {runningSoftwareClock ? 'Software clock' : runningPhysical?.name || engine?.physicalDriverId || 'No active driver'}</p>
                     {selectedPhysical && !wasapiClock ? <p>Driver to diagnose · {selectedPhysical.name}</p> :
