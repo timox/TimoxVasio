@@ -177,6 +177,10 @@ int main(int argc, char** argv) {
                 }
         return 0;
     }
+    // A non-ASIO clock must retain its normal pipeline even with the opt-in.
+    SetEnvironmentVariableW(L"TIMOX_ASIO_SYNC", L"1");
+    if (!planeRoundTrip(256, 2, true, false)) return 36;
+    SetEnvironmentVariableW(L"TIMOX_ASIO_SYNC", nullptr);
     for (unsigned pass = 0; pass < (benchmark ? 4u : 1u); ++pass)
         for (unsigned n : {128u, 256u, 512u})
             for (unsigned channels : {2u, 8u})

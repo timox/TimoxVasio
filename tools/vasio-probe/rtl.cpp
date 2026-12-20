@@ -155,6 +155,12 @@ static Json run(const std::string& mode,int n){
         running=driver->start()==ASE_OK;check(running,"Demarrage refuse");
         if(ci||mode=="B"){touched=true;route(ci);}
         Sleep(800);
+        // The ASIO host can see the initial pipeline before the graph is live.
+        if (mode == "B" && driver->getLatencies(&in,&out)==ASE_OK) {
+            if (result.contains("reportedFrames"))
+                result["reportedBeforeStartFrames"]=result.at("reportedFrames");
+            result["reportedFrames"]=in+out;
+        }
         armed=true;
         auto start=GetTickCount64();
         while(cursor<length&&!cancel&&!fault&&GetTickCount64()-start<8000){

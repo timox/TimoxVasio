@@ -4,7 +4,7 @@
 // One worker, two mapped views, real engine graph and auto-reset event.
 // The worker echoes every channel. Frame tags distinguish lost and stale audio.
 static bool measureTurns(AudioRoutingRuntime& runtime, AudioClientMapping& host,
-        AudioClientMapping& engine, const std::vector<const float*>& inputs,
+        AudioClientMapping& engine, std::vector<std::vector<float>>& in, const std::vector<const float*>& inputs,
         std::vector<float*>& outputs, unsigned n, bool sync) {
     using Clock = std::chrono::steady_clock;
     const auto channels = inputs.size();
@@ -43,9 +43,10 @@ static bool measureTurns(AudioRoutingRuntime& runtime, AudioClientMapping& host,
     unsigned misses = 0, hits = 0;
     for (unsigned k = 1; k <= count; ++k) {
         for (unsigned c = 0; c < channels; ++c)
-            std::fill_n(const_cast<float*>(inputs[c]), n, float(k + c*512) / 8192.f);
+            std::fill_n(in[c].data(), n, float(k + c*512) / 8192.f);
+        for (auto* out : outputs) std::fill_n(out, n, 0.f);
         auto start = Clock::now();
-        runtime.Process(inputs.data(), outputs.data(), n);
+        runtime.Process(inputs.data(), outputs.data(), n, true);
         us.push_back(std::chrono::duration<double, std::micro>(Clock::now()-start).count());
         if (!std::equal(outputs.back(), outputs.back()+n, inputs[0])) failed = true;
         if (sync || k > 1) {

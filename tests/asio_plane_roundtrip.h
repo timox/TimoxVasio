@@ -50,7 +50,7 @@ static bool planeRoundTrip(unsigned n, unsigned channels, bool direct, bool benc
     }
 
     host->PublishClientState(Mapping::ClientState::Running);
-    if (measure) return measureTurns(*runtime, *host, *engine, inputs, outputs, n, sync);
+    if (measure) return measureTurns(*runtime, *host, *engine, in, inputs, outputs, n, sync);
     std::vector<float> scratch(channels * n), hostIn(channels * n), hostOut(channels * n);
     std::vector<double> timings;
     const unsigned count = benchmark ? 4096 : 16;

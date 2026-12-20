@@ -320,6 +320,12 @@ int wmain(int argc, wchar_t** argv) {
         long in = 0, out = 0;
         passed = gLatencyChanges == 1 && driver->getLatencies(&in, &out) == ASE_OK &&
             in == 728 && out == 408 + kFrames;
+        if (passed && engine->PlaneFrames()) {
+            engine->AnnounceSynchronousTurn(true);
+            passed = driver->getLatencies(&in, &out) == ASE_OK && in == 728 && out == 408;
+            engine->AnnounceSynchronousTurn(false);
+            passed = passed && driver->getLatencies(&in, &out) == ASE_OK && in == 728 && out == 408 + kFrames;
+        }
     }
 
     if (passed && reinitAfterDetach) {
