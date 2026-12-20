@@ -2,7 +2,7 @@ name: ASIO synchronous turn experiment
 on:
   workflow_dispatch:
   push:
-    branches: [perf/sync-turn, test/ssl-multi-sync, feat/asio-stability]
+    branches: [perf/sync-turn]
 permissions:
   contents: read
 jobs:
@@ -18,7 +18,7 @@ jobs:
           git rev-parse --show-toplevel
           git status
           cmake -S . -B build -A x64 -DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF
-          cmake --build build --config Release --target AudioRoutingRuntimeTests AudioRoutingHotSwapTests WasapiRoutingRuntimeTests ssl-rtl --parallel 3
+          cmake --build build --config Release --target AudioRoutingRuntimeTests AudioRoutingHotSwapTests WasapiRoutingRuntimeTests ApplicationProfilesApiTests ssl-rtl --parallel 3
           build/Release/ssl-rtl.exe selftest
           build/Release/AudioRoutingRuntimeTests.exe
           build/Release/AudioRoutingHotSwapTests.exe
@@ -27,6 +27,7 @@ jobs:
           native/Release/NativeAudioRoutingTests.exe
           build/Release/WasapiRoutingRuntimeTests.exe
           build/Release/AudioRoutingRuntimeTests.exe --multi
+          build/Release/ApplicationProfilesApiTests.exe
           build/Release/AudioRoutingRuntimeTests.exe --sync
           build/Release/AudioRoutingRuntimeTests.exe --contention
       - shell: bash

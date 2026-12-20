@@ -258,6 +258,17 @@ int wmain(int argc, wchar_t** argv) {
             }
             return false;
         };
+        for (bool enabled : {true, false}) {
+            const std::string id = enabled ? "sync-on" : "sync-off";
+            const nlohmann::json selectMode = {{"id", id}, {"command", "asio.sync.set"},
+                {"payload", {{"enabled", enabled}}}};
+            passed = require(websocket.send(selectMode.dump()) && acknowledged(id),
+                "ASIO mode can be selected before opening clients") && passed;
+            const auto response = client.Get("/api/v1/state");
+            passed = require(response && response->status == 200 &&
+                nlohmann::json::parse(response->body).at("engine").at("asioSyncRequested") == enabled,
+                "same engine reports the selected ASIO mode") && passed;
+        }
         passed = require(websocket.send(R"({"id":"measure-on","command":"performance.measurements.set","payload":{"enabled":true}})"),
             "WebSocket accepts stage measurement enable") && passed;
         passed = require(acknowledged("measure-on"), "stage measurement enable is acknowledged") && passed;
@@ -405,6 +416,8 @@ int wmain(int argc, wchar_t** argv) {
                 });
                 if (!attached) Sleep(50);
             }
+            if (attached) passed = require(!clients.SelectSync(true),
+                "ASIO mode stays locked while a client owns its buffers") && passed;
             passed = require(attached, "client manager attaches the temporary process through the Timox shared mapping") && passed;
             if (attached) {
                 routingReport["processId"] = routingProcess.dwProcessId;
