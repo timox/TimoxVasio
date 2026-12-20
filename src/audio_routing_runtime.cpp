@@ -382,6 +382,12 @@ std::unique_ptr<AudioRoutingRuntime> AudioRoutingRuntime::Create(AudioRoutingLay
             }
             buffers.outputEndpointIndices.push_back(clientIndices[index].outputs[static_cast<std::size_t>(channel)]);
         }
+        if (mapping.PlaneFrames()) {
+            // Immutable silence for missing ASIO output, shared by every inactive lane.
+            buffers.clientOutput.resize(layout.bufferFrames, 0.0f);
+            runtime->clients_.push_back(std::move(buffers));
+            continue;
+        }
         buffers.clientOutput.resize(static_cast<std::size_t>(buffers.outputStride) * layout.bufferFrames);
         buffers.clientInput.resize(static_cast<std::size_t>(buffers.inputStride) * layout.bufferFrames);
         runtime->clients_.push_back(std::move(buffers));
@@ -534,6 +540,33 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
         const bool attached = mapping.EngineAttached();
         const bool currentGeneration = mapping.AudioEpoch() &&
             mapping.AudioEpoch() == mapping.PublishedAudioEpoch();
+        if (mapping.PlaneFrames()) {
+            client.turn = {};
+            if (attached && currentGeneration && mapping.PlaneFrames() == frames) {
+                observedClient = true;
+                client.turn = mapping.BeginEngineTurn();
+            } else if (attached) {
+                mapping.SignalClient();
+            }
+            // Keep the recording timeline intact even while the host owns both planes.
+            for (std::uint32_t slot = 0; slot < client.outputStride; ++slot) {
+                const auto endpoint = client.outputEndpointIndices[slot];
+                if (endpoint != static_cast<std::size_t>(-1))
+                    sourceBlocks_[endpoint] = client.turn.output >= 0
+                        ? mapping.Plane(false, client.turn.output, slot) : client.clientOutput.data();
+            }
+            // The input mix remains observable by meters and recording even
+            // when the application cannot take ownership of another block.
+            for (std::uint32_t slot = 0; slot < client.inputStride; ++slot) {
+                const auto endpoint = client.inputEndpointIndices[slot];
+                auto* plane = client.turn.input >= 0 ? mapping.Plane(true, client.turn.input, slot) : nullptr;
+                if (endpoint != static_cast<std::size_t>(-1))
+                    destinationBlocks_[endpoint] = plane ? plane : destinationSamples_.data() + endpoint * bufferFrames_;
+                else if (plane)
+                    std::fill_n(plane, frames, 0.0f);
+            }
+            continue;
+        }
         if (attached && currentGeneration)
         {
             observedClient = true;
@@ -611,11 +644,10 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
         if ((observedClient || !bridges_.empty()) && routingEnd.QuadPart >= routingStart.QuadPart)
             routingTiming_.Add(static_cast<std::uint64_t>(routingEnd.QuadPart - routingStart.QuadPart));
     }
-    // Publish as soon as the graph has produced all inputs. Metering, recording
-    // and bridge rendering below only read this cycle's private planes.
+    // The legacy ring copies private inputs, so it can wake clients early.
     for (auto& client : clients_) {
         auto& mapping = *client.client.mapping;
-        if (!mapping.EngineAttached()) continue;
+        if (mapping.PlaneFrames() || !mapping.EngineAttached()) continue;
         const bool currentGeneration = mapping.AudioEpoch() &&
             mapping.AudioEpoch() == mapping.PublishedAudioEpoch();
         // The layout is immutable. Unmapped slots stay zero from construction.
@@ -777,6 +809,13 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
         peakLinear_[index].store(peak, std::memory_order_release);
     }
 
+    // Only hand writable ASIO planes to the host after the final meter read.
+    for (auto& client : clients_) {
+        if (client.turn.input < 0) continue;
+        auto& mapping = *client.client.mapping;
+        if (mapping.EngineAttached() && mapping.AudioEpoch() == mapping.PublishedAudioEpoch())
+            mapping.PublishInputs(client.turn);
+    }
 }
 
 void AudioRoutingRuntime::SetStageMeasurementsEnabled(bool enabled) noexcept {

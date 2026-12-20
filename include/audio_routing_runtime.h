@@ -102,6 +102,7 @@ private:
         std::uint32_t outputStride = 0;
         std::vector<std::size_t> inputEndpointIndices;
         std::vector<std::size_t> outputEndpointIndices;
+        AudioClientMapping::PlaneTurn turn;
         std::vector<float> clientOutput;
         std::vector<float> clientInput;
     };

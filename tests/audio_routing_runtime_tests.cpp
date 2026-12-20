@@ -163,9 +163,22 @@ static bool TestClientPipeline(std::uint32_t frames) {
     return true;
 }
 
-int main() {
+#include "asio_plane_roundtrip.h"
+
+int main(int argc, char** argv) {
+    const bool benchmark = argc == 2 && std::string(argv[1]) == "--planes";
+    if (!SetEnvironmentVariableW(L"TIMOX_ASIO_PLANES", L"1")) return 31;
+    for (unsigned pass = 0; pass < (benchmark ? 4u : 1u); ++pass)
+        for (unsigned n : {128u, 256u, 512u})
+            for (unsigned channels : {2u, 8u})
+                for (bool direct : {bool(pass % 2), !bool(pass % 2)})
+                    if (!planeRoundTrip(n, channels, direct, benchmark)) {
+                        std::fprintf(stderr, "Round trip failed at %u frames, %u channels, planar=%d\n", n, channels, direct);
+                        return 32;
+                    }
+    SetEnvironmentVariableW(L"TIMOX_ASIO_PLANES", nullptr);
     for (auto frames : {64u, 128u, 256u, 512u})
-        if (!TestClientPipeline(frames)) return 31;
+        if (!TestClientPipeline(frames)) return 33;
     if (!TestDetachedClientDoesNotBlock()) {
         std::fprintf(stderr, "A detached client blocked the routing runtime.\n");
         return 30;

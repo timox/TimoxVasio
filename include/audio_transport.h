@@ -88,7 +88,19 @@ public:
     // Channel counts the driver announces to its host (1..kChannelCount each). Engine only.
     bool SetAnnouncedChannels(long inputs, long outputs) noexcept;
     std::pair<long, long> AnnouncedChannels() const noexcept;
-    bool SetActiveChannels(const ChannelMask& inputs, const ChannelMask& outputs) noexcept;
+    bool SetActiveChannels(const ChannelMask& inputs, const ChannelMask& outputs,
+                           std::uint32_t planarFrames = 0) noexcept;
+    bool SupportsPlanes() const noexcept;
+    std::uint32_t PlaneFrames() const noexcept { return planeFrames_; }
+    float* Plane(bool input, unsigned index, unsigned slot) const noexcept;
+    struct PlaneTurn {
+        int input = -1, output = -1;
+        LONG64 generation = 0;
+    };
+    PlaneTurn BeginEngineTurn() noexcept;
+    void PublishInputs(PlaneTurn turn) noexcept;
+    int ClientBufferIndex() const noexcept;
+    void CompleteClientTurn(std::uint64_t callbackTicks = 0) noexcept;
     bool RetireAudioGeneration() noexcept;
     bool GetActiveChannels(ChannelMask& inputs, ChannelMask& outputs) const noexcept;
     bool RefreshAudioGeneration() noexcept;
@@ -143,6 +155,7 @@ private:
     HANDLE event_ = nullptr;
     Shared* shared_ = nullptr;
     HANDLE audioMapping_ = nullptr;
+    std::uint32_t planeFrames_ = 0;
     Audio* audio_ = nullptr;
     std::array<std::int16_t, kChannelCount> inputSlots_{};
     std::array<std::int16_t, kChannelCount> outputSlots_{};

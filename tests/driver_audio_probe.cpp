@@ -83,6 +83,18 @@ ASIOTime* bufferSwitchTimeInfo(ASIOTime*, long index, ASIOBool direct) {
     return nullptr;
 }
 
+bool sendInput(AudioClientMapping& mapping, const std::vector<float>& input, unsigned frames) {
+    if (!mapping.PlaneFrames()) return mapping.WriteEngineInput(input.data(), frames) && mapping.SignalClient();
+    const auto turn = mapping.BeginEngineTurn();
+    if (mapping.PlaneFrames() != frames || turn.input != 0 || turn.output != -1) return false;
+    for (unsigned slot = 0; slot < mapping.InputStride(); ++slot)
+        for (unsigned frame = 0; frame < frames; ++frame)
+            mapping.Plane(true, 0, slot)[frame] = input[frame * mapping.InputStride() + slot];
+    mapping.PublishInputs(turn);
+    std::printf("Testing mapped ASIO planes.\n");
+    return true;
+}
+
 bool waitOutput(AudioClientMapping& mapping) {
     const ULONGLONG deadline = GetTickCount64() + 3000;
     while (GetTickCount64() < deadline) {
@@ -355,11 +367,17 @@ int wmain(int argc, wchar_t** argv) {
                 input[frame * engine->InputStride() + engine->InputSlot(channel)] =
                     static_cast<float>(channel + 1) * 0.01f;
             }
-        passed = engine->WriteEngineInput(input.data(), kFrames) && engine->SignalClient();
+        const bool direct = engine->PlaneFrames() == kFrames;
+        passed = direct == engine->SupportsPlanes() && sendInput(*engine, input, kFrames);
         passed = passed && WaitForSingleObject(gCallbackEvent, 3000) == WAIT_OBJECT_0;
         passed = passed && waitOutput(*engine);
         std::vector<float> output(kFrames * engine->OutputStride());
-        passed = passed && engine->ReadClientOutput(output.data(), kFrames) == kFrames;
+        if (direct) {
+            passed = passed && engine->BeginEngineTurn().output == 0;
+            for (unsigned slot = 0; passed && slot < engine->OutputStride(); ++slot)
+                for (unsigned frame = 0; frame < kFrames; ++frame)
+                    output[frame * engine->OutputStride() + slot] = engine->Plane(false, 0, slot)[frame];
+        } else passed = passed && engine->ReadClientOutput(output.data(), kFrames) == kFrames;
         for (long frame = 0; frame < kFrames && passed; ++frame)
             for (long channelIndex = 0; channelIndex < channelsPerDirection; ++channelIndex) {
                 const auto channel = gSelectedChannels[channelIndex];
@@ -368,6 +386,20 @@ int wmain(int argc, wchar_t** argv) {
                     passed = false;
             }
         passed = passed && InterlockedCompareExchange(&gCallbackErrors, 0, 0) == 0;
+        if (direct && passed && stereo && !gSelfStop) {
+            // Complete the engine publication after stop, then consume its wakeup.
+            // No signal is left for the restarted worker to discard the stale turn.
+            const auto old = engine->BeginEngineTurn();
+            passed = old.input == 1 && driver->stop() == ASE_OK;
+            engine->PublishInputs(old);
+            passed = passed && engine->WaitForClientSignal(0) && !engine->WaitForClientSignal(0);
+            passed = passed && driver->start() == ASE_OK && waitOutput(*engine);
+            passed = passed && WaitForSingleObject(gCallbackEvent, 0) == WAIT_TIMEOUT;
+            passed = passed && sendInput(*engine, input, kFrames) &&
+                WaitForSingleObject(gCallbackEvent, 3000) == WAIT_OBJECT_0 && waitOutput(*engine) &&
+                InterlockedCompareExchange(&gCallbackErrors, 0, 0) == 0;
+            if (passed) std::printf("PASS: planar restart without a pending wakeup.\n");
+        }
         if (gSelfStop) passed = passed && InterlockedCompareExchange(&gSelfStopResult, 0, 0) == 2;
     }
 
@@ -415,7 +447,7 @@ int wmain(int argc, wchar_t** argv) {
                     input[frame * engine->InputStride() + engine->InputSlot(channel)] =
                         static_cast<float>(channel + 1) * 0.01f;
                 }
-            passed = engine->WriteEngineInput(input.data(), 512) && engine->SignalClient() &&
+            passed = sendInput(*engine, input, 512) &&
                 WaitForSingleObject(gCallbackEvent, 3000) == WAIT_OBJECT_0;
             passed = passed && InterlockedCompareExchange(&gCallbackErrors, 0, 0) == 0;
         }

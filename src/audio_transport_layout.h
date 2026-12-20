@@ -44,6 +44,7 @@ struct alignas(64) AudioClientMapping::Shared {
     StageCounterBank stageCounterBanks[2];
     // Use existing v10 alignment padding, zeroed by legacy clients.
     alignas(8) volatile LONG64 asioLatencies;
+    volatile LONG planarOwnerPid;
     ClientStatusV2 status;
 };
 
@@ -60,6 +61,11 @@ struct alignas(64) AudioClientMapping::Audio {
     volatile LONG64 sampledWriteIndex, sampledReadIndex;
     SampledBlock sampledOutput[kRingCapacityFrames];
     volatile LONG64 engineWriteFrame, clientReadFrame;
+    // Only the separately named planar mapping uses these fields.
+    std::uint32_t planarFrames;
+    volatile LONG expired;
+    volatile LONG64 requestGeneration;
+    volatile LONG64 runGeneration;
     alignas(64) float clientToEngine[kRingCapacityFrames * kChannelCount];
     alignas(64) float engineToClient[kRingCapacityFrames * kChannelCount];
 };

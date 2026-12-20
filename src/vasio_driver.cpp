@@ -84,7 +84,7 @@ HRESULT STDMETHODCALLTYPE VASIODriver::NonDelegatingQueryInterface(REFIID iid, v
 ASIOBool VASIODriver::init(void*) {
     if (transport_ && transport_->EngineAttached()) {
         // A host answering kAsioResetRequest initializes again: take the engine's current counts.
-        if (buffers_.empty()) readAnnouncedChannels();
+        if (!callbacks_) readAnnouncedChannels();
         return ASIOTrue;
     }
     // An old callback can still be leaving after it cleared running_.
@@ -191,7 +191,8 @@ ASIOError VASIODriver::start() {
     }
     bool expected = false;
     if (!running_.compare_exchange_strong(expected, true)) return ASE_InvalidMode;
-    if (transport_) transport_->PublishClientState(AudioClientMapping::ClientState::Running);
+    if (transport_->PlaneFrames()) samplePosition_.store(0, std::memory_order_relaxed);
+    transport_->PublishClientState(AudioClientMapping::ClientState::Running);
     try {
         std::lock_guard<std::mutex> lock(callbackThreadMutex_);
         NonDelegatingAddRef();
@@ -354,9 +355,11 @@ ASIOError VASIODriver::createBuffers(ASIOBufferInfo* infos, long count, long fra
     if (engineClockReady &&
         (static_cast<std::uint32_t>(frames) != transport_->BlockFrames() ||
          static_cast<std::uint32_t>(sampleRate_) != transport_->SampleRate())) return ASE_InvalidMode;
-    if (running_.load() || !buffers_.empty()) return ASE_InvalidMode;
+    if (running_.load() || callbacks_) return ASE_InvalidMode;
     if (!joinCallbackWorker()) return ASE_InvalidMode;
 
+    const bool planar = frames > 0 && frames <= AudioClientMapping::kRingCapacityFrames / 2 &&
+        transport_->SupportsPlanes();
     std::vector<std::unique_ptr<float[]>> pending;
     std::vector<ChannelBuffer> pendingChannels;
     AudioClientMapping::ChannelMask activeInputs{};
@@ -378,6 +381,7 @@ ASIOError VASIODriver::createBuffers(ASIOBufferInfo* infos, long count, long fra
         auto& mask = infos[i].isInput ? activeInputs : activeOutputs;
         mask[static_cast<std::size_t>(infos[i].channelNum) / 64] |=
             std::uint64_t{1} << (static_cast<std::uint32_t>(infos[i].channelNum) % 64);
+        if (planar) continue;
         auto left = std::unique_ptr<float[]>(new (std::nothrow) float[frames]{});
         auto right = std::unique_ptr<float[]>(new (std::nothrow) float[frames]{});
         if (!left || !right) return ASE_NoMemory;
@@ -401,12 +405,24 @@ ASIOError VASIODriver::createBuffers(ASIOBufferInfo* infos, long count, long fra
     try {
         inputs.resize(inputStride);
         outputs.resize(outputStride);
-        pendingTransportBlock.assign(static_cast<std::size_t>(frames) *
+        if (!planar) pendingTransportBlock.assign(static_cast<std::size_t>(frames) *
             (std::max)(inputStride, outputStride), 0.0f);
     } catch (...) {
         return ASE_NoMemory;
     }
-    if (!transport_->SetActiveChannels(activeInputs, activeOutputs)) return ASE_NotPresent;
+    if (!transport_->SetActiveChannels(activeInputs, activeOutputs, planar ? frames : 0)) return ASE_NotPresent;
+    if (planar) {
+        for (long i = 0; i < count; ++i) {
+            const bool input = infos[i].isInput != 0;
+            const auto slot = input ? transport_->InputSlot(infos[i].channelNum)
+                                    : transport_->OutputSlot(infos[i].channelNum);
+            auto& plane = (input ? inputs : outputs)[slot];
+            for (unsigned index = 0; index < 2; ++index) {
+                plane[index] = transport_->Plane(input, index, slot);
+                infos[i].buffers[index] = plane[index];
+            }
+        }
+    }
     for (auto& channel : pendingChannels) {
         const auto slot = channel.isInput
             ? transport_->InputSlot(static_cast<std::uint32_t>(channel.channel))
@@ -493,7 +509,10 @@ void VASIODriver::callbackLoop() noexcept {
             running_.store(false);
             break;
         }
-        if (!transport_->WaitForClientSignal(250)) continue;
+        // A stop can consume the auto-reset event without servicing a turn.
+        // On restart drain it before sleeping, or the engine cannot issue again.
+        const bool pendingTurn = transport_->PlaneFrames() && transport_->ClientInputAvailable();
+        if (!pendingTurn && !transport_->WaitForClientSignal(250)) continue;
         // The physical clock can open after the host's initial latency query.
         // Never call arbitrary host control code from the audio worker.
         const auto latency = transport_->AsioLatencies();
@@ -516,20 +535,30 @@ void VASIODriver::callbackLoop() noexcept {
             }
             const auto frames = static_cast<std::uint32_t>(bufferFrames_);
             auto* block = transportBlock_.data();
-            // Always consume the clock tick, even when there are no inputs.
-            transport_->ReadClientInput(inputStride_ == 1 ? inputPlanes_[0][bufferIndex] : block, frames);
-            if (inputStride_ == 2) {
-                auto* left = inputPlanes_[0][bufferIndex];
-                auto* right = inputPlanes_[1][bufferIndex];
-                for (std::uint32_t f = 0; f < frames; ++f) {
-                    left[f] = block[2*f];
-                    right[f] = block[2*f+1];
+            const bool planar = transport_->PlaneFrames() != 0;
+            if (planar) {
+                bufferIndex = transport_->ClientBufferIndex();
+                if (bufferIndex < 0) {
+                    // A request from a previous stop/start must never reach the host.
+                    transport_->CompleteClientTurn();
+                    continue;
                 }
-            } else if (inputStride_ > 2) {
-                for (std::uint32_t slot = 0; slot < inputStride_; ++slot) {
-                    auto* plane = inputPlanes_[slot][bufferIndex];
-                    for (std::uint32_t f = 0; f < frames; ++f)
-                        plane[f] = block[f * inputStride_ + slot];
+            } else {
+                // Always consume the clock tick, even when there are no inputs.
+                transport_->ReadClientInput(inputStride_ == 1 ? inputPlanes_[0][bufferIndex] : block, frames);
+                if (inputStride_ == 2) {
+                    auto* left = inputPlanes_[0][bufferIndex];
+                    auto* right = inputPlanes_[1][bufferIndex];
+                    for (std::uint32_t f = 0; f < frames; ++f) {
+                        left[f] = block[2*f];
+                        right[f] = block[2*f+1];
+                    }
+                } else if (inputStride_ > 2) {
+                    for (std::uint32_t slot = 0; slot < inputStride_; ++slot) {
+                        auto* plane = inputPlanes_[slot][bufferIndex];
+                        for (std::uint32_t f = 0; f < frames; ++f)
+                            plane[f] = block[f * inputStride_ + slot];
+                    }
                 }
             }
 
@@ -537,46 +566,55 @@ void VASIODriver::callbackLoop() noexcept {
                 (++stageCallbackNumber % 16u == 0u);
             LARGE_INTEGER callbackStart{}, callbackEnd{}, copyStart{}, copyEnd{};
             if (measureStage) QueryPerformanceCounter(&callbackStart);
+            // This worker runs outside the physical callback. Ask planar hosts to
+            // finish in this call, before handing their planes back to the graph.
+            const auto directProcess = planar ? ASIOTrue : ASIOFalse;
             if (callbacks_->bufferSwitchTimeInfo) {
                 ASIOTime timeInfo{};
                 const auto position = samplePosition_.load(std::memory_order_relaxed);
                 splitSamplePosition(position, &timeInfo.timeInfo.samplePosition);
                 splitTimestamp(queryPerformanceNanoseconds(), &timeInfo.timeInfo.systemTime);
                 timeInfo.timeInfo.flags = kSystemTimeValid | kSamplePositionValid;
-                callbacks_->bufferSwitchTimeInfo(&timeInfo, bufferIndex, ASIOFalse);
+                callbacks_->bufferSwitchTimeInfo(&timeInfo, bufferIndex, directProcess);
             } else if (callbacks_->bufferSwitch) {
-                callbacks_->bufferSwitch(bufferIndex, ASIOFalse);
+                callbacks_->bufferSwitch(bufferIndex, directProcess);
             }
             if (measureStage) {
                 QueryPerformanceCounter(&callbackEnd);
-                QueryPerformanceCounter(&copyStart);
+                if (!planar) QueryPerformanceCounter(&copyStart);
             }
 
-            // createBuffers assigns exactly one descriptor per active output
-            // slot. All published samples are overwritten, even for sparse ASIO IDs.
-            const float* output = block;
-            if (outputStride_ == 1) {
-                output = outputPlanes_[0][bufferIndex];
-            } else if (outputStride_ == 2) {
-                const auto* left = outputPlanes_[0][bufferIndex];
-                const auto* right = outputPlanes_[1][bufferIndex];
-                for (std::uint32_t f = 0; f < frames; ++f) {
-                    block[2*f] = left[f];
-                    block[2*f+1] = right[f];
-                }
+            bool exchanged = true;
+            if (planar) {
+                transport_->CompleteClientTurn(measureStage ?
+                    static_cast<std::uint64_t>(callbackEnd.QuadPart - callbackStart.QuadPart) : 0);
             } else {
-                for (std::uint32_t slot = 0; slot < outputStride_; ++slot) {
-                    const auto* plane = outputPlanes_[slot][bufferIndex];
-                    for (std::uint32_t f = 0; f < frames; ++f)
-                        block[f * outputStride_ + slot] = plane[f];
+                // createBuffers assigns exactly one descriptor per active output
+                // slot. All published samples are overwritten, even for sparse ASIO IDs.
+                const float* output = block;
+                if (outputStride_ == 1) {
+                    output = outputPlanes_[0][bufferIndex];
+                } else if (outputStride_ == 2) {
+                    const auto* left = outputPlanes_[0][bufferIndex];
+                    const auto* right = outputPlanes_[1][bufferIndex];
+                    for (std::uint32_t f = 0; f < frames; ++f) {
+                        block[2*f] = left[f];
+                        block[2*f+1] = right[f];
+                    }
+                } else {
+                    for (std::uint32_t slot = 0; slot < outputStride_; ++slot) {
+                        const auto* plane = outputPlanes_[slot][bufferIndex];
+                        for (std::uint32_t f = 0; f < frames; ++f)
+                            block[f * outputStride_ + slot] = plane[f];
+                    }
                 }
+                if (measureStage) QueryPerformanceCounter(&copyEnd);
+                exchanged = measureStage
+                    ? transport_->WriteClientOutputMeasured(output, frames,
+                        static_cast<std::uint64_t>(callbackEnd.QuadPart - callbackStart.QuadPart),
+                        static_cast<std::uint64_t>(copyEnd.QuadPart - copyStart.QuadPart), 0)
+                    : transport_->WriteClientOutput(output, frames);
             }
-            if (measureStage) QueryPerformanceCounter(&copyEnd);
-            const bool exchanged = measureStage
-                ? transport_->WriteClientOutputMeasured(output, frames,
-                    static_cast<std::uint64_t>(callbackEnd.QuadPart - callbackStart.QuadPart),
-                    static_cast<std::uint64_t>(copyEnd.QuadPart - copyStart.QuadPart), 0)
-                : transport_->WriteClientOutput(output, frames);
             transport_->PublishClientExchange(exchanged ? static_cast<std::uint32_t>(bufferFrames_) : 0);
             samplePosition_.fetch_add(static_cast<std::uint64_t>(bufferFrames_), std::memory_order_relaxed);
             bufferIndex ^= 1;
