@@ -1,5 +1,7 @@
 # Comment le pilote physique cadence le client ASIO
 
+[Expérience de partage direct des buffers, schéma et mesures](plans-partages.md)
+
 ![Séquence de deux cycles, avec deux rings et un appel au client](ASIO-interactions.png)
 
 Le pilote physique appelle le moteur. Le moteur lit la sortie prête, applique les routes, écrit les entrées et réveille la DLL du client. La DLL appelle l'application et publie le bloc suivant à son retour. Le dépôt de ce bloc ne provoque aucun appel au pilote physique.
