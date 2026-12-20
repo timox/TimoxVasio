@@ -18,12 +18,13 @@ jobs:
           git rev-parse --show-toplevel
           git status
           cmake -S . -B build -A x64 -DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF
-          cmake --build build --config Release --target vasio-probe vasio-series VasioCadenceStatsTests VasioProbeRingTests
+          cmake --build build --config Release --target ssl-rtl vasio-probe vasio-series VasioCadenceStatsTests VasioProbeRingTests
           build/Release/VasioCadenceStatsTests.exe
           build/Release/VasioProbeRingTests.exe
           cd build/Release
           ./vasio-probe.exe list --output drivers.json
-          sha256sum vasio-probe.exe vasio-series.exe > SHA256SUMS
+          ./ssl-rtl.exe selftest
+          sha256sum ssl-rtl.exe vasio-probe.exe vasio-series.exe > SHA256SUMS
       - name: Download public Windows installer
         shell: bash
         run: |
@@ -36,6 +37,7 @@ jobs:
         with:
           name: silent-probe
           path: |
+            build/Release/ssl-rtl.exe
             build/Release/vasio-probe.exe
             build/Release/vasio-series.exe
             build/Release/SHA256SUMS

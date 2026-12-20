@@ -54,6 +54,9 @@ try:
             out.mkdir()
             subprocess.run([str((dest / "vasio-series.exe").resolve()),"ci","512","256","128","64"],cwd=dest,check=True,timeout=120)
             assert sorted(json.loads(f.read_text())["bufferFrames"] for f in out.glob("*.json")) == [64,128,256,512]
+            subprocess.run([str((dest / "ssl-rtl.exe").resolve()),"ci","line3-2"],cwd=dest,check=True,timeout=100)
+            report=json.loads(next(dest.glob("RTL-ci*.json")).read_text())
+            assert all(r["medianFrames"]==r["bufferFrames"] for r in report["runs"])
             with urllib.request.urlopen("http://127.0.0.1:52525/api/v1/state",timeout=3) as res:
                 assert json.load(res)["engine"]["bufferFrames"] == 256
         finally:
