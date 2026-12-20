@@ -69,6 +69,7 @@ contextBridge.exposeInMainWorld('vasio', {
     testWasapiOutput: driverId => command('wasapi.output.test', { driverId }),
     diagnoseDriver: driverId => command('driver.diagnose', driverId ? { driverId } : undefined),
     restartEngine: () => ipcRenderer.invoke('engine:restart'),
+    setAsioSync: enabled => command('asio.sync.set', { enabled }),
     setPerformanceMeasurements: enabled => command('performance.measurements.set', { enabled }),
     startTestSignal: () => command('audio.testSignal.start'),
     stopTestSignal: () => command('audio.testSignal.stop'),

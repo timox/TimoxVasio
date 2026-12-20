@@ -73,6 +73,7 @@ public:
     // Pins the mapping lifetime while a controller builds or publishes an audio snapshot.
     std::vector<VasioClientSnapshot> GetClientSnapshots() const;
     bool TryReserveShutdown();
+    bool SelectSync(bool enabled);
     void SetAsioLatencies(long input, long output);
     void SetDriverConfiguration(std::uint32_t preferredBufferFrames, std::uint32_t sampleRate);
     // Channel counts announced to clients without counts of their own (kChannelCount until set).

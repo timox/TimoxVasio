@@ -1230,7 +1230,7 @@ struct ControlApiServer::Impl {
             };
             using Sync = AudioClientMapping::SyncResult;
             const auto& m = *client.mapping;
-            if (m.PlaneFrames()) {
+            if (m.AudioEpoch()) {
                 activity["syncTurns"] = {
                     {"workerPriority", m.WorkerPriority()},
                     {"ready", m.SyncCount(Sync::Ready)},
@@ -1538,6 +1538,7 @@ struct ControlApiServer::Impl {
             {"routeEndpoints", std::move(routeEndpoints)},
             {"engine", {{"state", driverNotResponding ? std::string("error") : state.state}, {"version", TIMOX_ENGINE_VERSION},
                          {"revision", TIMOX_ENGINE_REVISION}, {"clockSource", clockSourceJson(state)},
+                         {"asioSyncRequested", AudioClientMapping::requestedMode.load() == AudioClientMapping::Mode::Sync},
                          {"clockCapabilities", clockCapabilitiesJson(state)}, {"physicalDriverId", std::move(physicalId)},
                          {"sampleRate", std::move(sampleRate)}, {"bufferFrames", std::move(bufferFrames)},
                          {"lastError", std::move(lastError)}}},
@@ -2000,6 +2001,15 @@ struct ControlApiServer::Impl {
                 return errorEnvelope(id, "PWAR_CLIENT_STOP_FAILED", error, "stop");
             diagnostics.Write(EngineDiagnostics::Level::Info, "pwar-client", "Supervised PWAR ASIO client stopped");
             return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}, {"client", pwarClient.Snapshot()}}}};
+        }
+        if (request["command"] == "asio.sync.set") {
+            if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object() ||
+                request["payload"].size() != 1 || !request["payload"].contains("enabled") ||
+                !request["payload"]["enabled"].is_boolean())
+                return errorEnvelope(id, "INVALID_COMMAND", "Expected payload.enabled boolean", "validate");
+            if (!clients.SelectSync(request["payload"]["enabled"].get<bool>()))
+                return errorEnvelope(id, "ENGINE_CLIENTS_CONNECTED", "Close ASIO applications before changing mode.", "apply");
+            return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
         }
         if (request["command"] == "performance.measurements.set") {
             if (request.size() != 3 || !request.contains("payload") ||

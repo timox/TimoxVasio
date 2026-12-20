@@ -12,6 +12,9 @@
 // Private data plane shared by a VASIO client and its routing engine.
 class AudioClientMapping final {
 public:
+    // Engine process only. Does not change the DLL or shared memory ABI.
+    enum class Mode { Startup, Async, Sync };
+    inline static std::atomic<Mode> requestedMode{Mode::Startup};
     static constexpr std::uint32_t kChannelCount = 256;
     static constexpr std::uint32_t kRingCapacityFrames = 16384;
     static constexpr std::size_t kChannelMaskWords = kChannelCount / 64;

@@ -2,7 +2,7 @@ name: ASIO synchronous turn experiment
 on:
   workflow_dispatch:
   push:
-    branches: [perf/sync-turn, test/ssl-multi-sync]
+    branches: [perf/sync-turn, test/ssl-multi-sync, feat/asio-stability]
 permissions:
   contents: read
 jobs:

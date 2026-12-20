@@ -188,8 +188,9 @@ bool AudioClientMapping::SetEngineAttached(bool attached) noexcept {
     ownsEngineAttachment_ = attached;
     if (engineOwner_) InterlockedExchange64(&shared_->synchronousEpoch, 0);
     wchar_t optIn[2]{};
-    const bool planar = attached && engineOwner_ &&
-        GetEnvironmentVariableW(L"TIMOX_ASIO_PLANES", optIn, 2) == 1 && optIn[0] == L'1';
+    const auto mode = requestedMode.load();
+    const bool planar = attached && engineOwner_ && (mode == Mode::Sync ||
+        (mode == Mode::Startup && GetEnvironmentVariableW(L"TIMOX_ASIO_PLANES", optIn, 2) == 1 && optIn[0] == L'1'));
     InterlockedExchange(&shared_->planarOwnerPid, planar ? static_cast<LONG>(GetCurrentProcessId()) : 0);
     const LONG64 state = attached ? 1 : 0;
     InterlockedExchange(&shared_->engineProcessId, attached ? static_cast<LONG>(GetCurrentProcessId()) : 0);

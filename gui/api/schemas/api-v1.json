@@ -25,6 +25,7 @@
     { "$ref": "#/definitions/recordingStopCommand" },
     { "$ref": "#/definitions/clientRoutingPublishCommand" },
     { "$ref": "#/definitions/clientPortRenameCommand" },
+    { "$ref": "#/definitions/asioSyncSetCommand" },
     { "$ref": "#/definitions/performanceMeasurementsSetCommand" },
     { "$ref": "#/definitions/response" },
     { "$ref": "#/definitions/event" }
@@ -1121,9 +1122,13 @@
                   "exchangedFrames": { "type": ["integer", "null"], "minimum": 0 },
                   "syncTurns": {
                     "type": "object",
-                    "description": "Optional experimental planar transport counters for this audio mapping. Independent reads. No entry may also mean an older DLL. Priority is the result of the worker's request.",
+                    "description": "Optional ASIO transport counters for this audio mapping. Independent reads. No entry may also mean an older DLL. Priority is the result of the worker's request.",
                     "required": ["workerPriority", "ready", "noEntryObserved", "enteredWithoutReturn", "observedLate", "invalidated"],
                     "properties": {
+                      "active": { "type": "boolean" },
+                      "epoch": { "type": "integer", "minimum": 0 },
+                      "missedInputs": { "type": "integer", "minimum": 0 },
+                      "missedOutputs": { "type": "integer", "minimum": 0 },
                       "workerPriority": { "enum": ["unknown", "mmcss-pro-audio-critical", "thread-time-critical", "priority-request-failed"] },
                       "ready": { "type": "integer", "minimum": 0 },
                       "noEntryObserved": { "type": "integer", "minimum": 0 },
@@ -1208,6 +1213,7 @@
         "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$" },
         "revision": { "type": "string", "pattern": "^[a-f0-9]{40}$" },
         "clockSource": { "$ref": "#/definitions/clockSource" },
+        "asioSyncRequested": { "type": "boolean" },
         "clockCapabilities": { "oneOf": [{ "$ref": "#/definitions/clockCapabilities" }, { "type": "null" }] },
         "physicalDriverId": { "type": ["string", "null"] },
         "sampleRate": { "type": ["integer", "null"], "minimum": 1 },
@@ -1798,6 +1804,16 @@
     "clientRoutingPublishCommand": {
       "type": "object", "required": ["id", "command", "payload"],
       "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "command": { "const": "client.routing.publish" }, "payload": { "$ref": "#/definitions/clientRoutingReport" } },
+      "additionalProperties": false
+    },
+    "asioSyncSetCommand": {
+      "type": "object",
+      "required": ["id", "command", "payload"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "command": { "const": "asio.sync.set" },
+        "payload": { "type": "object", "required": ["enabled"], "properties": { "enabled": { "type": "boolean" } }, "additionalProperties": false }
+      },
       "additionalProperties": false
     },
     "performanceMeasurementsSetCommand": {
