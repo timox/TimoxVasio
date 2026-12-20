@@ -1092,3 +1092,11 @@ add_custom_command(TARGET ${api_contract_consumer} POST_BUILD
     COMMENT "Copie du contrat OpenAPI pour le test API..."
 )
 endforeach()
+
+if(TARGET vasio-probe)
+    add_executable(vasio-series EXCLUDE_FROM_ALL tools/vasio-probe/series.cpp)
+    target_include_directories(vasio-series PRIVATE vendor vendor/cpp-httplib tools/vasio-bench)
+    target_compile_definitions(vasio-series PRIVATE NOMINMAX)
+    target_compile_options(vasio-series PRIVATE /EHsc /utf-8)
+    target_link_libraries(vasio-series PRIVATE ws2_32 crypt32)
+endif()

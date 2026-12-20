@@ -8,5 +8,5 @@
 class AsioDriverList;
 
 nlohmann::json runCadence(AsioDriverList& drivers, const std::string& driverName,
-    HWND hostWindow, std::uint32_t durationSeconds, const std::string& eventPath,
+    HWND hostWindow, std::uint32_t durationSeconds, std::uint32_t requestedFrames, const std::string& eventPath,
     const nlohmann::json& thresholds, std::uint64_t qpcFrequency);

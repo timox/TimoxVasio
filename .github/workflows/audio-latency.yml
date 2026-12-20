@@ -1,0 +1,39 @@
+name: ASIO software round trip
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths: [.github/workflows/audio-latency.yml, tools/vasio-bench/ci_audio.py]
+permissions:
+  contents: read
+jobs:
+  latency:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build ASIO test client
+        run: |
+          cmake -S . -B build -A x64 -DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF
+          cmake --build build --config Release --target vasio-bench VasioBenchStatsTests
+          build/Release/VasioBenchStatsTests.exe
+      - name: Download public Windows installer
+        run: |
+          curl -fsSL --retry 3 https://github.com/timox/TimoxVasio/releases/download/v1.5.17/TimoxVasio-1.5.17-Setup.exe -o setup.exe
+          echo '6626c4e2e1ed1e7fd8a15bf57226e6f5a6ff25e2a16e82c370d4521851caf8e9  setup.exe' | sha256sum -c -
+          7z x -y setup.exe '-oouter' -ir'!*.7z'
+          7z x -y "$(find outer -iname '*.7z' | head -1)" -oapp 'resources/backend/TimoxVirtualAsioEngine.exe' 'resources/backend/*.json' 'resources/backend/schemas/*'
+      - name: Measure software clock
+        run: python tools/vasio-bench/ci_audio.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: audio-latency
+          path: |
+            results/*.json
+            build/Release/vasio-bench.exe

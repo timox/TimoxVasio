@@ -1,0 +1,51 @@
+name: Build silent ASIO cadence probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [build/ssl-cadence]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - shell: bash
+        run: |
+          git rev-parse --show-toplevel
+          git status
+          cmake -S . -B build -A x64 -DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF
+          cmake --build build --config Release --target ssl-rtl vasio-probe vasio-series VasioCadenceStatsTests VasioProbeRingTests
+          build/Release/VasioCadenceStatsTests.exe
+          build/Release/VasioProbeRingTests.exe
+          cd build/Release
+          ./vasio-probe.exe list --output drivers.json
+          ./ssl-rtl.exe selftest
+          sha256sum ssl-rtl.exe vasio-probe.exe vasio-series.exe > SHA256SUMS
+      - name: Download public Windows installer
+        shell: bash
+        run: |
+          curl -fsSL --retry 3 https://github.com/timox/TimoxVasio/releases/download/v1.5.17/TimoxVasio-1.5.17-Setup.exe -o setup.exe
+          echo '6626c4e2e1ed1e7fd8a15bf57226e6f5a6ff25e2a16e82c370d4521851caf8e9  setup.exe' | sha256sum -c -
+          7z x -y setup.exe '-oouter' -ir'!*.7z'
+          7z x -y "$(find outer -iname '*.7z' | head -1)" -oapp 'resources/backend/TimoxVirtualAsioEngine.exe' 'resources/backend/*.json' 'resources/backend/schemas/*'
+          python tools/vasio-probe/ci_series.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: silent-probe
+          path: |
+            build/Release/ssl-rtl.exe
+            build/Release/vasio-probe.exe
+            build/Release/vasio-series.exe
+            build/Release/SHA256SUMS
+            build/Release/thresholds.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cadence-and-rtl-reports
+          path: |
+            build/Release/Resultats/
+            build/Release/RTL-ci-*.json
