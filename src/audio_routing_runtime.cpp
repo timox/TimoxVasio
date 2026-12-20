@@ -383,6 +383,8 @@ std::unique_ptr<AudioRoutingRuntime> AudioRoutingRuntime::Create(AudioRoutingLay
             buffers.outputEndpointIndices.push_back(clientIndices[index].outputs[static_cast<std::size_t>(channel)]);
         }
         if (mapping.PlaneFrames()) {
+            // Immutable silence for missing ASIO output, shared by every inactive lane.
+            buffers.clientOutput.resize(layout.bufferFrames, 0.0f);
             runtime->clients_.push_back(std::move(buffers));
             continue;
         }
@@ -540,18 +542,18 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
             mapping.AudioEpoch() == mapping.PublishedAudioEpoch();
         if (mapping.PlaneFrames()) {
             client.turn = {};
-            if (!attached || !currentGeneration || mapping.PlaneFrames() != frames) {
-                if (attached) mapping.SignalClient();
-                continue;
+            if (attached && currentGeneration && mapping.PlaneFrames() == frames) {
+                observedClient = true;
+                client.turn = mapping.BeginEngineTurn();
+            } else if (attached) {
+                mapping.SignalClient();
             }
-            observedClient = true;
-            client.turn = mapping.BeginEngineTurn();
-            if (client.turn.output >= 0) {
-                for (std::uint32_t slot = 0; slot < client.outputStride; ++slot) {
-                    const auto endpoint = client.outputEndpointIndices[slot];
-                    if (endpoint != static_cast<std::size_t>(-1))
-                        sourceBlocks_[endpoint] = mapping.Plane(false, client.turn.output, slot);
-                }
+            // Keep the recording timeline intact even while the host owns both planes.
+            for (std::uint32_t slot = 0; slot < client.outputStride; ++slot) {
+                const auto endpoint = client.outputEndpointIndices[slot];
+                if (endpoint != static_cast<std::size_t>(-1))
+                    sourceBlocks_[endpoint] = client.turn.output >= 0
+                        ? mapping.Plane(false, client.turn.output, slot) : client.clientOutput.data();
             }
             if (client.turn.input >= 0) {
                 for (std::uint32_t slot = 0; slot < client.inputStride; ++slot) {

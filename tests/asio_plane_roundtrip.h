@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../src/spsc_audio_ring.h"
 #include <algorithm>
 #include <chrono>
 #include <string>
@@ -102,10 +103,20 @@ static bool planeRoundTrip(unsigned n, unsigned channels, bool direct, bool benc
         const int index = host->ClientBufferIndex();
         if (index != 0) return false;
         const float held = host->Plane(true, index, 0)[0];
+        SpscAudioRing recording(2, n);
+        std::vector<float> recorded(2 * n);
+        if (!runtime->SetRecordingEndpoints(endpoint + ":output:1", "physical:{loop}:input:1", &recording))
+            return false;
+        auto recordedSilenceAndInput = [&] {
+            if (recording.Read(recorded.data(), n) != n) return false;
+            for (unsigned f = 0; f < n; ++f)
+                if (recorded[2*f] != 0 || recorded[2*f+1] != in[0][f]) return false;
+            return true;
+        };
         in[0][0] = .75f;
         for (int miss = 0; miss < 3; ++miss) {
             runtime->Process(inputs.data(), outputs.data(), n);
-            if (out.back()[0] != .75f || out[0][0] != 0 || host->ClientInputAvailable() != n ||
+            if (!recordedSilenceAndInput() || out.back()[0] != .75f || out[0][0] != 0 || host->ClientInputAvailable() != n ||
                 host->Plane(true, index, 0)[0] != held) return false;
         }
         host->Plane(false, index, 0)[0] = .875f;
@@ -113,7 +124,11 @@ static bool planeRoundTrip(unsigned n, unsigned channels, bool direct, bool benc
         runtime->Process(inputs.data(), outputs.data(), n);
         if (out[0][0] != 0 || host->ClientBufferIndex() != 1 || engine->ClientOutputUnderruns() != 3)
             return false;
+        if (!recordedSilenceAndInput()) return false;
         host->PublishClientState(Mapping::ClientState::Stopped);
+        runtime->Process(inputs.data(), outputs.data(), n);
+        if (!recordedSilenceAndInput()) return false;
+        runtime->SetRecordingEndpoints({}, {}, nullptr);
         host->PublishClientState(Mapping::ClientState::Running);
         if (host->ClientBufferIndex() != -1) return false;
         host->CompleteClientTurn();
