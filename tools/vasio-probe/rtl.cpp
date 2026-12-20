@@ -106,9 +106,15 @@ static void route(bool ci){
     }
     throw std::runtime_error("Client ASIO introuvable.");
 }
-static Json run(bool direct,bool ci,int n){
+static int matrixFrames(long preferred){
+    check(preferred==64||preferred==128||preferred==256||preferred==512,
+          "Matrix : choisir 128, 256, 512 ou 64 trames sur le maitre SSL.");
+    return static_cast<int>(preferred);
+}
+static Json run(const std::string& mode,int n){
+    const bool direct=mode=="A",ci=mode=="ci",matrix=mode=="C";
     AsioDriverList list; int idx=-1;
-    std::string name=direct?"SSL ASIO Driver 1":"TimoxVasio";
+    std::string name=direct?"SSL ASIO Driver 1":matrix?"VB-Matrix VASIO-8":"TimoxVasio";
     for(int i=0;i<list.asioGetNumDev();i++){
         char label[MAXDRVNAMELEN]{};
         if(!list.asioGetDriverName(i,label,sizeof(label))&&name==label){check(idx<0,"Pilote ambigu");idx=i;}
@@ -121,12 +127,18 @@ static Json run(bool direct,bool ci,int n){
     cb.bufferSwitch=block;cb.bufferSwitchTimeInfo=timed;cb.sampleRateDidChange=changed;cb.asioMessage=message;
     frames=n;cursor=0;fault=false;armed=false;
     tag="rtl-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64());
-    Json result={{"mode",direct?"A":ci?"ci":"B"},{"driver",name},{"sampleRate",48000},{"bufferFrames",n}};
+    Json result={{"mode",mode},{"driver",name},{"sampleRate",48000},{"bufferFrames",n}};
     try{
         check(driver->init(GetConsoleWindow())==ASIOTrue,"Initialisation ASIO refusee");
         ASIOSampleRate rate=0;long lo=0,hi=0,pref=0,gran=0,inputs=0,outputs=0;
         check(driver->getSampleRate(&rate)==ASE_OK&&rate==48000,"Regler 48000 Hz");
-        check(driver->getBufferSize(&lo,&hi,&pref,&gran)==ASE_OK&&n>=lo&&n<=hi,"Tampon indisponible");
+        check(driver->getBufferSize(&lo,&hi,&pref,&gran)==ASE_OK,"Tampon inconnu");
+        if(matrix){
+            frames=n=matrixFrames(pref);
+            result["bufferFrames"]=n;
+            std::cout<<name<<" : "<<n<<" trames (maitre Matrix)"<<std::endl;
+        }
+        check(n>=lo&&n<=hi,"Tampon indisponible");
         check(driver->getChannels(&inputs,&outputs)==ASE_OK&&inputs>=(direct?2:1)&&outputs>=(direct?3:1),"Ports absents");
         for(int i=0;i<2;i++){
             io[i]={}; io[i].isInput=i?ASIOFalse:ASIOTrue; io[i].channelNum=direct?i+1:0;
@@ -141,7 +153,7 @@ static Json run(bool direct,bool ci,int n){
         long in=0,out=0;
         if(driver->getLatencies(&in,&out)==ASE_OK)result["reportedFrames"]=in+out;
         running=driver->start()==ASE_OK;check(running,"Demarrage refuse");
-        if(!direct){touched=true;route(ci);}
+        if(ci||mode=="B"){touched=true;route(ci);}
         Sleep(800);
         armed=true;
         auto start=GetTickCount64();
@@ -165,6 +177,12 @@ static Json run(bool direct,bool ci,int n){
 int main(int argc,char** argv) try {
     generate();
     if(argc==2&&std::string(argv[1])=="selftest"){
+        check(matrixFrames(256)==256,"Matrix");
+        for(long bad:{0,192,1024}){
+            bool rejected=false;
+            try{matrixFrames(bad);}catch(const std::runtime_error&){rejected=true;}
+            check(rejected,"Invalid Matrix buffer accepted");
+        }
         check(analyse()["valid"]==0,"Silence");
         for(int i=0;i<length-137;i++)recorded[i+137]=-.01f*signalBlock[i];
         check(analyse()["medianFrames"]==137,"Delay");
@@ -172,12 +190,12 @@ int main(int argc,char** argv) try {
     }
     check(argc==3&&std::string(argv[2])=="line3-2","Utiliser le lanceur.");
     std::string mode=argv[1];
-    bool ci=mode=="ci",direct=mode=="A";
-    check(ci||direct||mode=="B","Mode inconnu");
+    bool ci=mode=="ci",timox=ci||mode=="B";
+    check(timox||mode=="A"||mode=="C","Mode inconnu");
     check(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)>=0,"COM");
     SetConsoleCtrlHandler(interrupt,TRUE);
     Json initial;
-    if(!direct){
+    if(timox){
         auto s=state();initial=s.at("engine");auto setup=describeAudioSetup(s,0);
         check(initial.at("state")=="running"&&initial.at("sampleRate")==48000&&setup.at("otherAsioClients")==0,"Moteur 48 kHz requis sans autre client ASIO");
         check(ci?setup.at("clockSource")=="software":setup.at("clockSource")=="asio"&&setup.at("physicalInterface").at("name")=="SSL ASIO Driver 1","Choisir SSL ASIO Driver 1");
@@ -190,18 +208,20 @@ int main(int argc,char** argv) try {
     std::string path="RTL-"+mode+"-"+std::to_string(GetTickCount64())+".json";
     Json report={{"mode",mode},{"runs",Json::array()}};
     bool ok=true;
-    for(int n:{512,256,128,64}){
+    // VASIO follows the Matrix master. Never change its buffer or routes.
+    const std::vector<int> sizes=mode=="C"?std::vector<int>{0}:std::vector<int>{512,256,128,64};
+    for(int n:sizes){
         if(cancel){ok=false;break;}
         try{
-            std::cout<<n<<" trames..."<<std::endl;
-            if(!direct)setFrames(initial,n);
-            auto r=run(direct,ci,n);
+            if(n)std::cout<<n<<" trames..."<<std::endl;
+            if(timox)setFrames(initial,n);
+            auto r=run(mode,n);
             report["runs"].push_back(r);
             check(r.contains("medianMs"),"Retour trop faible ou absent. Verifier Line 3 et entree 2.");
             std::cout<<r.at("medianMs")<<" ms ("<<r.at("valid")<<"/12)"<<std::endl;
         }catch(const std::exception& ex){report["error"]=ex.what();std::cerr<<ex.what()<<std::endl;ok=false;break;}
     }
-    if(!direct)try{setFrames(initial,initial.at("bufferFrames").get<int>());report["restoredBuffer"]=true;}
+    if(timox)try{setFrames(initial,initial.at("bufferFrames").get<int>());report["restoredBuffer"]=true;}
     catch(...){ok=false;report["restoredBuffer"]=false;std::cerr<<"Verifier le tampon initial dans Clock."<<std::endl;}
     std::ofstream file(path);file<<report.dump(2)<<std::endl;check(file.good(),"Ecriture impossible");
     std::cout<<path<<std::endl;

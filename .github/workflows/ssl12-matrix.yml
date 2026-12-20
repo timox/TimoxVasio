@@ -1,0 +1,33 @@
+name: SSL 12 ASIO comparison
+on:
+  workflow_dispatch:
+  push:
+    branches: [test/matrix-ssl12]
+permissions:
+  contents: read
+jobs:
+  probes:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - shell: bash
+        run: |
+          node docs/ssl12-rtl/comparer.test.cjs
+          cmake -S . -B build -A x64 -DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF
+          cmake --build build --config Release --target ssl-rtl vasio-probe --parallel 3
+          build/Release/ssl-rtl.exe selftest
+          build/Release/vasio-probe.exe list --output drivers.json
+          mkdir kit
+          cp build/Release/{ssl-rtl,vasio-probe}.exe tools/vasio-probe/thresholds.json kit/
+          cp docs/ssl12-rtl/{*.cmd,Comparer.html,LIRE-MOI.txt} kit/
+          cp --parents LICENSE asiosdk/LICENSE.txt vendor/nlohmann/LICENSE.MIT vendor/cpp-httplib/LICENSE kit/
+          echo "https://github.com/timox/TimoxVasio/tree/$GITHUB_SHA" > kit/SOURCE.txt
+          cd kit
+          sha256sum *.exe > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SSL12-ABC
+          path: kit/

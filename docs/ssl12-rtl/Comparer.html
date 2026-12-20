@@ -1,27 +1,44 @@
 <!doctype html><html lang="fr"><meta charset="utf-8"><title>SSL 12 • Latence physique</title>
 <style>body{font:16px/1.5 system-ui;background:#ecf2f6;color:#162f42;max-width:820px;margin:5vh auto;padding:18px}article{padding:18px;background:white;margin:16px 0;border-radius:8px}i{display:inline-block;height:12px;background:#057277;margin:0 12px}p{margin:6px}h2{font-size:18px}</style>
 <h1>SSL 12 · Aller-retour physique</h1>
-<p>Sélectionne un rapport RTL-A et un rapport RTL-B. Lecture locale des médianes à 48 kHz. Les barres ont la même échelle.</p>
+<p>Sélectionne les rapports RTL-A (SSL), RTL-B (TimoxVasio) et RTL-C (Matrix, un par tampon). Lecture locale des médianes à 48 kHz. Les barres ont la même échelle.</p>
 <input type=file multiple accept=".json"><main></main>
 <script>
 const main=document.querySelector('main');
 function put(parent,t,x){const e=document.createElement(t);e.textContent=x;parent.append(e);return e}
 document.querySelector('input').onchange=async function(){
- main.replaceChildren();let data={},max=1;
+ main.replaceChildren();const data={A:new Map(),B:new Map(),C:new Map()};let max=1;
  try{
- for(const f of this.files){const d=JSON.parse(await f.text());if(!['A','B'].includes(d.mode)||data[d.mode]||!Array.isArray(d.runs))throw Error('Choisis un seul fichier par mode.');
- data[d.mode]=d.runs;
- if(d.error)put(main,'p',d.mode+' — '+d.error);
- for(const r of d.runs)if(Number.isFinite(r.medianMs))max=Math.max(max,r.medianMs)}
+ for(const f of this.files){
+   const d=JSON.parse(await f.text());
+   if(!['A','B','C'].includes(d.mode)||!Array.isArray(d.runs))throw Error('Rapport RTL attendu.');
+   if(d.error)put(main,'p',d.mode+' — '+d.error);
+   for(const r of d.runs){
+     if(r.mode!==d.mode||r.sampleRate!==48000||![512,256,128,64].includes(r.bufferFrames)||
+        r.driver!==({A:'SSL ASIO Driver 1',B:'TimoxVasio',C:'VB-Matrix VASIO-8'})[d.mode])
+       throw Error('Pilote, fréquence ou tampon incompatible.');
+     const group=data[d.mode];
+     if(group.has(r.bufferFrames))throw Error('Doublon '+d.mode+' à '+r.bufferFrames+' trames. Choisis une seule série.');
+     group.set(r.bufferFrames,r);
+     if(Number.isFinite(r.medianMs))max=Math.max(max,r.medianMs);
+   }
+ }
  for(const n of [512,256,128,64]){
- const root=put(main,'article','');put(root,'h2',n+' trames');let ms={};
- for(const k of ['A','B']){
- const r=data[k]?.find(r=>r.bufferFrames===n&&r.sampleRate===48000);
- let p=put(root,'p',k==='A'?'SSL direct':'TimoxVasio');
- if(!r||!Number.isFinite(r.medianMs)){p.append(' · mesure indisponible');continue}
- ms[k]=r.medianMs;let bar=put(p,'i','');bar.style.width=45*ms[k]/max+'%';if(k==='B')bar.style.background='#4b55a2';
- p.append(ms[k].toFixed(3)+' ms · '+r.medianFrames+' tr. · '+r.valid+'/12')}
- if(ms.A&&ms.B)put(root,'b','Écart B − A = '+(ms.B-ms.A).toFixed(3)+' ms')
+   if(!Object.values(data).some(group=>group.has(n)))continue;
+   const root=put(main,'article','');put(root,'h2',n+' trames');const ms={};
+   for(const k of ['A','B','C']){
+     const r=data[k].get(n);
+     const p=put(root,'p',({A:'SSL direct',B:'TimoxVasio',C:'Matrix VASIO8'})[k]);
+     if(!r||!Number.isFinite(r.medianMs)||!Number.isFinite(r.medianFrames)||r.valid!==12){
+       p.append(' · mesure absente ou incomplète');continue;
+     }
+     ms[k]=r.medianMs;
+     const bar=put(p,'i','');bar.style.width=40*ms[k]/max+'%';
+     bar.style.background={A:'#057277',B:'#4b55a2',C:'#a04b16'}[k];
+     p.append(ms[k].toFixed(3)+' ms · '+r.medianFrames+' tr. · '+r.valid+'/12');
+   }
+   for(const [x,y] of ['BA','CA','CB'])if(ms[x]!=null&&ms[y]!=null)
+     put(root,'p',x+' − '+y+' = '+(ms[x]-ms[y]).toFixed(3)+' ms');
  }
  }catch(e){put(main,'p',e.message)}
 }

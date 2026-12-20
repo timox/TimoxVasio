@@ -35,7 +35,23 @@ A et B se jouent successivement. Le programme compare les positions des signaux 
 
 ## Reproduire sur la SSL 12
 
-[Télécharger le kit Windows x64](SSL12-RTL.zip?raw=1) · [Consignes](LIRE-MOI.txt) · [Lanceur](Test-Latence.cmd) · [Comparateur hors ligne](Comparer.html) · [Manuel SSL 12](https://support.solidstatelogic.com/hc/en-gb/articles/5568765809309-SSL-12-User-Manual-English-)
+### C · VB-Audio Matrix
+
+Télécharger **SSL12-ABC** dans les [exécutions du workflow Windows](https://github.com/timox/TimoxVasio/actions/workflows/ssl12-matrix.yml). Lire les [consignes](LIRE-MOI.txt) avant de brancher le câble. Le ZIP historique A/B ci-dessous ne propose pas Matrix.
+
+~~~text
+ssl-rtl → VASIO8 sortie 1 → Matrix → SSL ASIO sortie 3
+                                              ↓ jack
+ssl-rtl ← VASIO8 entrée 1 ← Matrix ← SSL ASIO entrée 2
+~~~
+
+Le [manuel Matrix](https://vb-audio.com/Matrix/VBMatrix_UserManual.pdf) précise que les pilotes ASIO virtuels suivent le maître. Sélectionner la SSL comme maître et mettre VASIO8 en ligne. La sonde ouvre uniquement « VB-Matrix VASIO-8 » à 48 kHz, mesure la taille courante et laisse le routage à l’opérateur. Vérifier les deux chemins à gain unitaire. Un essai sans câble doit échouer à détecter le retour. Débrancher avant tout changement. Sélectionner les rapports RTL-C avec RTL-A et RTL-B dans le comparateur. Les écarts exigent douze détections par trajet et par taille. Aucun résultat matériel Matrix n’est fourni.
+
+Pour la cadence seule, utiliser Cadence-Matrix.cmd sans câble. Le rapport donne le tampon négocié et la fréquence à vérifier avant comparaison.
+
+### Archive historique
+
+[Télécharger le kit Windows x64 A/B](SSL12-RTL.zip?raw=1) · [Consignes](LIRE-MOI.txt) · [Lanceur](Test-Latence.cmd) · [Comparateur hors ligne](Comparer.html) · [Manuel SSL 12](https://support.solidstatelogic.com/hc/en-gb/articles/5568765809309-SSL-12-User-Manual-English-)
 
 **Risque de boucle audio et de sortie à plein niveau.** Débrancher le jack avant chaque changement de mode, de profil ou de routage. Couper les enceintes et les casques. Déconnecter toute enceinte de la sortie 3. Le logiciel ne peut pas vérifier les boutons, le câblage ni les affectations matérielles.
 
