@@ -386,6 +386,20 @@ int wmain(int argc, wchar_t** argv) {
                     passed = false;
             }
         passed = passed && InterlockedCompareExchange(&gCallbackErrors, 0, 0) == 0;
+        if (direct && passed && stereo && !gSelfStop) {
+            // Complete the engine publication after stop, then consume its wakeup.
+            // No signal is left for the restarted worker to discard the stale turn.
+            const auto old = engine->BeginEngineTurn();
+            passed = old.input == 1 && driver->stop() == ASE_OK;
+            engine->PublishInputs(old);
+            passed = passed && engine->WaitForClientSignal(0) && !engine->WaitForClientSignal(0);
+            passed = passed && driver->start() == ASE_OK && waitOutput(*engine);
+            passed = passed && WaitForSingleObject(gCallbackEvent, 0) == WAIT_TIMEOUT;
+            passed = passed && sendInput(*engine, input, kFrames) &&
+                WaitForSingleObject(gCallbackEvent, 3000) == WAIT_OBJECT_0 && waitOutput(*engine) &&
+                InterlockedCompareExchange(&gCallbackErrors, 0, 0) == 0;
+            if (passed) std::printf("PASS: planar restart without a pending wakeup.\n");
+        }
         if (gSelfStop) passed = passed && InterlockedCompareExchange(&gSelfStopResult, 0, 0) == 2;
     }
 

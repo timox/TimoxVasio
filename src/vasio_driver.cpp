@@ -509,7 +509,10 @@ void VASIODriver::callbackLoop() noexcept {
             running_.store(false);
             break;
         }
-        if (!transport_->WaitForClientSignal(250)) continue;
+        // A stop can consume the auto-reset event without servicing a turn.
+        // On restart drain it before sleeping, or the engine cannot issue again.
+        const bool pendingTurn = transport_->PlaneFrames() && transport_->ClientInputAvailable();
+        if (!pendingTurn && !transport_->WaitForClientSignal(250)) continue;
         // The physical clock can open after the host's initial latency query.
         // Never call arbitrary host control code from the audio worker.
         const auto latency = transport_->AsioLatencies();
