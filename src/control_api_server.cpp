@@ -1241,6 +1241,10 @@ struct ControlApiServer::Impl {
                 LARGE_INTEGER hz{};
                 if (QueryPerformanceFrequency(&hz)) {
                     auto& turns = activity["syncTurns"];
+                    turns["active"] = m.SynchronousTurnActive();
+                    turns["epoch"] = m.AudioEpoch();
+                    turns["missedInputs"] = m.ClientInputOverruns();
+                    turns["missedOutputs"] = m.ClientOutputUnderruns();
                     turns["qpcHz"] = hz.QuadPart;
                     for (unsigned i = 0; i < static_cast<unsigned>(AudioClientMapping::Phase::Count); ++i) {
                         const auto& phase = m.Timing(static_cast<AudioClientMapping::Phase>(i));
