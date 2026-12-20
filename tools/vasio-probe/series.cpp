@@ -27,8 +27,9 @@ int main(int argc,char** argv) try {
             std::cout<<"Test B : "<<n<<" trames"<<std::endl;
             setFrames(initial,std::stoi(n));
             if (cancel.load()) break;
+            // At 512 frames, two seconds yield only 187 callbacks for a p99.
             auto status=_spawnl(_P_WAIT,".\\vasio-probe.exe","vasio-probe.exe","cadence","--driver","TimoxVasio",
-                "--buffer",n.c_str(),"--seconds",smoke?"2":"60","--thresholds","thresholds.json","--output",path.c_str(),(char*)nullptr);
+                "--buffer",n.c_str(),"--seconds",smoke?"20":"60","--thresholds","thresholds.json","--output",path.c_str(),(char*)nullptr);
             Json r;
             std::ifstream input(path);
             check(status>=0 && input.good(),"Rapport absent.");
