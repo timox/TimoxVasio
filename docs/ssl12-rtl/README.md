@@ -17,6 +17,8 @@ Pour jouer avec un retour logiciel en direct, le délai cumulé compte. À 512 t
 
 ## Trajets comparés
 
+[Suivre 12 trames, les deux rings et le délai du moteur](pipeline.md) · [PDF](TimoxVasio-trames.pdf)
+
 ~~~text
 A  ssl-rtl → SSL ASIO sortie 3 ───────────────────────────┐
 B  ssl-rtl → TimoxVasio Out 1 → moteur → SSL ASIO 3 ─────┤
