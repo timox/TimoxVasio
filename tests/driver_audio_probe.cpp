@@ -355,11 +355,25 @@ int wmain(int argc, wchar_t** argv) {
                 input[frame * engine->InputStride() + engine->InputSlot(channel)] =
                     static_cast<float>(channel + 1) * 0.01f;
             }
-        passed = engine->WriteEngineInput(input.data(), kFrames) && engine->SignalClient();
+        const bool direct = engine->PlaneFrames() == kFrames;
+        if (direct) {
+            const auto turn = engine->BeginEngineTurn();
+            passed = turn.input == 0 && turn.output == -1;
+            for (unsigned slot = 0; passed && slot < engine->InputStride(); ++slot)
+                for (unsigned frame = 0; frame < kFrames; ++frame)
+                    engine->Plane(true, 0, slot)[frame] = input[frame * engine->InputStride() + slot];
+            engine->PublishInputs(turn);
+            std::printf("Testing mapped ASIO planes.\n");
+        } else passed = engine->WriteEngineInput(input.data(), kFrames) && engine->SignalClient();
         passed = passed && WaitForSingleObject(gCallbackEvent, 3000) == WAIT_OBJECT_0;
         passed = passed && waitOutput(*engine);
         std::vector<float> output(kFrames * engine->OutputStride());
-        passed = passed && engine->ReadClientOutput(output.data(), kFrames) == kFrames;
+        if (direct) {
+            passed = passed && engine->BeginEngineTurn().output == 0;
+            for (unsigned slot = 0; passed && slot < engine->OutputStride(); ++slot)
+                for (unsigned frame = 0; frame < kFrames; ++frame)
+                    output[frame * engine->OutputStride() + slot] = engine->Plane(false, 0, slot)[frame];
+        } else passed = passed && engine->ReadClientOutput(output.data(), kFrames) == kFrames;
         for (long frame = 0; frame < kFrames && passed; ++frame)
             for (long channelIndex = 0; channelIndex < channelsPerDirection; ++channelIndex) {
                 const auto channel = gSelectedChannels[channelIndex];
