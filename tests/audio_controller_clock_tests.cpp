@@ -186,8 +186,17 @@ int main() {
                 "explicit start recovers failed backend");
             settings.clockSource = AudioClockSource::Software;
             settings.physicalDriverId.reset();
+            // Restore prunes dead process identities. A dormant client must
+            // still be alive, even when it has no ASIO attachment.
+            FILETIME created{}, exited{}, kernel{}, user{};
+            require(GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user) != FALSE,
+                "read live test process creation time");
+            const auto birth = (static_cast<std::uint64_t>(created.dwHighDateTime) << 32) |
+                created.dwLowDateTime;
+            const auto destination = "virtual:TimoxVasio:" + std::to_string(GetCurrentProcessId()) +
+                "@" + std::to_string(birth) + ":input:1";
             settings.routes.push_back({"saved-hardware", "physical:fake:input:1",
-                "virtual:TimoxVasio:4294967295@1:input:1", 0.0, false});
+                destination, 0.0, false});
             require(software.ApplyConfiguration(settings).success && !catalogState.opened,
                 "ASIO closes before software clock starts");
             require(software.Snapshot().routes.empty() && software.Snapshot().configuredRoutes.size() == 1,
