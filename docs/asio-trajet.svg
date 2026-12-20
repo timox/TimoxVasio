@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1020" viewBox="0 0 1440 1020">
+<title>Où gagne-t-on un cycle audio ?</title>
+<rect x="0" y="0" width="1440" height="1020" rx="0" fill="#ffffff"/>
+<text x="50" y="44" font-family="DejaVu Sans,sans-serif" font-size="17" fill="#006d65" font-weight="700" text-anchor="start">TIMOXVASIO    /    ASIO     +     SSL 12</text>
+<text x="1390" y="44" font-family="DejaVu Sans,sans-serif" font-size="17" fill="#455f73" font-weight="700" text-anchor="end">PR 112    •    ALPHA.7                                     01   /   02</text>
+<text x="48" y="103" font-family="DejaVu Sans,sans-serif" font-size="42" fill="#102c43" font-weight="700" text-anchor="start">Où gagne-t-on un cycle audio ?</text>
+<text x="50" y="143" font-family="DejaVu Sans,sans-serif" font-size="21" fill="#455f73" font-weight="400" text-anchor="start">Le pilote SSL déclenche le moteur. TimoxVasio réveille la DLL de chaque application, puis mélange les réponses.</text>
+<path d="M50 960 L1390 960" stroke="#c7d7e0" stroke-width="2"/>
+<text x="50" y="992" font-family="DejaVu Sans,sans-serif" font-size="16" fill="#455f73" font-weight="400" text-anchor="start">TimoxVasio    /    1.5.19-alpha.7     •     48 kHz     •     256 trames par bloc     •     5,33 ms par cycle</text>
+<text x="1390" y="992" font-family="DejaVu Sans,sans-serif" font-size="16" fill="#455f73" font-weight="400" text-anchor="end">Moteur 53ca8e6b    /    Version bcef72c3</text>
+<rect x="50" y="180" width="240" height="94" rx="8" fill="#102c43"/>
+<text x="170" y="218" font-family="DejaVu Sans,sans-serif" font-size="20" fill="#ffffff" font-weight="700" text-anchor="middle">SSL 12</text>
+<text x="170" y="249" font-family="DejaVu Sans,sans-serif" font-size="17" fill="#ffffff" font-weight="400" text-anchor="middle">Pilote ASIO SSL</text>
+<text x="307" y="234" font-family="DejaVu Sans,sans-serif" font-size="30" fill="#455f73" font-weight="700" text-anchor="middle">⇄</text>
+<rect x="325" y="180" width="240" height="94" rx="8" fill="#006d65"/>
+<text x="445" y="218" font-family="DejaVu Sans,sans-serif" font-size="20" fill="#ffffff" font-weight="700" text-anchor="middle">Moteur</text>
+<text x="445" y="249" font-family="DejaVu Sans,sans-serif" font-size="17" fill="#ffffff" font-weight="400" text-anchor="middle">Routage des entrées</text>
+<text x="582" y="234" font-family="DejaVu Sans,sans-serif" font-size="30" fill="#455f73" font-weight="700" text-anchor="middle">⇄</text>
+<rect x="600" y="180" width="240" height="94" rx="8" fill="#2256a0"/>
+<text x="720" y="218" font-family="DejaVu Sans,sans-serif" font-size="20" fill="#ffffff" font-weight="700" text-anchor="middle">Mémoire partagée</text>
+<text x="720" y="249" font-family="DejaVu Sans,sans-serif" font-size="17" fill="#ffffff" font-weight="400" text-anchor="middle">Entrées et sorties</text>
+<text x="857" y="234" font-family="DejaVu Sans,sans-serif" font-size="30" fill="#455f73" font-weight="700" text-anchor="middle">⇄</text>
+<rect x="875" y="180" width="240" height="94" rx="8" fill="#006d65"/>
+<text x="995" y="218" font-family="DejaVu Sans,sans-serif" font-size="20" fill="#ffffff" font-weight="700" text-anchor="middle">DLL TimoxVasio</text>
+<text x="995" y="249" font-family="DejaVu Sans,sans-serif" font-size="17" fill="#ffffff" font-weight="400" text-anchor="middle">Appel ASIO</text>
+<text x="1132" y="234" font-family="DejaVu Sans,sans-serif" font-size="30" fill="#455f73" font-weight="700" text-anchor="middle">⇄</text>
+<rect x="1150" y="180" width="240" height="94" rx="8" fill="#102c43"/>
+<text x="1270" y="218" font-family="DejaVu Sans,sans-serif" font-size="20" fill="#ffffff" font-weight="700" text-anchor="middle">Application</text>
+<text x="1270" y="249" font-family="DejaVu Sans,sans-serif" font-size="17" fill="#ffffff" font-weight="400" text-anchor="middle">Renoise ou Mixxx</text>
+<text x="50" y="312" font-family="DejaVu Sans,sans-serif" font-size="18" fill="#455f73" font-weight="400" text-anchor="start">Aller  →  le moteur signale les entrées disponibles.       Retour  ←  la DLL publie le bloc prêt et le moteur livre la sortie au pilote SSL.</text>
+<text x="50" y="369" font-family="DejaVu Sans,sans-serif" font-size="26" fill="#102c43" font-weight="700" text-anchor="start">Trois cycles consécutifs</text>
+<text x="1390" y="369" font-family="DejaVu Sans,sans-serif" font-size="17" fill="#455f73" font-weight="400" text-anchor="end">Exemple en régime établi, hors retards et conversions matérielles</text>
+<rect x="495" y="392" width="292" height="46" rx="8" fill="#edf3f7"/>
+<text x="641.0" y="420.6" font-family="DejaVu Sans,sans-serif" font-size="16" fill="#455f73" font-weight="700" text-anchor="middle">Cycle 1   ·   0 à 5,33 ms</text>
+<rect x="795" y="392" width="292" height="46" rx="8" fill="#edf3f7"/>
+<text x="941.0" y="420.6" font-family="DejaVu Sans,sans-serif" font-size="16" fill="#455f73" font-weight="700" text-anchor="middle">Cycle 2   ·   5,33 à 10,67 ms</text>
+<rect x="1095" y="392" width="292" height="46" rx="8" fill="#edf3f7"/>
+<text x="1241.0" y="420.6" font-family="DejaVu Sans,sans-serif" font-size="16" fill="#455f73" font-weight="700" text-anchor="middle">Cycle 3   ·   10,67 à 16 ms</text>
+<text x="50" y="481" font-family="DejaVu Sans,sans-serif" font-size="22" fill="#102c43" font-weight="700" text-anchor="start">01    Ring asynchrone</text>
+<text x="50" y="512" font-family="DejaVu Sans,sans-serif" font-size="17" fill="#455f73" font-weight="400" text-anchor="start">Files circulaires en mémoire partagée.</text>
+<text x="50" y="538" font-family="DejaVu Sans,sans-serif" font-size="17" fill="#455f73" font-weight="400" text-anchor="start">La DLL copie et réorganise les canaux.</text>
+<rect x="495" y="456" width="292" height="41" rx="8" fill="#e0edff"/>
+<text x="641.0" y="482.8" font-family="DejaVu Sans,sans-serif" font-size="18" fill="#2256a0" font-weight="700" text-anchor="middle">Calcul du bloc A</text>
+<rect x="495" y="503" width="292" height="41" rx="8" fill="#edf3f7"/>
+<text x="641.0" y="529.8" font-family="DejaVu Sans,sans-serif" font-size="18" fill="#102c43" font-weight="700" text-anchor="middle">SSL  ←  bloc précédent</text>
+<rect x="795" y="456" width="292" height="41" rx="8" fill="#e0edff"/>
+<text x="941.0" y="482.8" font-family="DejaVu Sans,sans-serif" font-size="18" fill="#2256a0" font-weight="700" text-anchor="middle">Calcul du bloc B</text>
+<rect x="795" y="503" width="292" height="41" rx="8" fill="#edf3f7"/>
+<text x="941.0" y="529.8" font-family="DejaVu Sans,sans-serif" font-size="18" fill="#102c43" font-weight="700" text-anchor="middle">SSL  ←  bloc A</text>
+<rect x="1095" y="456" width="292" height="41" rx="8" fill="#e0edff"/>
+<text x="1241.0" y="482.8" font-family="DejaVu Sans,sans-serif" font-size="18" fill="#2256a0" font-weight="700" text-anchor="middle">Calcul du bloc C</text>
+<rect x="1095" y="503" width="292" height="41" rx="8" fill="#edf3f7"/>
+<text x="1241.0" y="529.8" font-family="DejaVu Sans,sans-serif" font-size="18" fill="#102c43" font-weight="700" text-anchor="middle">SSL  ←  bloc B</text>
+<path d="M50 562 L1390 562" stroke="#dbe6ed" stroke-width="2"/>
+<text x="50" y="608" font-family="DejaVu Sans,sans-serif" font-size="22" fill="#102c43" font-weight="700" text-anchor="start">02    Plans asynchrones</text>
+<text x="50" y="639" font-family="DejaVu Sans,sans-serif" font-size="17" fill="#455f73" font-weight="400" text-anchor="start">Un espace partagé par canal, en A/B.</text>
+<text x="50" y="665" font-family="DejaVu Sans,sans-serif" font-size="17" fill="#455f73" font-weight="400" text-anchor="start">La DLL évite la copie intermédiaire.</text>
+<rect x="495" y="583" width="292" height="41" rx="8" fill="#e0edff"/>
+<text x="641.0" y="609.8" font-family="DejaVu Sans,sans-serif" font-size="18" fill="#2256a0" font-weight="700" text-anchor="middle">Calcul du bloc A</text>
+<rect x="495" y="630" width="292" height="41" rx="8" fill="#edf3f7"/>
+<text x="641.0" y="656.8" font-family="DejaVu Sans,sans-serif" font-size="18" fill="#102c43" font-weight="700" text-anchor="middle">SSL  ←  bloc précédent</text>
+<rect x="795" y="583" width="292" height="41" rx="8" fill="#e0edff"/>
+<text x="941.0" y="609.8" font-family="DejaVu Sans,sans-serif" font-size="18" fill="#2256a0" font-weight="700" text-anchor="middle">Calcul du bloc B</text>
+<rect x="795" y="630" width="292" height="41" rx="8" fill="#edf3f7"/>
+<text x="941.0" y="656.8" font-family="DejaVu Sans,sans-serif" font-size="18" fill="#102c43" font-weight="700" text-anchor="middle">SSL  ←  bloc A</text>
+<rect x="1095" y="583" width="292" height="41" rx="8" fill="#e0edff"/>
+<text x="1241.0" y="609.8" font-family="DejaVu Sans,sans-serif" font-size="18" fill="#2256a0" font-weight="700" text-anchor="middle">Calcul du bloc C</text>
+<rect x="1095" y="630" width="292" height="41" rx="8" fill="#edf3f7"/>
+<text x="1241.0" y="656.8" font-family="DejaVu Sans,sans-serif" font-size="18" fill="#102c43" font-weight="700" text-anchor="middle">SSL  ←  bloc B</text>
+<path d="M50 689 L1390 689" stroke="#dbe6ed" stroke-width="2"/>
+<text x="50" y="735" font-family="DejaVu Sans,sans-serif" font-size="22" fill="#006d65" font-weight="700" text-anchor="start">03    Plans synchrones</text>
+<text x="50" y="766" font-family="DejaVu Sans,sans-serif" font-size="17" fill="#455f73" font-weight="400" text-anchor="start">Le moteur attend la réponse courante.</text>
+<text x="50" y="792" font-family="DejaVu Sans,sans-serif" font-size="17" fill="#455f73" font-weight="400" text-anchor="start">Si elle arrive à temps, il la mixe aussitôt.</text>
+<rect x="495" y="710" width="292" height="41" rx="8" fill="#e0edff"/>
+<text x="641.0" y="736.8" font-family="DejaVu Sans,sans-serif" font-size="18" fill="#2256a0" font-weight="700" text-anchor="middle">Calcul du bloc A</text>
+<rect x="495" y="757" width="292" height="41" rx="8" fill="#d6f2e9"/>
+<text x="641.0" y="783.8" font-family="DejaVu Sans,sans-serif" font-size="18" fill="#006d65" font-weight="700" text-anchor="middle">SSL  ←  bloc A</text>
+<rect x="795" y="710" width="292" height="41" rx="8" fill="#e0edff"/>
+<text x="941.0" y="736.8" font-family="DejaVu Sans,sans-serif" font-size="18" fill="#2256a0" font-weight="700" text-anchor="middle">Calcul du bloc B</text>
+<rect x="795" y="757" width="292" height="41" rx="8" fill="#d6f2e9"/>
+<text x="941.0" y="783.8" font-family="DejaVu Sans,sans-serif" font-size="18" fill="#006d65" font-weight="700" text-anchor="middle">SSL  ←  bloc B</text>
+<rect x="1095" y="710" width="292" height="41" rx="8" fill="#e0edff"/>
+<text x="1241.0" y="736.8" font-family="DejaVu Sans,sans-serif" font-size="18" fill="#2256a0" font-weight="700" text-anchor="middle">Calcul du bloc C</text>
+<rect x="1095" y="757" width="292" height="41" rx="8" fill="#d6f2e9"/>
+<text x="1241.0" y="783.8" font-family="DejaVu Sans,sans-serif" font-size="18" fill="#006d65" font-weight="700" text-anchor="middle">SSL  ←  bloc C</text>
+<rect x="50" y="842" width="1340" height="94" rx="8" fill="#102c43"/>
+<text x="78" y="880" font-family="DejaVu Sans,sans-serif" font-size="23" fill="#ffffff" font-weight="700" text-anchor="start">Le partage mémoire réduit les copies. Le mode synchrone change le cycle de restitution.</text>
+<text x="78" y="912" font-family="DejaVu Sans,sans-serif" font-size="18" fill="#ffffff" font-weight="400" text-anchor="start">A, B et C désignent des blocs de 256 trames. Le gain théorique d’un cycle ne mesure pas la latence analogique aller-retour.</text>
+</svg>
