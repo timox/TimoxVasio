@@ -1,0 +1,84 @@
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { screen, fireEvent } from '@testing-library/dom';
+import { advance, snapshot, startTest, StabilityPanel, useStability } from './AsioStability';
+
+function fixture(frames = 256, sync = true, count = 2, ticks = 1) {
+    const clients = ['Renoise', 'Mixxx', 'Traktor', 'Deck'].slice(0, count).map((processName, i) => ({
+        pid: i + 1, processStart: '42', processName, activity: {
+            state: 'running', callbackCount: ticks,
+            syncTurns: { active: sync, epoch: 5, ready: sync ? ticks : 0, missedInputs: 0,
+                missedOutputs: 0, noEntryObserved: 0, enteredWithoutReturn: 0, observedLate: 0, invalidated: 0 }
+        }
+    }));
+    return { engine: { clockSource: { kind: 'asio' }, physicalDriverId: 'ssl', sampleRate: 48000,
+        state: 'running', bufferFrames: frames, asioSyncRequested: sync },
+    virtualDrivers: [{ clients }], routes: clients.map(c => ({
+        sourceEndpointId: 'virtual:TimoxVasio:' + c.pid + '@42:output:1', destinationEndpointId: 'physical:ssl:output:1'
+    })) };
+}
+
+test.each([[128, true, 2], [256, true, 4], [256, false, 3]])('complete 30 minutes at %d, sync %s, %d clients', (frames, sync, count) => {
+    let run = startTest(snapshot(fixture(frames, sync, count), 0));
+    for (let i = 1; i <= 1800; ++i)
+        run = advance(run, snapshot(fixture(frames, sync, count, 1 + Math.round(i * 48000 / frames)), i * 1000));
+    expect(run.status).toMatch(/^Terminé/);
+    expect(run.rows[0].callbackCount).toBe(1800 * 48000 / frames);
+});
+test('rejects fallback, missing routes, restart, polling gaps and reset counters', () => {
+    const run = startTest(snapshot(fixture(), 0));
+    const s = fixture();
+    s.virtualDrivers[0].clients[0].activity.syncTurns.active = false;
+    expect(snapshot(s).hint).toContain('Renoise');
+    expect(advance(run, snapshot(s, 1000)).status).toBe('Incomplet');
+    expect(advance(run, snapshot(fixture(), 6000)).status).toBe('Incomplet');
+    expect(advance(run, snapshot(fixture(128), 1000)).status).toBe('Incomplet');
+    const changed = fixture();
+    changed.virtualDrivers[0].clients[0].activity.syncTurns.epoch++;
+    expect(advance(run, snapshot(changed, 1000)).status).toBe('Incomplet');
+    changed.routes[1].mute = true;
+    expect(snapshot(changed).hint).toContain('Mixxx');
+    expect(advance(run, snapshot(fixture(256, true, 2, 0), 1000)).status).toBe('Incomplet');
+});
+test('keeps losses for the correct host', () => {
+    const run = startTest(snapshot(fixture(), 0));
+    const s = fixture(256, true, 2, 189);
+    s.virtualDrivers[0].clients[1].activity.syncTurns.missedOutputs++;
+    const next = advance(run, snapshot(s, 1000));
+    expect(next.incidents).toBe(true);
+    expect(next.rows.map(c => c.missedOutputs)).toEqual([0, 1]);
+});
+test('select before opening apps, then monitor across navigation without restarting', async () => {
+    jest.useFakeTimers();
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const root = createRoot(document.body.appendChild(document.createElement('div')));
+    let state = fixture(256, false, 0);
+    window.vasio = { getState: jest.fn(async () => state), setAsioSync: jest.fn(async () => { state = fixture(256, true, 0); }) };
+    function View({ visible }) {
+        const model = useStability(visible);
+        return visible ? <StabilityPanel model={model} /> : null;
+    }
+    try {
+        await act(async () => root.render(<View visible />));
+        await act(async () => { fireEvent.change(screen.getByRole('combobox'), { target: { value: 'sync' } }); });
+        expect(window.vasio.setAsioSync).toHaveBeenCalledWith(true);
+        expect(screen.getByText(/Ouvre maintenant/)).toBeTruthy();
+        state = fixture();
+        await act(async () => { jest.advanceTimersByTime(1000); });
+        expect(screen.getByRole('combobox').disabled).toBe(true);
+        await act(async () => { fireEvent.click(screen.getByText(/Démarrer le test/)); });
+        await act(async () => root.render(<View visible={false} />));
+        state = fixture(256, true, 2, 189);
+        await act(async () => { jest.advanceTimersByTime(1000); });
+        await act(async () => root.render(<View visible />));
+        expect(screen.getAllByText('188')).toHaveLength(2);
+        await act(async () => { fireEvent.click(screen.getByText(/Arrêter le test/)); });
+        expect(screen.getByText(/Arrêt manuel/)).toBeTruthy();
+    } finally {
+        act(() => root.unmount());
+        document.body.replaceChildren();
+        delete window.vasio;
+        delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+        jest.useRealTimers();
+    }
+});
