@@ -105,6 +105,18 @@ public:
     enum class Poll { Pending, Ready, Missed };
     Poll PollSynchronousTurn(PlaneTurn turn, LONG64 deadline, bool& yield) noexcept;
     bool FinishSynchronousTurn(PlaneTurn turn, LONG64 deadline) noexcept;
+    // Engine-local counters only. No changes to the mapped driver layout.
+    struct DeadlineStats {
+        std::atomic<std::uint64_t> turns{0}, ticks{0}, shortened{0}, readyAfterReference{0};
+    };
+    const DeadlineStats& DeadlineMeasurements() const noexcept { return deadlines_; }
+    void RecordSyncDeadline(LONG64 start, LONG64 end, LONG64 reference, Poll result) noexcept {
+        deadlines_.ticks.fetch_add(end > start ? end - start : 0, std::memory_order_relaxed);
+        if (end < reference) deadlines_.shortened.fetch_add(1, std::memory_order_relaxed);
+        if (result == Poll::Ready && timing_.observed >= reference)
+            deadlines_.readyAfterReference.fetch_add(1, std::memory_order_relaxed);
+        deadlines_.turns.fetch_add(1, std::memory_order_relaxed);
+    }
     void ReportWorkerPriority(bool critical, bool fallback) noexcept;
     const char* WorkerPriority() const noexcept;
     bool SynchronousTurnActive() const noexcept;
@@ -190,6 +202,7 @@ private:
     struct TurnTiming {
         LONG64 start, issue, signalled, observed, deadline, cursor, handoff;
     } timing_{};
+    DeadlineStats deadlines_;
     bool cooperative_ = true;
     HANDLE mapping_ = nullptr;
     HANDLE event_ = nullptr;

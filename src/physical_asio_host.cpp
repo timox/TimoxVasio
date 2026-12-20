@@ -1,4 +1,5 @@
 #include "physical_asio_host.h"
+#include "asio_sync_budget.h"
 #include "asio_error.h"
 #include "asio_sample_conversion.h"
 #ifdef TIMOX_ENGINE_MIDI_CLOCK
@@ -169,6 +170,7 @@ struct PhysicalAsioHost::Session {
     HWND hostWindow = nullptr;
     std::uint64_t timingFrequency = 0;
     std::uint64_t timingPeriodTicks = 0;
+    AsioDeadlineHistory syncHistory;
     std::uint64_t previousCallbackStart = 0; // Physical callback thread only.
     std::atomic<std::uint64_t> timingCallbacks{0};
     std::atomic<std::uint64_t> timingDelayedStarts{0};
@@ -190,6 +192,8 @@ struct PhysicalAsioHost::Session {
         if (previousCallbackStart && startTick >= previousCallbackStart && timingPeriodTicks &&
             startTick - previousCallbackStart > timingPeriodTicks + timingPeriodTicks / 2)
             timingDelayedStarts.fetch_add(1, std::memory_order_relaxed);
+        AsioCallbackWindow window(callbackStart.QuadPart, previousCallbackStart,
+                                  timingPeriodTicks, timingFrequency, syncHistory);
         previousCallbackStart = startTick;
         const auto index = static_cast<std::size_t>(bufferIndex);
         const auto frames = bufferFrames;
@@ -256,6 +260,7 @@ struct PhysicalAsioHost::Session {
         }
         LARGE_INTEGER callbackEnd{};
         QueryPerformanceCounter(&callbackEnd);
+        window.finish(callbackEnd.QuadPart);
         const auto endTick = static_cast<std::uint64_t>(callbackEnd.QuadPart);
         if (endTick >= startTick) {
             const auto elapsed = endTick - startTick;
@@ -737,6 +742,7 @@ bool PhysicalAsioHost::start(std::uint32_t bufferFrames,
     session.timingPeriodTicks = static_cast<std::uint64_t>(
         static_cast<long double>(session.timingFrequency) * bufferFrames / currentRate);
     session.previousCallbackStart = 0;
+    session.syncHistory = {};
     session.process = callback;
     session.processContext = context;
     session.inputSamples.assign(routedInputChannels.size() * bufferFrames, 0.0f);

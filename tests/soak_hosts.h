@@ -1,5 +1,5 @@
 // Separate shared objects via driver namespace, synthetic PIDs for graph endpoints.
-static bool soakHosts(unsigned n, unsigned count, bool stallFirst = false) {
+static bool soakHosts(unsigned n, unsigned count, bool stallFirst = false, bool loaded = false) {
     using M = AudioClientMapping;
     std::vector<std::unique_ptr<M>> hosts, owners;
     AudioRoutingLayout l;
@@ -24,12 +24,16 @@ static bool soakHosts(unsigned n, unsigned count, bool stallFirst = false) {
         h->PublishClientState(M::ClientState::Running);
         hosts.push_back(std::move(h)); owners.push_back(std::move(o));
     }
+    auto first = l.clients.front().mapping;
     std::string err;
     auto r=AudioRoutingRuntime::Create(std::move(l),err);
     if (!r) { std::fprintf(stderr,"%s\n",err.c_str()); return false; }
     float in[256]{}, out[4][256]{};
     const float* inputs[]={in};
     float* outputs[]={out[0],out[1],out[2],out[3]};
+    LARGE_INTEGER hz{};
+    if (!QueryPerformanceFrequency(&hz)) return false;
+    AsioDeadlineHistory history;
     std::atomic<bool> stop{false};
     std::vector<std::thread> workers;
     for (unsigned i=0;i<count;++i) workers.emplace_back([&,i]{
@@ -41,7 +45,14 @@ static bool soakHosts(unsigned n, unsigned count, bool stallFirst = false) {
             h.MarkCallbackEntry();
             if (stallFirst && !i) {
                 // Complete only after the engine has rejected this turn.
-                Sleep(4);
+                Sleep(8);
+            } else if (loaded && !i) {
+                LARGE_INTEGER begin{}, now{};
+                QueryPerformanceCounter(&begin);
+                do {
+                    YieldProcessor();
+                    QueryPerformanceCounter(&now);
+                } while (now.QuadPart - begin.QuadPart < hz.QuadPart * 3 / 1000);
             }
             std::fill_n(h.Plane(false,b,0),n,(i+1)*0.125f);
             h.MarkCallbackExit(); h.CompleteClientTurn();
@@ -50,7 +61,15 @@ static bool soakHosts(unsigned n, unsigned count, bool stallFirst = false) {
     unsigned good=0;
     bool ok=true;
     for(unsigned k=0;k<256;++k) {
-        r->Process(inputs,outputs,n);
+        {
+            LARGE_INTEGER start{}, end{};
+            QueryPerformanceCounter(&start);
+            AsioCallbackWindow window(start.QuadPart, 0, hz.QuadPart*n/48000, hz.QuadPart, history);
+            r->Process(inputs,outputs,n);
+            QueryPerformanceCounter(&end);
+            if (!window.decided) ok = false;
+            window.finish(end.QuadPart);
+        }
         bool all=true;
         for(unsigned i=0;i<count;++i) {
             if (!hosts[i]->SynchronousTurnActive()) ok=false;
@@ -71,6 +90,11 @@ static bool soakHosts(unsigned n, unsigned count, bool stallFirst = false) {
     }
     stop=true;
     for(auto& w:workers) w.join();
+    if (loaded) {
+        const auto accepted = first->DeadlineMeasurements().readyAfterReference.load();
+        std::printf("3ms callback: %llu accepted after old limit, ", static_cast<unsigned long long>(accepted));
+        if (!accepted) return false;
+    }
     if (stallFirst) std::printf("stalled first host, second host only: ");
     std::printf("multi %u x %u: %u/256 complete turns\n",count,n,good);
     return ok && good>0;

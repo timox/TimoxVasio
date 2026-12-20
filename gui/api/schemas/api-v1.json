@@ -1135,6 +1135,10 @@
                       "enteredWithoutReturn": { "type": "integer", "minimum": 0 },
                       "observedLate": { "type": "integer", "minimum": 0 },
                       "qpcHz": { "type": "integer", "minimum": 1 },
+                      "deadlineTurns": { "type": "integer", "minimum": 0 },
+                      "deadlineTicks": { "type": "integer", "minimum": 0 },
+                      "shortenedTurns": { "type": "integer", "minimum": 0 },
+                      "readyAfterReference": { "type": "integer", "minimum": 0 },
                       "phases": {
                         "description": "Cumulative QPC ticks and completed samples per stage. crossed counts deadlines within that interval. signal overlaps dispatch. render follows the decision.",
                         "type": "object",

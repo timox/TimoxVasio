@@ -1246,6 +1246,11 @@ struct ControlApiServer::Impl {
                     turns["missedInputs"] = m.ClientInputOverruns();
                     turns["missedOutputs"] = m.ClientOutputUnderruns();
                     turns["qpcHz"] = hz.QuadPart;
+                    const auto& d = m.DeadlineMeasurements();
+                    turns["deadlineTurns"] = d.turns.load();
+                    turns["deadlineTicks"] = d.ticks.load();
+                    turns["shortenedTurns"] = d.shortened.load();
+                    turns["readyAfterReference"] = d.readyAfterReference.load();
                     for (unsigned i = 0; i < static_cast<unsigned>(AudioClientMapping::Phase::Count); ++i) {
                         const auto& phase = m.Timing(static_cast<AudioClientMapping::Phase>(i));
                         turns["phases"][AudioClientMapping::phaseNames[i]] = {

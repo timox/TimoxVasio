@@ -1,6 +1,10 @@
 # Diagnostic du mode ASIO synchrone expérimental
 
-Le mode S est optionnel. À 48 kHz et 256 trames, une période dure 5,333 ms. Le moteur accepte la réponse dans le cycle courant jusqu’à la plus petite valeur entre une demi-période et 2,5 ms, à compter de l’entrée du graphe. Le moteur vérifie à tour de rôle toutes les réponses en attente avant de céder le processeur. Les clients partagent une seule échéance. Ce délai limite l’acceptation d’une réponse. Windows peut suspendre le moteur plus longtemps. Une réponse arrivée hors délai ne sera pas rejouée.
+Le mode synchrone reste expérimental. À partir de l’alpha.7, une échéance commune part de l’entrée du callback ASIO physique. Le temps de préparation des entrées compte donc dans le délai. Le moteur vérifie chaque client à tour de rôle et passe au mixage dès que toutes les réponses sont disponibles. Il ne rejoue jamais une réponse expirée et ne rajoute aucun tampon.
+
+À 48 kHz, le plafond est de 4 ms à 256 trames et 2 ms à 128 trames. Le moteur réserve au moins un quart de période pour finir. Il mesure le temps entre la dernière décision et la fin du callback physique, y compris le mixage, la conversion et l’appel éventuel à outputReady. Si le pic récent augmenté d’un huitième de période dépasse la réserve, celle-ci augmente immédiatement au cycle suivant. Le pic est borné aux trois quarts de la période et décroît de 1/128 par cycle. Tout retard estimé par rapport au début du callback précédent plus une période réduit encore le délai, qui peut tomber à zéro. Cette estimation ne garantit pas la date de livraison USB. Sans horloge physique exploitable, le moteur conserve la limite alpha.6.
+
+Dans le rapport JSON, soustraire pour chaque client les compteurs de base.clients de ceux de last.clients. deadlineTurns compte les décisions adaptatives. deadlineTicks cumule le délai disponible à l’entrée du graphe en ticks QPC. Pour obtenir la moyenne en ms, diviser cette différence par le nombre de décisions et par qpcHz puis multiplier par 1000. shortenedTurns compte les délais inférieurs à la limite alpha.6. readyAfterReference compte les blocs acceptés à partir de cette ancienne limite. Ces compteurs ne mesurent pas la latence analogique.
 
 ```text
 Entrée du graphe   Publication       DLL voit le bloc     Appel hôte

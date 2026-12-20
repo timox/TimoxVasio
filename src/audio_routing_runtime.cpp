@@ -573,6 +573,9 @@ void AudioRoutingRuntime::ProcessSynchronous(LONG64 start, bool precleared) noex
     // Check every pending client before yielding. A slow first host must
     // never consume the observation window of a faster one.
     using Poll = AudioClientMapping::Poll;
+    auto* window = AsioCallbackWindow::current;
+    const LONG64 reference = start + syncBudgetTicks_;
+    const LONG64 deadline = window ? window->deadline(reference) : reference;
     unsigned pending = 0;
     for (auto& c : clients_) {
         c.awaiting = c.turn.input >= 0;
@@ -583,10 +586,11 @@ void AudioRoutingRuntime::ProcessSynchronous(LONG64 start, bool precleared) noex
         for (auto& c : clients_) {
             if (!c.awaiting) continue;
             auto& mapping = *c.client.mapping;
-            const auto result = mapping.PollSynchronousTurn(c.turn, start + syncBudgetTicks_, yield);
+            const auto result = mapping.PollSynchronousTurn(c.turn, deadline, yield);
             if (result == Poll::Pending) continue;
             c.awaiting = false;
             --pending;
+            if (window) mapping.RecordSyncDeadline(start, deadline, reference, result);
             if (result != Poll::Ready) continue;
             for (unsigned i = 0; i < c.outputStride; ++i) {
                 const auto endpoint = c.outputEndpointIndices[i];
@@ -598,6 +602,10 @@ void AudioRoutingRuntime::ProcessSynchronous(LONG64 start, bool precleared) noex
             if (yield) SwitchToThread();
             else YieldProcessor();
         }
+    }
+    if (window) {
+        LARGE_INTEGER decision{};
+        if (QueryPerformanceCounter(&decision)) window->decided = decision.QuadPart;
     }
     for (long i = 0; i < physicalOutputChannels_; ++i)
         syncOutputs_[physicalOutputBase_ + i] = destinationBlocks_[physicalOutputBase_ + i];
