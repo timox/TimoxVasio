@@ -22,7 +22,7 @@ echo Arreter les enregistrements et fermer les clients ASIO avant de redemarrer.
 echo Dans TimoxVasio : Audio setup - Diagnostic - Restart engine - Confirm restart.
 echo Attente du redemarrage. Ctrl+C pour annuler.
 :waitengine
-tasklist /FI "PID eq %oldpid%" /NH | findstr /I /L "TimoxVirtualAsioEngine.exe" >nul || goto ready
+tasklist /FI "PID eq %oldpid%" /FO CSV /NH | findstr /I /L "TimoxVirtualAsioEngine.exe" >nul || goto ready
 timeout /t 2 /nobreak >nul
 goto waitengine
 :ready
