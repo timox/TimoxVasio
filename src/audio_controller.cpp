@@ -1256,6 +1256,13 @@ void AudioController::StopCorrelation() {
     } catch (...) {}
 }
 
+std::shared_ptr<const SignalQuality> AudioController::Quality(const QualityRequest& request) {
+    return Invoke([this, request] {
+        if (!runtime_ || Snapshot().state != "running") throw std::runtime_error("Engine unavailable");
+        return runtime_->Quality(request);
+    });
+}
+
 AudioControllerResult AudioController::StartTestSignal() {
     try {
         return Invoke([this] {

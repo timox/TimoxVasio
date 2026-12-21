@@ -168,7 +168,55 @@ static bool TestClientPipeline(std::uint32_t frames) {
 #include "soak_hosts.h"
 #include "asio_playback_stop.h"
 
+static bool TestSignalQuality() {
+    AudioRoutingLayout layout;
+    layout.physicalDriverId = "test";
+    layout.sampleRate = 48000;
+    layout.bufferFrames = 256;
+    layout.physicalInputChannels = 1;
+    layout.physicalOutputChannels = 2;
+    const std::string source = "physical:test:input:1";
+    const std::string target = "physical:test:output:1";
+    layout.routes = {{"a", source, target, 0, false}, {"b", source, "physical:test:output:2", 0, false}};
+    std::string error;
+    auto runtime = AudioRoutingRuntime::Create(layout, error);
+    if (!runtime) return false;
+    float input[256], a[256], b[256];
+    std::fill_n(input, 256, .25f);
+    const float* in[] = {input};
+    float* out[] = {a, b};
+    auto tick = [&] { runtime->Process(in, out, 256); };
+    tick();
+    if (a[0] != .25f || b[0] != .25f) return false;
+    QualityRequest q{"start", "probe", source, target, "", true};
+    runtime->Quality(q);
+    tick();
+    if (a[0] != 0 || b[0] != .25f) return false;
+    q.action = "stop";
+    runtime->Quality(q);
+    tick();
+    if (a[0] != .25f) return false;
+    for (bool inject : {false, true}) {
+        q.inject = inject;
+        q.action = "start";
+        runtime->Quality(q);
+        for (int i = 0; i < 1875; ++i) {
+            tick();
+            if (b[0] != .25f || (!inject && a[0] != .25f)) return false;
+        }
+        tick(); // automatic restoration without a UI read
+        if (a[0] != .25f) return false;
+        q.action = "read";
+        const auto data = runtime->Quality(q);
+        if (!data) return false;
+        auto report = data->Analyse();
+        if (!report.issue.empty() || (inject && report.delayMs != 0.0)) return false;
+    }
+    return true;
+}
+
 int main(int argc, char** argv) {
+    if (!TestSignalQuality()) return 80;
     const bool benchmark = argc == 2 && std::string(argv[1]) == "--planes";
     if (!SetEnvironmentVariableW(L"TIMOX_ASIO_PLANES", L"1")) return 31;
     if (argc==2 && std::string(argv[1])=="--multi") {

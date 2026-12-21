@@ -27,6 +27,7 @@ import ProfileSaveDialog, { graphProfileCandidates } from './ProfileSaveDialog';
 import ProfileApplyDialog from './ProfileApplyDialog';
 import ClientChannelsDialog from './ClientChannelsDialog';
 import DiagnosticTerminal from './DiagnosticTerminal';
+import SignalQuality from './SignalQuality';
 import AsioMode from './AsioMode';
 import BufferTimingDiagram from './BufferTimingDiagram';
 import GraphProfiler from './GraphProfiler';
@@ -775,8 +776,9 @@ function App() {
                 <AudioRecordingPanel apiState={apiState} engine={engine} onRefresh={refreshState} />
             </main> : activeView === 'analysis' ? <main className="main-content api-console">
                 <div className="workspace-heading"><h2>Analysis</h2><ContextHelp topic={analysisTab === 'help' ? 'analysis' : 'analysis-' + analysisTab} onOpen={setHelpTopic} label="Help with this analysis" /></div>
-                <SectionTabs id="analysis" label="analysis topics" value={analysisTab} onChange={setAnalysisTab} tabs={[{"id":"timeline","label":"Timeline"},{"id":"transport","label":"Transport incidents"},{"id":"channels","label":"Channels"},{"id":"correlation","label":"Stereo correlation"},{"id":"help","label":"Help"}]} />
-                <div className="subtopic-panel" hidden={['correlation', 'help'].includes(analysisTab)}>
+                <SectionTabs id="analysis" label="analysis topics" value={analysisTab} onChange={setAnalysisTab} tabs={[{"id":"timeline","label":"Timeline"},{"id":"transport","label":"Transport incidents"},{"id":"channels","label":"Channels"},{"id":"correlation","label":"Stereo correlation"},{"id":"quality","label":"Signal quality"},{"id":"help","label":"Help"}]} />
+                {analysisTab === 'quality' && <SignalQuality state={apiState} endpoints={endpointIndex} />}
+                <div className="subtopic-panel" hidden={['correlation', 'help', 'quality'].includes(analysisTab)}>
                 <AnalysisTimeline view={analysisTab} onHelp={setHelpTopic} performanceHistory={performanceHistory} transportHistory={transportHistory}
                     virtualClients={virtualDriver?.clients || []} routes={apiState?.routes || []}
                     configuredRoutes={confirmedRoutes}

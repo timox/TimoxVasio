@@ -84,7 +84,7 @@ AudioRoutingRuntime::AudioRoutingRuntime(std::uint32_t frames, std::uint32_t sam
       physicalOutputBase_(static_cast<std::size_t>(inputChannels)),
       sourceSamples_(endpointCount * frames, 0.0f),
       destinationSamples_(endpointCount * frames, 0.0f),
-      sourceBlocks_(endpointCount, nullptr), destinationBlocks_(endpointCount, nullptr),
+      sourceBlocks_(endpointCount + 1, nullptr), destinationBlocks_(endpointCount, nullptr),
       peakLinear_(std::make_unique<std::atomic<float>[]>(endpointCount)),
       shortTermLufs_(std::make_unique<std::atomic<float>[]>(endpointCount)),
       shortTermLufsReady_(std::make_unique<std::atomic<bool>[]>(endpointCount)),
@@ -456,14 +456,69 @@ std::unique_ptr<AudioRoutingRuntime> AudioRoutingRuntime::Create(AudioRoutingLay
     return runtime;
 }
 
+// Serialized by AudioController. Never destroy buffers while a callback owns them.
+std::shared_ptr<const SignalQuality> AudioRoutingRuntime::Quality(const QualityRequest& request) {
+    auto state = phase_.load(std::memory_order_acquire);
+    if (request.action == "start") {
+        if (state != Phase::Idle && state != Phase::Done)
+            throw std::runtime_error("Another signal test is running");
+        auto index = [&](const std::string& id) -> const MeterBinding& {
+            for (const auto& entry : meterBindings_) if (entry.endpointId == id) return entry;
+            throw std::invalid_argument("Select an active routed endpoint");
+        };
+        const auto& from = index(request.source);
+        const auto& to = index(request.destination);
+        const bool cable = !request.input.empty();
+        const auto target = cable ? index(request.input).endpointIndex : to.endpointIndex;
+        if (cable && (target >= physicalOutputBase_ || request.source == request.input))
+            throw std::invalid_argument("Choose a separate active physical input without feedback");
+        auto graph = graph_->ForMeasurement(from.endpointIndex, to.endpointIndex, request.inject, cable);
+        auto data = std::make_shared<SignalQuality>(request.session, sampleRate_, bufferFrames_,
+            request.inject ? endpointCount_ : from.endpointIndex, target, request.inject, cable);
+        qualityClient_ = request.inject ? nullptr : from.clientMapping;
+        if (qualityClient_) {
+            missedBase_ = qualityClient_->ClientOutputUnderruns();
+            overrunBase_ = qualityClient_->ClientOutputOverruns();
+        }
+        quality_ = std::move(data);
+        probeGraph_ = std::move(graph);
+        phase_.store(Phase::Ready, std::memory_order_release);
+        signalFlags_.fetch_or(Probe, std::memory_order_release);
+        return {};
+    }
+    if (!quality_ || request.session != quality_->session)
+        throw std::runtime_error("Test ended or routing changed");
+    if (request.action == "stop") {
+        signalFlags_.fetch_and(~Probe, std::memory_order_release);
+        while (state == Phase::Ready || state == Phase::Writing) {
+            const auto next = state == Phase::Writing ? Phase::Cancel : Phase::Idle;
+            if (phase_.compare_exchange_strong(state, next, std::memory_order_acq_rel)) {
+                state = next;
+                break;
+            }
+        }
+        if (state != Phase::Cancel) {
+            quality_.reset();
+            probeGraph_.reset();
+            phase_.store(Phase::Idle, std::memory_order_release);
+        }
+        return {};
+    }
+    if (state == Phase::Idle || state == Phase::Cancel) throw std::runtime_error("Test stopped");
+    if (state != Phase::Done) return {};
+    probeGraph_.reset();
+    phase_.store(Phase::Idle, std::memory_order_release);
+    return std::move(quality_);
+}
+
 bool AudioRoutingRuntime::StartTestSignal() noexcept {
     if (testSignalEndpointIndex_ >= endpointCount_) return false;
-    testSignalActive_.store(true, std::memory_order_release);
+    signalFlags_.fetch_or(Generator, std::memory_order_release);
     return true;
 }
 
 void AudioRoutingRuntime::StopTestSignal() noexcept {
-    testSignalActive_.store(false, std::memory_order_release);
+    signalFlags_.fetch_and(~Generator, std::memory_order_release);
 }
 
 std::vector<AudioMeterSnapshot> AudioRoutingRuntime::ReadMeters() {
@@ -546,12 +601,12 @@ AudioCorrelationSnapshot AudioRoutingRuntime::ReadCorrelation() const noexcept {
         correlationValue_.load(std::memory_order_relaxed)};
 }
 
-void AudioRoutingRuntime::ProcessSynchronous(LONG64 start, bool precleared) noexcept {
+void AudioRoutingRuntime::ProcessSynchronous(const RoutingGraph& graph, LONG64 start, bool precleared) noexcept {
     for (auto& c : clients_)
         for (auto endpoint : c.inputEndpointIndices)
             if (endpoint != static_cast<std::size_t>(-1))
                 syncInputs_[endpoint] = destinationBlocks_[endpoint];
-    graph_->Process(sourceBlocks_.data(), syncInputs_.data(), bufferFrames_);
+    graph.Process(sourceBlocks_.data(), syncInputs_.data(), bufferFrames_);
     // Wake every independent host before waiting. One deadline for the entire graph.
     for (auto& c : clients_) {
         auto& mapping = *c.client.mapping;
@@ -609,7 +664,7 @@ void AudioRoutingRuntime::ProcessSynchronous(LONG64 start, bool precleared) noex
     }
     for (long i = 0; i < physicalOutputChannels_; ++i)
         syncOutputs_[physicalOutputBase_ + i] = destinationBlocks_[physicalOutputBase_ + i];
-    graph_->Process(sourceBlocks_.data(), syncOutputs_.data(), bufferFrames_, precleared);
+    graph.Process(sourceBlocks_.data(), syncOutputs_.data(), bufferFrames_, precleared);
     if (window) {
         LARGE_INTEGER mixed{};
         if (QueryPerformanceCounter(&mixed)) window->mixed = mixed.QuadPart;
@@ -636,7 +691,7 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
     if (sampleStages || syncBudgetTicks_) QueryPerformanceCounter(&readStart);
     bool observedClient = false;
 
-    std::fill(sourceBlocks_.begin(), sourceBlocks_.end(), nullptr);
+    std::fill_n(sourceBlocks_.begin(), endpointCount_, nullptr);
     std::fill(destinationBlocks_.begin(), destinationBlocks_.end(), nullptr);
     for (long channel = 0; channel < physicalInputChannels_; ++channel)
         sourceBlocks_[static_cast<std::size_t>(channel)] = physicalInputs ? physicalInputs[channel] : nullptr;
@@ -730,7 +785,8 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
                     destinationSamples_.data() + (bridge.endpointBase + channel) * bufferFrames_;
         }
     }
-    if (testSignalActive_.load(std::memory_order_acquire) && testSignalEndpointIndex_ < endpointCount_) {
+    const unsigned signals = signalFlags_.load(std::memory_order_acquire);
+    if ((signals & Generator) && testSignalEndpointIndex_ < endpointCount_) {
         auto* samples = sourceSamples_.data() + testSignalEndpointIndex_ * bufferFrames_;
         constexpr float amplitude = 0.0316227766f; // 1 kHz at -30 dBFS.
         for (std::uint32_t frame = 0; frame < frames; ++frame) {
@@ -747,8 +803,34 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
     LARGE_INTEGER routingStart = readEnd;
     if (sampleStages && !bridges_.empty()) QueryPerformanceCounter(&routingStart);
 
-    if (syncBudgetTicks_) ProcessSynchronous(readStart.QuadPart, physicalOutputsPrecleared);
-    else graph_->Process(sourceBlocks_.data(), destinationBlocks_.data(), frames, physicalOutputsPrecleared);
+    SignalQuality* capture = nullptr;
+    const auto* graph = graph_.get();
+    if (signals & Probe) {
+        auto expected = Phase::Ready;
+        if (phase_.compare_exchange_strong(expected, Phase::Writing, std::memory_order_acquire)) {
+            capture = quality_.get();
+            if (capture->reference) {
+                graph = probeGraph_.get();
+                sourceBlocks_[endpointCount_] = capture->sent.data() + capture->cursor;
+            }
+        }
+    }
+    if (syncBudgetTicks_) ProcessSynchronous(*graph, readStart.QuadPart, physicalOutputsPrecleared);
+    else graph->Process(sourceBlocks_.data(), destinationBlocks_.data(), frames, physicalOutputsPrecleared);
+    if (capture) {
+        const auto* measured = capture->physical ? sourceBlocks_[capture->destination]
+                                                : destinationBlocks_[capture->destination];
+        const bool done = capture->Capture(sourceBlocks_[capture->source], measured, frames);
+        if (done && qualityClient_) {
+            capture->missed = qualityClient_->ClientOutputUnderruns() - missedBase_;
+            capture->overruns = qualityClient_->ClientOutputOverruns() - overrunBase_;
+        }
+        if (done) signalFlags_.fetch_and(~Probe, std::memory_order_release);
+        auto writing = Phase::Writing;
+        if (!phase_.compare_exchange_strong(writing, done ? Phase::Done : Phase::Ready,
+                                             std::memory_order_release))
+            phase_.store(Phase::Idle, std::memory_order_release); // cancelled in this block
+    }
     if (sampleStages) {
         LARGE_INTEGER routingEnd{};
         QueryPerformanceCounter(&routingEnd);

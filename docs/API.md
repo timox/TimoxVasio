@@ -331,6 +331,24 @@ le disque dans le callback; `recording.overrunCount` indique les blocs tronqués
 si le lecteur de fichier ne suit pas le flux. L'état figure dans
 le champ `recording` de `GET /api/v1/state` et dans `audio.recording.changed`.
 
+### Mesurer un câble dans Analysis → Signal quality
+
+Choisissez un câble actif non muet. Pour une paire stéréo, mesurez chaque canal séparément. **Current audio** observe dix secondes de lecture sans changer le routage. La destination peut contenir le mixage de plusieurs sources. Les incidents du client ASIO concernent toutes ses sorties. Un tiret signifie que le compteur est indisponible.
+
+**Test signal** remplace temporairement la contribution du câble choisi après confirmation. Baissez les écoutes et vérifiez que le retour ne repart jamais vers la sortie. Cette mesure exige une destination avec une seule source non muette et un gain de route inférieur ou égal à 0 dB. Le signal de référence comprend un marqueur, un sinus de 1 kHz à −30 dBFS et du silence. Le moteur cesse de l’envoyer après dix secondes de trames, même si le panneau ne répond plus. **Stop test** ou quitter l’onglet demande l’arrêt dès le prochain bloc. Les connexions enregistrées restent inchangées.
+
+La mesure interne s’arrête au mixage de destination, avant la consommation par le pilote ou l’application. Un délai de zéro signifie que les deux points sont dans le même bloc. Pour un aller-retour physique, reliez la sortie à une entrée ligne déjà ouverte et routée vers une destination sûre, puis choisissez cette entrée dans **Measure at**. La mesure inclut alors les convertisseurs. Le câble peut produire du larsen si le retour est renvoyé vers cette sortie.
+
+Le WebSocket accepte la commande `audio.quality`. Utilisez un identifiant de session unique par test. Remplacez les identifiants d’exemple par ceux de `state.routes`. Pour observer le mixage interne, laissez `input` vide.
+
+```json
+{"id":"q1","command":"audio.quality","payload":{"action":"start","session":"test-1","source":"virtual:TimoxVasio:123:output:1","destination":"physical:device:output:1","input":"","inject":false}}
+```
+
+Envoyez `{"id":"q2","command":"audio.quality","payload":{"action":"read","session":"test-1"}}` avec un nouvel identifiant de requête à chaque lecture. La réponse contient `accepted` pendant la capture puis `quality` une seule fois. L’action `stop` annule la session. Une reconfiguration peut interrompre la mesure. Aucun enregistrement WAV ni flux permanent de télémétrie n’est créé.
+
+Le rapport contient la fréquence et le nombre de trames, les crêtes des deux points sur 250 intervalles de 40 ms en dBFS (plancher −180), les échantillons de destination à pleine échelle et, si disponibles, les incidents de sortie du client source. En mode référence, le moteur recherche le marqueur jusqu’à 250 ms pour un retour physique. Il mesure le gain à 1 kHz et la distorsion harmonique H2 à H5 sur une seconde, puis le bruit RMS non pondéré sur la dernière seconde. Une mesure invalide est signalée dans `issue`. **Export report** sauvegarde les mesures en JSON sans les échantillons audio.
+
 ### Publication du routage interne d’un client
 
 Un client capable de décrire son mixeur publie son état complet sur le WebSocket

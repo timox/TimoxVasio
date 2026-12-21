@@ -8,6 +8,7 @@
 #include "physical_asio_host.h"
 #include "realtime_callback_slot.h"
 #include "routing_graph.h"
+#include "signal_quality.h"
 #include "wasapi_bridge_configuration.h"
 #include "wasapi_bridge_manager.h"
 #include "native_audio_configuration.h"
@@ -248,6 +249,7 @@ public:
         const std::string& rightEndpointId, const std::string& filePath);
     AudioControllerResult StopRecording();
     AudioRecordingStatus ReadRecordingStatus();
+    std::shared_ptr<const SignalQuality> Quality(const QualityRequest& request);
     AudioControllerResult StartTestSignal();
     AudioControllerResult StopTestSignal();
     AudioCorrelationSnapshot ReadCorrelation();

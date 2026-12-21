@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -106,4 +107,27 @@ void RoutingGraph::Process(const float* const* sourceBlocks, float* const* desti
         for (; frame < frames; ++frame)
             destination[frame] += source[frame] * route.linearGain;
     }
+}
+
+std::unique_ptr<RoutingGraph> RoutingGraph::ForMeasurement(std::size_t source,
+    std::size_t destination, bool inject, bool physicalReturn) const {
+    if (source >= endpointCount_ || destination >= endpointCount_ ||
+        (physicalReturn && endpointTypes_[destination] != RoutingEndpointType::PhysicalOutput))
+        throw std::invalid_argument("Choose an active route and a compatible return");
+    std::unique_ptr<RoutingGraph> copy;
+    bool found = false;
+    for (const auto& route : routes_) {
+        if (route.destinationIndex != destination || route.mute) continue;
+        if (route.sourceIndex == source) found = true;
+        if (inject && (copy || route.sourceIndex != source || route.linearGain > 1.f))
+            throw std::invalid_argument("Use a single unmuted source with gain at or below 0 dB");
+        if (inject) {
+            copy.reset(new RoutingGraph(endpointCount_));
+            copy->endpointTypes_ = endpointTypes_;
+            copy->routes_ = routes_;
+            copy->routes_[&route - routes_.data()].sourceIndex = endpointCount_;
+        }
+    }
+    if (!found) throw std::invalid_argument("Route missing or muted");
+    return copy;
 }

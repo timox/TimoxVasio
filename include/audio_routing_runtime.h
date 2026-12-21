@@ -3,6 +3,7 @@
 #include "audio_meter.h"
 #include "physical_asio_host.h"
 #include "routing_graph.h"
+#include "signal_quality.h"
 #include "vasio_client_manager.h"
 #include "wasapi_bridge_io.h"
 
@@ -65,6 +66,7 @@ public:
     void Process(const float* const* physicalInputs, float* const* physicalOutputs,
                  std::uint32_t frames, bool physicalOutputsPrecleared = false) noexcept;
     std::vector<AudioMeterSnapshot> ReadMeters();
+    std::shared_ptr<const SignalQuality> Quality(const QualityRequest& request);
     bool StartTestSignal() noexcept;
     void StopTestSignal() noexcept;
     void SetStageMeasurementsEnabled(bool enabled) noexcept;
@@ -145,10 +147,18 @@ private:
     std::vector<float*> destinationBlocks_;
     LONG64 syncBudgetTicks_ = 0;
     std::vector<float*> syncInputs_, syncOutputs_;
-    void ProcessSynchronous(LONG64 start, bool precleared) noexcept;
+    void ProcessSynchronous(const RoutingGraph& graph, LONG64 start, bool precleared) noexcept;
     std::size_t testSignalEndpointIndex_ = static_cast<std::size_t>(-1);
     std::vector<float> testSignalSine_;
-    std::atomic<bool> testSignalActive_{false};
+    // Reuse the generator dispatch load. No extra atomic access on idle callbacks.
+    enum : unsigned { Generator = 1, Probe = 2 };
+    std::atomic<unsigned> signalFlags_{0};
+    enum class Phase { Idle, Ready, Writing, Cancel, Done };
+    std::atomic<Phase> phase_{Phase::Idle};
+    std::shared_ptr<SignalQuality> quality_;
+    std::unique_ptr<RoutingGraph> probeGraph_;
+    AudioClientMapping* qualityClient_ = nullptr;
+    std::uint64_t missedBase_ = 0, overrunBase_ = 0;
     std::size_t testSignalPhaseIndex_ = 0;
     double testSignalPhaseFraction_ = 0.0;
     double testSignalPhaseStep_ = 0.0;

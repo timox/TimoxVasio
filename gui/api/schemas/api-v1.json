@@ -21,7 +21,7 @@
     { "$ref": "#/definitions/wasapiOutputTestCommand" },
     { "$ref": "#/definitions/testSignalStartCommand" },
     { "$ref": "#/definitions/testSignalStopCommand" },
-    { "$ref": "#/definitions/recordingStartCommand" },
+    { "$ref": "#/definitions/qualityCommand" }, { "$ref": "#/definitions/recordingStartCommand" },
     { "$ref": "#/definitions/recordingStopCommand" },
     { "$ref": "#/definitions/clientRoutingPrepareCommand" },
     { "$ref": "#/definitions/clientRoutingPublishCommand" },
@@ -1723,6 +1723,28 @@
       "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "command": { "const": "audio.testSignal.stop" } },
       "additionalProperties": false
     },
+    "qualityCommand": {
+      "type": "object", "required": ["id", "command", "payload"], "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "command": { "const": "audio.quality" },
+        "payload": {
+          "type": "object", "required": ["session", "action"], "additionalProperties": false,
+          "properties": {
+            "session": { "type": "string", "minLength": 1, "maxLength": 512 },
+            "action": { "enum": ["start", "read", "stop"] },
+            "source": { "type": "string", "minLength": 1, "maxLength": 512 },
+            "destination": { "type": "string", "minLength": 1, "maxLength": 512 },
+            "input": { "type": "string", "maxLength": 512 },
+            "inject": { "type": "boolean" }
+          },
+          "oneOf": [
+            { "properties": { "action": { "const": "start" } }, "required": ["source", "destination", "input", "inject"] },
+            { "properties": { "action": { "enum": ["read", "stop"] } }, "maxProperties": 2 }
+          ]
+        }
+      }
+    },
     "recordingStartCommand": {
       "type": "object", "required": ["id", "command", "payload"],
       "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 128 }, "command": { "const": "audio.recording.start" },
@@ -1904,7 +1926,7 @@
         { "$ref": "#/definitions/wasapiOutputTestCommand" },
         { "$ref": "#/definitions/testSignalStartCommand" },
         { "$ref": "#/definitions/testSignalStopCommand" },
-        { "$ref": "#/definitions/recordingStartCommand" },
+        { "$ref": "#/definitions/qualityCommand" }, { "$ref": "#/definitions/recordingStartCommand" },
         { "$ref": "#/definitions/recordingStopCommand" },
         { "$ref": "#/definitions/clientRoutingPrepareCommand" },
         { "$ref": "#/definitions/clientRoutingPublishCommand" },
@@ -1922,7 +1944,7 @@
           "properties": {
             "id": { "type": "string", "minLength": 1 },
             "success": { "const": true },
-            "result": { "type": "object", "required": ["accepted"], "properties": { "accepted": { "const": true }, "client": { "type": "object", "description": "pwar.client.start/stop: supervisor snapshot" } }, "additionalProperties": false }
+            "result": { "type": "object", "required": ["accepted"], "properties": { "accepted": { "const": true }, "quality": { "type": "object", "description": "Completed audio.quality report, see docs/API.md" }, "client": { "type": "object", "description": "pwar.client.start/stop: supervisor snapshot" } }, "additionalProperties": false }
           },
           "additionalProperties": false
         },
