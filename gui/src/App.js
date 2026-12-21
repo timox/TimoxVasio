@@ -1153,7 +1153,6 @@ function App() {
                 </section>}
 
                 {activeView === 'configuration' && <section className="section setup-panel" id="setup-diagnostic" role="tabpanel" aria-labelledby="setup-tab-diagnostic" hidden={setupTab !== 'diagnostic'}>
-                    <AsioMode state={apiState} refreshState={refreshState} />
                     <h2>Driver diagnostic</h2>
                     <p className="setup-description">Current engine · {runningSoftwareClock ? 'Software clock' : runningPhysical?.name || engine?.physicalDriverId || 'No active driver'}</p>
                     {selectedPhysical && !wasapiClock ? <p>Driver to diagnose · {selectedPhysical.name}</p> :
@@ -1163,6 +1162,7 @@ function App() {
                             'Reset software clock' : runningWasapiClock ? 'Reset Windows output' : 'Reset physical driver'}
                         locked={!!engineAction || applying || configurationLocked}
                         manageEngine={manageEngine} />
+                    <AsioMode state={apiState} refreshState={refreshState} />
                 </section>}
 
                 {activeView === 'configuration' && apiState && <section className="section setup-panel" id="setup-wasapi" role="tabpanel" aria-labelledby="setup-tab-wasapi" hidden={setupTab !== 'wasapi'} aria-label="Windows audio bridges">
