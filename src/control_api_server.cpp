@@ -2257,6 +2257,52 @@ struct ControlApiServer::Impl {
             controller.StopCorrelation();
             return Json{{"id", id}, {"success", true}, {"result", {{"accepted", true}}}};
         }
+        if (request["command"] == "audio.quality") {
+            try {
+                const auto& p = request.at("payload");
+                const auto field = [&](const char* name, bool optional = false) {
+                    const auto value = p.at(name).get<std::string>();
+                    if ((!optional && value.empty()) || value.size() > 512)
+                        throw std::invalid_argument("Invalid field");
+                    return value;
+                };
+                QualityRequest q;
+                q.action = field("action");
+                q.session = field("session");
+                if (request.size() != 3 || !p.is_object()) throw std::invalid_argument("Invalid envelope");
+                if (q.action == "start" && p.size() == 6) {
+                    q.source = field("source");
+                    q.destination = field("destination");
+                    q.input = field("input", true);
+                    q.inject = p.at("inject").get<bool>();
+                } else if (p.size() != 2 || (q.action != "read" && q.action != "stop")) {
+                    throw std::invalid_argument("Invalid test action");
+                }
+                const auto capture = controller.Quality(q);
+                Json result{{"accepted", true}};
+                if (capture) {
+                    // The runtime has handed off ownership. Analysis runs outside audio and controller threads.
+                    const auto report = capture->Analyse();
+                    Json data{{"sampleRate", capture->rate}, {"frames", capture->cursor},
+                        {"sourceDb", report.sourceDb}, {"destinationDb", report.destinationDb},
+                        {"clipped", report.clipped}, {"issue", report.issue}};
+                    if (capture->missed) data["missed"] = *capture->missed;
+                    if (capture->overruns) data["overruns"] = *capture->overruns;
+                    if (report.delayMs) {
+                        data["delayMs"] = *report.delayMs;
+                        data["gainDb"] = *report.gainDb;
+                        data["thdPercent"] = *report.thdPercent;
+                        data["noiseDb"] = *report.noiseDb;
+                    }
+                    result["quality"] = std::move(data);
+                }
+                return Json{{"id", id}, {"success", true}, {"result", std::move(result)}};
+            } catch (const Json::exception&) {
+                return errorEnvelope(id, "INVALID_COMMAND", "Invalid signal test payload", "validate");
+            } catch (const std::exception& e) {
+                return errorEnvelope(id, "SIGNAL_QUALITY_FAILED", e.what(), "measure");
+            }
+        }
         if (request["command"] == "audio.recording.start") {
             if (request.size() != 3 || !request.contains("payload") || !request["payload"].is_object() ||
                 request["payload"].size() != 3 || !request["payload"].contains("leftEndpointId") ||

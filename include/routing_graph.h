@@ -44,6 +44,9 @@ public:
     // Precleared physical outputs are supplied only by the physical ASIO callback.
     void Process(const float* const* sourceBlocks, float* const* destinationBlocks,
                  std::uint32_t frames, bool physicalOutputsPrecleared = false) const noexcept;
+    // A private copy redirects only the chosen cable to one extra source slot.
+    std::unique_ptr<RoutingGraph> ForMeasurement(std::size_t source, std::size_t destination,
+        bool inject, bool physicalReturn) const;
     std::size_t EndpointCount() const noexcept { return endpointCount_; }
 
 private:
