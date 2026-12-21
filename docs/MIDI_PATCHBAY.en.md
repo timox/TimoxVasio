@@ -113,13 +113,13 @@ Right-click the TD-3 and choose **Monitor sent MIDI…**. **Sent to** shows fina
 
 Right-click an existing cable and select **Connection properties… → Allow only selected messages → Clock + transport + position → Save**. F8 ticks set the rate. Start plays from the beginning, Stop halts playback and Continue resumes it. Song Position Pointer (F2) expresses a location in units of six ticks. The source must send these messages and the receiver must support them.
 
-**Hide F8 ticks** hides timing ticks in this monitor only. Start, Continue, Stop and other messages remain visible. This display filter leaves routing unchanged.
+`message!=clock` hides timing ticks in this monitor only. Start, Continue, Stop and other messages remain visible. This display filter leaves routing unchanged.
 
 Use `monitor=sent:<portId>` and `after=<sequence>:sent:<portId>` to read `recentSentMessages` without opening an input. Each direction has its own sequence.
 
 Right-click an existing MIDI 1.0 source and choose **Monitor incoming MIDI…**. The engine opens or reuses its input. No route, loopback or audio clock is required. Other applications can continue using the endpoint if it supports sharing. A session link identifies an open endpoint. It cannot attribute a packet to a process or reveal private writes to an output.
 
-**Show timing** displays the Windows MIDI Services timestamp converted to monotonic nanoseconds (`service`), or local receipt time (`arrival`) if unavailable. With an active audio reference the monitor and bridge use the same rounded frame position and clock generation. Compare frame numbers only within one generation. Grouped rows show the last packet’s timing.
+**Display & statistics → Show timing** displays the Windows MIDI Services timestamp converted to monotonic nanoseconds (`service`), or local receipt time (`arrival`) if unavailable. With an active audio reference the monitor and bridge use the same rounded frame position and clock generation. Compare frame numbers only within one generation. Grouped rows show the last packet’s timing.
 
 After enabling monitoring, click **↙ IN** (incoming) or **↗ SEND** (accepted sends) on the map to open and highlight the matching trace. Drag the divider left or use its arrow keys to widen the panel. Double-click to restore automatic sizing.
 
@@ -128,6 +128,28 @@ Capture continues in other TimoxVasio tabs. **Copy displayed rows** copies the f
 ### Conversations and filters
 
 Open monitors from the block context menu. **Monitors** groups streams by device and direction. Click an IN or SEND badge to reveal its stream. Select streams in **Conversation**. Dashed links to the Trace block copy monitored packets without creating MIDI routes.
+
+**Example · Follow a SysEx exchange across two groups**
+
+```mermaid
+flowchart LR
+    A["codexcontrol · Group 5"] -. IN .-> T["Trace · 4 streams"]
+    A -. SEND .-> T
+    B["TimoxVasio · Group 1"] -. IN .-> T
+    B -. SEND .-> T
+    T --> C["Conversation"]
+```
+
+Select **IN** and **SEND** for both groups. On each virtual port, **IN** comes from applications and **SEND** goes to applications. The four dotted lines let you observe both directions without changing the routing.
+
+Use `message=sysex` to see both directions or `message=sysex sens=send` to isolate sends. Here are the last two packets on Group 1.
+
+| Time | Stream | Message | Data | Raw UMP |
+| --- | --- | --- | --- | --- |
+| 02:00:05,431 | SEND · TimoxVasio | System exclusive | Continue · 6 data bytes | `30262263 75657322` |
+| 02:00:05,431 | SEND · TimoxVasio | System exclusive | End · 6 data bytes | `30363A5B 5D7D5D7D` |
+
+**Continue** carries another fragment of the same SysEx message. **End** completes it. Both can arrive in the same millisecond. With `all`, **2256 / 2256** means all retained packets match. **Ready** means recording has yet to start. Choose **Export all CSV** to save the history already in memory.
 
 **Record CSV…** writes new observations to a new file, sorted by timestamp within each incoming batch. **Pause** skips packets until **Resume**. **Stop** closes the file and unlocks the selection. Recording ends before a complete row would exceed 5,000,000 UTF-8 bytes including the header. Existing files are never overwritten. Monitor gaps are reported during capture. Missing packets cannot be recovered.
 

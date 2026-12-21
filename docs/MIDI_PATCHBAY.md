@@ -120,7 +120,7 @@ Sur la TD-3, ouvrez **Monitor sent MIDI…** pour voir les paquets après filtra
 
 Pour synchroniser un séquenceur externe sur une route existante, clic droit sur le câble puis **Connection properties… → Allow only selected messages → Clock + transport + position → Save**. Les ticks F8 donnent la cadence. Start repart du début, Stop arrête, Continue reprend. Pour un déplacement, Song Position Pointer (F2) indique la position par unités de six ticks. La route transmet ces messages si la source les émet. Le récepteur doit les prendre en charge.
 
-**Hide F8 ticks** masque les ticks dans ce moniteur uniquement. Start, Continue, Stop et les autres messages restent visibles. Le filtre d’affichage ne change aucune route.
+`message!=clock` masque les ticks dans ce moniteur uniquement. Start, Continue, Stop et les autres messages restent visibles. Le filtre d’affichage ne change aucune route.
 
 L’API accepte `monitor=sent:<portId>` et `after=<séquence>:sent:<portId>` pour lire `recentSentMessages`. Cette sélection seule n’ouvre aucune entrée. Les deux sens ont leurs propres numéros de séquence.
 
@@ -131,6 +131,28 @@ Sur une source MIDI 1.0 existante, choisir **Monitor incoming MIDI…** dans le 
 Ouvrez les moniteurs avec le menu contextuel des blocs. Le panneau **Monitors** regroupe les flux par bloc, puis par sens. **IN** désigne les messages du périphérique vers TimoxVasio. **SEND** correspond aux envois acceptés par Windows vers la destination. Cliquez sur le badge du port pour déplier sa trace.
 
 Le bloc **Trace** apparaît avec le premier moniteur. Dans **Conversation**, cochez les flux à comparer. Les liaisons pointillées copient uniquement les observations et ne modifient aucune route. La chronologie contient les paquets retenus, y compris ceux capturés avant le début de l’enregistrement.
+
+**Exemple · Suivre un échange SysEx entre deux groupes**
+
+```mermaid
+flowchart LR
+    A["codexcontrol · Group 5"] -. IN .-> T["Trace · 4 streams"]
+    A -. SEND .-> T
+    B["TimoxVasio · Group 1"] -. IN .-> T
+    B -. SEND .-> T
+    T --> C["Conversation"]
+```
+
+Cochez **IN** et **SEND** pour les deux groupes. Sur chaque port virtuel, **IN** vient des applications et **SEND** va vers les applications. Les quatre pointillés permettent de suivre les deux sens sans modifier le routage.
+
+Saisissez `message=sysex` pour voir les deux sens ou `message=sysex sens=send` pour isoler les envois. Voici les deux derniers paquets du groupe 1.
+
+| Time | Stream | Message | Data | Raw UMP |
+| --- | --- | --- | --- | --- |
+| 02:00:05,431 | SEND · TimoxVasio | System exclusive | Continue · 6 data bytes | `30262263 75657322` |
+| 02:00:05,431 | SEND · TimoxVasio | System exclusive | End · 6 data bytes | `30363A5B 5D7D5D7D` |
+
+Ici, **Continue** indique la suite du même message SysEx et **End** sa fin. Les deux fragments peuvent arriver dans la même milliseconde. Avec `all`, **2256 / 2256** indique que tous les paquets conservés correspondent au filtre. **Ready** signifie que l’enregistrement n’a pas commencé. Pour sauvegarder l’historique déjà en mémoire, cliquez sur **Export all CSV**.
 
 **Record CSV…** demande un nouveau fichier et écrit les nouveaux paquets observés après le démarrage. **Pause** suspend l’écriture et **Resume** reprend sans rattraper la pause. **Stop** ferme le fichier et permet de modifier la sélection. Les lignes sont ordonnées par heure dans chaque lot reçu. Le fichier se ferme avant de dépasser 5 000 000 octets UTF-8, en-tête compris. Aucun fichier existant ne sera écrasé. Les sauts de séquence détectés sont signalés pendant la capture. Un message manqué par le moniteur ne peut pas être reconstitué.
 
@@ -147,7 +169,7 @@ Le champ de chaque flux et celui de la conversation sont indépendants. Les espa
 
 Pour les messages courts MIDI 1.0, `data` et `valeur` désignent respectivement les premier et second octets de données lorsqu’ils existent. Les nombres sont décimaux ou précédés de `0x`.
 
-**Show timing** affiche l’horodatage de Windows MIDI Services converti en nanosecondes monotones (`service`) ou, à défaut, l’heure monotone locale de réception (`arrival`). Lorsque la référence audio fonctionne, le moniteur et le bridge partagent la même position arrondie en échantillons et la même génération d’horloge. Comparer les positions au sein d’une même génération. Une ligne groupée affiche l’heure du dernier paquet.
+**Display & statistics → Show timing** affiche l’horodatage de Windows MIDI Services converti en nanosecondes monotones (`service`) ou, à défaut, l’heure monotone locale de réception (`arrival`). Lorsque la référence audio fonctionne, le moniteur et le bridge partagent la même position arrondie en échantillons et la même génération d’horloge. Comparer les positions au sein d’une même génération. Une ligne groupée affiche l’heure du dernier paquet.
 
 Une fois la surveillance activée, cliquez sur **↙ IN** (réception) ou **↗ SEND** (envoi accepté) sur la carte pour ouvrir et surligner la trace correspondante. Glissez le séparateur vers la gauche ou utilisez les flèches du clavier pour élargir le panneau. Un double-clic rétablit la largeur automatique.
 

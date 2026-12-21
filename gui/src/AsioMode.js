@@ -20,22 +20,26 @@ export default function AsioMode({ state, refreshState }) {
             setBusy(false);
         }
     }
-    return <section aria-label="Mode ASIO">
-        <label>Mode ASIO demandé <select value={requested ? 'sync' : 'async'}
+    return <details>
+        <summary>Advanced ASIO settings{requested && ' · Low latency requested'}</summary>
+        <p>Standard is recommended for everyday use. Low latency asks applications to return audio
+            within the same buffer period. Heavy projects may crackle.</p>
+        <label>Processing preference <select value={requested ? 'sync' : 'async'}
             disabled={busy || clients.length > 0}
             onChange={event => change(event.target.value === 'sync')}>
-            <option value="async">Asynchrone</option>
-            <option value="sync">Synchrone (expérimental)</option>
+            <option value="async">Standard (recommended)</option>
+            <option value="sync">Low latency (experimental)</option>
         </select></label>
         {clients.length > 0 && <>
-            <p>{clients.map(c => {
+            <p className="hint">Only close the ASIO applications below if you want to change this setting.</p>
+            <strong>Current processing by application</strong>
+            <ul>{clients.map((c, i) => {
                 const active = c.activity?.syncTurns?.active;
                 const mode = c.activity?.state !== 'running' || typeof active !== 'boolean'
-                    ? 'mode indisponible' : active ? 'synchrone' : 'asynchrone';
-                return c.processName + ' · ' + mode;
-            }).join(' / ')}</p>
-            <p className="hint">Pour changer de mode, ferme les applications ASIO.</p>
+                    ? 'Unavailable' : active ? 'Low latency' : 'Standard';
+                return <li key={i}>{c.processName} · {mode}</li>;
+            })}</ul>
         </>}
         {error && <p role="alert">{error}</p>}
-    </section>;
+    </details>;
 }

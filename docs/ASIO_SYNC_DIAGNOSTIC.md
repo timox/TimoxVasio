@@ -1,5 +1,13 @@
 # Diagnostic du mode ASIO synchrone expérimental
 
+**Pour un usage courant, gardez Standard.** Si Mixxx fonctionne déjà en mode standard, laissez-le ouvert. Aucun test ni redémarrage n’est nécessaire.
+
+Dans **Audio setup → Diagnostic → Advanced ASIO settings**, **Standard** désigne le traitement asynchrone. **Low latency** demande aux applications de rendre le son dans la même période audio (mode synchrone expérimental). Un projet chargé peut alors produire des craquements. La liste sous le réglage indique le traitement réellement utilisé par chaque application.
+
+Pour changer ce réglage, fermez les applications ASIO indiquées, choisissez le mode puis rouvrez-les. Arrêter la lecture peut laisser le pilote ouvert.
+
+## Fonctionnement interne
+
 ![Trajet des blocs entre la SSL 12, le moteur, la mémoire partagée et chaque application](asio-trajet.svg)
 
 ![Exemple de deux clients dont les réponses arrivent à 0,25 et 3 ms](asio-echeances.svg)
