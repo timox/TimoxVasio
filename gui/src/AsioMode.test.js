@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { screen, fireEvent } from '@testing-library/dom';
 import AsioMode from './AsioMode';
 
+import AudioHelpDialog from './AudioHelpDialog';
+
 let root;
 beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -15,46 +17,58 @@ afterEach(() => {
     delete window.vasio;
     delete globalThis.IS_REACT_ACT_ENVIRONMENT;
 });
-function show(clients = [], refreshState = jest.fn(), requested = true) {
-    const state = { engine: { asioSyncRequested: requested }, virtualDrivers: [{ clients }] };
-    act(() => root.render(<AsioMode state={state} refreshState={refreshState} />));
+function Panel({ state, refreshState }) {
+    const [topic, setTopic] = React.useState(null);
+    return <>
+        <AsioMode state={state} refreshState={refreshState} onHelp={setTopic} />
+        {topic && <AudioHelpDialog topic={topic} onClose={() => setTopic(null)} />}
+    </>;
 }
-test('reports the actual mode independently per client without polling or starting a test', () => {
-    show([true, false, undefined].map((active, i) => ({ processName: 'host' + i,
-        activity: { state: 'running', syncTurns: { active } } })));
-    screen.getByText(/Advanced ASIO settings/).click();
-    expect(screen.getByRole('combobox').value).toBe('sync');
-    expect(screen.getByRole('combobox').disabled).toBe(true);
-    expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual([
-        'host0 · Low latency', 'host1 · Standard', 'host2 · Unavailable']);
-    expect(screen.queryByRole('button')).toBeNull();
+function show(requested, clients = [], refreshState = jest.fn()) {
+    const state = { engine: { asioSyncRequested: requested }, virtualDrivers: [{ clients }] };
+    act(() => root.render(<Panel state={state} refreshState={refreshState} />));
+}
+const toggle = () => screen.getByRole('checkbox', { name: /Try lower latency/ });
+
+test('normal sessions stay collapsed without a list of clients or mode labels', () => {
+    show(false, [{processName: 'mixxx.exe'}, {processName: 'scsynth.exe'}]);
+    const summary = screen.getByText('Advanced');
+    expect(summary.parentElement.open).toBe(false);
+    expect(screen.queryByText(/mixxx|scsynth|Standard|asynchronous/i)).toBeNull();
+    summary.click();
+    expect(toggle().disabled).toBe(true);
+    expect(toggle().checked).toBe(false);
     expect(window.vasio.getState).not.toHaveBeenCalled();
     expect(window.vasio.setAsioSync).not.toHaveBeenCalled();
-});
-test('only an explicit mode change calls the engine and refreshes the session once', async () => {
-    const refresh = jest.fn();
-    show([], refresh);
-    screen.getByText(/Advanced ASIO settings/).click();
-    await act(async () => { fireEvent.change(screen.getByRole('combobox'), { target: { value: 'async' } }); });
-    expect(window.vasio.setAsioSync).toHaveBeenCalledWith(false);
-    expect(refresh).toHaveBeenCalledTimes(1);
-    expect(window.vasio.getState).not.toHaveBeenCalled();
-});
-test('failed mode change preserves requested mode and reports the error', async () => {
-    window.vasio.setAsioSync.mockRejectedValueOnce(new Error('Client attached'));
-    show();
-    screen.getByText(/Advanced ASIO settings/).click();
-    await act(async () => { fireEvent.change(screen.getByRole('combobox'), { target: { value: 'async' } }); });
-    expect(screen.getByRole('alert').textContent).toBe('Client attached');
-    expect(screen.getByRole('combobox').value).toBe('sync');
 });
 
-test('standard sessions keep the diagnostic clear and opening details changes nothing', () => {
-    show([{ processName: 'mixxx.exe', activity: { state: 'running', syncTurns: { active: false } } }], undefined, false);
-    const summary = screen.getByText('Advanced ASIO settings');
-    expect(summary.parentElement.open).toBe(false);
-    summary.click();
-    expect(screen.getByRole('combobox').disabled).toBe(true);
-    expect(screen.getByText('mixxx.exe · Standard')).toBeTruthy();
+test('help explains eligibility while the setting is locked and restores focus', () => {
+    show(true, [{ processName: 'mixxx.exe' }]);
+    screen.getByText('Advanced').click();
+    const button = screen.getByRole('button', { name: 'When should I use this?' });
+    button.focus();
+    act(() => fireEvent.click(button));
+    expect(screen.getByRole('dialog').textContent).toMatch(/Mixxx to SCMixer/);
+    act(() => fireEvent.click(screen.getByText('Close help')));
+    expect(document.activeElement).toBe(button);
+    expect(toggle().checked).toBe(true);
     expect(window.vasio.setAsioSync).not.toHaveBeenCalled();
+});
+
+test.each([true, false])('explicitly changing preference from %s refreshes once', async requested => {
+    const refresh = jest.fn();
+    show(requested, [], refresh);
+    screen.getByText('Advanced').click();
+    await act(async () => { fireEvent.click(toggle()); });
+    expect(window.vasio.setAsioSync).toHaveBeenCalledWith(!requested);
+    expect(refresh).toHaveBeenCalledTimes(1);
+});
+
+test('failed change preserves the engine preference', async () => {
+    window.vasio.setAsioSync.mockRejectedValueOnce(new Error('Client attached'));
+    show(true);
+    screen.getByText('Advanced').click();
+    await act(async () => { fireEvent.click(toggle()); });
+    expect(screen.getByRole('alert').textContent).toBe('Client attached');
+    expect(toggle().checked).toBe(true);
 });

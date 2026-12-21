@@ -1150,6 +1150,7 @@ function App() {
                                     { ...configuration.defaultClientChannels, [field]: Number(event.target.value) })} /></label>)}
                         {invalidClientChannels && <p role="alert">Use an integer from 1 to 256 channels.</p>}
                     </div>}
+                    <AsioMode state={apiState} refreshState={refreshState} onHelp={setHelpTopic} />
                 </section>}
 
                 {activeView === 'configuration' && <section className="section setup-panel" id="setup-diagnostic" role="tabpanel" aria-labelledby="setup-tab-diagnostic" hidden={setupTab !== 'diagnostic'}>
@@ -1162,7 +1163,6 @@ function App() {
                             'Reset software clock' : runningWasapiClock ? 'Reset Windows output' : 'Reset physical driver'}
                         locked={!!engineAction || applying || configurationLocked}
                         manageEngine={manageEngine} />
-                    <AsioMode state={apiState} refreshState={refreshState} />
                 </section>}
 
                 {activeView === 'configuration' && apiState && <section className="section setup-panel" id="setup-wasapi" role="tabpanel" aria-labelledby="setup-tab-wasapi" hidden={setupTab !== 'wasapi'} aria-label="Windows audio bridges">
