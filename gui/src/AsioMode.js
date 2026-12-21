@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
+import './AsioMode.css';
 import { engineClient } from './engine-client';
 
-export default function AsioMode({ state, refreshState }) {
+export default function AsioMode({ state, refreshState, onHelp }) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const requested = state?.engine?.asioSyncRequested;
@@ -20,26 +21,19 @@ export default function AsioMode({ state, refreshState }) {
             setBusy(false);
         }
     }
-    return <details>
-        <summary>Advanced ASIO settings{requested && ' · Low latency requested'}</summary>
-        <p>Standard is recommended for everyday use. Low latency asks applications to return audio
-            within the same buffer period. Heavy projects may crackle.</p>
-        <label>Processing preference <select value={requested ? 'sync' : 'async'}
-            disabled={busy || clients.length > 0}
-            onChange={event => change(event.target.value === 'sync')}>
-            <option value="async">Standard (recommended)</option>
-            <option value="sync">Low latency (experimental)</option>
-        </select></label>
-        {clients.length > 0 && <>
-            <p className="hint">Only close the ASIO applications below if you want to change this setting.</p>
-            <strong>Current processing by application</strong>
-            <ul>{clients.map((c, i) => {
-                const active = c.activity?.syncTurns?.active;
-                const mode = c.activity?.state !== 'running' || typeof active !== 'boolean'
-                    ? 'Unavailable' : active ? 'Low latency' : 'Standard';
-                return <li key={i}>{c.processName} · {mode}</li>;
-            })}</ul>
-        </>}
+    return <details className="asio-advanced">
+        <summary>Advanced</summary>
+        <div className="asio-latency">
+            <label><input type="checkbox" checked={requested} disabled={busy || clients.length > 0}
+                aria-describedby="latency-advice" onChange={event => change(event.target.checked)} />
+                Try lower latency (experimental)</label>
+            <button type="button" className="workspace-help" aria-haspopup="dialog"
+                onClick={() => onHelp('asio-latency')}>When should I use this?</button>
+        </div>
+        <p className="hint" id="latency-advice">{requested
+            ? 'Only compatible routes can use lower latency. Turn this off if you hear crackles.'
+            : 'Leave this off for mixing, effects and routing between applications.'}
+            {clients.length > 0 && ' To change this setting, close the applications using TimoxVasio ASIO.'}</p>
         {error && <p role="alert">{error}</p>}
     </details>;
 }

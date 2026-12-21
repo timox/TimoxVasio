@@ -1,0 +1,13 @@
+.asio-advanced {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border-subtle);
+}
+.asio-advanced summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.asio-latency, .asio-latency label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.asio-latency { flex-wrap: wrap; margin: 10px 0 4px; gap: 12px; }
+.asio-latency input[type="checkbox"] { width: auto; margin: 0; }

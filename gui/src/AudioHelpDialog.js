@@ -293,6 +293,23 @@ const topics = {
             ]]
         ]
     },
+    'asio-latency': {
+        title: 'When should I try lower latency?',
+        intro: 'Leave this off for everyday use. Try it if you hear a delay while playing an instrument through an application connected directly to your audio interface.',
+        sections: [
+            ['Why leave it off?', [
+                'The engine normally gives applications an extra audio block to finish processing. This helps avoid crackles when mixing or using many effects.',
+                'At 48 kHz, a block of 256 frames lasts 5.33 ms. Lower latency can save that block if the application finishes in time. The physical driver buffer stays the same.'
+            ]],
+            ['When can it work?', [
+                'Use a physical ASIO clock with up to four compatible applications, each with up to eight inputs and eight outputs. A route between applications, such as Mixxx to SCMixer, keeps the engine in buffered processing.',
+                'The checkbox requests lower latency. To check actual processing, open Diagnostic → Show clients. For a running application, syncTurns.active is true when it processes audio in the same block.'
+            ]],
+            ['Change the setting', [
+                'Keep TimoxVasio open. Close the ASIO applications, change the checkbox and reopen them. Stopping playback can leave the driver open. If audio crackles, clear the checkbox the same way.'
+            ]]
+        ]
+    },
     asio: {
         title: 'ASIO devices and profiles',
         intro: 'Applications select TimoxVasio as their virtual ASIO driver.',
@@ -300,6 +317,9 @@ const topics = {
             ['Virtual and physical drivers', [
                 'TimoxVasio.dll remains an autonomous virtual ASIO driver. A physical ASIO driver supplies hardware inputs and outputs and can provide the master audio clock.',
                 'Choose the physical driver or the built-in WASAPI primary bridge in ASIO. Set its sample rate and block size in Clock. Software clock lets application routing run without a physical ASIO card.'
+            ]],
+            ['Latency', [
+                'Under Advanced, leave Try lower latency off for mixing and routing between applications. Choose When should I use this? for live monitoring advice.'
             ]],
             ['Application channel profiles', [
                 'A profile defines the channel capacity offered to an application. Assign a profile from the process block in Routing. Changes take effect when the application opens ASIO again.',

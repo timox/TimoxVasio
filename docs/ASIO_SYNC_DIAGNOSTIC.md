@@ -1,10 +1,12 @@
 # Diagnostic du mode ASIO synchrone expérimental
 
-**Pour un usage courant, gardez Standard.** Si Mixxx fonctionne déjà en mode standard, laissez-le ouvert. Aucun test ni redémarrage n’est nécessaire.
+**Pour le mixage, laissez la case décochée.** Une liaison entre applications, par exemple de Mixxx vers SCMixer, conserve le traitement avec tampon. Vous pouvez laisser les applications ouvertes.
 
-Dans **Audio setup → Diagnostic → Advanced ASIO settings**, **Standard** désigne le traitement asynchrone. **Low latency** demande aux applications de rendre le son dans la même période audio (mode synchrone expérimental). Un projet chargé peut alors produire des craquements. La liste sous le réglage indique le traitement réellement utilisé par chaque application.
+Dans **Audio setup → ASIO → Advanced**, l’option **Try lower latency (experimental)** peut réduire le délai quand vous jouez d’un instrument à travers une application reliée directement à la carte. Cliquez sur **When should I use this?** pour ouvrir l’aide.
 
-Pour changer ce réglage, fermez les applications ASIO indiquées, choisissez le mode puis rouvrez-les. Arrêter la lecture peut laisser le pilote ouvert.
+La case indique une préférence. Pour vérifier le traitement effectif, ouvrez **Diagnostic → Show clients**. Pour une application en cours de traitement, `activity.syncTurns.active` vaut `true` si le moteur utilise sa réponse dans le même cycle.
+
+Pour changer cette préférence, laissez TimoxVasio ouvert, fermez les applications ASIO, modifiez la case puis rouvrez-les. Arrêter la lecture peut laisser le pilote ouvert. En cas de craquements, décochez la case de la même façon.
 
 ## Fonctionnement interne
 
@@ -49,4 +51,4 @@ Sur le [banc Windows du commit 6233a02e](https://github.com/timox/TimoxVasio/act
 
 L’arrêt du morceau peut laisser le flux ASIO actif. Le scénario playbackStopRegression dans --multi envoie deux signaux vers la même paire stéréo, remplace le deuxième par du silence tout en maintenant ses callbacks, puis le rétablit. La période cible reste à 256 trames et 48 kHz. Les temps de calcul sont simulés par attente active. Chaque échantillon porte une signature de bloc et de canal. Un retard ne doit ni rejouer le bloc précédent ni supprimer la contribution prête de l’autre client. Les seuils de CI détectent de fortes régressions et ne constituent pas une qualification audio.
 
-Le panneau Diagnostic indique le mode demandé et le mode effectif signalé par chaque application. Les scénarios chronométrés et le relevé périodique propre à ce panneau sont retirés. Les [mesures de fin de bloc](ASIO_TAIL.md) restent disponibles dans les données de performance du moteur.
+Les scénarios chronométrés et le relevé périodique propre à ce panneau sont retirés. Les [mesures de fin de bloc](ASIO_TAIL.md) restent disponibles dans les données de performance du moteur.
