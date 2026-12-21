@@ -1,0 +1,19 @@
+.sq { display: grid; gap: 14px; min-width: 0; }
+.sq-config { display: grid; grid-template-columns: minmax(0, 2fr) minmax(210px, 1fr) auto; align-items: end; gap: 12px; }
+.sq .field { min-width: 0; margin: 0; }
+.sq select, .sq progress, .sq svg { width: 100%; min-width: 0; }
+.sq button.sq-run { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.sq .hint, .sq h3 { margin: 0; }
+.sq-path, .sq-title { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; overflow-wrap: anywhere; }
+.sq-path { padding: 14px; border: 1px solid var(--border-subtle); background: var(--surface-inset); border-radius: 4px; }
+.sq-path small, .sq-title button, .sq-label:not(.measured) { margin-left: auto; }
+.sq-path span { color: var(--accent); font-size: 19px; }
+.sq-ok, .sq-warning { padding: 6px 10px; border-radius: 4px; color: var(--success); background: var(--success-surface); }
+.sq-warning { color: var(--warning); background: var(--warning-surface); }
+.sq-metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: 12px; padding: 14px 0; border-block: 1px solid var(--border-subtle); color: var(--text-secondary); }
+.sq-metrics strong { display: block; color: var(--text-primary); font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.sq-metrics small, .sq-label { font-size: 13px; color: var(--text-secondary); }
+.sq-label::before { content: ''; display: inline-block; vertical-align: middle; width: 18px; border-top: 3px solid var(--line-subtle); margin-right: 6px; }
+.sq-label.measured::before { border-color: var(--accent); }
+.sq svg text { fill: var(--text-secondary); font-size: 12px; }
+@media (max-width: 850px) { .sq-config { grid-template-columns: minmax(0, 1fr); } }

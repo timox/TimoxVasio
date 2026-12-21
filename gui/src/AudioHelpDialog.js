@@ -327,6 +327,20 @@ const topics = {
     }
 };
 
+topics['analysis-quality'] = {
+    title: 'Signal quality',
+    intro: 'Select one active cable. Leave your audio playing for Current audio. No reference is sent unless you confirm.',
+    sections: [
+        ['Measurement points', [
+            'The test compares the source with the mixed destination inside the engine. A driver output excludes converters and speakers. Select a routed physical input to include a cable return.',
+            'The reference replaces only the selected cable. Keep monitor levels low. Never feed a return back into its output. Leaving the tab stops the test.'
+        ]],
+        ['Results', [
+            'Client misses cover the source application across channels. A clean capture cannot rule out interruptions downstream.',
+            'Delay is measured between the indicated points. A zero-frame internal mix does not imply zero hardware latency. THD uses harmonics 2–5 of the 1 kHz tone. Noise is unweighted RMS during silence.'
+        ]]
+    ]
+};
 topics.analysis = {
     title: 'Analysis guide',
     intro: 'Choose a view for the question you are investigating: timing history, transport incidents, channel use or stereo correlation.',
@@ -336,7 +350,8 @@ topics.analysis = {
             'Configured means a saved route targets that channel. Open means the application requested the ASIO channel. Routed now means an active route connects an open channel; it does not prove that audio is present.',
             'A per-channel frequency spectrum is not collected in this version.'
         ]],
-        ...topics['analysis-correlation'].sections
+        ...topics['analysis-correlation'].sections,
+        ...topics['analysis-quality'].sections
     ]
 };
 topics['analysis-transport'] = {

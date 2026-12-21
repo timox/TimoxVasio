@@ -43,6 +43,7 @@ export const engineClient = {
     startCorrelation: id => window.vasio.startCorrelation(id),
     stopCorrelation: () => window.vasio.stopCorrelation(),
     chooseRecordingPath: () => window.vasio.chooseRecordingPath(),
+    signalQuality: payload => window.vasio.signalQuality(payload),
     startRecording: selection => window.vasio.startRecording(selection),
     stopRecording: () => window.vasio.stopRecording(),
     // 409: the setting is saved but Windows did not attach the card; the body is the card state with its error.

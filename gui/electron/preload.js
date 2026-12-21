@@ -73,6 +73,7 @@ contextBridge.exposeInMainWorld('vasio', {
     restartEngine: () => ipcRenderer.invoke('engine:restart'),
     setAsioSync: enabled => command('asio.sync.set', { enabled }),
     setPerformanceMeasurements: enabled => command('performance.measurements.set', { enabled }),
+    signalQuality: payload => command('audio.quality', payload),
     startTestSignal: () => command('audio.testSignal.start'),
     stopTestSignal: () => command('audio.testSignal.stop'),
     startRecording: selection => command('audio.recording.start', selection),

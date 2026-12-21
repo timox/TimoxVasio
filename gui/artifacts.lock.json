@@ -15,10 +15,10 @@
       "path": "artifacts/backend/TimoxVirtualAsioEngine.exe",
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "revision": "aff7930c32e7728abf99633785bc76cfb7811d9b",
-      "sha256": "20c113f6ca64ddce82bf825bd74341c92edbd78224fa0612ea6db5537acac7df",
+      "revision": "74f2478338a76b97737909a27b9a07503b8bac52",
+      "sha256": "711862961b97657bea2dfef05008e2f6efeeccc4b34e660117f357903618f5bc",
       "sourcePath": "build_codex_110/Release/TimoxVirtualAsioEngine.exe",
-      "sizeBytes": 2099200
+      "sizeBytes": 2177536
     },
     {
       "path": "artifacts/backend/PwarAsioClient.exe",
@@ -61,19 +61,19 @@
       "repository": "timox/TimoxVasio",
       "component": "midi",
       "sourcePath": "build_codex_110/Release/midi/TimoxMidiModule.exe",
-      "revision": "aff7930c32e7728abf99633785bc76cfb7811d9b",
-      "sha256": "c30431451c5803f0269b907d20bf83255b4e2cc47a9c52808c533aa2f2feab07",
+      "revision": "74f2478338a76b97737909a27b9a07503b8bac52",
+      "sha256": "c55ed9425a6e1dd8deb5b540f0bddb5f090b3041af822326f1bf7bc25843f2f0",
       "sizeBytes": 890880
     }
   ],
   "schemas": [
     {
       "path": "api/openapi-v1.json",
-      "sha256": "9ebd082e76ec2374a303a67833a56572f99ae002910e94afe38ecd0f22782eea"
+      "sha256": "3ee8c5b8e45fa88976ff8abc0c18fc4cecb7febd13a4cf8638ee8b25a4d109d8"
     },
     {
       "path": "api/schemas/api-v1.json",
-      "sha256": "84ea74f2e1198aa2812f1a19c3eeab3a68373bd8a1d694c70c3c952518a9be81"
+      "sha256": "0944d7f160a9bd17c25e5b8346f3b5d5adc1eabc3c33ee3d1eacd4678d30637e"
     }
   ],
   "release": {
@@ -92,7 +92,7 @@
       "repository": "timox/TimoxVasio",
       "component": "engine",
       "version": "1.16.2",
-      "revision": "aff7930c32e7728abf99633785bc76cfb7811d9b",
+      "revision": "74f2478338a76b97737909a27b9a07503b8bac52",
       "apiVersion": "2.0",
       "windowsMidiServices": true
     },
@@ -123,8 +123,8 @@
       "optional": true,
       "defaultSelected": false,
       "executable": "TimoxMidiModule.exe",
-      "version": "1.5.17",
-      "revision": "aff7930c32e7728abf99633785bc76cfb7811d9b",
+      "version": "1.16.2",
+      "revision": "74f2478338a76b97737909a27b9a07503b8bac52",
       "protocol": 1
     }
   },
