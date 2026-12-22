@@ -10,11 +10,11 @@
 
 An audio interface often accepts only one ASIO application at a time, and Windows has no simple way to send audio from one application to another. TimoxVasio removes both limits.
 
-- **Play with two applications.** You mix in Mixxx while a loop runs in Renoise. Both come out of the same speakers.
-- **Sample what plays in the browser.** Firefox audio lands on an Ableton Live track, ready to record.
-- **Stream your set.** OBS receives the mix, with no microphone in front of the speakers.
-- **Compose without an audio interface.** Renoise plays through the headphones plugged into the laptop.
-- **Play across two computers.** Audio from a Linux PC joins the mix on the Windows PC, over the network.
+- **Play with two applications**: Mixxx and Renoise each open the virtual driver, and the engine mixes their outputs to the same speakers.
+- **Sample what plays in the browser**: the Firefox capture feeds an Ableton Live track.
+- **Stream your set**: the mix goes into the virtual microphone that OBS receives.
+- **Compose without an audio interface**: Renoise plays through the laptop headphones, using the Windows output.
+- **Play across two computers**: PWAR brings audio from a Linux PC into the mix on the Windows PC, over the network.
 
 ![TimoxVasio routing graph with the scsynth.exe audio server used by SCMixer](https://github.com/user-attachments/assets/12fc4afe-6450-4907-98c4-0a6025620aaa)
 

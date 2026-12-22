@@ -10,11 +10,11 @@
 
 Une carte son n’accepte souvent qu’un logiciel ASIO à la fois, et Windows n’offre pas de moyen simple d’envoyer le son d’un logiciel dans un autre. TimoxVasio lève ces deux limites.
 
-- **Jouer avec deux logiciels.** Vous mixez dans Mixxx pendant qu’une boucle tourne dans Renoise. Les deux sortent sur les mêmes enceintes.
-- **Sampler ce qui passe dans le navigateur.** Le son de Firefox arrive sur une piste d’Ableton Live, prêt à enregistrer.
-- **Diffuser son set.** OBS reçoit le mix, sans micro posé devant les enceintes.
-- **Composer sans carte son.** Renoise joue dans le casque branché sur le portable.
-- **Jouer à deux ordinateurs.** Le son d’un PC sous Linux entre dans le mix du PC Windows, par le réseau.
+- **Jouer avec deux logiciels** : Mixxx et Renoise ouvrent chacun le pilote virtuel, et le moteur mélange leurs sorties vers les mêmes enceintes.
+- **Sampler ce qui passe dans le navigateur** : la capture de Firefox alimente une piste d’Ableton Live.
+- **Diffuser son set** : le mix part dans le microphone virtuel que reçoit OBS.
+- **Composer sans carte son** : Renoise joue dans le casque du portable, par la sortie Windows.
+- **Jouer à deux ordinateurs** : PWAR amène le son d’un PC sous Linux dans le mix du PC Windows, par le réseau.
 
 ![Graphe de routage de TimoxVasio avec le serveur audio scsynth.exe utilisé par SCMixer](https://github.com/user-attachments/assets/12fc4afe-6450-4907-98c4-0a6025620aaa)
 
