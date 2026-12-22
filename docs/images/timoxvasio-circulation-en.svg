@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1260 790" width="1260" height="790" font-family="Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">How audio flows through TimoxVasio</title>
+  <desc id="d">On Windows, ASIO and WASAPI applications go through the TimoxVasio layer. The virtual driver, the virtual sound card and application capture feed the engine, which sends audio to the interface or to Windows devices. The PWAR module links the engine to PipeWire on Linux over the network. The control panel, TimoxConsole and scripts command the engine without carrying audio.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1d2733"/></marker>
+    <marker id="c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0b6e70"/></marker>
+  </defs>
+  <rect width="1260" height="790" fill="#ffffff"/>
+  <text x="425.0" y="34" font-size="21" font-weight="700" fill="#1d2733" text-anchor="middle">Windows</text>
+  <text x="1085.0" y="34" font-size="21" font-weight="700" fill="#1d2733" text-anchor="middle">Linux</text>
+  <rect x="30" y="50" width="385" height="690" rx="14" fill="#fdf3e3" stroke="#e2c48f"/>
+  <text x="50" y="82" font-size="20" font-weight="700" fill="#1d2733">ASIO</text>
+  <text x="395" y="82" font-size="16" fill="#4c5866" text-anchor="end">Pro audio</text>
+  <rect x="435" y="50" width="385" height="690" rx="14" fill="#e9f1fb" stroke="#a9c4e6"/>
+  <text x="455" y="82" font-size="20" font-weight="700" fill="#1d2733">WASAPI</text>
+  <text x="800" y="82" font-size="16" fill="#4c5866" text-anchor="end">Windows audio</text>
+  <rect x="940" y="50" width="290" height="690" rx="14" fill="#f1ecfa" stroke="#c3b1e3"/>
+  <text x="960" y="82" font-size="20" font-weight="700" fill="#1d2733">PipeWire</text>
+  <text x="1210" y="82" font-size="16" fill="#4c5866" text-anchor="end">Linux audio</text>
+  <rect x="60" y="100" width="325" height="64" rx="10" fill="#ffffff" stroke="#8a95a1" stroke-width="1.5"/>
+  <text x="222.5" y="128.0" font-size="19" font-weight="700" fill="#1d2733" text-anchor="middle">ASIO applications</text>
+  <text x="222.5" y="150.0" font-size="16" fill="#4c5866" text-anchor="middle">Renoise, Mixxx, Ableton Live</text>
+  <rect x="465" y="100" width="325" height="64" rx="10" fill="#ffffff" stroke="#8a95a1" stroke-width="1.5"/>
+  <text x="627.5" y="128.0" font-size="19" font-weight="700" fill="#1d2733" text-anchor="middle">Windows applications</text>
+  <text x="627.5" y="150.0" font-size="16" fill="#4c5866" text-anchor="middle">Firefox, OBS, players</text>
+  <rect x="960" y="100" width="250" height="64" rx="10" fill="#ffffff" stroke="#8a95a1" stroke-width="1.5"/>
+  <text x="1085.0" y="128.0" font-size="19" font-weight="700" fill="#1d2733" text-anchor="middle">Linux applications</text>
+  <text x="1085.0" y="150.0" font-size="16" fill="#4c5866" text-anchor="middle">players, workstations</text>
+  <rect x="14" y="200" width="822" height="400" rx="18" fill="#cfeeed" fill-opacity=".93" stroke="#0b6e70" stroke-width="3"/>
+  <text x="38" y="231" font-size="21" font-weight="700" fill="#0b6e70">TimoxVasio</text>
+  <rect x="60" y="250" width="325" height="68" rx="10" fill="#ffffff" stroke="#0b6e70" stroke-width="1.5"/>
+  <text x="222.5" y="280.0" font-size="19" font-weight="700" fill="#1d2733" text-anchor="middle">Virtual driver</text>
+  <text x="222.5" y="302.0" font-size="16" fill="#4c5866" text-anchor="middle">appears as an ASIO device</text>
+  <rect x="465" y="250" width="325" height="68" rx="10" fill="#ffffff" stroke="#0b6e70" stroke-width="1.5"/>
+  <text x="627.5" y="280.0" font-size="19" font-weight="700" fill="#1d2733" text-anchor="middle">Virtual sound card</text>
+  <text x="627.5" y="302.0" font-size="16" fill="#4c5866" text-anchor="middle">or application capture</text>
+  <rect x="60" y="372" width="540" height="76" rx="10" fill="#0b6e70" stroke="#0b6e70" stroke-width="1.5"/>
+  <text x="330.0" y="406.0" font-size="19" font-weight="700" fill="#ffffff" text-anchor="middle">Engine</text>
+  <text x="330.0" y="428.0" font-size="16" fill="#e3f5f4" text-anchor="middle">connects inputs to outputs on a single clock</text>
+  <rect x="660" y="372" width="130" height="76" rx="10" fill="#ffffff" stroke="#0b6e70" stroke-width="1.5"/>
+  <text x="725.0" y="406.0" font-size="19" font-weight="700" fill="#1d2733" text-anchor="middle">PWAR</text>
+  <text x="725.0" y="428.0" font-size="16" fill="#4c5866" text-anchor="middle">network link</text>
+  <rect x="180" y="512" width="310" height="66" rx="10" fill="#f4fbfb" stroke="#0b6e70" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <text x="335.0" y="541.0" font-size="19" font-weight="700" fill="#1d2733" text-anchor="middle">Control panel · Console · scripts</text>
+  <text x="335.0" y="563.0" font-size="16" fill="#4c5866" text-anchor="middle">command the engine</text>
+  <rect x="60" y="650" width="325" height="68" rx="10" fill="#ffffff" stroke="#8a95a1" stroke-width="1.5"/>
+  <text x="222.5" y="680.0" font-size="19" font-weight="700" fill="#1d2733" text-anchor="middle">Audio interface</text>
+  <text x="222.5" y="702.0" font-size="16" fill="#4c5866" text-anchor="middle">through its ASIO driver</text>
+  <rect x="465" y="650" width="325" height="68" rx="10" fill="#ffffff" stroke="#8a95a1" stroke-width="1.5"/>
+  <text x="627.5" y="680.0" font-size="19" font-weight="700" fill="#1d2733" text-anchor="middle">Headphones, speakers, mic</text>
+  <text x="627.5" y="702.0" font-size="16" fill="#4c5866" text-anchor="middle">Windows devices</text>
+  <rect x="960" y="376" width="170" height="68" rx="10" fill="#ffffff" stroke="#8a95a1" stroke-width="1.5"/>
+  <text x="1045.0" y="406.0" font-size="19" font-weight="700" fill="#1d2733" text-anchor="middle">Network relay</text>
+  <text x="1045.0" y="428.0" font-size="16" fill="#4c5866" text-anchor="middle">PWAR or RTP</text>
+  <rect x="960" y="512" width="250" height="66" rx="10" fill="#e2d8f5" stroke="#7a5cb8" stroke-width="1.5"/>
+  <text x="1085.0" y="541.0" font-size="19" font-weight="700" fill="#1d2733" text-anchor="middle">PipeWire graph</text>
+  <text x="1085.0" y="563.0" font-size="16" fill="#4c5866" text-anchor="middle">links apps and devices</text>
+  <rect x="960" y="650" width="250" height="68" rx="10" fill="#ffffff" stroke="#8a95a1" stroke-width="1.5"/>
+  <text x="1085.0" y="680.0" font-size="19" font-weight="700" fill="#1d2733" text-anchor="middle">Linux devices</text>
+  <text x="1085.0" y="702.0" font-size="16" fill="#4c5866" text-anchor="middle">interface, headphones, mic</text>
+  <line x1="222" y1="166" x2="222" y2="248" stroke="#1d2733" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
+  <line x1="628" y1="166" x2="628" y2="248" stroke="#1d2733" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
+  <line x1="222" y1="320" x2="222" y2="370" stroke="#1d2733" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
+  <line x1="530" y1="320" x2="530" y2="370" stroke="#1d2733" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
+  <line x1="120" y1="450" x2="120" y2="648" stroke="#1d2733" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
+  <line x1="545" y1="450" x2="545" y2="648" stroke="#1d2733" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
+  <line x1="602" y1="410" x2="658" y2="410" stroke="#1d2733" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
+  <line x1="792" y1="410" x2="958" y2="410" stroke="#1d2733" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
+  <line x1="1172" y1="166" x2="1172" y2="510" stroke="#1d2733" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
+  <line x1="1045" y1="446" x2="1045" y2="510" stroke="#1d2733" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
+  <line x1="1085" y1="580" x2="1085" y2="648" stroke="#1d2733" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
+  <line x1="335" y1="510" x2="335" y2="450" stroke="#0b6e70" stroke-width="2.5" stroke-dasharray="6 5" marker-end="url(#c)"/>
+  <text x="888" y="398" font-size="15" fill="#1d2733" text-anchor="middle">network</text>
+  <line x1="60" y1="765" x2="110" y2="765" stroke="#1d2733" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text x="120" y="770" font-size="16" fill="#1d2733">audio</text>
+  <line x1="200" y1="765" x2="250" y2="765" stroke="#0b6e70" stroke-width="2.5" stroke-dasharray="6 5" marker-end="url(#c)"/>
+  <text x="260" y="770" font-size="16" fill="#1d2733">commands</text>
+  <rect x="400" y="754" width="34" height="20" rx="5" fill="#cfeeed" stroke="#0b6e70" stroke-width="2"/>
+  <text x="444" y="770" font-size="16" fill="#1d2733">TimoxVasio</text>
+</svg>
