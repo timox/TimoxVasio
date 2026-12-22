@@ -1,12 +1,12 @@
 # Choisir sa sortie et relier ses applications
 
-TimoxVasio relie les canaux des applications et du matériel. **Le pilote virtuel** est sélectionné dans les logiciels ASIO ; **le moteur** ouvre la carte physique ou le pont principal ; **l’interface** permet de configurer ces choix. La [version 1.5.17](https://github.com/timox/TimoxVasio/releases/tag/v1.5.17) associe l’interface et le moteur 1.5.17 au pilote ASIO 1.2.9 et au SDK 1.2.0.
+TimoxVasio relie les canaux des applications et du matériel. **Le pilote virtuel** est sélectionné dans les logiciels ASIO ; **le moteur** ouvre la carte physique ou le pont principal ; **l’interface** permet de configurer ces choix. La [version 1.16.4](https://github.com/timox/TimoxVasio/releases/tag/v1.16.4) associe l’interface et le moteur 1.16.4 au pilote ASIO 1.2.9 et au SDK 1.3.0.
 
 Les captures ont été réalisées sous Windows le 15 décembre 2026 avec l’interface et le moteur **1.3.12**, le pilote **1.2.8**, une SSL et une boucle Renoise reçue dans SCMixer. Elles sont réelles, sans signal simulé. Cliquez sur une image pour ouvrir sa pleine résolution.
 
 L’outil a fourni des acquisitions JPEG de 1920 × 1032 pixels. Les copies de ce guide sont converties en PNG sans nouvelle compression avec perte, sans retoucher les données affichées. Ce ne sont pas des acquisitions PNG natives.
 
-Pour la **1.5.17**, consultez aussi [le routage du son Windows et le monitoring direct](FONCTIONS.md#carte-son-virtuelle-et-monitoring-direct). Les captures ci-dessous précèdent ces ajouts.
+Pour la **1.16.4**, consultez aussi [le routage du son Windows et le monitoring direct](FONCTIONS.md#carte-son-virtuelle-et-monitoring-direct). Les captures ci-dessous précèdent ces ajouts.
 
 ## Première utilisation
 

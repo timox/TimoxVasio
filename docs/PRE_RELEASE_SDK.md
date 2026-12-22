@@ -1,6 +1,6 @@
-# SDK client 1.1.0 et tests autonomes
+# SDK client et tests autonomes
 
-Le [SDK 1.1.0 publié avec TimoxVasio 1.4.5](https://github.com/timox/TimoxVasio/releases/tag/v1.4.5) inclut les sources du banc de test. L’exécutable fourni dans le ZIP est [TimoxConsole](../examples/sdk-console/README.md). Le Setup propose séparément la console et les fichiers de développement. Windows MIDI Services est désactivé dans le moteur livré. Les essais MIDI ci-dessous nécessitent une compilation compatible.
+Le [SDK 1.3.0 publié avec TimoxVasio 1.16.4](https://github.com/timox/TimoxVasio/releases/tag/v1.16.4) inclut les sources du banc de test. L’exécutable fourni dans le ZIP est [TimoxConsole](../examples/sdk-console/README.md). Le Setup propose séparément la console et les fichiers de développement. Le Setup livre le MIDI dans un [module séparé et facultatif](MODULES.md). Les essais MIDI ci-dessous nécessitent une compilation compatible.
 
 ## Banc de test
 
@@ -13,9 +13,9 @@ backend Windows MIDI Services exporté par le SDK. L'inventaire virtuel expose l
 PID propriétaire des ports ; les schémas de publication sont alignés sur les
 contraintes du serveur. Aucun nouveau protocole média n'est introduit.
 
-## Distribution du SDK 1.1.0
+## Distribution du SDK
 
-Le workflow Client SDK Windows et le script `scripts/build-unified-preview.ps1 -Package` génèrent `TimoxVasio-SDK-1.1.0-win-x64.zip` séparément du Setup. Le workflow de livraison ajoute cette archive aux fichiers couverts par SHA256SUMS.txt. Le ZIP fournit TimoxConsole, ses sources, le SDK audio et de contrôle, les sources MIDI facultatives, les exemples et les contrats. Il ne contient pas les binaires du banc de test.
+Le workflow Client SDK Windows et le script `scripts/build-unified-preview.ps1 -Package` génèrent `TimoxVasio-SDK-1.3.0-win-x64.zip` séparément du Setup. Le workflow de livraison ajoute cette archive aux fichiers couverts par SHA256SUMS.txt. Le ZIP fournit TimoxConsole, ses sources, le SDK audio et de contrôle, les sources MIDI facultatives, les exemples et les contrats. Il ne contient pas les binaires du banc de test.
 
 Pour produire uniquement le SDK depuis une révision propre, exécuter `./scripts/build-client-sdk.ps1 -Destination "$PWD/build/sdk-release"`. Ce script recompile les deux exemples à partir de l’archive extraite.
 

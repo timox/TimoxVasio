@@ -9,7 +9,7 @@ Le pilote physique appelle le moteur. Le moteur lit la sortie prête, applique l
 ![Deux processus et deux buffers circulaires](ASIO-trajet.png)
 
 - [Pilote physique](../../src/physical_asio_host.cpp) — le moteur négocie `outputReady` avec le pilote et ne l'appelle en sortie que si le pilote le prend en charge.
-- [Moteur](../../src/audio_routing_runtime.cpp) — il réveille les clients dès la fin du calcul du graphe, avant les mesures et la publication des sorties vers les ponts. Les mesures utilisent des données privées du cycle. Le moteur ne doit jamais attendre le retour d'une application.
+- [Moteur](../../src/audio_routing_runtime.cpp) — il réveille les clients dès la fin du calcul du graphe, avant les mesures et la publication des sorties vers les ponts. Les mesures utilisent des données privées du cycle. En mode standard, le moteur n'attend jamais le retour d'une application. L'option expérimentale **Try lower latency** l'attend dans une limite de temps fixée à chaque cycle ([diagnostic du mode synchrone](../ASIO_SYNC_DIAGNOSTIC.md)).
 - [Rings](../../src/audio_transport.cpp) — les deux files partagées sont indépendantes. La DLL lit l'entrée et écrit la sortie. Le moteur fait l'inverse. Les données déjà publiées ne sont pas modifiées sur place.
 - [DLL du client](../../src/vasio_driver.cpp) — les tableaux de pointeurs ASIO sont préparés à la création des buffers et ordonnés selon les canaux actifs. En mono, le ring échange directement avec le tableau de l'application. En stéréo, la DLL copie les deux canaux en une passe par sens. Les autres configurations conservent le chemin multicanal.
 
@@ -17,7 +17,7 @@ Le pilote physique appelle le moteur. Le moteur lit la sortie prête, applique l
 
 ## Latences déclarées
 
-Le contrôleur interroge le pilote physique après démarrage et à réception de `kAsioLatenciesChanged`. La DLL annonce l'entrée physique et la sortie physique augmentée d'une période pour le passage asynchrone par le moteur. Les deux valeurs sont publiées ensemble dans le bloc de contrôle. Quand elles sont indisponibles, la DLL conserve la valeur historique d'une période par sens. Un hôte compatible est averti des changements durant le flux.
+Le contrôleur interroge le pilote physique après démarrage et à réception de `kAsioLatenciesChanged`. La DLL annonce l'entrée physique et la sortie physique augmentée d'une période pour le passage asynchrone par le moteur. Quand le mode synchrone expérimental est actif, elle retire cette période. Les deux valeurs sont publiées ensemble dans le bloc de contrôle. Quand elles sont indisponibles, la DLL conserve la valeur historique d'une période par sens. Un hôte compatible est averti des changements durant le flux.
 
 Cette référence globale décrit un trajet simple vers la carte. ASIO donne une paire de valeurs pour le pilote entier. Les routes virtuelles, ponts et chaînes d'applications peuvent avoir des durées différentes. La déclaration guide la compensation des hôtes. Elle ne modifie ni le délai des convertisseurs ni la cadence matérielle.
 

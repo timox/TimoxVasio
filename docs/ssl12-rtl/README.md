@@ -1,5 +1,7 @@
 # SSL 12 · Latence physique aller-retour à 48 kHz
 
+> **Mesures de référence.** Cette première campagne a été faite avec le Safe Mode de la SSL activé, ce qui ajoute de la latence. Pour comparer, utilisez la [campagne 1.5.18 sans Safe Mode](https://timox.github.io/timoxvasio/latency/fr.html). Cette page reste utile pour le protocole et le kit.
+
 Le 20 décembre 2026, sur une SSL 12 sous Windows, le passage par TimoxVasio a ajouté **5,06 ms à 256 trames** et **10,65 ms à 512 trames**. Le supplément représente environ une période de tampon sur l'aller-retour complet. Une seule série par pilote a été mesurée sur ce poste.
 
 ![Aller-retour en millisecondes, vert pour SSL direct et orange pour le supplément mesuré](latence.svg)
