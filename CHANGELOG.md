@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.16.4](https://github.com/timox/TimoxVasio/releases/tag/v1.16.4)
+
+- Reconstruction de la 1.16.3 avec un nouveau numéro de version. Le code du moteur, du pilote et de l’interface est identique. [Notes de version](docs/RELEASE_NOTES_v1.16.4.md).
+
+## [1.16.3](https://github.com/timox/TimoxVasio/releases/tag/v1.16.3)
+
+Première version publique depuis la 1.5.17. Elle réunit les étapes 1.5.18 à 1.16.2, restées en brouillon ou sans release. Pilote ASIO 1.2.9, SDK 1.3.0, API 2.0 et transport v10.
+
+**Audio**
+
+- [Analysis → Signal quality](docs/FONCTIONS.md#vérifier-un-câble-avec-signal-quality) contrôle un câble actif pendant dix secondes et exporte un rapport JSON.
+- Le moteur réveille les applications ASIO avant de calculer les vu-mètres et réduit les copies en mono et stéréo. Le pilote annonce la latence physique de la carte.
+- **ASIO → Advanced → Try lower latency (experimental)** traite la réponse de l’application dans le même cycle. L’option est décochée par défaut. [Quand l’essayer](docs/ASIO_SYNC_DIAGNOSTIC.md).
+- **Audio setup → Diagnostic** se limite au pilote. Les essais chronométrés et les relevés hors de l’onglet sont retirés.
+
+**API et SDK**
+
+- L’API distingue la publication d’un client, les canaux configurés, les buffers ouverts et l’activité audio. [Contrat](docs/API.md#configuration-et-activité-asio).
+- `client.routing.publish` accepte un envoi sans identifiant ni réponse. Le SDK 1.3.0 ajoute `Control::publicationStatus`.
+
+**MIDI**
+
+- **Stop MIDI module…** arrête le module même si la carte reste bloquée ([1.16.0](docs/RELEASE_NOTES_v1.16.0.md)).
+- Moniteur redimensionnable, traces par sens et export CSV ([1.16.1](docs/RELEASE_NOTES_v1.16.1.md)).
+- [Conversations](docs/MIDI_PATCHBAY.md#conversations-et-filtres) entre plusieurs flux, enregistrées en CSV jusqu’à 5 Mo ([1.16.2](docs/RELEASE_NOTES_v1.16.2.md)).
+
 ## [1.5.17](https://github.com/timox/TimoxVasio/releases/tag/v1.5.17)
 
 - Mémorisation des nombres de canaux ASIO par exécutable sans rétablissement des câbles. [Exemple SCMixer](docs/integrations/scmixer/README.md).

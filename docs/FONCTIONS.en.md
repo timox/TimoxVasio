@@ -2,11 +2,13 @@
 
 [Français](FONCTIONS.md) | **English**
 
-This guide describes the interface of [TimoxVasio 1.5.17](https://github.com/timox/TimoxVasio/releases/tag/v1.5.17) (see the [changelog](../CHANGELOG.md)). The interface is in English. The icon rail on the left opens the views:
+This guide describes the interface of [TimoxVasio 1.16.4](https://github.com/timox/TimoxVasio/releases/tag/v1.16.4) (see the [changelog](../CHANGELOG.md)). The interface is in English. The icon rail on the left opens the views:
 
 | View | Main use |
 | --- | --- |
 | Routing | Connect channels, open object context menus and load profiles. |
+| MIDI | Connect and monitor MIDI ports, if the [module](MIDI_PATCHBAY.en.md) is installed. |
+| Analysis | Check cable quality, transport incidents and stereo correlation. |
 | Performance | Inspect engine measurements and the graph profiler for each client. |
 | Audio setup | Choose the master device, clock and default channel counts. |
 | Logs | Inspect engine and routing command logs. |
@@ -43,6 +45,19 @@ These endpoints connect directly to the graph. No extra WASAPI bridge or “Reto
 Save the graph through its background context menu. Profiles retain nodes, announced channel counts and connections. The catalog lets you search, load and delete profiles. When loading, explicitly select running processes and physical drivers for the nodes, then apply the profile. Confirm proposed channel adaptations; the application may need to reset its ASIO channels.
 
 Connections identify a process by PID and creation time. They are not restored when another process with the same name starts. Legacy name-based configurations are kept aside; recreate them as manual profiles. Unsupported node types are reported when applying a profile.
+
+## Check a cable with Signal quality
+
+Open **Analysis → Signal quality**, choose an active, unmuted cable under **Audio route** and click **Run test · 10 s**. For a stereo pair, measure each channel separately.
+
+| Signal setting | Effect on audio | Results |
+| --- | --- | --- |
+| **Current audio** | None. The test observes what is playing. | Source and destination peaks, full-scale samples, client output misses. |
+| **Test signal** | Replaces the audio on this cable for ten seconds, after confirmation. | Delay, gain change, harmonic distortion (H2 to H5) and RMS noise. |
+
+**Lower your speakers and headphones before using Test signal.** Check that no return feeds the output under test. The destination must have a single source, with a route gain at or below 0 dB.
+
+By default the measurement excludes the interface converters. To include them, connect the output to a line input that is already routed and select that input under **Measure at**. **Export report** saves the measurements as JSON, without audio. [Measurement details and WebSocket command (French)](API.md#mesurer-un-câble-dans-analysis--signal-quality).
 
 ## Performance and networking
 

@@ -2,11 +2,13 @@
 
 **Français** | [English](FONCTIONS.en.md)
 
-Cette page décrit l'interface de [TimoxVasio 1.5.17](https://github.com/timox/TimoxVasio/releases/tag/v1.5.17) (voir le [changelog](../CHANGELOG.md)). L'interface est en anglais. Le rail d'icônes à gauche donne accès aux vues :
+Cette page décrit l'interface de [TimoxVasio 1.16.4](https://github.com/timox/TimoxVasio/releases/tag/v1.16.4) (voir le [changelog](../CHANGELOG.md)). L'interface est en anglais. Le rail d'icônes à gauche donne accès aux vues :
 
 | Vue | Usage principal |
 | --- | --- |
 | Routage | Relier les canaux, ouvrir les menus contextuels des objets et charger les profils. |
+| MIDI | Relier et surveiller les ports MIDI, si le [module](MIDI_PATCHBAY.md) est installé. |
+| Analysis | Contrôler la qualité d’un câble, les incidents de transport et la corrélation stéréo. |
 | Performance | Consulter les mesures du moteur et le profileur de graphe par client. |
 | Audio setup | Choisir le périphérique maître, l’horloge et les nombres de canaux par défaut. |
 | Logs | Consulter les journaux du moteur et des commandes de routage. |
@@ -43,6 +45,19 @@ Ces deux périphériques communiquent directement avec le graphe, sans pont WASA
 Enregistrez le graphe depuis son menu contextuel. Le profil conserve les nœuds, leurs canaux annoncés et les connexions. Le catalogue permet de rechercher, charger et supprimer les profils. Au chargement, choisissez les processus actifs et les pilotes physiques associés aux nœuds, puis appliquez le profil. Validez les adaptations de canaux proposées ; une réinitialisation ASIO par l’application peut être nécessaire.
 
 Les connexions identifient un processus par son PID et son instant de démarrage. Elles ne sont pas restaurées au lancement d’un autre processus portant le même nom. Les anciennes configurations fondées sur le nom sont conservées à part ; recréez-les comme profils manuels. Les types de nœuds non pris en charge sont signalés lors de l’application.
+
+## Vérifier un câble avec Signal quality
+
+Ouvrez **Analysis → Signal quality**, choisissez un câble actif non muet dans **Audio route**, puis cliquez sur **Run test · 10 s**. Pour une paire stéréo, mesurez chaque canal séparément.
+
+| Choix dans Signal | Effet sur le son | Résultats |
+| --- | --- | --- |
+| **Current audio** | Aucun. Le test observe la lecture en cours. | Crêtes de la source et de la destination, échantillons à pleine échelle, incidents de sortie du client. |
+| **Test signal** | Remplace le son de ce câble pendant dix secondes, après confirmation. | Délai, écart de gain, distorsion harmonique (H2 à H5) et bruit RMS. |
+
+**Avant Test signal, baissez les enceintes et le casque.** Vérifiez qu’aucun retour ne repart vers la sortie testée. La destination ne doit recevoir qu’une seule source, avec un gain de route inférieur ou égal à 0 dB.
+
+Par défaut, la mesure exclut les convertisseurs de la carte. Pour les inclure, reliez la sortie à une entrée ligne déjà routée et choisissez cette entrée dans **Measure at**. **Export report** enregistre les mesures en JSON, sans le son. [Détail des mesures et commande WebSocket](API.md#mesurer-un-câble-dans-analysis--signal-quality).
 
 ## Performance et réseau
 
