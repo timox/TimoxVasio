@@ -1,8 +1,6 @@
 name: ASIO synchronous turn experiment
 on:
   workflow_dispatch:
-  push:
-    branches: [perf/sync-turn]
 permissions:
   contents: read
 jobs:
