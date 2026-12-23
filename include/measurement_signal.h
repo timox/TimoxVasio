@@ -9,6 +9,7 @@ struct MeasurementSignal {
     enum Kind : unsigned { Levels = 1, Correlation = 2 };
     std::atomic<unsigned> wanted{0};
     std::atomic<unsigned> ready{0};
+    std::atomic<unsigned> frames{0};
     const HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
 
     MeasurementSignal() = default;
@@ -16,7 +17,13 @@ struct MeasurementSignal {
     MeasurementSignal& operator=(const MeasurementSignal&) = delete;
     ~MeasurementSignal() { if (event) CloseHandle(event); }
 
-    // Audio thread.
+    // Audio thread. True each half second of audio, whatever the graph changes in between.
+    bool HalfSecond(unsigned blockFrames, unsigned sampleRate) noexcept {
+        const auto total = frames.load(std::memory_order_relaxed) + blockFrames;
+        const bool due = total >= sampleRate / 2;
+        frames.store(due ? 0 : total, std::memory_order_relaxed);
+        return due;
+    }
     void Raise(unsigned kinds) noexcept {
         kinds &= wanted.load(std::memory_order_relaxed);
         if (!kinds) return;

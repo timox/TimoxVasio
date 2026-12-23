@@ -173,7 +173,6 @@ private:
     std::shared_ptr<MeterTap> meterTapOwner_;
     std::atomic<MeterTap*> meterTap_{nullptr};
     std::atomic<MeasurementSignal*> measurementSignal_{nullptr};
-    std::uint32_t measuredFrames_ = 0; // Audio callback only.
     std::atomic<std::size_t> correlationLeftIndex_{static_cast<std::size_t>(-1)};
     std::atomic<std::size_t> correlationRightIndex_{static_cast<std::size_t>(-1)};
     std::atomic<class SpscAudioRing*> recordingRing_{nullptr};
