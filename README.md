@@ -6,7 +6,7 @@
 
 [**Télécharger TimoxVasio 1.16.4 pour Windows x64**](https://github.com/timox/TimoxVasio/releases/download/v1.16.4/TimoxVasio-1.16.4-Setup.exe) · [Installation](#installation) · [Guide illustré](docs/guide-illustre.md) · [Limites](#limites-connues)
 
-## À quoi ça sert
+## Usage
 
 Une carte son n’accepte souvent qu’un logiciel ASIO à la fois, et Windows n’offre pas de moyen simple d’envoyer le son d’un logiciel dans un autre. TimoxVasio lève ces deux limites.
 
@@ -20,13 +20,13 @@ Une carte son n’accepte souvent qu’un logiciel ASIO à la fois, et Windows n
 
 [Guide illustré](docs/guide-illustre.md) · [Toutes les fonctions](docs/FONCTIONS.md)
 
-## Comment le son circule
+## Routage des canaux sonores
 
 Sous Windows, les logiciels passent par ASIO ou par WASAPI, et ces deux mondes ne communiquent pas entre eux. Sous Linux, PipeWire réunit tout dans un même graphe. TimoxVasio apporte ce principe à Windows : une surcouche reçoit le son des applications, le route, puis le confie aux périphériques.
 
 ![Schéma du trajet du son : les colonnes ASIO et WASAPI de Windows traversent la surcouche TimoxVasio, reliée par le réseau à PipeWire sous Linux](docs/images/timoxvasio-circulation-fr.svg)
 
-| Composant | Ce qu’il fait |
+| Architecture
 |---|---|
 | **Moteur** | Relie les entrées aux sorties. Lui seul ouvre la carte son et les périphériques Windows choisis. |
 | **Pilote virtuel** | Apparaît comme une carte ASIO nommée **TimoxVasio** dans vos applications. |
@@ -38,9 +38,9 @@ D’autres options gèrent le [MIDI](docs/MIDI_PATCHBAY.md) et les réglages d�
 
 Pour aller plus loin : [architecture](docs/ARCHITECTURE.md) · [fonctionnement interne et état du code](docs/IMPLEMENTATION.md) · [ASIO et WASAPI](docs/ASIO_WASAPI_GUIDE.md) · [modules](docs/MODULES.md)
 
-## Origine du projet
+## Motivations
 
-Je voulais envoyer le son de Mixxx et de Renoise dans SuperCollider sous Windows, chacun sur ses propres canaux. **JACK** était instable sur ma configuration, **ReaRoute** oblige à laisser Reaper ouvert, et les outils **VB-Audio** ne me donnaient pas d’API de routage. J’ai donc écrit un pilote que chaque application voit comme un périphérique ASIO classique, et un moteur dont je pilote les routes par API. Le modèle de routage s’inspire de [PipeWire](https://pipewire.org/) sous Linux.
+Pour d'obscures raisons, je voulais envoyer le son de Mixxx et de Renoise dans SuperCollider sous Windows, chacun sur ses propres canaux. **JACK** était instable sur ma configuration, **ReaRoute** oblige à laisser Reaper ouvert, et les outils **VB-Audio** ne me donnaient pas d’API de routage. J’ai donc écrit un pilote que chaque application voit comme un périphérique ASIO classique, et un moteur dont je pilote les routes par API. Le modèle de routage s’inspire de [PipeWire](https://pipewire.org/) sous Linux.
 
 ## Projets associés
 
