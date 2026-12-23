@@ -6,8 +6,8 @@
       "path": "artifacts/driver/TimoxVasio.dll",
       "repository": "timox/TimoxVasio",
       "component": "driver",
-      "revision": "7141d7ba4c6cc5e8d4b2e7f1d92800b64a5a7506",
-      "sha256": "3f50f5900be1e026cdf550f6305e94b7d5421c318db0cc72011271fc1c436415",
+      "revision": "18569040ef477985ca93707b513c20eb8cacea78",
+      "sha256": "76dae2258b5daee5cc1d85c9b024311a9d6db72cff4496fceabbe1f0bc539537",
       "sourcePath": "build_driver_110/Release/TimoxVasio.dll",
       "sizeBytes": 60416
     },
@@ -69,29 +69,29 @@
   "schemas": [
     {
       "path": "api/openapi-v1.json",
-      "sha256": "df4cb9db9be63121c364b80506797a50534d148ff76c4ec7e3db28befeeb46f8"
+      "sha256": "9eda7d01cf8f7a8caec66c4be5521cd58103f94c2a728356bf226ac5eef69335"
     },
     {
       "path": "api/schemas/api-v1.json",
-      "sha256": "144b4d7087ac8a06cd85dfec09b5004915596916afaac14df37e22aa682b2e07"
+      "sha256": "6d1a99cc07977e249e4e00498fb00637eaf4f58660fd9af3d6c842529718efc5"
     }
   ],
   "release": {
     "channel": "stable",
-    "productVersion": "1.16.5",
-    "guiVersion": "1.16.5",
-    "status": "1.16.5-release",
+    "productVersion": "1.16.6",
+    "guiVersion": "1.16.6",
+    "status": "1.16.6-release",
     "driver": {
       "repository": "timox/TimoxVasio",
       "version": "1.2.10",
-      "revision": "7141d7ba4c6cc5e8d4b2e7f1d92800b64a5a7506",
+      "revision": "18569040ef477985ca93707b513c20eb8cacea78",
       "bundled": true,
-      "sha256": "3f50f5900be1e026cdf550f6305e94b7d5421c318db0cc72011271fc1c436415"
+      "sha256": "76dae2258b5daee5cc1d85c9b024311a9d6db72cff4496fceabbe1f0bc539537"
     },
     "engine": {
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "version": "1.16.5",
+      "version": "1.16.6",
       "revision": "74f2478338a76b97737909a27b9a07503b8bac52",
       "apiVersion": "2.0",
       "windowsMidiServices": true

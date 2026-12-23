@@ -703,6 +703,7 @@ struct ControlApiServer::Impl {
     std::condition_variable triggerChanged;
     bool triggered = false;
     bool measured = false;
+    std::vector<EngineDiagnostics::Entry> loggedEntries; // Guarded by triggerMutex.
     bool dispatcherStopping = false;
     std::thread dispatcher;
 
@@ -893,15 +894,19 @@ struct ControlApiServer::Impl {
             // change triggers the loop, which computes it again.
             const auto contestedEnd = controller.NextContestedEnd();
             lock.lock();
-            const auto woken = [this] { return triggered || measured || dispatcherStopping; };
+            const auto woken = [this] { return triggered || measured || !loggedEntries.empty() || dispatcherStopping; };
             if (contestedEnd) triggerChanged.wait_until(lock, *contestedEnd, woken);
             else triggerChanged.wait(lock, woken);
             if (dispatcherStopping) return;
             bool changed = triggered;
             triggered = false;
             measured = false;
+            const auto logged = std::exchange(loggedEntries, {});
             lock.unlock();
             try {
+                for (const auto& entry : logged)
+                    broadcast("diagnostics.entry", Json{{"event", "diagnostics.entry"}, {"payload",
+                        {{"timestamp", entry.timestamp}, {"level", entry.level}, {"component", entry.component}, {"message", entry.message}}}});
                 if (contestedEnd && Clock::now() >= *contestedEnd) {
                     controller.ExpireContested();
                     changed = true;
@@ -1040,6 +1045,10 @@ struct ControlApiServer::Impl {
         else diagnostics.Write(EngineDiagnostics::Level::Error, "api", "Level measurements cannot be delivered");
         controller.SetStatusListener([this] { Trigger(); });
         clients.SetChangeListener([this] { Trigger(); });
+        diagnostics.SetListener([this](const EngineDiagnostics::Entry& entry) {
+            { std::lock_guard<std::mutex> lock(triggerMutex); loggedEntries.push_back(entry); }
+            triggerChanged.notify_one();
+        });
         pwarClient.SetChangeListener([this] { Trigger(); });
         pwarClient.SetLogger([this](bool error, const std::string& message) {
             diagnostics.Write(error ? EngineDiagnostics::Level::Error : EngineDiagnostics::Level::Info, "pwar-client", message);
@@ -1075,6 +1084,7 @@ struct ControlApiServer::Impl {
             CloseThreadpoolWait(measurementWait);
             measurementWait = nullptr;
         }
+        diagnostics.SetListener({});
         controller.SetStatusListener({});
         clients.SetChangeListener({});
         pwarClient.SetChangeListener({});

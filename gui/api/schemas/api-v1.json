@@ -2057,6 +2057,26 @@
         {
           "type": "object",
           "required": ["event", "payload"],
+          "description": "A line was added to the engine log. Same content as an entry of GET /api/v1/diagnostics.",
+          "properties": {
+            "event": { "const": "diagnostics.entry" },
+            "payload": {
+              "type": "object",
+              "required": ["timestamp", "level", "component", "message"],
+              "properties": {
+                "timestamp": { "type": "string" },
+                "level": { "enum": ["debug", "info", "warning", "error"] },
+                "component": { "type": "string" },
+                "message": { "type": "string" }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["event", "payload"],
           "description": "Sent once with state started when a pair of points becomes contested (see contestedConnections), not on each later alternation of the same episode, and once with state ended when it leaves contestedConnections, at the instant its window passes. The engine also writes the journal lines Connexion disput\u00e9e : <source> \u2192 <destination> (...) and Connexion disput\u00e9e termin\u00e9e : <source> \u2192 <destination>. Nothing is blocked.",
           "properties": {
             "event": { "const": "routes.contested" },

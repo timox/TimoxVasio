@@ -83,6 +83,35 @@ void testConcurrentWriteAndRead(const std::filesystem::path& directory) {
         "concurrent reads must observe complete ordered entries");
     std::filesystem::remove_all(directory);
 }
+
+void testListener(const std::filesystem::path& directory) {
+    std::filesystem::remove_all(directory);
+    EngineDiagnostics diagnostics;
+    std::string error;
+    require(diagnostics.Initialize(directory.wstring(), error), error.c_str());
+    std::vector<std::string> heard;
+    diagnostics.SetListener([&](const EngineDiagnostics::Entry& entry) { heard.push_back(entry.message); });
+    diagnostics.Write(EngineDiagnostics::Level::Info, "test", "recorded");
+    diagnostics.Write(EngineDiagnostics::Level::Debug, "test", "filtered");
+    diagnostics.SetListener({});
+    diagnostics.Write(EngineDiagnostics::Level::Info, "test", "after");
+    require(heard == std::vector<std::string>{"recorded"}, "the listener must hear each recorded line and no other");
+    std::filesystem::remove_all(directory);
+}
+
+void testTailAcrossArchives(const std::filesystem::path& directory) {
+    std::filesystem::remove_all(directory);
+    EngineDiagnostics diagnostics;
+    std::string error;
+    require(diagnostics.Initialize(directory.wstring(), error), error.c_str());
+    diagnostics.Write(EngineDiagnostics::Level::Info, "test", "old");
+    diagnostics.Write(EngineDiagnostics::Level::Info, "test", std::string(5u * 1024u * 1024u, 'x'));
+    diagnostics.Write(EngineDiagnostics::Level::Info, "test", "new");
+    const auto entries = diagnostics.ReadRecent(3);
+    require(entries.size() == 3 && entries[0].message == "old" && entries[2].message == "new",
+        "the tail must continue into the archives, oldest line first");
+    std::filesystem::remove_all(directory);
+}
 }
 
 int main() {
@@ -91,6 +120,8 @@ int main() {
         testLevelFilteringAndPersistence(directory / L"levels");
         testBoundedReadAndRotation(directory / L"rotation");
         testConcurrentWriteAndRead(directory / L"concurrent");
+        testListener(directory / L"listener");
+        testTailAcrossArchives(directory / L"tail");
         std::puts("PASS: engine diagnostics logger tests");
         return 0;
     } catch (const std::exception& error) {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.16.6
+
+Pilote ASIO 1.2.10, inchangé.
+
+- **Logs** s’ouvre sur les dernières lignes et affiche les nouvelles en direct. Remonter met le suivi en pause. Le journal de routage passe sous les logs, replié.
+- **API** : événement `diagnostics.entry`.
+
 ## 1.16.5
 
 Pilote ASIO 1.2.10. [Notes de version](docs/RELEASE_NOTES_v1.16.5.md).

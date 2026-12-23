@@ -1053,7 +1053,8 @@ test('performance view distinguishes measured ASIO buffer pressure from missing 
 
 test('performance view explains physical buffer measurements without suggesting another size', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    let onEvent;
+    const listeners = new Set();
+    const onEvent = message => listeners.forEach(listener => listener(message));
     const measured = { ...state, engine: { ...state.engine, state: 'running', sampleRate: 48000, bufferFrames: 1024 },
         virtualDrivers: [{ ...state.virtualDrivers[0], clients: [{ ...state.virtualDrivers[0].clients[0],
             processCpuPercent: 6.25, processCpuWindowMs: 2000,
@@ -1072,7 +1073,7 @@ test('performance view explains physical buffer measurements without suggesting 
                 ringWrite: null, ringWait: null, ringWaitDiscardedBlocks: 0 }],
             physical: { clientRead: null, routing: null, outputCopy: null } } } };
     window.vasio = { getState: jest.fn().mockResolvedValue(measured),
-        subscribeEvents: jest.fn(handler => { onEvent = handler; return () => {}; }), onDisconnect: jest.fn(() => () => {}) };
+        subscribeEvents: jest.fn(handler => { listeners.add(handler); return () => listeners.delete(handler); }), onDisconnect: jest.fn(() => () => {}) };
     window.electronAPI = { onEngineConnection: jest.fn(() => () => {}),
         onEngineDiagnostic: jest.fn(() => () => {}) };
     const container = document.createElement('div');
@@ -1550,7 +1551,7 @@ test('the API and diagnostics views use local Swagger assets and the diagnostics
         expect(container.textContent).toContain('engine.stop');
         await act(async () => Simulate.click([...tabs].find(button => button.textContent === 'Logs')));
         await act(async () => Promise.resolve());
-        expect(window.vasio.getDiagnostics).toHaveBeenCalledWith(300);
+        expect(window.vasio.getDiagnostics).toHaveBeenCalledWith(100);
         expect(container.textContent).toContain('Engine ready');
         expect(container.textContent).not.toContain('Start audio engine');
     } finally {

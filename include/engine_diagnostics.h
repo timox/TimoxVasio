@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -26,12 +27,16 @@ public:
     Level GetLevel() const;
     bool Write(Level level, std::string_view component, std::string_view message);
     std::vector<Entry> ReadRecent(std::size_t limit) const;
+    // Called on the writing thread after each recorded line. It must only queue: writing here would deadlock.
+    void SetListener(std::function<void(const Entry&)> listener);
 
 private:
     bool saveLevel(Level level, std::string& error) const;
     bool rotateIfNeeded(std::size_t incomingBytes);
 
     mutable std::mutex mutex_;
+    std::mutex listenerMutex_;
+    std::function<void(const Entry&)> listener_;
     std::wstring directory_;
     std::wstring logPath_;
     std::wstring settingsPath_;

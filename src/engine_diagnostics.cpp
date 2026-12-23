@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstdio>
 #include <ctime>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -124,16 +125,27 @@ bool EngineDiagnostics::rotateIfNeeded(std::size_t incomingBytes) {
 }
 
 bool EngineDiagnostics::Write(Level level, std::string_view component, std::string_view message) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!initialized_ || (level == Level::Debug && level_ != Level::Debug)) return false;
+    Entry recorded;
     try {
-        Json entry{{"timestamp", timestampNow()}, {"level", LevelName(level)}, {"component", component}, {"message", message}};
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!initialized_ || (level == Level::Debug && level_ != Level::Debug)) return false;
+        recorded = {timestampNow(), std::string(LevelName(level)), std::string(component), std::string(message)};
+        const Json entry{{"timestamp", recorded.timestamp}, {"level", recorded.level},
+            {"component", recorded.component}, {"message", recorded.message}};
         const auto line = entry.dump() + "\n";
         if (!rotateIfNeeded(line.size())) return false;
         std::ofstream output(std::filesystem::path(logPath_), std::ios::binary | std::ios::app);
         output.write(line.data(), static_cast<std::streamsize>(line.size()));
-        return static_cast<bool>(output);
+        if (!output) return false;
     } catch (...) { return false; }
+    std::lock_guard<std::mutex> lock(listenerMutex_);
+    if (listener_) listener_(recorded);
+    return true;
+}
+
+void EngineDiagnostics::SetListener(std::function<void(const Entry&)> listener) {
+    std::lock_guard<std::mutex> lock(listenerMutex_);
+    listener_ = std::move(listener);
 }
 
 std::vector<EngineDiagnostics::Entry> EngineDiagnostics::ReadRecent(std::size_t limit) const {
@@ -141,23 +153,22 @@ std::vector<EngineDiagnostics::Entry> EngineDiagnostics::ReadRecent(std::size_t 
     std::vector<Entry> entries;
     if (!initialized_ || limit == 0) return entries;
     limit = std::min<std::size_t>(limit, 500);
-    std::vector<std::filesystem::path> files;
-    for (int i = kArchiveCount; i >= 1; --i) {
-        auto path = std::filesystem::path(logPath_ + L"." + std::to_wstring(i));
-        if (std::filesystem::exists(path)) files.push_back(path);
-    }
-    if (std::filesystem::exists(logPath_)) files.emplace_back(logPath_);
-    for (const auto& file : files) {
-        std::ifstream input(file, std::ios::binary);
-        std::string line;
-        while (std::getline(input, line)) {
+    // Newest file first: the archives, up to 20 MB, are read only when the current file is too short.
+    for (int i = 0; i <= kArchiveCount && entries.size() < limit; ++i) {
+        std::ifstream input(std::filesystem::path(i ? logPath_ + L"." + std::to_wstring(i) : logPath_), std::ios::binary);
+        std::deque<std::string> lines;
+        for (std::string line; std::getline(input, line);) {
+            lines.push_back(std::move(line));
+            if (lines.size() > limit - entries.size()) lines.pop_front();
+        }
+        for (auto line = lines.rbegin(); line != lines.rend(); ++line) {
             try {
-                const auto item = Json::parse(line);
+                const auto item = Json::parse(*line);
                 entries.push_back({item.value("timestamp", ""), item.value("level", "info"),
                     item.value("component", ""), item.value("message", "")});
             } catch (...) { }
         }
     }
-    if (entries.size() > limit) entries.erase(entries.begin(), entries.end() - static_cast<std::ptrdiff_t>(limit));
+    std::reverse(entries.begin(), entries.end());
     return entries;
 }
