@@ -559,7 +559,6 @@ if(WIN32)
 
     add_executable(MeterTapTests tests/meter_tap_tests.cpp)
     target_include_directories(MeterTapTests PRIVATE ${CMAKE_SOURCE_DIR}/include)
-    target_link_libraries(MeterTapTests PRIVATE Threads::Threads)
     add_test(NAME MeterTapTests COMMAND MeterTapTests)
     set_tests_properties(MeterTapTests PROPERTIES TIMEOUT 30)
     add_executable(DriftResamplerTests tests/drift_resampler_tests.cpp src/drift_resampler.cpp)
