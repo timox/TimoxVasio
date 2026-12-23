@@ -161,6 +161,8 @@ void VasioClientManager::SetDriverConfiguration(
         client.control->SetPreferredBufferFrames(preferredBufferFrames_);
         client.control->SetBlockFrames(preferredBufferFrames_);
         if (sampleRate_) client.control->SetSampleRate(sampleRate_);
+        // The driver asks its host for a reset even if the physical device then fails to restart.
+        client.control->SignalClient();
     }
 }
 
