@@ -1,8 +1,6 @@
 name: SSL 12 ASIO comparison
 on:
   workflow_dispatch:
-  push:
-    branches: [test/matrix-ssl12]
 permissions:
   contents: read
 jobs:

@@ -1,8 +1,6 @@
 name: Build silent ASIO cadence probe
 on:
   workflow_dispatch:
-  push:
-    branches: [build/ssl-cadence]
 permissions:
   contents: read
 jobs:
