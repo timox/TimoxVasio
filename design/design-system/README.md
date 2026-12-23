@@ -8,7 +8,7 @@ TimoxVasio est la console de contrôle d'un pilote ASIO virtuel et d'un moteur d
 - Nomme les objets comme le système : `Renoise.exe · PID 28784`, `SSL ASIO Driver 1`, `SSL ASIO Driver 1 · Mon L`.
 - Donne toujours l'unité, en chiffres tabulaires : `-9.7 dBFS`, `11.5 dB`, `48000 Hz`, `512 frames`, `Mean 9.77 ms · Worst 11.28 ms`.
 - Sépare deux informations sur une ligne par ` · `. Mets les compteurs entre parenthèses dans le libellé : « All (24) », « Recent events (500) ».
-- « Help » est toujours le dernier onglet d'une vue. Une aide contextuelle est un bouton `?` en haut à droite (« ? Reading these measurements »).
+- « Help » est toujours le dernier onglet d'une vue. Une aide contextuelle est un bouton `?` en haut à droite (« ? Help » pour la vue, dernier élément de l'en-tête ; un `?` rond à côté d'un champ ou d'un panneau).
 
 ## Mise en page
 

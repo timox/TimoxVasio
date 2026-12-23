@@ -360,7 +360,7 @@ button:disabled { opacity: var(--opacity-1); color: var(--text-muted); backgroun
 .routing-dialog-backdrop { position: fixed; inset: 0; z-index: var(--layer-110); display: grid; place-items: center; padding: var(--space-5); background: var(--routing-dialog-backdrop-fill); }
 .routing-dialog { box-sizing: border-box; width: min(var(--length-850), 100%); max-height: min(var(--length-85-vh), var(--length-900)); overflow: auto; padding: var(--space-5); border: var(--length-1) solid var(--border-strong); border-radius: var(--radius-8); background: var(--paint-paper); box-shadow: 0 var(--length-16) var(--length-48) var(--routing-dialog-shadow); }
 .routing-dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-3); }
-.routing-dialog-heading h2 { margin: 0; }
+.routing-dialog-heading h2 { margin: 0; font-size: var(--font-size-18); font-weight: var(--weight-title); }
 .profile-catalog-list { display: grid; gap: var(--space-7); max-height: min(var(--length-58-vh), var(--length-540)); overflow: auto; margin: 0; padding: 0; list-style: none; }
 .profile-catalog-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-3); padding: var(--space-9) var(--space-10); border: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-surface); background: var(--surface-inset); }
 .profile-catalog-list li > .hint { grid-column: 1 / -1; grid-row: 2; margin: 0; }
@@ -599,8 +599,8 @@ button:disabled { opacity: var(--opacity-1); color: var(--text-muted); backgroun
 .stage-measurement strong { font-size: var(--text-control); font-variant-numeric: tabular-nums; }
 .stage-measurement small, .stage-client > small { display: block; margin-top: var(--spacing-3px); color: var(--text-secondary); font-size: var(--text-badge); }
 .analysis-toolbar { display: flex; align-items: end; flex-wrap: wrap; gap: var(--space-10); margin: var(--space-4) 0; }
-.analysis-toolbar label, .analysis-chart-stack label, .analysis-transport label { display: grid; gap: var(--spacing-5px); color: var(--text-secondary); font-size: var(--text-caption); }
-.analysis-toolbar select, .analysis-chart-stack select, .analysis-transport select { max-width: 100%; min-height: var(--length-34); }
+.analysis-toolbar label, .analysis-chart-stack label, .analysis-transport label { display: grid; gap: var(--spacing-5px); color: var(--text-secondary); font-size: var(--text-control); font-weight: var(--weight-control); }
+.analysis-toolbar select, .analysis-chart-stack select, .analysis-transport select { max-width: 100%; }
 .analysis-chart-grid { display: grid; grid-template-columns: repeat(var(--length-2-2), minmax(0, 1fr)); gap: var(--space-3); }
 .analysis-chart-stack { display: grid; gap: var(--space-3); }
 .analysis-chart { min-width: 0; padding: var(--space-3); border: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-card); background: var(--surface-inset); }

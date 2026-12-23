@@ -46,7 +46,7 @@ export function MidiRestart({ api = getMidiClient() }) {
         }
         finally { setBusy(false); }
     };
-    return api?.restartMidiModule && <div>
+    return api?.restartMidiModule && <div className="midi-module-actions">
         {api.stopMidiModule && <button type="button" disabled={!!busy} onClick={() => run('stop')}>
             {busy === 'stop' ? 'Stopping MIDI module…' : 'Stop MIDI module…'}
         </button>}

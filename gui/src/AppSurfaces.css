@@ -61,6 +61,9 @@ button:disabled {
     background-color: transparent;
 }
 
+:is(.setup-tabs, .section-tabs) > button:not([aria-selected="true"]) { color: var(--text-secondary); }
+:is(.setup-tabs, .section-tabs) > button[aria-selected="true"]:hover { background-color: var(--surface-panel); }
+
 :is(.routing-view-tabs > button[aria-selected="true"], .patchbay-context-menu button:hover:not(:disabled),
     .patchbay-context-menu button:focus-visible, .routing-appearance-options button[aria-checked="true"],
     .view-navigation button.selected, .api-subnavigation button.selected,

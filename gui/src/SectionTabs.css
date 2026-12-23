@@ -6,3 +6,7 @@
 .section-subject-heading h2 { margin: 0; }
 .section-subject-heading button { flex: 0 0 auto; }
 @media (max-width: 600px) { .section-tabs { padding: 0; } .section-tabs > button { padding: var(--space-11) var(--space-13); } }
+/* A panel hangs from its tabs, as in Audio setup. */
+.main-content > .section-tabs ~ :is([role="tabpanel"], .subtopic-panel) { margin-top: calc(-1 * var(--space-4)); }
+.main-content > .section-tabs ~ [role="tabpanel"],
+.main-content > .section-tabs ~ .subtopic-panel > [role="tabpanel"] { border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
