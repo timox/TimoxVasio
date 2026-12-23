@@ -46,6 +46,8 @@ static void Transfer() {
     for (unsigned n=0; n<16; ++n) { input[2*n]=0.5f; input[2*n+1]=0.75f; }
     const auto captureOwners = capture.use_count(), renderOwners = render.use_count();
     Require(capture->WriteCaptureInterleaved(input, 16, 32)==16, "prime capture");
+    const auto tap = runtime->CreateMeterTap();
+    runtime->AttachMeterTap(tap);
     allocations=0; tracking=true;
     runtime->Process(nullptr, nullptr, 16, true);
     tracking=false;
@@ -53,7 +55,7 @@ static void Transfer() {
         "callback allocates or changes shared ownership");
     Require(render->ReadRenderInterleaved(output,16,32)==16, "render output missing");
     for (unsigned n=0; n<16; ++n) Require(output[2*n]==0 && Near(output[2*n+1],0.25f), "gain/mute/channel routing");
-    const auto meters = runtime->ReadMeters();
+    const auto meters = MeterAnalyzer().Read({tap});
     const auto meter = std::find_if(meters.begin(),meters.end(),[](const auto& m){ return m.endpointId=="wasapi:render:output:2"; });
     Require(meter!=meters.end() && Near(meter->peakLinear,0.25f), "WASAPI meter absent");
     for (unsigned block=1; block<16; ++block) {
@@ -70,6 +72,27 @@ static void Transfer() {
     Require(!lifetime.expired(),"runtime fails to own borrowed generation");
     runtime.reset();
     Require(lifetime.expired(),"runtime retains generation after off-thread destruction");
+}
+
+// Levels are announced by the audio itself: no audio or no subscriber, no wake-up.
+static void MeasurementsAnnouncedByAudio() {
+    auto capture = Io(WasapiBridgeDirection::Capture), render = Io(WasapiBridgeDirection::Render);
+    auto layout = Layout();
+    const auto rate = layout.sampleRate;
+    layout.wasapiBindings = {{"capture", capture, L"capture", false}, {"render", render, L"render", false}};
+    layout.routes = {{"direct", "wasapi:capture:input:1", "wasapi:render:output:1", 0, false}};
+    auto runtime = Create(std::move(layout));
+    MeasurementSignal signal;
+    runtime->SetMeasurementSignal(&signal);
+    const auto halfSecond = [&] { for (std::uint32_t frames = 0; frames < rate / 2; frames += 16) runtime->Process(nullptr, nullptr, 16, true); };
+    halfSecond();
+    Require(WaitForSingleObject(signal.event, 0) == WAIT_TIMEOUT && signal.Take() == 0, "measurements announced without a subscriber");
+    signal.wanted = MeasurementSignal::Levels;
+    runtime->Process(nullptr, nullptr, 16, true);
+    Require(WaitForSingleObject(signal.event, 0) == WAIT_TIMEOUT, "levels announced for every block");
+    halfSecond();
+    Require(WaitForSingleObject(signal.event, 0) == WAIT_OBJECT_0 && signal.Take() == MeasurementSignal::Levels, "half a second of audio not announced");
+    Require(WaitForSingleObject(signal.event, 0) == WAIT_TIMEOUT, "levels announced twice");
 }
 
 static void PhysicalDirections() {
@@ -164,6 +187,8 @@ static void ApplicationDirections() {
     }
     Require(capture->WriteCaptureInterleaved(nativeCapture, frames, frames * 2) == frames, "queue capture for application");
     Require(mapping->WriteClientOutput(applicationOutput, frames), "queue actual application output transport");
+    const auto tap = runtime->CreateMeterTap();
+    runtime->AttachMeterTap(tap);
     allocations = 0; tracking = true;
     runtime->Process(nullptr, nullptr, frames, true);
     tracking = false;
@@ -176,7 +201,7 @@ static void ApplicationDirections() {
         Require(Near(nativeRender[n * 2], (0.4f + static_cast<float>(n) / 1000) * 0.5f) && nativeRender[n * 2 + 1] == 0,
             "application samples/gain/unrouted silence wrong in render");
     }
-    const auto meters = runtime->ReadMeters();
+    const auto meters = MeterAnalyzer().Read({tap});
     const auto captureMeter = std::find_if(meters.begin(), meters.end(), [](const auto& meter) {
         return meter.endpointId == "wasapi:capture:input:2";
     });
@@ -229,6 +254,6 @@ static void InvalidBindings() {
     bad=base;bad.routes={{"backwards","wasapi:render:output:1","wasapi:capture:input:1",0,false}};reject(bad);
 }
 int main(){
-    try{Transfer();PhysicalDirections();GroupedProcessLoopbackSources();TestSignalRoutesToWasapiRender();ApplicationDirections();BridgeFrameCounters();InvalidBindings();std::puts("WASAPI routing runtime tests passed");}
+    try{Transfer();PhysicalDirections(); MeasurementsAnnouncedByAudio();GroupedProcessLoopbackSources();TestSignalRoutesToWasapiRender();ApplicationDirections();BridgeFrameCounters();InvalidBindings();std::puts("WASAPI routing runtime tests passed");}
     catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}
 }

@@ -74,7 +74,6 @@ public:
     NativeAudioHealth Health()const noexcept{return backend_?backend_->Health():lastHealth_;}
     std::uint64_t Callbacks()const noexcept{return callbacks_.load(std::memory_order_relaxed);}
     const std::vector<AudioRoute>& DesiredRoutes()const noexcept{return desired_;}
-    std::vector<AudioMeterSnapshot> Meters(){return runtime_?runtime_->ReadMeters():std::vector<AudioMeterSnapshot>{};}
 private:
     std::unique_ptr<AudioRoutingRuntime> MakeRuntime(std::shared_ptr<NativeAudioGeneration> generation,
         const std::vector<AudioRoute>& routes,std::string& error){

@@ -1,6 +1,8 @@
 #pragma once
 
 #include "audio_meter.h"
+#include "meter_tap.h"
+#include "measurement_signal.h"
 #include "physical_asio_host.h"
 #include "routing_graph.h"
 #include "signal_quality.h"
@@ -65,7 +67,14 @@ public:
 
     void Process(const float* const* physicalInputs, float* const* physicalOutputs,
                  std::uint32_t frames, bool physicalOutputsPrecleared = false) noexcept;
-    std::vector<AudioMeterSnapshot> ReadMeters();
+    // Meter copies start with AttachMeterTap and stop with DetachMeterTap. Off the audio thread;
+    // keep a detached tap until callbacks that may still write to it are quiescent.
+    std::shared_ptr<MeterTap> CreateMeterTap() const;
+    void AttachMeterTap(std::shared_ptr<MeterTap> tap) noexcept;
+    std::shared_ptr<MeterTap> DetachMeterTap() noexcept;
+    const std::shared_ptr<MeterTap>& AttachedMeterTap() const noexcept { return meterTapOwner_; }
+    // Raised by the callback: levels every half second of audio, correlation at each new value.
+    void SetMeasurementSignal(MeasurementSignal* signal) noexcept { measurementSignal_.store(signal, std::memory_order_release); }
     std::shared_ptr<const SignalQuality> Quality(const QualityRequest& request);
     bool StartTestSignal() noexcept;
     void StopTestSignal() noexcept;
@@ -116,16 +125,6 @@ private:
         AudioClientMapping* clientMapping = nullptr;
         bool clientOutput = false;
     };
-    struct MeterFilterState {
-        double shelfZ1 = 0.0, shelfZ2 = 0.0;
-        double highPassZ1 = 0.0, highPassZ2 = 0.0;
-        double bucketEnergy = 0.0;
-        std::array<double, 30> energyBuckets{};
-        double windowEnergy = 0.0;
-        std::uint32_t bucketSamples = 0;
-        std::uint32_t bucketCount = 0;
-        std::uint32_t bucketWriteIndex = 0;
-    };
 
     AudioRoutingRuntime(std::uint32_t frames, std::uint32_t sampleRate,
         std::size_t endpointCount,
@@ -169,14 +168,10 @@ private:
     std::uint32_t stageSampleIndex_ = 0; // Physical callback thread only.
     StageTimingAccumulator clientReadTiming_;
     StageTimingAccumulator routingTiming_;
-    std::unique_ptr<std::atomic<float>[]> peakLinear_;
-    std::unique_ptr<std::atomic<float>[]> shortTermLufs_;
-    std::unique_ptr<std::atomic<bool>[]> shortTermLufsReady_;
-    std::vector<MeterFilterState> meterFilterStates_;
-    std::array<double, 5> lufsShelf_{};
-    std::array<double, 5> lufsHighPass_{};
-    std::uint32_t lufsBucketFrames_ = 1;
     std::vector<MeterBinding> meterBindings_;
+    std::shared_ptr<MeterTap> meterTapOwner_;
+    std::atomic<MeterTap*> meterTap_{nullptr};
+    std::atomic<MeasurementSignal*> measurementSignal_{nullptr};
     std::atomic<std::size_t> correlationLeftIndex_{static_cast<std::size_t>(-1)};
     std::atomic<std::size_t> correlationRightIndex_{static_cast<std::size_t>(-1)};
     std::atomic<class SpscAudioRing*> recordingRing_{nullptr};

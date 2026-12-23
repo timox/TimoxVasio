@@ -16,8 +16,9 @@ jobs:
           git rev-parse --show-toplevel
           git status
           cmake -S . -B build -A x64 -DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF
-          cmake --build build --config Release --target AudioRoutingRuntimeTests AudioRoutingHotSwapTests WasapiRoutingRuntimeTests ApplicationProfilesApiTests ssl-rtl --parallel 3
+          cmake --build build --config Release --target MeterTapTests AudioRoutingRuntimeTests AudioRoutingHotSwapTests WasapiRoutingRuntimeTests ApplicationProfilesApiTests ssl-rtl --parallel 3
           build/Release/ssl-rtl.exe selftest
+          build/Release/MeterTapTests.exe
           build/Release/AudioRoutingRuntimeTests.exe
           build/Release/AudioRoutingHotSwapTests.exe
           cmake -S . -B native -A x64 -DVASIO_BUILD_NATIVE_TRANSPORT_TESTS_ONLY=ON

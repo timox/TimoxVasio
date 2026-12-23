@@ -14,51 +14,6 @@
 #include <unordered_set>
 
 namespace {
-std::array<double, 5> makeHighShelf(double sampleRate) {
-    constexpr double pi = 3.14159265358979323846;
-    constexpr double frequency = 1681.974450955533;
-    constexpr double gainDb = 3.999843853973347;
-    constexpr double q = 0.7071752369554196;
-    const double a = std::pow(10.0, gainDb / 40.0);
-    const double w = 2.0 * pi * frequency / sampleRate;
-    const double cosine = std::cos(w);
-    const double alpha = std::sin(w) / (2.0 * q);
-    const double sqrtA = std::sqrt(a);
-    const double a0 = (a + 1.0) - (a - 1.0) * cosine + 2.0 * sqrtA * alpha;
-    return {{
-        a * ((a + 1.0) + (a - 1.0) * cosine + 2.0 * sqrtA * alpha) / a0,
-        -2.0 * a * ((a - 1.0) + (a + 1.0) * cosine) / a0,
-        a * ((a + 1.0) + (a - 1.0) * cosine - 2.0 * sqrtA * alpha) / a0,
-        2.0 * ((a - 1.0) - (a + 1.0) * cosine) / a0,
-        ((a + 1.0) - (a - 1.0) * cosine - 2.0 * sqrtA * alpha) / a0
-    }};
-}
-
-std::array<double, 5> makeLufsHighPass(double sampleRate) {
-    constexpr double pi = 3.14159265358979323846;
-    constexpr double frequency = 38.13547087602444;
-    constexpr double q = 0.5003270373238773;
-    const double w = 2.0 * pi * frequency / sampleRate;
-    const double cosine = std::cos(w);
-    const double alpha = std::sin(w) / (2.0 * q);
-    const double a0 = 1.0 + alpha;
-    return {{
-        ((1.0 + cosine) * 0.5) / a0,
-        (-(1.0 + cosine)) / a0,
-        ((1.0 + cosine) * 0.5) / a0,
-        (-2.0 * cosine) / a0,
-        (1.0 - alpha) / a0
-    }};
-}
-
-double processBiquad(double input, const std::array<double, 5>& coefficients,
-                     double& z1, double& z2) noexcept {
-    const double output = coefficients[0] * input + z1;
-    z1 = coefficients[1] * input - coefficients[3] * output + z2;
-    z2 = coefficients[2] * input - coefficients[4] * output;
-    return output;
-}
-
 std::string virtualPrefix(std::uint32_t driverId, std::uint32_t processId) {
     (void)driverId;
     return "virtual:TimoxVasio:" + std::to_string(processId) + ":";
@@ -84,27 +39,13 @@ AudioRoutingRuntime::AudioRoutingRuntime(std::uint32_t frames, std::uint32_t sam
       physicalOutputBase_(static_cast<std::size_t>(inputChannels)),
       sourceSamples_(endpointCount * frames, 0.0f),
       destinationSamples_(endpointCount * frames, 0.0f),
-      sourceBlocks_(endpointCount + 1, nullptr), destinationBlocks_(endpointCount, nullptr),
-      peakLinear_(std::make_unique<std::atomic<float>[]>(endpointCount)),
-      shortTermLufs_(std::make_unique<std::atomic<float>[]>(endpointCount)),
-      shortTermLufsReady_(std::make_unique<std::atomic<bool>[]>(endpointCount)),
-      meterFilterStates_(endpointCount),
-      lufsBucketFrames_((std::max)(1u, sampleRate / 10u)) {
-    static_assert(std::atomic<float>::is_always_lock_free,
-        "Realtime peak meters require lock-free float atomics");
+      sourceBlocks_(endpointCount + 1, nullptr), destinationBlocks_(endpointCount, nullptr) {
     testSignalSine_.resize(2048);
     for (std::size_t index = 0; index < testSignalSine_.size(); ++index)
         testSignalSine_[index] = static_cast<float>(std::sin(2.0 * 3.14159265358979323846 *
             static_cast<double>(index) / static_cast<double>(testSignalSine_.size())));
     testSignalPhaseStep_ = 1000.0 * static_cast<double>(testSignalSine_.size()) /
         static_cast<double>(sampleRate_);
-    lufsShelf_ = makeHighShelf(static_cast<double>(sampleRate_));
-    lufsHighPass_ = makeLufsHighPass(static_cast<double>(sampleRate_));
-    for (std::size_t index = 0; index < endpointCount_; ++index) {
-        peakLinear_[index].store(0.0f, std::memory_order_relaxed);
-        shortTermLufs_[index].store(-120.0f, std::memory_order_relaxed);
-        shortTermLufsReady_[index].store(false, std::memory_order_relaxed);
-    }
 }
 
 std::unique_ptr<AudioRoutingRuntime> AudioRoutingRuntime::Create(AudioRoutingLayout layout,
@@ -521,27 +462,29 @@ void AudioRoutingRuntime::StopTestSignal() noexcept {
     signalFlags_.fetch_and(~Generator, std::memory_order_release);
 }
 
-std::vector<AudioMeterSnapshot> AudioRoutingRuntime::ReadMeters() {
-    std::vector<AudioMeterSnapshot> result;
-    result.reserve(meterBindings_.size());
+std::shared_ptr<MeterTap> AudioRoutingRuntime::CreateMeterTap() const {
+    std::vector<MeterTap::Port> ports;
     for (const auto& binding : meterBindings_) {
-        AudioMeterSnapshot meter;
-        meter.endpointId = binding.endpointId;
-        meter.peakLinear = peakLinear_[binding.endpointIndex].load(std::memory_order_acquire);
-        meter.shortTermLufs = shortTermLufs_[binding.endpointIndex].load(std::memory_order_acquire);
-        meter.shortTermLufsReady = shortTermLufsReady_[binding.endpointIndex].load(std::memory_order_acquire);
-        if (binding.clientMapping) {
-            if (binding.clientOutput) {
-                meter.underruns = binding.clientMapping->ClientOutputUnderruns();
-                meter.overruns = binding.clientMapping->ClientOutputOverruns();
-            } else {
-                meter.underruns = binding.clientMapping->ClientInputUnderruns();
-                meter.overruns = binding.clientMapping->ClientInputOverruns();
-            }
-        }
-        result.push_back(std::move(meter));
+        MeterTap::Port port{binding.endpointId, {}};
+        for (const auto& client : clients_)
+            if (binding.clientMapping && client.client.mapping.get() == binding.clientMapping)
+                port.readCounters = [mapping = client.client.mapping, output = binding.clientOutput](AudioMeterSnapshot& meter) {
+                    meter.underruns = output ? mapping->ClientOutputUnderruns() : mapping->ClientInputUnderruns();
+                    meter.overruns = output ? mapping->ClientOutputOverruns() : mapping->ClientInputOverruns();
+                };
+        ports.push_back(std::move(port));
     }
-    return result;
+    return std::make_shared<MeterTap>(std::move(ports), sampleRate_, bufferFrames_);
+}
+
+void AudioRoutingRuntime::AttachMeterTap(std::shared_ptr<MeterTap> tap) noexcept {
+    meterTapOwner_ = std::move(tap);
+    meterTap_.store(meterTapOwner_.get(), std::memory_order_seq_cst);
+}
+
+std::shared_ptr<MeterTap> AudioRoutingRuntime::DetachMeterTap() noexcept {
+    meterTap_.store(nullptr, std::memory_order_seq_cst);
+    return std::move(meterTapOwner_);
 }
 
 bool AudioRoutingRuntime::SetCorrelationPair(const std::string& leftEndpointId,
@@ -867,6 +810,7 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
         if (!bridge.capture)
             bridge.io->WriteRenderBlock(bridge.renderPlanes.data(), frames, bridge.renderPlanes.size());
 
+    unsigned newMeasurements = 0;
     const auto correlationGeneration = correlationGeneration_.load(std::memory_order_acquire);
     if ((correlationGeneration & 1u) != 0) {
         correlationSamples_ = 0;
@@ -925,6 +869,7 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
                     std::memory_order_relaxed);
                 correlationHasSignal_.store(hasSignal, std::memory_order_relaxed);
                 correlationPublishedGeneration_.store(correlationGeneration, std::memory_order_release);
+                newMeasurements |= MeasurementSignal::Correlation;
                 correlationSamples_ = 0;
                 correlationSumLeft_ = correlationSumRight_ = 0.0;
                 correlationSumLeftSquared_ = correlationSumRightSquared_ = correlationSumProduct_ = 0.0;
@@ -933,81 +878,39 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
             correlationSamples_ = 0;
             correlationSumLeft_ = correlationSumRight_ = 0.0;
             correlationSumLeftSquared_ = correlationSumRightSquared_ = correlationSumProduct_ = 0.0;
-            correlationHasSignal_.store(false, std::memory_order_relaxed);
+            if (correlationHasSignal_.exchange(false, std::memory_order_relaxed) ||
+                correlationPublishedGeneration_.load(std::memory_order_relaxed) != correlationGeneration)
+                newMeasurements |= MeasurementSignal::Correlation;
             correlationPublishedGeneration_.store(correlationGeneration, std::memory_order_release);
         }
     }
 
-    for (const auto& binding : meterBindings_) {
-        const auto index = binding.endpointIndex;
-        const float* samples = sourceBlocks_[index]
-            ? sourceBlocks_[index] : destinationBlocks_[index];
-        auto* recordingRing = recordingRing_.load(std::memory_order_acquire);
-        if (samples && recordingRing && index == recordingLeftIndex_.load(std::memory_order_relaxed)) {
-            const auto rightIndex = recordingRightIndex_.load(std::memory_order_relaxed);
-            if (rightIndex < endpointCount_) {
-                const float* rightSamples = sourceBlocks_[rightIndex]
-                    ? sourceBlocks_[rightIndex] : destinationBlocks_[rightIndex];
-                if (rightSamples) { const float* channels[] = {samples, rightSamples}; recordingRing->WritePlanar(channels, frames); }
-            }
+    const auto blockOf = [this](std::size_t index) noexcept -> const float* {
+        return sourceBlocks_[index] ? sourceBlocks_[index] : destinationBlocks_[index];
+    };
+    if (auto* recordingRing = recordingRing_.load(std::memory_order_acquire)) {
+        const auto left = recordingLeftIndex_.load(std::memory_order_relaxed);
+        const auto right = recordingRightIndex_.load(std::memory_order_relaxed);
+        if (left < endpointCount_ && right < endpointCount_) {
+            const float* channels[] = {blockOf(left), blockOf(right)};
+            if (channels[0] && channels[1]) recordingRing->WritePlanar(channels, frames);
         }
-        auto& filter = meterFilterStates_[index];
-        if (!samples) {
-            peakLinear_[index].store(0.0f, std::memory_order_release);
-            filter = {};
-            shortTermLufs_[index].store(-120.0f, std::memory_order_relaxed);
-            shortTermLufsReady_[index].store(false, std::memory_order_release);
-            continue;
-        }
-        float peak = 0.0f;
-        for (std::uint32_t frame = 0; frame < frames; ++frame) {
-            const float rawSample = samples[frame];
-            const double sample = std::isfinite(rawSample) ? rawSample : 0.0;
-            peak = (std::max)(peak, static_cast<float>(std::abs(sample)));
-            const double shelfSample = processBiquad(sample, lufsShelf_,
-                filter.shelfZ1, filter.shelfZ2);
-            const double weightedSample = processBiquad(shelfSample, lufsHighPass_,
-                filter.highPassZ1, filter.highPassZ2);
-            filter.bucketEnergy += weightedSample * weightedSample;
-            if (++filter.bucketSamples >= lufsBucketFrames_) {
-                const double bucketMeanEnergy = filter.bucketEnergy /
-                    static_cast<double>(filter.bucketSamples);
-                filter.windowEnergy -= filter.energyBuckets[filter.bucketWriteIndex];
-                filter.energyBuckets[filter.bucketWriteIndex] = bucketMeanEnergy;
-                filter.windowEnergy += bucketMeanEnergy;
-                filter.bucketWriteIndex = (filter.bucketWriteIndex + 1) %
-                    static_cast<std::uint32_t>(filter.energyBuckets.size());
-                filter.bucketCount = (std::min)(filter.bucketCount + 1,
-                    static_cast<std::uint32_t>(filter.energyBuckets.size()));
-                filter.bucketEnergy = 0.0;
-                filter.bucketSamples = 0;
-                if (filter.bucketCount == filter.energyBuckets.size()) {
-                    const double meanEnergy = filter.windowEnergy /
-                        static_cast<double>(filter.bucketCount);
-                    const float lufs = meanEnergy > 0.0
-                        ? static_cast<float>(-0.691 + 10.0 * std::log10(meanEnergy))
-                        : -120.0f;
-                    shortTermLufs_[index].store((std::max)(-120.0f, lufs),
-                        std::memory_order_relaxed);
-                    shortTermLufsReady_[index].store(true, std::memory_order_release);
-                }
-            }
-        }
-        constexpr double denormalFloor = 1.0e-30;
-        if (std::abs(filter.shelfZ1) < denormalFloor) filter.shelfZ1 = 0.0;
-        if (std::abs(filter.shelfZ2) < denormalFloor) filter.shelfZ2 = 0.0;
-        if (std::abs(filter.highPassZ1) < denormalFloor) filter.highPassZ1 = 0.0;
-        if (std::abs(filter.highPassZ2) < denormalFloor) filter.highPassZ2 = 0.0;
-        peak = (std::min)(peak, 1.0f);
-        peakLinear_[index].store(peak, std::memory_order_release);
     }
+    // Copy only: levels are computed by MeterAnalyzer, and nothing is copied without a subscriber.
+    if (auto* tap = meterTap_.load(std::memory_order_seq_cst))
+        tap->Write([&](std::size_t port) noexcept { return blockOf(meterBindings_[port].endpointIndex); });
 
-    // Only hand writable ASIO planes to the host after the final meter read.
+    // Only hand writable ASIO planes to the host after the final meter copy.
     for (auto& client : clients_) {
         if (client.turn.input < 0) continue;
         auto& mapping = *client.client.mapping;
         if (mapping.EngineAttached() && mapping.AudioEpoch() == mapping.PublishedAudioEpoch())
             mapping.PublishInputs(client.turn);
+    }
+
+    if (auto* signal = measurementSignal_.load(std::memory_order_acquire)) {
+        if (signal->HalfSecond(static_cast<unsigned>(frames), sampleRate_)) newMeasurements |= MeasurementSignal::Levels;
+        if (newMeasurements) signal->Raise(newMeasurements);
     }
 }
 
