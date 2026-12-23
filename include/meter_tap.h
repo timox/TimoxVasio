@@ -37,7 +37,10 @@ public:
     template<class Samples>
     void Write(Samples&& samples) noexcept {
         const auto write = write_.load(std::memory_order_relaxed);
-        if (write - read_.load(std::memory_order_acquire) == blocks_) return;
+        if (write - read_.load(std::memory_order_acquire) == blocks_) {
+            lostBlocks_.store(true, std::memory_order_release);
+            return;
+        }
         const auto block = static_cast<std::size_t>(write % blocks_) * ports_.size();
         for (std::size_t port = 0; port < ports_.size(); ++port) {
             const float* source = samples(port);
@@ -59,6 +62,9 @@ public:
         }
     }
 
+    // Reader thread, after Drain: true once when blocks were lost behind the drained ones.
+    bool TakeLoss() noexcept { return lostBlocks_.exchange(false, std::memory_order_acq_rel); }
+
     const std::vector<Port>& Ports() const noexcept { return ports_; }
     std::uint32_t SampleRate() const noexcept { return sampleRate_; }
     std::uint64_t Capacity() const noexcept { return blocks_; }
@@ -73,6 +79,7 @@ private:
     std::vector<unsigned char> present_;    // block, then port
     alignas(64) std::atomic<std::uint64_t> write_{0};
     alignas(64) std::atomic<std::uint64_t> read_{0};
+    std::atomic<bool> lostBlocks_{false};
 };
 
 // Peak of the latest block and BS.1770 short-term loudness (3 s). Its state follows the endpoint,
@@ -97,6 +104,9 @@ public:
                 if (samples) Process(*states[port], samples, frames);
                 else *states[port] = {};
             });
+            // A window with a hole is not three seconds of audio: measure again, keep the last peak.
+            if (tap->TakeLoss())
+                for (auto* state : states) { const float peak = state->peak; *state = {}; state->peak = peak; }
         }
         std::unordered_map<std::string, State> current;
         for (const auto& port : taps.back()->Ports()) {

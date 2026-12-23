@@ -99,6 +99,25 @@ static void SubscriberReturns() {
     Check(!analyzer.Read({after}).front().shortTermLufsReady, "a returning subscriber sees the loudness of old audio");
 }
 
+static void LostBlocksRestartTheWindow() {
+    MeterAnalyzer analyzer;
+    Sine sine;
+    auto tap = Tap({"a"});
+    for (std::uint32_t block = 0; block < 4 * kRate / kFrames; ++block) {
+        sine.Write(*tap);
+        analyzer.Read({tap});
+    }
+    Check(analyzer.Read({tap}).front().shortTermLufsReady, "a steady tone has a loudness");
+    for (std::uint64_t block = 0; block <= tap->Capacity(); ++block) sine.Write(*tap);
+    const auto late = analyzer.Read({tap}).front();
+    Check(!late.shortTermLufsReady && late.peakLinear > 0, "a window with lost blocks is still published");
+    for (std::uint32_t block = 0; block < 4 * kRate / kFrames; ++block) {
+        sine.Write(*tap);
+        analyzer.Read({tap});
+    }
+    Check(analyzer.Read({tap}).front().shortTermLufsReady, "the loudness comes back after three seconds");
+}
+
 static void LateReader() {
     auto tap = Tap({"a"});
     Sine sine;
@@ -143,6 +162,7 @@ int main() {
     LoudnessAndRoutingChange();
     AbsentPortAndCounters();
     SubscriberReturns();
+    LostBlocksRestartTheWindow();
     LateReader();
     Concurrent();
     if (!failures) std::puts("MeterTapTests passed");
