@@ -2,7 +2,7 @@
 
 **Français** | [English](IMPLEMENTATION.en.md)
 
-Cette page décrit les composants, le transport audio, l’horloge et le graphe, puis l’état de chaque partie du code. Pour une vue d’ensemble, voir le [schéma du README](../README.md#comment-le-son-circule).
+Cette page décrit les composants, le transport audio, l’horloge et le graphe, puis l’état de chaque partie du code. Pour une vue d’ensemble, voir le [schéma du README](../README.md#routage-des-canaux-sonores).
 
 ## Composants
 
