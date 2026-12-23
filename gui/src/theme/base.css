@@ -14,6 +14,16 @@ button, input, select, textarea {
     font-variant-numeric: inherit;
 }
 
+/* Every list uses the control look, whatever its container; a component rule still wins. */
+select {
+    min-height: var(--control-height);
+    padding: var(--spacing-6px) var(--space-9);
+    border: var(--length-1) solid var(--border-control);
+    border-radius: var(--radius-control);
+    font-size: var(--text-control);
+    font-weight: var(--weight-control);
+}
+
 code, pre, .swagger-panel {
     font-family: var(--font-mono);
 }

@@ -756,7 +756,8 @@ test('selecting a connection exposes its properties without editing audio', asyn
         expect(container.querySelector('[data-port-id="virtual:TimoxVasio:42:output:1"]').classList.contains('route-selected')).toBe(true);
         expect(container.querySelector('[data-port-id="physical:device:output:1"]').classList.contains('route-selected')).toBe(true);
         expect(document.body.textContent).toContain('Selected connection: Out 1 → Output 1');
-        await act(async () => Simulate.change(getByRole(document.body, 'spinbutton', { name: 'Gain (dB)' }), { target: { value: '-6' } }));
+        const gain = getByRole(document.body, 'spinbutton', { name: 'Gain (dB)' });
+        await act(async () => { gain.value = '-6'; gain.dispatchEvent(new Event('change', { bubbles: true })); });
         await act(async () => Simulate.change(getByRole(document.body, 'checkbox', { name: 'Mute' }), { target: { checked: true } }));
         expect(onEditRoute).toHaveBeenCalledWith('route-1', 'gainDb', -6);
         expect(onEditRoute).toHaveBeenCalledWith('route-1', 'mute', true);

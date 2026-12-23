@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import GainInput from './GainInput';
 import RoutingHelp from './RoutingHelp';
 import { createPortal } from 'react-dom';
 import { ReactFlow, ReactFlowProvider, Background, MarkerType, MiniMap, useNodesState, useReactFlow, useUpdateNodeInternals } from '@xyflow/react';
@@ -1065,9 +1066,8 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
             </div>
             {connectionDialogOpen !== 'appearance' && <><div className="route-audio-editor">
                 <label>Gain (dB)
-                    <input className="route-gain-input" type="number" min="-120" max="24" step="0.1"
-                        disabled={disabled} value={selectedRoute.gainDb ?? 0}
-                        onChange={event => onEditRoute(selectedRoute.id, 'gainDb', Number(event.target.value))} />
+                    <GainInput key={selectedRoute.id} className="route-gain-input" disabled={disabled} value={selectedRoute.gainDb ?? 0}
+                        onCommit={gainDb => onEditRoute(selectedRoute.id, 'gainDb', gainDb)} />
                 </label>
                 <label className="route-mute-label"><input className="route-mute-input" type="checkbox"
                     disabled={disabled} checked={!!selectedRoute.mute}

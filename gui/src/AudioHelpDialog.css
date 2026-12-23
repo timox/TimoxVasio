@@ -40,7 +40,7 @@
 .audio-help-content p { margin: var(--space-2) 0 var(--space-3); color: var(--text-secondary); }
 .audio-help-content .audio-help-intro { margin-top: 0; color: var(--text-primary); }
 .audio-help-content section + section { margin-top: var(--space-6); }
-.audio-help-content h3 { margin: 0 0 var(--space-2); font-size: var(--text-card-title); font-weight: var(--weight-badge); color: var(--text-primary); }
+.audio-help-content h3 { margin: 0 0 var(--space-2); font-size: var(--text-card-title); font-weight: var(--weight-title); color: var(--text-primary); }
 .audio-adhesion-diagram { margin: var(--space-4) 0 var(--space-22); padding: var(--space-3); border: var(--length-1) solid var(--border-subtle); border-radius: var(--radius-card); background: var(--surface-inset); }
 .audio-adhesion-diagram svg { display: block; width: 100%; height: auto; font-family: var(--font-sans); }
 .audio-adhesion-diagram figcaption { max-width: var(--length-80-ch); margin-top: var(--space-2); color: var(--text-secondary); font-size: var(--text-caption); }
