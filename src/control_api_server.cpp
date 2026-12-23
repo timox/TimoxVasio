@@ -865,10 +865,16 @@ struct ControlApiServer::Impl {
         using Clock = std::chrono::steady_clock;
         auto nextMeters = Clock::now();
         auto nextCorrelation = nextMeters;
+        bool metersEnabled = false;
         std::unique_lock<std::mutex> lock(triggerMutex);
         for (;;) {
             lock.unlock();
             const bool meters = anyWants({"audio.meter", "clients.activity", "audio.performance"});
+            // The audio callback copies blocks for the meters only while a client receives them.
+            if (const bool wanted = anyWants({"audio.meter"}); wanted != metersEnabled) {
+                controller.SetMetersEnabled(wanted);
+                metersEnabled = wanted;
+            }
             bool correlating = false;
             { std::lock_guard<std::mutex> selectionLock(correlationMutex); correlating = correlationSelection.has_value(); }
             const bool correlation = correlating && anyWants({"audio.correlation"});
@@ -2934,6 +2940,7 @@ struct ControlApiServer::Impl {
                     }
                     connections.push_back(connection);
                 }
+                Trigger(); // The dispatcher starts the measurements this connection subscribes to.
                 while (websocket.is_open()) {
                     std::string message;
                     const auto result = websocket.read(message);

@@ -46,6 +46,8 @@ static void Transfer() {
     for (unsigned n=0; n<16; ++n) { input[2*n]=0.5f; input[2*n+1]=0.75f; }
     const auto captureOwners = capture.use_count(), renderOwners = render.use_count();
     Require(capture->WriteCaptureInterleaved(input, 16, 32)==16, "prime capture");
+    const auto tap = runtime->CreateMeterTap();
+    runtime->AttachMeterTap(tap);
     allocations=0; tracking=true;
     runtime->Process(nullptr, nullptr, 16, true);
     tracking=false;
@@ -53,7 +55,7 @@ static void Transfer() {
         "callback allocates or changes shared ownership");
     Require(render->ReadRenderInterleaved(output,16,32)==16, "render output missing");
     for (unsigned n=0; n<16; ++n) Require(output[2*n]==0 && Near(output[2*n+1],0.25f), "gain/mute/channel routing");
-    const auto meters = runtime->ReadMeters();
+    const auto meters = MeterAnalyzer().Read({tap});
     const auto meter = std::find_if(meters.begin(),meters.end(),[](const auto& m){ return m.endpointId=="wasapi:render:output:2"; });
     Require(meter!=meters.end() && Near(meter->peakLinear,0.25f), "WASAPI meter absent");
     for (unsigned block=1; block<16; ++block) {
@@ -164,6 +166,8 @@ static void ApplicationDirections() {
     }
     Require(capture->WriteCaptureInterleaved(nativeCapture, frames, frames * 2) == frames, "queue capture for application");
     Require(mapping->WriteClientOutput(applicationOutput, frames), "queue actual application output transport");
+    const auto tap = runtime->CreateMeterTap();
+    runtime->AttachMeterTap(tap);
     allocations = 0; tracking = true;
     runtime->Process(nullptr, nullptr, frames, true);
     tracking = false;
@@ -176,7 +180,7 @@ static void ApplicationDirections() {
         Require(Near(nativeRender[n * 2], (0.4f + static_cast<float>(n) / 1000) * 0.5f) && nativeRender[n * 2 + 1] == 0,
             "application samples/gain/unrouted silence wrong in render");
     }
-    const auto meters = runtime->ReadMeters();
+    const auto meters = MeterAnalyzer().Read({tap});
     const auto captureMeter = std::find_if(meters.begin(), meters.end(), [](const auto& meter) {
         return meter.endpointId == "wasapi:capture:input:2";
     });

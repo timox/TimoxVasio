@@ -35,11 +35,12 @@ void Transfer(){
     generation->windowsRenderSource->WriteCaptureInterleaved(source,16,32);
     const float* inputs[]={physicalIn};float* outputs[]={physicalOut};
     const auto owners=generation.use_count(),sourceOwners=generation->windowsRenderSource.use_count();
+    const auto tap=runtime->CreateMeterTap();runtime->AttachMeterTap(tap);
     tracking=true;allocations=0;runtime->Process(inputs,outputs,16,true);tracking=false;
     Check(!allocations && generation.use_count()==owners && generation->windowsRenderSource.use_count()==sourceOwners,"callback allocates or changes ownership");
     Check(generation->windowsCaptureDestination->ReadRenderInterleaved(rendered,16,32)==16,"native output absent");
     for(unsigned n=0;n<16;++n)Check(Near(physicalOut[n],0.25f)&&rendered[2*n]==0&&Near(rendered[2*n+1],0.325f),"native gains/mix/mute/directions");
-    const auto meters=runtime->ReadMeters();bool sourceMeter=false,destMeter=false;
+    const auto meters=MeterAnalyzer().Read({tap});bool sourceMeter=false,destMeter=false;
     for(const auto& meter:meters){if(meter.endpointId=="native:windows:input:1")sourceMeter=Near(meter.peakLinear,0.5f);if(meter.endpointId=="native:windows:output:2")destMeter=Near(meter.peakLinear,0.325f);}
     Check(sourceMeter&&destMeter,"native source/destination meters");
     for(float& value:physicalIn)value=0;
@@ -110,7 +111,7 @@ void ExplicitRoutesAndPriming(){
     generation->windowsRenderSource->WriteCaptureInterleaved(data,16,32);runtime->Process(nullptr,nullptr,16);
     generation->windowsCaptureDestination->ReadRenderInterleaved(out,16,32);
     for(float value:out)Check(value==0,"native route was created automatically");
-    Check(runtime->ReadMeters().empty(),"unrouted native endpoints acquired meters");
+    Check(runtime->CreateMeterTap()->Ports().empty(),"unrouted native endpoints acquired meters");
     runtime.reset();generation=Generation(2,1);
     generation->windowsRenderSource->BeginCapturePriming();auto layout=Layout(generation);
     layout.routes={{"explicit","native:windows:input:1","native:windows:output:1",0,false}};

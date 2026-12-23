@@ -328,6 +328,7 @@ void AudioController::StopPhysicalRuntime() noexcept {
     if (physicalHost_) physicalHost_->stop();
     callbackSlot_.WaitForQuiescence();
     retiredRecording_.reset();
+    ClearMeters();
     runtime_.reset();
     if(nativeManager_)nativeManager_->StopAfterQuiescence(NativeAudioManager::Clock::now());
     nativeManager_.reset();
@@ -383,11 +384,13 @@ bool AudioController::TryHotSwapRoutes(const std::vector<AudioRoute>& routes,
     for (const auto& client : clients)
         if (client.mapping) client.mapping->SetStageMeasurementsEnabled(measurementsEnabled);
 
+    AttachMetersOnWorker(*replacement);
     auto retired = std::move(runtime_);
     runtime_ = std::move(replacement);
     callbackSlot_.Publish(runtime_.get());
     nativePublishedEpoch_=nativeEpoch;
     callbackSlot_.WaitForQuiescence();
+    PublishMetersOnWorker();
     retired.reset();
     wasapiManager_=manager;
     acknowledgePublishedGenerations(clients, *current.sampleRate, *current.bufferFrames);
@@ -644,9 +647,10 @@ std::optional<AudioControllerResult> AudioController::ApplyPreparedLive(
     replacement->SetStageMeasurementsEnabled(ReadPerformanceMeasurements().enabled);
     if(durable && !configurationStore_.Save(*durable,error))return AudioControllerResult{false,error};
     ResetPerformanceMeasurementsWindow();
+    AttachMetersOnWorker(*replacement);
     auto retired=std::move(runtime_);runtime_=std::move(replacement);
     callbackSlot_.Publish(runtime_.get());nativePublishedEpoch_=nativeEpoch;
-    callbackSlot_.WaitForQuiescence();retired.reset();
+    callbackSlot_.WaitForQuiescence();PublishMetersOnWorker();retired.reset();
     wasapiManager_=std::move(candidate);
     acknowledgePublishedGenerations(clients,*current.sampleRate,*current.bufferFrames);
     SetStatus(updated);
@@ -665,10 +669,56 @@ std::vector<AudioControllerSnapshot> AudioController::EventsSince(std::uint64_t 
     return result;
 }
 
+void AudioController::AttachMetersOnWorker(AudioRoutingRuntime& runtime) noexcept {
+    if (!metersEnabled_.load()) return;
+    try { runtime.AttachMeterTap(runtime.CreateMeterTap()); }
+    catch (const std::exception& exception) { Log(true, std::string("Level meters unavailable: ") + exception.what()); }
+}
+
+void AudioController::PublishMetersOnWorker() noexcept {
+    if (!runtime_ || !runtime_->AttachedMeterTap()) { ClearMeters(); return; }
+    std::lock_guard<std::mutex> lock(meterTapsMutex_);
+    try {
+        // Retired taps wait for the reader; a stalled reader must not accumulate them.
+        if (meterTaps_.size() > 3) meterTaps_.erase(meterTaps_.begin());
+        meterTaps_.push_back(runtime_->AttachedMeterTap());
+    } catch (...) { meterTaps_.clear(); }
+}
+
+void AudioController::ClearMeters() noexcept {
+    std::lock_guard<std::mutex> lock(meterTapsMutex_);
+    meterTaps_.clear();
+}
+
+void AudioController::SetMetersEnabled(bool enabled) {
+    metersEnabled_.store(enabled);
+    {
+        std::lock_guard<std::mutex> lock(queueMutex_);
+        if (!accepting_) return; // The next runtime reads metersEnabled_.
+        queue_.emplace_back([this] {
+            const bool wanted = metersEnabled_.load();
+            if (!runtime_ || wanted == static_cast<bool>(runtime_->AttachedMeterTap())) return;
+            if (wanted) AttachMetersOnWorker(*runtime_);
+            else {
+                const auto retired = runtime_->DetachMeterTap();
+                callbackSlot_.WaitForQuiescence();
+            }
+            PublishMetersOnWorker();
+        });
+    }
+    SetEvent(queueEvent_);
+}
+
 std::vector<AudioMeterSnapshot> AudioController::ReadMeters() {
-    return Invoke([this] {
-        return runtime_ ? runtime_->ReadMeters() : std::vector<AudioMeterSnapshot>{};
-    });
+    std::lock_guard<std::mutex> reading(meterAnalyzerMutex_);
+    std::vector<std::shared_ptr<MeterTap>> taps;
+    { std::lock_guard<std::mutex> lock(meterTapsMutex_); taps = meterTaps_; }
+    auto meters = meterAnalyzer_.Read(taps);
+    // Every tap but the last is retired and now drained.
+    std::lock_guard<std::mutex> lock(meterTapsMutex_);
+    for (std::size_t index = 0; index + 1 < taps.size(); ++index)
+        meterTaps_.erase(std::remove(meterTaps_.begin(), meterTaps_.end(), taps[index]), meterTaps_.end());
+    return meters;
 }
 
 AudioBufferHealthSnapshot AudioController::ReadBufferHealth() const {
@@ -2011,6 +2061,8 @@ AudioControllerResult AudioController::ApplyConfigurationCore(
         reservedOutputs.clear();
         for (long i = 0; i < capabilities.outputChannels; ++i) reservedOutputs.push_back(i);
     }
+    AttachMetersOnWorker(*runtime_);
+    PublishMetersOnWorker();
     callbackSlot_.Publish(runtime_.get());
     nativePublishedEpoch_=nativeEpoch;
     if (!physicalHost_->start(physicalBufferFrames, reservedInputs,

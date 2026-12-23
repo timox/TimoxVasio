@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio_meter.h"
+#include "meter_tap.h"
 #include "asio_buffer_health.h"
 #include "audio_configuration_store.h"
 #include "connection_churn.h"
@@ -262,6 +263,9 @@ public:
     ProfileApplyResult ApplyProfile(const ProfileApplyRequest& request, const ProfileRouteCheck& check);
     AudioControllerSnapshot Snapshot() const;
     std::vector<AudioControllerSnapshot> EventsSince(std::uint64_t revision) const;
+    // Copies the routed blocks out of the callback while enabled. Returns at once.
+    void SetMetersEnabled(bool enabled);
+    // Computes the levels on the calling thread; never waits for the controller worker.
     std::vector<AudioMeterSnapshot> ReadMeters();
     // Closes the buffer-health and performance windows that are due, at read time.
     // Returns at once with the previous values when the worker is busy (e.g. in a driver call).
@@ -399,6 +403,15 @@ private:
     std::unique_ptr<AudioClockHost> physicalHost_;
     AudioClockSource hostClockSource_ = AudioClockSource::Asio;
     std::unique_ptr<AudioRoutingRuntime> runtime_;
+    std::atomic<bool> metersEnabled_{false};
+    std::mutex meterTapsMutex_;
+    std::vector<std::shared_ptr<MeterTap>> meterTaps_; // Oldest first; the last belongs to runtime_.
+    std::mutex meterAnalyzerMutex_;                    // Never taken by the worker.
+    MeterAnalyzer meterAnalyzer_;
+    // Before publication, then after the previous runtime is quiescent. Metering never fails audio.
+    void AttachMetersOnWorker(AudioRoutingRuntime& runtime) noexcept;
+    void PublishMetersOnWorker() noexcept;
+    void ClearMeters() noexcept;
     std::unique_ptr<AudioFileRecording> recording_;
     std::unique_ptr<AudioFileRecording> retiredRecording_;
     std::atomic<std::uint64_t> lastRecordingDroppedBlocks_{0};
