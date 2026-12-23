@@ -75,12 +75,10 @@ int wmain(int argc,wchar_t** argv) try {
     // The orchestrator supplies only the peer's opaque endpoints, obtained from confirmed API state.
     if(!std::getline(std::cin,command))throw std::runtime_error("missing cable declarations");
     report["cables"]=Json::parse(command);control.publish(report);
-    Sleep(100); // Control thread only, after a publication.
+    // The engine handles the messages of one socket in order: this reply means that the publication
+    // is applied or refused, however long the graph took. No delay to guess. The proof measures no correlation.
+    control.command("audio.correlation.stop");
     auto status=Control::publicationStatus(control.state(),report);
-    if(!status.at("published").get<bool>() && !status.contains("error")) {
-        Sleep(100);
-        status=Control::publicationStatus(control.state(),report);
-    }
     if(status.contains("error"))throw std::runtime_error(status.at("error").dump());
     if(!status.at("published").get<bool>())throw std::runtime_error("routing publication not confirmed by HTTP state");
     status["event"]="client.published";
