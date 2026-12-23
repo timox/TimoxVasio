@@ -689,6 +689,7 @@ void AudioController::PublishMetersOnWorker() noexcept {
 void AudioController::ClearMeters() noexcept {
     std::lock_guard<std::mutex> lock(meterTapsMutex_);
     meterTaps_.clear();
+    metersCleared_ = true;
 }
 
 void AudioController::SetMetersEnabled(bool enabled) {
@@ -713,7 +714,14 @@ void AudioController::SetMetersEnabled(bool enabled) {
 std::vector<AudioMeterSnapshot> AudioController::ReadMeters() {
     std::lock_guard<std::mutex> reading(meterAnalyzerMutex_);
     std::vector<std::shared_ptr<MeterTap>> taps;
-    { std::lock_guard<std::mutex> lock(meterTapsMutex_); taps = meterTaps_; }
+    bool cleared = false;
+    {
+        std::lock_guard<std::mutex> lock(meterTapsMutex_);
+        taps = meterTaps_;
+        cleared = std::exchange(metersCleared_, false);
+    }
+    // Nobody reads while the meters are off: the loudness window must not resume on old audio.
+    if (cleared) meterAnalyzer_.Reset();
     auto meters = meterAnalyzer_.Read(taps);
     // Every tap but the last is retired and now drained.
     std::lock_guard<std::mutex> lock(meterTapsMutex_);

@@ -412,6 +412,7 @@ private:
     std::vector<std::shared_ptr<MeterTap>> meterTaps_; // Oldest first; the last belongs to runtime_.
     std::mutex meterAnalyzerMutex_;                    // Never taken by the worker.
     MeterAnalyzer meterAnalyzer_;
+    bool metersCleared_ = false;                       // Guarded by meterTapsMutex_.
     // Before publication, then after the previous runtime is quiescent. Metering never fails audio.
     void AttachMeasurementsOnWorker(AudioRoutingRuntime& runtime) noexcept;
     void PublishMetersOnWorker() noexcept;

@@ -84,6 +84,21 @@ static void AbsentPortAndCounters() {
     Check(analyzer.Read({}).empty(), "meters without a graph");
 }
 
+static void SubscriberReturns() {
+    MeterAnalyzer analyzer;
+    Sine sine;
+    auto before = Tap({"a"});
+    for (std::uint32_t block = 0; block < 4 * kRate / kFrames; ++block) {
+        sine.Write(*before);
+        analyzer.Read({before});
+    }
+    Check(analyzer.Read({before}).front().shortTermLufsReady, "three seconds of audio give a loudness");
+    analyzer.Reset(); // What the controller does once the last subscriber has left.
+    auto after = Tap({"a"});
+    sine.Write(*after);
+    Check(!analyzer.Read({after}).front().shortTermLufsReady, "a returning subscriber sees the loudness of old audio");
+}
+
 static void LateReader() {
     auto tap = Tap({"a"});
     Sine sine;
@@ -127,6 +142,7 @@ static void Concurrent() {
 int main() {
     LoudnessAndRoutingChange();
     AbsentPortAndCounters();
+    SubscriberReturns();
     LateReader();
     Concurrent();
     if (!failures) std::puts("MeterTapTests passed");
