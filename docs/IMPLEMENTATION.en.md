@@ -2,7 +2,7 @@
 
 [Français](IMPLEMENTATION.md) | **English**
 
-This page covers the components, audio transport, clock and graph, then the status of each part of the code. For an overview, see the [README diagram](../README.en.md#how-audio-flows).
+This page covers the components, audio transport, clock and graph, then the status of each part of the code. For an overview, see the [README diagram](../README.en.md#audio-channel-routing).
 
 ## Components
 
