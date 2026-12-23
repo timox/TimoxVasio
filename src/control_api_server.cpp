@@ -677,9 +677,9 @@ struct ControlApiServer::Impl {
 
     // Event push. Producers (controller state, VASIO clients, PWAR client, commands,
     // connections) only call Trigger(). One dispatcher thread rebuilds what changed and
-    // sends it to each subscribed connection. The only timer is the measurement stream
-    // (meters, client activity, correlation): a signal level has no event. It runs only
-    // while a connection subscribes to it.
+    // sends it to each subscribed connection. Measurements are events too: the audio callback
+    // signals new levels (every half second of audio) and new correlation values. Without audio
+    // or without a subscriber, the dispatcher sleeps.
     struct Connection {
         std::uint64_t id = 0;
         httplib::ws::WebSocket* socket = nullptr;
@@ -702,6 +702,7 @@ struct ControlApiServer::Impl {
     std::mutex triggerMutex;
     std::condition_variable triggerChanged;
     bool triggered = false;
+    bool measured = false;
     bool dispatcherStopping = false;
     std::thread dispatcher;
 
@@ -819,6 +820,19 @@ struct ControlApiServer::Impl {
             }
         }
     }
+    void sendPerformance() {
+        if (!anyWants({"audio.performance"})) return;
+        const auto performance = performanceJson();
+        const auto key = performance.dump();
+        std::lock_guard<std::mutex> lock(connectionsMutex);
+        for (const auto& connection : connections) {
+            if (!connection->Wants("audio.performance")) continue;
+            auto& sent = connection->sent["audio.performance"];
+            if (sent == key) continue;
+            sent = key;
+            connection->Send(Json{{"event", "audio.performance"}, {"payload", performance}});
+        }
+    }
     void sendMeasurements(bool meters, bool correlation) {
         if (meters) {
             Json messages = Json::array();
@@ -830,22 +844,11 @@ struct ControlApiServer::Impl {
                     activity.push_back({{"pid", client["pid"]}, {"processCpuPercent", client["processCpuPercent"]},
                         {"processCpuWindowMs", client["processCpuWindowMs"]}, {"activity", client["activity"]}});
             const Json clientsActivity{{"event", "clients.activity"}, {"payload", {{"clients", std::move(activity)}}}};
-            // Measurement windows close every few seconds: sent when one changes.
-            Json performance;
-            if (anyWants({"audio.performance"})) performance = performanceJson();
-            const auto performanceKey = performance.is_null() ? std::string{} : performance.dump();
             const auto recording = recordingJson();
             std::lock_guard<std::mutex> lock(connectionsMutex);
             for (const auto& connection : connections) {
                 if (connection->Wants("audio.meter")) for (const auto& message : messages) connection->Send(message);
                 if (connection->Wants("clients.activity")) connection->Send(clientsActivity);
-                if (!performance.is_null() && connection->Wants("audio.performance")) {
-                    auto& sentPerformance = connection->sent["audio.performance"];
-                    if (sentPerformance != performanceKey) {
-                        sentPerformance = performanceKey;
-                        connection->Send(Json{{"event", "audio.performance"}, {"payload", performance}});
-                    }
-                }
                 // The recording overrun counter is a measurement too.
                 auto& sent = connection->sent["audio.recording.changed"];
                 if (recording.value("active", false) && connection->Wants("audio.recording.changed") &&
@@ -861,39 +864,41 @@ struct ControlApiServer::Impl {
             if (selection) broadcast("audio.correlation", correlationEvent(selection));
         }
     }
+    // The audio callback signalled new measurements.
+    PTP_WAIT measurementWait = nullptr;
+    static void CALLBACK measurementReady(PTP_CALLBACK_INSTANCE, void* context, PTP_WAIT wait, TP_WAIT_RESULT) {
+        auto* self = static_cast<Impl*>(context);
+        { std::lock_guard<std::mutex> lock(self->triggerMutex); self->measured = true; }
+        self->triggerChanged.notify_one();
+        SetThreadpoolWait(wait, self->controller.Measurements().event, nullptr);
+    }
     void dispatch() {
         using Clock = std::chrono::steady_clock;
-        auto nextMeters = Clock::now();
-        auto nextCorrelation = nextMeters;
         bool metersEnabled = false;
         std::unique_lock<std::mutex> lock(triggerMutex);
         for (;;) {
             lock.unlock();
-            const bool meters = anyWants({"audio.meter", "clients.activity", "audio.performance"});
-            // The audio callback copies blocks for the meters only while a client receives them.
+            // The audio callback copies blocks and signals only what a client receives.
             if (const bool wanted = anyWants({"audio.meter"}); wanted != metersEnabled) {
                 controller.SetMetersEnabled(wanted);
                 metersEnabled = wanted;
             }
             bool correlating = false;
             { std::lock_guard<std::mutex> selectionLock(correlationMutex); correlating = correlationSelection.has_value(); }
-            const bool correlation = correlating && anyWants({"audio.correlation"});
+            controller.Measurements().wanted.store(
+                (anyWants({"audio.meter", "clients.activity", "audio.performance"}) ? MeasurementSignal::Levels : 0u) |
+                (correlating && anyWants({"audio.correlation"}) ? MeasurementSignal::Correlation : 0u));
             // One-shot deadline: the instant the next dispute ends if nothing changes before. Each
             // change triggers the loop, which computes it again.
             const auto contestedEnd = controller.NextContestedEnd();
             lock.lock();
-            const auto woken = [this] { return triggered || dispatcherStopping; };
-            if (meters || correlation || contestedEnd) {
-                std::optional<Clock::time_point> deadline = contestedEnd;
-                if (meters) deadline = deadline ? (std::min)(*deadline, nextMeters) : nextMeters;
-                if (correlation) deadline = deadline ? (std::min)(*deadline, nextCorrelation) : nextCorrelation;
-                triggerChanged.wait_until(lock, *deadline, woken);
-            } else {
-                triggerChanged.wait(lock, woken);
-            }
+            const auto woken = [this] { return triggered || measured || dispatcherStopping; };
+            if (contestedEnd) triggerChanged.wait_until(lock, *contestedEnd, woken);
+            else triggerChanged.wait(lock, woken);
             if (dispatcherStopping) return;
             bool changed = triggered;
             triggered = false;
+            measured = false;
             lock.unlock();
             try {
                 if (contestedEnd && Clock::now() >= *contestedEnd) {
@@ -901,12 +906,10 @@ struct ControlApiServer::Impl {
                     changed = true;
                 }
                 if (changed) sendChanges();
-                const auto now = Clock::now();
-                const bool metersDue = meters && now >= nextMeters;
-                const bool correlationDue = correlation && now >= nextCorrelation;
-                if (metersDue) nextMeters = now + std::chrono::milliseconds(500);
-                if (correlationDue) nextCorrelation = now + std::chrono::milliseconds(100);
-                if (metersDue || correlationDue) sendMeasurements(metersDue, correlationDue);
+                const unsigned ready = controller.Measurements().Take();
+                if (ready) sendMeasurements((ready & MeasurementSignal::Levels) != 0,
+                    (ready & MeasurementSignal::Correlation) != 0);
+                if (changed || (ready & MeasurementSignal::Levels)) sendPerformance();
             } catch (const std::exception& exception) {
                 diagnostics.Write(EngineDiagnostics::Level::Error, "api", std::string("Event dispatch failed: ") + exception.what());
             }
@@ -1031,6 +1034,9 @@ struct ControlApiServer::Impl {
         }
 #endif
         dispatcher = std::thread([this] { dispatch(); });
+        measurementWait = CreateThreadpoolWait(measurementReady, this, nullptr);
+        if (measurementWait) SetThreadpoolWait(measurementWait, controller.Measurements().event, nullptr);
+        else diagnostics.Write(EngineDiagnostics::Level::Error, "api", "Level measurements cannot be delivered");
         controller.SetStatusListener([this] { Trigger(); });
         clients.SetChangeListener([this] { Trigger(); });
         pwarClient.SetChangeListener([this] { Trigger(); });
@@ -1059,6 +1065,15 @@ struct ControlApiServer::Impl {
             CloseThreadpoolWait(pending);
         }
 #endif
+        if (measurementWait) {
+            // Twice: a callback already running may have armed the wait again.
+            for (int pass = 0; pass < 2; ++pass) {
+                SetThreadpoolWait(measurementWait, nullptr, nullptr);
+                WaitForThreadpoolWaitCallbacks(measurementWait, TRUE);
+            }
+            CloseThreadpoolWait(measurementWait);
+            measurementWait = nullptr;
+        }
         controller.SetStatusListener({});
         clients.SetChangeListener({});
         pwarClient.SetChangeListener({});

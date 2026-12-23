@@ -810,6 +810,7 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
         if (!bridge.capture)
             bridge.io->WriteRenderBlock(bridge.renderPlanes.data(), frames, bridge.renderPlanes.size());
 
+    unsigned newMeasurements = 0;
     const auto correlationGeneration = correlationGeneration_.load(std::memory_order_acquire);
     if ((correlationGeneration & 1u) != 0) {
         correlationSamples_ = 0;
@@ -868,6 +869,7 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
                     std::memory_order_relaxed);
                 correlationHasSignal_.store(hasSignal, std::memory_order_relaxed);
                 correlationPublishedGeneration_.store(correlationGeneration, std::memory_order_release);
+                newMeasurements |= MeasurementSignal::Correlation;
                 correlationSamples_ = 0;
                 correlationSumLeft_ = correlationSumRight_ = 0.0;
                 correlationSumLeftSquared_ = correlationSumRightSquared_ = correlationSumProduct_ = 0.0;
@@ -876,7 +878,9 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
             correlationSamples_ = 0;
             correlationSumLeft_ = correlationSumRight_ = 0.0;
             correlationSumLeftSquared_ = correlationSumRightSquared_ = correlationSumProduct_ = 0.0;
-            correlationHasSignal_.store(false, std::memory_order_relaxed);
+            if (correlationHasSignal_.exchange(false, std::memory_order_relaxed) ||
+                correlationPublishedGeneration_.load(std::memory_order_relaxed) != correlationGeneration)
+                newMeasurements |= MeasurementSignal::Correlation;
             correlationPublishedGeneration_.store(correlationGeneration, std::memory_order_release);
         }
     }
@@ -903,6 +907,14 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
         if (mapping.EngineAttached() && mapping.AudioEpoch() == mapping.PublishedAudioEpoch())
             mapping.PublishInputs(client.turn);
     }
+
+    measuredFrames_ += frames;
+    if (measuredFrames_ >= sampleRate_ / 2) {
+        measuredFrames_ = 0;
+        newMeasurements |= MeasurementSignal::Levels;
+    }
+    if (newMeasurements)
+        if (auto* signal = measurementSignal_.load(std::memory_order_acquire)) signal->Raise(newMeasurements);
 }
 
 void AudioRoutingRuntime::SetStageMeasurementsEnabled(bool enabled) noexcept {

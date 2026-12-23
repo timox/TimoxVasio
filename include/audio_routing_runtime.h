@@ -2,6 +2,7 @@
 
 #include "audio_meter.h"
 #include "meter_tap.h"
+#include "measurement_signal.h"
 #include "physical_asio_host.h"
 #include "routing_graph.h"
 #include "signal_quality.h"
@@ -72,6 +73,8 @@ public:
     void AttachMeterTap(std::shared_ptr<MeterTap> tap) noexcept;
     std::shared_ptr<MeterTap> DetachMeterTap() noexcept;
     const std::shared_ptr<MeterTap>& AttachedMeterTap() const noexcept { return meterTapOwner_; }
+    // Raised by the callback: levels every half second of audio, correlation at each new value.
+    void SetMeasurementSignal(MeasurementSignal* signal) noexcept { measurementSignal_.store(signal, std::memory_order_release); }
     std::shared_ptr<const SignalQuality> Quality(const QualityRequest& request);
     bool StartTestSignal() noexcept;
     void StopTestSignal() noexcept;
@@ -168,6 +171,8 @@ private:
     std::vector<MeterBinding> meterBindings_;
     std::shared_ptr<MeterTap> meterTapOwner_;
     std::atomic<MeterTap*> meterTap_{nullptr};
+    std::atomic<MeasurementSignal*> measurementSignal_{nullptr};
+    std::uint32_t measuredFrames_ = 0; // Audio callback only.
     std::atomic<std::size_t> correlationLeftIndex_{static_cast<std::size_t>(-1)};
     std::atomic<std::size_t> correlationRightIndex_{static_cast<std::size_t>(-1)};
     std::atomic<class SpscAudioRing*> recordingRing_{nullptr};

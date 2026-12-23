@@ -192,7 +192,7 @@ Events are pushed when the state changes, never resent unchanged. A reply carrie
 | --- | --- |
 | `engine.status` | Complete `state`, `physicalDriverId`, `sampleRate`, `bufferFrames`, `lastError` |
 | `devices.changed` | `physicalDrivers` and `virtualDrivers` inventories matching `/api/v1/drivers`, sent when their structure changes (client, channels, ASIO driver installed or removed) |
-| `clients.activity` | Measurement about every 500 ms: `clients[]` with `pid`, `processCpuPercent`, `processCpuWindowMs`, `activity` |
+| `clients.activity` | Measurement for each half second of processed audio: `clients[]` with `pid`, `processCpuPercent`, `processCpuWindowMs`, `activity` |
 | `audio.performance` | Measurement: `bufferHealth` and `performanceMeasurements`, as in the state, sent when a window changes |
 | `pwar.client.status` | PWAR client status |
 | `client.routing.changed` | `clientRoutingsRevision` and the complete `clientRoutings` list, once per change |
@@ -204,7 +204,7 @@ Events are pushed when the state changes, never resent unchanged. A reply carrie
 | `audio.stereoPairs.changed` | `{ "stereoPairs": [...] }`, complete list of open and routed L/R pairs |
 | `audio.correlation` | `stereoPairId`, L/R IDs, coefficient in `[-1, 1]` or `null`, and `state` (`measuring`, `no_signal`, `stopped`) |
 
-Meter events for routed endpoints are emitted every 500 ms. This API publication cadence is independent of display refresh and the LUFS window. `peakDbfs` describes the latest audio block's peak. `shortTermLufs` is BS.1770 K-weighted short-term loudness over a rolling 3-second window; once the window is full, its value is refreshed as signal data arrives. It is `null` during initial fill. `lufsWindowSeconds` reports the window duration. Virtual endpoints report cumulative counters for the corresponding client-ring direction; physical endpoint counters are zero. Events do not carry audio. The real-time callback only copies blocks, and only while a client subscribes to `audio.meter`. The server computes and publishes the measurements on its own thread. A routing change keeps the LUFS window of endpoints that stay connected.
+Meter events for routed endpoints are emitted for each half second of processed audio. The callback signals the measurement: without audio or a subscriber, nothing wakes up. This API publication cadence is independent of display refresh and the LUFS window. `peakDbfs` describes the latest audio block's peak. `shortTermLufs` is BS.1770 K-weighted short-term loudness over a rolling 3-second window; once the window is full, its value is refreshed as signal data arrives. It is `null` during initial fill. `lufsWindowSeconds` reports the window duration. Virtual endpoints report cumulative counters for the corresponding client-ring direction; physical endpoint counters are zero. Events do not carry audio. The real-time callback only copies blocks, and only while a client subscribes to `audio.meter`. The server computes and publishes the measurements on its own thread. A routing change keeps the LUFS window of endpoints that stay connected.
 
 Correlation compares synchronous samples of two client outputs in 100 ms windows, computing a mean-centered, normalized zero-lag coefficient at 10 Hz. Below `-90` dBFS RMS on either channel, `correlation` is `null` and `state` is `no_signal`. Zero means weak correlation, not silence. The coefficient is broadband coherence, not a phase angle in degrees. PCM samples remain in the native callback and never enter the API.
 
