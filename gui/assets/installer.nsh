@@ -180,12 +180,12 @@
 !macro customInstall
   ; NSIS itself is 32-bit. Write the native ASIO and COM keys explicitly.
   SetRegView 64
-  CreateDirectory "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.9"
-  SetOutPath "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.9"
+  CreateDirectory "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.10"
+  SetOutPath "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.10"
   ; A byte-identical DLL can stay loaded by audio hosts during a GUI upgrade.
   InitPluginsDir
   File /oname=$PLUGINSDIR\TimoxWindows.exe "${PROJECT_DIR}\native\build\Release\TimoxWindows.exe"
-  nsExec::ExecToStack /TIMEOUT=15000 '"$PLUGINSDIR\TimoxWindows.exe" check-driver "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.9\TimoxVasio.dll" "${TIMOX_DRIVER_SHA256}"'
+  nsExec::ExecToStack /TIMEOUT=15000 '"$PLUGINSDIR\TimoxWindows.exe" check-driver "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.10\TimoxVasio.dll" "${TIMOX_DRIVER_SHA256}"'
   Pop $R0
   Pop $R1
   ${If} $R0 != 0
@@ -201,10 +201,12 @@
   ${EndIf}
   SetOutPath "$INSTDIR"
   SetOverwrite on
-  ; Driver 1.2.7 of an earlier 1.3 install: removed once the 1.2.9 registration replaces it.
+  ; Older drivers: removed once the 1.2.10 registration replaces them.
   ; A host still holding it open keeps the file until its next restart.
   Delete "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.7\TimoxVasio.dll"
   RMDir "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.7"
+  Delete "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.9\TimoxVasio.dll"
+  RMDir "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.9"
 
   DeleteRegKey HKLM "SOFTWARE\ASIO\VASIO1"
   DeleteRegKey HKLM "SOFTWARE\ASIO\VASIO2"
@@ -220,7 +222,7 @@
   WriteRegStr HKLM "SOFTWARE\ASIO\TimoxVasio" "CLSID" "{A4D39126-78CB-4D89-9E0A-54494D4F5856}"
   WriteRegStr HKLM "SOFTWARE\ASIO\TimoxVasio" "Description" "TimoxVasio"
   WriteRegStr HKLM "SOFTWARE\Classes\CLSID\{A4D39126-78CB-4D89-9E0A-54494D4F5856}" "" "TimoxVasio"
-  WriteRegStr HKLM "SOFTWARE\Classes\CLSID\{A4D39126-78CB-4D89-9E0A-54494D4F5856}\InprocServer32" "" "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.9\TimoxVasio.dll"
+  WriteRegStr HKLM "SOFTWARE\Classes\CLSID\{A4D39126-78CB-4D89-9E0A-54494D4F5856}\InprocServer32" "" "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.10\TimoxVasio.dll"
   WriteRegStr HKLM "SOFTWARE\Classes\CLSID\{A4D39126-78CB-4D89-9E0A-54494D4F5856}\InprocServer32" "ThreadingModel" "Apartment"
   ${If} ${Errors}
     ${IfNot} ${Silent}
@@ -340,12 +342,12 @@
   ${IfNot} ${isUpdated}
     SetRegView 64
     ReadRegStr $R0 HKLM "SOFTWARE\Classes\CLSID\{A4D39126-78CB-4D89-9E0A-54494D4F5856}\InprocServer32" ""
-    ${If} $R0 == "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.9\TimoxVasio.dll"
+    ${If} $R0 == "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.10\TimoxVasio.dll"
       DeleteRegKey HKLM "SOFTWARE\ASIO\TimoxVasio"
       DeleteRegKey HKLM "SOFTWARE\Classes\CLSID\{A4D39126-78CB-4D89-9E0A-54494D4F5856}"
     ${EndIf}
-    Delete "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.9\TimoxVasio.dll"
-    RMDir "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.9"
+    Delete "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.10\TimoxVasio.dll"
+    RMDir "$PROGRAMFILES64\Steinberg\VirtualASIO\1.2.10"
     ; TimoxVasio is a TimoxVSSC component; remove its legacy launcher shortcut too.
     SetShellVarContext all
     Delete "$SMPROGRAMS\Timox VASIO Control.lnk"

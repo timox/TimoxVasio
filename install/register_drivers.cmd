@@ -6,7 +6,7 @@ set "asio=HKLM\SOFTWARE\ASIO"
 set "com=HKLM\SOFTWARE\Classes\CLSID"
 set "programs=%ProgramFiles%"
 if defined ProgramW6432 set "programs=%ProgramW6432%"
-set "dll=%programs%\Steinberg\VirtualASIO\1.2.9\TimoxVasio.dll"
+set "dll=%programs%\Steinberg\VirtualASIO\1.2.10\TimoxVasio.dll"
 if /i "%~1"=="list" goto list
 if /i "%~1"=="uninstall" goto uninstall
 if /i not "%~1"=="install" exit /b 2

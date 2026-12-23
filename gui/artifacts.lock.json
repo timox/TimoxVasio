@@ -6,10 +6,10 @@
       "path": "artifacts/driver/TimoxVasio.dll",
       "repository": "timox/TimoxVasio",
       "component": "driver",
-      "revision": "74fafc1ceda66319581683c0e6eeff2e8ac6cdc1",
-      "sha256": "e03c4b0f5730b5e287badcb130ac7dbde3fc324b13bdf2d394bacee2b135634b",
+      "revision": "7141d7ba4c6cc5e8d4b2e7f1d92800b64a5a7506",
+      "sha256": "3f50f5900be1e026cdf550f6305e94b7d5421c318db0cc72011271fc1c436415",
       "sourcePath": "build_driver_110/Release/TimoxVasio.dll",
-      "sizeBytes": 52736
+      "sizeBytes": 60416
     },
     {
       "path": "artifacts/backend/TimoxVirtualAsioEngine.exe",
@@ -78,20 +78,20 @@
   ],
   "release": {
     "channel": "stable",
-    "productVersion": "1.16.4",
-    "guiVersion": "1.16.4",
-    "status": "1.16.4-release",
+    "productVersion": "1.16.5",
+    "guiVersion": "1.16.5",
+    "status": "1.16.5-release",
     "driver": {
       "repository": "timox/TimoxVasio",
-      "version": "1.2.9",
-      "revision": "74fafc1ceda66319581683c0e6eeff2e8ac6cdc1",
+      "version": "1.2.10",
+      "revision": "7141d7ba4c6cc5e8d4b2e7f1d92800b64a5a7506",
       "bundled": true,
-      "sha256": "e03c4b0f5730b5e287badcb130ac7dbde3fc324b13bdf2d394bacee2b135634b"
+      "sha256": "3f50f5900be1e026cdf550f6305e94b7d5421c318db0cc72011271fc1c436415"
     },
     "engine": {
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "version": "1.16.4",
+      "version": "1.16.5",
       "revision": "74f2478338a76b97737909a27b9a07503b8bac52",
       "apiVersion": "2.0",
       "windowsMidiServices": true

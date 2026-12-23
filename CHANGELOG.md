@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.16.5
+
+Pilote ASIO 1.2.10. [Notes de version](docs/RELEASE_NOTES_v1.16.5.md).
+
+- **Gain d’une connexion** : taper `-12.5` n’applique plus +12,5 dB en cours de frappe. La valeur part à la validation.
+- **Audio** : les niveaux et le LUFS sont calculés hors du callback audio.
+- **Pilote** : il attend le signal du moteur au lieu de se réveiller toutes les 250 ms. Le moteur le prévient quand la fréquence ou le tampon change.
+- **MIDI** : les liens de sorties différentes suivent des voies séparées ; Auto-arrange réduit les croisements.
+- **Interface** : même apparence des listes, champs, onglets et en-têtes dans toutes les vues, en clair et en sombre.
+- **API** : événement `virtualSoundCard.changed`.
+
 ## [1.16.4](https://github.com/timox/TimoxVasio/releases/tag/v1.16.4)
 
 - Reconstruction de la 1.16.3 avec un nouveau numéro de version. Le code du moteur, du pilote et de l’interface est identique. [Notes de version](docs/RELEASE_NOTES_v1.16.4.md).

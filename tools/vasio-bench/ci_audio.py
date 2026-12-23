@@ -14,7 +14,7 @@ if os.getenv("RUNNER_ENVIRONMENT") != "github-hosted" or os.name != "nt":
 driver = Path("gui/artifacts/driver/TimoxVasio.dll").resolve()
 engine, = Path("app").rglob("TimoxVirtualAsioEngine.exe")
 for binary, expected in [
-    (driver, "e03c4b0f5730b5e287badcb130ac7dbde3fc324b13bdf2d394bacee2b135634b"),
+    (driver, "3f50f5900be1e026cdf550f6305e94b7d5421c318db0cc72011271fc1c436415"),
     (engine, "8e03cc4b31c80fce174700da08d2f25be0f5fbda8ad1bf148fe39b97f8e10153"),
 ]:
     if hashlib.sha256(binary.read_bytes()).hexdigest() != expected:
@@ -26,7 +26,7 @@ Path("results").mkdir()
 (folder / "configuration.json").write_text(json.dumps(dict(
     version=1, physicalDriverId=None, clockSource={"kind": "software"},
     sampleRate=48000, bufferFrames=256, routes=[])))
-installed = Path(os.environ["ProgramFiles"]) / "Steinberg/VirtualASIO/1.2.9"
+installed = Path(os.environ["ProgramFiles"]) / "Steinberg/VirtualASIO/1.2.10"
 installed.mkdir(parents=True)
 shutil.copy2(driver, installed)
 register = ["cmd.exe", "/d", "/c", "install\\register_drivers.cmd"]
