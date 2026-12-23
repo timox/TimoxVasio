@@ -1,7 +1,8 @@
 import React from 'react';
 import { BaseEdge, EdgeLabelRenderer, getBezierPath, getSmoothStepPath, getStraightPath, useStore } from '@xyflow/react';
 import { RoutingLinkIcon } from './RoutingHelp';
-import { getCircuitPath } from './patchbay-circuit';
+import { circuitPathFrom, getCircuitPath } from './patchbay-circuit';
+import { useCircuitTrack } from './CircuitTracks';
 import { readThemeNumber } from './theme/read-theme-token';
 import './RoutingEdge.css';
 
@@ -83,7 +84,10 @@ const CircuitRoutingLink = props => {
         [source, target, sourceX, sourceY, targetX, targetY, bounds, lane]);
     return <RoutingLinkDrawing {...props} circuitPath={circuitPath} />;
 };
-const RoutingEdge = props => props.data.outgoingStyle === 'circuit'
-    ? <CircuitRoutingLink {...props} /> : <RoutingLinkDrawing {...props} />;
+const RoutingEdge = props => {
+    const track = useCircuitTrack(props.id);
+    if (props.data.outgoingStyle !== 'circuit') return <RoutingLinkDrawing {...props} />;
+    return track ? <RoutingLinkDrawing {...props} circuitPath={circuitPathFrom(track)} /> : <CircuitRoutingLink {...props} />;
+};
 
 export default RoutingEdge;

@@ -986,7 +986,7 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
         const measured = new Map(getNodes().map(node => [node.id, node.measured]));
         const arranged = arrangePatchbayNodes(flowNodes.map(node => ({
             ...node, measured: measured.get(node.id) || { width: readThemeNumber('--length-320') },
-        })), flowEdges);
+        })), flowEdges, { followSignal: true });
         setLayout(current => ({ ...current, ...Object.fromEntries(arranged.map(node => [node.id, node.position])) }));
         setLayoutRevision(current => current + 1);
     };

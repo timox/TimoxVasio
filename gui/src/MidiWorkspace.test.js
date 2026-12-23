@@ -32,6 +32,7 @@ jest.mock('@xyflow/react', () => ({
     Handle: ({ id }) => <span data-handle={id} />,
     Position: { Left: 'left', Right: 'right' },
     useReactFlow: () => ({ fitView: () => {}, getNodes: () => globalThis.__midiFlow?.nodes || [] }),
+    useStore: selector => selector({ nodeLookup: new Map() }),
     useNodesState: nodes => {
         const [state, setState] = require('react').useState(nodes);
         return [state, setState, () => {}];

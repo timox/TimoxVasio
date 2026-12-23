@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { ReactFlow, Background, useNodesState, useReactFlow } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import RoutingEdge from './RoutingEdge';
+import { CircuitTracks } from './CircuitTracks';
 import { readThemeNumber } from './theme/read-theme-token';
 const MidiFlowNode = ({ data }) => data.render();
 const nodeTypes = { midi: MidiFlowNode };
@@ -34,7 +35,7 @@ export default function MidiGraphCanvas({ modelNodes, edges, layoutRevision, mon
             });
         });
     }, [modelNodes, setNodes, layoutRevision]);
-    return <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} defaultEdgeOptions={{ zIndex: 1 }}
+    return <CircuitTracks edges={edges}><ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} defaultEdgeOptions={{ zIndex: 1 }}
         fitView fitViewOptions={midiFitOptions} minZoom={0.45} maxZoom={2}
         panOnDrag zoomOnScroll={false} zoomOnPinch zoomOnDoubleClick={false}
         deleteKeyCode={null} selectionKeyCode={null} isValidConnection={isValidConnection}
@@ -46,5 +47,5 @@ export default function MidiGraphCanvas({ modelNodes, edges, layoutRevision, mon
         onEdgeContextMenu={(event, edge) => { event.preventDefault(); onEdgeContextMenu(event, edge.id); }}>
         <Background color="var(--routing-grid)" gap={readThemeNumber('--graph-grid-gap')} />
         <MidiFitView viewKey={modelNodes.length ? JSON.stringify([layoutRevision, monitorLayout, ...modelNodes.map(node => node.id)]) : ''} />
-    </ReactFlow>;
+    </ReactFlow></CircuitTracks>;
 }

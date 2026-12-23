@@ -51,27 +51,8 @@ export function placeNewBlocks(nodes, existing = new Map()) {
     });
 }
 
-// Signal chains flow left to right. Feedback cycles share a layer; independent
-// graphs get separate rectangles, packed into shelves instead of one tall pile.
-export const arrangePatchbayNodes = (nodes, edges = []) => {
-    if (!nodes.length) return [];
-    const byId = new Map(nodes.map(node => [node.id, node]));
-    const ids = [...byId.keys()].sort(compare);
-    const outgoing = new Map(ids.map(id => [id, new Set()]));
-    const incoming = new Map(ids.map(id => [id, new Set()]));
-    edges.forEach(({ source, target }) => {
-        if (source !== target && byId.has(source) && byId.has(target)) {
-            outgoing.get(source).add(target);
-            incoming.get(target).add(source);
-        }
-    });
-    const defaultWidth = patchbayNodeWidth();
-    const size = id => {
-        const node = byId.get(id);
-        return { width: positive(node.measured?.width, defaultWidth),
-            height: positive(node.measured?.height, positive(node.data?.layoutHeight, 150)) };
-    };
-    // Collapse strongly connected components before assigning directed ranks.
+// Strongly connected blocks share a column.
+const sharedRanks = (ids, outgoing) => {
     const index = new Map(), low = new Map(), stack = [], onStack = new Set(), sccOf = new Map(), sccs = [];
     let nextIndex = 0;
     const visit = id => {
@@ -97,6 +78,50 @@ export const arrangePatchbayNodes = (nodes, edges = []) => {
         return ranks.get(component);
     };
     sccs.forEach((_, component) => rank(component));
+    return id => rank(sccOf.get(id));
+};
+
+// Return links do not merge columns: the few links that go backwards are ignored.
+const signalRanks = (ids, outgoing, incoming) => {
+    const left = [], right = [], waiting = new Set(ids);
+    const degree = (id, links) => [...links.get(id)].filter(other => waiting.has(other)).length;
+    while (waiting.size) {
+        const candidates = [...waiting];
+        const sink = candidates.find(id => !degree(id, outgoing) && degree(id, incoming));
+        const next = sink ?? candidates.find(id => !degree(id, incoming)) ??
+            candidates.reduce((best, id) => degree(id, outgoing) - degree(id, incoming) >
+                degree(best, outgoing) - degree(best, incoming) ? id : best);
+        waiting.delete(next);
+        if (sink) right.unshift(next); else left.push(next);
+    }
+    const sequence = new Map([...left, ...right].map((id, i) => [id, i])), ranks = new Map();
+    [...sequence.keys()].forEach(id => ranks.set(id, Math.max(0, ...[...incoming.get(id)]
+        .filter(parent => sequence.get(parent) < sequence.get(id)).map(parent => ranks.get(parent) + 1))));
+    return id => ranks.get(id);
+};
+
+// Signal chains flow left to right. Feedback cycles share a layer, or
+// follow the signal with followSignal (MIDI, where most blocks both send and receive); independent
+// graphs get separate rectangles, packed into shelves instead of one tall pile.
+export const arrangePatchbayNodes = (nodes, edges = [], { followSignal = false } = {}) => {
+    if (!nodes.length) return [];
+    const byId = new Map(nodes.map(node => [node.id, node]));
+    const ids = [...byId.keys()].sort(compare);
+    const outgoing = new Map(ids.map(id => [id, new Set()]));
+    const incoming = new Map(ids.map(id => [id, new Set()]));
+    edges.forEach(({ source, target }) => {
+        if (source !== target && byId.has(source) && byId.has(target)) {
+            outgoing.get(source).add(target);
+            incoming.get(target).add(source);
+        }
+    });
+    const defaultWidth = patchbayNodeWidth();
+    const size = id => {
+        const node = byId.get(id);
+        return { width: positive(node.measured?.width, defaultWidth),
+            height: positive(node.measured?.height, positive(node.data?.layoutHeight, 150)) };
+    };
+    const rank = followSignal ? signalRanks(ids, outgoing, incoming) : sharedRanks(ids, outgoing);
 
     const seen = new Set(), groups = [];
     ids.forEach(root => {
@@ -110,7 +135,7 @@ export const arrangePatchbayNodes = (nodes, edges = []) => {
         }
         const layers = [];
         members.sort(compare).forEach(id => {
-            const level = rank(sccOf.get(id));
+            const level = rank(id);
             if (!layers[level]) layers[level] = [];
             layers[level].push(id);
         });
@@ -123,18 +148,43 @@ export const arrangePatchbayNodes = (nodes, edges = []) => {
                 const positions = new Map(layers.flatMap(layer => layer.map((id, i) => [id, i])));
                 const score = id => {
                     const neighbors = [...(forward ? incoming : outgoing).get(id)]
-                        .filter(other => rank(sccOf.get(other)) !== level);
+                        .filter(other => rank(other) !== level);
                     return neighbors.length ? neighbors.reduce((sum, other) => sum + positions.get(other), 0) / neighbors.length : positions.get(id);
                 };
                 layers[level].sort((a, b) => score(a) - score(b) || compare(a, b));
             });
+        }
+        // The averages above settle on near misses: swap neighbours while it removes crossings.
+        const links = members.flatMap(id => [...outgoing.get(id)].filter(other => rank(other) !== rank(id))
+            .map(other => rank(id) < rank(other) ? [id, other] : [other, id]));
+        const crossings = () => {
+            const height = new Map(layers.flatMap(layer => layer.map((id, i) => [id, i - (layer.length - 1) / 2])));
+            const at = ([from, to], level) => height.get(from) + (height.get(to) - height.get(from)) *
+                (level - rank(from)) / (rank(to) - rank(from));
+            let total = 0;
+            for (let i = 0; i < links.length; i++) for (let j = i + 1; j < links.length; j++) {
+                const start = Math.max(rank(links[i][0]), rank(links[j][0])), end = Math.min(rank(links[i][1]), rank(links[j][1]));
+                if (start < end && (at(links[i], start) - at(links[j], start)) * (at(links[i], end) - at(links[j], end)) < 0) total++;
+            }
+            return total;
+        };
+        let remaining = followSignal && links.length <= 80 ? 300 : 0, fewest = remaining ? crossings() : 0;
+        for (let improved = true; improved && fewest && remaining > 0;) {
+            improved = false;
+            for (const layer of layers) for (let i = 0; i + 1 < layer.length && remaining > 0; i++) {
+                remaining--;
+                [layer[i], layer[i + 1]] = [layer[i + 1], layer[i]];
+                const total = crossings();
+                if (total < fewest) { fewest = total; improved = true; }
+                else [layer[i], layer[i + 1]] = [layer[i + 1], layer[i]];
+            }
         }
         // Wide fan-outs and feedback groups also need spatial distribution:
         // wrap a large rank into lanes before positioning the next rank.
         const layouts = layers.map(layer => {
             const averageWidth = layer.reduce((sum, id) => sum + size(id).width, 0) / layer.length;
             const averageHeight = layer.reduce((sum, id) => sum + size(id).height, 0) / layer.length;
-            const lanes = layer.length < 4 ? 1 : Math.min(layer.length, Math.max(2, Math.ceil(Math.sqrt(layer.length * averageHeight * 1.7 / averageWidth))));
+            const lanes = layer.length < (followSignal ? 9 : 4) ? 1 : Math.min(layer.length, Math.max(2, Math.ceil(Math.sqrt(layer.length * averageHeight * 1.7 / averageWidth))));
             const widths = Array(lanes).fill(0), heights = Array(Math.ceil(layer.length / lanes)).fill(0);
             layer.forEach((id, i) => {
                 widths[i % lanes] = Math.max(widths[i % lanes], size(id).width);
