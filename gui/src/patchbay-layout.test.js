@@ -102,3 +102,23 @@ test('a batch arriving on an empty graph stays close to the first block', () => 
     expect(arranged[0].position).toEqual(batch[0].position);
     expect(Math.max(...arranged.map(node => Math.abs(node.position.y)))).toBeLessThan(800);
 });
+
+test('a hub that sends to and receives from its neighbours keeps the signal direction', () => {
+    const nodes = ['controller', 'hub', 'synth', 'both'].map(id => block(id));
+    const edges = [cable('controller', 'hub'), cable('hub', 'synth'), cable('hub', 'both'), cable('both', 'hub')];
+    const arranged = arrangePatchbayNodes(nodes, edges, { followSignal: true });
+    const x = id => arranged.find(node => node.id === id).position.x;
+    expect(x('controller')).toBeLessThan(x('hub'));
+    expect(x('hub')).toBeLessThan(x('synth'));
+    expect(x('both')).not.toBe(x('hub'));
+    expectNoOverlap(arranged);
+    expect(arrangePatchbayNodes(arranged, edges, { followSignal: true })).toEqual(arranged);
+});
+
+test('blocks of neighbouring columns are ordered so that their links do not cross', () => {
+    const nodes = ['a', 'b', 'c', 'x', 'y', 'z'].map(id => block(id));
+    const arranged = arrangePatchbayNodes(nodes, [cable('a', 'z'), cable('b', 'y'), cable('c', 'x'), cable('a', 'y'), cable('b', 'x')], { followSignal: true });
+    const y = id => arranged.find(node => node.id === id).position.y;
+    expect(Math.sign(y('a') - y('b'))).toBe(Math.sign(y('z') - y('y')));
+    expect(Math.sign(y('b') - y('c'))).toBe(Math.sign(y('y') - y('x')));
+});
