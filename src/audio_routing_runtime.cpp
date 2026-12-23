@@ -507,7 +507,7 @@ bool AudioRoutingRuntime::SetCorrelationPair(const std::string& leftEndpointId,
 }
 
 bool AudioRoutingRuntime::SetRecordingEndpoints(const std::string& leftEndpointId,
-    const std::string& rightEndpointId, SpscAudioRing* ring) noexcept {
+    const std::string& rightEndpointId, SpscAudioRing* ring, HANDLE filled) noexcept {
     if (!ring) {
         recordingRing_.store(nullptr, std::memory_order_release);
         recordingLeftIndex_.store(static_cast<std::size_t>(-1), std::memory_order_relaxed);
@@ -522,6 +522,7 @@ bool AudioRoutingRuntime::SetRecordingEndpoints(const std::string& leftEndpointI
     if (left == static_cast<std::size_t>(-1) || right == static_cast<std::size_t>(-1) || left == right) return false;
     recordingLeftIndex_.store(left, std::memory_order_relaxed);
     recordingRightIndex_.store(right, std::memory_order_relaxed);
+    recordingFilled_.store(filled, std::memory_order_relaxed);
     recordingRing_.store(ring, std::memory_order_release);
     return true;
 }
@@ -893,7 +894,11 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
         const auto right = recordingRightIndex_.load(std::memory_order_relaxed);
         if (left < endpointCount_ && right < endpointCount_) {
             const float* channels[] = {blockOf(left), blockOf(right)};
-            if (channels[0] && channels[1]) recordingRing->WritePlanar(channels, frames);
+            if (channels[0] && channels[1]) {
+                recordingRing->WritePlanar(channels, frames);
+                const auto filled = recordingFilled_.load(std::memory_order_relaxed);
+                if (filled && recordingRing->Available() >= recordingRing->Capacity() / 10) SetEvent(filled);
+            }
         }
     }
     // Copy only: levels are computed by MeterAnalyzer, and nothing is copied without a subscriber.

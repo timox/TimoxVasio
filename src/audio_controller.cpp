@@ -39,18 +39,21 @@ public:
         file_ = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (file_ == INVALID_HANDLE_VALUE) throw std::runtime_error("Unable to create recording file without overwriting an existing file");
         WriteHeader();
-        if (failed_.load(std::memory_order_acquire)) { CloseHandle(file_); file_ = INVALID_HANDLE_VALUE; throw std::runtime_error("Unable to initialize WAV recording file"); }
+        if (!failed_.load(std::memory_order_acquire)) filled_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        if (!filled_) { CloseHandle(file_); file_ = INVALID_HANDLE_VALUE; throw std::runtime_error("Unable to initialize WAV recording file"); }
         try { worker_ = std::thread([this] { WriteLoop(); }); }
-        catch (...) { CloseHandle(file_); file_ = INVALID_HANDLE_VALUE; throw; }
+        catch (...) { CloseHandle(filled_); CloseHandle(file_); file_ = INVALID_HANDLE_VALUE; throw; }
     }
-    ~AudioFileRecording() { Stop(); }
+    ~AudioFileRecording() { Stop(); CloseHandle(filled_); }
     AudioFileRecording(const AudioFileRecording&) = delete;
     AudioFileRecording& operator=(const AudioFileRecording&) = delete;
     SpscAudioRing* Ring() noexcept { return &ring_; }
+    HANDLE Filled() const noexcept { return filled_; } // Set by the audio callback, see SetRecordingEndpoints.
     const std::string& LeftId() const noexcept { return leftId_; }
     const std::string& RightId() const noexcept { return rightId_; }
     void Stop() noexcept {
         running_.store(false, std::memory_order_release);
+        SetEvent(filled_);
         if (worker_.joinable()) worker_.join();
         if (file_ != INVALID_HANDLE_VALUE) {
             if (!CloseHandle(file_)) failed_.store(true, std::memory_order_release);
@@ -91,9 +94,15 @@ private:
     }
     void WriteLoop() noexcept {
         std::vector<float> buffer(8192);
-        while (running_.load(std::memory_order_acquire) || ring_.Available()) {
-            const auto frames = ring_.Read(buffer.data(), buffer.size() / 2);
-            if (!frames) { Sleep(2); continue; }
+        for (;;) {
+            // Read before the ring: once stopped, nothing is written any more and the rest is drained.
+            const bool running = running_.load(std::memory_order_acquire);
+            const auto frames = ring_.Available() ? ring_.Read(buffer.data(), buffer.size() / 2) : 0;
+            if (!frames) {
+                if (!running) break;
+                WaitForSingleObject(filled_, INFINITE);
+                continue;
+            }
             const auto bytes = frames * kBytesPerFrame;
             if (dataBytes_ > UINT32_MAX - kRiffOverhead - bytes) { failed_.store(true, std::memory_order_release); break; }
             DWORD written = 0; if (!WriteFile(file_, buffer.data(), static_cast<DWORD>(bytes), &written, nullptr) || written != bytes) { failed_.store(true, std::memory_order_release); break; }
@@ -106,6 +115,7 @@ private:
     SpscAudioRing ring_;
     std::uint32_t sampleRate_;
     HANDLE file_ = INVALID_HANDLE_VALUE;
+    HANDLE filled_ = nullptr;
     std::thread worker_;
     std::atomic<bool> running_{true}, failed_{false};
     std::uint64_t dataBytes_ = 0;
@@ -375,7 +385,7 @@ bool AudioController::TryHotSwapRoutes(const std::vector<AudioRoute>& routes,
             replacement->RoutedPhysicalOutputChannels().begin(),
             replacement->RoutedPhysicalOutputChannels().end()))
         return false;
-    if (recording_ && !replacement->SetRecordingEndpoints(recording_->LeftId(), recording_->RightId(), recording_->Ring()))
+    if (recording_ && !replacement->SetRecordingEndpoints(recording_->LeftId(), recording_->RightId(), recording_->Ring(), recording_->Filled()))
         return false;
 
     ResetPerformanceMeasurementsWindow();
@@ -1269,7 +1279,7 @@ AudioControllerResult AudioController::StartRecording(const std::string& leftEnd
                 callbackSlot_.Publish(runtime_.get());
             }
             auto recording = std::make_unique<AudioFileRecording>(leftEndpointId, rightEndpointId, filePath, *state.sampleRate);
-            if (!runtime_->SetRecordingEndpoints(leftEndpointId, rightEndpointId, recording->Ring()))
+            if (!runtime_->SetRecordingEndpoints(leftEndpointId, rightEndpointId, recording->Ring(), recording->Filled()))
                 return AudioControllerResult{false, "Recording endpoints are not active routed endpoints"};
             lastRecordingDroppedBlocks_.store(0, std::memory_order_relaxed);
             recording_ = std::move(recording);
