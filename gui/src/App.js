@@ -88,6 +88,11 @@ function MidiStartup({ capabilities = {}, about = false, onDiagnostic }) {
     </section>;
 }
 
+// The help button of a view: same place, same look everywhere. ContextHelp stays next to a field.
+function ViewHelp({ label, onOpen }) {
+    return <button className="workspace-help" type="button" aria-label={label} title={label} aria-haspopup="dialog" onClick={onOpen}>? <span>Help</span></button>;
+}
+
 const setupTabs = { asio: 'ASIO', clock: 'Clock', wasapi: 'WASAPI', diagnostic: 'Diagnostic' };
 const applicationProductName = process.env.REACT_APP_PRODUCT_NAME || 'TimoxVasio';
 function App() {
@@ -775,7 +780,7 @@ function App() {
                 <div className="workspace-heading"><h2>Recording</h2></div>
                 <AudioRecordingPanel apiState={apiState} engine={engine} onRefresh={refreshState} />
             </main> : activeView === 'analysis' ? <main className="main-content api-console">
-                <div className="workspace-heading"><h2>Analysis</h2><ContextHelp topic={analysisTab === 'help' ? 'analysis' : 'analysis-' + analysisTab} onOpen={setHelpTopic} label="Help with this analysis" /></div>
+                <div className="workspace-heading"><h2>Analysis</h2><ViewHelp label="Help with this analysis" onOpen={() => setHelpTopic(analysisTab === 'help' ? 'analysis' : 'analysis-' + analysisTab)} /></div>
                 <SectionTabs id="analysis" label="analysis topics" value={analysisTab} onChange={setAnalysisTab} tabs={[{"id":"timeline","label":"Timeline"},{"id":"transport","label":"Transport incidents"},{"id":"channels","label":"Channels"},{"id":"correlation","label":"Stereo correlation"},{"id":"quality","label":"Signal quality"},{"id":"help","label":"Help"}]} />
                 {analysisTab === 'quality' && <SignalQuality state={apiState} endpoints={endpointIndex} />}
                 <div className="subtopic-panel" hidden={['correlation', 'help', 'quality'].includes(analysisTab)}>
@@ -783,8 +788,9 @@ function App() {
                     virtualClients={virtualDriver?.clients || []} routes={apiState?.routes || []}
                     configuredRoutes={confirmedRoutes}
                     engine={engine} endpointIndex={endpointIndex} onClear={() => { setPerformanceHistory([]); setTransportHistory([]); }} />
-                </div><section className="section analysis-view" id="analysis-panel-correlation" role="tabpanel" aria-labelledby="analysis-tab-correlation" hidden={analysisTab !== 'correlation'}><h2>L/R stereo correlation</h2>
-                    <ContextHelp topic="analysis-correlation" onOpen={setHelpTopic} label="How to read stereo correlation" />
+                </div><section className="section analysis-view" id="analysis-panel-correlation" role="tabpanel" aria-labelledby="analysis-tab-correlation" hidden={analysisTab !== 'correlation'}>
+                    <div className="section-subject-heading"><h2>L/R stereo correlation</h2>
+                        <ContextHelp topic="analysis-correlation" onOpen={setHelpTopic} label="How to read stereo correlation" /></div>
                     <label className="field">L/R output pair
                         <select value={selectedStereoPairId} onChange={event => setSelectedStereoPairId(event.target.value)}>
                             <option value="">Select a routed pair</option>
@@ -803,7 +809,7 @@ function App() {
                 </section>
                 <section className="section topic-help" id="analysis-panel-help" role="tabpanel" aria-labelledby="analysis-tab-help" hidden={analysisTab !== 'help'}><AudioHelpContent topic="analysis" /></section>
             </main> : activeView === 'api' ? <main className="main-content api-console">
-                <div className="workspace-heading"><h2>API and Swagger</h2><ContextHelp topic={'api-' + (apiTab === 'help' ? 'console' : apiTab)} onOpen={setHelpTopic} label="Help with this API tool" /></div>
+                <div className="workspace-heading"><h2>API and Swagger</h2><ViewHelp label="Help with this API tool" onOpen={() => setHelpTopic('api-' + (apiTab === 'help' ? 'console' : apiTab))} /></div>
                 <SectionTabs id="api" label="api topics" value={apiTab} onChange={setApiTab} tabs={[{"id":"swagger","label":"Swagger"},{"id":"websocket","label":"WebSocket commands and events"},{"id":"console","label":"API console"},{"id":"help","label":"Help"}]} />
                 <section className="section swagger-topic" id="api-panel-swagger" role="tabpanel" aria-labelledby="api-tab-swagger" hidden={apiTab !== 'swagger'}><h2>HTTP reference</h2>
                     <p className="hint">OpenAPI specification bundled with the application. Schemas are included; no external service is loaded.</p>
@@ -854,7 +860,7 @@ function App() {
                 <section className="section topic-help" id="api-panel-help" role="tabpanel" aria-labelledby="api-tab-help" hidden={apiTab !== 'help'}><AudioHelpContent topic="api" /></section>
             </main> : activeView === 'performance' ? <main className="main-content api-console">
                 <div className="workspace-heading"><div><h2>Performance</h2><p>Live observations · {activeClockDriver}{sessions.active && ` · Recording session ${sessions.active.id}`}</p></div>
-                    <button className="workspace-help" type="button" onClick={() => setHelpTopic('performance-' + (performanceTab === 'help' ? 'callback' : performanceTab))}>? <span>Reading these measurements</span></button></div>
+                    <ViewHelp label="Help: Reading these measurements" onOpen={() => setHelpTopic('performance-' + (performanceTab === 'help' ? 'callback' : performanceTab))} /></div>
                 <SectionTabs id="performance" label="performance topics" value={performanceTab} onChange={setPerformanceTab} tabs={[{"id":"callback","label":"Audio callback"},{"id":"applications","label":"Applications"},{"id":"transport","label":"Transport"},{"id":"stages","label":"Stage measurements"},{"id":"sessions","label":"Sessions"},...(midiPatchbayAvailable ? [{ id: 'clocks', label: 'Audio & MIDI clocks' }] : []),{"id":"help","label":"Help"}]} />
                 {performanceTab === 'clocks' && (midiPatchbayAvailable ? <ClockDiagnostics /> : <p role="status">MIDI unavailable</p>)}
                 {performanceTab === 'sessions' && <PerformanceSessions sessions={sessions} stagesEnabled={measurements?.enabled} />}
@@ -982,6 +988,7 @@ function App() {
                 </section>
                 <section className="section topic-help" id="performance-panel-help" role="tabpanel" aria-labelledby="performance-tab-help" hidden={performanceTab !== 'help'}><AudioHelpContent topic="performance" /><details className="performance-guide"><summary>Buffer timing illustration</summary><BufferTimingDiagram sampleRate={engine?.sampleRate} bufferFrames={engine?.bufferFrames} /></details></section>
             </main> : activeView === 'diagnostics' ? <main className="main-content api-console">
+                <div className="workspace-heading"><h2>Logs</h2></div>
                 <section className="section diagnostics-view"><div className="section-heading"><div><h2>Engine logs</h2><p className="hint">Persistent logs: %LOCALAPPDATA%\TimoxVasio\logs\engine.log and ssl360.log</p></div>
                     <div className="diagnostics-actions"><label className="field">Log level<select value={diagnostics.level} onChange={event => setDiagnosticLevel(event.target.value)}><option value="info">Standard</option><option value="debug">Detailed</option></select></label>
                         <button type="button" onClick={refreshDiagnostics} disabled={diagnosticsLoading}>{diagnosticsLoading ? 'Refreshing…' : 'Refresh'}</button></div></div>
@@ -1048,7 +1055,7 @@ function App() {
 
                 {activeView === 'configuration' && <div className="workspace-heading"><div><h2>Audio setup</h2><p>Devices and master clock</p></div>
                     {!assistant.stage && <button type="button" disabled={!apiState} ref={assistant.launcher} onClick={assistant.open}>Setup assistant</button>}
-                    <button className="workspace-help" type="button" onClick={() => setHelpTopic(setupTab === 'wasapi' && wasapiTab === 'status' ? 'wasapi-status' : setupTab)} aria-label={'Help with ' + setupTabs[setupTab]}>? <span>Help</span></button></div>}
+                    <ViewHelp label={'Help with ' + setupTabs[setupTab]} onOpen={() => setHelpTopic(setupTab === 'wasapi' && wasapiTab === 'status' ? 'wasapi-status' : setupTab)} /></div>}
                 {activeView === 'configuration' && <SetupAssistant assistant={assistant} asioDrivers={asioDrivers}
                     selectedAsio={clockKind === 'asio' ? selectedPhysical : null}
                     locked={configurationLocked || !!hardwareTransfer} onWindows={openPrimaryBridge}
@@ -1144,7 +1151,7 @@ function App() {
                     <p className="hint">Set timing and access mode in <button type="button" onClick={() => setSetupTab('clock')}>Clock</button>.</p>
                     <div className="setup-heading"><div><h3>ASIO client channels</h3></div></div>
                     <p className="setup-description">Channels each ASIO application opens by default. A profile applied by hand can impose others.</p>
-                    {configuration?.defaultClientChannels && <div className="clock-settings">
+                    {configuration?.defaultClientChannels && <div className="clock-settings channel-settings">
                         {[['inputs', 'Default ASIO client inputs'], ['outputs', 'Default ASIO client outputs']].map(([field, label]) =>
                             <label className="field" key={field}>{label}<input aria-label={label} type="number" min="1" max="256" step="1"
                                 disabled={configurationLocked} value={configuration.defaultClientChannels[field]}

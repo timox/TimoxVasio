@@ -60,12 +60,12 @@
 .patchbay .patchbay-legend .line.muted { border-top-color: var(--line-muted-border-top-color); }
 
 /* Larger icons are scoped to graph block headers. */
-.patchbay .routing-type-badge { display: inline-flex; flex: 0 0 auto; align-items: center; gap: var(--spacing-5px); min-height: var(--length-28); padding: var(--spacing-2px) var(--spacing-6px); border: var(--length-1) solid currentColor; border-radius: var(--radius-control); color: var(--routing-process); background: var(--paint-paper); font-size: var(--text-badge); line-height: var(--leading-16); font-weight: var(--weight-badge-strong); white-space: nowrap; }
+.patchbay .routing-type-badge { display: inline-flex; flex: 0 0 auto; align-items: center; gap: var(--spacing-5px); min-height: var(--length-28); padding: var(--spacing-2px) var(--spacing-6px); border: var(--length-1) solid currentColor; border-radius: var(--radius-control); color: var(--routing-process); background: var(--surface-card); font-size: var(--text-badge); line-height: var(--leading-16); font-weight: var(--weight-badge-strong); white-space: nowrap; }
 .patchbay .routing-type-badge > svg:first-child { display: block; flex: 0 0 var(--length-18); width: var(--length-18); height: var(--length-18); }
 .patchbay .patchbay-interface-title .routing-type-badge > svg:first-child { flex-basis: var(--length-24); width: var(--length-24); height: var(--length-24); }
 .patchbay .routing-type-badge > span { margin: 0; color: inherit; font-size: inherit; }
 .patchbay .routing-flow-direction { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-badge) !important; letter-spacing: var(--tracking-point-01-em); }
-.patchbay .routing-flow-direction .audio-flow-icon { display: block; flex: 0 0 var(--length-20); width: var(--length-20); height: var(--length-20); padding: var(--spacing-1px); border-radius: var(--radius-3); background: var(--paint-paper); }
+.patchbay .routing-flow-direction .audio-flow-icon { display: block; flex: 0 0 var(--length-20); width: var(--length-20); height: var(--length-20); padding: var(--spacing-1px); border-radius: var(--radius-3); background: var(--surface-card); }
 .patchbay .patchbay-interface-title .routing-flow-direction .audio-flow-icon { flex-basis: var(--length-24); width: var(--length-24); height: var(--length-24); }
 .patchbay .routing-flow-direction.copy { color: var(--routing-flow-direction-copy-text); }
 .patchbay .routing-flow-direction.input { color: var(--routing-flow-direction-input-text); }
@@ -79,8 +79,8 @@
 .routing-view-tabs > button[aria-selected="true"] { background: var(--routing-view-tabs-fill); border-bottom-color: var(--accent); color: var(--text-primary); font-weight: var(--weight-title); }
 .routing-view-panel[hidden] { display: none !important; }
 .routing-help { max-width: var(--length-900); padding: var(--space-2) var(--space-1) var(--space-5); color: var(--routing-text); }
-.routing-help h3 { margin: 0 0 var(--space-3); font-size: var(--font-size-18); }
-.routing-help h4 { margin: var(--space-6) 0 var(--space-3); font-size: var(--font-size-15); }
+.routing-help h3 { margin: 0 0 var(--space-3); font-size: var(--text-section-title); }
+.routing-help h4 { margin: var(--space-6) 0 var(--space-3); font-size: var(--text-card-title); }
 .routing-help p { max-width: var(--length-76-ch); line-height: var(--leading-1point-6); margin: var(--space-10) 0; }
 .routing-help-types, .routing-help-cables { display: grid; grid-template-columns: var(--length-130) minmax(0, 1fr); gap: var(--space-3) var(--space-5); align-items: start; }
 .routing-help dt { display: flex; align-items: center; gap: var(--space-10); min-height: var(--length-25); font-weight: var(--weight-title); }
