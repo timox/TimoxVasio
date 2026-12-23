@@ -576,7 +576,7 @@
             ]
           },
           "commands": ["engine.start", "engine.stop", "configuration.apply", "audio.correlation.start", "audio.correlation.stop", "wasapi.output.test", "audio.testSignal.start", "audio.testSignal.stop", "audio.quality", "audio.recording.start", "audio.recording.stop", "client.routing.prepare", "client.routing.publish", "client.port.rename", "asio.sync.set", "performance.measurements.set", "pwar.client.start", "pwar.client.stop"],
-          "events": ["engine.status", "devices.changed", "clients.activity", "audio.performance", "routes.changed", "routes.contested", "audio.meter", "audio.stereoPairs.changed", "audio.correlation", "audio.testSignal.changed", "audio.recording.changed", "client.routing.changed", "pwar.client.status", "connection.recovery.changed", "engine.error"]
+          "events": ["engine.status", "devices.changed", "clients.activity", "audio.performance", "routes.changed", "routes.contested", "audio.meter", "audio.stereoPairs.changed", "audio.correlation", "audio.testSignal.changed", "audio.recording.changed", "client.routing.changed", "pwar.client.status", "connection.recovery.changed", "virtualSoundCard.changed", "engine.error"]
         }
       }
     }

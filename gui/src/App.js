@@ -1556,6 +1556,9 @@ const engineStateLabel = state => engineStateLabels[state] || `Engine: ${state |
 
 const virtualSoundCardClient = {
     get: () => engineClient.getVirtualSoundCard(),
+    subscribe: listener => engineClient.supports('subscribeEvents')
+        ? engineClient.subscribeEvents(message => { if (message.event === 'virtualSoundCard.changed') listener(message.payload); })
+        : () => {},
     setEnabled: enabled => engineClient.setVirtualSoundCardEnabled(enabled)
 };
 

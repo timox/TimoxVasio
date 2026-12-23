@@ -742,6 +742,7 @@ struct ControlApiServer::Impl {
         add("client.routing.changed", Json{{"clientRoutingsRevision", routingsRevision},
             {"clientRoutings", clientRoutingsJson()}}, std::to_string(routingsRevision));
         add("connection.recovery.changed", Json{{"connectionRecoveryRevision", connectionRecoveryRevision.load()}});
+        add("virtualSoundCard.changed", virtualSoundCard.Snapshot());
         return result;
     }
     bool anyWants(std::initializer_list<const char*> names) {

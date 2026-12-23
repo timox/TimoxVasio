@@ -26,12 +26,13 @@ export default function NativeAudioDialog({ status, connected, onClose, cardClie
     useEffect(() => {
         if (!cardClient || !connected) return undefined;
         let live = true;
-        // The card attaches in the background and can be detached by Windows: refresh while the dialog is open.
-        const refresh = () => cardClient.get().then(value => { if (live) { setCard(value); setCardError(value?.error || ''); } })
+        // The card attaches in the background and can be detached by Windows: the engine announces each change.
+        let announced = false;
+        const show = value => { setCard(value); setCardError(value?.error || ''); };
+        const unsubscribe = cardClient.subscribe(value => { announced = true; show(value); });
+        cardClient.get().then(value => { if (live && !announced) show(value); })
             .catch(error => { if (live) setCardError(error.message); });
-        refresh();
-        const timer = setInterval(refresh, 2000);
-        return () => { live = false; clearInterval(timer); };
+        return () => { live = false; unsubscribe(); };
     }, [cardClient, connected]);
     const toggleCard = async () => {
         setCardBusy(true); setCardError('');

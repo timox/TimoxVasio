@@ -82,6 +82,7 @@ test('virtual sound card can be enabled from the dialog and reports attach error
     const root = createRoot(container);
     const cardClient = {
         get: jest.fn().mockResolvedValue({ enabled: false, state: 'disabled', error: '' }),
+        subscribe: () => () => {},
         setEnabled: jest.fn().mockResolvedValue({ enabled: true, state: 'failed', error: 'usbip-win2 is not installed' })
     };
     try {
@@ -98,21 +99,24 @@ test('virtual sound card can be enabled from the dialog and reports attach error
     } finally { await act(async () => root.unmount()); container.remove(); }
 });
 
-test('virtual sound card state refreshes while the dialog stays open', async () => {
-    jest.useFakeTimers();
+test('virtual sound card state follows the engine events while the dialog stays open', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const container = document.createElement('div');
     document.body.append(container);
     const root = createRoot(container);
+    let announce;
+    const unsubscribe = jest.fn();
     const cardClient = {
-        get: jest.fn().mockResolvedValueOnce({ enabled: true, state: 'starting', error: '' })
-            .mockResolvedValue({ enabled: true, state: 'attached', error: '' }),
+        get: jest.fn().mockResolvedValue({ enabled: true, state: 'starting', error: '' }),
+        subscribe: jest.fn(listener => { announce = listener; return unsubscribe; }),
         setEnabled: jest.fn()
     };
     try {
         await act(async () => root.render(<NativeAudioDialog status={running} connected onClose={() => {}} cardClient={cardClient} />));
         expect(container.ownerDocument.body.textContent).toContain('Connecting to Windows');
-        await act(async () => { jest.advanceTimersByTime(2000); });
+        await act(async () => announce({ enabled: true, state: 'attached', error: null }));
+        expect(cardClient.get).toHaveBeenCalledTimes(1);
         expect(container.ownerDocument.body.textContent).toContain('Connected to Windows');
-    } finally { await act(async () => root.unmount()); container.remove(); jest.useRealTimers(); }
+    } finally { await act(async () => root.unmount()); container.remove(); }
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
 });

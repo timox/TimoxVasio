@@ -2036,6 +2036,27 @@
         {
           "type": "object",
           "required": ["event", "payload"],
+          "description": "The state of the TimoxVasio Windows sound card changed. Same content as GET /api/v1/virtual-sound-card.",
+          "properties": {
+            "event": { "const": "virtualSoundCard.changed" },
+            "payload": {
+              "type": "object",
+              "required": ["enabled", "state", "error", "usbipPath", "port", "busId"],
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "state": { "enum": ["disabled", "starting", "attached", "detached", "failed"] },
+                "error": { "type": ["string", "null"] },
+                "usbipPath": { "type": ["string", "null"] },
+                "port": { "type": "integer" },
+                "busId": { "type": "string" }
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["event", "payload"],
           "description": "Sent once with state started when a pair of points becomes contested (see contestedConnections), not on each later alternation of the same episode, and once with state ended when it leaves contestedConnections, at the instant its window passes. The engine also writes the journal lines Connexion disput\u00e9e : <source> \u2192 <destination> (...) and Connexion disput\u00e9e termin\u00e9e : <source> \u2192 <destination>. Nothing is blocked.",
           "properties": {
             "event": { "const": "routes.contested" },

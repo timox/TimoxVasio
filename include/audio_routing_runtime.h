@@ -82,8 +82,9 @@ public:
     StageCounters ConsumeStageCounters() noexcept;
     bool SetCorrelationPair(const std::string& leftEndpointId,
                             const std::string& rightEndpointId) noexcept;
+    // The callback sets filled once a tenth of the ring waits for its reader.
     bool SetRecordingEndpoints(const std::string& leftEndpointId,
-        const std::string& rightEndpointId, class SpscAudioRing* ring) noexcept;
+        const std::string& rightEndpointId, class SpscAudioRing* ring, HANDLE filled = nullptr) noexcept;
     void StopCorrelation() noexcept;
     AudioCorrelationSnapshot ReadCorrelation() const noexcept;
     bool MatchesClientGenerations(const std::vector<VasioClientSnapshot>& clients) const noexcept;
@@ -176,6 +177,7 @@ private:
     std::atomic<std::size_t> correlationLeftIndex_{static_cast<std::size_t>(-1)};
     std::atomic<std::size_t> correlationRightIndex_{static_cast<std::size_t>(-1)};
     std::atomic<class SpscAudioRing*> recordingRing_{nullptr};
+    std::atomic<HANDLE> recordingFilled_{nullptr};
     std::atomic<std::size_t> recordingLeftIndex_{static_cast<std::size_t>(-1)};
     std::atomic<std::size_t> recordingRightIndex_{static_cast<std::size_t>(-1)};
     std::atomic<std::uint64_t> correlationGeneration_{0};

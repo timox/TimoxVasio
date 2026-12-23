@@ -291,6 +291,7 @@ Les événements sont poussés quand l’état change, jamais renvoyés à l’i
 | `audio.performance` | Mesure : `bufferHealth` et `performanceMeasurements`, comme dans l’état, envoyés quand une fenêtre change |
 | `pwar.client.status` | État du client PWAR |
 | `connection.recovery.changed` | `connectionRecoveryRevision` après une mise à jour enregistrée de `/api/v1/connection-recovery` ; relire par GET |
+| `virtualSoundCard.changed` | État complet de la carte son virtuelle, comme `GET /api/v1/virtual-sound-card`, à chaque changement |
 | `routes.changed` | Liste complète et confirmée `routes` |
 | `routes.contested` | Une paire de points vient d'être créée puis détruite au moins 3 fois en 10 s par au moins deux origines (entrée de `contestedConnections`) avec `state: "started"`, puis une fois avec `state: "ended"` quand la fenêtre passe ; rien n'est bloqué |
 | `audio.meter` | `endpointId`, `peakDbfs`, `shortTermLufs` (null pendant la mesure initiale de 3 s), `lufsWindowSeconds`, compteurs cumulatifs `underruns` et `overruns` |
