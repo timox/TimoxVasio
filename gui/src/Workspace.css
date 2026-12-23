@@ -89,6 +89,7 @@
     padding: var(--space-5);
     font-size: var(--text-control);
 }
+.setup-guide h3 { font-size: var(--text-card-title); font-weight: var(--weight-title); }
 .setup-guide h3, .setup-guide p, .setup-audition p { margin: 0 0 var(--space-3); }
 .setup-guide p, .setup-audition p { color: var(--text-secondary); line-height: var(--text-control-line); }
 .setup-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--space-4); }

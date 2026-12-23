@@ -751,6 +751,7 @@ function App() {
                     </button>)}
             </nav>
             {engineClient.ssl12ModuleInstalled && <main className="main-content" hidden={activeView !== 'ssl12'}>
+                <div className="workspace-heading"><h2>SSL 12</h2></div>
                 <Ssl12Workspace apiState={apiState} active={activeView === 'ssl12'} />
             </main>}
             {midiPatchbayAvailable ? <MidiWorkspace active={activeView === 'midi'} embedded
