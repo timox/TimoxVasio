@@ -262,6 +262,8 @@ button:hover:not(:disabled) { background: var(--button-fill-4); }
 .section-heading, .diagnostics-actions { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: var(--space-4); }
 .diagnostics-actions .field { min-width: var(--length-190); }
 .log-table-wrap { max-width: 100%; overflow: auto; margin-top: var(--space-18); border: var(--length-1) solid var(--line-subtle); border-radius: var(--radius-control); }
+.log-tail { max-height: 65vh; }
+.log-tail-state { display: flex; align-items: center; gap: var(--space-3); min-height: var(--control-height); margin-top: var(--space-2); }
 .log-table { width: 100%; border-collapse: collapse; text-align: left; }
 .log-table th, .log-table td { padding: var(--space-11) var(--space-3); border-bottom: var(--length-1) solid var(--log-table-border-bottom); vertical-align: top; }
 .log-table th { position: sticky; top: 0; background: var(--log-table-fill); color: var(--log-table-text); }

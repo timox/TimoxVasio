@@ -27,6 +27,7 @@ import ProfileSaveDialog, { graphProfileCandidates } from './ProfileSaveDialog';
 import ProfileApplyDialog from './ProfileApplyDialog';
 import ClientChannelsDialog from './ClientChannelsDialog';
 import DiagnosticTerminal from './DiagnosticTerminal';
+import LogTail from './LogTail';
 import SignalQuality from './SignalQuality';
 import AsioMode from './AsioMode';
 import BufferTimingDiagram from './BufferTimingDiagram';
@@ -158,9 +159,7 @@ function App() {
     }, [activeView, performanceTab, performanceClientPid]);
     const [apiTab, setApiTab] = useState('swagger');
     const [wasapiTab, setWasapiTab] = useState('devices');
-    const [diagnostics, setDiagnostics] = useState({ level: 'info', entries: [] });
     const [diagnosticsError, setDiagnosticsError] = useState('');
-    const [diagnosticsLoading, setDiagnosticsLoading] = useState(false);
     const [engineAction, setEngineAction] = useState('');
     const [consoleMode, setConsoleMode] = useState('websocket');
     const [consoleCommand, setConsoleCommand] = useState('engine.start');
@@ -202,19 +201,6 @@ function App() {
             dialog.querySelector('button')?.focus();
         } else if (!consoleConfirmation && dialog.open) dialog.close();
     }, [consoleConfirmation]);
-
-    const refreshDiagnostics = useCallback(async () => {
-        setDiagnosticsLoading(true);
-        setDiagnosticsError('');
-        try { setDiagnostics(await engineClient.getDiagnostics(300)); }
-        catch (error) { setDiagnosticsError(error.message); }
-        finally { setDiagnosticsLoading(false); }
-    }, []);
-
-    const setDiagnosticLevel = async level => {
-        try { await engineClient.setDiagnosticLevel(level); await refreshDiagnostics(); }
-        catch (error) { setDiagnosticsError(error.message); }
-    };
 
     const manageEngine = async action => {
         setEngineAction(action);
@@ -745,7 +731,7 @@ function App() {
             <nav className="section-rail" aria-label="Application sections">
                 {navigation.filter(section => section.isAvailable({ ssl12ModuleInstalled: engineClient.ssl12ModuleInstalled, midiPatchbayAvailable, midiModule: apiState?.capabilities?.midiModule })).map(({ id, label, icon }) =>
                     <button key={id} type="button" aria-label={label} aria-current={activeView === id ? 'page' : undefined}
-                        onClick={() => { setRoutingDialog(null); setProfileDialog(null); setActiveView(id); if (id === 'diagnostics') refreshDiagnostics(); }}>
+                        onClick={() => { setRoutingDialog(null); setProfileDialog(null); setActiveView(id); }}>
                         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d={icon} /></svg>
                         <span className="section-rail-tooltip" aria-hidden="true">{label}</span>
                     </button>)}
@@ -990,18 +976,7 @@ function App() {
                 <section className="section topic-help" id="performance-panel-help" role="tabpanel" aria-labelledby="performance-tab-help" hidden={performanceTab !== 'help'}><AudioHelpContent topic="performance" /><details className="performance-guide"><summary>Buffer timing illustration</summary><BufferTimingDiagram sampleRate={engine?.sampleRate} bufferFrames={engine?.bufferFrames} /></details></section>
             </main> : activeView === 'diagnostics' ? <main className="main-content api-console">
                 <div className="workspace-heading"><h2>Logs</h2></div>
-                <section className="section diagnostics-view"><div className="section-heading"><div><h2>Engine logs</h2><p className="hint">Persistent logs: %LOCALAPPDATA%\TimoxVasio\logs\engine.log and ssl360.log</p></div>
-                    <div className="diagnostics-actions"><label className="field">Log level<select value={diagnostics.level} onChange={event => setDiagnosticLevel(event.target.value)}><option value="info">Standard</option><option value="debug">Detailed</option></select></label>
-                        <button type="button" onClick={refreshDiagnostics} disabled={diagnosticsLoading}>{diagnosticsLoading ? 'Refreshing…' : 'Refresh'}</button></div></div>
-                    {(diagnosticsError || diagnostics.engineError) && <div className="error-panel">{diagnosticsError || diagnostics.engineError}</div>}
-                    {migrationLog.length > 0 && <div className="migration-log" aria-label="Routing journal">
-                        <h3>Routing journal</h3>
-                        <ul>{migrationLog.map((entry, index) => <li key={`${entry.time}-${index}`}><time>{entry.time}</time> · {entry.message}</li>)}</ul>
-                    </div>}
-                    <div className="log-table-wrap"><table className="log-table"><thead><tr><th>UTC time</th><th>Level</th><th>Component</th><th>Message</th></tr></thead>
-                        <tbody>{diagnostics.entries.map((entry, index) => <tr key={`${entry.timestamp}-${index}`}><td>{entry.timestamp}</td><td><span className={`log-level ${entry.level}`}>{entry.level}</span></td><td>{entry.component}</td><td>{entry.message}</td></tr>)}
-                            {!diagnostics.entries.length && <tr><td colSpan="4" className="empty-log">No log entries recorded.</td></tr>}</tbody></table></div>
-                </section>
+                <LogTail connected={!connectionError} error={diagnosticsError} journal={migrationLog} />
             </main> : <main className="main-content api-console">
                 {engine?.lastError && <div className="error-panel">{engine.lastError.message}</div>}
                 {notice && !(activeView === 'channels' && notice.startsWith('Configuration applied')) &&
