@@ -118,6 +118,22 @@ static void LostBlocksRestartTheWindow() {
     Check(analyzer.Read({tap}).front().shortTermLufsReady, "the loudness comes back after three seconds");
 }
 
+static void ReconnectedPortStartsAgain() {
+    MeterAnalyzer analyzer;
+    Sine sine;
+    auto connected = Tap({"a", "b"});
+    for (std::uint32_t block = 0; block < 4 * kRate / kFrames; ++block) {
+        sine.Write(*connected);
+        analyzer.Read({connected});
+    }
+    auto without = Tap({"b"}), again = Tap({"a", "b"});
+    sine.Write(*without);
+    sine.Write(*again);
+    const auto meters = analyzer.Read({connected, without, again});
+    Check(!meters[0].shortTermLufsReady, "a reconnected port keeps the loudness of its previous connection");
+    Check(meters[1].shortTermLufsReady, "a port that stayed connected lost its window");
+}
+
 static void LateReader() {
     auto tap = Tap({"a"});
     Sine sine;
@@ -163,6 +179,7 @@ int main() {
     AbsentPortAndCounters();
     SubscriberReturns();
     LostBlocksRestartTheWindow();
+    ReconnectedPortStartsAgain();
     LateReader();
     Concurrent();
     if (!failures) std::puts("MeterTapTests passed");

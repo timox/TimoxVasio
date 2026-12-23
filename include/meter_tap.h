@@ -107,10 +107,13 @@ public:
             // A window with a hole is not three seconds of audio: measure again, keep the last peak.
             if (tap->TakeLoss())
                 for (auto* state : states) { const float peak = state->peak; *state = {}; state->peak = peak; }
+            // A port missing from this graph starts again if a later one brings it back.
+            std::unordered_map<std::string, State> kept;
+            for (const auto& port : tap->Ports()) kept[port.endpointId] = states_[port.endpointId];
+            states_ = std::move(kept);
         }
-        std::unordered_map<std::string, State> current;
         for (const auto& port : taps.back()->Ports()) {
-            const auto& state = current[port.endpointId] = states_[port.endpointId];
+            const auto& state = states_[port.endpointId];
             AudioMeterSnapshot meter;
             meter.endpointId = port.endpointId;
             meter.peakLinear = state.peak;
@@ -119,7 +122,6 @@ public:
             if (port.readCounters) port.readCounters(meter);
             result.push_back(std::move(meter));
         }
-        states_ = std::move(current);
         return result;
     }
     void Reset() { states_.clear(); sampleRate_ = 0; }

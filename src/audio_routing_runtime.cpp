@@ -908,13 +908,10 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
             mapping.PublishInputs(client.turn);
     }
 
-    measuredFrames_ += frames;
-    if (measuredFrames_ >= sampleRate_ / 2) {
-        measuredFrames_ = 0;
-        newMeasurements |= MeasurementSignal::Levels;
+    if (auto* signal = measurementSignal_.load(std::memory_order_acquire)) {
+        if (signal->HalfSecond(static_cast<unsigned>(frames), sampleRate_)) newMeasurements |= MeasurementSignal::Levels;
+        if (newMeasurements) signal->Raise(newMeasurements);
     }
-    if (newMeasurements)
-        if (auto* signal = measurementSignal_.load(std::memory_order_acquire)) signal->Raise(newMeasurements);
 }
 
 void AudioRoutingRuntime::SetStageMeasurementsEnabled(bool enabled) noexcept {
