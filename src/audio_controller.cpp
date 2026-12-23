@@ -690,8 +690,12 @@ void AudioController::PublishMetersOnWorker() noexcept {
     if (!runtime_ || !runtime_->AttachedMeterTap()) { ClearMeters(); return; }
     std::lock_guard<std::mutex> lock(meterTapsMutex_);
     try {
-        // Retired taps wait for the reader; a stalled reader must not accumulate them.
-        if (meterTaps_.size() > 3) meterTaps_.erase(meterTaps_.begin());
+        // Retired taps wait for the reader; a stalled reader must not accumulate them. Their audio is
+        // then missing, so the loudness windows start again.
+        if (meterTaps_.size() > 3) {
+            meterTaps_.erase(meterTaps_.begin());
+            metersCleared_ = true;
+        }
         meterTaps_.push_back(runtime_->AttachedMeterTap());
     } catch (...) { meterTaps_.clear(); }
 }
