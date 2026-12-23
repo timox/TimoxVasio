@@ -13,25 +13,33 @@ export default function LogTail({ connected, error, journal = [] }) {
     const [loading, setLoading] = useState(false);
     const [request, setRequest] = useState({ limit: recent });
     const [following, setFollowing] = useState(true);
+    const followingNow = useRef(true);
+    followingNow.current = following;
     const view = useRef(null);
     const fromBottom = useRef(0);
     const reloaded = useRef(false);
 
     useEffect(() => {
         let live = true, early = [];
-        const add = lines => setEntries(old => [...old, ...lines].slice(-most));
+        // Lines of the answer whose event may still be on its way.
+        let known = new Set();
+        const add = entry => {
+            if (known.delete(key(entry))) return;
+            // While paused, nothing leaves the top: the line being read must not move.
+            setEntries(old => followingNow.current ? [...old, entry].slice(-most) : [...old, entry]);
+        };
         // Subscribe before reading: a line written in between arrives twice, never zero times.
         const unsubscribe = engineClient.supports('subscribeEvents') ? engineClient.subscribeEvents(message => {
             if (message.event !== 'diagnostics.entry') return;
-            if (early) early.push(message.payload); else add([message.payload]);
+            if (early) early.push(message.payload); else add(message.payload);
         }) : () => {};
         setLoading(true);
         Promise.resolve().then(() => engineClient.getDiagnostics(request.limit)).then(result => {
             if (!live) return;
-            const known = new Set(result.entries.map(key));
+            known = new Set(result.entries.map(key));
             setLevel(result.level);
             reloaded.current = true;
-            setEntries([...result.entries, ...early.filter(entry => !known.has(key(entry)))]);
+            setEntries([...result.entries, ...early.filter(entry => !known.delete(key(entry)))]);
             setFailure(result.engineError || '');
         }).catch(problem => { if (live) setFailure(problem.message); }).finally(() => {
             if (!live) return;

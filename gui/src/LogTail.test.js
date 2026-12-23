@@ -44,6 +44,23 @@ test('a line written while the log is read appears once', async () => {
     expect(view().textContent.match(/line \d/g)).toEqual(['line 1', 'line 2', 'line 3']);
 });
 
+test('an event that arrives after the answer holding its line adds nothing', async () => {
+    await render();
+    await act(async () => { announce(line(2)); announce(line(3)); });
+    expect(view().textContent.match(/line \d/g)).toEqual(['line 1', 'line 2', 'line 3']);
+});
+
+test('a full view drops its oldest lines only while following', async () => {
+    window.vasio.getDiagnostics.mockResolvedValue({ level: 'info', entries: Array.from({ length: 500 }, (_, i) => line(i)) });
+    await render();
+    await act(async () => announce(line(500)));
+    expect(view().querySelectorAll('tbody tr')).toHaveLength(500);
+    view().scrollTop = 300;
+    await act(async () => { fireEvent.scroll(view()); });
+    await act(async () => announce(line(501)));
+    expect(view().querySelectorAll('tbody tr')).toHaveLength(501);
+});
+
 test('reading older lines pauses the tail until Go to latest', async () => {
     await render();
     view().scrollTop = 300;
