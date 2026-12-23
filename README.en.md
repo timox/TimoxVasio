@@ -6,7 +6,7 @@
 
 [**Download TimoxVasio 1.16.4 for Windows x64**](https://github.com/timox/TimoxVasio/releases/download/v1.16.4/TimoxVasio-1.16.4-Setup.exe) · [Install](#install) · [Illustrated guide](docs/guide-illustre.md) · [Limitations](#known-limitations)
 
-## What it is for
+## Usage
 
 An audio interface often accepts only one ASIO application at a time, and Windows has no simple way to send audio from one application to another. TimoxVasio removes both limits.
 
@@ -20,13 +20,13 @@ An audio interface often accepts only one ASIO application at a time, and Window
 
 [Illustrated guide (French)](docs/guide-illustre.md) · [All features](docs/FONCTIONS.en.md)
 
-## How audio flows
+## Audio channel routing
 
 On Windows, applications use either ASIO or WASAPI, and the two worlds do not talk to each other. On Linux, PipeWire brings everything into one graph. TimoxVasio applies that idea to Windows: a layer receives audio from applications, routes it, then hands it to the devices.
 
 ![Audio flow diagram: the Windows ASIO and WASAPI columns go through the TimoxVasio layer, which reaches PipeWire on Linux over the network](docs/images/timoxvasio-circulation-en.svg)
 
-| Component | What it does |
+| Architecture | |
 |---|---|
 | **Engine** | Connects inputs to outputs. It alone opens the audio interface and the Windows devices you choose. |
 | **Virtual driver** | Appears as an ASIO device named **TimoxVasio** in your applications. |
@@ -38,9 +38,9 @@ Other options handle [MIDI](docs/MIDI_PATCHBAY.en.md) and [SSL 12](docs/MODULES.
 
 Read more: [architecture](docs/ARCHITECTURE.en.md) · [internals and code status](docs/IMPLEMENTATION.en.md) · [ASIO and WASAPI](docs/ASIO_WASAPI_GUIDE.en.md) · [modules](docs/MODULES.md)
 
-## Project origin
+## Motivations
 
-I wanted to send audio from Mixxx and Renoise into SuperCollider on Windows, each on its own channels. **JACK** was unstable on my setup, **ReaRoute** requires Reaper to stay open, and **VB-Audio** tools did not give me a routing API. So I wrote a driver that every application sees as a regular ASIO device, and an engine whose routes I control through an API. The routing model is inspired by [PipeWire](https://pipewire.org/) on Linux.
+For obscure reasons, I wanted to send audio from Mixxx and Renoise into SuperCollider on Windows, each on its own channels. **JACK** was unstable on my setup, **ReaRoute** requires Reaper to stay open, and **VB-Audio** tools did not give me a routing API. So I wrote a driver that every application sees as a regular ASIO device, and an engine whose routes I control through an API. The routing model is inspired by [PipeWire](https://pipewire.org/) on Linux.
 
 ## Related projects
 
