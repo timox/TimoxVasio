@@ -40,14 +40,17 @@ test('Setup uses the verified driver digest generated alongside the manifest', (
     assert.match(installer, /check-driver [^\r\n]+ "\$\{TIMOX_DRIVER_SHA256\}"/);
 });
 
-test('ASIO 1.2.9 installs alongside a loaded 1.2.8 in both distribution paths', () => {
+test('ASIO 1.2.10 installs alongside a loaded 1.2.9 in both distribution paths', () => {
     const read = name => fs.readFileSync(path.join(__dirname, '../..', name), 'utf8');
-    const version = '1.2.9';
+    const version = '1.2.10';
     const dir = '\\Steinberg\\VirtualASIO\\' + version;
     const installer = read('gui/assets/installer.nsh');
     const header = read('src/driver_version.h');
-    assert.ok(header.includes('#define TIMOX_FILE_VERSION 1,2,9,0'));
-    assert.ok(header.includes('#define TIMOX_VERSION_PATCH 9'));
+    // The old DLL goes only after the new one is copied, and never blocks Setup when a host holds it.
+    assert.ok(installer.indexOf('Delete "$PROGRAMFILES64\\Steinberg\\VirtualASIO\\1.2.9\\TimoxVasio.dll"') >
+        installer.indexOf('File /oname=TimoxVasio.dll'));
+    assert.ok(header.includes('#define TIMOX_FILE_VERSION 1,2,10,0'));
+    assert.ok(header.includes('#define TIMOX_VERSION_PATCH 10'));
     assert.ok(installer.includes('SetOutPath "$PROGRAMFILES64' + dir + '"'));
     assert.ok(installer.includes('InprocServer32" "" "$PROGRAMFILES64' + dir + '\\TimoxVasio.dll"'));
     for (const file of ['gui/assets/installer.nsh', 'install/Installer TimoxVasio.bat',
@@ -55,6 +58,7 @@ test('ASIO 1.2.9 installs alongside a loaded 1.2.8 in both distribution paths', 
         const source = read(file);
         assert.ok(source.includes(dir), file);
         assert.ok(!source.includes('\\VirtualASIO\\1.2.8'), file);
+        if (file !== 'gui/assets/installer.nsh') assert.ok(!source.includes('\\VirtualASIO\\1.2.9'), file);
     }
 });
 
@@ -141,11 +145,11 @@ test('installer bundles and conditionally removes only its ASIO registration', (
     const hash = crypto.createHash('sha256').update(dll).digest('hex');
 
     assert.equal(driver.sha256, hash);
-    assert.equal(lock.release.driver.version, '1.2.9');
+    assert.equal(lock.release.driver.version, '1.2.10');
     assert.ok(dll.includes(Buffer.from(lock.release.driver.version + '.0\0', 'utf16le')));
     assert.match(installer, /artifacts\\driver\\TimoxVasio\.dll/);
-    assert.match(installer, /VirtualASIO\\1\.2\.9\\TimoxVasio\.dll/);
-    assert.match(installer, /\$R0 == "\$PROGRAMFILES64\\Steinberg\\VirtualASIO\\1\.2\.9\\TimoxVasio\.dll"/);
+    assert.match(installer, /VirtualASIO\\1\.2\.10\\TimoxVasio\.dll/);
+    assert.match(installer, /\$R0 == "\$PROGRAMFILES64\\Steinberg\\VirtualASIO\\1\.2\.10\\TimoxVasio\.dll"/);
     assert.match(installer, /TimoxWindows\.exe" stop-installed/);
     assert.match(stopScript, /same\(actual.native\(\), \(root \/ target\)/);
     for (const file of ['assets/installer.nsh', 'electron/ssl360-processes.js', 'package.json',

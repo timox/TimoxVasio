@@ -26,7 +26,7 @@ Path("results").mkdir()
 (folder / "configuration.json").write_text(json.dumps(dict(
     version=1, physicalDriverId=None, clockSource={"kind": "software"},
     sampleRate=48000, bufferFrames=256, routes=[])))
-installed = Path(os.environ["ProgramFiles"]) / "Steinberg/VirtualASIO/1.2.9"
+installed = Path(os.environ["ProgramFiles"]) / "Steinberg/VirtualASIO/1.2.10"
 installed.mkdir(parents=True)
 shutil.copy2(driver, installed)
 register = ["cmd.exe", "/d", "/c", "install\\register_drivers.cmd"]

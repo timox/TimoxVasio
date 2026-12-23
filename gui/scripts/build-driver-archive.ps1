@@ -4,8 +4,8 @@ $gui = Join-Path $repo 'gui'
 $lock = Get-Content -LiteralPath (Join-Path $gui 'artifacts.lock.json') -Raw | ConvertFrom-Json
 $driver = $lock.artifacts | Where-Object component -eq 'driver' | Select-Object -First 1
 $version = $lock.release.driver.version
-if ($version -ne '1.2.9' -or -not $driver -or $driver.sha256 -ne $lock.release.driver.sha256) {
-    throw 'The driver archive requires the pinned canonical 1.2.9 driver.'
+if ($version -ne '1.2.10' -or -not $driver -or $driver.sha256 -ne $lock.release.driver.sha256) {
+    throw 'The driver archive requires the pinned canonical 1.2.10 driver.'
 }
 $source = Join-Path $repo ($driver.sourcePath -replace '/', '\')
 $info = (Get-Item -LiteralPath $source).VersionInfo
