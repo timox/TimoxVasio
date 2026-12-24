@@ -92,13 +92,13 @@ Si vous personnalisez les ports, le port d’envoi de chaque PC doit correspondr
 
 Le relais PWAR reçoit le son du PC Windows et le présente dans PipeWire. Il peut aussi renvoyer du son vers Windows.
 
-**1. Installer le relais.** Le paquet `timoxvasio-pwar` convient à Debian 12 et 13 et à Ubuntu 24.04 et 26.04, sur PC 64 bits (amd64) :
+**1. Installer le relais.** [Ajoutez le dépôt APT de Timox](https://timox.github.io/apt/), puis installez le paquet. Le paquet `timoxvasio-pwar` convient à Debian 12 et 13 et à Ubuntu 24.04 et 26.04, sur PC 64 bits (amd64) :
 
 ```sh
-sudo apt install ./timoxvasio-pwar_0.1.0-alpha.3_amd64.deb
+sudo apt install timoxvasio-pwar
 ```
 
-Il est joint aux [versions publiées](https://github.com/timox/TimoxVasio/releases) à partir de PWAR 0.1.0-alpha.3. Pour un autre système, [compilez le relais](../pwar/RELEASE.md#build-and-provenance).
+Le fichier `.deb` est aussi joint aux [versions publiées](https://github.com/timox/TimoxVasio/releases). Pour un autre système, [compilez le relais](../pwar/RELEASE.md#build-and-provenance).
 
 **2. Le lancer** avec l’adresse IPv4 du PC Windows :
 

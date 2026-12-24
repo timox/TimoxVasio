@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.17.1
+
+Même contenu que la 1.17.0, qui n’a pas été publiée.
+
+- **[Dépôt APT](https://timox.github.io/apt/)** : `timoxvasio-pwar` et `timoxvasio-sdk` s’installent et se mettent à jour avec `apt`.
+
 ## 1.17.0
 
 Pilote ASIO 1.2.10, inchangé.
