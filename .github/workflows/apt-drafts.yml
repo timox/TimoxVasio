@@ -1,0 +1,74 @@
+name: Export Linux drafts for APT unstable
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '47 5,11,17,23 * * *'
+  workflow_run:
+    workflows: ['Installeur Windows et paquets Linux (manuel)']
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: write
+concurrency: apt-drafts
+jobs:
+  export:
+    if: github.ref == 'refs/heads/main' && github.repository == 'timox/TimoxVasio'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # No source checkout. Never execute release assets or workflow_run artifacts.
+      - name: Export only allowlisted draft debs and their checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, re, subprocess
+
+          repo = os.environ['GITHUB_REPOSITORY']
+          def api(path, *args):
+              return subprocess.check_output(['gh', 'api', f'repos/{repo}/{path}', *args])
+
+          def download(asset):
+              return api(f"releases/assets/{int(asset['id'])}", '-H', 'Accept: application/octet-stream')
+
+          output = pathlib.Path('export')
+          output.mkdir()
+          manifest = []
+          for batch in json.loads(api('releases?per_page=100', '--paginate', '--slurp')):
+              for release in batch:
+                  if not release['draft']:
+                      continue
+                  assets = {a['name']: a for a in release['assets']}
+                  names = sorted(n for n in assets if re.fullmatch(r'timoxvasio-(?:pwar|sdk)_[\w.+~-]+_amd64[.]deb', n, re.ASCII))
+                  if not names:
+                      continue
+                  sums = download(assets['SHA256SUMS.txt']).decode('utf-8-sig')
+                  for name in names:
+                      lines = re.findall(r'(?m)^([a-fA-F0-9]{64})[ \t]+\*?(?:\./)?' + re.escape(name) + r'\r?$', sums)
+                      data = download(assets[name])
+                      digest = hashlib.sha256(data).hexdigest()
+                      if len(lines) != 1 or lines[0].lower() != digest:
+                          raise SystemExit(f'Invalid checksum for {name}')
+                      (output / (digest + '.deb')).write_bytes(data)
+                      manifest.append([name, digest])
+                      print(name, digest)
+          (output / 'manifest.json').write_text(json.dumps(sorted(manifest), indent=2) + '\n')
+          PY
+          cd export
+          git init -q -b apt-drafts
+          gh auth setup-git
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git ls-remote --exit-code origin refs/heads/apt-drafts; then
+            git fetch --depth 1 origin refs/heads/apt-drafts
+            git update-ref HEAD FETCH_HEAD
+            git read-tree HEAD
+          fi
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m 'Refresh public APT unstable packages'
+            git push origin HEAD:refs/heads/apt-drafts
+          fi
