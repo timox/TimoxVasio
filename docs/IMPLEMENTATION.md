@@ -64,7 +64,7 @@ Chaque mécanisme correspond à du code précis. Le tableau indique où il se tr
 | Interface | [`gui/`](../gui/README.md) (Electron) | Livrée. |
 | SDK C++ | [`sdk/client/`](../sdk/client/README.md) | Livré (1.3.0). |
 | SSL 12 Direct Control | [`src/ssl12_control.cpp`](../src/ssl12_control.cpp), [`src/ssl12_module_main.cpp`](../src/ssl12_module_main.cpp) | Module facultatif livré. |
-| PWAR | [`pwar/`](../pwar/README.md), [`src/pwar_client_supervisor.cpp`](../src/pwar_client_supervisor.cpp) | Alpha (0.1.0-alpha.2). |
+| PWAR | [`pwar/`](../pwar/README.md), [`src/pwar_client_supervisor.cpp`](../src/pwar_client_supervisor.cpp) | Alpha (0.1.0-alpha.3). |
 | MIDI | [`src/midi_patchbay.cpp`](../src/midi_patchbay.cpp), [`src/windows_midi_services_backend.cpp`](../src/windows_midi_services_backend.cpp) | Module facultatif `TimoxMidiModule.exe` |
 | Pilote audio Windows natif | [`native-windows-audio/`](../native-windows-audio/README.md) | Prototype compilé, non signé, non livré. |
 | Carte son virtuelle Windows | [Transport USB/IP](../src/usbip_native_transport.cpp) | Option du Setup. Lecture et microphone stéréo via le bloc Windows. |

@@ -16,12 +16,30 @@ The installer is written to `gui/dist/TimoxVasio-<version>-Setup.exe`. The separ
 
 ## Build on GitHub Actions
 
-The **Installeur Windows (manuel)** workflow (`.github/workflows/release-installer.yml`) runs the same script with `-Package` on a `windows-2025-vs2026` runner. Start it from the Actions tab with **Run workflow** and pick the branch or revision to build.
+The **Installeur Windows et paquets Linux (manuel)** workflow (`.github/workflows/release-installer.yml`) runs the same script with `-Package` on a `windows-2025-vs2026` runner. Start it from the Actions tab with **Run workflow** and pick the branch or revision to build.
 
 - `version` (optional) sets a new product version, `X.Y.Z` or `X.Y.Z-alpha.N`, before building. The run calls `scripts/set-version.cjs`, which updates `gui/package.json`, `gui/package-lock.json`, `gui/artifacts.lock.json` (product, GUI and engine versions, channel), `cmake/EngineVersion.cmake` and the engine version shown in About, then commits `Version X.Y.Z` on the selected branch, fetches and rebases onto its current remote tip before pushing, and builds the resulting commit. A rebase conflict stops the run without overwriting remote changes. It stops if the tag `vX.Y.Z` already exists. Leave it empty to build the version already committed. Locally: `node scripts/set-version.cjs 1.3.5`. The driver and PWAR keep their own versions.
-- `use_pinned_driver` (default off) requests the committed driver instead of compiling the current sources. Both paths test the selected DLL with DriverAudioProbe in planar stereo mode before packaging. The legacy 1.2.9 pin from 74fafc1c lacks this capability. Leave the option off. A different DLL under the same version can require overwriting a file still loaded by an audio host. After verification, pin the new DLL and its matching manifest entry for subsequent builds.
-- The run uploads an artifact with `TimoxVasio-<version>-Setup.exe`, `TimoxVasio-Driver-<driver version>.zip`, `TimoxVasio-SDK-<SDK version>-win-x64.zip`, `release-manifest.json` and `SHA256SUMS.txt`.
-- `draft_release` also creates a draft GitHub release tagged `v<version>` from `gui/package.json`, with the same files. It stops if the tag already exists on another commit or the release already exists.
+- `driver`, `sdk_windows`, `sdk_linux` and `pwar_linux` each choose what to do with one component:
+  - `automatique` (default) rebuilds it if its version differs from the last published release, and otherwise takes the published file, checked against that release’s `SHA256SUMS.txt`.
+  - `régénérer` always rebuilds it.
+  - `reprendre` takes the published file even if the branch has a newer version.
+- The driver is the exception: it is taken from the DLL committed in the repository, not from a release. Either way, DriverAudioProbe tests the selected DLL in planar stereo mode before packaging.
+- The run stops at once if a component’s code changed since its last delivery and its version did not. Files checked are listed in `scripts/release-plan.cjs`.
+- The Windows application (engine, PWAR client, SSL 12 and MIDI modules, interface) is always built: its version names the release.
+- `draft_release` also creates a draft GitHub release tagged `v<version>`, with the same files and the list of components. It stops if the tag already exists on another commit or the release already exists.
+
+The first job, **Plan**, takes a few seconds. Its summary compares published versions, versions in the branch and the decision for each component. Published versions also appear in the form; GitHub only shows fixed text there, so refresh them after each publication with `node scripts/release-plan.cjs --form` and commit the result. The plan warns when they are out of date.
+
+The run uploads an artifact with:
+
+| File | Content |
+|---|---|
+| `TimoxVasio-<version>-Setup.exe` | Windows application |
+| `TimoxVasio-Driver-<version>.zip` | ASIO driver |
+| `TimoxVasio-SDK-<version>-win-x64.zip` | SDK for Windows |
+| `timoxvasio-sdk_<version>_amd64.deb` | SDK for Debian and Ubuntu |
+| `timoxvasio-pwar_<version>_amd64.deb` | TimoxVasio’s PWAR relay for Debian and Ubuntu |
+| `release-manifest.json`, `SHA256SUMS.txt` | Revisions and hashes |
 
 Download the files from the successful run’s **Summary > Artifacts**, in `TimoxVasio-<version>-<sha>`. They only appear under **Releases** if `draft_release` was selected; publish that draft to make the release public.
 

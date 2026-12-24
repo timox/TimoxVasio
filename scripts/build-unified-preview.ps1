@@ -1,7 +1,9 @@
 param(
     [string]$BuildRoot,
     [switch]$Package,
-    [switch]$UsePinnedDriver
+    [switch]$UsePinnedDriver,
+    # SDK archive of an earlier release, shipped as it is instead of building the current sources.
+    [string]$ClientSdkArchive
 )
 
 $ErrorActionPreference = 'Stop'
@@ -175,7 +177,10 @@ if ($Package) {
     # Build once. NSIS reads the same archive that we publish alongside Setup.
     # Keep it outside gui/build (packed in app.asar) and gui/dist (cleaned by builder).
     $sdkOut = Join-Path $repo "build/client-distribution/$revision/release"
-    & (Join-Path $PSScriptRoot 'build-client-sdk.ps1') -Destination $sdkOut
+    if ($ClientSdkArchive) {
+        New-Item -ItemType Directory -Force -Path $sdkOut | Out-Null
+        Copy-Item -LiteralPath $ClientSdkArchive -Destination $sdkOut
+    } else { & (Join-Path $PSScriptRoot 'build-client-sdk.ps1') -Destination $sdkOut }
     $archives = @(Get-ChildItem -LiteralPath $sdkOut -Filter 'TimoxVasio-SDK-*-win-x64.zip' -File)
     if ($archives.Count -ne 1) { throw 'Expected one verified client SDK archive.' }
     # Official, signed USBip installer for the virtual sound card option (pinned SHA-256 and signer).
@@ -185,7 +190,7 @@ if ($Package) {
     try {
         Expand-Archive -LiteralPath $archives[0].FullName -DestinationPath $stage
         $manifest = Get-Content -Raw -LiteralPath "$stage/manifest.json" | ConvertFrom-Json
-        if ($manifest.revision -ne $revision -or
+        if ((!$ClientSdkArchive -and $manifest.revision -ne $revision) -or
             (Get-FileHash "$stage/bin/TimoxConsole.exe").Hash -ne $manifest.consoleSHA256) {
             throw 'Unexpected console binary or SDK revision.'
         }

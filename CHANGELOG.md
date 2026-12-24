@@ -10,14 +10,14 @@ Pilote ASIO 1.2.10, inchangé.
 ## SDK 1.4.0
 
 - **Linux** : `TimoxVasio::Control` et TimoxConsole lisent et modifient la configuration du moteur depuis Linux, par [un tunnel SSH](sdk/client/README.md#linux). Le son reste sur le PC Windows.
-- **Paquet `timoxvasio-sdk`** (`.deb`) pour Debian 12 et 13 et Ubuntu 24.04, joint aux prochaines versions publiées.
+- **Paquet `timoxvasio-sdk`** (`.deb`) pour Debian 12 et 13 et Ubuntu 24.04 et 26.04, joint aux prochaines versions publiées.
 - Sous Windows, l’interface du SDK ne change pas.
 
-## PWAR 0.1.0-alpha.2
+## PWAR 0.1.0-alpha.3
 
 - **Relais Linux** : après un débordement de la file de réception, le son revient au lieu de rester remplacé par du silence jusqu’à l’arrêt du relais.
 - **Nom du récepteur** : `--receive_name` choisit le nom affiché dans PipeWire.
-- **Paquet `timox-pwar`** (`.deb`) pour Debian 12 et 13 et Ubuntu 24.04, joint aux prochaines versions publiées.
+- **Paquet `timoxvasio-pwar`** (`.deb`) pour Debian 12 et 13 et Ubuntu 24.04 et 26.04, joint aux prochaines versions publiées.
 - **Documentation** : [recevoir sous Linux le son du PC Windows](docs/FONCTIONS.md#avec-pipewire-sous-linux).
 - L’ancien relais `libpwar`, `pwar_cli` et l’interface Qt sont supprimés. `pwar_stream_cli` est le seul relais.
 
