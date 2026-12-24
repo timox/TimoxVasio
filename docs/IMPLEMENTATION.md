@@ -12,7 +12,7 @@ Cette page décrit les composants, le transport audio, l’horloge et le graphe,
 | **Moteur audio** (1.16.4) | `TimoxVirtualAsioEngine.exe` | Le cœur. Ouvre la sortie réelle (pilote ASIO de la carte, ou sortie Windows via WASAPI), donne l’horloge, applique le graphe de routage, enregistre les profils et sert l’API. | Setup |
 | **Interface de contrôle** | Timox VASIO Control | Application de bureau : choix de la sortie, graphe des câbles, mesures, diagnostic. Elle lance le moteur et ne communique avec lui que par l’API. | Setup |
 | **API locale 2.0** | — | REST et WebSocket sur `127.0.0.1`. Tout ce que fait l’interface, un script peut le faire. | Intégrée au moteur |
-| **SDK C++17 1.3.0 et TimoxConsole** | `TimoxConsole.exe`, sources | Piloter le moteur depuis un programme, ou échanger du son avec lui sans passer par ASIO. TimoxConsole est un assistant en ligne de commande. | Option de Setup, ou ZIP séparé |
+| **SDK C++17 1.4.0 et TimoxConsole** | `TimoxConsole.exe`, sources | Piloter le moteur depuis un programme, ou échanger du son avec lui sans passer par ASIO. TimoxConsole est un assistant en ligne de commande. | Option de Setup, ou ZIP séparé |
 | **SSL 12 Direct Control** | `TimoxSsl12Module.exe` | Pilote les réglages matériels d’une SSL 12 sans SSL 360°. | Option de Setup |
 | **PWAR** (alpha) | `PwarAsioClient.exe` | Envoie et reçoit du son par le réseau, entre deux PC Windows ou avec PipeWire sous Linux. | Option de Setup |
 | **Outils de diagnostic** | `vasio-doctor`, `vasio-probe`, `vasio-status`, `vasio-bench` | Inventaire des pilotes ASIO installés, tests de conformité, lecture de l’état, mesure de latence. | Sources dans [`tools/`](../tools/), à compiler |

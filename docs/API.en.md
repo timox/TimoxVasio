@@ -12,10 +12,7 @@ Messages use UTF-8 JSON. Units are explicit: sample rate in hertz, buffer size i
 
 The engine listens only on loopback `127.0.0.1`. A startup port can be specified; `0` requests a free port, which the client obtains from the engine startup information.
 
-Control from Linux is not available: no remote API access is open. Certificate
-pairing and the TLS gateway described in the
-remote-control proposal
-is not implemented.
+The engine opens no network access. From a Linux machine, the [control SDK](../sdk/client/README.md#linux) goes through an SSH tunnel to the Windows PC.
 
 | Request | Response |
 | --- | --- |

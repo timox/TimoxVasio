@@ -1,5 +1,11 @@
 # Changelog
 
+## SDK 1.4.0
+
+- **Linux** : `TimoxVasio::Control` et TimoxConsole lisent et modifient la configuration du moteur depuis Linux, par [un tunnel SSH](sdk/client/README.md#linux). Le son reste sur le PC Windows.
+- **Paquet `timoxvasio-sdk`** (`.deb`) pour Debian 12 et 13 et Ubuntu 24.04, joint aux prochaines versions publiées.
+- Sous Windows, l’interface du SDK ne change pas.
+
 ## PWAR 0.1.0-alpha.2
 
 - **Relais Linux** : après un débordement de la file de réception, le son revient au lieu de rester remplacé par du silence jusqu’à l’arrêt du relais.

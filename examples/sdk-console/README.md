@@ -1,4 +1,4 @@
-# TimoxConsole · SDK client TimoxVasio 1.3.0
+# TimoxConsole · SDK client TimoxVasio 1.4.0
 
 ## Démarrage sous Windows x64
 
@@ -9,6 +9,10 @@ Si vous utilisez le ZIP, décompressez l’archive complète. Démarrez le moteu
 Le guide propose ASIO ou WASAPI si les deux sont disponibles. Il présélectionne un pilote ASIO unique. Si plusieurs sont détectés, choisissez son numéro. Pour WASAPI, choisissez toujours une sortie, baissez le volume puis autorisez le test. Confirmez que vous avez entendu les deux notes au bon endroit. Un dernier **oui** enregistre le choix. Sans réponse affirmative, aucun réglage n’est enregistré.
 
 Le test nécessite un moteur avec la commande `wasapi.output.test`. Un ancien moteur peut annoncer la même API 2.0 sans cette commande. La console refusera alors de valider la nouvelle sortie Windows.
+
+## Sous Linux
+
+Le paquet `timoxvasio-sdk` installe la commande `TimoxConsole`. Le moteur n’accepte que les connexions locales : ouvrez d’abord [un tunnel SSH vers le PC Windows](../../sdk/client/README.md#linux). Les commandes sont les mêmes.
 
 ## Console interactive
 

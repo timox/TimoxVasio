@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $revision = (git -C $repo rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0) { throw 'Cannot identify SDK source revision.' }
-$changes = git -C $repo status --porcelain -- sdk/client examples/sdk-console examples/sdk-proof include src cmake api vendor/nlohmann scripts/package-client-sdk.cmake
+$changes = git -C $repo status --porcelain -- sdk/client examples/sdk-console examples/sdk-proof include src cmake api vendor/nlohmann vendor/cpp-httplib scripts/package-client-sdk.cmake
 if ($LASTEXITCODE -ne 0 -or $changes) { throw 'Commit SDK source changes before building the distribution.' }
 $build = Join-Path $repo "build/client-distribution/$revision"
 $dest = [IO.Path]::GetFullPath($Destination)
