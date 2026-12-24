@@ -7,6 +7,10 @@ on:
       - gui/public/**
       - gui/api/**
       - gui/scripts/embed-openapi.js
+      - gui/electron/**
+      - gui/scripts/release-plan.test.cjs
+      - scripts/release-plan.cjs
+      - .github/workflows/release-installer.yml
       - gui/package*.json
 permissions:
   contents: read
@@ -27,5 +31,6 @@ jobs:
       - run: npm ci
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: node --test electron/*.test.js scripts/release-plan.test.cjs
       - run: npm run react-test -- --watchAll=false --runInBand
       - run: npm run react-build
