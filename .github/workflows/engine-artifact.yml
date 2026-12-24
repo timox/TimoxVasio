@@ -6,6 +6,7 @@ on:
       - .github/workflows/engine-artifact.yml
       - scripts/prepare-midi-sdk.ps1
       - src/**
+      - tests/wasapi_dropout_tests.cpp
       - tests/midi_patchbay_tests.cpp
       - tests/midi_fanout.inl
       - tests/midi_module_tests.cpp
@@ -41,7 +42,7 @@ jobs:
             "-DTIMOX_PWAR_CLIENT_VERSION=$($lock.release.pwar.version)" `
             "-DTIMOX_PWAR_CLIENT_REVISION=$($pwar.revision)" "-DTIMOX_PWAR_CLIENT_SHA256=$($pwar.sha256)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cmake --build build_codex_110 --config Release --target EngineBuildInfo MidiModuleTests AudioTimebaseTests MidiPatchbayTests --parallel 3
+          cmake --build build_codex_110 --config Release --target EngineBuildInfo MidiModuleTests AudioTimebaseTests MidiPatchbayTests WasapiDropoutTests --parallel 3
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $receipt = Get-Content build_codex_110/Release/engine-build.json -Raw | ConvertFrom-Json
           $engine = Get-Item build_codex_110/Release/TimoxVirtualAsioEngine.exe
@@ -49,6 +50,9 @@ jobs:
           Write-Host "$($engine.FullName) $($engine.LastWriteTimeUtc) SHA256 $hash"
           if ($receipt.dirty -or $receipt.revision -ne $env:GITHUB_SHA -or !$receipt.windowsMidiServices -or
               $receipt.binarySha256 -ne $hash -or $receipt.pwarClientSha256 -ne $pwar.sha256) { throw 'Invalid engine receipt' }
+      - name: Simulate WASAPI capture stalls and recovery
+        shell: pwsh
+        run: ./build_codex_110/Release/WasapiDropoutTests.exe
       - name: Check optional MIDI companion and clock
         shell: pwsh
         working-directory: build_codex_110/Release
