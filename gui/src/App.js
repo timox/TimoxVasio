@@ -1256,7 +1256,7 @@ function App() {
                         onShowProcessDetail={pid => setRoutingDialog({ kind: 'process', pid })}
                         onConfigureClientChannels={(pid, processStart) => setProfileDialog({ kind: 'channels',
                             client: virtualDriver.clients.find(client => client.pid === pid && client.processStart === processStart) })}
-                        onShowClientPerformance={(driverId, pid) => {
+                        onShowClientPerformance={engineClient.remote ? undefined : (driverId, pid) => {
                             setPerformanceClient({ driverId, pid });
                             setPerformanceTab('applications');
                             setActiveView('performance');

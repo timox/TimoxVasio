@@ -167,3 +167,12 @@ test('device names', () => {
     assert.equal(deviceName('Mozilla/5.0 (Linux; Android 15; Pixel 9) Mobile'), 'Android phone');
     assert.equal(deviceName('Mozilla/5.0 (X11; Linux x86_64)'), 'Linux PC');
 });
+
+test('every method the web page offers exists on this PC, and the reverse', () => {
+    const source = file => fs.readFileSync(path.join(__dirname, file), 'utf8').replace(/\r\n/g, '\n');
+    const offered = [...source('../src/remote-bridge.js').match(/const calls = \[([^\]]+)\]/)[1].matchAll(/'(\w+)'/g)].map(match => match[1]);
+    const main = source('main.js');
+    const keys = block => [...block.matchAll(/^ +(\w+): (?:async )?(?:\(|\w+ =>)/gm)].map(match => match[1]);
+    const served = [...keys(main.match(/\nconst changes = \{\n([\s\S]*?)\n\};/)[1]), ...keys(main.match(/\n    read: \{\n([\s\S]*?)\n    \},/)[1])];
+    assert.deepEqual(offered.sort(), served.sort());
+});

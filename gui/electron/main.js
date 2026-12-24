@@ -293,8 +293,15 @@ const changes = {
     saveProfile: (author, profile) => answered(logged(author, 'Saving a profile', async () =>
         accepted(await (await getApiClient()).saveProfile(profile)), [`Profile saved: ${profile?.name || profile?.id}`])),
     applyProfile: (author, id, request) => answered(logged(author, 'Applying a profile', async () =>
-        accepted(await (await getApiClient()).applyProfile(id, request)), [`Profile applied: ${id}`]))
+        accepted(await (await getApiClient()).applyProfile(id, request)), [`Profile applied: ${id}`])),
+    deleteProfile: (author, id) => answered(logged(author, 'Deleting a profile', async () =>
+        accepted(await (await getApiClient()).deleteProfile(id)), [`Profile deleted: ${id}`])),
+    // This window sends these three as plain commands, whoever holds the permission.
+    resetAudio: author => logged(author, 'Restarting the engine', () => engineCommand('engine.reset'), ['Engine restarted']),
+    startTestSignal: author => logged(author, 'Starting the test signal', () => engineCommand('audio.testSignal.start'), ['Test signal started']),
+    stopTestSignal: author => logged(author, 'Stopping the test signal', () => engineCommand('audio.testSignal.stop'), ['Test signal stopped'])
 };
+const engineCommand = async command => (await getApiClient()).sendCommand({ id: `${command}-${randomUUID()}`, command });
 // While a remote device edits, this window reads. Taking control back is one click away.
 const hostChange = (name, ...args) => { remoteAccess.requireHost(); return changes[name](hostName, ...args); };
 
@@ -449,10 +456,7 @@ ipcMain.handle('system:get-network-addresses', () => Object.entries(os.networkIn
     .filter((entry, index, addresses) => addresses.findIndex(candidate => candidate.name === entry.name && candidate.address === entry.address) === index));
 ipcMain.handle('api:list-profiles', async (_event, query) => (await getApiClient()).listProfiles(query));
 ipcMain.handle('api:save-profile', async (_event, profile) => hostChange('saveProfile', profile));
-ipcMain.handle('api:delete-profile', async (_event, id) => {
-    remoteAccess.requireHost();
-    return answered(logged(hostName, 'Deleting a profile', async () => accepted(await (await getApiClient()).deleteProfile(id)), [`Profile deleted: ${id}`]));
-});
+ipcMain.handle('api:delete-profile', async (_event, id) => hostChange('deleteProfile', id));
 ipcMain.handle('api:apply-profile', async (_event, id, request) => hostChange('applyProfile', id, request));
 ipcMain.handle('api:get-diagnostics', async (_event, limit = 200) => {
     const count = Number.isInteger(limit) ? Math.min(500, Math.max(1, limit)) : 200;

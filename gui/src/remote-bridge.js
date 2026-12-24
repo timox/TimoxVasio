@@ -3,7 +3,8 @@ import { editAccess } from './edit-access';
 // In a browser, the methods the desktop application receives from Electron go through one connection
 // to that application. A method absent here is absent from the page too.
 const calls = ['getState', 'getDrivers', 'getMidi', 'getSsl12State', 'getConnectionRecovery', 'listProfiles',
-    'applyConfiguration', 'replaceMidiConfiguration', 'setMidiClock', 'learnMidiClock', 'updateSsl12Controls', 'updateConnectionRecovery', 'saveProfile', 'applyProfile'];
+    'applyConfiguration', 'replaceMidiConfiguration', 'setMidiClock', 'learnMidiClock', 'updateSsl12Controls', 'updateConnectionRecovery', 'saveProfile', 'applyProfile',
+    'deleteProfile', 'resetAudio', 'startTestSignal', 'stopTestSignal'];
 const tokenKey = 'timoxvasio.remote-token';
 const reasons = { code: 'Wrong code. Check it on the TimoxVasio PC.', expired: 'Enter the connection code again.',
     full: 'Too many devices are connected.', name: 'Enter your name.' };
