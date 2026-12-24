@@ -34,7 +34,7 @@ jobs:
       - name: Install build tools
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends build-essential ca-certificates cmake dpkg-dev git pkg-config libpipewire-0.3-dev
+          apt-get install -y --no-install-recommends build-essential ca-certificates cmake dpkg-dev file git pkg-config libpipewire-0.3-dev
       - uses: actions/checkout@v4
       - name: Package
         run: |
