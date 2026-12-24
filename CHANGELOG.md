@@ -4,6 +4,7 @@
 
 - **Relais Linux** : après un débordement de la file de réception, le son revient au lieu de rester remplacé par du silence jusqu’à l’arrêt du relais.
 - **Nom du récepteur** : `--receive_name` choisit le nom affiché dans PipeWire.
+- **Paquet `timox-pwar`** (`.deb`) pour Debian 12 et 13 et Ubuntu 24.04, joint aux prochaines versions publiées.
 - **Documentation** : [recevoir sous Linux le son du PC Windows](docs/FONCTIONS.md#avec-pipewire-sous-linux).
 - L’ancien relais `libpwar`, `pwar_cli` et l’interface Qt sont supprimés. `pwar_stream_cli` est le seul relais.
 

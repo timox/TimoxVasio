@@ -2,6 +2,7 @@ name: PWAR
 
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     branches: [main]
     paths: [pwar/**, .github/workflows/pwar.yml]
@@ -23,6 +24,54 @@ jobs:
         run: cmake -S pwar -B build -DCMAKE_BUILD_TYPE=Debug && cmake --build build --parallel 4
       - name: Test
         run: ctest --test-dir build --output-on-failure
+
+  # Debian 12 has the oldest supported libraries: the package built there also installs on the others.
+  deb:
+    runs-on: ubuntu-24.04
+    container: debian:12
+    timeout-minutes: 15
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates cmake dpkg-dev git pkg-config libpipewire-0.3-dev
+      - uses: actions/checkout@v4
+      - name: Package
+        run: |
+          git config --global --add safe.directory "$PWD"
+          cmake -S pwar -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 4
+          ctest --test-dir build --output-on-failure
+          cd build && cpack -G DEB
+          # GitHub releases rename "~" in file names; the version inside the package keeps it.
+          for file in timox-pwar_*.deb; do mv "$file" "$(echo "$file" | tr '~' '-')"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: timox-pwar-deb
+          path: build/timox-pwar_*.deb
+          if-no-files-found: error
+
+  deb-install:
+    needs: deb
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "debian:13", "ubuntu:24.04"]
+    container: ${{ matrix.image }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: timox-pwar-deb
+      - name: Install, run, remove
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ./timox-pwar_*.deb
+          pwar_stream_cli --version
+          pwar_stream_cli --ip 192.0.2.1 --receive_name "PC studio" --check-config
+          apt-get remove -y timox-pwar
+          ! command -v pwar_stream_cli
 
   windows:
     runs-on: windows-2022

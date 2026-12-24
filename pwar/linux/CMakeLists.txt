@@ -26,3 +26,21 @@ add_custom_target(PwarLinuxBuildInfo ALL
     DEPENDS pwar_stream_cli VERBATIM)
 
 install(TARGETS pwar_stream_cli DESTINATION bin)
+install(FILES "${CMAKE_SOURCE_DIR}/LICENSE" DESTINATION share/doc/timox-pwar RENAME copyright)
+
+# Debian/Ubuntu package: cpack -G DEB. A "~" sorts a pre-release before the final version.
+string(REPLACE "-" "~" PWAR_DEB_VERSION "${PWAR_VERSION}")
+set(CPACK_GENERATOR DEB)
+set(CPACK_PACKAGE_NAME timox-pwar)
+set(CPACK_PACKAGE_VERSION "${PWAR_DEB_VERSION}")
+set(CPACK_PACKAGE_CONTACT "timox <https://github.com/timox/TimoxVasio/issues>")
+set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/timox/TimoxVasio")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "PWAR relay between a Windows PC and PipeWire")
+set(CPACK_DEBIAN_PACKAGE_DESCRIPTION "Receives audio sent by the TimoxVasio PWAR client on Windows, exposes it in\nPipeWire and can send audio back. Run pwar_stream_cli --help for options.")
+set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+set(CPACK_DEBIAN_PACKAGE_SECTION sound)
+set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "pipewire, pipewire-bin, wireplumber")
+set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
+set(CPACK_STRIP_FILES ON)
+include(CPack)

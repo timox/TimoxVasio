@@ -31,7 +31,10 @@ Linux (CMake, compiler, pkg-config and PipeWire development headers):
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
 cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure
+(cd build && cpack -G DEB)   # Debian/Ubuntu package
 ```
+
+Run these commands from `pwar/`. The program is `build/linux/pwar_stream_cli`.
 
 The default Windows build emits pwar-build.json beside PwarAsioClient.exe. The
 PwarLinuxBuildInfo target emits the same receipt for pwar_stream_cli. Receipts record version, protocol, exact commit, dirty state, platform,

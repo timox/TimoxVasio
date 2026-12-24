@@ -77,20 +77,18 @@ Si vous personnalisez les ports, le port d’envoi de chaque PC doit correspondr
 
 Le relais PWAR reçoit le son du PC Windows et le présente dans PipeWire. Il peut aussi renvoyer du son vers Windows.
 
-**1. Compiler le relais.** Il n’est pas livré avec l’installeur Windows. Sous Debian ou Ubuntu :
+**1. Installer le relais.** Le paquet `timox-pwar` convient à Debian 12 et 13 et à Ubuntu 24.04, sur PC 64 bits (amd64) :
 
 ```sh
-sudo apt install build-essential cmake git pkg-config libpipewire-0.3-dev
-git clone https://github.com/timox/TimoxVasio.git
-cd TimoxVasio
-cmake -S pwar -B build-pwar
-cmake --build build-pwar --target pwar_stream_cli
+sudo apt install ./timox-pwar_0.1.0-alpha.2_amd64.deb
 ```
+
+Il est joint aux [versions publiées](https://github.com/timox/TimoxVasio/releases) à partir de PWAR 0.1.0-alpha.2. Pour un autre système, [compilez le relais](../pwar/RELEASE.md#build-and-provenance).
 
 **2. Le lancer** avec l’adresse IPv4 du PC Windows :
 
 ```sh
-./build-pwar/linux/pwar_stream_cli --ip 192.168.1.20 --receive_name "PC studio"
+pwar_stream_cli --ip 192.168.1.20 --receive_name "PC studio"
 ```
 
 Il écoute sur le port UDP 8321, que le pare-feu de la machine Linux doit laisser entrer. `--receive_name` choisit le nom sous lequel le son de Windows apparaît dans PipeWire ; sans cet argument, c’est `pwar-receive`.
