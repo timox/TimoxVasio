@@ -52,6 +52,13 @@ void pwar_audio_queue_skip_write(pwar_audio_queue *queue, uint32_t frames);
 /* Advance a clocked consumer over frames it had to zero-fill on underrun. */
 void pwar_audio_queue_skip_read(pwar_audio_queue *queue, uint32_t frames);
 
+/*
+ * Consumer only. When the producer has dropped frames because the queue was full, moves
+ * the consumer to keep_frames before the latest published frame and returns the number of
+ * frames passed over. Otherwise returns zero and changes nothing. Call before reading.
+ */
+uint32_t pwar_audio_queue_resync(pwar_audio_queue *queue, uint32_t keep_frames);
+
 /* Number of stored (not synthesized) frames currently queued. */
 uint32_t pwar_audio_queue_available(const pwar_audio_queue *queue);
 

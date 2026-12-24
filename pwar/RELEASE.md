@@ -1,11 +1,11 @@
-# PWAR 0.1.0-alpha.1
+# PWAR 0.1.0-alpha.2
 
-First independently versioned PWAR candidate in TimoxVasio.
-cmake/PwarVersion.cmake owns the product version. The Windows client and both
-Linux command-line backends print it with --version before audio/network startup.
-Windows resources use numeric file version 0.1.0.1 and product 0.1.0-alpha.1.
-The Linux shared library uses VERSION 0.1.0 / SOVERSION 0; this records the initial
-library ABI line, not a new network or control protocol.
+cmake/PwarVersion.cmake owns the product version. The Windows client and the Linux
+relay print it with --version before audio/network startup. Windows resources use
+numeric file version 0.1.0.2 and product 0.1.0-alpha.2.
+
+The Linux relay no longer stays silent after its receive queue overflows. The older
+libpwar relay and its Qt interface are gone; `pwar_stream_cli` is the only relay.
 
 Control protocol **v1**, transport behavior and unknown latency/drift fields stay
 unchanged. The previously observed 70,871 zero frames out of 480,000 and 116,992
@@ -28,14 +28,13 @@ ctest --test-dir build -C Release --output-on-failure
 Linux (CMake, compiler, pkg-config and PipeWire development headers):
 
 ```sh
-cmake -S . -B build -DPWAR_BUILD_LINUX=ON -DCMAKE_BUILD_TYPE=Debug -DCMAKE_BUILD_RPATH_USE_ORIGIN=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt5=TRUE
-cmake --build build --parallel 4 --target PwarLinuxBuildInfo PwarControlProtocolTests PwarClientFrameRingTests PwarRouterBoundsTests PwarLinuxCallbackTests PwarProtocolAudit PwarReceiveBufferAudit PwarAudioQueueTests
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure
 ```
 
 The default Windows build emits pwar-build.json beside PwarAsioClient.exe. The
-PwarLinuxBuildInfo target emits per-binary receipts for pwar_cli, pwar_stream_cli
-and libpwar. Receipts record version, protocol, exact commit, dirty state, platform,
+PwarLinuxBuildInfo target emits the same receipt for pwar_stream_cli. Receipts record version, protocol, exact commit, dirty state, platform,
 filename and SHA-256. Hardware, UDP peers and PipeWire graphs are not started by
 these build/version tests. PipeWire runtime dependencies must be installed on Linux.
 

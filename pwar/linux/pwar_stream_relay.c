@@ -2,7 +2,7 @@
  * GPL-3.0, like the surrounding PWAR project.
  */
 #define _GNU_SOURCE
-#include "libpwar.h"
+#include "pwar_relay.h"
 #include "../protocol/pwar_audio_queue.h" /* supplied by prerequisite patch 0011 */
 #include "../protocol/pwar_router.h"
 #include <pipewire/pipewire.h>
@@ -145,6 +145,9 @@ static void playback_process(void *userdata) {
         atomic_fetch_add_explicit(&r->invalid,1,memory_order_relaxed);
     } else {
         uint32_t read=0;
+        /* After an overflow, replaying the dropped span as silence would keep the full queue
+         * full and drop every following packet. Jump to the most recent audio instead. */
+        pwar_audio_queue_resync(&r->rx,frames);
         const uint64_t synthesized_before=r->rx.synthesized_frames;
         if(atomic_load_explicit(&e->valid,memory_order_acquire) && frames)
             read=pwar_audio_queue_read(&r->rx,output,frames);
@@ -293,14 +296,16 @@ static void report(void *userdata,uint64_t expirations) {
         (unsigned long long)playback_quantum_min,(unsigned long long)playback_quantum_max);
     if(atomic_load(&r->failed)) pw_main_loop_quit(r->loop);
 }
-static int make_stream(struct relay *r,struct endpoint *e,int capture,unsigned requested_frames) {
+static int make_stream(struct relay *r,struct endpoint *e,int capture,const char *name,unsigned requested_frames) {
     e->relay=r; e->capture=capture; atomic_init(&e->valid,0);
     struct pw_properties *props=pw_properties_new(
-        PW_KEY_NODE_NAME,capture?"pwar-send":"pwar-receive",
+        PW_KEY_NODE_NAME,name,
         PW_KEY_NODE_DESCRIPTION,capture?"PWAR to Windows":"PWAR from Windows",
         PW_KEY_MEDIA_TYPE,"Audio",PW_KEY_MEDIA_CATEGORY,capture?"Capture":"Playback",
         PW_KEY_MEDIA_ROLE,"DSP","node.autoconnect","false","node.dont-reconnect","true",NULL);
     if(!props) return -1;
+    /* Graphical tools show the description: a chosen name must appear there too. */
+    if(!capture && strcmp(name,"pwar-receive")) pw_properties_set(props,PW_KEY_NODE_DESCRIPTION,name);
     pw_properties_setf(props,PW_KEY_NODE_LATENCY,"%u/%u",requested_frames,WIRE_RATE);
     e->stream=pw_stream_new_simple(pw_main_loop_get_loop(r->loop),capture?"PWAR send":"PWAR receive",
         props,capture?&capture_events:&playback_events,e);
@@ -315,8 +320,8 @@ static int make_stream(struct relay *r,struct endpoint *e,int capture,unsigned r
 }
 
 int pwar_cli_run(const pwar_config_t *config) {
-    if(!config || config->buffer_size<1 || config->buffer_size>4096 || config->oneshot_mode) {
-        fprintf(stderr,"Stream backend requires asynchronous mode and a buffer request in 1..4096\n"); return 2;
+    if(!config || config->buffer_size<1 || config->buffer_size>4096) {
+        fprintf(stderr,"Buffer request must be in 1..4096\n"); return 2;
     }
     struct relay *r=aligned_alloc(_Alignof(struct relay),sizeof(struct relay));
     if(!r) return 1;
@@ -343,8 +348,8 @@ int pwar_cli_run(const pwar_config_t *config) {
     pw_init(NULL,NULL);
     r->loop=pw_main_loop_new(NULL);
     if(!r->loop) goto deinit;
-    if(make_stream(r,&r->capture,1,(unsigned)config->buffer_size)<0 ||
-       make_stream(r,&r->playback,0,(unsigned)config->buffer_size)<0) goto streams;
+    if(make_stream(r,&r->capture,1,"pwar-send",(unsigned)config->buffer_size)<0 ||
+       make_stream(r,&r->playback,0,config->receive_name,(unsigned)config->buffer_size)<0) goto streams;
     if(pthread_create(&r->worker,NULL,network_worker,r)!=0) goto streams;
     r->worker_started=1;
     struct pw_loop *loop=pw_main_loop_get_loop(r->loop);

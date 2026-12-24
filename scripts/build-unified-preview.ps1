@@ -45,6 +45,8 @@ $midiOptions = @('-DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=ON', '-DTIMOX_MIDI_COMPAN
     "-DTIMOX_MIDI2_RUNTIME_DIR=$repo/build/midi-sdk/runtimes/win-x64/native")
 
 $pwarBuild = Join-Path $build 'pwar'
+$pwarVersion = [regex]::Match((Get-Content -LiteralPath (Join-Path $repo 'pwar/cmake/PwarVersion.cmake') -Raw), 'PWAR_VERSION "([^"]+)"').Groups[1].Value
+if (-not $pwarVersion) { throw 'PWAR version not found' }
 $engineBuild = Join-Path $repo 'build_codex_110'
 $driverBuild = Join-Path $repo 'build_driver_110'
 $toolchain = @('-G', 'Visual Studio 18 2026', '-A', 'x64', '-DCMAKE_SYSTEM_VERSION=10.0.26100.0')
@@ -56,7 +58,7 @@ $pwarClient = Join-Path $pwarBuild 'Release\PwarAsioClient.exe'
 $pwarSha256 = (Get-FileHash -LiteralPath $pwarClient -Algorithm SHA256).Hash
 Invoke-Checked 'cmake' (@('-S', $repo, '-B', $engineBuild) + $toolchain + $midiOptions + @(
     "-DTIMOX_ENGINE_REVISION=$revision",
-    "-DTIMOX_PWAR_CLIENT_VERSION=0.1.0-alpha.1",
+    "-DTIMOX_PWAR_CLIENT_VERSION=$pwarVersion",
     "-DTIMOX_PWAR_CLIENT_REVISION=$revision", "-DTIMOX_PWAR_CLIENT_SHA256=$pwarSha256"))
 Invoke-Checked 'cmake' @('--build', $engineBuild, '--config', 'Release', '--target', 'TimoxVirtualAsioEngine', 'TimoxSsl12Module', 'EngineBuildInfo')
 Invoke-Checked 'cmake' (@('-S', $repo, '-B', $driverBuild) + $toolchain + @('-DVASIO_BUILD_DRIVERS=ON'))
@@ -160,6 +162,7 @@ $lock.release.status = if ($stable) { "$($lock.release.productVersion)-release" 
 $lock.release | Add-Member -NotePropertyName testOnly -NotePropertyValue (-not $stable) -Force
 $lock.release.pwar.repository = 'timox/TimoxVasio'
 $lock.release.pwar.revision = $revision
+$lock.release.pwar.version = $pwarVersion
 foreach ($schema in $lock.schemas) {
     $schema.sha256 = (Get-FileHash -LiteralPath (Join-Path $gui $schema.path) -Algorithm SHA256).Hash.ToLowerInvariant()
 }

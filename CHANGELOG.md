@@ -1,5 +1,12 @@
 # Changelog
 
+## PWAR 0.1.0-alpha.2
+
+- **Relais Linux** : après un débordement de la file de réception, le son revient au lieu de rester remplacé par du silence jusqu’à l’arrêt du relais.
+- **Nom du récepteur** : `--receive_name` choisit le nom affiché dans PipeWire.
+- **Documentation** : [recevoir sous Linux le son du PC Windows](docs/FONCTIONS.md#avec-pipewire-sous-linux).
+- L’ancien relais `libpwar`, `pwar_cli` et l’interface Qt sont supprimés. `pwar_stream_cli` est le seul relais.
+
 ## 1.16.6
 
 Pilote ASIO 1.2.10, inchangé.

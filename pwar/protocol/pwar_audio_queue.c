@@ -162,3 +162,14 @@ void pwar_audio_queue_skip_read(pwar_audio_queue *queue, uint32_t frames) {
     atomic_store_explicit(&queue->consumed_timeline, queue->consumer_timeline,
                           memory_order_release);
 }
+
+uint32_t pwar_audio_queue_resync(pwar_audio_queue *queue, uint32_t keep_frames) {
+    if (!queue || keep_frames > PWAR_AUDIO_QUEUE_FRAMES) return 0u;
+    const uint32_t published = atomic_load_explicit(&queue->published_timeline,
+                                                     memory_order_acquire);
+    const uint32_t lag = published - queue->consumer_timeline;
+    /* Stored frames alone never exceed the capacity: a larger lag means dropped frames. */
+    if (lag <= PWAR_AUDIO_QUEUE_FRAMES || lag >= UINT32_C(0x80000000)) return 0u;
+    queue->consumer_timeline = published - keep_frames;
+    return lag - keep_frames;
+}
