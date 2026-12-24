@@ -65,3 +65,12 @@ La désinstallation du Setup retire aussi l'enregistrement du pilote, uniquement
 ```
 
 La commande retire l’enregistrement ASIO et COM. Pour une installation manuelle, supprimer la DLL installée dans `C:\Program Files\Steinberg\VirtualASIO\1.2.9\` une fois les applications audio fermées. Pour une installation faite par Setup, désinstaller **TimoxVasio** depuis les paramètres Windows.
+
+## Linux · Debian 12 ou 13 et Ubuntu 24.04 ou 26.04
+
+Le moteur et le pilote ASIO restent sur le PC Windows. Sur le poste Linux amd64, [vérifiez la clé et activez le canal unstable](https://timox.github.io/apt/#unstable), puis lancez `sudo apt update`. Ces paquets proviennent de brouillons et peuvent évoluer indépendamment du Setup.
+
+- Pour écouter le PC Windows dans PipeWire, installez `sudo apt install timoxvasio-pwar` et [configurez le relais](FONCTIONS.md#avec-pipewire-sous-linux).
+- Pour lire ou modifier la configuration sans transporter de son, installez `sudo apt install timoxvasio-sdk` et [ouvrez le tunnel SSH](../sdk/client/README.md#linux).
+
+Vérifiez la version proposée avec `apt policy timoxvasio-pwar timoxvasio-sdk`. Pour utiliser un navigateur, consultez [Accès distant](FONCTIONS.md#accès-distant). Cette fonction de la série 1.17 est désactivée par défaut et utilise HTTP en clair. Réservez-la à un réseau de confiance.

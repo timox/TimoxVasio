@@ -1,6 +1,10 @@
 # Changelog
 
-## 1.17.1
+## 1.17.2 · compilation de test
+
+La [compilation Windows](https://github.com/timox/TimoxVasio/actions/runs/51609884703) actualise les numéros de version. La dernière [release publique 1.16.4](https://github.com/timox/TimoxVasio/releases/tag/v1.16.4) reste disponible avec le pilote 1.2.9.
+
+## 1.17.1 · brouillon
 
 Même contenu que la 1.17.0, qui n’a pas été publiée.
 
@@ -16,14 +20,14 @@ Pilote ASIO 1.2.10, inchangé.
 ## SDK 1.4.0
 
 - **Linux** : `TimoxVasio::Control` et TimoxConsole lisent et modifient la configuration du moteur depuis Linux, par [un tunnel SSH](sdk/client/README.md#linux). Le son reste sur le PC Windows.
-- **Paquet `timoxvasio-sdk`** (`.deb`) pour Debian 12 et 13 et Ubuntu 24.04 et 26.04, joint aux prochaines versions publiées.
+- **Paquet `timoxvasio-sdk`** (`.deb`) pour Debian 12 et 13 et Ubuntu 24.04 et 26.04, disponible sur le [canal unstable](https://timox.github.io/apt/#unstable).
 - Sous Windows, l’interface du SDK ne change pas.
 
 ## PWAR 0.1.0-alpha.3
 
 - **Relais Linux** : après un débordement de la file de réception, le son revient au lieu de rester remplacé par du silence jusqu’à l’arrêt du relais.
 - **Nom du récepteur** : `--receive_name` choisit le nom affiché dans PipeWire.
-- **Paquet `timoxvasio-pwar`** (`.deb`) pour Debian 12 et 13 et Ubuntu 24.04 et 26.04, joint aux prochaines versions publiées.
+- **Paquet `timoxvasio-pwar`** (`.deb`) pour Debian 12 et 13 et Ubuntu 24.04 et 26.04, disponible sur le [canal unstable](https://timox.github.io/apt/#unstable).
 - **Documentation** : [recevoir sous Linux le son du PC Windows](docs/FONCTIONS.md#avec-pipewire-sous-linux).
 - L’ancien relais `libpwar`, `pwar_cli` et l’interface Qt sont supprimés. `pwar_stream_cli` est le seul relais.
 

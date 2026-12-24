@@ -4,7 +4,7 @@
 - **Logs** : une seule vue, avec filtre. Chaque modification y figure avec son auteur.
 - **Paquets Linux** (`.deb`, Debian 12 et 13, Ubuntu 24.04 et 26.04, PC 64 bits) : `timoxvasio-sdk` pour piloter le moteur, et `timoxvasio-pwar`, le relais PWAR de TimoxVasio, pour recevoir le son du PC Windows dans PipeWire.
 
-Installation avec le [dépôt APT](https://timox.github.io/apt/) :
+Après activation du [canal APT unstable](https://timox.github.io/apt/#unstable) et mise à jour des index :
 
 ```sh
 sudo apt install timoxvasio-pwar

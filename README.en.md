@@ -6,6 +6,8 @@
 
 [**Download TimoxVasio 1.16.4 for Windows x64**](https://github.com/timox/TimoxVasio/releases/download/v1.16.4/TimoxVasio-1.16.4-Setup.exe) · [Install](#install) · [Illustrated guide](docs/guide-illustre.md) · [Limitations](#known-limitations)
 
+**Linux amd64** · [Set up APT unstable](https://timox.github.io/apt/#unstable) · [Receive audio in PipeWire](docs/FONCTIONS.en.md#with-pipewire-on-linux) · [Control the engine from Linux](sdk/client/README.md#linux)
+
 ## Usage
 
 An audio interface often accepts only one ASIO application at a time, and Windows has no simple way to send audio from one application to another. TimoxVasio removes both limits.
@@ -46,7 +48,7 @@ For obscure reasons, I wanted to send audio from Mixxx and Renoise into SuperCol
 
 | Goal | Project | Requirements |
 |---|---|---|
-| Mix several applications and process their tracks | [SCMixer](https://github.com/timox/SCMixer) · [0.2.28](https://github.com/timox/SCMixer/releases/tag/v0.2.28-windows) | TimoxVasio ≥ 1.3.5, Node.js ≥ 22. SuperCollider bundled. |
+| Mix several applications and process their tracks | [SCMixer](https://github.com/timox/SCMixer) · [0.2.44](https://github.com/timox/SCMixer/releases/tag/v0.2.44-windows-linux) | TimoxVasio ≥ 1.3.5, Node.js ≥ 22. SuperCollider bundled. |
 | Process a track inside a VST3 host | [SC-VST](https://github.com/timox/SC-VST) · **Timox SC FX Direct** [1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | Works without TimoxVasio. |
 | Connect a VST3 insert to other applications | [SC-VST](https://github.com/timox/SC-VST) · **TimoxVasio SC FX** [1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | TimoxVasio ≥ 1.3.5. |
 

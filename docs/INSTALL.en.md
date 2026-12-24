@@ -65,3 +65,12 @@ Uninstalling Setup also removes the driver registration if it still points to it
 ```
 
 The command removes the ASIO and COM registration. For a manual installation, delete the installed DLL in `C:\Program Files\Steinberg\VirtualASIO\1.2.9\` after closing audio applications. For a Setup installation, uninstall **TimoxVasio** from Windows Settings.
+
+## Linux · Debian 12 or 13 and Ubuntu 24.04 or 26.04
+
+The engine and ASIO driver run on Windows. On the amd64 Linux machine, [verify the key and enable unstable](https://timox.github.io/apt/#unstable), then run `sudo apt update`. These draft packages have their own versions.
+
+- To receive Windows audio in PipeWire, run `sudo apt install timoxvasio-pwar` and [configure the relay](FONCTIONS.en.md#with-pipewire-on-linux).
+- For control without audio transport, run `sudo apt install timoxvasio-sdk` and [open the SSH tunnel](../sdk/client/README.md#linux).
+
+Check candidates with `apt policy timoxvasio-pwar timoxvasio-sdk`. For browser control in 1.17 builds, see [Remote access](FONCTIONS.en.md#remote-access). This option defaults to off and uses unencrypted HTTP. Use it only on a trusted network.

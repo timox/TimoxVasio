@@ -6,6 +6,8 @@
 
 [**Télécharger TimoxVasio 1.16.4 pour Windows x64**](https://github.com/timox/TimoxVasio/releases/download/v1.16.4/TimoxVasio-1.16.4-Setup.exe) · [Installation](#installation) · [Guide illustré](docs/guide-illustre.md) · [Limites](#limites-connues)
 
+**Linux amd64** · [Configurer APT, canal unstable](https://timox.github.io/apt/#unstable) · [Recevoir le son dans PipeWire](docs/FONCTIONS.md#avec-pipewire-sous-linux) · [Piloter le moteur depuis Linux](sdk/client/README.md#linux)
+
 ## Usage
 
 Une carte son n’accepte souvent qu’un logiciel ASIO à la fois, et Windows n’offre pas de moyen simple d’envoyer le son d’un logiciel dans un autre. TimoxVasio lève ces deux limites.
@@ -46,7 +48,7 @@ Pour d'obscures raisons, je voulais envoyer le son de Mixxx et de Renoise dans S
 
 | Besoin | Projet | Prérequis |
 |---|---|---|
-| Mixer plusieurs applications et traiter leurs pistes | [SCMixer](https://github.com/timox/SCMixer) · [0.2.28](https://github.com/timox/SCMixer/releases/tag/v0.2.28-windows) | TimoxVasio ≥ 1.3.5, Node.js ≥ 22. SuperCollider inclus. |
+| Mixer plusieurs applications et traiter leurs pistes | [SCMixer](https://github.com/timox/SCMixer) · [0.2.44](https://github.com/timox/SCMixer/releases/tag/v0.2.44-windows-linux) | TimoxVasio ≥ 1.3.5, Node.js ≥ 22. SuperCollider inclus. |
 | Traiter une piste dans un hôte VST3 | [SC-VST](https://github.com/timox/SC-VST) · **Timox SC FX Direct** [1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | Fonctionne sans TimoxVasio. |
 | Relier un insert VST3 à d’autres applications | [SC-VST](https://github.com/timox/SC-VST) · **TimoxVasio SC FX** [1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | TimoxVasio ≥ 1.3.5. |
 
