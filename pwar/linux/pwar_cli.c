@@ -10,12 +10,13 @@
 #include <string.h>
 #include <errno.h>
 #include <arpa/inet.h>
-#include "libpwar.h"
+#include "pwar_relay.h"
 #include "pwar_version.h"
 
 #define DEFAULT_STREAM_IP "192.168.66.3"
 #define DEFAULT_STREAM_PORT 8321
 #define DEFAULT_BUFFER_SIZE 64
+#define DEFAULT_RECEIVE_NAME "pwar-receive"
 
 static void usage(const char *program) {
     const char *name = strrchr(program, '/');
@@ -26,12 +27,12 @@ static void usage(const char *program) {
          "  --ip, -i IPv4           Windows destination IPv4\n"
          "  --port, -p PORT         Destination UDP port (1..65535)\n"
          "  --buffer_size, -b N     Requested PipeWire buffer (1..4096 frames)\n"
-         "  --oneshot               Enable synchronous request/response mode\n"
+         "  --receive_name, -n NAME PipeWire node name for the audio from Windows\n"
+         "                          (default " DEFAULT_RECEIVE_NAME ", at most 63 bytes, no colon)\n"
          "  --passthrough_test, -pt Local audio passthrough\n"
          "  --check-config          Validate and display settings without audio\n"
          "Linux receive port: 8321. Sample rate request: 48000 Hz.\n"
-         "The requested buffer is a latency hint; PipeWire may choose another quantum.\n"
-         "The stream backend supports asynchronous mode only (no --oneshot).");
+         "The requested buffer is a latency hint; PipeWire may choose another quantum.");
 }
 
 static int parse_positive(const char *text, int maximum, int *value) {
@@ -45,14 +46,22 @@ static int parse_positive(const char *text, int maximum, int *value) {
     return 1;
 }
 
+/* pw-link addresses a port as node:port, so a colon would make the name unusable there. */
+static int valid_name(const char *name) {
+    if (!*name || strlen(name) >= PWAR_MAX_NAME_LEN) return 0;
+    for (const unsigned char *p = (const unsigned char *)name; *p; ++p)
+        if (*p < 0x20 || *p == 0x7f || *p == ':') return 0;
+    return 1;
+}
+
 int main(int argc, char *argv[]) {
     pwar_config_t config;
     memset(&config, 0, sizeof(config));
     strncpy(config.stream_ip, DEFAULT_STREAM_IP, sizeof(config.stream_ip) - 1);
     config.stream_port = DEFAULT_STREAM_PORT;
     config.passthrough_test = 0;
-    config.oneshot_mode = 0;
     config.buffer_size = DEFAULT_BUFFER_SIZE;
+    strcpy(config.receive_name, DEFAULT_RECEIVE_NAME);
 
     int check_config = 0;
     for (int i = 1; i < argc; ++i) {
@@ -67,13 +76,12 @@ int main(int argc, char *argv[]) {
             check_config = 1;
         } else if (!strcmp(option, "--passthrough_test") || !strcmp(option, "-pt")) {
             config.passthrough_test = 1;
-        } else if (!strcmp(option, "--oneshot")) {
-            config.oneshot_mode = 1;
         } else {
             const int ip = !strcmp(option, "--ip") || !strcmp(option, "-i");
             const int port = !strcmp(option, "--port") || !strcmp(option, "-p");
             const int buffer = !strcmp(option, "--buffer_size") || !strcmp(option, "-b");
-            if (!ip && !port && !buffer) {
+            const int name = !strcmp(option, "--receive_name") || !strcmp(option, "-n");
+            if (!ip && !port && !buffer && !name) {
                 fprintf(stderr, "Unknown option: %s (use --help)\n", option);
                 return 2;
             }
@@ -82,7 +90,13 @@ int main(int argc, char *argv[]) {
                 return 2;
             }
             const char *value = argv[++i];
-            if (ip) {
+            if (name) {
+                if (!valid_name(value)) {
+                    fprintf(stderr, "Invalid value for %s: %s\n", option, value);
+                    return 2;
+                }
+                strcpy(config.receive_name, value);
+            } else if (ip) {
                 struct in_addr address;
                 if (strlen(value) >= sizeof(config.stream_ip) || inet_pton(AF_INET, value, &address) != 1) {
                     fprintf(stderr, "Invalid IPv4 address: %s\n", value);
@@ -101,8 +115,8 @@ int main(int argc, char *argv[]) {
     printf("  Stream IP: %s\n", config.stream_ip);
     printf("  Stream Port: %d\n", config.stream_port);
     printf("  Passthrough Test: %s\n", config.passthrough_test ? "Enabled" : "Disabled");
-    printf("  Oneshot Mode: %s\n", config.oneshot_mode ? "Enabled" : "Disabled");
     printf("  Buffer Size: %d\n", config.buffer_size);
+    printf("  Receive Name: %s\n", config.receive_name);
     if (check_config) return 0;
 
     char latency[32];

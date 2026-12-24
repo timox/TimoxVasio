@@ -75,6 +75,41 @@ Si vous personnalisez les ports, le port d’envoi de chaque PC doit correspondr
 
 ### Avec PipeWire sous Linux
 
-Utilisez le relais PWAR côté Linux ou choisissez **RTP L24** et suivez les indications de configuration PipeWire affichées dans la fenêtre.
+Le relais PWAR reçoit le son du PC Windows et le présente dans PipeWire. Il peut aussi renvoyer du son vers Windows.
+
+**1. Compiler le relais.** Il n’est pas livré avec l’installeur Windows. Sous Debian ou Ubuntu :
+
+```sh
+sudo apt install build-essential cmake git pkg-config libpipewire-0.3-dev
+git clone https://github.com/timox/TimoxVasio.git
+cd TimoxVasio
+cmake -S pwar -B build-pwar
+cmake --build build-pwar --target pwar_stream_cli
+```
+
+**2. Le lancer** avec l’adresse IPv4 du PC Windows :
+
+```sh
+./build-pwar/linux/pwar_stream_cli --ip 192.168.1.20 --receive_name "PC studio"
+```
+
+Il écoute sur le port UDP 8321, que le pare-feu de la machine Linux doit laisser entrer. `--receive_name` choisit le nom sous lequel le son de Windows apparaît dans PipeWire ; sans cet argument, c’est `pwar-receive`.
+
+**3. Envoyer le son depuis Windows.** Démarrez le client PWAR avec l’adresse de la machine Linux dans **Remote IPv4 address**, en gardant le protocole **PWAR**. Dans **Routing**, reliez la source aux entrées 1 et 2 de PWAR.
+
+**4. Relier le récepteur dans PipeWire.** Le relais ne se relie à rien tout seul : sans cette étape, on n’entend rien. `pw-link -i` affiche les entrées disponibles. Pour écouter sur une carte son :
+
+```sh
+pw-link "PC studio:output_FL" <carte>:playback_FL
+pw-link "PC studio:output_FR" <carte>:playback_FR
+```
+
+Un outil graphique comme qpwgraph permet de tirer les mêmes liens à la souris.
+
+**Pour le retour vers Windows**, reliez une source aux entrées `pwar-send:input_FL` et `pwar-send:input_FR`. Le son arrive sur les sorties 1 et 2 de PWAR dans **Routing**.
+
+Le relais écrit ses compteurs chaque seconde. Si `rx_packets` reste à 0, rien n’arrive de Windows : vérifiez l’adresse et le pare-feu.
+
+Sans relais, le protocole **RTP L24** s’adresse directement à PipeWire : la configuration à copier s’affiche dans la fenêtre du client.
 
 [Installation](INSTALL.md) · [API](API_QUICKSTART.md) · [SDK et console](../examples/sdk-console/README.md)

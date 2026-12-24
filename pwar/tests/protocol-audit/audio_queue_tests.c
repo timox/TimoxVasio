@@ -77,5 +77,24 @@ int main(void) {
     pwar_audio_queue_skip_write(&queue,4);
     CHECK(pwar_audio_queue_read(&queue,output,4)==4 && queue.synthesized_frames==7);
     CHECK(pwar_audio_queue_read(&queue,output,4)==0 && queue.synthesized_frames==7);
+    /* Same clocks, no jitter: one 100 ms playback pause must not silence the stream for good. */
+    pwar_audio_queue_init(&queue);
+    for(unsigned i=0;i<2*4096;++i) input[i]=.5f;
+    unsigned silent=0;
+    CHECK(pwar_audio_queue_resync(&queue,256)==0);
+    for(unsigned block=0;block<2000;++block) {
+        for(unsigned i=0;i<2;++i)
+            if(!pwar_audio_queue_write(&queue,input,128)) pwar_audio_queue_skip_write(&queue,128);
+        if(block>=100 && block<119) continue;
+        const unsigned passed=pwar_audio_queue_resync(&queue,256);
+        CHECK((passed!=0)==(block==119));
+        const uint64_t before=queue.synthesized_frames;
+        const unsigned got=pwar_audio_queue_read(&queue,output,256);
+        if(got<256) pwar_audio_queue_skip_read(&queue,256-got);
+        silent+=256-got+(unsigned)(queue.synthesized_frames-before);
+    }
+    CHECK(silent<=512);
+    CHECK(pwar_audio_queue_available(&queue)<=256);
+    puts("Playback pause: the queue returns to the latest audio");
     return 0;
 }

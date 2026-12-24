@@ -64,7 +64,7 @@ Each mechanism maps to specific code. The table shows where it lives and what ha
 | Interface | [`gui/`](../gui/README.en.md) (Electron) | Shipped. |
 | C++ SDK | [`sdk/client/`](../sdk/client/README.md) | Shipped (1.3.0). |
 | SSL 12 Direct Control | [`src/ssl12_control.cpp`](../src/ssl12_control.cpp), [`src/ssl12_module_main.cpp`](../src/ssl12_module_main.cpp) | Optional module, shipped. |
-| PWAR | [`pwar/`](../pwar/README.md), [`src/pwar_client_supervisor.cpp`](../src/pwar_client_supervisor.cpp) | Alpha (0.1.0-alpha.1). |
+| PWAR | [`pwar/`](../pwar/README.md), [`src/pwar_client_supervisor.cpp`](../src/pwar_client_supervisor.cpp) | Alpha (0.1.0-alpha.2). |
 | MIDI | [`src/midi_patchbay.cpp`](../src/midi_patchbay.cpp), [`src/windows_midi_services_backend.cpp`](../src/windows_midi_services_backend.cpp) | Optional module `TimoxMidiModule.exe` |
 | Native Windows audio driver | [`native-windows-audio/`](../native-windows-audio/README.md) | Compiled prototype, unsigned, not shipped. |
 | Virtual Windows sound card | [USB/IP transport](../src/usbip_native_transport.cpp) | Optional in Setup. Stereo playback and microphone through the Windows node. |

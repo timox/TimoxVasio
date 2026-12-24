@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Sets the TimoxVasio product version in every file that must agree.
 // Usage: node scripts/set-version.cjs 1.3.4 | 1.3.4-alpha.1
-// The driver (1.2.10) and PWAR (0.1.0-alpha.1) keep their own versions.
+// The driver (1.2.10) and PWAR (0.1.0-alpha.2) keep their own versions.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');

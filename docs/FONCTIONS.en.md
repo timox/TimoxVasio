@@ -75,6 +75,41 @@ If you change the ports, match each PC’s send port to the other PC’s listeni
 
 ### With PipeWire on Linux
 
-Run the PWAR relay on Linux or select **RTP L24** and follow the PipeWire configuration instructions in the dialog.
+The PWAR relay receives audio from the Windows PC and exposes it in PipeWire. It can also send audio back to Windows.
+
+**1. Build the relay.** The Windows installer does not include it. On Debian or Ubuntu:
+
+```sh
+sudo apt install build-essential cmake git pkg-config libpipewire-0.3-dev
+git clone https://github.com/timox/TimoxVasio.git
+cd TimoxVasio
+cmake -S pwar -B build-pwar
+cmake --build build-pwar --target pwar_stream_cli
+```
+
+**2. Start it** with the Windows PC’s IPv4 address:
+
+```sh
+./build-pwar/linux/pwar_stream_cli --ip 192.168.1.20 --receive_name "Studio PC"
+```
+
+It listens on UDP port 8321, which the Linux firewall must let in. `--receive_name` sets the name under which Windows audio appears in PipeWire; the default is `pwar-receive`.
+
+**3. Send audio from Windows.** Start the PWAR client with the Linux machine’s address in **Remote IPv4 address**, keeping the **PWAR** protocol. In **Routing**, connect your source to PWAR inputs 1 and 2.
+
+**4. Connect the receiver in PipeWire.** The relay does not connect itself to anything: without this step you hear nothing. `pw-link -i` lists the available inputs. To listen on a sound card:
+
+```sh
+pw-link "Studio PC:output_FL" <card>:playback_FL
+pw-link "Studio PC:output_FR" <card>:playback_FR
+```
+
+A graphical tool such as qpwgraph lets you draw the same links with the mouse.
+
+**To send audio back to Windows**, connect a source to `pwar-send:input_FL` and `pwar-send:input_FR`. It arrives on PWAR outputs 1 and 2 in **Routing**.
+
+The relay prints its counters every second. If `rx_packets` stays at 0, nothing arrives from Windows: check the address and the firewall.
+
+Without the relay, the **RTP L24** protocol talks to PipeWire directly: the client dialog shows the configuration to copy.
 
 [Installation](INSTALL.en.md) · [API](API_QUICKSTART.en.md) · [SDK and console](../examples/sdk-console/README.md)
