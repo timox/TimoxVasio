@@ -1,24 +1,27 @@
 name: Export Linux drafts for APT unstable
 on:
   workflow_dispatch:
+  release:
+    types: [published, edited, unpublished, deleted]
   schedule:
-    - cron: '47 5,11,17,23 * * *'
+    # GitHub emits no release event for a draft saved through the UI.
+    - cron: '1-56/5 * * * *'
   workflow_run:
     workflows: ['Installeur Windows et paquets Linux (manuel)']
     types: [completed]
-    branches: [main]
 
 permissions:
   contents: write
 concurrency: apt-drafts
 jobs:
   export:
-    if: github.ref == 'refs/heads/main' && github.repository == 'timox/TimoxVasio'
+    if: (github.ref == 'refs/heads/main' || github.event_name == 'release') && github.repository == 'timox/TimoxVasio'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       # No source checkout. Never execute release assets or workflow_run artifacts.
       - name: Export only allowlisted draft debs and their checksums
+        id: export
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -36,6 +39,8 @@ jobs:
           output = pathlib.Path('export')
           output.mkdir()
           manifest = []
+          drafts = []
+          state = []
           for batch in json.loads(api('releases?per_page=100', '--paginate', '--slurp')):
               for release in batch:
                   if not release['draft']:
@@ -44,18 +49,35 @@ jobs:
                   names = sorted(n for n in assets if re.fullmatch(r'timoxvasio-(?:pwar|sdk)_[\w.+~-]+_amd64[.]deb', n, re.ASCII))
                   if not names:
                       continue
-                  sums = download(assets['SHA256SUMS.txt']).decode('utf-8-sig')
-                  for name in names:
-                      lines = re.findall(r'(?m)^([a-fA-F0-9]{64})[ \t]+\*?(?:\./)?' + re.escape(name) + r'\r?$', sums)
-                      data = download(assets[name])
-                      digest = hashlib.sha256(data).hexdigest()
-                      if len(lines) != 1 or lines[0].lower() != digest:
-                          raise SystemExit(f'Invalid checksum for {name}')
-                      (output / (digest + '.deb')).write_bytes(data)
-                      manifest.append([name, digest])
-                      print(name, digest)
+                  drafts.append((assets, names))
+                  for name in names + ['SHA256SUMS.txt']:
+                      asset = assets[name]
+                      state.append((release['id'], name, asset['id'], asset['updated_at'], asset.get('digest')))
+          fingerprint = hashlib.sha256(json.dumps(sorted(state)).encode()).hexdigest()
+          if os.environ['GITHUB_EVENT_NAME'] == 'schedule':
+              try:
+                  previous = api('contents/inputs.sha256?ref=apt-drafts', '-H', 'Accept: application/vnd.github.raw+json')
+              except subprocess.CalledProcessError:
+                  previous = b''
+              if previous.decode().strip() == fingerprint:
+                  print('Draft inputs unchanged')
+                  pathlib.Path('unchanged').touch()
+                  raise SystemExit(0)
+          (output / 'inputs.sha256').write_text(fingerprint + '\n')
+          for assets, names in drafts:
+              sums = download(assets['SHA256SUMS.txt']).decode('utf-8-sig')
+              for name in names:
+                  lines = re.findall(r'(?m)^([a-fA-F0-9]{64})[ \t]+\*?(?:\./)?' + re.escape(name) + r'\r?$', sums)
+                  data = download(assets[name])
+                  digest = hashlib.sha256(data).hexdigest()
+                  if len(lines) != 1 or lines[0].lower() != digest:
+                      raise SystemExit(f'Invalid checksum for {name}')
+                  (output / (digest + '.deb')).write_bytes(data)
+                  manifest.append([name, digest])
+                  print(name, digest)
           (output / 'manifest.json').write_text(json.dumps(sorted(manifest), indent=2) + '\n')
           PY
+          if test -f unchanged; then exit 0; fi
           cd export
           git init -q -b apt-drafts
           gh auth setup-git
@@ -71,4 +93,16 @@ jobs:
           if ! git diff --cached --quiet; then
             git commit -m 'Refresh public APT unstable packages'
             git push origin HEAD:refs/heads/apt-drafts
+            echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Request immediate APT refresh after export
+        if: steps.export.outputs.changed == 'true' || github.event_name != 'schedule'
+        env:
+          GH_TOKEN: ${{ secrets.APT_DISPATCH_TOKEN }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::notice::APT_DISPATCH_TOKEN missing. Pages will detect changes on its next poll."
+            exit 0
+          fi
+          gh workflow run apt-repository.yml --repo timox/timox.github.io --ref main
