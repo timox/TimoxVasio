@@ -71,7 +71,7 @@ jobs:
           pwar_stream_cli --version
           pwar_stream_cli --ip 192.0.2.1 --receive_name "PC studio" --check-config
           apt-get remove -y timox-pwar
-          ! command -v pwar_stream_cli
+          test ! -e /usr/bin/pwar_stream_cli
 
   windows:
     runs-on: windows-2022
