@@ -37,3 +37,12 @@ test('each component has its sources, its version and its line in the form', () 
         assert.ok(form.includes(expected), expected);
     assert.equal(formText(form, release), form);
 });
+
+test('every file shipped in the Windows SDK counts as its source', () => {
+    const script = fs.readFileSync(path.join(__dirname, '../../scripts/package-client-sdk.cmake'), 'utf8');
+    const shipped = /git archive [^\n]+\n([\s\S]*?)WORKING_DIRECTORY/.exec(script)[1].trim().split(/\s+/);
+    const { paths } = components.find(component => component.id === 'sdk_windows');
+    const missing = shipped.filter(name => name !== 'LICENSE' && !name.endsWith('.md') && !paths.some(source => name === source || name.startsWith(`${source}/`)));
+    assert.ok(shipped.length > 10);
+    assert.deepEqual(missing, []);
+});
