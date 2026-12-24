@@ -2,7 +2,9 @@
 
 **Français** · [English](README.en.md)
 
-**TimoxVasio relie vos logiciels audio entre eux et à vos périphériques sous Windows, comme avec des câbles, qu’ils passent par ASIO ou par WASAPI.**
+**TimoxVasio fait passer le son d’un logiciel à un autre sous Windows.**
+
+![Le son de Firefox, de Renoise et de Mixxx arrive par TimoxVasio sur trois pistes séparées d’Ableton Live, puis le mix de Live repart vers la carte son et les enceintes](docs/images/timoxvasio-usage-fr.svg)
 
 [**Télécharger TimoxVasio 1.16.4 pour Windows x64**](https://github.com/timox/TimoxVasio/releases/download/v1.16.4/TimoxVasio-1.16.4-Setup.exe) · [Installation](#installation) · [Guide illustré](docs/guide-illustre.md) · [Limites](#limites-connues)
 
@@ -21,6 +23,23 @@ Une carte son n’accepte souvent qu’un logiciel ASIO à la fois, et Windows n
 ![Graphe de routage de TimoxVasio avec le serveur audio scsynth.exe utilisé par SCMixer](https://github.com/user-attachments/assets/12fc4afe-6450-4907-98c4-0a6025620aaa)
 
 [Guide illustré](docs/guide-illustre.md) · [Toutes les fonctions](docs/FONCTIONS.md)
+
+## Exemple complet
+
+![Sur le PC Windows, TimoxVasio relie Firefox, Renoise, Mixxx, Ableton Live, SCMixer, un synthé et la carte son. Sur le PC Linux, le relais PWAR donne le mix à PipeWire, qui le passe à la version Linux de SCMixer](docs/images/timoxvasio-exemple-complet-fr.svg)
+
+- Le son de Firefox est une copie. Firefox continue de jouer dans Windows : si Live renvoie sa piste vers les mêmes enceintes, vous l’entendez en double.
+- Dans Live, chaque piste doit sortir sur ses propres canaux. Sinon, SCMixer reçoit un son déjà mélangé.
+- Le [MIDI](docs/MIDI_PATCHBAY.md) et PWAR (alpha) sont des options de l’installateur.
+
+**Ce qui fonctionne sous Linux**
+
+| Composant | Windows | Linux |
+|---|---|---|
+| Moteur, pilote ASIO, interface, MIDI | Oui | Non. PipeWire relie les logiciels. |
+| PWAR | Module en option | Relais pour PipeWire, paquet `timoxvasio-pwar` |
+| TimoxConsole et SDK C++ | Commande ; le SDK échange aussi du son | Commande seule, par un tunnel SSH vers le PC Windows, paquet `timoxvasio-sdk` |
+| SCMixer | Installeur | Version PipeWire expérimentale, paquet `scmixer` |
 
 ## Routage des canaux sonores
 
@@ -48,7 +67,7 @@ Pour d'obscures raisons, je voulais envoyer le son de Mixxx et de Renoise dans S
 
 | Besoin | Projet | Prérequis |
 |---|---|---|
-| Mixer plusieurs applications et traiter leurs pistes | [SCMixer](https://github.com/timox/SCMixer) · [0.2.44](https://github.com/timox/SCMixer/releases/tag/v0.2.44-windows-linux) | TimoxVasio ≥ 1.3.5, Node.js ≥ 22. SuperCollider inclus. |
+| Mixer plusieurs applications et traiter leurs pistes | [SCMixer](https://github.com/timox/SCMixer) · [0.2.44](https://github.com/timox/SCMixer/releases/tag/v0.2.44-windows-linux) | Windows : TimoxVasio ≥ 1.3.5 pour relier les applications, Node.js ≥ 22, SuperCollider inclus. [Linux](https://github.com/timox/SCMixer/blob/main/installer/linux/README.md) : PipeWire, sans TimoxVasio, Debian 13 ou Ubuntu 26.04. |
 | Traiter une piste dans un hôte VST3 | [SC-VST](https://github.com/timox/SC-VST) · **Timox SC FX Direct** [1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | Fonctionne sans TimoxVasio. |
 | Relier un insert VST3 à d’autres applications | [SC-VST](https://github.com/timox/SC-VST) · **TimoxVasio SC FX** [1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | TimoxVasio ≥ 1.3.5. |
 
