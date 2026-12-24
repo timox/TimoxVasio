@@ -2,7 +2,7 @@ import { editAccess } from './edit-access';
 
 // In a browser, the methods the desktop application receives from Electron go through one connection
 // to that application. A method absent here is absent from the page too.
-const calls = ['getState', 'getDrivers', 'getMidi', 'getMidiGroups', 'midiVirtualEnabled', 'getSsl12State', 'getConnectionRecovery', 'listProfiles',
+const calls = ['getState', 'getDrivers', 'getMidi', 'getSsl12State', 'getConnectionRecovery', 'listProfiles',
     'applyConfiguration', 'replaceMidiConfiguration', 'setMidiClock', 'learnMidiClock', 'updateSsl12Controls', 'updateConnectionRecovery', 'saveProfile', 'applyProfile'];
 const tokenKey = 'timoxvasio.remote-token';
 const reasons = { code: 'Wrong code. Check it on the TimoxVasio PC.', expired: 'Enter the connection code again.',
@@ -53,7 +53,7 @@ export function createRemoteBridge({ WebSocketImpl = window.WebSocket, location 
             } else if (message.type === 'welcome') {
                 token.write(message.token);
                 window.vasio.ssl12ModuleInstalled = message.ssl12ModuleInstalled === true;
-                if (wanted) say({ type: 'events', names: wanted });
+                say({ type: 'events', names: wanted }); // the PC kept the previous choice
                 if (midi) say({ type: 'stream', midi });
                 update({ phase: 'connected', access: message.access, holderName: message.holderName, name: message.name, message: '' });
                 connections.forEach(listener => listener({ connected: true }));

@@ -745,7 +745,7 @@ function App() {
                 <Ssl12Workspace apiState={apiState} active={activeView === 'ssl12'} />
             </main>}
             {midiPatchbayAvailable ? <MidiWorkspace active={activeView === 'midi'} embedded
-                onDiagnostics={() => { setActiveView('performance'); setPerformanceTab('clocks'); }} />
+                onDiagnostics={engineClient.remote ? undefined : () => { setActiveView('performance'); setPerformanceTab('clocks'); }} />
                 : activeView === 'midi' && <main className="main-content">
                     <MidiStartup capabilities={apiState?.capabilities} onDiagnostic={() => {
                         setActiveView('configuration');

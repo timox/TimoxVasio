@@ -70,6 +70,7 @@ function Routing({ connected }) {
 function Midi({ connected, canEdit }) {
     const { value: midi, setValue, error, setError } = useLive(engineClient.getMidi, [], connected);
     const [bpm, setBpm] = useState('');
+    const [working, setWorking] = useState(false);
     useEffect(() => {
         const unsubscribe = engineClient.subscribeEvents(message => { if (message.event === 'midi.snapshot' && message.payload?.ports) setValue(message.payload); });
         window.vasio.setMidiStream({ map: true });
@@ -77,7 +78,8 @@ function Midi({ connected, canEdit }) {
     }, [setValue]);
     if (!midi) return <Problem error={error} />;
     const name = id => id === ENGINE_CLOCK_PORT ? 'TimoxVasio clock' : midi.ports.find(port => port.id === id)?.name || 'Missing port';
-    const change = action => action.then(next => { if (next?.ports) setValue(next); setError(''); setBpm(''); }, problem => setError(problem.message));
+    // One change at a time: each one sends the whole configuration.
+    const change = action => { setWorking(true); action.then(next => { if (next?.ports) setValue(next); setError(''); setBpm(''); }, problem => setError(problem.message)).finally(() => setWorking(false)); };
     const clock = midi.engineClock;
     const routes = midi.configuration?.routes || [];
     const manual = clock && (!clock.mode || clock.mode === 'manual');
@@ -85,10 +87,10 @@ function Midi({ connected, canEdit }) {
         <h2>MIDI clock</h2><ul><Row title="Tempo" detail={clock?.running ? 'Running' : 'Stopped'}><b>{clock?.bpm ? `${Math.round(clock.bpm * 10) / 10} BPM` : '—'}</b></Row>
             {canEdit && manual && <li><form onSubmit={event => { event.preventDefault(); change(engineClient.setMidiClock({ bpm: Number(bpm) })); }}>
                 <label>New tempo<input type="number" min="20" max="300" step="0.1" inputMode="decimal" value={bpm} onChange={event => setBpm(event.target.value)} required /></label>
-                <button type="submit">Set</button></form></li>}</ul>
+                <button type="submit" disabled={working}>Set</button></form></li>}</ul>
         <h2>Connections</h2><ul>{routes.map(route => <Row key={route.id} title={<>{name(route.source)} <span aria-label="to">→</span> {name(route.destination)}</>}
             detail={route.messages?.length ? `${route.action === 'deny' ? 'All except ' : ''}${route.messages.join(', ')}` : 'All messages'}>
-            {canEdit ? <button type="button" aria-pressed={route.enabled !== false} onClick={() => change(engineClient.replaceMidiConfiguration({ ...midi.configuration,
+            {canEdit ? <button type="button" disabled={working} aria-pressed={route.enabled !== false} onClick={() => change(engineClient.replaceMidiConfiguration({ ...midi.configuration,
                 routes: routes.map(item => item.id === route.id ? { ...item, enabled: item.enabled === false } : item) }))}>{route.enabled === false ? 'Off' : 'On'}</button>
                 : <b>{route.enabled === false ? 'Off' : 'On'}</b>}</Row>)}
             {!routes.length && <Row title="No connection" />}</ul>

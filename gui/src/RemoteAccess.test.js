@@ -71,6 +71,7 @@ test('the browser connection carries calls, access and events, and resumes with 
     first.onopen();
     expect(first.url).toBe('ws://pc:52530/remote');
     expect(first.sent).toEqual([{ type: 'join', name: 'Marie', code: '123456' }]);
+    bridge.watch(['midi.snapshot']);
     first.get({ type: 'welcome', token: 'T', name: 'Marie', access: 'read', holderName: null, ssl12ModuleInstalled: true });
     expect(editAccess.get().canEdit).toBe(false);
     const heard = jest.fn();
@@ -78,7 +79,7 @@ test('the browser connection carries calls, access and events, and resumes with 
     first.get({ type: 'event', event: { event: 'routes.changed' } });
     expect(heard).toHaveBeenCalledWith({ event: 'routes.changed' });
     const answer = window.vasio.getState();
-    first.get({ type: 'reply', id: first.sent[1].id, result: { ok: true } });
+    first.get({ type: 'reply', id: first.sent[first.sent.length - 1].id, result: { ok: true } });
     await expect(answer).resolves.toEqual({ ok: true });
     first.get({ type: 'access', access: 'edit', holderName: 'Marie' });
     expect(editAccess.get().canEdit).toBe(true);
@@ -90,6 +91,9 @@ test('the browser connection carries calls, access and events, and resumes with 
     bridge.resume();
     sockets[1].onopen();
     expect(sockets[1].sent).toEqual([{ type: 'resume', token: 'T' }]);
+    bridge.watch(null);
+    sockets[1].get({ type: 'welcome', token: 'T', name: 'Marie', access: 'read', holderName: null });
+    expect(sockets[1].sent[sockets[1].sent.length - 1]).toEqual({ type: 'events', names: null });
     sockets[1].get({ type: 'refused', reason: 'expired' });
     sockets[1].onclose({ code: 4001 });
     expect(bridge.getState()).toMatchObject({ phase: 'idle', message: 'Enter the connection code again.' });

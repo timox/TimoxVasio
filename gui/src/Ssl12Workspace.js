@@ -108,7 +108,7 @@ export default function Ssl12Workspace({ apiState, active = true }) {
     }, []);
 
     useEffect(() => {
-        if (!active || !directEnabled || working) return undefined;
+        if (!active || !(directEnabled || engineClient.remote) || working) return undefined;
         const timer = window.setInterval(refresh, 1000);
         return () => window.clearInterval(timer);
     }, [active, working, directEnabled, refresh]);

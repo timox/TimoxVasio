@@ -8,7 +8,7 @@ const exponent = new Array(512), logarithm = new Array(256);
 for (let index = 0, value = 1; index < 255; ++index) {
     exponent[index] = exponent[index + 255] = value;
     logarithm[value] = index;
-    value = value << 1 ^ (value & 128 ? 0x11d : 0);
+    value = (value << 1) ^ (value & 128 ? 0x11d : 0);
 }
 const multiply = (a, b) => a && b ? exponent[logarithm[a] + logarithm[b]] : 0;
 
@@ -89,10 +89,10 @@ export function qrCode(text) {
     for (let place = 8; place < size - 8; ++place) cells[6][place] = cells[place][6] = place % 2 === 0;
     const format = (target, mask) => {
         let value = mask << 10; // level M is 00
-        for (let bit = 14; bit >= 10; --bit) if (value >> bit & 1) value ^= 0x537 << bit - 10;
-        value = (mask << 10 | value) ^ 0x5412;
+        for (let bit = 14; bit >= 10; --bit) if ((value >> bit) & 1) value ^= 0x537 << (bit - 10);
+        value = ((mask << 10) | value) ^ 0x5412;
         for (let bit = 0; bit < 15; ++bit) {
-            const dark = (value >> bit & 1) === 1;
+            const dark = ((value >> bit) & 1) === 1;
             target[bit < 6 ? bit : bit < 8 ? bit + 1 : size - 15 + bit][8] = dark;
             target[8][bit < 8 ? size - 1 - bit : bit === 8 ? 7 : 14 - bit] = dark;
         }
