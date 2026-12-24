@@ -1,8 +1,8 @@
-# PWAR 0.1.0-alpha.2
+# PWAR 0.1.0-alpha.3
 
 cmake/PwarVersion.cmake owns the product version. The Windows client and the Linux
 relay print it with --version before audio/network startup. Windows resources use
-numeric file version 0.1.0.2 and product 0.1.0-alpha.2.
+numeric file version 0.1.0.3 and product 0.1.0-alpha.3.
 
 The Linux relay no longer stays silent after its receive queue overflows. The older
 libpwar relay and its Qt interface are gone; `pwar_stream_cli` is the only relay.

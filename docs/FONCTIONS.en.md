@@ -92,13 +92,13 @@ If you change the ports, match each PC’s send port to the other PC’s listeni
 
 The PWAR relay receives audio from the Windows PC and exposes it in PipeWire. It can also send audio back to Windows.
 
-**1. Install the relay.** The `timox-pwar` package supports Debian 12 and 13 and Ubuntu 24.04 on 64-bit PCs (amd64):
+**1. Install the relay.** The `timoxvasio-pwar` package supports Debian 12 and 13 and Ubuntu 24.04 and 26.04 on 64-bit PCs (amd64):
 
 ```sh
-sudo apt install ./timox-pwar_0.1.0-alpha.2_amd64.deb
+sudo apt install ./timoxvasio-pwar_0.1.0-alpha.3_amd64.deb
 ```
 
-It is attached to [published releases](https://github.com/timox/TimoxVasio/releases) from PWAR 0.1.0-alpha.2. For another system, [build the relay](../pwar/RELEASE.md#build-and-provenance).
+It is attached to [published releases](https://github.com/timox/TimoxVasio/releases) from PWAR 0.1.0-alpha.3. For another system, [build the relay](../pwar/RELEASE.md#build-and-provenance).
 
 **2. Start it** with the Windows PC’s IPv4 address:
 

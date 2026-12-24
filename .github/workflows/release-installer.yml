@@ -1,22 +1,39 @@
-name: Installeur Windows (manuel)
+name: Installeur Windows et paquets Linux (manuel)
 
-# Lancement manuel uniquement : onglet Actions > « Installeur Windows (manuel) » > Run workflow.
-# Construit PWAR, le moteur, le module SSL 12 depuis la révision choisie avec le pilote ASIO figé ou recompilé,
-# puis le Setup NSIS via scripts/build-unified-preview.ps1 -Package (même chaîne qu'en local).
+# Lancement manuel uniquement : onglet Actions > « Installeur Windows et paquets Linux (manuel) » > Run workflow.
+# « Plan » compare la branche à la dernière release publiée et décide, composant par composant, ce qui est régénéré.
+# L'application Windows (moteur, PWAR, SSL 12, MIDI, interface) est toujours construite : elle donne sa version à la release.
+# Les versions « publié » du formulaire sont écrites par « node scripts/release-plan.cjs --form ».
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Nouvelle version (X.Y.Z ou X.Y.Z-alpha.N). Vide = garder celle de gui/package.json"
+        description: "Application Windows : nouvelle version X.Y.Z ou X.Y.Z-alpha.N, vide = celle de la branche (publié : 1.16.4)"
         type: string
         default: ""
-      use_pinned_driver:
-        description: "Pilote figé (seulement après validation de la compatibilité synchrone)"
-        type: boolean
-        default: false
+      driver:
+        description: "Pilote ASIO. « reprendre » = pilote figé dans le dépôt (publié : 1.2.9)"
+        type: choice
+        options: [automatique, régénérer, reprendre]
+        default: automatique
+      sdk_windows:
+        description: "SDK pour Windows (publié : 1.3.0)"
+        type: choice
+        options: [automatique, régénérer, reprendre]
+        default: automatique
+      sdk_linux:
+        description: "SDK pour Linux, .deb Debian et Ubuntu (publié : jamais)"
+        type: choice
+        options: [automatique, régénérer, reprendre]
+        default: automatique
+      pwar_linux:
+        description: "PWAR de TimoxVasio pour Linux, .deb Debian et Ubuntu (publié : jamais)"
+        type: choice
+        options: [automatique, régénérer, reprendre]
+        default: automatique
       draft_release:
-        description: "Créer une release GitHub en brouillon (tag v<version de gui/package.json>)"
+        description: "Créer la release GitHub en brouillon"
         type: boolean
         default: false
 
@@ -28,14 +45,48 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      driver: ${{ steps.plan.outputs.driver }}
+      sdk_windows: ${{ steps.plan.outputs.sdk_windows }}
+      sdk_linux: ${{ steps.plan.outputs.sdk_linux }}
+      pwar_linux: ${{ steps.plan.outputs.pwar_linux }}
+      reuse: ${{ steps.plan.outputs.reuse }}
+      notes: ${{ steps.plan.outputs.notes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Comparer la branche à la dernière release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          DRIVER: ${{ inputs.driver }}
+          SDK_WINDOWS: ${{ inputs.sdk_windows }}
+          SDK_LINUX: ${{ inputs.sdk_linux }}
+          PWAR_LINUX: ${{ inputs.pwar_linux }}
+          DRAFT: ${{ inputs.draft_release }}
+        run: node scripts/release-plan.cjs
+
   pwar:
+    needs: plan
+    if: needs.plan.outputs.pwar_linux == 'true'
     uses: ./.github/workflows/pwar.yml
 
   sdk-linux:
+    needs: plan
+    if: needs.plan.outputs.sdk_linux == 'true'
     uses: ./.github/workflows/client-sdk-linux.yml
 
   installer:
-    needs: [pwar, sdk-linux]
+    needs: [plan, pwar, sdk-linux]
+    # Un composant repris est « ignoré », ce qui n'empêche pas la suite ; un échec l'arrête.
+    if: ${{ !failure() && !cancelled() }}
     runs-on: windows-2025-vs2026
     timeout-minutes: 120
     defaults:
@@ -77,17 +128,41 @@ jobs:
           }
           $global:LASTEXITCODE = 0
 
+      - name: Reprendre les composants inchangés de la dernière release
+        if: needs.plan.outputs.reuse != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          REUSE: ${{ needs.plan.outputs.reuse }}
+        run: |
+          New-Item -ItemType Directory -Force -Path build/published | Out-Null
+          foreach ($name in @($env:REUSE -split ' ') + 'SHA256SUMS.txt') {
+            gh release download $env:TAG --pattern $name --dir build/published
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $sums = Get-Content build/published/SHA256SUMS.txt
+          Remove-Item build/published/SHA256SUMS.txt
+          foreach ($file in Get-ChildItem build/published -File) {
+            $line = "$((Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($file.Name)"
+            if ($sums -notcontains $line) { throw "Empreinte inattendue : $($file.Name)" }
+            Write-Host "Repris de $env:TAG : $line"
+          }
+
       - name: Construire les composants et l'installeur
         env:
           # Pas GH_TOKEN : electron-builder activerait alors la publication GitHub et échouerait.
           TIMOX_GITHUB_TOKEN: ${{ github.token }}
         run: |
           $buildArgs = @('-NoProfile', '-File', './scripts/build-unified-preview.ps1', '-Package')
-          if ('${{ inputs.use_pinned_driver }}' -eq 'true') { $buildArgs += '-UsePinnedDriver' }
+          if ('${{ needs.plan.outputs.driver }}' -ne 'true') { $buildArgs += '-UsePinnedDriver' }
+          if ('${{ needs.plan.outputs.sdk_windows }}' -ne 'true') {
+            $buildArgs += '-ClientSdkArchive', (Get-Item build/published/TimoxVasio-SDK-*-win-x64.zip).FullName
+          }
           pwsh @buildArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.sdk_linux == 'true' || needs.plan.outputs.pwar_linux == 'true'
         with:
           pattern: "*-deb"
           merge-multiple: true
@@ -106,7 +181,9 @@ jobs:
           if ($sdk.Count -ne 1) { throw "Une archive du SDK client est attendue." }
           Copy-Item $sdk[0].FullName $out
           Copy-Item gui/build/release-manifest.json $out
-          Copy-Item linux-package/*.deb $out
+          $packages = @(Get-Item linux-package/*.deb, build/published/*.deb -ErrorAction SilentlyContinue)
+          if ($packages.Count -ne 2) { throw "Deux paquets Linux sont attendus (SDK et PWAR) : $($packages.Name)" }
+          Copy-Item $packages $out
           Push-Location $out
           $sums = Get-ChildItem -File | Sort-Object Name | ForEach-Object {
             "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
@@ -127,6 +204,7 @@ jobs:
         if: inputs.draft_release
         env:
           GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ needs.plan.outputs.notes }}
         run: |
           $tag = "v${{ steps.assets.outputs.version }}"
           $existing = git ls-remote --tags origin | Where-Object { $_ -match "`trefs/tags/$([regex]::Escape($tag))(\^\{\})?$" }
@@ -140,10 +218,11 @@ jobs:
           if ($LASTEXITCODE -eq 0) { throw "La release $tag existe déjà." }
           $prerelease = ('${{ steps.assets.outputs.version }}' -match '-').ToString().ToLowerInvariant()
           $notesPath = 'docs/RELEASE_NOTES_v${{ steps.assets.outputs.version }}.md'
-          $notes = if (Test-Path $notesPath) { @('--notes-file', $notesPath) } else {
-            @('--notes', "Binaires Windows non signés construits par la CI depuis ${{ steps.assets.outputs.sha }}. Vérifier SHA256SUMS.txt.")
+          $intro = if (Test-Path $notesPath) { Get-Content $notesPath -Raw } else {
+            "Binaires Windows non signés construits par la CI depuis ${{ steps.assets.outputs.sha }}. Vérifier SHA256SUMS.txt."
           }
+          "$($intro.TrimEnd())`n`n$env:NOTES" | Set-Content release-notes.md
           gh release create $tag --draft --target '${{ steps.assets.outputs.sha }}' --title "TimoxVasio ${{ steps.assets.outputs.version }}" `
-            @notes `
+            --notes-file release-notes.md `
             "--prerelease=$prerelease" (Get-ChildItem release-assets -File).FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

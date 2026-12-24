@@ -44,11 +44,11 @@ jobs:
           ctest --test-dir build --output-on-failure
           cd build && cpack -G DEB
           # GitHub releases rename "~" in file names; the version inside the package keeps it.
-          for file in timox-pwar_*.deb; do mv "$file" "$(echo "$file" | tr '~' '-')"; done
+          for file in timoxvasio-pwar_*.deb; do mv "$file" "$(echo "$file" | tr '~' '-')"; done
       - uses: actions/upload-artifact@v4
         with:
-          name: timox-pwar-deb
-          path: build/timox-pwar_*.deb
+          name: timoxvasio-pwar-deb
+          path: build/timoxvasio-pwar_*.deb
           if-no-files-found: error
 
   deb-install:
@@ -63,14 +63,14 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: timox-pwar-deb
+          name: timoxvasio-pwar-deb
       - name: Install, run, remove
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ./timox-pwar_*.deb
+          apt-get install -y --no-install-recommends ./timoxvasio-pwar_*.deb
           pwar_stream_cli --version
           pwar_stream_cli --ip 192.0.2.1 --receive_name "PC studio" --check-config
-          apt-get remove -y timox-pwar
+          apt-get remove -y timoxvasio-pwar
           test ! -e /usr/bin/pwar_stream_cli
 
   windows:
