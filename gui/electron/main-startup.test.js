@@ -50,6 +50,7 @@ async function launch(ownsLock, isPackaged = true, appData = '/app-data', pwarIn
             if (name === 'ws') return class WebSocket {};
             if (name === './api-client') return { ApiClient: class ApiClient extends EventEmitter {
                 async connect() {}
+                async getState() { return { engine: {}, routes: [] }; }
                 async applyConfiguration() { if (configurationError) throw configurationError; return { accepted: true }; }
             } };
             if (name === './engine-discovery') return { discoverEngine: async (_fetch, options) => { calls.fetch++; calls.discoveryOptions = options;

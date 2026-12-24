@@ -28,6 +28,8 @@ import ProfileApplyDialog from './ProfileApplyDialog';
 import ClientChannelsDialog from './ClientChannelsDialog';
 import DiagnosticTerminal from './DiagnosticTerminal';
 import LogTail from './LogTail';
+import { useEditAccess } from './edit-access';
+import RemoteAccessPanel, { RemoteBanner, useRemoteAccess } from './RemoteAccess';
 import SignalQuality from './SignalQuality';
 import AsioMode from './AsioMode';
 import BufferTimingDiagram from './BufferTimingDiagram';
@@ -94,7 +96,10 @@ function ViewHelp({ label, onOpen }) {
     return <button className="workspace-help" type="button" aria-label={label} title={label} aria-haspopup="dialog" onClick={onOpen}>? <span>Help</span></button>;
 }
 
-const setupTabs = { asio: 'ASIO', clock: 'Clock', wasapi: 'WASAPI', diagnostic: 'Diagnostic' };
+const setupTabs = { asio: 'ASIO', clock: 'Clock', wasapi: 'WASAPI', diagnostic: 'Diagnostic',
+    ...(engineClient.supports('getRemoteAccess') ? { remote: 'Remote access' } : {}) };
+// A browser shows what musicians share: connections, MIDI and the SSL 12.
+const remoteViews = ['channels', 'midi', 'ssl12'];
 const applicationProductName = process.env.REACT_APP_PRODUCT_NAME || 'TimoxVasio';
 function App() {
     const {
@@ -141,10 +146,12 @@ function App() {
     const [bridgeInventoryBusy, setBridgeInventoryBusy] = useState(false);
     const [processInventoryBusy, setProcessInventoryBusy] = useState(false);
     const [processInventoryError, setProcessInventoryError] = useState('');
-    const { migrationLog, hardwareTransfer, saveTransfer, appendMigrationLog, recoveryError } =
+    const remoteAccess = useRemoteAccess();
+    const { canEdit } = useEditAccess();
+    const { hardwareTransfer, saveTransfer, recoveryError } =
         useConnectionRecovery(!!apiState && !connectionError);
     const [routeVisuals, setRouteVisuals] = useState(readRouteVisuals);
-    const [activeView, setActiveView] = useState('configuration');
+    const [activeView, setActiveView] = useState(engineClient.remote ? 'channels' : 'configuration');
     const [setupTab, setSetupTab] = useState('asio');
     const [helpTopic, setHelpTopic] = useState(null);
     const [analysisTab, setAnalysisTab] = useState('timeline');
@@ -393,11 +400,7 @@ function App() {
         configurationLocked || !current ? current : update(current));
     const updateRouting = async update => {
         if (configurationLocked || hardwareTransfer) return;
-        const entry = await applyRouting(update);
-        if (entry) {
-            try { await appendMigrationLog([entry]); }
-            catch (error) { setNotice(`${entry.message} Journal could not be saved: ${error.message}`); }
-        }
+        await applyRouting(update);
     };
     const updateConfiguration = (field, value) => updateDraft(current => ({ ...current, [field]: value }));
     const toggleRoute = (sourceEndpointId, destinationEndpointId) => updateRouting(current => {
@@ -727,9 +730,10 @@ function App() {
                         onClick={() => manageEngine('reset')} disabled={engineControlsBusy}
                         title={engine.lastError?.message || undefined}>{engineAction === 'reset' ? 'Restarting…' : 'Restart engine'}</button>}
                 </div>
+                <RemoteBanner access={remoteAccess} />
             </header>
             <nav className="section-rail" aria-label="Application sections">
-                {navigation.filter(section => section.isAvailable({ ssl12ModuleInstalled: engineClient.ssl12ModuleInstalled, midiPatchbayAvailable, midiModule: apiState?.capabilities?.midiModule })).map(({ id, label, icon }) =>
+                {navigation.filter(section => (!engineClient.remote || remoteViews.includes(section.id)) && section.isAvailable({ ssl12ModuleInstalled: engineClient.ssl12ModuleInstalled, midiPatchbayAvailable, midiModule: apiState?.capabilities?.midiModule })).map(({ id, label, icon }) =>
                     <button key={id} type="button" aria-label={label} aria-current={activeView === id ? 'page' : undefined}
                         onClick={() => { setRoutingDialog(null); setProfileDialog(null); setActiveView(id); }}>
                         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d={icon} /></svg>
@@ -741,7 +745,7 @@ function App() {
                 <Ssl12Workspace apiState={apiState} active={activeView === 'ssl12'} />
             </main>}
             {midiPatchbayAvailable ? <MidiWorkspace active={activeView === 'midi'} embedded
-                onDiagnostics={() => { setActiveView('performance'); setPerformanceTab('clocks'); }} />
+                onDiagnostics={engineClient.remote ? undefined : () => { setActiveView('performance'); setPerformanceTab('clocks'); }} />
                 : activeView === 'midi' && <main className="main-content">
                     <MidiStartup capabilities={apiState?.capabilities} onDiagnostic={() => {
                         setActiveView('configuration');
@@ -976,7 +980,7 @@ function App() {
                 <section className="section topic-help" id="performance-panel-help" role="tabpanel" aria-labelledby="performance-tab-help" hidden={performanceTab !== 'help'}><AudioHelpContent topic="performance" /><details className="performance-guide"><summary>Buffer timing illustration</summary><BufferTimingDiagram sampleRate={engine?.sampleRate} bufferFrames={engine?.bufferFrames} /></details></section>
             </main> : activeView === 'diagnostics' ? <main className="main-content api-console">
                 <div className="workspace-heading"><h2>Logs</h2></div>
-                <LogTail connected={!connectionError} error={diagnosticsError} journal={migrationLog} />
+                <LogTail connected={!connectionError} error={diagnosticsError} />
             </main> : <main className="main-content api-console">
                 {engine?.lastError && <div className="error-panel">{engine.lastError.message}</div>}
                 {notice && !(activeView === 'channels' && notice.startsWith('Configuration applied')) &&
@@ -1031,7 +1035,7 @@ function App() {
 
                 {activeView === 'configuration' && <div className="workspace-heading"><div><h2>Audio setup</h2><p>Devices and master clock</p></div>
                     {!assistant.stage && <button type="button" disabled={!apiState} ref={assistant.launcher} onClick={assistant.open}>Setup assistant</button>}
-                    <ViewHelp label={'Help with ' + setupTabs[setupTab]} onOpen={() => setHelpTopic(setupTab === 'wasapi' && wasapiTab === 'status' ? 'wasapi-status' : setupTab)} /></div>}
+                    {setupTab !== 'remote' && <ViewHelp label={'Help with ' + setupTabs[setupTab]} onOpen={() => setHelpTopic(setupTab === 'wasapi' && wasapiTab === 'status' ? 'wasapi-status' : setupTab)} />}</div>}
                 {activeView === 'configuration' && <SetupAssistant assistant={assistant} asioDrivers={asioDrivers}
                     selectedAsio={clockKind === 'asio' ? selectedPhysical : null}
                     locked={configurationLocked || !!hardwareTransfer} onWindows={openPrimaryBridge}
@@ -1138,6 +1142,9 @@ function App() {
                     <AsioMode state={apiState} refreshState={refreshState} onHelp={setHelpTopic} />
                 </section>}
 
+                {activeView === 'configuration' && setupTabs.remote && <section className="section setup-panel" id="setup-remote" role="tabpanel" aria-labelledby="setup-tab-remote" hidden={setupTab !== 'remote'}>
+                    <RemoteAccessPanel access={remoteAccess} active={setupTab === 'remote'} />
+                </section>}
                 {activeView === 'configuration' && <section className="section setup-panel" id="setup-diagnostic" role="tabpanel" aria-labelledby="setup-tab-diagnostic" hidden={setupTab !== 'diagnostic'}>
                     <h2>Driver diagnostic</h2>
                     <p className="setup-description">Current engine · {runningSoftwareClock ? 'Software clock' : runningPhysical?.name || engine?.physicalDriverId || 'No active driver'}</p>
@@ -1249,7 +1256,7 @@ function App() {
                         onShowProcessDetail={pid => setRoutingDialog({ kind: 'process', pid })}
                         onConfigureClientChannels={(pid, processStart) => setProfileDialog({ kind: 'channels',
                             client: virtualDriver.clients.find(client => client.pid === pid && client.processStart === processStart) })}
-                        onShowClientPerformance={(driverId, pid) => {
+                        onShowClientPerformance={engineClient.remote ? undefined : (driverId, pid) => {
                             setPerformanceClient({ driverId, pid });
                             setPerformanceTab('applications');
                             setActiveView('performance');
@@ -1261,7 +1268,7 @@ function App() {
                         onRemoveBridge={id => setBridgeDialog({ kind: 'remove', bridge: configuration.wasapiBridges.find(item => item.id === id) })}
                         isConnectionAllowed={bridgeConnectionAllowed}
                         disabled={configurationLocked}
-                        configurationNotice={hardwareTransfer ? 'Connection transfer needs attention — use the recovery options above.' :
+                        configurationNotice={!canEdit ? 'Read only' : hardwareTransfer ? 'Connection transfer needs attention — use the recovery options above.' :
                             incompatiblePhysicalRoutes.length ? 'Driver change blocked — resolve the old hardware connections above.' : undefined}
                         />
                 </section>}

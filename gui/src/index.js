@@ -3,11 +3,11 @@ import ReactDOM from 'react-dom/client';
 import './theme/tokens.css';
 import './theme/base.css';
 import './index.css';
-import App from './App';
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
-root.render(
+// The desktop application marks the page it serves to other devices.
+(window.timoxRemote ? import('./RemoteApp') : import('./App')).then(({ default: Page }) => root.render(
   <React.StrictMode>
-    <App />
+    <Page />
   </React.StrictMode>
-);
+));

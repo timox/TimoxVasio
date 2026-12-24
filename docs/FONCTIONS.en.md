@@ -59,6 +59,21 @@ Open **Analysis → Signal quality**, choose an active, unmuted cable under **Au
 
 By default the measurement excludes the interface converters. To include them, connect the output to a line input that is already routed and select that input under **Measure at**. **Export report** saves the measurements as JSON, without audio. [Measurement details and WebSocket command (French)](API.md#mesurer-un-câble-dans-analysis--signal-quality).
 
+## Remote access
+
+Each musician can see the configuration live from a phone, tablet or computer, in a web page. Nothing to install. Audio does not go through these devices.
+
+1. In **Audio setup → Remote access**, tick **Remote access**. If Windows asks, allow TimoxVasio on private networks.
+2. On the device, on the same network, scan the QR code or open the address shown, then enter your name and the code.
+
+On a phone, the page shows audio connections, the MIDI configuration and the SSL 12 headphone mixes. On a wider screen, it shows the application’s **Routing**, **MIDI** and **SSL 12** views.
+
+**Only one device edits at a time.** The TimoxVasio PC does at first; all others are read-only. A musician taps **Ask to edit**; nothing changes until someone clicks **Allow** on the PC. The PC then becomes read-only. It can take over at any time with **Take back control**, and gets control back by itself if the device disconnects.
+
+The tab lists connected devices and their access. **Disconnect** removes one, which must enter the code again; **New code** changes the code without cutting connected devices. Connections, requests and changes are recorded with their author in **Logs**.
+
+The page uses HTTP, without encryption: turn remote access on only on a network you trust.
+
 ## Performance and networking
 
 The profiler shows the master clock and clients, callback cost, wait time and negotiated format mismatches. Wait time does not count as callback load. Transport losses and discarded timing samples are shown separately.

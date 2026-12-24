@@ -35,7 +35,7 @@ export function RoutingLinkIcon({ type }) {
 export default function RoutingHelp() {
     return <article className="routing-help">
         <h3>Reading the routing graph</h3>
-        <p>Routing changes apply immediately. The toolbar reports applying, applied or failed; the Logs view keeps the routing journal. Device and clock settings remain separate in Audio setup.</p>
+        <p>Routing changes apply immediately. The toolbar reports applying, applied or failed; the Logs view records each change and who made it. Device and clock settings remain separate in Audio setup.</p>
         <p>A block identifies an interface or application. Its badge names the type; its ports are the channels you can connect.</p>
         <section><h4>Block types</h4>
             <dl className="routing-help-types">

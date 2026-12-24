@@ -6,6 +6,7 @@ const profileAnswer = async request => {
 };
 
 export const engineClient = {
+    get remote() { return window.timoxRemote === true; },
     supports: method => typeof window.vasio?.[method] === 'function',
     get ssl12ModuleInstalled() { return window.vasio?.ssl12ModuleInstalled; },
     get pwarModuleInstalled() { return window.vasio?.pwarModuleInstalled; },
@@ -29,6 +30,13 @@ export const engineClient = {
     setDiagnosticLevel: level => window.vasio.setDiagnosticLevel(level),
     getWasapiDevices: () => window.vasio.getWasapiDevices(),
     getWindowsAudioApplications: () => window.vasio.getWindowsAudioApplications(),
+    getRemoteAccess: () => window.vasio.getRemoteAccess(),
+    setRemoteAccess: enabled => window.vasio.setRemoteAccess(enabled),
+    renewRemoteCode: () => window.vasio.renewRemoteCode(),
+    grantRemoteEdit: id => window.vasio.grantRemoteEdit(id),
+    refuseRemoteEdit: id => window.vasio.refuseRemoteEdit(id),
+    takeRemoteEditBack: () => window.vasio.takeRemoteEditBack(),
+    disconnectRemote: id => window.vasio.disconnectRemote(id),
     getNetworkAddresses: () => window.vasio.getNetworkAddresses?.(),
     startAudio: () => window.vasio.startAudio(),
     stopAudio: () => window.vasio.stopAudio(),
@@ -67,7 +75,10 @@ export const engineClient = {
     stopSsl360Processes: () => window.vasio.stopSsl360Processes(),
     getSsl12State: () => window.vasio.getSsl12State(),
     setSsl12Enabled: enabled => window.vasio.setSsl12Enabled(enabled),
-    updateSsl12Controls: changes => window.vasio.updateSsl12Controls(changes)
+    updateSsl12Controls: changes => window.vasio.updateSsl12Controls(changes),
+    getMidi: () => window.vasio.getMidi(),
+    replaceMidiConfiguration: configuration => window.vasio.replaceMidiConfiguration(configuration),
+    setMidiClock: settings => window.vasio.setMidiClock(settings)
 };
 
 export const apiConsoleClient = {
@@ -121,4 +132,12 @@ const midiClient = {
     subscribeEvents: engineClient.subscribeEvents
 };
 
-export const getMidiClient = () => typeof window !== 'undefined' && engineClient.supports('getMidi') ? midiClient : undefined;
+// A browser receives fewer methods: the workspace hides what is missing.
+let remoteMidi;
+function remoteMidiClient() {
+    remoteMidi ||= Object.fromEntries(Object.entries(midiClient).filter(([name]) =>
+        ['watchMidi', 'subscribeEvents'].includes(name) || engineClient.supports(name)));
+    return remoteMidi;
+}
+
+export const getMidiClient = () => typeof window !== 'undefined' && engineClient.supports('getMidi') ? (engineClient.remote ? remoteMidiClient() : midiClient) : undefined;

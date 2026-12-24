@@ -1,5 +1,6 @@
-import { getMidiClient } from './engine-client';
+import { engineClient, getMidiClient } from './engine-client';
 import { readThemeNumber } from './theme/read-theme-token';
+import { useEditAccess } from './edit-access';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react';
@@ -598,7 +599,9 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
     storage = typeof window !== 'undefined' ? window.localStorage : undefined, now: fixedNow }) {
     const [midi, setMidi] = useState(null);
     const [error, setError] = useState('');
-    const [busy, setBusy] = useState(false);
+    const { canEdit } = useEditAccess();
+    const [working, setBusy] = useState(false);
+    const busy = working || !canEdit;
     const [observations, setObservations] = useState({});
     const [live, setLive] = useState({});  // engineClock and referenceClock from supervision events
     const [preferences, setPreferences] = useState(() => {
@@ -1083,10 +1086,10 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
 
     return <section className="section patchbay midi-workspace" aria-label="MIDI patchbay">
         <div className="workspace-heading"><h2>MIDI</h2>
-            {midi?.supportsMidiGroups && <button type="button" onClick={() => setDialog({ kind: 'midi-groups' })}>MIDI ports and groups…</button>}
+            {midi?.supportsMidiGroups && !engineClient.remote && <button type="button" onClick={() => setDialog({ kind: 'midi-groups' })}>MIDI ports and groups…</button>}
             <MidiRestart api={api} />
             <div className="midi-status" role="status">
-                {busy ? 'Applying…' : unavailable ? `MIDI unavailable · ${unavailableMessage}` :
+                {working ? 'Applying…' : unavailable ? `MIDI unavailable · ${unavailableMessage}` :
                     midi ? `${flowNodes.length} block${flowNodes.length === 1 ? '' : 's'} · ${configuration.routes.length} connection${configuration.routes.length === 1 ? '' : 's'}` : 'Loading…'}
             </div></div>
         {readError && <p className="notice midi-error" role="alert" title={readError}>
@@ -1241,7 +1244,7 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
                     {contextNode.id === CLOCK_NODE ? <>
                         <button type="button" role="menuitem" disabled={busy || !midi?.available || engineClock?.mode === 'mixxx-link'}
                             onClick={() => menuAction(() => setDialog({ kind: 'clock-outputs', generated: true }))}>Clock outputs…</button>
-                        {!!generatedPaths.length && <button type="button" role="menuitem" disabled={busy || !!readError}
+                        {!engineClient.remote && !!generatedPaths.length && <button type="button" role="menuitem" disabled={busy || !!readError}
                             onClick={() => menuAction(() => setDialog({ kind: 'tempo-test' }))}>Measure BPM change…</button>}
                     </> : <>
                         <button type="button" role="menuitem" onClick={() => menuAction(() => setDialog({ kind: 'midi-groups' }))}>MIDI ports and groups…</button>
@@ -1275,7 +1278,7 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
                     <button type="button" role="menuitem" disabled={busy}
                         onClick={() => menuAction(() => setDialog({ kind: 'midi-learn' }))}>MIDI Learn clock…</button>
                 </>}
-                {contextMonitorPorts.map(port => {
+                {!engineClient.remote && contextMonitorPorts.map(port => {
                     const sent = port.side === 'destination';
                     const key = sent ? 'sent:' + port.id : port.id;
                     const label = sent ? 'Monitor sent MIDI' : 'Monitor incoming MIDI';
@@ -1301,7 +1304,7 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
                             { ...contextRoute, reclock: !contextRoute.reclock })))}>
                         {contextRoute.reclock ? 'Turn off clock correction' : 'Turn on clock correction'}
                     </button>}
-                {measurePaths.some(path => path.id === contextRoute.id) && <button type="button" role="menuitem" disabled={busy || !!readError}
+                {!engineClient.remote && measurePaths.some(path => path.id === contextRoute.id) && <button type="button" role="menuitem" disabled={busy || !!readError}
                     onClick={() => menuAction(() => setDialog({ kind: 'tempo-test', routeId: contextRoute.id }))}>Measure BPM change…</button>}
                 {portOwner.get(actualPort(bridge, contextRoute.source)) && <button type="button" role="menuitem" onClick={() => menuAction(() =>
                     setDialog({ kind: 'appearance', mode: 'cable', route: contextRoute,

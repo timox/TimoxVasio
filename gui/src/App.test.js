@@ -883,7 +883,7 @@ test('software clock rejects invalid formats and switching back to hardware rese
     });
 });
 
-test('routing applies immediately, has no validation step and records the result', async () => {
+test('routing applies immediately, has no validation step and reports the result', async () => {
     await withClockApp(state, async container => {
         await act(async () => sectionButton(container, 'Routing').click());
         await addFromMenu(container, 'virtual:TimoxVasio:42:output:1', 'physical:interface-1:output:1');
@@ -891,8 +891,6 @@ test('routing applies immediately, has no validation step and records the result
         expect(routingConfiguration(container).queryByRole('button', { name: 'Apply configuration' })).toBeNull();
         expect(routingConfiguration(container).queryByRole('button', { name: /Discard/ })).toBeNull();
         expect(getByRole(container, 'status', { name: 'Routing configuration' }).textContent).toMatch(/applied immediately/);
-        const log = JSON.parse(window.localStorage.getItem('timoxvasio.connection-migrations.v1'));
-        expect(log[0].message).toMatch(/Routing Control applied immediately: 1 added/);
     });
 });
 
