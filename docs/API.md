@@ -20,10 +20,7 @@ Les messages sont encodés en JSON UTF-8. Les schémas normatifs sont dans [`sch
 
 Le moteur écoute uniquement sur l’interface loopback `127.0.0.1`. Le port peut être demandé à son démarrage ; le port `0` demande un port disponible. Le processus client récupère le port sélectionné dans l’information de démarrage du moteur.
 
-Le contrôle depuis Linux n’est pas disponible : aucun accès API distant n’est
-ouvert. L’appairage par certificats et la passerelle TLS décrits dans la
-proposition de contrôle distant
-ne sont pas implémentés.
+Le moteur n’ouvre aucun accès réseau. Depuis une machine Linux, le [SDK de commande](../sdk/client/README.md#linux) passe par un tunnel SSH vers le PC Windows.
 
 | Requête | Réponse |
 |---|---|

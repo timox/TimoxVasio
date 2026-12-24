@@ -2,7 +2,9 @@
 #include "console.h"
 
 int main(int argc, char** argv) try {
+#ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
+#endif
     unsigned short port = 52525;
     int i = 1;
     if (i + 1 < argc && std::string(argv[i]) == "--port") {

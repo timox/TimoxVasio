@@ -1,8 +1,8 @@
-# TimoxVasio client SDK 1.3.0
+# TimoxVasio client SDK 1.4.0
 
-TimoxVasio Setup offers the C++ client SDK and TimoxConsole independently. Select both to install the console binary alongside the developer files. Copy the installed `SDK` directory to a writable workspace before building examples. The standalone ZIP `TimoxVasio-SDK-1.3.0-win-x64.zip` includes both options and requires a separately installed engine. Extract the entire ZIP to keep the relative paths intact. See [TimoxConsole](../../examples/sdk-console/README.md) for a guided control client.
+TimoxVasio Setup offers the C++ client SDK and TimoxConsole independently. Select both to install the console binary alongside the developer files. Copy the installed `SDK` directory to a writable workspace before building examples. The standalone ZIP `TimoxVasio-SDK-1.4.0-win-x64.zip` includes both options and requires a separately installed engine. Extract the entire ZIP to keep the relative paths intact. See [TimoxConsole](../../examples/sdk-console/README.md) for a guided control client.
 
-Windows x64, C++17, API 2.0 and shared-memory transport v10.
+Windows x64, C++17, API 2.0 and shared-memory transport v10. `TimoxVasio::Control` also works on Linux.
 `TimoxVasio::Client` compiles the engine’s transport source. For control alone, link `TimoxVasio::Control`.
 It does not build the engine, driver or interface.
 
@@ -44,7 +44,7 @@ before releasing the mapping. Destroying the mapping alone does not publish deta
 
 ## Control client
 
-For configuration alone link `TimoxVasio::Control` (C++17, WinHTTP and the bundled JSON header).
+For configuration alone link `TimoxVasio::Control` (C++17 and the bundled JSON header). It uses WinHTTP on Windows and the bundled cpp-httplib on Linux.
 It can be used without opening any shared audio mapping.
 
 ```cpp
@@ -68,6 +68,30 @@ of the product and SDK versions.
 MIDI messages use system MIDI ports connected to the engine patchbay. The HTTP MIDI
 API configures and observes those routes; it does not inject arbitrary MIDI messages.
 Do not send MIDI bytes or audio samples over the control WebSocket.
+
+## Linux
+
+Linux gets the control part: state, routing, MIDI configuration and engine commands. Audio transport uses Windows shared memory and stays on the PC running the engine. To carry audio between the two machines, use [PWAR](../../docs/FONCTIONS.en.md#with-pipewire-on-linux).
+
+The `timoxvasio-sdk` package contains the headers, a CMake package and TimoxConsole. It supports Debian 12 and 13 and Ubuntu 24.04 on 64-bit PCs:
+
+```sh
+sudo apt install ./timoxvasio-sdk_1.4.0_amd64.deb
+```
+
+```cmake
+find_package(TimoxVasioClient 1.4 REQUIRED)
+target_link_libraries(my_client PRIVATE TimoxVasio::Control)
+```
+
+The engine accepts local connections only. From Linux, open an SSH tunnel to the Windows PC (its OpenSSH server must be installed), then use the client as if the engine were local:
+
+```sh
+ssh -N -L 52525:127.0.0.1:52525 user@windows-pc
+TimoxConsole show state
+```
+
+Everyone who can open this tunnel can change the configuration.
 
 ## MIDI control
 

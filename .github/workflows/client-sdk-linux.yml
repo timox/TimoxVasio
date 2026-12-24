@@ -1,0 +1,75 @@
+name: Client SDK Linux
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  push:
+    branches: [main]
+    paths:
+      - sdk/client/**
+      - examples/sdk-console/**
+      - vendor/**
+      - .github/workflows/client-sdk-linux.yml
+  pull_request:
+    paths:
+      - sdk/client/**
+      - examples/sdk-console/**
+      - vendor/**
+      - .github/workflows/client-sdk-linux.yml
+
+permissions:
+  contents: read
+
+jobs:
+  # Debian 12 has the oldest supported libraries: the package built there also installs on the others.
+  sdk-deb:
+    runs-on: ubuntu-24.04
+    container: debian:12
+    timeout-minutes: 15
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates cmake dpkg-dev file git
+      - uses: actions/checkout@v4
+      - name: Test the control client
+        run: |
+          cmake -S sdk/client -B build/sdk -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/sdk --parallel 4
+          ctest --test-dir build/sdk --output-on-failure
+      - name: Package
+        run: |
+          cmake -S examples/sdk-console -B build/console -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/console --parallel 4
+          ctest --test-dir build/console --output-on-failure
+          cd build/console && cpack -G DEB
+      - uses: actions/upload-artifact@v4
+        with:
+          name: timoxvasio-sdk-deb
+          path: build/console/timoxvasio-sdk_*.deb
+          if-no-files-found: error
+
+  sdk-deb-install:
+    needs: sdk-deb
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "debian:13", "ubuntu:24.04"]
+    container: ${{ matrix.image }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: timoxvasio-sdk-deb
+      - name: Install, compile a client, remove
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ./timoxvasio-sdk_*.deb g++ cmake make
+          TimoxConsole show state 2>&1 | grep "Engine unavailable"
+          mkdir client
+          printf '%s\n' '#include <timoxvasio/control.h>' 'int main() { timoxvasio::Control client; }' > client/main.cpp
+          printf '%s\n' 'cmake_minimum_required(VERSION 3.25)' 'project(client CXX)' 'find_package(TimoxVasioClient 1.4 REQUIRED)' 'add_executable(client main.cpp)' 'target_link_libraries(client PRIVATE TimoxVasio::Control)' > client/CMakeLists.txt
+          cmake -S client -B client/build && cmake --build client/build && client/build/client
+          apt-get remove -y timoxvasio-sdk
+          test ! -e /usr/include/timoxvasio

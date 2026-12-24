@@ -31,8 +31,11 @@ jobs:
   pwar:
     uses: ./.github/workflows/pwar.yml
 
+  sdk-linux:
+    uses: ./.github/workflows/client-sdk-linux.yml
+
   installer:
-    needs: pwar
+    needs: [pwar, sdk-linux]
     runs-on: windows-2025-vs2026
     timeout-minutes: 120
     defaults:
@@ -86,7 +89,8 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: timox-pwar-deb
+          pattern: "*-deb"
+          merge-multiple: true
           path: linux-package
 
       - name: Rassembler les livrables
@@ -102,7 +106,7 @@ jobs:
           if ($sdk.Count -ne 1) { throw "Une archive du SDK client est attendue." }
           Copy-Item $sdk[0].FullName $out
           Copy-Item gui/build/release-manifest.json $out
-          Copy-Item linux-package/timox-pwar_*.deb $out
+          Copy-Item linux-package/*.deb $out
           Push-Location $out
           $sums = Get-ChildItem -File | Sort-Object Name | ForEach-Object {
             "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"

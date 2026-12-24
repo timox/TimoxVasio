@@ -15,7 +15,7 @@ contraintes du serveur. Aucun nouveau protocole média n'est introduit.
 
 ## Distribution du SDK
 
-Le workflow Client SDK Windows et le script `scripts/build-unified-preview.ps1 -Package` génèrent `TimoxVasio-SDK-1.3.0-win-x64.zip` séparément du Setup. Le workflow de livraison ajoute cette archive aux fichiers couverts par SHA256SUMS.txt. Le ZIP fournit TimoxConsole, ses sources, le SDK audio et de contrôle, les sources MIDI facultatives, les exemples et les contrats. Il ne contient pas les binaires du banc de test.
+Le workflow Client SDK Windows et le script `scripts/build-unified-preview.ps1 -Package` génèrent `TimoxVasio-SDK-1.4.0-win-x64.zip` séparément du Setup. Le workflow de livraison ajoute cette archive aux fichiers couverts par SHA256SUMS.txt. Le ZIP fournit TimoxConsole, ses sources, le SDK audio et de contrôle, les sources MIDI facultatives, les exemples et les contrats. Il ne contient pas les binaires du banc de test.
 
 Pour produire uniquement le SDK depuis une révision propre, exécuter `./scripts/build-client-sdk.ps1 -Destination "$PWD/build/sdk-release"`. Ce script recompile les deux exemples à partir de l’archive extraite.
 

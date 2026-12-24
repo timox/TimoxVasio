@@ -44,6 +44,8 @@ jobs:
         run: cmake -S sdk/client -B build/client-sdk -A x64
       - name: Build standalone SDK
         run: cmake --build build/client-sdk --config Release
+      - name: Test the control client
+        run: ctest --test-dir build/client-sdk -C Release --output-on-failure
       - uses: actions/setup-node@v4
         with:
           node-version: 22
