@@ -37,9 +37,11 @@ An audio interface often accepts only one ASIO application at a time, and Window
 | Component | Windows | Linux |
 |---|---|---|
 | Engine, ASIO driver, interface, MIDI | Yes | No. PipeWire connects the applications. |
-| PWAR | Optional module | Relay for PipeWire, `timoxvasio-pwar` package |
-| TimoxConsole and C++ SDK | Control; the SDK also exchanges audio | Control only, through an SSH tunnel to the Windows PC, `timoxvasio-sdk` package |
-| SCMixer | Installer | Experimental PipeWire version, `scmixer` package |
+| PWAR | Optional module | Relay for PipeWire, `timoxvasio-pwar` package, unstable channel |
+| TimoxConsole and C++ SDK | Control; the SDK also exchanges audio | Control only, through an SSH tunnel to the Windows PC, `timoxvasio-sdk` package, unstable channel |
+| SCMixer | Installer | Experimental PipeWire version, `scmixer` package, stable channel |
+
+[Install these packages with APT](https://timox.github.io/apt/)
 
 ## Audio channel routing
 

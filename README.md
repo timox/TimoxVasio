@@ -37,9 +37,11 @@ Une carte son n’accepte souvent qu’un logiciel ASIO à la fois, et Windows n
 | Composant | Windows | Linux |
 |---|---|---|
 | Moteur, pilote ASIO, interface, MIDI | Oui | Non. PipeWire relie les logiciels. |
-| PWAR | Module en option | Relais pour PipeWire, paquet `timoxvasio-pwar` |
-| TimoxConsole et SDK C++ | Commande ; le SDK échange aussi du son | Commande seule, par un tunnel SSH vers le PC Windows, paquet `timoxvasio-sdk` |
-| SCMixer | Installeur | Version PipeWire expérimentale, paquet `scmixer` |
+| PWAR | Module en option | Relais pour PipeWire, paquet `timoxvasio-pwar`, canal unstable |
+| TimoxConsole et SDK C++ | Commande ; le SDK échange aussi du son | Commande seule, par un tunnel SSH vers le PC Windows, paquet `timoxvasio-sdk`, canal unstable |
+| SCMixer | Installeur | Version PipeWire expérimentale, paquet `scmixer`, canal stable |
+
+[Installer ces paquets avec APT](https://timox.github.io/apt/)
 
 ## Routage des canaux sonores
 
