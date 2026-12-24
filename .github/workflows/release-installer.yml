@@ -28,7 +28,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  pwar:
+    uses: ./.github/workflows/pwar.yml
+
   installer:
+    needs: pwar
     runs-on: windows-2025-vs2026
     timeout-minutes: 120
     defaults:
@@ -80,6 +84,11 @@ jobs:
           pwsh @buildArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: timox-pwar-deb
+          path: linux-package
+
       - name: Rassembler les livrables
         id: assets
         run: |
@@ -93,6 +102,7 @@ jobs:
           if ($sdk.Count -ne 1) { throw "Une archive du SDK client est attendue." }
           Copy-Item $sdk[0].FullName $out
           Copy-Item gui/build/release-manifest.json $out
+          Copy-Item linux-package/timox-pwar_*.deb $out
           Push-Location $out
           $sums = Get-ChildItem -File | Sort-Object Name | ForEach-Object {
             "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
