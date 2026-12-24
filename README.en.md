@@ -2,9 +2,7 @@
 
 [Français](README.md) · **English**
 
-**TimoxVasio sends audio from one application to another on Windows.**
-
-![Audio from Firefox, Renoise and Mixxx goes through TimoxVasio to three separate Ableton Live tracks, then the Live mix goes to the sound card and speakers](docs/images/timoxvasio-usage-en.svg)
+**TimoxVasio connects your audio applications to each other and to your devices on Windows, as if with patch cables, whether they use ASIO or WASAPI.**
 
 [**Download TimoxVasio 1.16.4 for Windows x64**](https://github.com/timox/TimoxVasio/releases/download/v1.16.4/TimoxVasio-1.16.4-Setup.exe) · [Install](#install) · [Illustrated guide](docs/guide-illustre.md) · [Limitations](#known-limitations)
 
@@ -14,23 +12,7 @@
 
 An audio interface often accepts only one ASIO application at a time, and Windows has no simple way to send audio from one application to another. TimoxVasio removes both limits.
 
-- **Play with two applications**: Mixxx and Renoise each open the virtual driver, and the engine mixes their outputs to the same speakers.
-- **Sample what plays in the browser**: the Firefox capture feeds an Ableton Live track.
-- **Stream your set**: the mix goes into the virtual microphone that OBS receives.
-- **Compose without an audio interface**: Renoise plays through the laptop headphones, using the Windows output.
-- **Play across two computers**: PWAR brings audio from a Linux PC into the mix on the Windows PC, over the network.
-
-![TimoxVasio routing graph with the scsynth.exe audio server used by SCMixer](https://github.com/user-attachments/assets/12fc4afe-6450-4907-98c4-0a6025620aaa)
-
-[Illustrated guide (French)](docs/guide-illustre.md) · [All features](docs/FONCTIONS.en.md)
-
-## Full example
-
 ![On the Windows PC, TimoxVasio connects Firefox, Renoise, Mixxx, Ableton Live, SCMixer, a synth and the sound card. On the Linux PC, the PWAR relay hands the mix to PipeWire, which passes it to the Linux version of SCMixer](docs/images/timoxvasio-exemple-complet-en.svg)
-
-- Firefox audio is a copy. Firefox keeps playing in Windows: if Live sends its track to the same speakers, you hear it twice.
-- In Live, each track must go out on its own channels. Otherwise SCMixer receives audio that is already mixed.
-- [MIDI](docs/MIDI_PATCHBAY.en.md) and PWAR (alpha) are installer options.
 
 **What runs on Linux**
 
@@ -42,6 +24,10 @@ An audio interface often accepts only one ASIO application at a time, and Window
 | SCMixer | Installer | Experimental PipeWire version, `scmixer` package, stable channel |
 
 [Install these packages with APT](https://timox.github.io/apt/)
+
+![TimoxVasio routing graph with the scsynth.exe audio server used by SCMixer](https://github.com/user-attachments/assets/12fc4afe-6450-4907-98c4-0a6025620aaa)
+
+[Illustrated guide (French)](docs/guide-illustre.md) · [All features](docs/FONCTIONS.en.md)
 
 ## Audio channel routing
 
