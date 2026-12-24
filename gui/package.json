@@ -1,6 +1,6 @@
 {
   "name": "timox-vasio",
-  "version": "1.17.0",
+  "version": "1.17.1",
   "description": "TimoxVasio audio control",
   "main": "electron/main.js",
   "homepage": "./",
