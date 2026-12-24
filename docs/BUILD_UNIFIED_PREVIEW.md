@@ -43,6 +43,8 @@ The run uploads an artifact with:
 
 Download the files from the successful run’s **Summary > Artifacts**, in `TimoxVasio-<version>-<sha>`. They only appear under **Releases** if `draft_release` was selected; publish that draft to make the release public.
 
+Once the release is published (not a draft or a pre-release), the [timox.github.io workflow](https://github.com/timox/timox.github.io/actions/workflows/apt-repository.yml) adds its `.deb` files to the [APT repository](https://timox.github.io/apt/). It runs every six hours, or at once with **Run workflow**. A published version must never be replaced by different files: the repository refuses it.
+
 The artifact lock refreshed by the run is not committed back. The release manifest in the artifact records the exact revisions and hashes.
 
 ## MIDI companion

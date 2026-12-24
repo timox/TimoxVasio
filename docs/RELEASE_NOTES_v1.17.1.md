@@ -1,8 +1,15 @@
-# TimoxVasio 1.17.0
+# TimoxVasio 1.17.1
 
 - **Accès distant** : une page web montre la configuration en direct sur téléphone, tablette ou ordinateur. Un seul poste modifie à la fois, avec l’accord du PC TimoxVasio. Désactivé par défaut, dans **Audio setup → Remote access**.
 - **Logs** : une seule vue, avec filtre. Chaque modification y figure avec son auteur.
 - **Paquets Linux** (`.deb`, Debian 12 et 13, Ubuntu 24.04 et 26.04, PC 64 bits) : `timoxvasio-sdk` pour piloter le moteur, et `timoxvasio-pwar`, le relais PWAR de TimoxVasio, pour recevoir le son du PC Windows dans PipeWire.
+
+Installation avec le [dépôt APT](https://timox.github.io/apt/) :
+
+```sh
+sudo apt install timoxvasio-pwar
+sudo apt install timoxvasio-sdk
+```
 
 Le détail, depuis la 1.16.4, figure dans le [changelog](https://github.com/timox/TimoxVasio/blob/main/CHANGELOG.md).
 

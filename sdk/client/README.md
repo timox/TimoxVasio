@@ -73,10 +73,10 @@ Do not send MIDI bytes or audio samples over the control WebSocket.
 
 Linux gets the control part: state, routing, MIDI configuration and engine commands. Audio transport uses Windows shared memory and stays on the PC running the engine. To carry audio between the two machines, use [PWAR](../../docs/FONCTIONS.en.md#with-pipewire-on-linux).
 
-The `timoxvasio-sdk` package contains the headers, a CMake package and TimoxConsole. It supports Debian 12 and 13 and Ubuntu 24.04 and 26.04 on 64-bit PCs:
+The `timoxvasio-sdk` package contains the headers, a CMake package and TimoxConsole. It supports Debian 12 and 13 and Ubuntu 24.04 and 26.04 on 64-bit PCs. [Add the Timox APT repository](https://timox.github.io/apt/), then:
 
 ```sh
-sudo apt install ./timoxvasio-sdk_1.4.0_amd64.deb
+sudo apt install timoxvasio-sdk
 ```
 
 ```cmake
