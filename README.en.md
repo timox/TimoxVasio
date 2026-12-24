@@ -12,18 +12,7 @@
 
 An audio interface often accepts only one ASIO application at a time, and Windows has no simple way to send audio from one application to another. TimoxVasio removes both limits.
 
-![On the Windows PC, TimoxVasio connects Firefox, Renoise, Mixxx, Ableton Live, SCMixer, a synth and the sound card. On the Linux PC, the PWAR relay hands the mix to PipeWire, which passes it to the Linux version of SCMixer](docs/images/timoxvasio-exemple-complet-en.svg)
-
-**What runs on Linux**
-
-| Component | Windows | Linux |
-|---|---|---|
-| Engine, ASIO driver, interface, MIDI | Yes | No. PipeWire connects the applications. |
-| PWAR | Optional module | Relay for PipeWire, `timoxvasio-pwar` package, unstable channel |
-| TimoxConsole and C++ SDK | Control; the SDK also exchanges audio | Control only, through an SSH tunnel to the Windows PC, `timoxvasio-sdk` package, unstable channel |
-| SCMixer | Installer | Experimental PipeWire version, `scmixer` package, stable channel |
-
-[Install these packages with APT](https://timox.github.io/apt/)
+![TimoxVasio](docs/images/timoxvasio-exemple-complet-en.svg)
 
 ![TimoxVasio routing graph with the scsynth.exe audio server used by SCMixer](https://github.com/user-attachments/assets/12fc4afe-6450-4907-98c4-0a6025620aaa)
 
@@ -55,7 +44,7 @@ For obscure reasons, I wanted to send audio from Mixxx and Renoise into SuperCol
 
 | Goal | Project | Requirements |
 |---|---|---|
-| Mix several applications and process their tracks | [SCMixer](https://github.com/timox/SCMixer) · [0.2.44](https://github.com/timox/SCMixer/releases/tag/v0.2.44-windows-linux) | Windows: TimoxVasio ≥ 1.3.5 to connect applications, Node.js ≥ 22, SuperCollider bundled. [Linux](https://github.com/timox/SCMixer/blob/main/installer/linux/README.md): PipeWire, without TimoxVasio, Debian 13 or Ubuntu 26.04. |
+| Mix several applications and process their tracks | [SCMixer](https://github.com/timox/SCMixer) · [0.2.44](https://github.com/timox/SCMixer/releases/tag/v0.2.44-windows-linux) | TimoxVasio ≥ 1.3.5, Node.js ≥ 22. SuperCollider bundled. |
 | Process a track inside a VST3 host | [SC-VST](https://github.com/timox/SC-VST) · **Timox SC FX Direct** [1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | Works without TimoxVasio. |
 | Connect a VST3 insert to other applications | [SC-VST](https://github.com/timox/SC-VST) · **TimoxVasio SC FX** [1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | TimoxVasio ≥ 1.3.5. |
 
