@@ -1,5 +1,6 @@
 import { getMidiClient } from './engine-client';
 import { readThemeNumber } from './theme/read-theme-token';
+import { useEditAccess } from './edit-access';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react';
@@ -598,7 +599,9 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
     storage = typeof window !== 'undefined' ? window.localStorage : undefined, now: fixedNow }) {
     const [midi, setMidi] = useState(null);
     const [error, setError] = useState('');
-    const [busy, setBusy] = useState(false);
+    const { canEdit } = useEditAccess();
+    const [working, setBusy] = useState(false);
+    const busy = working || !canEdit;
     const [observations, setObservations] = useState({});
     const [live, setLive] = useState({});  // engineClock and referenceClock from supervision events
     const [preferences, setPreferences] = useState(() => {
@@ -1086,7 +1089,7 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
             {midi?.supportsMidiGroups && <button type="button" onClick={() => setDialog({ kind: 'midi-groups' })}>MIDI ports and groups…</button>}
             <MidiRestart api={api} />
             <div className="midi-status" role="status">
-                {busy ? 'Applying…' : unavailable ? `MIDI unavailable · ${unavailableMessage}` :
+                {working ? 'Applying…' : unavailable ? `MIDI unavailable · ${unavailableMessage}` :
                     midi ? `${flowNodes.length} block${flowNodes.length === 1 ? '' : 's'} · ${configuration.routes.length} connection${configuration.routes.length === 1 ? '' : 's'}` : 'Loading…'}
             </div></div>
         {readError && <p className="notice midi-error" role="alert" title={readError}>

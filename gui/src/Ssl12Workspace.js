@@ -1,5 +1,6 @@
 import { engineClient } from './engine-client';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useEditAccess } from './edit-access';
 import './Ssl12Workspace.css';
 import SectionTabs from './SectionTabs';
 
@@ -63,7 +64,9 @@ const hexWord = (value, digits = 8) => `0x${Number(value).toString(16).toUpperCa
 export default function Ssl12Workspace({ apiState, active = true }) {
     const [snapshot, setSnapshot] = useState(null);
     const [error, setError] = useState('');
-    const [busy, setBusy] = useState(false);
+    const { canEdit } = useEditAccess();
+    const [working, setBusy] = useState(false);
+    const busy = working || !canEdit;
     const [processes, setProcesses] = useState(null);
     const [processMessage, setProcessMessage] = useState('');
     const snapshotGeneration = useRef(0);
@@ -105,10 +108,13 @@ export default function Ssl12Workspace({ apiState, active = true }) {
     }, []);
 
     useEffect(() => {
-        if (!active || !directEnabled || busy) return undefined;
+        if (!active || !directEnabled || working) return undefined;
         const timer = window.setInterval(refresh, 1000);
         return () => window.clearInterval(timer);
-    }, [active, busy, directEnabled, refresh]);
+    }, [active, working, directEnabled, refresh]);
+
+    // On this PC the first reading comes with the SSL 360° check, which a browser does not offer.
+    useEffect(() => { if (active && engineClient.remote) refresh(); }, [active, refresh]);
 
     const checkSsl360 = async () => {
         setBusy(true);
@@ -351,11 +357,11 @@ export default function Ssl12Workspace({ apiState, active = true }) {
     return <div className="ssl12-workspace">
         <section className="section ssl12-card" aria-label="SSL 12 Direct Control">
             <div className="section-heading"><div><h2>SSL 12 Direct Control</h2>
-                <p role="status">{processMessage || (ssl360Running ? `Running: ${processes.join(', ')}` :
-                    processes ? 'No SSL 360° processes are running.' : 'Check for SSL 360° processes first.')}</p>
+                {engineClient.supports('getSsl360Processes') && <p role="status">{processMessage || (ssl360Running ? `Running: ${processes.join(', ')}` :
+                    processes ? 'No SSL 360° processes are running.' : 'Check for SSL 360° processes first.')}</p>}
                 {directEnabled && <p>{snapshot.available ? 'SSL Control I/F connected.' : 'Looking for SSL Control I/F…'}</p>}
             </div>
-                <div className="ssl360-actions">
+                {engineClient.supports('getSsl360Processes') && <div className="ssl360-actions">
                     <button type="button" disabled={busy} onClick={checkSsl360}>Check for SSL 360° processes</button>
                     {ssl360Running && <button type="button" disabled={busy} onClick={() => changeProcesses('stop')}>Stop SSL 360°…</button>}
                     {!directEnabled && !ssl360Running && processes && <button type="button" disabled={busy || !snapshot}
@@ -364,8 +370,9 @@ export default function Ssl12Workspace({ apiState, active = true }) {
                         aria-pressed={directEnabled} onClick={() => setModuleEnabled(!directEnabled)}>
                         {directEnabled ? 'Disable SSL 12 Direct Control' : 'Enable SSL 12 Direct Control'}
                     </button>
-                </div>
+                </div>}
             </div>
+            {engineClient.remote && snapshot && !directEnabled && <p>SSL 12 Direct Control is off on the TimoxVasio PC.</p>}
             {error && <p className="ssl12-error" role="status">{error}</p>}
         </section>
         {directEnabled && <>

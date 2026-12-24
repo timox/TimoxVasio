@@ -221,6 +221,8 @@ Endpoint IDs must exist and directions must match. Incompatible rates or formats
 
 The engine does not bind external network interfaces. It accepts local WebSocket connections with no `Origin` header from native clients and from the declared VASIO application origin; other origins are rejected. Control reads inventories, routes, errors, and diagnostics only through the API. Shared-audio-memory structures remain private to engine and DLL.
 
+[Remote access](FONCTIONS.en.md#remote-access) does not change this rule: the web page is served by the Electron application (TCP port 52530), which checks the code and the edit permission before passing a command to the engine.
+
 ## Diagnostics and lifecycle
 
 `GET /api/v1/diagnostics?limit=N` returns log level (`info` or `debug`) and recent entries. `limit` defaults to 200 and accepts 1–500. Entries have `timestamp`, `level`, `component`, and `message`.

@@ -443,6 +443,8 @@ Les identifiants doivent exister et leurs directions doivent correspondre. Les t
 
 Le moteur ne se lie pas aux interfaces réseau externes. Il accepte les connexions WebSocket locales sans en-tête `Origin` depuis le client natif et l’origine applicative VASIO déclarée ; les autres origines sont rejetées. La GUI obtient les inventaires, routes, erreurs et diagnostics uniquement par cette API. Le format des structures de mémoire audio et leur gestion restent privés au moteur et aux DLL.
 
+L’[accès distant](FONCTIONS.md#accès-distant) ne change pas cette règle : la page web est servie par l’application Electron (port TCP 52530), qui vérifie le code et le droit de modifier avant de transmettre une commande au moteur.
+
 ## Diagnostic et cycle de vie
 
 `GET /api/v1/diagnostics?limit=N` retourne le niveau de journalisation (`info` ou `debug`) et les entrées les plus récentes. `limit` vaut 200 par défaut et accepte 1 à 500. Chaque entrée contient `timestamp`, `level`, `component` et `message`.

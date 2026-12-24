@@ -26,7 +26,7 @@ async function writeSsl360Log(file, level, message) {
     await fs.appendFile(file, JSON.stringify(entry) + '\n');
 }
 
-async function readSsl360Log(file, limit) {
+async function readJsonLog(file, limit) {
     const log = await fs.readFile(file, 'utf8').catch(error => {
         if (error.code !== 'ENOENT') throw error;
         return '';
@@ -39,4 +39,4 @@ async function readSsl360Log(file, limit) {
     }).slice(-limit);
 }
 
-module.exports = { ssl360Processes, writeSsl360Log, readSsl360Log };
+module.exports = { ssl360Processes, writeSsl360Log, readJsonLog };

@@ -4,11 +4,13 @@ const fs = require('fs');
 const os = require('os');
 const { randomUUID } = require('node:crypto');
 const { launchEngine, releaseEngine, killEngine } = require('./engine-process');
-const { writeSsl360Log, readSsl360Log } = require('./ssl360-processes');
+const { writeSsl360Log, readJsonLog } = require('./ssl360-processes');
 const { createSsl12Ownership } = require('./ssl12-ownership');
 const { discoverEngine } = require('./engine-discovery');
 const WebSocket = require('ws');
 const { ApiClient } = require('./api-client');
+const { createChangeLog, describeRouting, describeMidi, settings } = require('./change-log');
+const { createRemoteAccess } = require('./remote-access');
 const artifactLock = require('../artifacts.lock.json');
 const isDev = !app.isPackaged;
 const midiPreviewMode = isDev ? process.env.TIMOXVASIO_MIDI_PREVIEW : undefined;
@@ -30,7 +32,12 @@ let ssl12ModuleInstalled = false;
 // Keep the TVSD preview profile and its process lock across the product rename.
 app.setPath('userData', midiPreview ? path.join(midiPreviewRoot, 'preview-gui')
     : path.join(app.getPath('appData'), 'timox-vsounddealer'));
-const ssl360LogFile = path.join(process.env.LOCALAPPDATA || app.getPath('userData'), 'TimoxVasio', 'logs', 'ssl360.log');
+const logDirectory = path.join(process.env.LOCALAPPDATA || app.getPath('userData'), 'TimoxVasio', 'logs');
+const ssl360LogFile = path.join(logDirectory, 'ssl360.log');
+const changeLogFile = path.join(logDirectory, 'changes.log');
+const changeLog = createChangeLog({ file: changeLogFile,
+    onEntry: entry => notifyWindow('api:event', { event: 'diagnostics.entry', payload: entry }),
+    onError: error => console.error('Could not write the change log:', error.message) });
 const logSsl360 = (level, message) => writeSsl360Log(ssl360LogFile, level, message)
     .catch(error => console.error('Could not write SSL 360° log:', error.message));
 app.setName(midiPreview ? `TimoxVasio MIDI · ${app.getVersion()}` : 'TimoxVasio');
@@ -51,8 +58,15 @@ function createApiReadiness() {
 }
 let apiReady = createApiReadiness();
 
-function notify(channel, payload) {
+function notifyWindow(channel, payload) {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
+}
+
+// What the window learns about the engine, remote devices learn too.
+function notify(channel, payload) {
+    notifyWindow(channel, payload);
+    if (channel === 'api:event') { if (payload.event !== 'diagnostics.entry') remoteAccess.broadcast(payload); }
+    else if (['api:disconnect', 'engine-connection'].includes(channel)) remoteAccess.broadcast({ event: `remote.${channel}`, payload });
 }
 
 function startEngine() {
@@ -207,13 +221,15 @@ ipcMain.handle('midi:record', async (event, action, id, rows) => {
 });
 
 let midiStream = {};
+let remoteMidi = false;
+const engineMidiStream = () => ({ ...midiStream, map: !!midiStream.map || remoteMidi });
 function setMidiStream({ map, trace, input1, tempo }) {
     midiStream = { map: !!map, trace: !!trace, input1: !!input1, tempo: !!tempo };
     if (!map) {
         ++midiEpoch;
         midiRecorder.close().catch(error => console.error(error));
     }
-    apiClient?.setMidiStream(midiStream);
+    apiClient?.setMidiStream(engineMidiStream());
 }
 
 async function getApiClient() {
@@ -224,13 +240,99 @@ async function getApiClient() {
             webSocketUrl: `ws://127.0.0.1:${port}/api/v1/ws`,
             WebSocket
         });
-        if (midiStream.map || midiStream.trace) apiClient.setMidiStream(midiStream);
+        if (engineMidiStream().map || midiStream.trace) apiClient.setMidiStream(engineMidiStream());
         apiClient.on('event', event => notify('api:event', event));
         apiClient.on('disconnect', () => notify('api:disconnect'));
     }
     await apiClient.connect();
     return apiClient;
 }
+
+// Every change to the configuration goes through here, from this window or a remote device: it is
+// logged with its author, and other screens receive the result.
+const hostName = 'This PC';
+async function logged(author, action, run, describe) {
+    try {
+        const result = await run();
+        changeLog.writeAll(author, typeof describe === 'function' ? describe(result) : describe);
+        return result;
+    } catch (error) {
+        changeLog.write('error', `${author}: ${action} failed: ${error.message}`);
+        throw error;
+    }
+}
+const accepted = response => {
+    if (response.status >= 200 && response.status < 300) return response;
+    throw Object.assign(new Error(response.body?.message || `HTTP ${response.status}`), { response });
+};
+// Answers keep their HTTP status: a refusal is logged, then returned as it came.
+const answered = request => request.catch(error => { if (error.response) return error.response; throw error; });
+async function changeMidi(author, section, value, describe) {
+    const client = await getApiClient();
+    const before = section === 'configuration' ? await client.getMidi() : null;
+    const result = await logged(author, 'MIDI change', () => client.updateMidi(section, value), () => describe(before));
+    if (result?.ports) notify('api:event', { event: 'midi.snapshot', payload: result });
+    return result;
+}
+const changes = {
+    applyConfiguration: async (author, configuration) => {
+        const client = await getApiClient();
+        const before = await client.getState().catch(() => null); // only to name the change in the log
+        return logged(author, 'Configuration change', () => client.applyConfiguration(configuration), () => before ? describeRouting(before, configuration) : ['Configuration applied']);
+    },
+    replaceMidiConfiguration: (author, value) => changeMidi(author, 'configuration', value, before => describeMidi(before, value)),
+    setMidiClock: (author, value) => changeMidi(author, 'clock', value, () => [`MIDI clock: ${settings(value)}`]),
+    learnMidiClock: (author, value) => changeMidi(author, 'clock/learn', value, () => [`MIDI clock learning: ${settings(value)}`]),
+    updateSsl12Controls: (author, value) => {
+        if (!value || typeof value !== 'object' || Array.isArray(value) || 'enabled' in value)
+            throw new TypeError('Expected SSL 12 control settings');
+        return answered(logged(author, 'SSL 12 change', async () => accepted(await requestSsl12('PUT', value)),
+            [`SSL 12: ${settings({ ...value, ...value.directRoute })}`]));
+    },
+    updateConnectionRecovery: async (_author, value) => (await getApiClient()).httpRequest('PUT', '/api/v1/connection-recovery', value),
+    saveProfile: (author, profile) => answered(logged(author, 'Saving a profile', async () =>
+        accepted(await (await getApiClient()).saveProfile(profile)), [`Profile saved: ${profile?.name || profile?.id}`])),
+    applyProfile: (author, id, request) => answered(logged(author, 'Applying a profile', async () =>
+        accepted(await (await getApiClient()).applyProfile(id, request)), [`Profile applied: ${id}`]))
+};
+// While a remote device edits, this window reads. Taking control back is one click away.
+const hostChange = (name, ...args) => { remoteAccess.requireHost(); return changes[name](hostName, ...args); };
+
+const remoteSettingsFile = path.join(app.getPath('userData'), 'remote-access.json');
+const remoteAccess = createRemoteAccess({
+    WebSocketServer: WebSocket.Server,
+    root: path.join(__dirname, '../build'),
+    features: () => ({ ssl12ModuleInstalled }),
+    read: {
+        getState: async () => (await getApiClient()).getState(),
+        getDrivers: async () => (await getApiClient()).getDrivers(),
+        getMidi: async () => (await getApiClient()).getMidi(),
+        getMidiGroups: () => groups.read(),
+        midiVirtualEnabled: () => groups.enabled(),
+        getSsl12State: () => requestSsl12('GET'),
+        getConnectionRecovery: async () => (await getApiClient()).httpRequest('GET', '/api/v1/connection-recovery'),
+        listProfiles: async query => (await getApiClient()).listProfiles(query)
+    },
+    change: changes,
+    log: (level, message) => changeLog.write(level, message, 'remote'),
+    onChange: state => notifyWindow('api:event', { event: 'remote.access', payload: state }),
+    onStream: wanted => {
+        if (wanted === remoteMidi) return;
+        remoteMidi = wanted;
+        apiClient?.setMidiStream(engineMidiStream());
+    }
+});
+ipcMain.handle('remote:get-state', () => remoteAccess.state());
+ipcMain.handle('remote:set-enabled', async (_event, enabled) => {
+    const state = await remoteAccess.setEnabled(enabled === true);
+    await fs.promises.writeFile(remoteSettingsFile, JSON.stringify({ enabled: state.enabled }));
+    return state;
+});
+ipcMain.handle('remote:new-code', () => remoteAccess.renewCode());
+ipcMain.handle('remote:grant', (_event, id) => remoteAccess.grant(id));
+ipcMain.handle('remote:refuse', (_event, id) => remoteAccess.refuse(id));
+ipcMain.handle('remote:take-back', () => remoteAccess.takeBack());
+ipcMain.handle('remote:disconnect', (_event, id) => remoteAccess.disconnect(id));
 
 function createWindow() {
     const pwarArtifact = artifactLock.artifacts.find(item => item.component === 'pwar');
@@ -333,16 +435,12 @@ ipcMain.handle('midi:stream', async (_event, settings) => {
 ipcMain.handle('midi:get-state', async () => (await getApiClient()).getMidi());
 ipcMain.handle('midi:clock-trace', async (_event, cursor, input1) => (await getApiClient()).getMidi(true, undefined, undefined, cursor, input1));
 ipcMain.handle('midi:observe', async (_event, ports, after) => (await getApiClient()).getMidi(true, ports, after));
-ipcMain.handle('midi:replace-configuration', async (_event, configuration) =>
-    (await getApiClient()).updateMidi('configuration', configuration));
-ipcMain.handle('midi:set-clock', async (_event, settings) =>
-    (await getApiClient()).updateMidi('clock', settings));
-ipcMain.handle('midi:learn-clock', async (_event, request) =>
-    (await getApiClient()).updateMidi('clock/learn', request));
+ipcMain.handle('midi:replace-configuration', async (_event, configuration) => hostChange('replaceMidiConfiguration', configuration));
+ipcMain.handle('midi:set-clock', async (_event, value) => hostChange('setMidiClock', value));
+ipcMain.handle('midi:learn-clock', async (_event, request) => hostChange('learnMidiClock', request));
 ipcMain.handle('api:get-connection-recovery', async () =>
     (await getApiClient()).httpRequest('GET', '/api/v1/connection-recovery'));
-ipcMain.handle('api:update-connection-recovery', async (_event, update) =>
-    (await getApiClient()).httpRequest('PUT', '/api/v1/connection-recovery', update));
+ipcMain.handle('api:update-connection-recovery', async (_event, update) => hostChange('updateConnectionRecovery', update));
 ipcMain.handle('api:get-drivers', async () => (await getApiClient()).getDrivers());
 ipcMain.handle('api:get-wasapi-devices', async () => (await getApiClient()).getWasapiDevices());
 ipcMain.handle('api:get-windows-audio-applications', async () => (await getApiClient()).getWindowsAudioApplications());
@@ -352,25 +450,38 @@ ipcMain.handle('system:get-network-addresses', () => Object.entries(os.networkIn
     .map(({ name, address }) => ({ name, address }))
     .filter((entry, index, addresses) => addresses.findIndex(candidate => candidate.name === entry.name && candidate.address === entry.address) === index));
 ipcMain.handle('api:list-profiles', async (_event, query) => (await getApiClient()).listProfiles(query));
-ipcMain.handle('api:save-profile', async (_event, profile) => (await getApiClient()).saveProfile(profile));
-ipcMain.handle('api:delete-profile', async (_event, id) => (await getApiClient()).deleteProfile(id));
-ipcMain.handle('api:apply-profile', async (_event, id, request) => (await getApiClient()).applyProfile(id, request));
+ipcMain.handle('api:save-profile', async (_event, profile) => hostChange('saveProfile', profile));
+ipcMain.handle('api:delete-profile', async (_event, id) => {
+    remoteAccess.requireHost();
+    return answered(logged(hostName, 'Deleting a profile', async () => accepted(await (await getApiClient()).deleteProfile(id)), [`Profile deleted: ${id}`]));
+});
+ipcMain.handle('api:apply-profile', async (_event, id, request) => hostChange('applyProfile', id, request));
 ipcMain.handle('api:get-diagnostics', async (_event, limit = 200) => {
     const count = Number.isInteger(limit) ? Math.min(500, Math.max(1, limit)) : 200;
-    const [engine, ssl360] = await Promise.allSettled([
-        getApiClient().then(client => client.getDiagnostics(count)), readSsl360Log(ssl360LogFile, count)
+    const [engine, ssl360, changed] = await Promise.allSettled([
+        getApiClient().then(client => client.getDiagnostics(count)), readJsonLog(ssl360LogFile, count), readJsonLog(changeLogFile, count)
     ]);
     if (ssl360.status === 'rejected') console.error('Could not read SSL 360° log:', ssl360.reason.message);
-    const sslEntries = ssl360.status === 'fulfilled' ? ssl360.value : [];
+    if (changed.status === 'rejected') console.error('Could not read the change log:', changed.reason.message);
+    const localEntries = [ssl360, changed].flatMap(log => log.status === 'fulfilled' ? log.value : [])
+        .sort((left, right) => left.timestamp.localeCompare(right.timestamp)).slice(-count);
     if (engine.status === 'rejected') {
-        if (!sslEntries.length) throw engine.reason;
-        return { level: 'info', entries: sslEntries, engineError: engine.reason.message };
+        if (!localEntries.length) throw engine.reason;
+        return { level: 'info', entries: localEntries, engineError: engine.reason.message };
     }
-    return { ...engine.value, entries: [...engine.value.entries, ...sslEntries]
+    return { ...engine.value, entries: [...engine.value.entries, ...localEntries]
         .sort((left, right) => left.timestamp.localeCompare(right.timestamp)).slice(-count) };
 });
 ipcMain.handle('api:set-diagnostic-level', async (_event, level) => (await getApiClient()).setDiagnosticLevel(level));
-ipcMain.handle('api:execute-command', async (_event, command) => (await getApiClient()).sendCommand(command));
+// Measuring, recording and recovering the engine change no setting: they stay available here at all times.
+const alwaysAvailable = /^(audio\.(correlation|quality|recording|testSignal)\b|performance\.|driver\.diagnose$|wasapi\.output\.test$|engine\.reset$)/;
+ipcMain.handle('api:execute-command', async (_event, command) => {
+    const client = await getApiClient();
+    if (alwaysAvailable.test(command?.command)) return client.sendCommand(command);
+    remoteAccess.requireHost();
+    if (command?.command === 'configuration.apply') return changes.applyConfiguration(hostName, command.payload);
+    return logged(hostName, command?.command, () => client.sendCommand(command), [`${command?.command} ${settings(command?.payload)}`.trim()]);
+});
 // Restart engine: stop the engine process, whoever started it, then launch a fresh one.
 ipcMain.handle('engine:restart', async () => {
     // A forced kill skips the WAV finalization: stop an active recording first, through the engine.
@@ -406,8 +517,13 @@ ipcMain.handle('audio:recording-choose-path', async () => {
     });
     return result.canceled ? null : result.filePath;
 });
-ipcMain.handle('api:http-request', async (_event, method, path, body) =>
-    (await getApiClient()).httpRequest(method, path, body));
+ipcMain.handle('api:http-request', async (_event, method, route, body) => {
+    const client = await getApiClient();
+    if (method === 'GET' || route === '/api/v1/diagnostics') return client.httpRequest(method, route, body);
+    remoteAccess.requireHost();
+    return answered(logged(hostName, route.split('/').pop(), async () => accepted(await client.httpRequest(method, route, body)),
+        [`${route.split('/').pop()}: ${settings(body)}`]));
+});
 async function requestSsl12(method, body) {
     if (!ssl12Port || !['GET', 'PUT'].includes(method)) throw new Error('SSL 12 module is unavailable');
     const response = await fetch(`http://127.0.0.1:${ssl12Port}/api/v1/devices/ssl12`, {
@@ -442,13 +558,12 @@ ipcMain.handle('ssl12:get-state', event => {
 ipcMain.handle('ssl12:set-enabled', (event, enabled) => {
     requireSsl12Workspace(event);
     if (typeof enabled !== 'boolean') throw new TypeError('Expected an SSL 12 ownership state');
-    return ssl12Ownership.setEnabled(enabled);
+    remoteAccess.requireHost();
+    return logged(hostName, 'SSL 12 control', () => ssl12Ownership.setEnabled(enabled), [`SSL 12 direct control ${enabled ? 'on' : 'off'}`]);
 });
-ipcMain.handle('ssl12:update-controls', (event, changes) => {
+ipcMain.handle('ssl12:update-controls', (event, values) => {
     requireSsl12Workspace(event);
-    if (!changes || typeof changes !== 'object' || Array.isArray(changes) || 'enabled' in changes)
-        throw new TypeError('Expected SSL 12 control settings');
-    return requestSsl12('PUT', changes);
+    return hostChange('updateSsl12Controls', values);
 });
 ipcMain.handle('ssl12:ssl360-processes', event => {
     requireSsl12Workspace(event);
@@ -459,7 +574,7 @@ ipcMain.handle('ssl12:ssl360-action', (event, action) => {
     return ssl12Ownership.setSsl360Running(action);
 });
 ipcMain.handle('api:configuration-apply', async (_event, configuration) => {
-    try { return await (await getApiClient()).applyConfiguration(configuration); }
+    try { return await hostChange('applyConfiguration', configuration); }
     catch (error) {
         // Electron preserves the message, but drops custom error properties such as code.
         if (error.code) throw new Error(`${error.code}: ${error.message}`);
@@ -490,11 +605,13 @@ ipcMain.handle('api:driver-backup', async (_event, { targetDriverId, previousCon
     }
 });
 ipcMain.handle('engine:start', async () => {
+    remoteAccess.requireHost();
     const port = await apiReady.promise;
     await (await getApiClient()).sendCommand({ id: `engine-start-${Date.now()}`, command: 'engine.start' });
     return { running: true, port };
 });
 ipcMain.handle('engine:stop', async () => {
+    remoteAccess.requireHost();
     const client = await getApiClient();
     await client.stopEngine();
     return { running: true, audioRunning: false, port: apiPort };
@@ -510,6 +627,8 @@ app.whenReady().then(async () => {
     try { if (!midiPreview) await startSsl12Module(); }
     catch (error) { console.error(`Unable to start SSL 12 module: ${error.message}`); }
     createWindow();
+    const saved = await fs.promises.readFile(remoteSettingsFile, 'utf8').then(JSON.parse).catch(() => null);
+    if (saved?.enabled === true && !midiPreview) await remoteAccess.start();
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => { if (ownsGuiLock && !mainWindow) createWindow(); });
@@ -519,6 +638,7 @@ app.on('before-quit', event => {
         midiRecorder.close().catch(error => console.error(error)).finally(() => app.quit());
         return;
     }
+    remoteAccess.stop();
     if (apiClient) apiClient.close();
     if (engineProcess) releaseEngine(engineProcess);
     if (ssl12Process) ssl12Process.kill();

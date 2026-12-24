@@ -376,6 +376,8 @@
     --length-240: 240px;
     --length-130: 130px;
     --radius-7: 7px;
+    --qr-light: #ffffff;
+    --qr-dark: #000000;
     --leading-1point-4: 1.4;
     --font-size-18: 18px;
     --space-28: 28px;

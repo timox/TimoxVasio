@@ -23,7 +23,7 @@ afterEach(async () => {
     delete HTMLElement.prototype.clientHeight;
     delete window.vasio;
 });
-const view = () => screen.getByRole('region', { name: 'Latest engine log lines' });
+const view = () => screen.getByRole('region', { name: 'Latest log lines' });
 
 test('opens on the last lines and appends the ones the engine announces', async () => {
     await render();
@@ -72,9 +72,13 @@ test('reading older lines pauses the tail until Go to latest', async () => {
     expect(screen.queryByRole('button', { name: 'Go to latest' })).toBeNull();
 });
 
-test('the routing journal comes after the log, closed', async () => {
-    await render({ journal: [{ time: '2026-10-01', message: 'old transfer' }] });
-    const journal = screen.getByText(/Routing journal/).closest('details');
-    expect(journal.open).toBe(false);
-    expect(view().compareDocumentPosition(journal) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+test('one view, filtered by component and by text', async () => {
+    window.vasio.getDiagnostics.mockResolvedValue({ level: 'info', entries: [line(1), { ...line(2, 'Marie: tempo 98'), component: 'changes' }] });
+    await render();
+    const rows = () => [...view().querySelectorAll('tbody tr')].map(row => row.lastChild.textContent);
+    expect(rows()).toEqual(['line 1', 'Marie: tempo 98']);
+    await act(async () => { fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'changes' } }); });
+    expect(rows()).toEqual(['Marie: tempo 98']);
+    await act(async () => { fireEvent.change(screen.getByLabelText('Containing'), { target: { value: 'paul' } }); });
+    expect(view().textContent).toMatch('No line matches this filter.');
 });

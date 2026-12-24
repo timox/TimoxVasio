@@ -6,7 +6,7 @@ const most = 500; // Limit of GET /api/v1/diagnostics.
 const key = entry => [entry.timestamp, entry.component, entry.message].join('\u0000');
 
 // The end of the engine log, followed live: the engine announces each new line.
-export default function LogTail({ connected, error, journal = [] }) {
+export default function LogTail({ connected, error }) {
     const [level, setLevel] = useState('info');
     const [entries, setEntries] = useState([]);
     const [failure, setFailure] = useState('');
@@ -18,6 +18,8 @@ export default function LogTail({ connected, error, journal = [] }) {
     const view = useRef(null);
     const fromBottom = useRef(0);
     const reloaded = useRef(false);
+    const [component, setComponent] = useState('');
+    const [text, setText] = useState('');
 
     useEffect(() => {
         let live = true, early = [];
@@ -57,7 +59,7 @@ export default function LogTail({ connected, error, journal = [] }) {
         reloaded.current = false;
         // Only new content moves the view; scrolling itself never does.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [entries]);
+    }, [entries, component, text]);
 
     const measure = () => { fromBottom.current = view.current.scrollHeight - view.current.scrollTop; };
     const scrolled = () => {
@@ -70,21 +72,26 @@ export default function LogTail({ connected, error, journal = [] }) {
         catch (problem) { setFailure(problem.message); }
     };
 
+    const components = [...new Set(entries.map(entry => entry.component))].sort();
+    const wanted = text.trim().toLowerCase();
+    const shown = entries.filter(entry => (!component || entry.component === component) &&
+        (!wanted || entry.message.toLowerCase().includes(wanted)));
+
     return <section className="section diagnostics-view">
-        <div className="section-heading"><div><h2>Engine logs</h2><p className="hint">Latest lines, updated live. Complete files: %LOCALAPPDATA%\TimoxVasio\logs\engine.log and ssl360.log</p></div>
-            <div className="diagnostics-actions"><label className="field">Log level<select value={level} onChange={event => changeLevel(event.target.value)}><option value="info">Standard</option><option value="debug">Detailed</option></select></label>
+        <div className="section-heading"><div><h2>Engine and changes</h2><p className="hint">Latest lines, updated live. Complete files: %LOCALAPPDATA%\TimoxVasio\logs</p></div>
+            <div className="diagnostics-actions"><label className="field">Show<select value={component} onChange={event => setComponent(event.target.value)}><option value="">Everything</option>
+                {[...new Set([...components, ...(component ? [component] : [])])].map(name => <option key={name} value={name}>{name}</option>)}</select></label>
+                <label className="field">Containing<input type="search" value={text} onChange={event => setText(event.target.value)} /></label>
+                <label className="field">Log level<select value={level} onChange={event => changeLevel(event.target.value)}><option value="info">Standard</option><option value="debug">Detailed</option></select></label>
                 {request.limit === recent && entries.length >= recent &&
                     <button type="button" disabled={loading} onClick={() => { measure(); setFollowing(false); setRequest({ limit: most }); }}>Show older lines</button>}
                 <button type="button" onClick={() => { measure(); setRequest({ ...request }); }} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button></div></div>
         {(error || failure) && <div className="error-panel">{error || failure}</div>}
-        <div className="log-table-wrap log-tail" ref={view} onScroll={scrolled} tabIndex={0} role="region" aria-label="Latest engine log lines">
+        <div className="log-table-wrap log-tail" ref={view} onScroll={scrolled} tabIndex={0} role="region" aria-label="Latest log lines">
             <table className="log-table"><thead><tr><th>UTC time</th><th>Level</th><th>Component</th><th>Message</th></tr></thead>
-                <tbody>{entries.map((entry, index) => <tr key={`${entry.timestamp}-${index}`}><td>{entry.timestamp}</td><td><span className={`log-level ${entry.level}`}>{entry.level}</span></td><td>{entry.component}</td><td>{entry.message}</td></tr>)}
-                    {!entries.length && <tr><td colSpan="4" className="empty-log">No log entries recorded.</td></tr>}</tbody></table></div>
+                <tbody>{shown.map((entry, index) => <tr key={`${entry.timestamp}-${index}`}><td>{entry.timestamp}</td><td><span className={`log-level ${entry.level}`}>{entry.level}</span></td><td>{entry.component}</td><td>{entry.message}</td></tr>)}
+                    {!shown.length && <tr><td colSpan="4" className="empty-log">{entries.length ? 'No line matches this filter.' : 'No log entries recorded.'}</td></tr>}</tbody></table></div>
         <div className="log-tail-state"><span className="hint" role="status">{following ? 'Following new lines' : 'Paused while you read older lines'}</span>
             {!following && <button type="button" onClick={latest}>Go to latest</button>}</div>
-        {journal.length > 0 && <details className="migration-log"><summary>Routing journal · {journal.length} past card and connection changes</summary>
-            <ul aria-label="Routing journal">{journal.map((entry, index) => <li key={`${entry.time}-${index}`}><time>{entry.time}</time> · {entry.message}</li>)}</ul>
-        </details>}
     </section>;
 }

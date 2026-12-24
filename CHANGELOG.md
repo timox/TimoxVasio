@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.17.0
+
+Pilote ASIO 1.2.10, inchangé.
+
+- **[Accès distant](docs/FONCTIONS.md#accès-distant)** : une page web montre la configuration en direct sur téléphone, tablette ou ordinateur. QR code et code de connexion dans **Audio setup → Remote access**, désactivé par défaut. Un seul poste modifie à la fois, avec l’accord du PC TimoxVasio.
+- **Logs** : une seule vue, avec un filtre par composant et par texte. Chaque modification y figure avec son auteur. Le journal de routage séparé disparaît.
+
 ## SDK 1.4.0
 
 - **Linux** : `TimoxVasio::Control` et TimoxConsole lisent et modifient la configuration du moteur depuis Linux, par [un tunnel SSH](sdk/client/README.md#linux). Le son reste sur le PC Windows.

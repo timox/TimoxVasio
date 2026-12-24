@@ -59,6 +59,21 @@ Ouvrez **Analysis → Signal quality**, choisissez un câble actif non muet dans
 
 Par défaut, la mesure exclut les convertisseurs de la carte. Pour les inclure, reliez la sortie à une entrée ligne déjà routée et choisissez cette entrée dans **Measure at**. **Export report** enregistre les mesures en JSON, sans le son. [Détail des mesures et commande WebSocket](API.md#mesurer-un-câble-dans-analysis--signal-quality).
 
+## Accès distant
+
+Chaque musicien peut voir la configuration en direct depuis son téléphone, sa tablette ou son ordinateur, dans une page web. Rien à installer. Le son ne passe pas par ces appareils.
+
+1. Dans **Audio setup → Remote access**, cochez **Remote access**. Si Windows le demande, autorisez TimoxVasio sur les réseaux privés.
+2. Sur l’appareil, relié au même réseau, scannez le QR code ou ouvrez l’adresse affichée, puis entrez votre nom et le code.
+
+Sur téléphone, la page montre les liaisons audio, la configuration MIDI et les mix casque de la SSL 12. Sur un écran plus large, elle montre les vues **Routing**, **MIDI** et **SSL 12** de l’application.
+
+**Un seul poste modifie à la fois.** C’est le PC TimoxVasio au départ ; tous les autres sont en lecture seule. Un musicien touche **Ask to edit** ; rien ne change tant que personne n’a cliqué sur **Allow** sur le PC. Le PC passe alors en lecture seule. Il reprend la main à tout moment avec **Take back control**, et la retrouve seul si l’appareil se déconnecte.
+
+L’onglet liste les appareils connectés et leurs droits. **Disconnect** en retire un, qui devra entrer de nouveau le code ; **New code** change le code sans couper les appareils connectés. Connexions, demandes et modifications sont notées avec leur auteur dans **Logs**.
+
+La page est en HTTP, sans chiffrement : activez l’accès distant sur un réseau de confiance.
+
 ## Performance et réseau
 
 Le profileur présente l’horloge maître et les clients, le coût de leurs callbacks, l’attente et les écarts de format négocié. L’attente ne compte pas comme charge du callback. Les pertes de transport et les échantillons de mesure écartés sont affichés séparément.

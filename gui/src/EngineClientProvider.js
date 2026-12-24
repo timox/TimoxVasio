@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { engineClient } from './engine-client';
+import { useEditAccess } from './edit-access';
 import { describeEndpoint, indexAudioEndpoints } from './audio-capabilities';
 const { configurationFromState, deviceTopologyKey, mergeClientObservations } = require('./api-contract');
 const { mergeConfigurationDraft } = require('./configuration-merge');
@@ -311,7 +312,8 @@ export function EngineClientProvider({ applicationProductName, children }) {
         }
         pendingChangeCount += savedRoutes.size;
     }
-    const configurationLocked = applying || engine?.state === 'reconfiguring';
+    const { canEdit } = useEditAccess();
+    const configurationLocked = applying || !canEdit || engine?.state === 'reconfiguring';
 
     // Keep this draft and its base together while an Apply is waiting for the engine.
     const draftBase = draftBaseConfiguration.current;
@@ -336,7 +338,7 @@ export function EngineClientProvider({ applicationProductName, children }) {
                     if (JSON.stringify(next) === JSON.stringify(latest)) {
                         await refreshState();
                         setRoutingStatus({ state: 'applied', message: 'Routing unchanged. Changes apply immediately.' });
-                        return { time, message: 'Routing Control: command left the routing unchanged.' };
+                        return { time, message: 'Routing unchanged.' };
                     }
                     try {
                         // Routing uses the confirmed device settings, never a pending device edit.
@@ -363,7 +365,7 @@ export function EngineClientProvider({ applicationProductName, children }) {
                     const modified = routes.filter(route => before.has(route.id) &&
                         JSON.stringify(route) !== JSON.stringify(before.get(route.id))).length;
                     const bridgesChanged = JSON.stringify(latest.wasapiBridges) !== JSON.stringify(next.wasapiBridges);
-                    const message = `Routing Control applied immediately: ${added} added, ${removed} removed, ${modified} modified.` +
+                    const message = `Routing applied immediately: ${added} added, ${removed} removed, ${modified} modified.` +
                         (bridgesChanged ? ' Windows audio bridges updated.' : '') +
                         (routes.length && !confirmed.routes.length ? ' Saved; waiting for available application channels.' : '');
                     setRoutingStatus({ state: 'applied', message });
