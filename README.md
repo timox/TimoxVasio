@@ -2,13 +2,18 @@
 
 **Français** · [English](README.en.md)
 
-**TimoxVasio relie vos logiciels audio entre eux et à vos périphériques sous Windows, comme avec des câbles, qu’ils passent par ASIO ou par WASAPI.**
+**TimoxVasio implémente un système virtualisé de gestion du son pour gérer et acheminer les flux audio sous windows**
+Timoxvasio ets un logiciel libre.
+Il unifie les systèmes ASIO ou WASAPI en proposant une gestion fine des canaux audio. IL s'appuie sur un pilote virtuel et assure un niveau de performance élevé.
+
 
 [**Télécharger TimoxVasio 1.16.4 pour Windows x64**](https://github.com/timox/TimoxVasio/releases/download/v1.16.4/TimoxVasio-1.16.4-Setup.exe) · [Installation](#installation) · [Guide illustré](docs/guide-illustre.md) · [Limites](#limites-connues)
 
 **Linux amd64** · [Configurer APT, canal unstable](https://timox.github.io/apt/#unstable) · [Recevoir le son dans PipeWire](docs/FONCTIONS.md#avec-pipewire-sous-linux) · [Piloter le moteur depuis Linux](sdk/client/README.md#linux)
 
 ## Usage
+
+Timoxvasio concernent essentiellement la MAO.
 
 ![TimoxVasio](docs/images/timoxvasio-exemple-complet-fr.svg)
 
