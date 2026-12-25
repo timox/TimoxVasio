@@ -2,14 +2,28 @@
 
 **Français** · [English](README.en.md)
 
-**TimoxVasio implémente un système virtualisé de gestion du son pour gérer et acheminer les flux audio sous windows**
-Timoxvasio est un logiciel libre.
-Il unifie les systèmes ASIO ou WASAPI en proposant une gestion fine des canaux audio, tout en assurant un overhead de latence très faible. IL s'appuie sur un pilote virtuel pour faciliter les flux sonores interapplicatifs.
+**TimoxVasio est un logiciel libre de virtualisation et de routage des flux audio sous Windows.**
 
+Il unifie les environnements ASIO et WASAPI au sein d’un même graphe de routage, avec une gestion individuelle des canaux et une faible latence additionnelle.
+
+Grâce à son pilote ASIO virtuel, plusieurs applications peuvent partager une même interface audio et échanger leurs flux sonores en temps réel.
+
+Son architecture modulaire permet également de contrôler le routage par API et de transporter le son sur le réseau, notamment vers PipeWire sous Linux.
 
 [**Télécharger TimoxVasio 1.16.4 pour Windows x64**](https://github.com/timox/TimoxVasio/releases/download/v1.16.4/TimoxVasio-1.16.4-Setup.exe) · [Installation](#installation) · [Guide illustré](docs/guide-illustre.md) · [Limites](#limites-connues)
 
 **Linux amd64** · [Configurer APT, canal unstable](https://timox.github.io/apt/#unstable) · [Recevoir le son dans PipeWire](docs/FONCTIONS.md#avec-pipewire-sous-linux) · [Piloter le moteur depuis Linux](sdk/client/README.md#linux)
+
+## Fonctionnalités principales
+
+- **ASIO multiclient** pour partager une interface entre plusieurs applications.
+- **Ponts ASIO et WASAPI** pour relier les deux environnements audio.
+- **Routage et mixage canal par canal** pour créer des mixages distincts.
+- **Capture audio par application** pour isoler le son d’un logiciel.
+- **[Routage MIDI](docs/MIDI_PATCHBAY.md)** entre applications et périphériques.
+- **Transport audio en réseau** avec [PWAR et PipeWire sous Linux](docs/FONCTIONS.md#avec-pipewire-sous-linux).
+- **[API de contrôle](docs/API_QUICKSTART.md) et [SDK C++](sdk/client/README.md)** pour automatiser le routage.
+- **[Administration à distance par navigateur](docs/FONCTIONS.md#accès-distant)** (version 1.17 en développement).
 
 ## Usage
 
@@ -27,13 +41,13 @@ Sous Windows, les logiciels passent par ASIO ou par WASAPI, et ces deux mondes n
 
 ![Schéma du trajet du son : les colonnes ASIO et WASAPI de Windows traversent la surcouche TimoxVasio, reliée par le réseau à PipeWire sous Linux](docs/images/timoxvasio-circulation-fr.svg)
 
-| Architecture
+| Composant | Rôle |
 |---|---|
-| **Moteur** | Relie les entrées aux sorties. Lui seul ouvre la carte son et les périphériques Windows choisis. |
-| **Pilote virtuel** | Apparaît comme une carte ASIO nommée **TimoxVasio** dans vos applications. |
+| **Moteur audio** | Assure le routage, le mixage et la gestion des périphériques. |
+| **Pilote ASIO virtuel** | Permet à plusieurs applications de partager une interface audio. |
 | **Carte son virtuelle** (option) | Ajoute des haut-parleurs et un microphone TimoxVasio dans Windows. |
-| **PWAR** (option, alpha) | Échange du son par le réseau avec un autre PC Windows ou avec PipeWire sous Linux. |
-| **Interface, TimoxConsole, API** | Commandent le moteur. Le son ne passe pas par elles. |
+| **PWAR** (option, alpha) | Transporte le son sur le réseau entre deux PC Windows ou entre Windows et PipeWire sous Linux. |
+| **Interface, TimoxConsole, API et SDK** | Permettent de piloter le moteur et d’automatiser le routage. |
 
 D’autres options gèrent le [MIDI](docs/MIDI_PATCHBAY.md) et les réglages d’une [SSL 12](docs/MODULES.md).
 

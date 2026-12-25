@@ -2,15 +2,32 @@
 
 [Français](README.md) · **English**
 
-**TimoxVasio connects your audio applications to each other and to your devices on Windows, as if with patch cables, whether they use ASIO or WASAPI.**
+**TimoxVasio is free and open-source software for audio virtualization and routing on Windows.**
+
+It brings ASIO and WASAPI into a single routing graph, giving you control over individual channels with little added latency.
+
+Its virtual ASIO driver lets several applications share one audio interface and exchange audio in real time.
+
+Its modular architecture also lets you control routing through an API and send audio over the network, including to PipeWire on Linux.
 
 [**Download TimoxVasio 1.16.4 for Windows x64**](https://github.com/timox/TimoxVasio/releases/download/v1.16.4/TimoxVasio-1.16.4-Setup.exe) · [Install](#install) · [Illustrated guide](docs/guide-illustre.md) · [Limitations](#known-limitations)
 
 **Linux amd64** · [Set up APT unstable](https://timox.github.io/apt/#unstable) · [Receive audio in PipeWire](docs/FONCTIONS.en.md#with-pipewire-on-linux) · [Control the engine from Linux](sdk/client/README.md#linux)
 
+## Key features
+
+- **Multi-client ASIO** lets several applications share one interface.
+- **ASIO and WASAPI bridges** connect the two audio systems.
+- **Per-channel routing and mixing** let you create separate mixes.
+- **Per-application audio capture** isolates sound from a single application.
+- **[MIDI routing](docs/MIDI_PATCHBAY.en.md)** connects applications and hardware.
+- **Network audio** connects Windows to Linux through [PWAR and PipeWire](docs/FONCTIONS.en.md#with-pipewire-on-linux).
+- **[Control API](docs/API_QUICKSTART.en.md) and [C++ SDK](sdk/client/README.md)** let you automate routing.
+- **[Browser-based remote control](docs/FONCTIONS.en.md#remote-access)** is available in 1.17 development builds.
+
 ## Usage
 
-An audio interface often accepts only one ASIO application at a time, and Windows has no simple way to send audio from one application to another. TimoxVasio removes both limits.
+Examples of audio routing between applications
 
 ![TimoxVasio](docs/images/timoxvasio-exemple-complet-en.svg)
 
@@ -24,13 +41,13 @@ On Windows, applications use either ASIO or WASAPI, and the two worlds do not ta
 
 ![Audio flow diagram: the Windows ASIO and WASAPI columns go through the TimoxVasio layer, which reaches PipeWire on Linux over the network](docs/images/timoxvasio-circulation-en.svg)
 
-| Architecture | |
+| Component | Role |
 |---|---|
-| **Engine** | Connects inputs to outputs. It alone opens the audio interface and the Windows devices you choose. |
-| **Virtual driver** | Appears as an ASIO device named **TimoxVasio** in your applications. |
+| **Audio engine** | Routes and mixes audio and manages devices. |
+| **Virtual ASIO driver** | Lets several applications share one audio interface. |
 | **Virtual sound card** (optional) | Adds TimoxVasio speakers and a microphone to Windows. |
-| **PWAR** (optional, alpha) | Exchanges audio over the network with another Windows PC or with PipeWire on Linux. |
-| **Control panel, TimoxConsole, API** | Command the engine. Audio does not go through them. |
+| **PWAR** (optional, alpha) | Transports audio over the network between two Windows PCs or between Windows and PipeWire on Linux. |
+| **Control panel, TimoxConsole, API and SDK** | Let you control the engine and automate routing. |
 
 Other options handle [MIDI](docs/MIDI_PATCHBAY.en.md) and [SSL 12](docs/MODULES.md) hardware settings.
 
