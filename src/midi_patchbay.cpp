@@ -1192,8 +1192,7 @@ void MidiPatchbay::Stop(const MidiProgress& progress) noexcept {
     std::lock_guard<std::mutex> lock(controlMutex_);
     {
         std::lock_guard<std::mutex> clockLock(clockMutex_);
-        if (runtime_ && runtime_->mixxx && clockTransport_ == "start")
-            EmitEngineClock(*runtime_, 0x10FC0000u, 0, true);
+        EmitFinalStop();
         clockRunning_ = false;
         clockTransport_.clear();
         std::lock_guard<std::mutex> runtimeLock(runtimeMutex_);
@@ -1482,7 +1481,8 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
         configuration.engineClockMode == "mixxx-sync") {
         if (sameClock) runtime->linkSession = runtime_->linkSession;
         if (!runtime->linkSession) {
-            try { runtime->linkSession = std::make_shared<MidiLinkSession>(configuration.engineClockBpm, clockThreadEnabled_); }
+            try { runtime->linkSession = std::make_shared<MidiLinkSession>(configuration.engineClockBpm, clockThreadEnabled_,
+                configuration.engineClockMode == "link"); }
             catch (const std::exception& e) { rollback(); return {false, e.what()}; }
         }
     }
@@ -1526,8 +1526,7 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
     std::shared_ptr<const Runtime> previous;
     {
         std::lock_guard<std::mutex> clockLock(clockMutex_);
-        if (!sameClock && runtime_ && runtime_->mixxx && clockTransport_ == "start")
-            EmitEngineClock(*runtime_, 0x10FC0000u, 0, true);
+        if (!sameClock) EmitFinalStop();
         {
             std::lock_guard<std::mutex> runtimeLock(runtimeMutex_);
             previous = std::move(runtime_);
@@ -1719,6 +1718,20 @@ void MidiPatchbay::EmitEngineClock(const Runtime& runtime, std::uint32_t word, s
     activityChanged_.store(true, std::memory_order_relaxed);
 }
 
+// Devices started by Mixxx beats or a Link session must not keep running once
+// that source is gone. Requires clockMutex_.
+void MidiPatchbay::EmitFinalStop() noexcept {
+    if (!runtime_ || clockTransport_ != "start") return;
+    std::int64_t at = 0;
+#ifdef TIMOX_MIDI_LINK
+    if (!runtime_->mixxx && runtime_->linkSession)
+        at = runtime_->linkSession->transport.FinalStopTime(runtime_->linkSession->link.clock().micros().count()) * 1000;
+    else
+#endif
+    if (!runtime_->mixxx) return;
+    EmitEngineClock(*runtime_, 0x10FC0000u, at, true);
+}
+
 void MidiPatchbay::PumpClock(std::int64_t hostNs) {
     constexpr std::int64_t kLookaheadNs = 20'000'000;
     const auto mapping = timebase_->Update(hostNs);
@@ -1810,27 +1823,22 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
         clockBpm_ = state.tempo();
         clockWaiting_ = false;
         clockRunning_ = !runtime->mixxxIndex && session.link.numPeers() > 0;
-        if (!clockRunning_) { session.lastTick.reset(); return; }
+        if (runtime->mixxxIndex) return;
+        // Windows Link, steady_clock and MIDI Services all use QPC, so Link times
+        // go straight to the MIDI timestamp queue.
+        const auto emit = [&](std::uint8_t status, std::int64_t atUs) {
+            EmitEngineClock(*runtime, 0x10000000u | std::uint32_t{status} << 16, atUs * 1000);
+            if (status == 0xFA) clockTransport_ = "start";
+            else if (status == 0xFC) clockTransport_ = "stop";
+        };
         const auto now = session.link.clock().micros();
-        const auto beat = state.beatAtTime(now, 1);
-        const auto currentTick = static_cast<long long>(std::floor(beat * 24));
-        // Use the MIDI backend's timestamp queue, so the clock thread wakeup is not the tick time.
-        const bool dueBoundary = session.lastTick && *session.lastTick + 1 == currentTick &&
-            runtime->nextTickStartsPattern();
-        if (!session.lastTick || (*session.lastTick < currentTick && !dueBoundary) || *session.lastTick > currentTick + 24)
-            session.lastTick = currentTick;
-        const auto horizon = now + std::chrono::nanoseconds(kLookaheadNs);
-        for (auto tick = *session.lastTick + 1; ; ++tick) {
-            const auto deadline = state.timeAtBeat(tick / 24.0, 1);
-            if (deadline > horizon || (deadline > now && runtime->nextTickStartsPattern())) break;
-            // Windows Link, steady_clock and MIDI Services all use QPC.
-            // hostNs predates the locks and session capture, so adding a
-            // relative delay to it would advance the tick by that work time.
-            const auto at = std::chrono::duration_cast<std::chrono::nanoseconds>(deadline).count();
-            EmitEngineClock(*runtime, 0x10F80000u, deadline <= now ? 0 : at);
-            session.lastTick = tick;
-            ++clockTicks_;
-        }
+        if (!clockRunning_) { session.transport.Suspend(now.count(), emit); return; }
+        constexpr auto quantum = MidiLinkTransport::kQuantum;
+        clockTicks_ += session.transport.Pump(now.count(), now.count() + kLookaheadNs / 1000,
+            state.isPlaying(), state.timeForIsPlaying().count(),
+            [&](std::int64_t at) { return state.beatAtTime(std::chrono::microseconds(at), quantum); },
+            [&](double beat) { return static_cast<std::int64_t>(state.timeAtBeat(beat, quantum).count()); },
+            [&] { return runtime->nextTickStartsPattern(); }, emit);
         return;
     }
 #endif
@@ -1924,9 +1932,10 @@ MidiApplyResult MidiPatchbay::SetEngineClock(std::optional<double> bpm, const st
     if (bpm && !(*bpm >= 20.0 && *bpm <= 300.0)) return {false, "The engine clock tempo must be between 20 and 300 BPM"};
     if (!transport.empty() && transport != "start" && transport != "stop" && transport != "continue")
         return {false, "transport must be start, stop or continue"};
-    if ((transport == "start" || transport == "continue") && !timebase_->Current().referenceRunning)
-        return {false, "No reference clock is running: start audio on an ASIO driver, WASAPI output or the software clock"};
     std::lock_guard<std::mutex> lock(controlMutex_);
+    // Link times come from the session, not from the audio clock.
+    if (configuration_.engineClockMode != "link" && (transport == "start" || transport == "continue") && !timebase_->Current().referenceRunning)
+        return {false, "No reference clock is running: start audio on an ASIO driver, WASAPI output or the software clock"};
     if (!backend_) return {false, unavailableReason_};
     if (source && !source->empty() && !transport.empty())
         return {false, "Select the external MIDI clock source before starting its transport"};
@@ -1971,6 +1980,16 @@ MidiApplyResult MidiPatchbay::SetEngineClock(std::optional<double> bpm, const st
     }
     if (mixxxClock(configuration_.engineClockMode) && (bpm || !transport.empty()))
         return {false, "Tempo and ticks follow Mixxx beats"};
+#ifdef TIMOX_MIDI_LINK
+    if (configuration_.engineClockMode == "link" && !bpm && (transport == "start" || transport == "stop")) {
+        // Local to the MIDI devices: the other Link participants are not started or stopped.
+        std::lock_guard<std::mutex> clockLock(clockMutex_);
+        if (!runtime_ || !runtime_->linkSession || !clockRunning_)
+            return {false, "Connect another Link participant before starting MIDI devices"};
+        runtime_->linkSession->transport.Request(transport == "start");
+        return {true, {}};
+    }
+#endif
     if ((configuration_.engineClockMode == "link" || configuration_.engineClockMode == "mixxx-link") && (bpm || !transport.empty()))
         return {false, "Tempo and ticks are controlled by the selected Link bridge"};
     if (configuration_.engineClockMode != "manual" && !transport.empty())
@@ -2271,6 +2290,7 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot(const std::map<std::string, std::uin
         snapshot.engineClock.linkPeers = runtime_->linkSession->link.numPeers();
         snapshot.engineClock.waitingForReferenceClock = false;
         snapshot.engineClock.locked = snapshot.engineClock.linkPeers > 0;
+        snapshot.engineClock.startPending = snapshot.engineClock.locked && runtime_->linkSession->transport.pending();
     }
 #endif
     if (mixxxClock(configuration_.engineClockMode)) {

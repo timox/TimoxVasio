@@ -162,6 +162,7 @@ struct MidiEngineClockStatus {
     std::string source;
     double ratio = 1.0;        // generated tempo / received tempo
     std::size_t linkPeers = 0;
+    bool startPending = false; // link mode: Start waits for the next bar
     bool locked = false;
     std::string learningSlot;
     std::map<std::string, MidiClockLearnBinding> learnedSignals;
@@ -287,6 +288,7 @@ private:
     void Route(const Runtime& runtime, std::uint64_t cookie, const std::uint32_t* words, std::size_t count,
         std::int64_t hostNs) noexcept;
     void EmitEngineClock(const Runtime& runtime, std::uint32_t word, std::int64_t atHostNs, bool finalStop = false) noexcept;
+    void EmitFinalStop() noexcept;
     void ClockThread();
     void PumpFollowedClock(const Runtime& runtime, const AudioTimebase::Mapping& mapping, std::int64_t hostNs);
     bool Save(const MidiPatchbayConfiguration& configuration, std::string& error) const;

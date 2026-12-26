@@ -111,6 +111,7 @@ export function MidiClockNode({ clock, input, name, destinations, stale }) {
         : clock.waitingForReferenceClock ? 'Waiting for the reference clock'
         : external && externalClockStatus(clock, input) ? externalClockStatus(clock, input)
         : light && !sending ? 'Waiting for Beat'
+        : sending && clock.startPending ? 'Start on the next bar'
         : sending ? 'Running' : internal ? 'Generator idle' : 'Clock out inactive';
     return <div className="patchbay-interface midi-node midi-clock-node" role="group" aria-label={internal ? 'Internal clock' : 'MIDI clock'}
         data-node-id={CLOCK_NODE} style={{ '--block-tint': 'var(--routing-midi-clock)' }}>
@@ -137,7 +138,7 @@ export function MidiClockNode({ clock, input, name, destinations, stale }) {
             </div>
         </div>
         <div className="midi-engine-clock-body">
-            {(external || light) && !stale && clock.transport && <span>Transport · {clock.transport}</span>}
+            {(external || light || clock.mode === 'link') && !stale && clock.transport && <span>Transport · {clock.transport}</span>}
             {clock.ratio === 0.5 && <span>Half tempo</span>}
             {clock.ratio === 2 && <span>Double tempo</span>}
             {sending && <span>24 PPQN</span>}
