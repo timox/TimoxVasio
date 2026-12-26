@@ -248,6 +248,10 @@
                     "type": "string",
                     "description": "Empty selects manual BPM. A native MIDI port selects external MIDI Clock. Use mixxx:<native port id> for MIDI for light beats to ASIO-timed F8 with inferred Start and Stop (transport=start while running restarts on the next beat), mixxx-sync:<native port id> to also publish to Link, link for Ableton Link to MIDI Clock, or mixxx-link:<native port id> to publish Mixxx MIDI for light beats and tempo to Link."
                   },
+                  "ratio": {
+                    "enum": [0.5, 1, 2],
+                    "description": "Generated tempo divided by the tempo received from an external MIDI Clock. Alone, it applies without stopping the clock. A new source without a ratio uses 1."
+                  },
                   "transport": {
                     "enum": [
                       "start",

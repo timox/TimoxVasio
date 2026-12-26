@@ -556,6 +556,7 @@ bool Decode(const std::string& text, MidiPatchbayConfiguration& configuration, s
             if (entry.key() == "mode" && entry.value().is_string()) decoded.engineClockMode = entry.value().get<std::string>();
             else if (entry.key() == "source" && (entry.value().is_null() || entry.value().is_string()))
                 decoded.engineClockSource = entry.value().is_string() ? entry.value().get<std::string>() : std::string{};
+            else if (entry.key() == "ratio" && entry.value().is_number()) decoded.engineClockRatio = entry.value().get<double>();
             else if (entry.key() == "learn" && entry.value().is_object()) {
                 for (const auto& signal : entry.value().items()) {
                     if (signal.key() != "beat" && signal.key() != "start" && signal.key() != "stop" && signal.key() != "continue") {
@@ -566,7 +567,7 @@ bool Decode(const std::string& text, MidiPatchbayConfiguration& configuration, s
                     decoded.engineClockLearn[signal.key()] = std::move(binding);
                 }
             }
-            else { error = "engineClock accepts bpm, mode and source"; return false; }
+            else { error = "engineClock accepts bpm, mode, source, ratio and learn"; return false; }
         }
     }
     configuration = std::move(decoded);
@@ -584,10 +585,12 @@ std::string Encode(const MidiPatchbayConfiguration& configuration) {
     for (const auto& route : configuration.routes) routes.push_back(encodeRoute(route));
     Json learn = Json::object();
     for (const auto& entry : configuration.engineClockLearn) learn[entry.first] = encodeLearnBinding(entry.second);
-    return Json{{"version", 1}, {"bridge", {{"enabled", configuration.bridge.enabled}, {"ports", std::move(bridgePorts)}}}, {"virtualPorts", std::move(ports)}, {"routes", std::move(routes)},
+    Json document{{"version", 1}, {"bridge", {{"enabled", configuration.bridge.enabled}, {"ports", std::move(bridgePorts)}}}, {"virtualPorts", std::move(ports)}, {"routes", std::move(routes)},
         {"engineClock", {{"bpm", configuration.engineClockBpm}, {"mode", configuration.engineClockMode},
             {"source", configuration.engineClockSource.empty() ? Json(nullptr) : Json(configuration.engineClockSource)},
-            {"learn", std::move(learn)}}}}.dump(2);
+            {"learn", std::move(learn)}}}};
+    if (configuration.engineClockRatio != 1.0) document["engineClock"]["ratio"] = configuration.engineClockRatio;
+    return document.dump(2);
 }
 }
 
@@ -661,6 +664,7 @@ struct MidiPatchbay::Runtime : std::enable_shared_from_this<Runtime> {
     std::optional<std::size_t> mixxxIndex;
     std::shared_ptr<MixxxClock> mixxx;
     std::optional<std::size_t> externalClockIndex;
+    double clockRatio = 1.0;
     std::map<std::string, MidiClockLearnBinding> learnBindings;
     std::unordered_map<std::uint64_t, std::size_t> sourceCookies;
     std::unordered_map<std::size_t, std::size_t> bridgeSources; // ordinary index -> alias index
@@ -1000,6 +1004,11 @@ bool MidiPatchbay::Validate(const MidiPatchbayConfiguration& configuration, std:
         error = "The engine clock tempo must be between 20 and 300 BPM";
         return false;
     }
+    if (configuration.engineClockRatio != 1.0 && (configuration.engineClockMode != "midi-clock" ||
+        (configuration.engineClockRatio != 0.5 && configuration.engineClockRatio != 2.0))) {
+        error = "The clock ratio must be 0.5, 1 or 2 and only applies to an external MIDI Clock";
+        return false;
+    }
     if (configuration.engineClockMode != "manual" && configuration.engineClockMode != "midi-clock" &&
         configuration.engineClockMode != "midi-learn" && configuration.engineClockMode != "mixxx"
 #ifdef TIMOX_MIDI_LINK
@@ -1095,6 +1104,7 @@ static void removeLegacyVirtualPorts(MidiPatchbayConfiguration& config) {
     if (removed.count(config.engineClockSource) || (config.engineClockMode == "midi-learn" &&
         (!learn.count("start") || !learn.count("stop") || !learn.count("beat")))) {
         config.engineClockMode = "manual";
+        config.engineClockRatio = 1.0;
         config.engineClockSource.clear();
     }
 }
@@ -1447,6 +1457,7 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
             runtime->engineCycles.push_back(cycle.get());
     }
     runtime->portIds = ports;
+    runtime->clockRatio = configuration.engineClockRatio;
     if (mixxxClock(configuration.engineClockMode) || configuration.engineClockMode == "midi-clock" || configuration.engineClockMode == "mixxx-link") {
         const auto source = std::find(ports.begin(), ports.end(), configuration.engineClockSource);
         if (source != ports.end()) runtime->externalClockIndex = static_cast<std::size_t>(source - ports.begin());
@@ -1541,6 +1552,7 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
     endpointErrors_ = std::move(errors);
     configuration_ = configuration;
     if (!sameClock || (configuration.engineClockMode != "midi-clock" && configuration.engineClockMode != "midi-learn")) {
+        follower_.Reset();
         externalClockTransport_.store(TransportNone, std::memory_order_relaxed);
         externalClockPreviousTickNs_.store(0, std::memory_order_relaxed);
         externalClockLastTickNs_.store(0, std::memory_order_relaxed);
@@ -1625,6 +1637,7 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
         const bool continueClock = learned && runtime.learnBindings.count("continue")
             ? matchesLearnBinding(runtime.learnBindings.at("continue"), words[0]) : status == 0xFB;
         if (beat) {
+            if (!learned) follower_.Receive(card, frame ? std::optional<std::uint64_t>(mapping.generation) : std::nullopt);
             const auto previous = externalClockPreviousTickNs_.exchange(eventNs, std::memory_order_relaxed);
             externalClockLastTickNs_.store(eventNs, std::memory_order_relaxed);
             const auto bpm = learned && previous > 0 ? 60'000'000'000.0 / static_cast<double>(eventNs - previous)
@@ -1632,13 +1645,19 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
             if (bpm >= 20.0 && bpm <= 300.0) externalClockBpm_.store(bpm, std::memory_order_relaxed);
         } else if (!learned && status == 0xF2) {
             // Song Position is a two-byte position in six-clock units, independent of tempo.
-            EmitEngineClock(runtime, words[0], hostNs > steady ? hostNs : 0);
+            const int units = static_cast<int>(((words[0] >> 8) & 0x7F) | ((words[0] & 0x7F) << 7));
+            follower_.Locate(units);
+            const int scaled = std::min(0x3FFF, static_cast<int>(std::ceil(units * runtime.clockRatio)));
+            const std::uint32_t position = 0x10F20000u | static_cast<std::uint32_t>((scaled & 0x7F) << 8 | scaled >> 7);
+            EmitEngineClock(runtime, position, hostNs > steady ? hostNs : 0);
         } else if (start || continueClock || stop) {
             if (!learned) {
                 // A pre-roll clock must not launch playback before the next F8.
                 externalClockLastTickNs_.store(0, std::memory_order_relaxed);
                 externalClockBpm_.store(0, std::memory_order_relaxed);
-                externalPhaseReset_.store(true, std::memory_order_release);
+                if (start) follower_.Start();
+                else if (continueClock) follower_.Continue();
+                else follower_.Stop();
             }
             const bool running = !stop;
             externalClockTransport_.store(start ? TransportStart : continueClock ? TransportContinue : TransportStop,
@@ -1821,7 +1840,7 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
         const bool timedOut = last == 0 || steadyNs_() - last > kClockTimeoutNs;
         clockRunning_ = externalClockRunning_.load(std::memory_order_relaxed) && !timedOut;
         const auto bpm = externalClockBpm_.load(std::memory_order_relaxed);
-        if (bpm >= 20.0 && bpm <= 300.0) clockBpm_ = bpm;
+        if (bpm >= 20.0 && bpm <= 300.0) clockBpm_ = bpm * runtime->clockRatio;
         if (timedOut) clockWaiting_ = false;
         const auto transport = externalClockTransport_.load(std::memory_order_relaxed);
         if (transport == TransportStart) clockTransport_ = "start";
@@ -1833,21 +1852,21 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
     // running reference clock it waits; Windows timers are never used instead.
     clockWaiting_ = !mapping.referenceRunning;
     if (clockWaiting_) return;
+    if (external && runtime->learnBindings.empty()) {
+        PumpFollowedClock(*runtime, mapping, hostNs);
+        return;
+    }
     const double now = mapping.CardSeconds(hostNs);
     if (mapping.generation != clockGeneration_) {  // the reference clock (re)started: new sample count
         clockGeneration_ = mapping.generation;
         nextTickCardSeconds_ = now;
     }
-    const bool phaseReset = external && externalPhaseReset_.exchange(false, std::memory_order_acquire);
-    if (phaseReset)
-        nextTickCardSeconds_ = mapping.CardSeconds(externalClockLastTickNs_.load(std::memory_order_relaxed));
     const double horizon = mapping.CardSeconds(hostNs + kLookaheadNs);
     const double period = 60.0 / (clockBpm_ * 24.0);  // 24 ticks per quarter note, in card seconds
     // Never replay elapsed clock pulses. Keep the existing phase, including
-    // after a long scheduler stall. A fresh external start can arrive just
-    // behind its timestamp and still owns the initial pulse.
+    // after a long scheduler stall.
     const double late = now - nextTickCardSeconds_;
-    if (late > 0 && !((phaseReset || runtime->nextTickStartsPattern()) && late < period / 2))
+    if (late > 0 && !(runtime->nextTickStartsPattern() && late < period / 2))
         nextTickCardSeconds_ += std::ceil(late / period) * period;
     while (nextTickCardSeconds_ <= horizon) {
         const auto at = mapping.HostNs(nextTickCardSeconds_);
@@ -1858,8 +1877,50 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
     }
 }
 
+// Each tick leaves at the fitted time of the source tick with the same number
+// (scaled by the ratio). While the tempo is being measured, it waits for that
+// source tick to arrive.
+void MidiPatchbay::PumpFollowedClock(const Runtime& runtime, const AudioTimebase::Mapping& mapping, std::int64_t hostNs) {
+    constexpr std::int64_t kLookaheadNs = 20'000'000;
+    constexpr std::int64_t kMaximumCatchUp = 4;
+    const auto source = follower_.Current();
+    if (source.last < 0 || source.generation != mapping.generation) return;
+    const double ratio = runtime.clockRatio;
+    const auto first = static_cast<double>(ratio < 1 ? source.halfTimeFirst : 0);
+    const auto sourceTick = [&](std::int64_t tick) { return first + static_cast<double>(tick) / ratio; };
+    const auto lastDue = [&](double sourcePosition) {
+        return static_cast<std::int64_t>(std::floor((sourcePosition - first) * ratio + 1e-9));
+    };
+    if (source.epoch != followedEpoch_) {
+        followedTick_ = 0;
+        followedAt_ = -1;
+    } else if (ratio != followedRatio_) {
+        followedTick_ = std::max<std::int64_t>(0, lastDue(static_cast<double>(source.last)) + 1);
+    }
+    followedEpoch_ = source.epoch;
+    followedRatio_ = ratio;
+    const double now = mapping.CardSeconds(hostNs);
+    const double horizon = mapping.CardSeconds(hostNs + kLookaheadNs);
+    const double period = source.period > 0 ? source.period / ratio : 60.0 / (clockBpm_ * 24.0);
+    // A few late ticks are sent closer together so the receiver keeps its
+    // position. After a longer stall, elapsed ticks are dropped, not replayed.
+    const auto last = static_cast<double>(source.last);
+    const auto due = lastDue(source.predictive ? last + (now - source.origin) / source.period : last);
+    if (due - followedTick_ > kMaximumCatchUp) followedTick_ = due;
+    for (;;) {
+        const double tick = sourceTick(followedTick_);
+        if (!source.predictive && (std::floor(tick) > last || (tick > last && source.period <= 0))) break;
+        const double time = std::max({source.TimeOf(tick), now, followedAt_ < 0 ? now : followedAt_ + period / 2});
+        if (time > horizon || (time > now && runtime.nextTickStartsPattern())) break;
+        EmitEngineClock(runtime, 0x10F80000u, time > now ? mapping.HostNs(time) : 0);
+        ++clockTicks_;
+        followedAt_ = time;
+        ++followedTick_;
+    }
+}
+
 MidiApplyResult MidiPatchbay::SetEngineClock(std::optional<double> bpm, const std::string& transport,
-                                             std::optional<std::string> source) {
+                                             std::optional<std::string> source, std::optional<double> ratio) {
     if (bpm && !(*bpm >= 20.0 && *bpm <= 300.0)) return {false, "The engine clock tempo must be between 20 and 300 BPM"};
     if (!transport.empty() && transport != "start" && transport != "stop" && transport != "continue")
         return {false, "transport must be start, stop or continue"};
@@ -1869,8 +1930,19 @@ MidiApplyResult MidiPatchbay::SetEngineClock(std::optional<double> bpm, const st
     if (!backend_) return {false, unavailableReason_};
     if (source && !source->empty() && !transport.empty())
         return {false, "Select the external MIDI clock source before starting its transport"};
+    if (ratio && !source) {
+        if (bpm || !transport.empty()) return {false, "Change the clock ratio on its own or with the source"};
+        auto next = configuration_;
+        next.engineClockRatio = *ratio;
+        const auto applied = ApplyLocked(next);
+        if (!applied.success) return applied;
+        std::string error;
+        if (!Save(next, error)) return {false, "The clock ratio could not be saved: " + error};
+        return {true, {}};
+    }
     if (source) {
         auto next = configuration_;
+        next.engineClockRatio = ratio.value_or(1.0);
         next.engineClockSource = *source;
         next.engineClockMode = source->empty() ? "manual" : "midi-clock";
         if (*source == "link") { next.engineClockMode = "link"; next.engineClockSource.clear(); }
@@ -1883,6 +1955,7 @@ MidiApplyResult MidiPatchbay::SetEngineClock(std::optional<double> bpm, const st
         if (!applied.success) return applied;
         std::string error;
         if (!Save(next, error)) return {false, "The clock source could not be saved: " + error};
+        follower_.Reset();
         externalClockLastTickNs_.store(0, std::memory_order_relaxed);
         externalClockPreviousTickNs_.store(0, std::memory_order_relaxed);
         externalClockBpm_.store(0, std::memory_order_relaxed);
@@ -1977,6 +2050,7 @@ MidiApplyResult MidiPatchbay::CommitMidiClockLearn(const std::string& slot) {
         return {true, {}};
     }
     next.engineClockMode = "midi-learn";
+    next.engineClockRatio = 1.0;
     next.engineClockSource.clear();
     learningArmed_.store(false, std::memory_order_release);
     std::string error;
@@ -2187,6 +2261,7 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot(const std::map<std::string, std::uin
         snapshot.engineClock.transport = clockTransport_;
     snapshot.engineClock.mode = configuration_.engineClockMode;
     snapshot.engineClock.source = configuration_.engineClockSource;
+    snapshot.engineClock.ratio = configuration_.engineClockRatio;
     const auto lastExternalTick = externalClockLastTickNs_.load(std::memory_order_relaxed);
     snapshot.engineClock.locked = (configuration_.engineClockMode == "midi-clock" || configuration_.engineClockMode == "midi-learn") &&
         externalClockBpm_.load(std::memory_order_relaxed) >= 20.0 &&

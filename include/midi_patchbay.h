@@ -19,6 +19,7 @@
 #include "audio_timebase.h"
 
 #include "midi_backend.h"
+#include "midi_clock_follower.h"
 #include "midi_routing_graph.h"
 
 // MIDI 1.0 patchbay. Every port is a MIDI 1.0 port; port ids are:
@@ -63,6 +64,7 @@ struct MidiPatchbayConfiguration {
     double engineClockBpm = 120.0;  // 20..300; the clock starts stopped
     std::string engineClockMode = "manual";
     std::string engineClockSource;           // input port for MIDI Clock or Mixxx
+    double engineClockRatio = 1.0;           // 0.5, 1 or 2; midi-clock mode only
     std::map<std::string, MidiClockLearnBinding> engineClockLearn;
 };
 
@@ -158,6 +160,7 @@ struct MidiEngineClockStatus {
     std::string transport;     // last "start", "stop" or "continue"
     std::string mode = "manual";
     std::string source;
+    double ratio = 1.0;        // generated tempo / received tempo
     std::size_t linkPeers = 0;
     bool locked = false;
     std::string learningSlot;
@@ -242,7 +245,7 @@ public:
     // or empty). Ticks are counted in reference clock samples, so the clock
     // follows its real frequency and never drifts from the audio.
     MidiApplyResult SetEngineClock(std::optional<double> bpm, const std::string& transport,
-        std::optional<std::string> source = std::nullopt);
+        std::optional<std::string> source = std::nullopt, std::optional<double> ratio = std::nullopt);
     MidiApplyResult BeginMidiClockLearn(const std::string& slot, const std::string& portId);
     MidiApplyResult CommitMidiClockLearn(const std::string& slot);
     MidiApplyResult CancelMidiClockLearn();
@@ -285,6 +288,7 @@ private:
         std::int64_t hostNs) noexcept;
     void EmitEngineClock(const Runtime& runtime, std::uint32_t word, std::int64_t atHostNs, bool finalStop = false) noexcept;
     void ClockThread();
+    void PumpFollowedClock(const Runtime& runtime, const AudioTimebase::Mapping& mapping, std::int64_t hostNs);
     bool Save(const MidiPatchbayConfiguration& configuration, std::string& error) const;
 
     std::unique_ptr<MidiBackend> backend_;
@@ -332,7 +336,11 @@ private:
     std::atomic<std::int64_t> externalClockLastTickNs_{0};
     std::atomic<std::int64_t> externalClockPreviousTickNs_{0};
     std::atomic<double> externalClockBpm_{0};
-    std::atomic<bool> externalPhaseReset_{false};
+    MidiClockFollower follower_;            // MIDI Clock source, numbered since Start
+    std::uint64_t followedEpoch_ = 0;       // clockMutex_
+    std::int64_t followedTick_ = 0;         // clockMutex_: next tick to send
+    double followedRatio_ = 1.0;            // clockMutex_
+    double followedAt_ = 0;                 // clockMutex_: time of the latest tick sent
     std::atomic<bool> externalClockRunning_{false};
     std::atomic<int> externalClockTransport_{0};
     mutable std::mutex learnMutex_;

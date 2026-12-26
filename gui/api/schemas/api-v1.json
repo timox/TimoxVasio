@@ -264,6 +264,7 @@
           "type": ["string", "null"],
           "description": "Selected input port in midi-clock, mixxx, mixxx-sync or mixxx-link mode."
         },
+        "ratio": {"enum": [0.5, 1, 2], "description": "Generated tempo divided by the tempo received in midi-clock mode."},
         "linkPeers": {"type": "integer", "minimum": 0},
         "locked": {
           "type": "boolean",
@@ -474,6 +475,11 @@
             "source": {
               "type": ["string", "null"],
               "pattern": "^midi:(port:([1-9]|1[0-6]):.+)$"
+            },
+            "ratio": {
+              "enum": [0.5, 1, 2],
+              "default": 1,
+              "description": "Generated tempo divided by the received tempo. Values other than 1 require midi-clock mode."
             },
             "learn": {
               "type": "object",

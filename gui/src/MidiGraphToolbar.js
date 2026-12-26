@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { PatchbayViewportControls, ToolbarIcon } from './PatchbayGraphToolbar';
 import './MidiGraphToolbar.css';
 
-export function MidiGraphToolbar({ showPaths, onView, endpoints, profileCount, onDiagnostics, onRoutes, onClockSource, onClocks, onProfiles, onToggle, onRefresh, viewport }) {
+export function MidiGraphToolbar({ view, onView, endpoints, profileCount, onDiagnostics, onRoutes, onClockSource, onClocks, onProfiles, onToggle, onRefresh, viewport }) {
     const [query, setQuery] = useState('');
     const matches = endpoints.filter(item => item.label.toLowerCase().includes(query.trim().toLowerCase()));
     const dropdown = useRef(null);
@@ -16,9 +16,10 @@ export function MidiGraphToolbar({ showPaths, onView, endpoints, profileCount, o
 
     return <div className="patchbay-graph-toolbar" role="group" aria-label="MIDI graph controls">
         <div className="patchbay-toolbar-actions">
-            <button type="button" className="patchbay-toolbar-control" aria-pressed={!showPaths} onClick={() => onView(false)}>Map</button>
-            <button type="button" className="patchbay-toolbar-control" aria-pressed={showPaths} onClick={() => onView(true)}>Signal paths</button>
-            {!showPaths && <details className="patchbay-toolbar-foldout" ref={dropdown} onToggle={event => { if (!event.currentTarget.open) setQuery(''); }} onKeyDown={event => {
+            <button type="button" className="patchbay-toolbar-control" aria-pressed={view === 'map'} onClick={() => onView('map')}>Map</button>
+            <button type="button" className="patchbay-toolbar-control" aria-pressed={view === 'clock'} onClick={() => onView('clock')}>Clock</button>
+            <button type="button" className="patchbay-toolbar-control" aria-pressed={view === 'paths'} onClick={() => onView('paths')}>Signal paths</button>
+            {view === 'map' && <details className="patchbay-toolbar-foldout" ref={dropdown} onToggle={event => { if (!event.currentTarget.open) setQuery(''); }} onKeyDown={event => {
                 if (event.key !== 'Escape') return;
                 dropdown.current.open = false;
                 dropdown.current.querySelector('summary').focus();
@@ -41,16 +42,16 @@ export function MidiGraphToolbar({ showPaths, onView, endpoints, profileCount, o
                 </div>
             </details>}
             <button type="button" className="patchbay-toolbar-control" onClick={onRoutes} aria-haspopup="dialog">MIDI routing table…</button>
-            <button type="button" className="patchbay-toolbar-control" onClick={onClockSource} disabled={!onClockSource}
+            {view === 'clock' && <><button type="button" className="patchbay-toolbar-control" onClick={onClockSource} disabled={!onClockSource}
                 aria-haspopup="dialog">Clock source…</button>
             <button type="button" className="patchbay-toolbar-control" onClick={onClocks} disabled={!onClocks}
                 aria-haspopup="dialog">Detect MIDI clocks…</button>
-            {onDiagnostics && <button type="button" className="patchbay-toolbar-control" onClick={onDiagnostics}>Measure clocks…</button>}
+            {onDiagnostics && <button type="button" className="patchbay-toolbar-control" onClick={onDiagnostics}>Measure clocks…</button>}</>}
             <button type="button" className="patchbay-toolbar-control" onClick={onProfiles} aria-haspopup="dialog">
                 <ToolbarIcon icon="profiles" />MIDI profiles <span className="patchbay-profile-count">{profileCount}</span>
             </button>
         </div>
-        {!showPaths && <PatchbayViewportControls {...viewport} />}
+        {view !== 'paths' && <PatchbayViewportControls {...viewport} />}
     </div>;
 }
 

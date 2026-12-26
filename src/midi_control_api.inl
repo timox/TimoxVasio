@@ -78,6 +78,7 @@
                 {"transport", snapshot.engineClock.transport.empty() ? Json(nullptr) : Json(snapshot.engineClock.transport)},
                 {"mode", snapshot.engineClock.mode},
                 {"source", snapshot.engineClock.source.empty() ? Json(nullptr) : Json(snapshot.engineClock.source)},
+                {"ratio", snapshot.engineClock.ratio},
                 {"locked", snapshot.engineClock.locked},
                 {"linkPeers", snapshot.engineClock.linkPeers},
                 {"learningSlot", snapshot.engineClock.learningSlot.empty() ? Json(nullptr) : Json(snapshot.engineClock.learningSlot)},
@@ -218,24 +219,26 @@
             std::optional<double> bpm;
             std::string transport;
             std::optional<std::string> source;
+            std::optional<double> ratio;
             try {
                 const auto body = Json::parse(request.body);
-                bool valid = body.is_object() && !body.empty() && body.size() <= 3;
+                bool valid = body.is_object() && !body.empty() && body.size() <= 4;
                 if (valid) for (const auto& entry : body.items()) {
                     if (entry.key() == "bpm" && entry.value().is_number()) bpm = entry.value().get<double>();
                     else if (entry.key() == "transport" && entry.value().is_string()) transport = entry.value().get<std::string>();
                     else if (entry.key() == "source" && entry.value().is_string()) source = entry.value().get<std::string>();
+                    else if (entry.key() == "ratio" && entry.value().is_number()) ratio = entry.value().get<double>();
                     else valid = false;
                 }
                 if (!valid) throw std::invalid_argument("shape");
             } catch (const std::exception&) {
                 response.status = 400;
                 response.set_content(Json{{"code", "INVALID_MIDI_CLOCK"},
-                    {"message", "Expected bpm (20 to 300), source, and/or transport (start, stop, continue)"}}.dump(),
+                    {"message", "Expected bpm (20 to 300), source, ratio (0.5, 1 or 2), and/or transport (start, stop, continue)"}}.dump(),
                     "application/json; charset=utf-8");
                 return;
             }
-            const auto applied = midi->SetEngineClock(bpm, transport, source);
+            const auto applied = midi->SetEngineClock(bpm, transport, source, ratio);
             if (!applied.success) {
                 const auto state = midi->Snapshot();
                 const bool unavailable = !state.available;

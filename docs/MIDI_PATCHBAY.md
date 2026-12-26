@@ -52,12 +52,49 @@ Le module MIDI optionnel publie un seul périphérique bidirectionnel **TimoxVas
 
 - Pour envoyer depuis Live, sélectionner TimoxVasio en sortie MIDI dans Live. Relier **From apps** à l’entrée de l’instrument.
 - Pour jouer dans Live, relier la sortie du contrôleur à **To apps**. Sélectionner TimoxVasio en entrée MIDI dans Live.
-- **MIDI endpoints** modifie uniquement la visibilité. **MIDI routing table…** donne accès à toutes les routes, même masquées. Le clic droit sur TimoxVasio ouvre les commandes d’horloge. Les câbles représentent uniquement les routes.
+- **MIDI endpoints** modifie uniquement la visibilité. **MIDI routing table…** donne accès à toutes les routes, même masquées. La carte montre les notes, contrôleurs et autres messages. L’horloge a sa propre vue, **Clock**.
 - Une route directe fonctionne indépendamment de l’audio. Activer la synchronisation audio l’applique aux nouveaux câbles et réactive les routes synchronisées quand la référence tourne. Les routes directes existantes restent directes.
 
 **MIDI routing table…** permet aussi de créer une route sans câble. Choisir **Source**, **Destination**, puis **Route options…**, **Set message filter…** et **Save**. Un port masqué sur la carte reste disponible dans la table.
 
-**Clock source…** choisit ce qui pilote **Clock out**. La carte sépare cette sortie des entrées F8 routées directement. Les flèches indiquent les destinations configurées, y compris les périphériques masqués. Une route active ne garantit pas la réception. Si plusieurs routes autorisent F8 vers une même sortie, ouvrez **MIDI routing table…** et retirez le type **Clock** des routes en trop.
+### Vue Clock
+
+Ouvrez **MIDI → Clock**. Chaque flèche se lit de gauche à droite.
+
+| Colonne | Contenu |
+|---|---|
+| **Sends** | Ports qui envoient une horloge, avec leur tempo et le dernier transport reçu |
+| **MIDI clock** ou **Internal clock** | Générateur : source suivie à gauche, tempo produit à droite |
+| **Receives** | Sorties qui reçoivent une horloge. **2 clocks at once** signale deux horloges sur la même sortie |
+
+Un câble qui contourne le générateur transmet directement l’horloge de la source, avec ou sans correction. Une route sans filtre apparaît ici dès que sa source envoie des F8. Si elle transporte aussi des notes, elle reste visible dans **Map**. Pour les séparer, choisissez **Allow all except clock** en créant le câble de notes.
+
+Tirez un câble d’un émetteur vers **Clock in** pour que le générateur le suive, ou vers une sortie pour une transmission directe. Un clic droit sur le générateur donne la source, le tempo et le transport.
+
+### Tempo double ou moitié
+
+Un F8 vaut toujours 1/24 de noire. Il ne dit pas si l’émetteur ou l’appareil compte en croches ou en blanches. Un morceau à 87 BPM analysé à 174 produit donc une horloge valide, mais deux fois trop rapide.
+
+Dans **Clock source… → External MIDI Clock (F8)**, **Generated tempo** corrige l’horloge produite :
+
+- **Half** envoie un tick sur deux, en gardant les ticks pairs depuis Start. La position (F2) est divisée par deux.
+- **Double** ajoute un tick entre deux ticks reçus. La position est multipliée par deux.
+
+Le réglage s’applique sans arrêter l’horloge et concerne toutes les sorties du générateur. Changer de source le remet à 1. Avec **Half**, une position impaire est arrondie à l’unité suivante et la sortie attend ce point pour repartir. Un câble direct n’est pas modifié.
+
+### Réglages de Traktor
+
+| Traktor reçoit l’horloge | Traktor envoie l’horloge |
+|---|---|
+| **Preferences → Controller Manager → Add… → Generic MIDI**, puis **In-Port** : le groupe TimoxVasio | Même page, puis **Out-Port** : le groupe TimoxVasio |
+| **Preferences → External Sync → External Clock Source → EXT** | **Preferences → External Sync → Enable MIDI Clock** |
+| Panneau **Master Clock** : **EXT**, puis démarrer l’horloge dans TimoxVasio | Panneau **Master Clock** : **Start/Stop**. **SYNC** envoie Stop puis Start |
+
+Si le panneau est absent, cochez **Preferences → Global Settings → Show Global Section**. Traktor ignore l’horloge MIDI reçue quand Link est actif. Ces étapes sont rappelées dans les fenêtres de source et de destination. Source : [manuel de Traktor Pro](https://docs.native-instruments.com/online-guides/traktor-pro-manual/en/advanced-operation-of-traktor).
+
+### Sources d’horloge
+
+**Clock source…** choisit ce qui pilote **Clock out**. La vue **Clock** sépare cette sortie des entrées F8 routées directement. Les flèches indiquent les destinations configurées, y compris les périphériques masqués. Une route active ne garantit pas la réception. Si plusieurs routes autorisent F8 vers une même sortie, ouvrez **MIDI routing table…** et retirez le type **Clock** des routes en trop.
 
 - **Ableton Link** partage le tempo et la phase musicale entre applications du réseau local. Chaque participant peut changer le tempo. Avec au moins un autre participant, TimoxVasio produit 24 ticks F8 par noire. Pour les distribuer, ouvrez **Detect MIDI clocks…**, choisissez **Clock out · Ableton Link**, cochez les sorties puis validez.
 - **External MIDI Clock (F8)** suit les ticks du port sélectionné. Choisissez TimoxVasio si Traktor y envoie ses ticks. Pour transmettre directement ces ticks, choisissez ce port dans **Detect MIDI clocks…**.
@@ -110,7 +147,7 @@ Les cartes MIDI et audio restent séparées. Seule la référence temporelle pas
 
 Vérifiez le choix entre F8 seul et F8 avec transport. Vérifiez qu’une autre application n’envoie pas déjà son horloge à la sortie. Si une liaison existe, utilisez les propriétés du câble. La source conserve un seul historique temporel pour tous les participants. Chaque tick reçoit une position en échantillons et une échéance communes, y compris pour une sortie qui rejoint le groupe en cours de jeu. Un redémarrage de l’horloge réinitialise cet historique. La latence physique des appareils et des câbles peut encore varier.
 
-Pour simuler une source, choisissez **Clock out · Internal** en mode manuel puis **Route engine clock**. Un clic droit sur TimoxVasio puis **Show internal clock** affiche le générateur sans le démarrer. Sur le bloc **Internal clock**, réglez le tempo puis démarrez ou arrêtez la génération. **Hide internal clock** masque le bloc une fois arrêté et sans liaison. Les ticks entrants restent visibles sur leur port. Le générateur suit la référence active et fonctionne aussi avec l’horloge logicielle. Ajouter une liaison ne démarre pas le générateur.
+Pour simuler une source, choisissez **Clock out · Internal** en mode manuel puis **Route engine clock**. Dans la vue **Clock**, faites un clic droit sur **Internal clock** pour régler le tempo, démarrer ou arrêter la génération. Les ticks entrants restent visibles sur leur port. Le générateur suit la référence active et fonctionne aussi avec l’horloge logicielle. Ajouter une liaison ne démarre pas le générateur.
 
 ### Capture passive
 
@@ -215,6 +252,11 @@ Une carte a sa propre fréquence réelle, légèrement différente de sa valeur 
   - `PUT /api/v1/midi/clock` règle le tempo (`bpm`, enregistré) et le transport (`start`, `stop`, `continue`, envoyés aux destinations).
   - `start` et `continue` exigent une horloge de référence en marche (`409 NO_REFERENCE_CLOCK`).
   - Si l'horloge de référence s'arrête, l'horloge du moteur attend (`waitingForReferenceClock`) sans envoyer de tick, puis repart dès qu'elle revient.
+- **Générateur en mode External MIDI Clock.**
+  - Les ticks reçus sont numérotés depuis Start ou Continue. Chaque tick produit est placé sur le tick de même rang, à l’instant estimé par régression sur 48 ticks au maximum. La phase reste donc calée après un changement de tempo ou un tick perdu.
+  - Les 8 premiers ticks suivent l’arrivée des ticks reçus. Trois ticks de suite décalés du même côté de plus d’un quart d’intervalle signalent un nouveau tempo et relancent la mesure.
+  - Sans Start ni Continue, le générateur reste arrêté.
+  - `ratio` (0,5, 1 ou 2) dans `PUT /api/v1/midi/clock` règle le tempo produit par rapport au tempo reçu.
 - **Horloge entrante recalée** (`reclock: true` sur une route).
   - La correction facultative estime la période sur 48 ticks au maximum et prévoit une marge de 2 ms. Les premiers ticks directs partent immédiatement. Windows envoie immédiatement un message déjà échu, y compris Stop et Note Off. Un tick perdu reste perdu.
   - Start, stop et continue réinitialisent l’estimation. Sans référence audio, les routes directes transmettent les ticks et les routes synchronisées attendent la reprise de l’audio.

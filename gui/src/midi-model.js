@@ -30,6 +30,21 @@ export function selectedMidiMessages(messages) {
 
 export const passesClock = route => selectedMidiMessages(route.messages).has('clock') !== (route.action === 'deny');
 
+const CLOCK_MESSAGES = ['clock', 'start', 'continue', 'stop', 'songPosition'];
+export const NOT_CLOCK_MESSAGES = MESSAGE_CATEGORIES.map(([id]) => id).filter(id => !CLOCK_MESSAGES.includes(id));
+
+const passes = (route, ids) => {
+    const types = selectedMidiMessages(route.messages);
+    return ids.some(id => types.has(id) !== (route.action === 'deny'));
+};
+// Notes, controllers and everything else that is not synchronization.
+export const passesPerformance = route => passes(route, NOT_CLOCK_MESSAGES);
+
+// An unfiltered route could carry a clock. Show it as a clock path only once
+// its source sent ticks, or when its filter names them.
+export const isClockRoute = (route, sourceClock) => passes(route, CLOCK_MESSAGES) &&
+    (route.source === ENGINE_CLOCK_PORT || sourceClock?.running || sourceClock?.ticks > 0 || !passesPerformance(route) || !!route.reclock || !!route.restartTicks);
+
 export function passesTransport(route) {
     const types = selectedMidiMessages(route.messages);
     return ['start', 'continue', 'stop'].every(id => types.has(id) !== (route.action === 'deny'));
@@ -38,6 +53,7 @@ export function passesTransport(route) {
 export function ruleSummary(route) {
     const types = selectedMidiMessages(route.messages);
     if (types.size === MESSAGE_CATEGORIES.length) return 'All messages';
+    if (types.size === NOT_CLOCK_MESSAGES.length && NOT_CLOCK_MESSAGES.every(id => types.has(id))) return 'All except clock';
     return MESSAGE_CATEGORIES.filter(([id]) => types.has(id)).map(([, name]) => name).join(', ');
 }
 
