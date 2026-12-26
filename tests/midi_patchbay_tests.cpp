@@ -1274,6 +1274,54 @@ bool testLinkTransportKeepsTheBar() {
 }
 
 #ifdef TIMOX_TEST_MIDI_LINK
+bool testLinkLead() {
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    MidiPatchbay bay(std::make_unique<FakeBackend>(state), tempStore("link-lead.json"));
+    bay.SetTimeSourcesForTesting(fakeSteadyNs, fakeUnixMs);
+    CHECK(bay.Start().success);
+    CHECK(bay.SetEngineClock({}, "", "link-lead:midi:port:1:usb-keys").success);
+    CHECK(!bay.SetEngineClock(88, "").success);
+    auto config = bay.Snapshot().configuration;
+    config.routes.push_back({"loop", "midi:clock:link", config.engineClockSource});
+    CHECK(!bay.Apply(config).success);
+    config.routes.clear();
+    config.routes.push_back({"to-mixxx", "midi:clock:link-mixxx", "midi:port:1:usb-synth"});
+    CHECK(bay.Apply(config).success);
+    const auto keys = cookieOf(state, "usb-keys");
+    const auto send = [&](std::uint32_t word) {
+        state.handler(keys, &word, 1, 0);
+        bay.PumpClock(gSteadyNs);
+    };
+    const auto run = [&](double bpm) {
+        const auto first = gSteadyNs + 50000000;
+        for (int i = 0; i < 144; ++i) {
+            gSteadyNs = first + std::llround(i * 2.5e9 / bpm) + (i * 1379 % 4001 - 2000) * 1000;
+            if (i != 72) send(0x10F80000);
+        }
+    };
+    run(120);
+    CHECK(!bay.Snapshot().engineClock.locked && state.sent.empty());
+    send(0x10FA0000);
+    run(128);
+    CHECK(bay.Snapshot().engineClock.locked);
+    CHECK(std::abs(bay.Snapshot().linkClock->bpm - 128.) < .25);
+    CHECK(state.sent.size() >= 5 && state.sent.size() % 5 == 0);
+    for (std::size_t i = 0; i < state.sent.size(); ++i)
+        CHECK((state.sent[i].second[0] & 0xFFFFFF00u) == 0x20BF1400u + ((i % 5) << 8));
+    run(140);
+    CHECK(std::abs(bay.Snapshot().linkClock->bpm - 140.) < .3);
+    send(0x10FC0000);
+    CHECK(!bay.Snapshot().engineClock.locked);
+    send(0x10FA0000);
+    run(120);
+    CHECK(bay.Snapshot().engineClock.locked);
+    gSteadyNs += 1100000000;
+    bay.PumpClock(gSteadyNs);
+    CHECK(!bay.Snapshot().engineClock.locked);
+    return true;
+}
+
 bool testIntegratedLinkModes() {
     FakeBackend::State state;
     state.endpoints = endpoints();
@@ -2092,6 +2140,7 @@ int main(int argc, char** argv) {
 #ifdef TIMOX_TEST_MIDI_LINK
     ok &= testMixxxClock("mixxx-sync");
     ok &= testMixxxClock("mixxx-sync", false, true);
+    ok &= testLinkLead();
     ok &= testIntegratedLinkModes();
 #endif
     ok &= testMidiLearnCapturesMultipleClockSignals();

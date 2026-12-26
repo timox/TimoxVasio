@@ -226,6 +226,7 @@ public:
     static constexpr const char* kBridgePrefix = "midi:bridge:";
     static constexpr const char* kPortPrefix = "midi:port:";
     static constexpr const char* kEngineClockPort = "midi:clock:engine";
+    static constexpr const char* kLinkMixxxPort = "midi:clock:link-mixxx";
     static constexpr const char* kLinkClockPort = "midi:clock:link";
     static bool generatedClock(const std::string& portId) noexcept;
 
