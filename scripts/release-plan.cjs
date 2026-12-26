@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // Decides which components a release rebuilds and which it takes from the last published release.
 // node scripts/release-plan.cjs           plan of a workflow run (choices in the environment)
-// node scripts/release-plan.cjs --form    writes the last published versions in the workflow form
+// PREVIEW=true prints blockers without starting a build.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
-const workflow = path.join(root, '.github/workflows/release-installer.yml');
+const { sdkVersion, validateSdkVersion } = require('./sdk-version.cjs');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const found = (text, pattern) => {
     const match = pattern.exec(text);
@@ -17,7 +17,6 @@ const found = (text, pattern) => {
 };
 const AUTO = 'automatique', BUILD = 'régénérer', REUSE = 'reprendre';
 
-const sdkVersion = () => found(read('sdk/client/CMakeLists.txt'), /project\(TimoxVasioClient VERSION ([\d.]+)/);
 const components = [
     { id: 'driver', label: 'Pilote ASIO', asset: /^TimoxVasio-Driver-(.+)\.zip$/,
         version: () => found(read('src/driver_version.h'), /TIMOX_PRODUCT_VERSION_STRING "([^"\\]+)/),
@@ -64,15 +63,14 @@ function lastRelease() {
 const publishedAsset = (release, component) => release?.assets.find(name => component.asset.test(name)) || null;
 const publishedVersion = (release, component) => component.asset.exec(publishedAsset(release, component) || '')?.[1] || null;
 
-// GitHub shows a fixed text in the form: this writes the versions of the last release in it.
-function formText(text, release) {
-    const versions = { version: release?.tag.replace(/^v/, ''), ...Object.fromEntries(components.map(item => [item.id, publishedVersion(release, item)])) };
-    for (const [id, version] of Object.entries(versions)) {
-        const line = new RegExp(`(\\n      ${id}:\\r?\\n        description: "[^"]*\\(publié : )[^)]*`);
-        if (!line.test(text)) throw new Error(`Champ ${id} introuvable dans le formulaire`);
-        text = text.replace(line, (_, before) => before + (version || 'jamais'));
-    }
-    return text;
+function targetSdk(requested, current, published, choice) {
+    const target = requested || current;
+    validateSdkVersion(target);
+    if (published && target.localeCompare(published, 'en', { numeric: true }) < 0 && (requested || choice !== REUSE))
+        throw new Error(`SDK : version ${target} antérieure à la version publiée ${published}.`);
+    if (requested && choice === REUSE && requested !== published)
+        throw new Error('SDK : choisis « automatique » pour appliquer la version demandée aux deux plateformes.');
+    return target;
 }
 
 function changedSince(revision, paths) {
@@ -84,49 +82,52 @@ function changedSince(revision, paths) {
 function plan() {
     const release = lastRelease();
     const lock = JSON.parse(read('gui/artifacts.lock.json')).release;
-    const version = process.env.VERSION || JSON.parse(read('gui/package.json')).version;
+    const current = JSON.parse(read('gui/package.json')).version;
+    const version = process.env.VERSION || current;
     const tag = `v${version}`;
-    if (process.env.DRAFT === 'true') {
-        const lines = git('ls-remote', '--tags', 'origin', `refs/tags/${tag}`, `refs/tags/${tag}^{}`).split('\n').filter(Boolean);
-        if (lines.length && lines.at(-1).split('\t')[0] !== git('rev-parse', 'HEAD'))
-            throw new Error(`La release ${tag} existe déjà. Indique une version plus récente.`);
-    }
     const rows = [], outputs = { tag: release?.tag || '' }, errors = [], reuse = [];
+    if (!/^\d+\.\d+\.\d+(?:-alpha\.\d+)?$/.test(version))
+        throw new Error('Version de l’application attendue : X.Y.Z ou X.Y.Z-alpha.N');
+    if ((process.env.DRAFT === 'true' || process.env.VERSION) && git('tag', '--list', tag))
+        errors.push(`Le tag ${tag} existe déjà. Indique une version plus récente.`);
     for (const component of components) {
         const last = publishedVersion(release, component);
         // The driver is frozen in the repository; the others are taken from the last release.
         const frozen = component.id === 'driver';
         const published = frozen ? lock.driver.version : last;
-        const source = component.version();
-        const row = { label: component.label, last, source };
+        const branch = component.version();
+        const row = { label: component.label, last, source: branch };
         rows.push(row);
         try {
+            const choice = process.env[component.id.toUpperCase()] || AUTO;
+            const source = component.id.startsWith('sdk_')
+                ? targetSdk(process.env.SDK_VERSION, branch, published, choice) : branch;
             const base = frozen ? lock.driver.revision : release?.tag;
             const { build, version: kept } = decide({ label: component.label, source, published,
-                changed: published === source && changedSince(base, component.paths), choice: process.env[component.id.toUpperCase()] || AUTO });
+                changed: published === source && changedSince(base, component.paths), choice });
             outputs[component.id] = build;
             row.kept = kept;
             row.action = build ? 'régénéré' : frozen ? 'repris (figé dans le dépôt)' : `repris de ${release.tag}`;
             if (!build && !frozen) reuse.push(publishedAsset(release, component));
         } catch (error) { errors.push(error.message); row.kept = '—'; row.action = 'bloqué'; }
     }
-    const app = ['Application Windows', release?.tag.replace(/^v/, ''), version, version, 'régénérée'];
+    const app = ['Application Windows', release?.tag.replace(/^v/, ''), current, version, 'régénérée'];
     const table = [`| Composant | Publié | Branche | Cette release | Action |`, '|---|---|---|---|---|',
-        ...[app, ...rows.map(row => [row.label, row.last, row.source, row.kept, row.action])].map(cells => `| ${cells.map(cell => cell || 'jamais').join(' | ')} |`)].join('\n');
+        ...[app, ...rows.map(row => [row.label, row.last, row.source, row.kept, row.action])].map(cells => `| ${cells.map(cell => cell || 'absent').join(' | ')} |`)].join('\n');
     const notes = ['## Composants', '', '| Composant | Version | |', '|---|---|---|',
         ...[app, ...rows.map(row => [row.label, '', '', row.kept, row.action])].map(cells => `| ${cells[0]} | ${cells[3]} | ${cells[4]} |`)].join('\n');
-    const stale = formText(fs.readFileSync(workflow, 'utf8'), release) !== fs.readFileSync(workflow, 'utf8');
-    if (stale) console.log('::warning::Le formulaire rappelle des versions anciennes. Lancer « node scripts/release-plan.cjs --form » et committer.');
     console.log(table);
     if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Contenu de la release ${tag}\n\n${table}\n\n${errors.map(error => `- ❌ ${error}`).join('\n')}\n`);
-    if (errors.length) { errors.forEach(error => console.log(`::error::${error}`)); process.exit(1); }
+    if (errors.length) {
+        const preview = process.env.PREVIEW === 'true';
+        errors.forEach(error => console.log(`::${preview ? 'warning' : 'error'}::${error}`));
+        if (!preview) process.exitCode = 1;
+        return;
+    }
     outputs.reuse = reuse.join(' ');
     if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT,
         Object.entries(outputs).map(([key, value]) => `${key}=${value}\n`).join('') + `notes<<FIN_NOTES\n${notes}\nFIN_NOTES\n`);
 }
 
-module.exports = { components, decide, formText, publishedVersion, workflow };
-if (require.main === module) {
-    if (process.argv[2] === '--form') fs.writeFileSync(workflow, formText(fs.readFileSync(workflow, 'utf8'), lastRelease()));
-    else plan();
-}
+module.exports = { components, decide, publishedVersion, targetSdk };
+if (require.main === module) plan();

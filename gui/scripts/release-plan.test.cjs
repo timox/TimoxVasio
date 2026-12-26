@@ -2,8 +2,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { components, decide, formText, publishedVersion, workflow } = require('../../scripts/release-plan.cjs');
+const { components, decide, targetSdk, publishedVersion } = require('../../scripts/release-plan.cjs');
 
+const { sdkVersion, setSdkVersion } = require('../../scripts/sdk-version.cjs');
+const workflow = path.join(__dirname, '../../.github/workflows/release-installer.yml');
 const release = { tag: 'v1.16.4', assets: ['SHA256SUMS.txt', 'TimoxVasio-1.16.4-Setup.exe', 'TimoxVasio-Driver-1.2.9.zip',
     'TimoxVasio-SDK-1.3.0-win-x64.zip', 'timoxvasio-pwar_0.1.0-alpha.3_amd64.deb'] };
 
@@ -32,10 +34,26 @@ test('each component has its sources, its version and its line in the form', () 
         for (const source of component.paths.filter(name => !name.startsWith(':')))
             assert.ok(fs.existsSync(path.join(__dirname, '../..', source)), source);
     }
-    const form = formText(fs.readFileSync(workflow, 'utf8'), release);
-    for (const expected of ['(publié : 1.16.4)', '(publié : 1.2.9)', '(publié : 1.3.0)', '(publié : jamais)', '(publié : 0.1.0-alpha.3)'])
-        assert.ok(form.includes(expected), expected);
-    assert.equal(formText(form, release), form);
+    const form = fs.readFileSync(workflow, 'utf8');
+    for (const id of ['preview', 'sdk_version', ...components.map(c => c.id)])
+        assert.ok(form.includes(`\n      ${id}:\n`));
+    assert.doesNotMatch(form, /publié :/);
+});
+
+test('SDK input applies to both platforms and rejects conflicting reuse or downgrades', () => {
+    assert.equal(targetSdk('', '1.4.0', '1.4.0', 'automatique'), '1.4.0');
+    assert.equal(targetSdk('1.10.0', '1.9.0', '1.9.0', 'automatique'), '1.10.0');
+    assert.throws(() => targetSdk('1.4.1', '1.4.0', '1.4.0', 'reprendre'), /automatique/);
+    assert.throws(() => targetSdk('1.4.0', '1.4.0', '1.4.1', 'régénérer'), /antérieure/);
+});
+
+test('SDK update changes only the CMake project version', () => {
+    const text = 'project(TimoxVasioClient VERSION 1.4.0 LANGUAGES CXX)\n# 1.4.0';
+    const result = setSdkVersion(text, '1.4.1');
+    assert.equal(result, text.replace('1.4.0', '1.4.1'));
+    assert.equal(sdkVersion(result), '1.4.1');
+    for (const bad of ['1.4', '01.4.0', '1.4.1-alpha.1', '1.4.1)'])
+        assert.throws(() => setSdkVersion(text, bad), /X.Y.Z/);
 });
 
 test('every file shipped in the Windows SDK counts as its source', () => {
