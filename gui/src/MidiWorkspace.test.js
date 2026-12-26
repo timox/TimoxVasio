@@ -82,6 +82,7 @@ const choose = async (target, label) => {
     await act(async () => Simulate.click(item));
 };
 const dialogButton = label => [...document.querySelectorAll('[role="dialog"] button')].find(button => button.textContent === label);
+const openClockView = view => act(async () => getByRole(view.container, 'button', { name: 'Clock' }).click());
 const endpointCheckbox = (container, name) => {
     getByText(container, 'MIDI endpoints').closest('details').open = true;
     return getByRole(container, 'checkbox', { name });
@@ -285,23 +286,84 @@ test('missing Windows MIDI Services explains the required framework and no fallb
     } finally { await view.unmount(); }
 });
 
-test('incoming F8 stays visible independently of the optional internal clock across visits', async () => {
-    const state = document_({ virtualPorts: [], routes: [] }, { engineClock: { mode: 'manual', bpm: 120, running: false } });
-    state.ports[2].clock = { running: true, bpm: 135 };
+test('synchronization has its own view, where every arrow reads from sender to receiver', async () => {
+    const app = 'midi:port:1:timox-bridge', out = 'midi:port:2:usb';
+    const state = document_({ virtualPorts: [], routes: [
+        { id: 'all', source: app, destination: out },
+        { id: 'notes', source: app, destination: out, messages: ['noteOn', 'noteOff'] },
+        { id: 'generated', source: 'midi:clock:engine', destination: out, messages: ['clock'] },
+        { id: 'silent', source: 'midi:port:1:usb', destination: app }
+    ] }, { engineClock: { mode: 'midi-clock', source: app, bpm: 135, running: true } });
+    state.ports.push({ id: 'midi:clock:engine', kind: 'engineClock', source: true, online: true });
+    state.ports[2].clock = { running: true, bpm: 135, ticks: 48 };
     const api = fakeApi(state);
-    const storage = memoryStorage();
-    for (const visible of [false, true, false]) {
-        const view = await mount(api, storage);
-        try {
-            const router = view.container.querySelector('[data-flow-node="midi-router"]');
-            expect(router.textContent).toContain('135.0 BPM');
-            expect(router.textContent).not.toContain('Stopped');
-            expect(!!view.container.querySelector('[data-flow-node="midi-clock-block"]')).toBe(visible);
-            await choose(router, visible ? 'Hide internal clock' : 'Show internal clock');
-        } finally { await view.unmount(); }
-    }
+    const view = await mount(api);
+    const ids = () => globalThis.__midiFlow.edges.map(edge => edge.id).sort();
+    try {
+        await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
+        expect(view.container.querySelector('[data-flow-node="midi-router"]').textContent).toContain('135.0 BPM');
+        expect(view.container.querySelector('[data-flow-node="midi-clock-block"]')).toBeNull();
+        expect(ids()).toEqual(['route:all', 'route:notes', 'route:silent']);
+
+        await openClockView(view);
+        // An unfiltered route whose source sends no F8 is not a clock path.
+        expect(ids()).toEqual(['clock-reference', 'route:all', 'route:generated']);
+        const { nodes, edges } = globalThis.__midiFlow;
+        const x = id => nodes.find(node => node.id === id).position.x;
+        for (const edge of edges) expect(x(edge.source)).toBeLessThan(x(edge.target));
+        const receiver = view.container.querySelector(`[data-flow-node="clock-receive:${out}"]`);
+        expect(receiver.textContent).toContain('2 clocks at once');
+        expect(view.container.querySelector(`[data-flow-node="clock-send:${app}"]`).textContent).toContain('135.0 BPM');
+    } finally { await view.unmount(); }
     expect(api.setMidiClock).not.toHaveBeenCalled();
     expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
+});
+
+test('a displayed output without any clock accepts its first cable from the generator', async () => {
+    const state = document_({ virtualPorts: [], routes: [
+        { id: 'notes', source: 'midi:port:1:timox-bridge', destination: 'midi:port:2:usb', messages: ['noteOn'] }] },
+    { referenceClock: { source: 'asio' }, engineClock: { mode: 'manual', bpm: 120, running: false } });
+    state.ports.push({ id: 'midi:clock:engine', kind: 'engineClock', source: true, online: true });
+    const api = fakeApi(state);
+    const view = await mount(api);
+    const receiver = () => view.container.querySelector('[data-flow-node="clock-receive:midi:port:2:usb"]');
+    try {
+        await openClockView(view);
+        expect(receiver()).toBeNull();
+        await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
+        expect(receiver().textContent).toContain('No clock sent');
+        await act(async () => globalThis.__midiFlow.onConnect({ sourceHandle: 'out:midi:clock:engine', targetHandle: 'in:midi:port:2:usb' }));
+        await act(async () => menuItem('Route clock to device…').click());
+        await act(async () => dialogButton('Route engine clock').click());
+        expect(api.replaceMidiConfiguration.mock.calls[0][0].routes[1]).toMatchObject({
+            source: 'midi:clock:engine', destination: 'midi:port:2:usb', messages: ['clock'] });
+    } finally { await view.unmount(); }
+});
+
+test('a clock counted twice too fast or too slow is corrected without changing the source', async () => {
+    const source = 'midi:port:1:timox-bridge';
+    const state = document_({ virtualPorts: [], routes: [] }, {
+        engineClock: { mode: 'midi-clock', source, bpm: 174, running: true, ratio: 1 } });
+    const api = fakeApi(state);
+    const view = await mount(api);
+    const open = async () => {
+        await act(async () => getByRole(view.container, 'button', { name: 'Clock source…' }).click());
+        return within(document.querySelector('[role="dialog"]'));
+    };
+    try {
+        await openClockView(view);
+        let dialog = await open();
+        expect(dialog.getByText('Traktor: where to set the clock it sends')).toBeTruthy();
+        await act(async () => Simulate.change(dialog.getByRole('combobox', { name: 'Generated tempo' }), { target: { value: '0.5' } }));
+        await act(async () => dialogButton('Save').click());
+        // Alone, the ratio does not interrupt the running clock.
+        expect(api.setMidiClock).toHaveBeenLastCalledWith({ ratio: 0.5 });
+        dialog = await open();
+        await act(async () => Simulate.change(dialog.getByRole('combobox', { name: 'Generated tempo' }), { target: { value: '2' } }));
+        await act(async () => Simulate.change(dialog.getByRole('combobox', { name: 'MIDI input' }), { target: { value: 'midi:port:1:usb' } }));
+        await act(async () => dialogButton('Save').click());
+        expect(api.setMidiClock).toHaveBeenLastCalledWith({ source: 'midi:port:1:usb', ratio: 2 });
+    } finally { await view.unmount(); }
 });
 
 test('the engine clock follows the reference clock and is driven from its block menu', async () => {
@@ -315,15 +377,9 @@ test('the engine clock follows the reference clock and is driven from its block 
         engineClock: { bpm: 120, running: false, ticks: 0, transport: null } });
     const view = await mount(api);
     try {
+        await openClockView(view);
         expect(view.container.querySelector('.midi-reference-clock').textContent)
             .toBe('Reference clock: sound card 48000.48 Hz (+10.0 ppm vs Windows counter)');
-        await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
-        const router = view.container.querySelector('[data-flow-node="midi-router"]');
-        expect(view.container.querySelector('[data-flow-node="midi-clock-block"]')).toBeNull();
-        await choose(router, 'Show internal clock');
-        await choose(router, 'Hide internal clock');
-        expect(view.container.querySelector('[data-flow-node="midi-clock-block"]')).toBeNull();
-        await choose(router, 'Show internal clock');
         expect(api.setMidiClock).not.toHaveBeenCalled();
         const block = view.container.querySelector('[data-flow-node="midi-clock-block"]');
         expect(block.textContent).toContain('Internal clock');
@@ -355,6 +411,8 @@ test('the engine clock follows the reference clock and is driven from its block 
         }
 
         // An incoming clock can be reclocked on the card from the connection properties.
+        await act(async () => getByRole(view.container, 'button', { name: 'Map' }).click());
+        await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
         await choose(view.container.querySelector('[data-flow-edge="route:keys-to-synth"]'), 'Connection properties…');
         const reclock = [...document.querySelectorAll('[role="dialog"] label.checkbox')]
             .find(label => label.textContent.startsWith('Reclock')).querySelector('input');
@@ -416,13 +474,14 @@ test.each([['midi-clock', false], ['midi-clock', true], ['midi-learn', true]])(
             source: mode === 'midi-clock' ? masterId : null, learnedSignals: { beat: { port: masterId } } } });
     const view = await mount(api);
     try {
+        await openClockView(view);
         const master = getByText(view.container, /Selected clock input:/);
         expect(master.textContent).toContain('UM-ONE In');
         expect(master.textContent).not.toContain('Other input');
         expect(master.textContent).toContain(mode === 'midi-clock' ? 'waiting for clock ticks' : 'MIDI Learn');
         expect(getByRole(view.container, 'region', { name: 'Incoming MIDI Clock' }).textContent).not.toContain('Engine clock');
         expect(getByRole(view.container, 'region', { name: 'Incoming MIDI Clock' }).textContent).toContain('Other input');
-        const block = view.container.querySelector('[data-flow-node="midi-router"]');
+        const block = view.container.querySelector('[data-flow-node="midi-clock-block"]');
         await act(async () => Simulate.contextMenu(block, { clientX: 10, clientY: 10 }));
         for (const action of ['Start clock', 'Continue clock', 'Stop clock', 'Set tempo…']) {
             expect(menuItem(action)).toBeUndefined();
@@ -439,14 +498,17 @@ test.each(['link', 'mixxx-link'])('%s shows clock status without adding a device
         engineClock: { mode, source: mode === 'link' ? null : input.id, linkPeers: 2, bpm: 128 } });
     const view = await mount(api);
     try {
+        await openClockView(view);
         expect(view.container.querySelector('.midi-clock-master').textContent).toContain('Link peers: 2');
         if (mode === 'mixxx-link') {
             const block = getByRole(view.container, 'group', { name: 'MIDI clock' });
             expect(block.textContent).toContain('Generator off');
             expect(block.textContent).not.toContain('Stopped');
         }
-        expect(globalThis.__midiFlow.nodes.map(node => node.id)).toEqual(['midi-router', 'midi-clock-block']);
-        expect(globalThis.__midiFlow.edges).toHaveLength(0);
+        const linked = mode === 'mixxx-link';
+        expect(globalThis.__midiFlow.nodes.map(node => node.id)).toEqual(
+            [...(linked ? ['clock-send:' + input.id] : []), 'midi-clock-block', 'clock-receive:midi:port:1:timox-bridge']);
+        expect(globalThis.__midiFlow.edges).toHaveLength(linked ? 1 : 0);
     } finally { await view.unmount(); }
 });
 
@@ -459,6 +521,7 @@ test('without a running reference clock the engine clock cannot be started and s
         engineClock: { bpm: 120, running: true, waitingForReferenceClock: true, ticks: 40, transport: 'start' } });
     const view = await mount(api);
     try {
+        await openClockView(view);
         expect(view.container.querySelector('.midi-reference-clock').textContent).toBe('Reference clock: not running (start audio)');
         const block = view.container.querySelector('[data-flow-node="midi-clock-block"]');
         expect(block.textContent).toContain('Waiting for the reference clock');
@@ -502,6 +565,7 @@ test('clock discovery temporarily listens to shared sources and only routes F8 t
         { ...source, open: true, clock: { running: true, bpm: 120, ticks: 48 } }, ...state.ports.slice(1)] } : state);
     const view = await mount(api);
     try {
+        await openClockView(view);
         await act(async () => getByRole(view.container, 'button', { name: 'Detect MIDI clocks…' }).click());
         expect(api.observeMidi).toHaveBeenLastCalledWith([source.id, 'midi:port:1:timox-bridge'].sort());
         const dialog = within(document.querySelector('[role="dialog"]'));
@@ -529,6 +593,7 @@ test('routing the existing engine clock never starts transport or doubles an exi
     const api = fakeApi(state);
     const view = await mount(api);
     try {
+        await openClockView(view);
         await act(async () => getByRole(view.container, 'button', { name: 'Detect MIDI clocks…' }).click());
         const dialog = within(document.querySelector('[role="dialog"]'));
         await act(async () => Simulate.change(dialog.getByRole('combobox'), { target: { value: 'midi:clock:engine' } }));
@@ -597,8 +662,7 @@ test('Mixxx input shows the received clock separately from monitoring and Link',
         expect(hardware.textContent).not.toContain('Generator off');
         await choose(view.container.querySelector('[data-flow-node="midi-router"]'), 'Monitor incoming MIDI…');
         const block = getByRole(view.container, 'group', { name: 'TimoxVasio MIDI' });
-        expect(view.container.querySelector('.midi-engine-clock-state').textContent).toBe('No Link peers');
-        expect(block.querySelector('.midi-clock-badge').textContent).toBe('129.8 BPM');
+                expect(block.querySelector('.midi-clock-badge').textContent).toBe('129.8 BPM');
         expect(block.querySelector('.source .midi-port-name').textContent).toBe('From apps');
         expect([...block.querySelectorAll('.source .midi-usage-tag')].map(tag => tag.textContent))
             .toEqual(['IN · Monitor', 'Mixxx beats']);
@@ -636,6 +700,7 @@ test('clock activity names connected sessions without attributing individual tic
         { processName: 'mixxx.exe', processId: 42 }, { processName: 'C:\\Live\\Ableton Live.exe', processId: 51 }];
     const view = await mount(fakeApi(doc));
     try {
+        await openClockView(view);
         const panel = getByRole(view.container, 'region', { name: 'Incoming MIDI Clock' });
         expect(panel.textContent).toContain('TimoxVasio · 129.8 BPM');
         expect(panel.textContent).toContain('mixxx.exe (PID 42), Ableton Live.exe (PID 51)');
@@ -656,6 +721,7 @@ test('clock paths distinguish Link, direct F8 and blocked routes even on hidden 
     state.routes[0].active = false;
     const view = await mount(fakeApi(state));
     try {
+        await openClockView(view);
         const panel = getByRole(view.container, 'region', { name: 'MIDI clock paths' });
         expect(panel.firstChild.textContent).toContain('Ableton Link → Clock out');
         expect(panel.firstChild.textContent).toContain('Waiting for a Link peer');
@@ -691,6 +757,7 @@ test('Link can route Clock out without starting transport or selecting a MIDI in
     const api = fakeApi(state);
     const view = await mount(api);
     try {
+        await openClockView(view);
         await act(async () => getByRole(view.container, 'button', { name: 'Detect MIDI clocks…' }).click());
         const dialog = within(document.querySelector('[role="dialog"]'));
         const option = dialog.getByRole('option', { name: 'Clock out · Ableton Link' });
@@ -712,6 +779,7 @@ test.each([false, true])('Mixxx is an ASIO clock with optional Link publishing (
     const api = fakeApi(state);
     const view = await mount(api);
     try {
+        await openClockView(view);
         await act(async () => getByRole(view.container, 'button', { name: 'Clock source…' }).click());
         const dialog = within(document.querySelector('[role="dialog"]'));
         await act(async () => Simulate.change(dialog.getByRole('combobox'), { target: { value: 'mixxx' } }));
@@ -732,6 +800,7 @@ test('Mixxx runs without Link peers and sends ticks through Clock out', async ()
     ] }, { engineClock: { mode: 'mixxx-sync', source: 'midi:port:1:timox-bridge', running: true, bpm: 129.8, linkPeers: 0 } });
     const view = await mount(fakeApi(state));
     try {
+        await openClockView(view);
         const panel = getByRole(view.container, 'region', { name: 'MIDI clock paths' });
         expect(panel.textContent).toContain('Mixxx · TimoxVasio → Clock out');
         expect(panel.textContent).toContain('129.8 BPM');
@@ -778,9 +847,9 @@ test('drag From apps to Clock in and Clock out to hardware without forwarding no
     });
     const view = await mount(api);
     try {
-        await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
+        await openClockView(view);
         const flow = globalThis.__midiFlow;
-        expect(flow.edges[0]).toMatchObject({ source: 'midi-router', target: 'midi-clock-block' });
+        expect(flow.edges[0]).toMatchObject({ source: 'clock-send:' + source, target: 'midi-clock-block' });
         expect(flow.isValidConnection({ sourceHandle: 'out:midi:clock:engine', targetHandle: 'clock-reference' })).toBe(false);
         await act(async () => flow.onConnect({ sourceHandle: 'out:' + source, targetHandle: 'clock-reference' }));
         expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -794,7 +863,7 @@ test('drag From apps to Clock in and Clock out to hardware without forwarding no
         expect(api.replaceMidiConfiguration.mock.calls[0][0].routes[0]).toMatchObject({
             source: 'midi:clock:engine', destination: 'midi:port:2:usb', messages: ['clock', 'start', 'continue', 'stop', 'songPosition']
         });
-        expect(globalThis.__midiFlow.edges.some(edge => edge.source === 'midi-clock-block' && edge.target === 'midi-device:usb')).toBe(true);
+        expect(globalThis.__midiFlow.edges.some(edge => edge.source === 'midi-clock-block' && edge.target === 'clock-receive:midi:port:2:usb')).toBe(true);
     } finally { await view.unmount(); }
 });
 
@@ -806,10 +875,10 @@ test('one cable keeps its filters and transport when clock correction changes', 
     const api = fakeApi(state);
     const view = await mount(api);
     try {
+        await openClockView(view);
         const details = view.container.querySelector('.midi-clock-strip details');
         expect(details.open).toBe(false);
         expect(details.querySelector('summary').textContent).toMatch(/^From apps · 159.8 BPM → UM-ONE/);
-        await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
         for (const reclock of [true, false]) {
             const edge = view.container.querySelector('[data-flow-edge="route:to-device"]');
             await choose(edge, reclock ? 'Turn on clock correction' : 'Turn off clock correction');
@@ -883,6 +952,7 @@ test('a clock scan follows new shared ports and module restarts once, ignoring o
     api.observeMidi = jest.fn(async () => state);
     const view = await mount(api);
     try {
+        await openClockView(view);
         await act(async () => deliver({ ...state, streamInstance: 'a' }));
         await act(async () => getByRole(view.container, 'button', { name: 'Detect MIDI clocks…' }).click());
         expect(api.observeMidi).toHaveBeenCalledTimes(1);
@@ -1031,6 +1101,7 @@ test.each([true, false])('Mixxx transport is optional per new destination (%s)',
     const api = fakeApi(state);
     const view = await mount(api);
     try {
+        await openClockView(view);
         const node = view.container.querySelector('[data-flow-node="midi-clock-block"]');
         await choose(node, 'Restart patterns on next Mixxx beat');
         expect(api.setMidiClock).toHaveBeenCalledWith({ transport: 'start' });
@@ -1053,7 +1124,7 @@ test('pattern restart splits only the displayed cable and edits its one underlyi
     const api = fakeApi(document_({ virtualPorts: [], routes: [route] }));
     const view = await mount(api);
     try {
-        await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
+        await openClockView(view);
         await choose(view.container.querySelector('[data-flow-edge="route:pattern"]'), 'Add pattern restart…');
         const dialog = within(getByRole(document.body, 'dialog', { name: 'MIDI connection properties' }));
         const save = dialog.getByRole('button', { name: 'Save' });

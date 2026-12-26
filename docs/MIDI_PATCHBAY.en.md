@@ -49,12 +49,49 @@ The optional MIDI module publishes one bidirectional **TimoxVasio** device throu
 
 - To send from Live, select TimoxVasio as its MIDI output. Connect **From apps** to a device input.
 - To receive in Live, connect a controller output to **To apps**. Select TimoxVasio as Live’s MIDI input.
-- **MIDI endpoints** changes visibility only. **MIDI routing table…** lists all routes, including hidden ones. Right-click TimoxVasio for clock settings. The map shows only actual routes.
+- **MIDI endpoints** changes visibility only. **MIDI routing table…** lists all routes, including hidden ones. The map shows notes, controllers and other messages. Synchronization has its own **Clock** view. Point at a block or cable to fade the other connections. **Auto-arrange** repositions blocks to reduce crossings.
 - A direct route works independently of audio. Enabling audio sync applies to new cables and resumes synchronized routes when the reference is running. Existing direct cables remain direct.
 
 To create a route without drawing a cable, open **MIDI routing table…**, choose **Source** and **Destination**, then **Route options…**, **Set message filter…** and **Save**. Hidden devices remain available in the table.
 
-**Clock source…** selects what drives **Clock out**. The map separates this output from directly routed F8 inputs. Arrows show configured destinations, including hidden devices. An active route does not confirm delivery. If multiple routes allow F8 to the same output, open **MIDI routing table…** and exclude **Clock** on the extra routes.
+### Clock view
+
+Open **MIDI → Clock**. Every arrow reads from left to right.
+
+| Column | Content |
+|---|---|
+| **Sends** | Ports sending a clock, with their tempo and last transport message |
+| **MIDI clock** or **Internal clock** | Generator: followed source on the left, generated tempo on the right |
+| **Receives** | Outputs receiving a clock. **2 clocks at once** means two clocks reach the same output |
+
+A cable that bypasses the generator forwards the source clock directly, with or without correction. An unfiltered route appears here once its source sends F8. If it also carries notes, it stays visible in **Map**. To separate them, choose **Allow all except clock** when creating the note cable.
+
+Drag a sender to **Clock in** to make the generator follow it, or to an output to forward it directly. Right-click the generator for source, tempo and transport.
+
+### Double or half tempo
+
+One F8 always means 1/24 of a quarter note. It cannot tell whether the sender or the device counts eighth notes or half notes. An 87 BPM track analyzed at 174 produces a valid clock that runs twice too fast.
+
+In **Clock source… → External MIDI Clock (F8)**, **Generated tempo** corrects the generated clock:
+
+- **Half** sends one tick out of two, keeping the even ticks since Start. The position (F2) is halved.
+- **Double** adds a tick between two received ticks. The position is doubled.
+
+The setting applies without stopping the clock and affects every generator output. Changing the source resets it to 1. With **Half**, an odd position is rounded up and the output waits for that point before resuming. Direct cables are unchanged.
+
+### Traktor settings
+
+| Traktor receives the clock | Traktor sends the clock |
+|---|---|
+| **Preferences → Controller Manager → Add… → Generic MIDI**, then **In-Port**: the TimoxVasio group | Same page, then **Out-Port**: the TimoxVasio group |
+| **Preferences → External Sync → External Clock Source → EXT** | **Preferences → External Sync → Enable MIDI Clock** |
+| **Master Clock** panel: **EXT**, then start the clock in TimoxVasio | **Master Clock** panel: **Start/Stop**. **SYNC** sends Stop then Start |
+
+If the panel is missing, tick **Preferences → Global Settings → Show Global Section**. Traktor ignores incoming MIDI Clock while Link is on. The source and destination dialogs repeat these steps. Source: [Traktor Pro manual](https://docs.native-instruments.com/online-guides/traktor-pro-manual/en/advanced-operation-of-traktor).
+
+### Clock sources
+
+**Clock source…** selects what drives **Clock out**. The **Clock** view separates this output from directly routed F8 inputs. Arrows show configured destinations, including hidden devices. An active route does not confirm delivery. If multiple routes allow F8 to the same output, open **MIDI routing table…** and exclude **Clock** on the extra routes.
 
 - **Ableton Link** shares tempo and beat phase across apps on the local network. Any participant can change tempo. With at least one other participant, TimoxVasio generates 24 F8 ticks per quarter note. Open **Detect MIDI clocks…**, choose **Clock out · Ableton Link**, select outputs and confirm.
 - **External MIDI Clock (F8)** follows the selected input. Choose TimoxVasio if Traktor sends ticks there. To forward those ticks directly, select that input in **Detect MIDI clocks…**.
@@ -103,7 +140,7 @@ The MIDI and audio maps stay separate. Only the time reference crosses between t
 
 Check whether the route carries F8 alone or includes transport. Check for another clock sent directly by other software. Use the existing cable properties when the destination already has a clock connection. The source keeps one timing history across participants. Each tick gets one sample position and deadline, including for a newly joined output. A clock restart discards the timing history. Device and cable latency may still differ.
 
-To simulate a source, choose **Clock out · Internal** in manual mode and use **Route engine clock**. Right-click TimoxVasio and choose **Show internal clock** to display the generator without starting it. Set tempo and start or stop from **Internal clock**. Use **Hide internal clock** when stopped and disconnected. Incoming ticks remain visible on their port. The generator follows the current reference and also works with the software clock. It does not start when adding a route.
+To simulate a source, choose **Clock out · Internal** in manual mode and use **Route engine clock**. In the **Clock** view, right-click **Internal clock** to set the tempo and start or stop it. Incoming ticks remain visible on their port. The generator follows the current reference and also works with the software clock. It does not start when adding a route.
 
 ### Passive capture
 
@@ -194,6 +231,11 @@ A card has its own real frequency, slightly different from its nominal value (48
   - `PUT /api/v1/midi/clock` sets the tempo (`bpm`, saved) and transport (`start`, `stop`, `continue`, sent to destinations).
   - `start` and `continue` require a running reference clock (`409 NO_REFERENCE_CLOCK`).
   - If the reference clock stops, the engine clock waits (`waitingForReferenceClock`) without sending ticks, then resumes when it returns.
+- **Generator in External MIDI Clock mode.**
+  - Received ticks are numbered from Start or Continue. Each generated tick is placed on the source tick with the same number, at the time estimated by a fit over up to 48 ticks. The phase therefore holds after a tempo change or a lost tick.
+  - The first 8 ticks follow the received ones. Three ticks in a row off by more than a quarter interval on the same side mean a new tempo and restart the measurement.
+  - Without Start or Continue, the generator stays stopped.
+  - `ratio` (0.5, 1 or 2) in `PUT /api/v1/midi/clock` sets the generated tempo relative to the received one.
 - **Reclocked incoming clock** (`reclock: true` on a route).
   - The optional clock correction estimates the period from up to 48 ticks and allows a 2 ms scheduling margin. The first ticks pass through immediately. Windows sends past-due messages immediately, including Stop and Note Off. No lost tick is replayed.
   - Start, stop and continue reset the estimate. Without an audio reference, direct routes pass ticks through and synchronized routes wait for audio.

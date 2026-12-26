@@ -999,6 +999,136 @@ bool testEngineClockCanFollowExternalMidiClock() {
     return true;
 }
 
+// The generator must stay on the source's ticks, not only on its tempo.
+struct FollowedClock {
+    SimulatedCard card;
+    FakeBackend::State state;
+    std::unique_ptr<MidiPatchbay> patchbay;
+    std::uint64_t source = 0;
+    std::vector<double> in, out;   // seconds
+    std::size_t seen = 0;
+    double next = 0;
+
+    explicit FollowedClock(double ratio) {
+        gSteadyNs = 1'000'000'000;
+        card.Begin(gSteadyNs);
+        state.endpoints = endpoints();
+        patchbay = std::make_unique<MidiPatchbay>(std::make_unique<FakeBackend>(state), tempStore("followed.json"));
+        patchbay->SetTimeSourcesForTesting(fakeSteadyNs, fakeUnixMs);
+        patchbay->SetTimebaseForTesting(&card.timebase);
+        patchbay->Start();
+        while (gSteadyNs < 4'000'000'000) Pump(gSteadyNs + 2'000'000);
+        MidiPatchbayConfiguration configuration;
+        configuration.engineClockMode = "midi-clock";
+        configuration.engineClockSource = "midi:port:1:usb-keys";
+        configuration.engineClockRatio = ratio;
+        configuration.routes.push_back({"clock", "midi:clock:engine", "midi:port:1:usb-synth"});
+        patchbay->Apply(configuration);
+        source = cookieOf(state, "usb-keys");
+        next = static_cast<double>(gSteadyNs) * 1e-9;
+    }
+    void Collect() {
+        for (; seen < state.sent.size(); ++seen)
+            if (state.sent[seen].second[0] == 0x10F80000u)
+                out.push_back(static_cast<double>(state.sentAt[seen] ? state.sentAt[seen] : gSteadyNs) * 1e-9);
+    }
+    void Pump(std::int64_t at) {
+        gSteadyNs = at;
+        card.Advance(at);
+        patchbay->PumpClock(at);
+        Collect();
+    }
+    void Send(std::uint32_t word) { state.handler(source, &word, 1, 0); Collect(); }
+    void Play(double bpm, int ticks, double jitterMs = 0, int lost = -1) {
+        for (int i = 0; i < ticks; ++i) {
+            const double jitter = jitterMs * (static_cast<double>((i * 7919) % 31) / 15.0 - 1.0) * 1e-3;
+            const auto at = static_cast<std::int64_t>((next + jitter) * 1e9);
+            while (gSteadyNs + 2'000'000 < at) Pump(gSteadyNs + 2'000'000);
+            in.push_back(next);
+            next += 60.0 / (24.0 * bpm);
+            if (i == lost) continue;
+            gSteadyNs = std::max(gSteadyNs, at);
+            card.Advance(gSteadyNs);
+            Send(0x10F80000u);
+        }
+    }
+    double WorstError(std::size_t from, double ratio = 1) const {
+        double worst = 0;
+        for (auto i = from; i < in.size(); ++i) {
+            if (std::fmod(static_cast<double>(i) * ratio, 1.0) != 0) continue;
+            const auto o = static_cast<std::size_t>(static_cast<double>(i) * ratio);
+            if (o < out.size()) worst = std::max(worst, std::fabs(out[o] - in[i]));
+            else if (i + 4 < in.size()) return 1;
+        }
+        return worst;
+    }
+};
+
+bool testExternalClockKeepsThePhase() {
+    constexpr std::uint32_t start = 0x10FA0000u, resume = 0x10FB0000u, stop = 0x10FC0000u;
+    for (const auto& [before, after] : {std::pair{120.0, 128.0}, {128.0, 120.0}, {87.0, 174.0}, {174.0, 87.0}}) {
+        FollowedClock clock(1);
+        clock.Send(start);
+        clock.Play(before, 200);
+        clock.Play(after, 300);
+        CHECK(clock.WorstError(260) < 0.1e-3);
+        CHECK(clock.out.size() >= clock.in.size() - 1 && clock.out.size() <= clock.in.size() + 1);
+    }
+    {   // saved tempo 120, source 174, jitter, one lost tick
+        FollowedClock clock(1);
+        clock.Send(start);
+        clock.Play(174, 2000, 1.5, 700);
+        CHECK(clock.WorstError(60) < 1.0e-3);
+        double worst = 0;
+        for (std::size_t i = 100; i + 1 < clock.out.size(); ++i)
+            worst = std::max(worst, std::fabs(clock.out[i + 1] - clock.out[i] - 60.0 / (24 * 174)));
+        CHECK(worst < 0.5e-3);
+    }
+    for (const double ratio : {0.5, 2.0}) {
+        FollowedClock clock(ratio);
+        clock.Send(start);
+        clock.Play(120, 400);
+        CHECK(clock.WorstError(40, ratio) < 0.1e-3);
+        const auto expected = static_cast<double>(clock.in.size()) * ratio;
+        CHECK(std::fabs(static_cast<double>(clock.out.size()) - expected) <= 2);
+        const auto status = clock.patchbay->Snapshot().engineClock;
+        CHECK(status.ratio == ratio && std::fabs(status.bpm - 120 * ratio) < 0.1);
+    }
+    {   // Half tempo from an odd position (3 -> 2): wait for source position 4.
+        FollowedClock clock(0.5);
+        clock.Send(0x10F20300u);
+        CHECK(clock.state.sent.back().second[0] == 0x10F20200u);
+        clock.Send(resume);
+        clock.Play(120, 100);
+        CHECK(std::fabs(clock.out[0] - clock.in[6]) < 2.1e-3);
+        CHECK(std::fabs(clock.out[20] - clock.in[46]) < 0.1e-3);
+    }
+    {   // Pausing after an odd number of ticks keeps the even ones.
+        FollowedClock clock(0.5);
+        clock.Send(start);
+        clock.Play(120, 25);
+        clock.Send(stop);
+        clock.Send(resume);
+        clock.out.clear();
+        clock.in.clear();
+        clock.Play(120, 60);
+        CHECK(std::fabs(clock.out[0] - clock.in[1]) < 2.1e-3);
+    }
+    {   // The ratio is saved, and only applies to an external MIDI Clock.
+        FollowedClock clock(1);
+        CHECK(clock.patchbay->SetEngineClock({}, "", {}, 2.0).success);
+        const auto saved = clock.patchbay->Snapshot().configuration;
+        MidiPatchbayConfiguration decoded;
+        std::string error;
+        CHECK(midi_patchbay_json::Decode(midi_patchbay_json::Encode(saved), decoded, error) && decoded.engineClockRatio == 2.0);
+        CHECK(!clock.patchbay->SetEngineClock({}, "", {}, 3.0).success);
+        CHECK(clock.patchbay->SetEngineClock({}, "", "").success);
+        CHECK(clock.patchbay->Snapshot().engineClock.ratio == 1.0);
+        CHECK(!clock.patchbay->SetEngineClock({}, "", {}, 2.0).success);
+    }
+    return true;
+}
+
 #ifdef TIMOX_TEST_MIDI_LINK
 bool testIntegratedLinkModes() {
     FakeBackend::State state;
@@ -1789,6 +1919,7 @@ int main(int argc, char** argv) {
     ok &= testStopCancelsPatternBoundary();
     ok &= testEngineClockFollowsTheSoundCard();
     ok &= testEngineClockCanFollowExternalMidiClock();
+    ok &= testExternalClockKeepsThePhase();
     ok &= testClockProbe();
     ok &= testNamedMidiGroups();
     ok &= testMixxxClock("mixxx");

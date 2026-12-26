@@ -2,6 +2,8 @@ import { circuitPoints } from './patchbay-circuit';
 
 const spacing = 9;
 const blockMargin = 6;
+const stub = 8;
+const fanHeight = 36;
 
 const isVertical = (a, b) => a.x === b.x;
 const overlap = (a, b) => Math.min(a.to, b.to) - Math.max(a.from, b.from) > -spacing;
@@ -29,11 +31,34 @@ const freeRoom = (segment, boxes) => {
     return [low, high];
 };
 
-// Links from one output may share a trunk. Links from different outputs that would run on the
-// same line get parallel tracks, in the order that crosses the fewest other links.
+// Spreads the links of one port. Links going up leave above those going down, and the one that
+// turns first stays outside, so that links of one port do not cross each other.
+const fanOut = (links, portOf, reach) => {
+    const order = link => { const { dx, dy } = reach(link); return Math.sign(dy) * (1e6 - Math.min(Math.abs(dx), 9e5)); };
+    const ports = new Map(), offsets = new Map();
+    for (const link of links) ports.set(portOf(link), [...(ports.get(portOf(link)) || []), link]);
+    for (const group of ports.values()) {
+        const step = Math.min(spacing, fanHeight / Math.max(1, group.length - 1));
+        group.sort((a, b) => order(a) - order(b) || reach(a).dy - reach(b).dy || (a.id < b.id ? -1 : 1))
+            .forEach((link, index) => offsets.set(link.id, (index - (group.length - 1) / 2) * step));
+    }
+    return offsets;
+};
+
+// Joins a spread link to the centre of its port.
+const joinPort = (points, offset, direction) => {
+    const { x, y } = points[0];
+    return offset ? [{ x, y: y - offset }, { x: x + direction * stub, y: y - offset }, { x: x + direction * stub, y }, ...points.slice(1)] : points;
+};
+
+// Every link keeps its own line from port to port. Links that would run on the same line
+// get parallel tracks, in the order that crosses the fewest other links.
 export function circuitTracks(links, boxes) {
-    const routes = links.map(link => ({ id: link.id, net: `${link.source}\u0000${link.sourceHandle}`,
-        points: circuitPoints(link, boxes)?.map(point => ({ ...point })) })).filter(route => route.points);
+    const leaving = fanOut(links, link => JSON.stringify([link.source, link.sourceHandle]), link => ({ dx: link.targetX - link.sourceX, dy: link.targetY - link.sourceY }));
+    const arriving = fanOut(links, link => JSON.stringify([link.target, link.targetHandle ?? link.targetY]), link => ({ dx: link.sourceX - link.targetX, dy: link.sourceY - link.targetY }));
+    const routes = links.map(link => ({ id: link.id, net: link.id,
+        points: circuitPoints({ ...link, sourceY: link.sourceY + leaving.get(link.id), targetY: link.targetY + arriving.get(link.id) }, boxes)
+            ?.map(point => ({ ...point })) })).filter(route => route.points);
     const count = () => {
         const all = routes.map(route => ({ net: route.net, spans: spans(route.points) }));
         let total = 0;
@@ -81,5 +106,36 @@ export function circuitTracks(links, boxes) {
             }
         }
     }
-    return new Map(routes.map(route => [route.id, route.points]));
+    return new Map(routes.map(({ id, points }) => {
+        const joined = joinPort(points, leaving.get(id), 1);
+        return [id, joinPort(joined.reverse(), arriving.get(id), -1).reverse()];
+    }));
+}
+
+const labelHeight = 22;
+const labelWidth = text => text.length * 7 + 20;
+
+// Puts each label on its own link, away from the other labels and, where possible, from the other links.
+export function placeLabels(tracks, texts) {
+    const lines = [...tracks].map(([id, points]) => ({ id, spans: spans(points) }));
+    const placed = [], positions = new Map();
+    for (const { id, spans: own } of lines) {
+        const text = texts.get(id);
+        if (!text) continue;
+        const width = labelWidth(text);
+        let best = null;
+        for (const span of own) for (const part of [.5, .3, .7, .15, .85]) {
+            const along = span.from + (span.to - span.from) * part;
+            const [x, y] = span.vertical ? [span.at, along] : [along, span.at];
+            const covers = (left, right, top, bottom) => left < x + width / 2 && right > x - width / 2 && top < y + labelHeight / 2 && bottom > y - labelHeight / 2;
+            const labels = placed.filter(box => covers(box.x - box.width / 2, box.x + box.width / 2, box.y - labelHeight / 2, box.y + labelHeight / 2)).length;
+            const links = lines.filter(line => line.id !== id && line.spans.some(other => other.vertical
+                ? covers(other.at, other.at, other.from, other.to) : covers(other.from, other.to, other.at, other.at))).length;
+            const cramped = span.vertical || span.to - span.from < width;
+            const cost = labels * 1000 + links * 40 + (cramped ? 60 : 0) + Math.abs(part - .5) * 20 - Math.min(span.to - span.from, 400) / 20;
+            if (!best || cost < best.cost) best = { x, y, width, cost };
+        }
+        if (best) { placed.push(best); positions.set(id, best); }
+    }
+    return positions;
 }

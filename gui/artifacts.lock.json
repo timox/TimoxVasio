@@ -69,11 +69,11 @@
   "schemas": [
     {
       "path": "api/openapi-v1.json",
-      "sha256": "9eda7d01cf8f7a8caec66c4be5521cd58103f94c2a728356bf226ac5eef69335"
+      "sha256": "c8f6ddff6df55bae55edb2fedb38967f0156fe1ae04d7e0a71b78ecc2abe7e9c"
     },
     {
       "path": "api/schemas/api-v1.json",
-      "sha256": "6d1a99cc07977e249e4e00498fb00637eaf4f58660fd9af3d6c842529718efc5"
+      "sha256": "fe996889b6962f19051da6469aa1c5a9993d0fcf7a00cd28afacff9145f14770"
     }
   ],
   "release": {

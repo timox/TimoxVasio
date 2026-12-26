@@ -120,7 +120,7 @@ export function MidiClockNode({ clock, input, name, destinations, stale }) {
         {!internal && <div className="midi-node-summary midi-clock-app">{name}</div>}
         <div className={!hasInput ? 'patchbay-node-ports single-column' : 'patchbay-node-ports'}>
             {hasInput && <div className="patchbay-node-inputs">
-                <span className="patchbay-port-heading">Reference</span>
+                <span className="patchbay-port-heading">Follows</span>
                 <ul className="patchbay-port-group"><li className="patchbay-port destination">
                     <Handle type="target" id={CLOCK_INPUT} position={Position.Left} className="patchbay-flow-handle midi-handle" />
                     <span className="midi-port-name">Clock in</span>
@@ -138,6 +138,8 @@ export function MidiClockNode({ clock, input, name, destinations, stale }) {
         </div>
         <div className="midi-engine-clock-body">
             {(external || light) && !stale && clock.transport && <span>Transport · {clock.transport}</span>}
+            {clock.ratio === 0.5 && <span>Half tempo</span>}
+            {clock.ratio === 2 && <span>Double tempo</span>}
             {sending && <span>24 PPQN</span>}
             <strong className="midi-engine-clock-state">{state}</strong>
         </div>

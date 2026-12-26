@@ -1,5 +1,13 @@
 # Changelog
 
+## À venir
+
+- **Horloge MIDI externe** : le générateur reste calé sur la source. Un changement de tempo ou un tick perdu ne laisse plus de décalage durable.
+- **[Vue Clock](docs/MIDI_PATCHBAY.md#vue-clock)** : l’horloge quitte la carte MIDI. Une vue séparée montre qui envoie, ce que suit le générateur et qui reçoit.
+- **Câbles MIDI** : chaque liaison garde sa propre ligne et son étiquette. Survoler un bloc ou un câble estompe les autres.
+- **[Tempo double ou moitié](docs/MIDI_PATCHBAY.md#tempo-double-ou-moitié)** : le générateur peut diviser ou multiplier par deux le tempo reçu.
+- **Traktor** : les réglages d’envoi et de réception de l’horloge sont rappelés dans les fenêtres concernées.
+
 ## 1.17.2 · compilation de test
 
 La [compilation Windows](https://github.com/timox/TimoxVasio/actions/runs/51609884703) actualise les numéros de version. La dernière [release publique 1.16.4](https://github.com/timox/TimoxVasio/releases/tag/v1.16.4) reste disponible avec le pilote 1.2.9.
