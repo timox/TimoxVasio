@@ -4,6 +4,8 @@ import './MidiGraphToolbar.css';
 
 export function MidiGraphToolbar({ view, onView, endpoints, profileCount, onDiagnostics, onRoutes, onClockSource, onClocks, onProfiles, onToggle, onRefresh, viewport }) {
     const [query, setQuery] = useState('');
+    const session = view === 'session';
+    const canvas = view === 'map' || view === 'clock';
     const matches = endpoints.filter(item => item.label.toLowerCase().includes(query.trim().toLowerCase()));
     const dropdown = useRef(null);
     useEffect(() => {
@@ -17,10 +19,12 @@ export function MidiGraphToolbar({ view, onView, endpoints, profileCount, onDiag
     return <div className="patchbay-graph-toolbar" role="group" aria-label="MIDI graph controls">
         <div className="patchbay-toolbar-actions">
             <button type="button" className="patchbay-toolbar-control" aria-pressed={view === 'overview'} onClick={() => onView('overview')}>Overview</button>
+            <button type="button" className="patchbay-toolbar-control" aria-pressed={session} onClick={() => onView('session')}>Link session</button>
+            <span className="midi-toolbar-label">MIDI</span>
             <button type="button" className="patchbay-toolbar-control" aria-pressed={view === 'map'} onClick={() => onView('map')}>Map</button>
             <button type="button" className="patchbay-toolbar-control" aria-pressed={view === 'clock'} onClick={() => onView('clock')}>Clock</button>
             <button type="button" className="patchbay-toolbar-control" aria-pressed={view === 'paths'} onClick={() => onView('paths')}>Signal paths</button>
-            {view !== 'paths' && view !== 'overview' && <details className="patchbay-toolbar-foldout" ref={dropdown} onToggle={event => { if (!event.currentTarget.open) setQuery(''); }} onKeyDown={event => {
+            {canvas && <details className="patchbay-toolbar-foldout" ref={dropdown} onToggle={event => { if (!event.currentTarget.open) setQuery(''); }} onKeyDown={event => {
                 if (event.key !== 'Escape') return;
                 dropdown.current.open = false;
                 dropdown.current.querySelector('summary').focus();
@@ -42,7 +46,7 @@ export function MidiGraphToolbar({ view, onView, endpoints, profileCount, onDiag
                     <button type="button" onClick={onRefresh}>Refresh MIDI ports</button>
                 </div>
             </details>}
-            <button type="button" className="patchbay-toolbar-control" onClick={onRoutes} aria-haspopup="dialog">MIDI routing table…</button>
+            {!session && <><button type="button" className="patchbay-toolbar-control" onClick={onRoutes} aria-haspopup="dialog">MIDI routing table…</button>
             {(view === 'clock' || view === 'overview') && <><button type="button" className="patchbay-toolbar-control" onClick={onClockSource} disabled={!onClockSource}
                 aria-haspopup="dialog">Clock source…</button>
             <button type="button" className="patchbay-toolbar-control" onClick={onClocks} disabled={!onClocks}
@@ -50,9 +54,9 @@ export function MidiGraphToolbar({ view, onView, endpoints, profileCount, onDiag
             {onDiagnostics && <button type="button" className="patchbay-toolbar-control" onClick={onDiagnostics}>Measure clocks…</button>}</>}
             <button type="button" className="patchbay-toolbar-control" onClick={onProfiles} aria-haspopup="dialog">
                 <ToolbarIcon icon="profiles" />MIDI profiles <span className="patchbay-profile-count">{profileCount}</span>
-            </button>
+            </button></>}
         </div>
-        {view !== 'paths' && view !== 'overview' && <PatchbayViewportControls {...viewport} />}
+        {canvas && <PatchbayViewportControls {...viewport} />}
     </div>;
 }
 

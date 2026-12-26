@@ -14,3 +14,4 @@
 .midi-profile-list { list-style: none; margin: var(--space-3) 0 0; padding: 0; }
 .midi-profile-list li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding-block: var(--space-2); border-top: var(--length-1) solid var(--border-subtle); }
 .midi-profile-list li > span { flex: 1; overflow-wrap: anywhere; }
+.midi-toolbar-label { border-left: 1px solid var(--border-strong); margin-left: var(--space-2); padding-left: var(--space-3); font-size: var(--text-caption); color: var(--text-secondary); }

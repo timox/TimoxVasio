@@ -10,9 +10,21 @@ Dans **Overview**, suivez les flèches de gauche à droite. Cliquez sur un bloc 
 
 À gauche, **Ableton Link** partage le tempo et la phase. Au centre, **MIDI clock** convertit cette référence en horloge MIDI et messages de transport. **Mixxx follow** envoie les CC 20 à 24 sur le canal 16 pour le script Mixette Link Follow. Cliquez sur une passerelle pour isoler ses sorties. Les ports MIDI à droite ne permettent pas d’identifier les participants Link.
 
-Le bouton **Link** affiche le nombre d’autres pairs. Pour identifier une application, désactivez puis réactivez Link dans cette application et observez le compteur. **Possible peers** conserve vos hypothèses en local, sans associer de nom aux connexions détectées.
+Le bouton **Link** ouvre le suivi de session décrit ci-dessous.
 
 Dans **Expected signals**, cochez **Uses Link directly (manual)** si vous savez que la destination suit déjà Link. Cela suspend les besoins par défaut et conserve les choix personnalisés. **Check Link + MIDI clock** invite à vérifier une éventuelle double synchronisation. Aucune route n’est modifiée.
+
+## Suivre la session Link
+
+Dans **MIDI → Link session**, le tempo et le nombre d’autres pairs viennent du moteur. **TimoxVasio · local role** indique si le moteur suit la session, attend une entrée ou publie depuis une source. En Link Lead, il peut réimposer le tempo de la source. Ouvrir cette vue ne change aucun réglage.
+
+**Session history** conserve en mémoire les 100 derniers changements observés tant que la section MIDI reste ouverte, y compris dans ses autres vues. L’heure est celle de l’observation sur la machine qui affiche le graphe. Des variations très brèves peuvent passer entre deux relevés. Trois sauts d’au moins 1 BPM qui alternent en cinq secondes déclenchent un avertissement. Une manipulation volontaire peut aussi provoquer cette alerte. Le suivi ne corrige jamais le tempo.
+
+**Edit roles** permet d’indiquer un nom, un type et un rôle prévu pour chaque participant Link. Cette liste et les notes sont locales. Link ne donne ni l’identité des pairs ni l’auteur d’un changement. Aucun rôle saisi ne limite les droits des autres participants.
+
+Revenez à **Overview** pour les passerelles, puis à **Signal paths** pour vérifier les sorties MIDI. Un appareil piloté uniquement en MIDI ne compte pas comme un pair Link.
+
+## Connexions MIDI
 
 Afficher un appareil ne crée aucune connexion. Si Ableton envoie directement à la SSL 12, TimoxVasio ne filtre ni ne recale ce trajet. Si vous ajoutez un trajet parallèle via TimoxVasio, seule cette copie suit les règles de la table. Pour éviter les doublons, choisissez un seul trajet.
 

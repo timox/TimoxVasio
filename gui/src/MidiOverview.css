@@ -5,9 +5,7 @@
 .midi-overview .mo-CC, .midi-overview .mo-Audio { color: var(--routing-midi-alias); }
 .midi-overview .mo-Link, .midi-overview .mo-peers { color: var(--routing-midi-loopback); }
 .midi-overview .mo-Issues, .midi-overview .problem, .midi-overview .alert span { color: var(--danger); }
-.mo-tools, .mo-panel, .mo-summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding-block: var(--space-3); }
-.mo-panel { padding: var(--space-3); margin-bottom: var(--space-2); border: 1px solid var(--border-subtle); background: var(--surface-inset); }
-.mo-panel span { border-left: 1px solid var(--border-strong); padding-left: var(--space-3); }
+.mo-tools, .mo-summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding-block: var(--space-3); }
 .midi-overview button { font: inherit; background: var(--surface-control); border: 1px solid var(--line-subtle); border-radius: var(--radius-card); padding: var(--space-2) var(--space-3); cursor: pointer; }
 .midi-overview button:hover:not(:disabled), .midi-overview button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; opacity: 1; z-index: 3; }
 .midi-overview button:disabled { cursor: default; }
@@ -43,5 +41,3 @@
 .mo-board .bridge { background: var(--midi-domain-surface); border-color: var(--midi-domain-outline); }
 .mo-board .bridge strong { color: var(--routing-midi-alias); font-size: var(--text-view-title); }
 .mo-board .mo-check { color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mo-panel label { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-.mo-panel input { width: 24ch; max-width: 100%; }

@@ -13,6 +13,7 @@ import { arrangePatchbayNodes } from './patchbay-layout';
 import { MidiGraphProfiles, MidiGraphToolbar } from './MidiGraphToolbar';
 import { readMidiGraphPreferences, saveMidiGraphPreferences } from './midi-graph-preferences';
 import { midiPalette } from './midi-graph-appearance';
+import LinkSession, { useLinkSession } from './LinkSession';
 import MidiOverview, { nativeKey, readDirectLink, readExpectations } from './MidiOverview';
 import { hardware, needs } from './midi-overview';
 import MidiSignalPaths from './MidiSignalPaths';
@@ -658,6 +659,7 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
     const [view, setView] = useState('overview');
     const [directLink, setDirectLink] = useState(() => readDirectLink(storage));
     const [expected, setExpected] = useState(() => readExpectations(storage));
+    const sessionView = view === 'session';
     const overview = view === 'overview';
     const showPaths = view === 'paths';
     const clockView = view === 'clock';
@@ -746,6 +748,7 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
         foreground.current = active;
         if (active && backgroundSnapshot.current) {
             setMidi(backgroundSnapshot.current);
+            setLive({});
             setCaptures(history.current);
             backgroundSnapshot.current = null;
         }
@@ -763,7 +766,11 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
             history.current = updated;
             if (foreground.current) setCaptures(updated);
         }
-        if (foreground.current) setMidi(next);
+        if (foreground.current) {
+            setMidi(next);
+            // A new complete snapshot supersedes older supervision samples.
+            if (next.engineClock || next.linkClock) setLive({});
+        }
         else backgroundSnapshot.current = next;
         setReadError('');
     }, [monitorPorts, feed]);
@@ -864,6 +871,7 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
         setBusy(true);
         try {
             setMidi(await api.replaceMidiConfiguration(next));
+            setLive({});
             setError('');
             return true;
         }
@@ -875,6 +883,7 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
     const engineClock = useMemo(() => live.engineClock ? { ...midi?.engineClock, ...live.engineClock } : midi?.engineClock, [live.engineClock, midi]);
     // The independent Link clock. Absent in engines without it.
     const linkOut = live.linkClock || midi?.linkClock;
+    const session = useLinkSession(engineClock, linkOut, !!readError || !midi?.available, active && !!midi, fixedNow);
     const learnedClock = engineClock?.mode === 'midi-learn';
     const linkClock = engineClock?.mode === 'link' || engineClock?.mode === 'mixxx-link';
     const mixxxClock = isMixxxClock(engineClock?.mode);
@@ -1164,12 +1173,12 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
         : '';
 
     return <section className="section patchbay midi-workspace" aria-label="MIDI patchbay">
-        <div className="workspace-heading"><h2>MIDI</h2>
-            {midi?.supportsMidiGroups && !engineClient.remote && <button type="button" onClick={() => setDialog({ kind: 'midi-groups' })}>MIDI ports and groups…</button>}
-            <MidiRestart api={api} />
+        <div className="workspace-heading"><h2>{sessionView ? 'Ableton Link' : 'MIDI'}</h2>
+            {!sessionView && midi?.supportsMidiGroups && !engineClient.remote && <button type="button" onClick={() => setDialog({ kind: 'midi-groups' })}>MIDI ports and groups…</button>}
+            {!sessionView && <MidiRestart api={api} />}
             <div className="midi-status" role="status">
                 {working ? 'Applying…' : unavailable ? `MIDI unavailable · ${unavailableMessage}` :
-                    midi && overview ? `${configuration.routes.length} configured routes` : midi ? `${flowNodes.length} block${flowNodes.length === 1 ? '' : 's'} · ${configuration.routes.length} connection${configuration.routes.length === 1 ? '' : 's'}` : 'Loading…'}
+                    sessionView ? 'Link · ' + session.snapshot.state : midi && overview ? `${configuration.routes.length} configured routes` : midi ? `${flowNodes.length} block${flowNodes.length === 1 ? '' : 's'} · ${configuration.routes.length} connection${configuration.routes.length === 1 ? '' : 's'}` : 'Loading…'}
             </div></div>
         {readError && <p className="notice midi-error" role="alert" title={readError}>
             {readError.includes('fetch failed') ? 'Cannot reach the engine. MIDI status may be out of date.' : readError}
@@ -1182,7 +1191,7 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
             onProfiles={event => { menuTrigger.current = event.currentTarget; setDialog({ kind: 'profiles' }); }} onToggle={toggleEndpoint} onRefresh={refresh}
             viewport={{ hasNodes: flowNodes.length > 0, onZoomOut: () => zoomOut(), onZoomIn: () => zoomIn(),
                 onRecenter: () => fitView(midiFitOptions), onAutoArrange: autoArrange }} />
-        {midi?.available && (clockView || feedback || !!conflicts.size) && <div className="midi-clock-strip">
+        {!sessionView && midi?.available && (clockView || feedback || !!conflicts.size) && <div className="midi-clock-strip">
             {clockView && <details>
                 <summary>{clockSummary}</summary>
                 <div className="midi-incoming">
@@ -1224,7 +1233,9 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
             {!!conflicts.size && <strong role="alert">Multiple F8 routes to {[...conflicts].join(', ')}. Keep one clock per destination.</strong>}
         </div>}
         <div className="midi-graph-area" ref={graphRef} tabIndex="-1">
-        {!active ? null : overview ? <MidiOverview storage={storage}
+        {!active ? null : sessionView ? <LinkSession session={session} storage={storage} Modal={Modal}
+            portLabel={id => portById.has(id) ? portLabel(id) : id} onOverview={() => setView('overview')} />
+        : overview ? <MidiOverview onSession={() => setView('session')}
             data={{ configuration, portById, portLabel, statusById, observations, engineClock, linkOut,
                 masterPortId, referenceClock, expected, directLink, stale: !!readError || unavailable }}
             busy={busy || !midi?.available || !!readError} onMenu={openRuleMenu}
@@ -1251,8 +1262,8 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
                 onNodeContextMenu={(event, id) => id === TRACE_NODE ? openTrace() : openMenu(event, 'node', id)}
                 onEdgeContextMenu={(event, id) => id.startsWith('trace/') ? openTrace() : id === LINK_INPUT ? openMenu(event, 'node', LINK_NODE) : id === CLOCK_INPUT ? openMenu(event, 'node', CLOCK_NODE) : openMenu(event, 'edge', id)} />
         </div>}
-        {monitorPorts.length > 0 && monitorOpen && <MonitorDivider width={width} setWidth={setWidth} />}
-        {monitorPorts.length > 0 && <aside style={width && monitorOpen ? { flexBasis: width + '%' } : undefined} className={`midi-monitor-panel${monitorOpen ? ' open' : ''}`} aria-label="MIDI monitor">
+        {!sessionView && monitorPorts.length > 0 && monitorOpen && <MonitorDivider width={width} setWidth={setWidth} />}
+        {monitorPorts.length > 0 && <aside hidden={sessionView} style={width && monitorOpen ? { flexBasis: width + '%' } : undefined} className={`midi-monitor-panel${monitorOpen ? ' open' : ''}`} aria-label="MIDI monitor">
             <div className="trace-tabs">
                 {monitorOpen && <>
                     <button type="button" aria-pressed={!conversation} onClick={() => setConversation(false)}>Monitors ({monitorPorts.length})</button>
@@ -1262,7 +1273,7 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
                     onClick={() => setMonitorOpen(open => !open)}>{monitorOpen ? 'Collapse monitor' : 'Expand monitor'}</button>
             </div>
             <div id="midi-monitor-content" hidden={!monitorOpen}>
-                <Conversation trace={trace} monitors={monitorPorts} captures={captures} visible={active && monitorOpen && conversation} />
+                <Conversation trace={trace} monitors={monitorPorts} captures={captures} visible={active && !sessionView && monitorOpen && conversation} />
                 <div hidden={conversation}>
                 {[...groups].map(([device, ports]) => <div className="trace-device" key={device}>
                     <button type="button" className="trace-group" aria-expanded={!folded.includes(device)}
@@ -1286,7 +1297,7 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
                                     }}>Remove</button>
                             </div>
                             <MidiMonitor current={portById.get(monitorPort.id) || {}}
-                                port={monitorPort} visible={active && monitorOpen && !conversation && !folded.includes(device)}
+                                port={monitorPort} visible={active && !sessionView && monitorOpen && !conversation && !folded.includes(device)}
                                 capture={captures.get(monitorPort)} />
                         </section>)}
                     </div>

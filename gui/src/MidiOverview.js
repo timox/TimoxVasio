@@ -119,17 +119,9 @@ function signalText(row) {
         row.route?.restartTicks && 'Restart every ' + row.route.restartTicks + ' ticks'].filter(Boolean).join(' · ');
 }
 
-const peerKey = 'timox.midi.link-notes.v1';
-function readPeerNotes(storage) {
-    try { return storage?.getItem(peerKey) || ''; } catch { return ''; }
-}
-
-export default function MidiOverview({ storage, data, busy, onMenu, onClock, onRoutes, onNeeds, onMap }) {
+export default function MidiOverview({ onSession, data, busy, onMenu, onClock, onRoutes, onNeeds, onMap }) {
     const [filter, setFilter] = useState('All');
     const [focus, setFocus] = useState(null);
-    const [participants, setParticipants] = useState(false);
-    const [notes, setNotes] = useState(() => readPeerNotes(storage));
-    const [unsaved, setUnsaved] = useState(false);
     const model = overviewModel(data);
     const { feeds, name, seen, localLink, peerCount, hasLink } = model;
     const { cards, lines, links, height } = layout(model);
@@ -155,27 +147,8 @@ export default function MidiOverview({ storage, data, busy, onMenu, onClock, onR
         <div className="mo-tools" role="group" aria-label="Filter MIDI signals">
             {groups.map(g => <button type="button" className={'mo-' + g.split(' ')[0]} key={g} aria-pressed={g === filter}
                 onClick={() => toggleFilter(g)}>{g}{g === 'Issues' && ' (' + issues + ')'}</button>)}
-            {hasLink && <button className="mo-peers" type="button" aria-expanded={participants}
-                onClick={() => setParticipants(!participants)}>Link · {peers} {participants ? '−' : '+'}</button>}
+            {hasLink && <button className="mo-peers" type="button" onClick={onSession}>Link · {peers} · History →</button>}
         </div>
-        {participants && hasLink && <div className="mo-panel">
-            <strong>Ableton Link · {peers}</strong>
-            <span>{localLink ? 'TimoxVasio · local participant' : 'No local session'}</span>
-            <span>Link reports the number of remote peers. To identify an app, toggle Link in it and watch the count.</span>
-            <label>Possible peers · unverified
-                <input type="text" value={notes} placeholder="Names from your setup" maxLength={240}
-                    onChange={event => {
-                        const value = event.target.value;
-                        setNotes(value);
-                        try {
-                            storage.setItem(peerKey, value);
-                            setUnsaved(false);
-                        } catch { setUnsaved(true); }
-                    }} />
-            </label>
-            <span>{unsaved ? 'Local storage unavailable. Notes are temporary.' : 'Local notes stay unchanged when peers join or leave.'}</span>
-            <span>Direct Link · marked manually · {(data.directLink || []).map(name).join(', ') || 'None'}</span>
-        </div>}
         <div className="mo-scroll" tabIndex={0} role="region" aria-label="Signal graph">
             <div className="mo-board" style={{ height }}>
                 {[hasLink ? 'Link session & inputs' : 'MIDI inputs', 'Bridges & clock', 'MIDI destinations'].map((title,i) =>
@@ -233,6 +206,7 @@ export default function MidiOverview({ storage, data, busy, onMenu, onClock, onR
             <span>{hasLink && 'Link shares tempo and phase. '}MIDI arrows show configured messages. Select a block to isolate its paths.</span>
             {(selected || filter !== 'All') && <button type="button" onClick={() => toggleFilter('All')}>Clear focus</button>}
         </div>
+        {data.directLink?.length > 0 && <p className="hint">MIDI destinations marked as using Link directly · {data.directLink.map(name).join(', ')}</p>}
         <div className="mo-summary"><strong>Destination checks</strong>
             <span>Counts cover the entire route. Delivery to hardware is unverified.</span>
             <button type="button" onClick={onNeeds}>Expected signals…</button>

@@ -10,9 +10,21 @@ In **Overview**, follow the arrows from left to right. Select a block to isolate
 
 On the left, **Ableton Link** shares tempo and phase. In the middle, **MIDI clock** converts this timing to MIDI clock and transport messages. **Mixxx follow** sends CC 20–24 on channel 16 for the Mixette Link Follow script. Select a bridge to isolate its outputs. The MIDI ports on the right do not identify Link participants.
 
-The **Link** button shows the number of other peers. To identify an app, toggle Link in that app and watch the count. **Possible peers** stores your guesses locally without assigning names to live connections.
+The **Link** peer count button opens the session monitor described below.
 
 In **Expected signals**, select **Uses Link directly (manual)** for a destination you know follows Link. This suspends default requirements and keeps custom checks. **Check Link + MIDI clock** flags possible double synchronization. Routing stays unchanged.
+
+## Monitoring a Link session
+
+Open **MIDI → Link session** to see the tempo and number of other peers reported by the engine. **TimoxVasio · local role** shows whether it follows Link, waits for input or publishes from a source. Link Lead can reassert the source tempo. Opening this view changes no settings.
+
+**Session history** keeps the last 100 observed changes in memory while the MIDI section is open, including its other views. Times are local to the viewing computer. Brief changes between samples can be missed. Three alternating jumps of at least 1 BPM within five seconds trigger a warning. A deliberate adjustment can also trigger it. Monitoring never corrects the tempo.
+
+Use **Edit roles** to record a name, type and intended role for each Link participant. This list and the notes stay local. Link does not identify peers or the author of a tempo change. A manual role cannot restrict another participant.
+
+Return to **Overview** for bridges and **Signal paths** for MIDI outputs. A device controlled only via MIDI does not count as a Link peer.
+
+## MIDI connections
 
 Showing a device creates no connection. If Ableton sends directly to the SSL 12, TimoxVasio leaves that traffic and its timing untouched. If you add a parallel path through TimoxVasio, only that copy follows the routing rules. Choose one path to avoid duplicates.
 
