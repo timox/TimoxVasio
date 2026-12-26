@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { components, decide, targetSdk, publishedVersion } = require('../../scripts/release-plan.cjs');
+const { components, decide, targetSdk, sdkUpdate, publishedVersion } = require('../../scripts/release-plan.cjs');
 
 const { sdkVersion, setSdkVersion } = require('../../scripts/sdk-version.cjs');
 const workflow = path.join(__dirname, '../../.github/workflows/release-installer.yml');
@@ -63,4 +63,40 @@ test('every file shipped in the Windows SDK counts as its source', () => {
     const missing = shipped.filter(name => name !== 'LICENSE' && !name.endsWith('.md') && !paths.some(source => name === source || name.startsWith(`${source}/`)));
     assert.ok(shipped.length > 10);
     assert.deepEqual(missing, []);
+});
+
+const shared = { tag: 'v1.17.2', assets: ['TimoxVasio-SDK-1.4.9-win-x64.zip', 'timoxvasio-sdk_1.4.9_amd64.deb'] };
+
+test('a change on either or both platforms increments the shared patch once', () => {
+    for (const changed of [['sdk_windows'], ['sdk_linux'], ['sdk_windows', 'sdk_linux']]) {
+        const update = sdkUpdate('', '1.4.9', shared, (tag, paths) => {
+            assert.equal(tag, shared.tag);
+            return changed.some(id => components.find(c => c.id === id).paths === paths);
+        });
+        assert.equal(update, '1.4.10');
+        for (const component of components.filter(c => c.id.startsWith('sdk_'))) {
+            const published = publishedVersion(shared, component);
+            const source = targetSdk(update, '1.4.9', published, 'automatique');
+            assert.deepEqual(decide({ source, published, changed: changed.includes(component.id), choice: 'automatique' }),
+                { build: true, version: '1.4.10' });
+        }
+        assert.throws(() => targetSdk(update, '1.4.9', '1.4.9', 'reprendre'), /automatique/);
+    }
+});
+
+test('no automatic change for unchanged sources, a first release, retries or explicit versions', () => {
+    assert.equal(sdkUpdate('', '1.4.9', shared, () => false), '');
+    assert.equal(sdkUpdate('', '1.4.9', null, assert.fail), '');
+    assert.equal(sdkUpdate('', '1.4.10', shared, assert.fail), '');
+    assert.equal(sdkUpdate('1.5.0', '1.4.9', shared, assert.fail), '1.5.0');
+    assert.equal(sdkUpdate('1.4.9', '1.4.9', shared, assert.fail), '1.4.9');
+    assert.equal(sdkUpdate('', '1.3.0', release, () => true), '1.3.1');
+});
+
+test('the non-preview revision step writes the planned SDK version before both builds', () => {
+    const form = fs.readFileSync(workflow, 'utf8');
+    const revision = form.split('id: revision')[1].split('  pwar:')[0];
+    assert.ok(revision.includes('if: ${{ !inputs.preview }}'));
+    assert.ok(revision.includes('SDK_VERSION: ${{ steps.plan.outputs.sdk_version }}'));
+    assert.ok(revision.includes('node scripts/sdk-version.cjs "$SDK_VERSION"'));
 });

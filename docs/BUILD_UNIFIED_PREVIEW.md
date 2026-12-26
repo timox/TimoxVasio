@@ -20,14 +20,14 @@ The **Installeur Windows et paquets Linux (manuel)** workflow (`.github/workflow
 
 - Leave `preview` checked on the first run. **Plan** reads the latest stable GitHub release and its asset names, then shows published, branch and proposed versions plus any blockers. It makes no commits, builds or drafts. GitHub displays static form descriptions, so the numbers appear in the run summary. Uncheck `preview` to build. The plan runs again before any changes.
 - `version` sets the application version (`X.Y.Z` or `X.Y.Z-alpha.N`) via `scripts/set-version.cjs`. Leave it blank to keep the branch version.
-- `sdk_version` sets the common Windows and Linux SDK version (`X.Y.Z`) in `sdk/client/CMakeLists.txt`. Leave it blank to keep the branch version. To bump the SDK, leave both SDK choices on `automatique`. A conflicting `reprendre` choice blocks the build.
+- `sdk_version` sets the common Windows and Linux SDK version (`X.Y.Z`) in `sdk/client/CMakeLists.txt`. Leave it blank to increment the patch number once when either platform’s SDK sources changed and its branch version matches the published version (for example, `1.4.0` → `1.4.1`). A retry keeps an already bumped branch version. Preview shows the proposed version without writing it. Leave both SDK choices on `automatique`. A conflicting `reprendre` choice blocks the build.
 - When setting either version, select a branch. After validation, Plan commits and pushes the version changes together. If the branch has advanced, rerun on its new tip. Both SDK builds check out the resulting commit.
 - `driver`, `sdk_windows`, `sdk_linux` and `pwar_linux` each choose what to do with one component:
   - `automatique` (default) rebuilds it if its version differs from the last published release, and otherwise takes the published file, checked against that release’s `SHA256SUMS.txt`.
   - `régénérer` always rebuilds it.
   - `reprendre` takes the published file even if the branch has a newer version.
 - The driver is the exception: it is taken from the DLL committed in the repository, not from a release. Either way, DriverAudioProbe tests the selected DLL in planar stereo mode before packaging.
-- The run stops at once if a component’s code changed since its last delivery and its version did not. Files checked are listed in `scripts/release-plan.cjs`.
+- After resolving the SDK version, the run stops if a component’s code changed since its last delivery and its version did not. Files checked are listed in `scripts/release-plan.cjs`.
 - The Windows application (engine, PWAR client, SSL 12 and MIDI modules, interface) is always built: its version names the release.
 - `draft_release` also creates a draft GitHub release tagged `v<version>`, with the same files and the list of components. It stops if the tag already exists on another commit or the release already exists.
 

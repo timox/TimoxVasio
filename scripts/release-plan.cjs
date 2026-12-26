@@ -63,6 +63,18 @@ function lastRelease() {
 const publishedAsset = (release, component) => release?.assets.find(name => component.asset.test(name)) || null;
 const publishedVersion = (release, component) => component.asset.exec(publishedAsset(release, component) || '')?.[1] || null;
 
+// Resolve once before planning either platform. An empty result means that
+// the branch already has the version to build, including on a retry.
+function sdkUpdate(requested, current, release, hasChanged = changedSince) {
+    if (requested) return requested;
+    const needsPatch = components.some(component => component.id.startsWith('sdk_') &&
+        publishedVersion(release, component) === current && hasChanged(release.tag, component.paths));
+    if (!needsPatch) return '';
+    validateSdkVersion(current);
+    const [major, minor, patch] = current.split('.');
+    return `${major}.${minor}.${BigInt(patch) + 1n}`;
+}
+
 function targetSdk(requested, current, published, choice) {
     const target = requested || current;
     validateSdkVersion(target);
@@ -75,7 +87,7 @@ function targetSdk(requested, current, published, choice) {
 
 function changedSince(revision, paths) {
     const { status, stderr } = spawnSync('git', ['diff', '--quiet', revision, 'HEAD', '--', ...paths], { cwd: root, encoding: 'utf8' });
-    if (status > 1) throw new Error(`git diff ${revision} : ${stderr}`);
+    if (status !== 0 && status !== 1) throw new Error(`git diff ${revision} : ${stderr}`);
     return status === 1;
 }
 
@@ -90,6 +102,8 @@ function plan() {
         throw new Error('Version de l’application attendue : X.Y.Z ou X.Y.Z-alpha.N');
     if ((process.env.DRAFT === 'true' || process.env.VERSION) && git('tag', '--list', tag))
         errors.push(`Le tag ${tag} existe déjà. Indique une version plus récente.`);
+    outputs.sdk_version = sdkUpdate(process.env.SDK_VERSION, sdkVersion(), release);
+    const automaticPatch = outputs.sdk_version && !process.env.SDK_VERSION;
     for (const component of components) {
         const last = publishedVersion(release, component);
         // The driver is frozen in the repository; the others are taken from the last release.
@@ -101,7 +115,7 @@ function plan() {
         try {
             const choice = process.env[component.id.toUpperCase()] || AUTO;
             const source = component.id.startsWith('sdk_')
-                ? targetSdk(process.env.SDK_VERSION, branch, published, choice) : branch;
+                ? targetSdk(outputs.sdk_version, branch, published, choice) : branch;
             const base = frozen ? lock.driver.revision : release?.tag;
             const { build, version: kept } = decide({ label: component.label, source, published,
                 changed: published === source && changedSince(base, component.paths), choice });
@@ -116,8 +130,10 @@ function plan() {
         ...[app, ...rows.map(row => [row.label, row.last, row.source, row.kept, row.action])].map(cells => `| ${cells.map(cell => cell || 'absent').join(' | ')} |`)].join('\n');
     const notes = ['## Composants', '', '| Composant | Version | |', '|---|---|---|',
         ...[app, ...rows.map(row => [row.label, '', '', row.kept, row.action])].map(cells => `| ${cells[0]} | ${cells[3]} | ${cells[4]} |`)].join('\n');
+    const notice = automaticPatch ? `Code SDK modifié. Version proposée pour Windows et Linux : ${outputs.sdk_version}.` : '';
+    if (notice) console.log(notice);
     console.log(table);
-    if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Contenu de la release ${tag}\n\n${table}\n\n${errors.map(error => `- ❌ ${error}`).join('\n')}\n`);
+    if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Contenu de la release ${tag}\n\n${notice}\n\n${table}\n\n${errors.map(error => `- ❌ ${error}`).join('\n')}\n`);
     if (errors.length) {
         const preview = process.env.PREVIEW === 'true';
         errors.forEach(error => console.log(`::${preview ? 'warning' : 'error'}::${error}`));
@@ -129,5 +145,5 @@ function plan() {
         Object.entries(outputs).map(([key, value]) => `${key}=${value}\n`).join('') + `notes<<FIN_NOTES\n${notes}\nFIN_NOTES\n`);
 }
 
-module.exports = { components, decide, publishedVersion, targetSdk };
+module.exports = { components, decide, publishedVersion, targetSdk, sdkUpdate };
 if (require.main === module) plan();
