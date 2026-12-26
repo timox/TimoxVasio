@@ -87,6 +87,12 @@
                     result[item.first] = {{"port", item.second.portId}, {"status", item.second.status},
                         {"channel", item.second.channel ? Json(*item.second.channel) : Json(nullptr)},
                         {"data1", item.second.data1}, {"data2", item.second.data2 ? Json(*item.second.data2) : Json(nullptr)}}; return result; }()}}}};
+        if (snapshot.linkClock) {
+            const auto& link = *snapshot.linkClock;
+            resultJson["linkClock"] = {{"enabled", link.enabled}, {"running", link.running}, {"startPending", link.startPending},
+                {"bpm", link.enabled ? Json(link.bpm) : Json(nullptr)}, {"peers", link.peers}, {"ticks", link.ticks},
+                {"transport", link.transport.empty() ? Json(nullptr) : Json(link.transport)}};
+        }
         if (snapshot.clockTrace) {
             const auto& trace = *snapshot.clockTrace;
             Json samples = Json::array();
@@ -221,6 +227,7 @@
             std::string transport;
             std::optional<std::string> source;
             std::optional<double> ratio;
+            bool link = false;
             try {
                 const auto body = Json::parse(request.body);
                 bool valid = body.is_object() && !body.empty() && body.size() <= 4;
@@ -229,21 +236,24 @@
                     else if (entry.key() == "transport" && entry.value().is_string()) transport = entry.value().get<std::string>();
                     else if (entry.key() == "source" && entry.value().is_string()) source = entry.value().get<std::string>();
                     else if (entry.key() == "ratio" && entry.value().is_number()) ratio = entry.value().get<double>();
+                    else if (entry.key() == "clock" && entry.value() == "link") link = true;
                     else valid = false;
                 }
-                if (!valid) throw std::invalid_argument("shape");
+                // The Link clock takes its tempo from the session.
+                if (!valid || (link && (body.size() != 2 || transport.empty()))) throw std::invalid_argument("shape");
             } catch (const std::exception&) {
                 response.status = 400;
                 response.set_content(Json{{"code", "INVALID_MIDI_CLOCK"},
-                    {"message", "Expected bpm (20 to 300), source, ratio (0.5, 1 or 2), and/or transport (start, stop, continue)"}}.dump(),
+                    {"message", "Expected bpm (20 to 300), source, ratio (0.5, 1 or 2), and/or transport (start, stop, continue), or clock link with transport (start, stop)"}}.dump(),
                     "application/json; charset=utf-8");
                 return;
             }
-            const auto applied = midi->SetEngineClock(bpm, transport, source, ratio);
+            const auto applied = link ? midi->SetLinkClock(transport)
+                : midi->SetEngineClock(bpm, transport, source, ratio);
             if (!applied.success) {
                 const auto state = midi->Snapshot();
                 const bool unavailable = !state.available;
-                const bool noReference = !unavailable && state.engineClock.mode != "link" && !state.referenceClock.running &&
+                const bool noReference = !unavailable && !link && state.engineClock.mode != "link" && !state.referenceClock.running &&
                     (transport == "start" || transport == "continue");
                 response.status = unavailable ? 503 : noReference ? 409 : 400;
                 response.set_content(Json{{"code", unavailable ? "MIDI_UNAVAILABLE" : noReference ? "NO_REFERENCE_CLOCK" : "INVALID_MIDI_CLOCK"},

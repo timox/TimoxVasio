@@ -799,6 +799,39 @@ test('Link routes Start and Stop, and its context menu starts and stops only the
     } finally { await view.unmount(); }
 });
 
+test('the Link clock runs beside the generator and has its own outputs and transport', async () => {
+    const link = { enabled: true, running: true, startPending: false, bpm: 128, peers: 1, ticks: 9, transport: 'start' };
+    const state = document_({ virtualPorts: [], routes: [
+        { id: 'link', source: 'midi:clock:link', destination: 'midi:port:2:usb', messages: ['clock', 'start', 'stop'] }] },
+    { referenceClock: { source: 'none' }, engineClock: { mode: 'manual', bpm: 120, running: false }, linkClock: link });
+    state.ports.push({ id: 'midi:clock:engine', kind: 'engineClock', source: true, online: true },
+        { id: 'midi:clock:link', kind: 'linkClock', source: true, online: true });
+    const api = fakeApi(state);
+    const view = await mount(api);
+    const block = () => view.container.querySelector('[data-node-id="midi-link-block"]');
+    try {
+        expect(block()).toBeNull();
+        expect(globalThis.__midiFlow.edges).toHaveLength(0);
+        await openClockView(view);
+        expect(block().textContent).toContain('128.0 BPM');
+        expect(globalThis.__midiFlow.edges[0]).toMatchObject({ id: 'route:link', source: 'midi-link-block',
+            target: 'clock-receive:midi:port:2:usb', className: 'midi-route-active' });
+        expect(view.container.querySelector('.midi-clock-strip summary').textContent).toBe('Link clock · 128.0 BPM → UM-ONE · Group 2 · UM-ONE Out');
+        await act(async () => Simulate.contextMenu(block(), { clientX: 10, clientY: 10 }));
+        await act(async () => menuItem('Restart devices on the next bar').click());
+        expect(api.setMidiClock).toHaveBeenLastCalledWith({ clock: 'link', transport: 'start' });
+
+        // Its output is taken. Another one opens the menu, then the dialog.
+        await act(async () => globalThis.__midiFlow.onConnect({ sourceHandle: 'out:midi:clock:link', targetHandle: 'in:midi:port:2:usb' }));
+        expect(document.querySelector('[role="menu"]')).toBeNull();
+        await act(async () => globalThis.__midiFlow.onConnect({ sourceHandle: 'out:midi:clock:link', targetHandle: 'in:midi:port:1:timox-bridge' }));
+        await act(async () => menuItem('Route clock to device…').click());
+        await act(async () => dialogButton('Route Link clock').click());
+        expect(api.replaceMidiConfiguration.mock.calls[0][0].routes[1]).toMatchObject({
+            source: 'midi:clock:link', destination: 'midi:port:1:timox-bridge', messages: ['clock', 'start', 'stop'] });
+    } finally { await view.unmount(); }
+});
+
 test.each([false, true])('Mixxx is an ASIO clock with optional Link publishing (%s)', async publish => {
     const state = document_({ virtualPorts: [], routes: [] }, {
         referenceClock: { source: 'asio', nominalSampleRate: 48000 },

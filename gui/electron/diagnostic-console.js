@@ -13,9 +13,9 @@ async function showDiagnostic(client, executable, topic, execute = run) {
         return stdout.trimEnd();
     }
     if (topic.startsWith('midi')) {
-        const { available, error, ports, configuration, routes, engineClock, referenceClock } = await client.getMidi(true);
+        const { available, error, ports, configuration, routes, engineClock, linkClock, referenceClock } = await client.getMidi(true);
         if (topic === 'midi-config') return JSON.stringify(configuration, null, 2);
-        if (topic === 'midi-clock') return JSON.stringify({ engineClock, referenceClock }, null, 2);
+        if (topic === 'midi-clock') return JSON.stringify({ engineClock, linkClock, referenceClock }, null, 2);
         if (topic === 'midi-routes') return JSON.stringify({ rules: configuration.routes, status: routes }, null, 2);
         return JSON.stringify({ available, error, ports: ports.map(({ id, name, source, destination, online }) =>
             ({ id, name, source, destination, online })) }, null, 2);

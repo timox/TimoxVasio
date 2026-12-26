@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { engineClient } from './engine-client';
 import { navigation } from './navigation';
 import { describeEndpoint, indexAudioEndpoints } from './audio-capabilities';
-import { ENGINE_CLOCK_PORT } from './midi-model';
+import { ENGINE_CLOCK_PORT, LINK_CLOCK_PORT } from './midi-model';
 
 const strips = ['Input 1', 'Input 2', 'Input 3', 'Input 4', 'Playback 1–2', 'Playback 3–4', 'Playback 5–6', 'Playback 7–8'];
 const headphones = [['headphoneA', 'Headphones A', 1], ['headphoneB', 'Headphones B', 2]];
@@ -77,7 +77,7 @@ function Midi({ connected, canEdit }) {
         return () => { unsubscribe(); window.vasio.setMidiStream({ map: false }); };
     }, [setValue]);
     if (!midi) return <Problem error={error} />;
-    const name = id => id === ENGINE_CLOCK_PORT ? 'TimoxVasio clock' : midi.ports.find(port => port.id === id)?.name || 'Missing port';
+    const name = id => id === ENGINE_CLOCK_PORT ? 'TimoxVasio clock' : id === LINK_CLOCK_PORT ? 'Link clock' : midi.ports.find(port => port.id === id)?.name || 'Missing port';
     // One change at a time: each one sends the whole configuration.
     const change = action => { setWorking(true); action.then(next => { if (next?.ports) setValue(next); setError(''); setBpm(''); }, problem => setError(problem.message)).finally(() => setWorking(false)); };
     const clock = midi.engineClock;

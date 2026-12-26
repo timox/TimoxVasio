@@ -1260,6 +1260,22 @@ bool testIntegratedLinkModes() {
     CHECK(!patchbay.SetEngineClock({}, "stop").success);
     CHECK(patchbay.SetEngineClock({}, "", "").success);
     CHECK(patchbay.Snapshot().engineClock.mode == "manual");
+
+    // The Link clock lives as long as one enabled route uses it, whatever drives the generator.
+    CHECK(!patchbay.Snapshot().linkClock->enabled && !patchbay.SetLinkClock("start").success);
+    MidiPatchbayConfiguration configuration;
+    configuration.routes.push_back({"link", "midi:clock:link", "midi:port:1:usb-synth"});
+    CHECK(patchbay.Apply(configuration).success);
+    CHECK(patchbay.Snapshot().linkClock->enabled && patchbay.Snapshot().routes[0].active);
+    CHECK(patchbay.SetEngineClock({}, "", "link").success && patchbay.SetEngineClock({}, "", "").success);
+    patchbay.PumpClock(gSteadyNs);
+    CHECK(patchbay.Snapshot().linkClock->enabled && !patchbay.Snapshot().linkClock->running);
+    CHECK(!patchbay.SetLinkClock("start").success && !patchbay.SetLinkClock("continue").success);  // no participant
+    configuration = patchbay.Snapshot().configuration;
+    configuration.routes[0].enabled = false;
+    CHECK(patchbay.Apply(configuration).success && !patchbay.Snapshot().linkClock->enabled);
+    configuration.routes[0] = {"loop", "midi:port:1:usb-keys", "midi:clock:link"};
+    CHECK(!patchbay.Apply(configuration).success);
     return true;
 }
 #endif

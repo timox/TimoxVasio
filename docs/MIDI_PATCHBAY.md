@@ -101,6 +101,10 @@ Si le panneau est absent, cochez **Preferences → Global Settings → Show Glob
   - **Applications qui ne partagent pas Start/Stop** : clic droit sur **MIDI clock**, puis **Start devices on the next bar**. **Restart** recale un appareil sur la mesure et **Stop devices** l’arrête. Les autres applications Link ne sont ni lancées ni arrêtées.
   - **Mesure** : toujours quatre temps. Le premier temps doit être bien placé dans l’application source. Dans un logiciel de DJ, vérifiez la grille du morceau.
   - **Routes déjà créées** : elles ne transmettent que F8. Ajoutez **Start** et **Stop** dans leurs propriétés.
+- **Link clock** est une seconde horloge, toujours pilotée par Link. Elle fonctionne en même temps que n’importe quelle source de **Clock out**. Une machine peut ainsi suivre Link pendant qu’une autre suit l’horloge interne.
+  - **Activer** : dans la vue **Clock**, tirez un câble depuis le bloc **Link clock** vers un appareil. TimoxVasio rejoint alors la session Link. Il la quitte quand plus aucune connexion ne part de ce bloc, sauf si **Clock out** utilise aussi Link.
+  - **Lancer ou arrêter les machines** : mêmes règles et mêmes commandes que ci-dessus, par clic droit sur **Link clock**.
+  - **Une seule horloge par appareil** : ne reliez pas **Clock out** et **Link clock** à la même sortie.
 - **External MIDI Clock (F8)** suit les ticks du port sélectionné. Choisissez TimoxVasio si Traktor y envoie ses ticks. Pour transmettre directement ces ticks, choisissez ce port dans **Detect MIDI clocks…**.
 - **Internal** utilise le tempo manuel. La référence audio cadence le générateur.
 

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Handle, Position } from '@xyflow/react';
-import { ENGINE_CLOCK_PORT, clockStateLabel, formatBpm, formatEndpointSummary, isActive, midiClockApps, TIMOX_PORT, midiEndpointBadge, portObservation } from './midi-model';
+import { ENGINE_CLOCK_PORT, LINK_CLOCK_PORT, clockStateLabel, formatBpm, formatEndpointSummary, isActive, midiClockApps, TIMOX_PORT, midiEndpointBadge, portObservation } from './midi-model';
 
 export const outHandle = portId => `out:${portId}`;
 export const inHandle = portId => `in:${portId}`;
@@ -89,6 +89,7 @@ export function MidiEndpointNode({ node, observations, stale, now, tint, roleOve
 }
 
 export const CLOCK_NODE = 'midi-clock-block';
+export const LINK_NODE = 'midi-link-block';
 export const CLOCK_INPUT = 'clock-reference';
 export function externalClockStatus(clock, input) {
     if (clock.transport === 'stop') return 'Transport stopped';
@@ -98,6 +99,34 @@ export function externalClockStatus(clock, input) {
             ? 'Clock lost · transport still active' : 'Waiting for F8';
     }
     return clock.running ? '' : 'Waiting for Start or Continue';
+}
+
+// Follows the Link session on its own, whatever drives the generator.
+export function MidiLinkNode({ clock, destinations, stale }) {
+    const sending = !stale && clock.running;
+    return <div className="patchbay-interface midi-node midi-clock-node" role="group" aria-label="Link clock"
+        data-node-id={LINK_NODE} style={{ '--block-tint': 'var(--routing-midi-clock)' }}>
+        <div className="patchbay-interface-title midi-node-heading">
+            <span className="routing-type-badge">Link</span><strong>Link clock</strong>
+        </div>
+        <div className="patchbay-node-ports single-column">
+            <div className="patchbay-node-outputs">
+                <span className="patchbay-port-heading">Link → MIDI</span>
+                <ul className="patchbay-port-group"><li className="patchbay-port source">
+                    <span aria-hidden="true">→</span><span className="midi-port-name">Clock out</span>
+                    <span className="midi-clock-badge">{sending ? formatBpm(clock) + ' BPM' : '—'}</span>
+                    <Handle type="source" id={outHandle(LINK_CLOCK_PORT)} position={Position.Right} className="patchbay-flow-handle midi-handle" />
+                </li></ul>
+            </div>
+        </div>
+        <div className="midi-engine-clock-body">
+            {!stale && clock.enabled && <span>{[clock.transport && 'Transport · ' + clock.transport, 'Link peers: ' + clock.peers].filter(Boolean).join(' · ')}</span>}
+            <strong className="midi-engine-clock-state">{stale ? 'Last known state' : !clock.enabled ? 'Off · no output'
+                : !clock.running ? 'No Link peers' : clock.startPending ? 'Start on the next bar' : 'Running'}</strong>
+        </div>
+        <div className="midi-node-summary">{destinations.length ? '→ ' + destinations.join(', ') : 'Drag Clock out to a device input'}</div>
+        {clock.enabled && <div className="midi-node-summary">Right-click to start devices on the bar</div>}
+    </div>;
 }
 
 export function MidiClockNode({ clock, input, name, destinations, stale }) {

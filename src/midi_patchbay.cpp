@@ -646,11 +646,11 @@ struct MidiPatchbay::Runtime : std::enable_shared_from_this<Runtime> {
     std::vector<PortTarget<PortCounters>> targets;                  // by port index
     std::vector<std::shared_ptr<PortCounters>> counters;            // by port index
     std::vector<std::shared_ptr<PatternCycle>> cycles;
-    std::vector<const PatternCycle*> engineCycles;
+    std::vector<const PatternCycle*> engineCycles, linkCycles;  // by generated clock
     // Windows cannot retract a Start once submitted. Leave the generator
     // cursor at a transport boundary until that tick is due.
-    bool nextTickStartsPattern() const noexcept {
-        for (const auto* cycle : engineCycles) {
+    bool nextTickStartsPattern(bool link = false) const noexcept {
+        for (const auto* cycle : link ? linkCycles : engineCycles) {
             const auto left = cycle->remaining.load(std::memory_order_relaxed);
             if (left == 0 || left == PatternCycle::firstTick) return true;
         }
@@ -659,7 +659,10 @@ struct MidiPatchbay::Runtime : std::enable_shared_from_this<Runtime> {
     std::vector<std::string> routeIds;
     std::vector<std::string> portIds;
 #ifdef TIMOX_MIDI_LINK
+    // One Link participant for the whole engine: two would see each other as peers.
     std::shared_ptr<MidiLinkSession> linkSession;
+    std::shared_ptr<MidiLinkTransport> engineLink;  // set when the generator uses the session
+    std::shared_ptr<MidiLinkBridge> linkBridge;     // set when a route starts from the Link clock
 #endif
     std::optional<std::size_t> mixxxIndex;
     std::shared_ptr<MixxxClock> mixxx;
@@ -671,6 +674,7 @@ struct MidiPatchbay::Runtime : std::enable_shared_from_this<Runtime> {
     std::vector<bool> bridgePorts;
     bool bridgeEnabled = false;
     std::size_t engineClockIndex = 0;
+    std::size_t linkClockIndex = 0;
     struct ReclockTarget { std::size_t routeIndex, destination; std::shared_ptr<std::atomic<std::uint64_t>> sent; };
     std::vector<std::vector<ReclockTarget>> reclocks;               // by source port index
 };
@@ -900,6 +904,10 @@ private:
     const std::vector<bool>* bridgePorts_;
 };
 
+bool MidiPatchbay::generatedClock(const std::string& portId) noexcept {
+    return portId == kEngineClockPort || portId == kLinkClockPort;
+}
+
 bool MidiPatchbay::ParsePortId(const std::string& portId, std::uint8_t& group, std::string& endpointId) {
     if (!startsWith(portId, kPortPrefix)) return false;
     const auto start = std::char_traits<char>::length(kPortPrefix);
@@ -1047,18 +1055,24 @@ bool MidiPatchbay::Validate(const MidiPatchbayConfiguration& configuration, std:
             return false;
         }
         if (!routeIds.insert(route.id).second) { error = "Duplicate MIDI route id " + route.id; return false; }
-        if (route.destinationPortId == kEngineClockPort) {
-            error = "MIDI route " + route.id + " cannot send to the engine clock";
+        if (generatedClock(route.destinationPortId)) {
+            error = "MIDI route " + route.id + " cannot send to a generated clock";
             return false;
         }
+#ifndef TIMOX_MIDI_LINK
+        if (route.sourcePortId == kLinkClockPort) {
+            error = "Ableton Link is not available in this engine";
+            return false;
+        }
+#endif
         const bool bridgeSource = startsWith(route.sourcePortId, kBridgePrefix);
         const bool bridgeDestination = startsWith(route.destinationPortId, kBridgePrefix);
         if ((bridgeSource || bridgeDestination) &&
-            !(bridgeDestination && (bridgeSource || route.sourcePortId == kEngineClockPort))) {
+            !(bridgeDestination && (bridgeSource || generatedClock(route.sourcePortId)))) {
             error = "Bridge routes must stay inside the synchronized domain"; return false;
         }
         for (const auto* portId : {&route.sourcePortId, &route.destinationPortId}) {
-            if (*portId == kEngineClockPort) continue;
+            if (generatedClock(*portId)) continue;
             if (startsWith(*portId, kBridgePrefix)) {
                 if (!bridgeIds.count(portId->substr(std::char_traits<char>::length(kBridgePrefix)))) {
                     error = "MIDI route references an undefined bridge port"; return false;
@@ -1193,6 +1207,9 @@ void MidiPatchbay::Stop(const MidiProgress& progress) noexcept {
     {
         std::lock_guard<std::mutex> clockLock(clockMutex_);
         EmitFinalStop();
+#ifdef TIMOX_MIDI_LINK
+        EmitLinkFinalStop();
+#endif
         clockRunning_ = false;
         clockTransport_.clear();
         std::lock_guard<std::mutex> runtimeLock(runtimeMutex_);
@@ -1267,7 +1284,7 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
     const auto usable = [&](const std::string& id, bool asSource) {
         if (bindings.count(id) && !configuration.bridge.enabled) return false;
         const auto& portId = ordinaryId(id);
-        if (portId == kEngineClockPort) return asSource;
+        if (generatedClock(portId)) return asSource;
         const auto application = virtualPorts.find(portId);
         if (application != virtualPorts.end()) return asSource ? application->second->input : application->second->output;
         const auto found = present.find(portId);
@@ -1284,7 +1301,7 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
         if (!route.enabled) continue;
         for (const auto* id : {&route.sourcePortId, &route.destinationPortId}) {
             const auto& portId = ordinaryId(*id);
-            if (!startsWith(portId, kVirtualPrefix) && portId != kEngineClockPort)
+            if (!startsWith(portId, kVirtualPrefix) && !generatedClock(portId))
                 wantedEndpoints.insert(present.at(portId).endpointId);
         }
     }
@@ -1370,6 +1387,9 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
     runtime->engineClockIndex = ports.size();
     runtime->targets.push_back({0, 0, false, nullptr});
     ports.push_back(kEngineClockPort);
+    runtime->linkClockIndex = ports.size();
+    runtime->targets.push_back({0, 0, false, nullptr});
+    ports.push_back(kLinkClockPort);
     for (const auto& port : configuration.virtualPorts) {
         // A MIDI 1.0 loopback carries one port; accept whatever group it uses.
         if (port.input) {
@@ -1452,8 +1472,8 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
             }
         }
         if (!cycle) cycle = std::make_shared<PatternCycle>(route);
-        if (route.sourcePortId == kEngineClockPort && runtime->graph->RouteActive(i))
-            runtime->engineCycles.push_back(cycle.get());
+        if (generatedClock(route.sourcePortId) && runtime->graph->RouteActive(i))
+            (route.sourcePortId == kLinkClockPort ? runtime->linkCycles : runtime->engineCycles).push_back(cycle.get());
     }
     runtime->portIds = ports;
     runtime->clockRatio = configuration.engineClockRatio;
@@ -1477,14 +1497,21 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
             runtime->mixxx = sameClock ? runtime_->mixxx : std::make_shared<MixxxClock>();
     }
 #ifdef TIMOX_MIDI_LINK
-    if (configuration.engineClockMode == "link" || configuration.engineClockMode == "mixxx-link" ||
-        configuration.engineClockMode == "mixxx-sync") {
-        if (sameClock) runtime->linkSession = runtime_->linkSession;
+    const bool engineLink = configuration.engineClockMode == "link" || configuration.engineClockMode == "mixxx-link" ||
+        configuration.engineClockMode == "mixxx-sync";
+    // Unplugged devices keep the session: only the configured routes decide.
+    const bool linkBridge = std::any_of(configuration.routes.begin(), configuration.routes.end(), [](const MidiRoute& route) {
+        return route.enabled && route.sourcePortId == kLinkClockPort;
+    });
+    if (engineLink || linkBridge) {
+        if (runtime_) runtime->linkSession = runtime_->linkSession;
         if (!runtime->linkSession) {
-            try { runtime->linkSession = std::make_shared<MidiLinkSession>(configuration.engineClockBpm, clockThreadEnabled_,
-                configuration.engineClockMode == "link"); }
+            try { runtime->linkSession = std::make_shared<MidiLinkSession>(configuration.engineClockBpm, clockThreadEnabled_); }
             catch (const std::exception& e) { rollback(); return {false, e.what()}; }
         }
+        runtime->linkSession->link.enableStartStopSync(linkBridge || configuration.engineClockMode == "link");
+        if (engineLink) runtime->engineLink = sameClock ? runtime_->engineLink : std::make_shared<MidiLinkTransport>();
+        if (linkBridge) runtime->linkBridge = runtime_ && runtime_->linkBridge ? runtime_->linkBridge : std::make_shared<MidiLinkBridge>();
     }
 #endif
     // Reclocked routes: their clock ticks are re-emitted on the card grid.
@@ -1496,7 +1523,7 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
     for (std::size_t i = 0; i < routes.size(); ++i) {
         const auto& route = routes[i];
         if (!route.enabled || !route.reclock || !(route.AllowedTypes() & midi_ump::Clock) ||
-            route.sourcePortId == kEngineClockPort) continue;  // the engine clock is already on the card grid
+            generatedClock(route.sourcePortId)) continue;  // generated ticks are already timestamped
         auto& sent = reclocked_[route.id];
         if (!sent) sent = std::make_shared<std::atomic<std::uint64_t>>(0);
         runtime->reclocks[indexOf(route.sourcePortId)].push_back({i, indexOf(route.destinationPortId), sent});
@@ -1527,6 +1554,9 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
     {
         std::lock_guard<std::mutex> clockLock(clockMutex_);
         if (!sameClock) EmitFinalStop();
+#ifdef TIMOX_MIDI_LINK
+        if (!runtime->linkBridge) EmitLinkFinalStop();
+#endif
         {
             std::lock_guard<std::mutex> runtimeLock(runtimeMutex_);
             previous = std::move(runtime_);
@@ -1706,15 +1736,16 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
     if (runtime.bridgeEnabled && alias != runtime.bridgeSources.end()) sendTick(alias->second);
 }
 
-void MidiPatchbay::EmitEngineClock(const Runtime& runtime, std::uint32_t word, std::int64_t atHostNs, bool finalStop) noexcept {
+void MidiPatchbay::EmitEngineClock(const Runtime& runtime, std::uint32_t word, std::int64_t atHostNs, bool finalStop, bool link) noexcept {
     const auto steady = steadyNs_();
     const auto mapping = timebase_->Current();
     const FrameEvent event{std::round(mapping.CardSeconds(atHostNs > 0 ? atHostNs : steady) * mapping.nominalRate), mapping.generation};
     BackendSink sink(*backend_, runtime.targets, steady, unixMs_(), atHostNs, timebase_,
         !finalStop && runtime.bridgeEnabled && mapping.referenceRunning ? &event : nullptr, &runtime.bridgePorts);
     sink.finalStop = finalStop;
-    sink.measure(runtime, word, runtime.engineClockIndex, steadyNs_);
-    runtime.graph->Process(runtime.engineClockIndex, &word, 1, sink);
+    const auto port = link ? runtime.linkClockIndex : runtime.engineClockIndex;
+    sink.measure(runtime, word, port, steadyNs_);
+    runtime.graph->Process(port, &word, 1, sink);
     activityChanged_.store(true, std::memory_order_relaxed);
 }
 
@@ -1724,13 +1755,45 @@ void MidiPatchbay::EmitFinalStop() noexcept {
     if (!runtime_ || clockTransport_ != "start") return;
     std::int64_t at = 0;
 #ifdef TIMOX_MIDI_LINK
-    if (!runtime_->mixxx && runtime_->linkSession)
-        at = runtime_->linkSession->transport.FinalStopTime(runtime_->linkSession->link.clock().micros().count()) * 1000;
+    if (!runtime_->mixxx && runtime_->engineLink)
+        at = runtime_->engineLink->FinalStopTime(runtime_->linkSession->link.clock().micros().count()) * 1000;
     else
 #endif
     if (!runtime_->mixxx) return;
     EmitEngineClock(*runtime_, 0x10FC0000u, at, true);
 }
+
+#ifdef TIMOX_MIDI_LINK
+void MidiPatchbay::EmitLinkFinalStop() noexcept {
+    if (!runtime_ || !runtime_->linkBridge || !runtime_->linkBridge->transport.started()) return;
+    const auto now = runtime_->linkSession->link.clock().micros().count();
+    EmitEngineClock(*runtime_, 0x10FC0000u, runtime_->linkBridge->transport.FinalStopTime(now) * 1000, true, true);
+}
+
+// Sends the shared position as F8, Start and Stop from one generated clock.
+// Returns the number of ticks. Requires clockMutex_.
+std::uint64_t MidiPatchbay::PumpLink(const Runtime& runtime, MidiLinkTransport& transport, bool link,
+                                     std::int64_t lookaheadNs, double& bpm, bool& running, std::string& lastTransport) {
+    auto& session = runtime.linkSession->link;
+    const auto state = session.captureAppSessionState();
+    bpm = state.tempo();
+    running = session.numPeers() > 0;
+    // Windows Link, steady_clock and MIDI Services all use QPC, so Link times
+    // go straight to the MIDI timestamp queue.
+    const auto emit = [&](std::uint8_t status, std::int64_t atUs) {
+        EmitEngineClock(runtime, 0x10000000u | std::uint32_t{status} << 16, atUs * 1000, false, link);
+        if (status == 0xFA) lastTransport = "start";
+        else if (status == 0xFC) lastTransport = "stop";
+    };
+    const auto now = session.clock().micros().count();
+    if (!running) { transport.Suspend(now, emit); return 0; }
+    constexpr auto quantum = MidiLinkTransport::kQuantum;
+    return transport.Pump(now, now + lookaheadNs / 1000, state.isPlaying(), state.timeForIsPlaying().count(),
+        [&](std::int64_t at) { return state.beatAtTime(std::chrono::microseconds(at), quantum); },
+        [&](double beat) { return static_cast<std::int64_t>(state.timeAtBeat(beat, quantum).count()); },
+        [&] { return runtime.nextTickStartsPattern(link); }, emit);
+}
+#endif
 
 void MidiPatchbay::PumpClock(std::int64_t hostNs) {
     constexpr std::int64_t kLookaheadNs = 20'000'000;
@@ -1742,6 +1805,12 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
         runtime = runtime_;
     }
     if (!runtime || !backend_) return;
+#ifdef TIMOX_MIDI_LINK
+    if (runtime->linkBridge) {
+        auto& bridge = *runtime->linkBridge;
+        bridge.ticks += PumpLink(*runtime, bridge.transport, true, kLookaheadNs, bridge.bpm, bridge.running, bridge.lastTransport);
+    }
+#endif
     if (runtime->mixxx) {
         auto& clock = *runtime->mixxx;
         const auto beat = clock.incoming.load(std::memory_order_relaxed);
@@ -1773,7 +1842,7 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
                 if (clock.interval) {
                     clockBpm_ = 60'000'000'000.0 / clock.interval;
 #ifdef TIMOX_MIDI_LINK
-                    if (runtime->linkSession) runtime->linkSession->publishBeat(beat, clockBpm_);
+                    if (runtime->engineLink) runtime->linkSession->publishBeat(beat, clockBpm_);
 #endif
                 }
             }
@@ -1816,29 +1885,16 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
         return;
     }
 #ifdef TIMOX_MIDI_LINK
-    if (runtime->linkSession) {
-        auto& session = *runtime->linkSession;
-        if (runtime->mixxxIndex) session.publishMixxx();
-        const auto state = session.link.captureAppSessionState();
-        clockBpm_ = state.tempo();
+    if (runtime->engineLink) {
         clockWaiting_ = false;
-        clockRunning_ = !runtime->mixxxIndex && session.link.numPeers() > 0;
-        if (runtime->mixxxIndex) return;
-        // Windows Link, steady_clock and MIDI Services all use QPC, so Link times
-        // go straight to the MIDI timestamp queue.
-        const auto emit = [&](std::uint8_t status, std::int64_t atUs) {
-            EmitEngineClock(*runtime, 0x10000000u | std::uint32_t{status} << 16, atUs * 1000);
-            if (status == 0xFA) clockTransport_ = "start";
-            else if (status == 0xFC) clockTransport_ = "stop";
-        };
-        const auto now = session.link.clock().micros();
-        if (!clockRunning_) { session.transport.Suspend(now.count(), emit); return; }
-        constexpr auto quantum = MidiLinkTransport::kQuantum;
-        clockTicks_ += session.transport.Pump(now.count(), now.count() + kLookaheadNs / 1000,
-            state.isPlaying(), state.timeForIsPlaying().count(),
-            [&](std::int64_t at) { return state.beatAtTime(std::chrono::microseconds(at), quantum); },
-            [&](double beat) { return static_cast<std::int64_t>(state.timeAtBeat(beat, quantum).count()); },
-            [&] { return runtime->nextTickStartsPattern(); }, emit);
+        if (!runtime->mixxxIndex) {
+            clockTicks_ += PumpLink(*runtime, *runtime->engineLink, false, kLookaheadNs, clockBpm_, clockRunning_, clockTransport_);
+            return;
+        }
+        // Mixxx publishes to Link only: the generator stays off.
+        runtime->linkSession->publishMixxx();
+        clockBpm_ = runtime->linkSession->link.captureAppSessionState().tempo();
+        clockRunning_ = false;
         return;
     }
 #endif
@@ -1984,9 +2040,9 @@ MidiApplyResult MidiPatchbay::SetEngineClock(std::optional<double> bpm, const st
     if (configuration_.engineClockMode == "link" && !bpm && (transport == "start" || transport == "stop")) {
         // Local to the MIDI devices: the other Link participants are not started or stopped.
         std::lock_guard<std::mutex> clockLock(clockMutex_);
-        if (!runtime_ || !runtime_->linkSession || !clockRunning_)
+        if (!runtime_ || !runtime_->engineLink || !clockRunning_)
             return {false, "Connect another Link participant before starting MIDI devices"};
-        runtime_->linkSession->transport.Request(transport == "start");
+        runtime_->engineLink->Request(transport == "start");
         return {true, {}};
     }
 #endif
@@ -2026,6 +2082,21 @@ MidiApplyResult MidiPatchbay::SetEngineClock(std::optional<double> bpm, const st
     }
     clockThreadWake_.notify_all();
     return {true, {}};
+}
+
+MidiApplyResult MidiPatchbay::SetLinkClock(const std::string& transport) {
+    if (transport != "start" && transport != "stop") return {false, "The Link clock transport must be start or stop"};
+#ifdef TIMOX_MIDI_LINK
+    std::lock_guard<std::mutex> lock(controlMutex_);
+    if (!backend_) return {false, unavailableReason_};
+    std::lock_guard<std::mutex> clockLock(clockMutex_);
+    if (!runtime_ || !runtime_->linkBridge) return {false, "Route the Link clock to a MIDI output first"};
+    if (!runtime_->linkBridge->running) return {false, "Connect another Link participant before starting MIDI devices"};
+    runtime_->linkBridge->transport.Request(transport == "start");
+    return {true, {}};
+#else
+    return {false, "Ableton Link is not available in this engine"};
+#endif
 }
 
 MidiApplyResult MidiPatchbay::BeginMidiClockLearn(const std::string& slot, const std::string& portId) {
@@ -2142,6 +2213,14 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot(const std::map<std::string, std::uin
         clock.source = true;
         clock.online = clock.open = true;
         snapshot.ports.push_back(std::move(clock));
+#ifdef TIMOX_MIDI_LINK
+        MidiPortStatus link;
+        link.id = kLinkClockPort;
+        link.name = "Link clock";
+        link.kind = "linkClock";
+        link.source = link.online = link.open = true;
+        snapshot.ports.push_back(std::move(link));
+#endif
     }
     for (const auto& port : configuration_.virtualPorts) {
         MidiPortStatus status;
@@ -2286,11 +2365,22 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot(const std::map<std::string, std::uin
         externalClockBpm_.load(std::memory_order_relaxed) >= 20.0 &&
         lastExternalTick != 0 && now - lastExternalTick <= kClockTimeoutNs;
 #ifdef TIMOX_MIDI_LINK
-    if (runtime_ && runtime_->linkSession) {
+    auto& link = snapshot.linkClock.emplace();
+    if (runtime_ && runtime_->linkBridge) {
+        const auto& bridge = *runtime_->linkBridge;
+        link.enabled = true;
+        link.peers = runtime_->linkSession->link.numPeers();
+        link.running = bridge.running;
+        link.bpm = bridge.bpm;
+        link.ticks = bridge.ticks;
+        link.transport = bridge.lastTransport;
+        link.startPending = bridge.running && bridge.transport.pending();
+    }
+    if (runtime_ && runtime_->engineLink) {
         snapshot.engineClock.linkPeers = runtime_->linkSession->link.numPeers();
         snapshot.engineClock.waitingForReferenceClock = false;
         snapshot.engineClock.locked = snapshot.engineClock.linkPeers > 0;
-        snapshot.engineClock.startPending = snapshot.engineClock.locked && runtime_->linkSession->transport.pending();
+        snapshot.engineClock.startPending = snapshot.engineClock.locked && runtime_->engineLink->pending();
     }
 #endif
     if (mixxxClock(configuration_.engineClockMode)) {
@@ -2311,6 +2401,13 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot(const std::map<std::string, std::uin
         clock.clockRunning = snapshot.engineClock.running && !snapshot.engineClock.waitingForReferenceClock;
         clock.clockBpm = clock.clockRunning ? snapshot.engineClock.bpm : 0;
         clock.transport = snapshot.engineClock.transport;
+        if (snapshot.linkClock) {
+            auto& link = snapshot.ports[1];
+            link.clockTicks = snapshot.linkClock->ticks;
+            link.clockRunning = snapshot.linkClock->running;
+            link.clockBpm = link.clockRunning ? snapshot.linkClock->bpm : 0;
+            link.transport = snapshot.linkClock->transport;
+        }
     }
 
     std::shared_ptr<const Runtime> runtime;

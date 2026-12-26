@@ -98,6 +98,10 @@ If the panel is missing, tick **Preferences → Global Settings → Show Global 
   - **Apps that do not share Start/Stop**: right-click **MIDI clock**, then **Start devices on the next bar**. **Restart** realigns a device with the bar and **Stop devices** stops it. Other Link apps are neither started nor stopped.
   - **Bar**: always four beats. The downbeat must be right in the source app. In DJ software, check the track's beat grid.
   - **Existing routes**: they only pass F8. Add **Start** and **Stop** in their properties.
+- **Link clock** is a second clock, always driven by Link. It runs alongside any **Clock out** source. One device can follow Link while another follows the internal clock.
+  - **Enable**: in the **Clock** view, drag a cable from the **Link clock** block to a device. TimoxVasio then joins the Link session. It leaves when no connection starts from this block, unless **Clock out** also uses Link.
+  - **Start or stop devices**: same rules and commands as above, by right-clicking **Link clock**.
+  - **One clock per device**: do not connect **Clock out** and **Link clock** to the same output.
 - **External MIDI Clock (F8)** follows the selected input. Choose TimoxVasio if Traktor sends ticks there. To forward those ticks directly, select that input in **Detect MIDI clocks…**.
 - **Internal** uses the manual tempo. The audio reference paces the generator.
 
