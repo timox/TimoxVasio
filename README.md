@@ -59,6 +59,8 @@ Pour d'obscures raisons, je voulais envoyer le son de Mixxx et de Renoise dans S
 
 ## Projets associés
 
+![Écosystème TimoxVasio : SC-DSP alimente SC-VST et SCMixer, SCMixer-Builder compile une application autonome, TimoxVasio relie les logiciels, la carte son, Windows et Linux](docs/images/timoxvasio-ecosysteme-fr.svg)
+
 | Besoin | Projet | Prérequis |
 |---|---|---|
 | Mixer plusieurs applications et traiter leurs pistes | [SCMixer](https://github.com/timox/SCMixer) · [0.2.44](https://github.com/timox/SCMixer/releases/tag/v0.2.44-windows-linux) | TimoxVasio ≥ 1.3.5, Node.js ≥ 22. SuperCollider inclus. |

@@ -59,6 +59,8 @@ For obscure reasons, I wanted to send audio from Mixxx and Renoise into SuperCol
 
 ## Related projects
 
+![TimoxVasio ecosystem: SC-DSP feeds SC-VST and SCMixer, SCMixer-Builder compiles a standalone app, TimoxVasio connects software, the sound card, Windows and Linux](docs/images/timoxvasio-ecosysteme-en.svg)
+
 | Goal | Project | Requirements |
 |---|---|---|
 | Mix several applications and process their tracks | [SCMixer](https://github.com/timox/SCMixer) · [0.2.44](https://github.com/timox/SCMixer/releases/tag/v0.2.44-windows-linux) | TimoxVasio ≥ 1.3.5, Node.js ≥ 22. SuperCollider bundled. |
