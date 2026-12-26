@@ -811,6 +811,7 @@ class MidiPatchbay::BackendSink final : public MidiOutputSink {
 public:
     bool direct = true;
     bool finalStop = false;
+    bool synchronizedOnly = false;
     std::optional<std::uint64_t> generation;
     std::shared_ptr<std::atomic<std::uint64_t>> corrected;
     const Runtime* runtime_ = nullptr;
@@ -839,6 +840,7 @@ public:
         const auto cookie = targets_[destinationIndex].cookie;
         auto deadline = atHostNs_;
         const bool synchronized = !bridgePorts_ || (destinationIndex < bridgePorts_->size() && (*bridgePorts_)[destinationIndex]);
+        if (synchronizedOnly && !synchronized) return false;
         // An immediate Stop must still reach a synchronized output after ASIO disappears.
         if (bridgePorts_ && synchronized && !event_ && midi_ump::Category(message[0]) != midi_ump::Stop) return false;
         if (event_ && synchronized) {
@@ -1736,13 +1738,15 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
     if (runtime.bridgeEnabled && alias != runtime.bridgeSources.end()) sendTick(alias->second);
 }
 
-void MidiPatchbay::EmitEngineClock(const Runtime& runtime, std::uint32_t word, std::int64_t atHostNs, bool finalStop, bool link) noexcept {
+void MidiPatchbay::EmitEngineClock(const Runtime& runtime, std::uint32_t word, std::int64_t atHostNs, bool finalStop, bool link,
+                                    bool synchronizedOnly) noexcept {
     const auto steady = steadyNs_();
     const auto mapping = timebase_->Current();
     const FrameEvent event{std::round(mapping.CardSeconds(atHostNs > 0 ? atHostNs : steady) * mapping.nominalRate), mapping.generation};
     BackendSink sink(*backend_, runtime.targets, steady, unixMs_(), atHostNs, timebase_,
         !finalStop && runtime.bridgeEnabled && mapping.referenceRunning ? &event : nullptr, &runtime.bridgePorts);
     sink.finalStop = finalStop;
+    sink.synchronizedOnly = synchronizedOnly;
     const auto port = link ? runtime.linkClockIndex : runtime.engineClockIndex;
     sink.measure(runtime, word, port, steadyNs_);
     runtime.graph->Process(port, &word, 1, sink);
@@ -1780,11 +1784,14 @@ std::uint64_t MidiPatchbay::PumpLink(const Runtime& runtime, MidiLinkTransport& 
     running = session.numPeers() > 0;
     // Windows Link, steady_clock and MIDI Services all use QPC, so Link times
     // go straight to the MIDI timestamp queue.
-    const auto emit = [&](std::uint8_t status, std::int64_t atUs) {
-        EmitEngineClock(runtime, 0x10000000u | std::uint32_t{status} << 16, atUs * 1000, false, link);
+    const auto emit = [&](std::uint8_t status, std::int64_t atUs, bool rejoin) {
+        EmitEngineClock(runtime, 0x10000000u | std::uint32_t{status} << 16, atUs * 1000, false, link, rejoin);
+        if (rejoin) return;
         if (status == 0xFA) lastTransport = "start";
         else if (status == 0xFC) lastTransport = "stop";
     };
+    const auto reference = timebase_->Current();
+    transport.SetReference(reference.referenceRunning ? std::optional<std::uint64_t>(reference.generation) : std::nullopt);
     const auto now = session.clock().micros().count();
     if (!running) { transport.Suspend(now, emit); return 0; }
     constexpr auto quantum = MidiLinkTransport::kQuantum;

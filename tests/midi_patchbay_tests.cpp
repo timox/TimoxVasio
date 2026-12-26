@@ -1132,7 +1132,7 @@ bool testExternalClockKeepsThePhase() {
 
 // A simulated shared session: one position, moved by tempo or phase changes.
 struct LinkBench {
-    struct Sent { int status; std::int64_t at; };
+    struct Sent { int status; std::int64_t at; bool rejoin = false; };
     MidiLinkTransport transport;
     std::int64_t now = 1'000'000, origin = 1'000'000, playingSince = 0;
     double originBeat = 1.5, bpm = 120;
@@ -1145,7 +1145,7 @@ struct LinkBench {
     void pump() {
         transport.Pump(now, now + 20'000, playing, playingSince,
             [&](std::int64_t at) { return beatAt(at); }, [&](double beat) { return timeAt(beat); }, [] { return false; },
-            [&](std::uint8_t status, std::int64_t at) { sent.push_back({status, at ? at : now}); });
+            [&](std::uint8_t status, std::int64_t at, bool rejoin) { sent.push_back({status, at ? at : now, rejoin}); });
     }
     void run(std::int64_t us) { for (const auto end = now + us; now < end; now += 2'000) pump(); }
     void play(bool value) { playing = value; playingSince = now; }
@@ -1194,6 +1194,42 @@ bool testLinkTransportStartsOnTheBar() {
     return true;
 }
 
+bool testLinkTransportAtExtremeTempos() {
+    for (const double bpm : {20.0, 760.0, 999.0}) {
+        LinkBench s;
+        s.bpm = bpm;
+        s.transport.Request(true);
+        s.run(20'000'000);
+        CHECK(std::abs(s.count(0xF8) - bpm * 8) <= 10 && s.count(0xFA) == 1 && s.count(0xFC) == 0 && s.ordered());
+        // Slowing down leaves the queue further ahead than the new tempo needs.
+        s.move(0); s.bpm = 100; s.run(3'000'000);
+        CHECK(s.count(0xFA) == 1 && s.ordered());
+    }
+    return true;
+}
+
+bool testLinkTransportRejoinsWithAudio() {
+    LinkBench s;
+    const auto rejoins = [&] { return std::count_if(s.sent.begin(), s.sent.end(), [](const LinkBench::Sent& e) { return e.rejoin; }); };
+    s.transport.SetReference(7);  // nothing to rejoin before Start
+    s.run(500'000);
+    s.transport.SetReference(std::nullopt);
+    s.transport.Request(true);
+    s.run(3'000'000);
+    CHECK(s.count(0xFA) == 1 && rejoins() == 0);
+    s.transport.SetReference(8);
+    s.run(3'000'000);
+    s.transport.SetReference(8);
+    s.run(3'000'000);
+    // One Stop and one Start on the bar, for synchronized outputs only.
+    CHECK(rejoins() == 2 && s.count(0xFA) == 2 && s.count(0xFC) == 1 && s.startBeat() < 0.001 && s.ordered());
+    s.transport.SetReference(9);
+    s.transport.Request(false);  // stopped before the bar: nobody rejoins
+    s.run(3'000'000);
+    CHECK(rejoins() == 2 && s.count(0xFA) == 2 && s.count(0xFC) == 2);
+    return true;
+}
+
 bool testLinkTransportKeepsTheBar() {
     LinkBench s;
     s.transport.Request(true);  // for participants that do not share Start and Stop
@@ -1222,7 +1258,7 @@ bool testLinkTransportKeepsTheBar() {
     CHECK(s.count(0xFC) == 2 && s.count(0xFA) == 2 && s.startBeat() < 0.001);
 
     // Losing every participant stops the devices, and they return on a bar.
-    const auto emit = [&](std::uint8_t status, std::int64_t at) { s.sent.push_back({status, at ? at : s.now}); };
+    const auto emit = [&](std::uint8_t status, std::int64_t at, bool) { s.sent.push_back({status, at ? at : s.now}); };
     s.transport.Suspend(s.now, emit);
     s.transport.Suspend(s.now, emit);
     CHECK(s.count(0xFC) == 3 && !s.transport.started());
@@ -2051,6 +2087,8 @@ int main(int argc, char** argv) {
     ok &= testMixxxClock("mixxx", false, true);
     ok &= testLinkTransportStartsOnTheBar();
     ok &= testLinkTransportKeepsTheBar();
+    ok &= testLinkTransportAtExtremeTempos();
+    ok &= testLinkTransportRejoinsWithAudio();
 #ifdef TIMOX_TEST_MIDI_LINK
     ok &= testMixxxClock("mixxx-sync");
     ok &= testMixxxClock("mixxx-sync", false, true);

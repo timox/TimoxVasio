@@ -303,7 +303,8 @@ private:
     void OnReceive(std::uint64_t cookie, const std::uint32_t* words, std::size_t count, std::int64_t hostNs) noexcept;
     void Route(const Runtime& runtime, std::uint64_t cookie, const std::uint32_t* words, std::size_t count,
         std::int64_t hostNs) noexcept;
-    void EmitEngineClock(const Runtime& runtime, std::uint32_t word, std::int64_t atHostNs, bool finalStop = false, bool link = false) noexcept;
+    void EmitEngineClock(const Runtime& runtime, std::uint32_t word, std::int64_t atHostNs, bool finalStop = false, bool link = false,
+        bool synchronizedOnly = false) noexcept;
     void EmitFinalStop() noexcept;
     void EmitLinkFinalStop() noexcept;
     std::uint64_t PumpLink(const Runtime& runtime, MidiLinkTransport& transport, bool link, std::int64_t lookaheadNs,
