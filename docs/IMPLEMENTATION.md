@@ -8,8 +8,8 @@ Cette page décrit les composants, le transport audio, l’horloge et le graphe,
 
 | Partie | Fichier | Rôle | Livraison |
 |---|---|---|---|
-| **Pilote virtuel ASIO** (1.2.9) | `TimoxVasio.dll` | Apparaît comme un périphérique ASIO nommé **TimoxVasio** dans chaque application 64 bits. Ne produit pas de son lui-même : il transmet les blocs audio au moteur. | Setup, ou ZIP pour une installation manuelle |
-| **Moteur audio** (1.16.4) | `TimoxVirtualAsioEngine.exe` | Le cœur. Ouvre la sortie réelle (pilote ASIO de la carte, ou sortie Windows via WASAPI), donne l’horloge, applique le graphe de routage, enregistre les profils et sert l’API. | Setup |
+| **Pilote virtuel ASIO** (1.2.10) | `TimoxVasio.dll` | Apparaît comme un périphérique ASIO nommé **TimoxVasio** dans chaque application 64 bits. Ne produit pas de son lui-même : il transmet les blocs audio au moteur. | Setup, ou ZIP pour une installation manuelle |
+| **Moteur audio** (1.17.2) | `TimoxVirtualAsioEngine.exe` | Le cœur. Ouvre la sortie réelle (pilote ASIO de la carte, ou sortie Windows via WASAPI), donne l’horloge, applique le graphe de routage, enregistre les profils et sert l’API. | Setup |
 | **Interface de contrôle** | Timox VASIO Control | Application de bureau : choix de la sortie, graphe des câbles, mesures, diagnostic. Elle lance le moteur et ne communique avec lui que par l’API. | Setup |
 | **API locale 2.0** | — | REST et WebSocket sur `127.0.0.1`. Tout ce que fait l’interface, un script peut le faire. | Intégrée au moteur |
 | **SDK C++17 1.4.0 et TimoxConsole** | `TimoxConsole.exe`, sources | Piloter le moteur depuis un programme, ou échanger du son avec lui sans passer par ASIO. TimoxConsole est un assistant en ligne de commande. | Option de Setup, ou ZIP séparé |
@@ -23,7 +23,7 @@ Le moteur fonctionne aussi sans les modules facultatifs. Le [prototype de pilote
 
 Le moteur et le pilote sont écrits en C++17 pour Windows x64. L’interface est une application Electron et React.
 
-**Pilote virtuel.** `TimoxVasio.dll` est un serveur COM chargé dans le processus de l’application. Il implémente l’interface `IASIO` du SDK ASIO de Steinberg. L’installateur l’enregistre comme pilote ASIO depuis `C:\Program Files\Steinberg\VirtualASIO\1.2.9\`. Ce dossier versionné permet d’installer un pilote d’un autre numéro pendant qu’une application garde l’ancienne DLL ouverte.
+**Pilote virtuel.** `TimoxVasio.dll` est un serveur COM chargé dans le processus de l’application. Il implémente l’interface `IASIO` du SDK ASIO de Steinberg. L’installateur l’enregistre comme pilote ASIO depuis `C:\Program Files\Steinberg\VirtualASIO\1.2.10\`. Ce dossier versionné permet d’installer un pilote d’un autre numéro pendant qu’une application garde l’ancienne DLL ouverte.
 
 **Attachement au moteur.** À `init()`, la DLL crée une zone de mémoire partagée nommée d’après le PID de l’application (`Local\VASIO-…`) et attend le moteur. Le moteur y écrit le nombre de canaux à annoncer, puis lève le drapeau `engineAttached`. Le moteur prend d’abord les nombres appliqués à ce processus, puis ceux mémorisés pour le nom de l’exécutable, enfin le réglage global `defaultClientChannels` (8/8 par défaut). À `createBuffers()`, la DLL vérifie les canaux demandés (bornes, doublons) et publie au moteur les canaux réellement ouverts.
 
@@ -51,7 +51,7 @@ Chaque mécanisme correspond à du code précis. Le tableau indique où il se tr
 
 | Mécanisme | Code | État |
 |---|---|---|
-| Pilote virtuel ASIO | [`src/vasio_driver.cpp`](../src/vasio_driver.cpp), [`src/vasio_driver_factory.cpp`](../src/vasio_driver_factory.cpp) | Livré (1.2.9). Testé avec Ableton Live, Renoise et Mixxx. Le test de reconfiguration à chaud de `vasio-probe` n’a pas été rejoué depuis la 1.2.1. |
+| Pilote virtuel ASIO | [`src/vasio_driver.cpp`](../src/vasio_driver.cpp), [`src/vasio_driver_factory.cpp`](../src/vasio_driver_factory.cpp) | Livré (1.2.10). Testé avec Ableton Live, Renoise et Mixxx en 1.2.9. Le test de reconfiguration à chaud de `vasio-probe` n’a pas été rejoué depuis la 1.2.1. |
 | Mémoire partagée entre DLL et moteur | [`src/audio_transport.cpp`](../src/audio_transport.cpp), [`src/spsc_audio_ring.h`](../src/spsc_audio_ring.h) | Livré, transport v10. Une zone par processus client. |
 | Ouverture du pilote ASIO de la carte | [`src/physical_asio_host.cpp`](../src/physical_asio_host.cpp), [`src/asio_host.cpp`](../src/asio_host.cpp) | Livré. Validé sur la SSL 12 uniquement. |
 | Graphe de routage | [`src/routing_graph.cpp`](../src/routing_graph.cpp), [`src/audio_routing_runtime.cpp`](../src/audio_routing_runtime.cpp), [`src/graph_loops.h`](../src/graph_loops.h) | Livré. Les câbles s’appliquent à chaud, les boucles sont détectées. |

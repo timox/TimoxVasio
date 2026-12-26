@@ -6,7 +6,13 @@ Pour choisir la sortie, consultez le [guide des fonctions](FONCTIONS.md). Le [sc
 
 ## Objectif
 
-Le pilote virtuel ASIO 1.2.9 présente des canaux aux applications Windows x64. Le moteur 1.16.4 transporte les blocs audio et les route vers les autres clients et les périphériques. Un pilote ASIO physique peut imposer sa fréquence et sa taille de bloc au graphe. Un pont WASAPI principal peut aussi assurer la lecture et fournir l’horloge. Une seule source cadence le graphe à la fois.
+Le pilote virtuel ASIO 1.2.10 présente des canaux aux applications Windows x64. Le moteur 1.17.2 transporte les blocs audio et les route vers les autres clients et les périphériques. Un pilote ASIO physique peut imposer sa fréquence et sa taille de bloc au graphe. Un pont WASAPI principal peut aussi assurer la lecture et fournir l’horloge. Une seule source cadence le graphe à la fois.
+
+## Écosystème
+
+TimoxVasio fait partie d’un ensemble de projets audio. SCMixer et TimoxVasio SC FX échangent du son avec le moteur. SC-DSP et SCMixer-Builder interviennent avant l’exécution et ne traitent aucun flux de TimoxVasio.
+
+![Écosystème TimoxVasio : SC-DSP alimente SC-VST et SCMixer, SCMixer-Builder compile une application autonome, TimoxVasio relie les logiciels, la carte son, Windows et Linux](images/timoxvasio-ecosysteme-fr.svg)
 
 ## Vue d'ensemble
 
