@@ -1,6 +1,6 @@
 import React from 'react';
 import { Handle, Position } from '@xyflow/react';
-import { ENGINE_CLOCK_PORT, LINK_CLOCK_PORT, clockStateLabel, formatBpm, formatEndpointSummary, isActive, midiClockApps, TIMOX_PORT, midiEndpointBadge, portObservation } from './midi-model';
+import { ENGINE_CLOCK_PORT, LINK_CLOCK_PORT, LINK_MIXXX_PORT, clockStateLabel, formatBpm, formatEndpointSummary, isActive, midiClockApps, TIMOX_PORT, midiEndpointBadge, portObservation } from './midi-model';
 
 export const outHandle = portId => `out:${portId}`;
 export const inHandle = portId => `in:${portId}`;
@@ -102,37 +102,46 @@ export function externalClockStatus(clock, input) {
 }
 
 // Follows the Link session on its own, whatever drives the generator.
-export function MidiLinkNode({ clock, destinations, stale }) {
+export const LINK_INPUT = 'link-lead-input';
+export function MidiLinkNode({ clock, destinations, stale, enhanced, lead }) {
     const sending = !stale && clock.running;
     return <div className="patchbay-interface midi-node midi-clock-node" role="group" aria-label="Link clock"
         data-node-id={LINK_NODE} style={{ '--block-tint': 'var(--routing-midi-clock)' }}>
         <div className="patchbay-interface-title midi-node-heading">
             <span className="routing-type-badge">Link</span><strong>Link clock</strong>
         </div>
+        {enhanced && <div className="patchbay-port destination">
+            <Handle type="target" id={LINK_INPUT} position={Position.Left} className="patchbay-flow-handle midi-handle" />
+            <span className="midi-port-name">{lead ? 'F8 in · Link Lead' : 'F8 in'}</span>
+        </div>}
         <div className="patchbay-node-ports single-column">
             <div className="patchbay-node-outputs">
-                <span className="patchbay-port-heading">Link → MIDI</span>
+                <span className="patchbay-port-heading">{enhanced ? 'Outputs' : 'Link → MIDI'}</span>
                 <ul className="patchbay-port-group"><li className="patchbay-port source">
-                    <span aria-hidden="true">→</span><span className="midi-port-name">Clock out</span>
+                    <span aria-hidden="true">→</span><span className="midi-port-name">{enhanced ? 'MIDI Clock' : 'Clock out'}</span>
                     <span className="midi-clock-badge">{sending ? formatBpm(clock) + ' BPM' : '—'}</span>
                     <Handle type="source" id={outHandle(LINK_CLOCK_PORT)} position={Position.Right} className="patchbay-flow-handle midi-handle" />
-                </li></ul>
+                </li>
+                {enhanced && <li className="patchbay-port source">
+                    <span aria-hidden="true">→</span><span className="midi-port-name">Mixxx · BPM + phase</span>
+                    <Handle type="source" id={outHandle(LINK_MIXXX_PORT)} position={Position.Right} className="patchbay-flow-handle midi-handle" />
+                </li>}</ul>
             </div>
         </div>
         <div className="midi-engine-clock-body">
             {!stale && clock.enabled && <span>{[clock.transport && 'Transport · ' + clock.transport, 'Link peers: ' + clock.peers].filter(Boolean).join(' · ')}</span>}
             <strong className="midi-engine-clock-state">{stale ? 'Last known state' : !clock.enabled ? 'Off · no output'
-                : !clock.running ? 'No Link peers' : clock.startPending ? 'Start on the next bar' : 'Running'}</strong>
+                : !clock.running && lead ? 'Waiting for MIDI Start and ticks' : !clock.running ? 'No Link peers' : clock.startPending ? 'Start on the next bar' : 'Running'}</strong>
         </div>
-        <div className="midi-node-summary">{destinations.length ? '→ ' + destinations.join(', ') : 'Drag Clock out to a device input'}</div>
-        {clock.enabled && <div className="midi-node-summary">Right-click to start devices on the bar</div>}
+        {!enhanced && <div className="midi-node-summary">{destinations.length ? '→ ' + destinations.join(', ') : 'Drag Clock out to a device input'}</div>}
+        {!enhanced && clock.enabled && <div className="midi-node-summary">Right-click to start devices on the bar</div>}
     </div>;
 }
 
 export function MidiClockNode({ clock, input, name, destinations, stale }) {
     const internal = !clock.mode || clock.mode === 'manual';
     const light = ['mixxx', 'mixxx-sync', 'mixxx-link'].includes(clock.mode);
-    const external = clock.mode === 'midi-clock';
+    const external = ['midi-clock', 'link-lead'].includes(clock.mode);
     const hasInput = external || light || clock.mode === 'midi-learn';
     const sending = !stale && clock.running && !clock.waitingForReferenceClock && clock.mode !== 'mixxx-link';
     const state = stale ? 'Last known state' : clock.mode === 'mixxx-link' ? (clock.linkPeers ? 'Link only · Generator off' : 'No Link peers')

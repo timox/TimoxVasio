@@ -258,11 +258,11 @@
           "description": "Started, but the reference clock is not running: no tick is sent until it runs again."
         },
         "mode": {
-          "enum": ["manual", "midi-clock", "midi-learn", "link", "mixxx", "mixxx-sync", "mixxx-link"]
+          "enum": ["manual", "midi-clock", "midi-learn", "link", "link-lead", "mixxx", "mixxx-sync", "mixxx-link"]
         },
         "source": {
           "type": ["string", "null"],
-          "description": "Selected input port in midi-clock, mixxx, mixxx-sync or mixxx-link mode."
+          "description": "Selected input port in midi-clock, link-lead, mixxx, mixxx-sync or mixxx-link mode."
         },
         "ratio": {"enum": [0.5, 1, 2], "description": "Generated tempo divided by the tempo received in midi-clock mode."},
         "linkPeers": {"type": "integer", "minimum": 0},
@@ -276,7 +276,7 @@
     "midiLinkClock": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Ableton Link to MIDI Clock, independent of the engine clock. It joins the Link session while an enabled route starts from midi:clock:link. Absent when the engine has no Link support.",
+      "description": "Ableton Link to MIDI Clock, independent of the engine clock. Active for Link Lead or a route from midi:clock:link or midi:clock:link-mixxx. Absent when the engine has no Link support.",
       "required": ["enabled", "running", "startPending", "bpm", "peers", "ticks", "transport"],
       "properties": {
         "enabled": {"type": "boolean", "description": "An enabled route uses the Link clock."},
@@ -485,7 +485,7 @@
               "default": 120
             },
             "mode": {
-              "enum": ["manual", "midi-clock", "midi-learn", "link", "mixxx", "mixxx-sync", "mixxx-link"],
+              "enum": ["manual", "midi-clock", "midi-learn", "link", "link-lead", "mixxx", "mixxx-sync", "mixxx-link"],
               "default": "manual"
             },
             "source": {
@@ -547,7 +547,7 @@
             "engineClock",
             "linkClock"
           ],
-          "description": "engineClock is midi:clock:engine. linkClock is midi:clock:link, Ableton Link converted to MIDI Clock independently of the engine clock. bridge is midi:bridge:<binding id>, an internal representation of the ordinary port identified by endpointId, not a new Windows MIDI endpoint."
+          "description": "engineClock is midi:clock:engine. linkClock covers midi:clock:link-mixxx (CC 20–24, channel 16) and midi:clock:link, Ableton Link converted to MIDI Clock independently of the engine clock. bridge is midi:bridge:<binding id>, an internal representation of the ordinary port identified by endpointId, not a new Windows MIDI endpoint."
         },
         "endpointId": {
           "type": [

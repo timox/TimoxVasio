@@ -353,3 +353,30 @@ Dans **MIDI ports and groups…** ou sur l’écran d’erreur MIDI, **Restart M
 TimoxVasio arrête son module puis demande à Windows de redémarrer MidiSrv. Si l’arrêt reste en attente pendant dix secondes, une seconde confirmation autorise la fermeture forcée par `taskkill.exe`, même si l’arrêt était déjà en cours. TimoxVasio vérifie le PID, la session système et le chemin de MidiSrv.exe avant et après confirmation. Par défaut, la réponse est non. Si le processus est partagé, a changé ou ne peut pas être vérifié, aucune fermeture forcée n’est proposée.
 
 Vérifiez ensuite le périphérique virtuel et les routes dans la carte. Il peut être nécessaire de rouvrir les ports dans les autres applications. En cas de récidive, exportez les journaux dans **Diagnostic** et vérifiez les mises à jour Windows et le [suivi Microsoft MIDI](https://github.com/microsoft/MIDI/issues/1047). Cette opération de dépannage reste manuelle.
+
+## Link Lead et suivi Mixxx
+
+Dans **MIDI → Clock**, lire le graphe de gauche à droite. Les sources sont à gauche, le bloc Link au centre, les destinations à droite. Les réglages de source sont enregistrés avec le routage. Garder des groupes séparés pour l’envoi et le retour. Ne jamais renvoyer le signal sur la platine qui l’émet.
+
+### Publier une horloge MIDI sur le réseau
+
+1. Dans Mixxx, activer **Mixette MIDI Clock** sur un groupe dédié. Utiliser une seule platine leader avec grille analysée. Pour une autre source MIDI, activer Start et Clock.
+2. Relier la source à **F8 in** du bloc Link et choisir **Use as Link Lead…**, ou faire un clic droit sur le bloc puis **Link Lead…**. Sélectionner l’entrée et enregistrer. Démarrer ensuite la source.
+3. Activer Link dans les autres applications du réseau local. Le partage de transport dépend de leur réglage Start Stop Sync. Un appareil MIDI seul peut aussi utiliser la sortie locale sans autre pair Link.
+4. Pour arrêter de publier, choisir une autre source dans **Clock source…**. Le bloc Link reste en écoute si une sortie Link est câblée.
+
+L’entrée accepte Start (FA), Continue (FB), Clock (F8) et Stop (FC). La publication commence après huit ticks exploitables et s’arrête après une seconde sans horloge. La première impulsion après départ sert d’origine à un cycle de quatre temps. Le premier temps réel de la mesure et la position du morceau ne sont pas transmis par Mixette. Un Continue réarme la mesure locale. Le calcul ajuste jusqu’à 48 horodatages et réévalue la phase tous les 12 ticks. Le tempo est lissé en régime stable. Le seuil de recalage est de 0,005 temps. Une autre source qui impose sa phase sur Link peut entrer en conflit. Seul le générateur MIDI traditionnel nécessite encore une référence audio pour ses ticks.
+
+### Link vers une boîte à rythmes
+
+Relier **MIDI Clock** du bloc Link au port de la machine, par exemple une TD-3. Choisir **Route clock to device…** et inclure Start et Stop. Sur la machine, sélectionner l’horloge externe USB ou DIN. Retirer toute route F8 parallèle. Les anciennes routes peuvent filtrer le transport. Le démarrage attend la prochaine mesure de quatre temps. Pour une application sans partage du transport, utiliser le menu du bloc Link quand une sortie MIDI Clock est raccordée.
+
+### Link vers Mixxx
+
+Relier **Mixxx · BPM + phase** au groupe de retour et choisir **Send tempo and phase**. Dans Mixxx, activer **Mixette Link Follow** sur ce groupe. Désactiver SYNC sur la platine suivie et lancer la lecture manuellement. Sans platine leader locale, il faut au moins un autre participant Link. Utiliser une seule direction pour une même platine.
+
+### API
+
+Pour publier, envoyer à `PUT /api/v1/midi/clock` un objet tel que `{"source":"link-lead:midi:port:1:timox-bridge"}`. Pour revenir à la source interne, envoyer `{"source":""}`. Les sorties indépendantes du graphe sont `midi:clock:link` (F8 et transport) et `midi:clock:link-mixxx` (CC canal 16). Cette dernière envoie toutes les 40 ms environ les CC 20 à 22 pour le BPM en centièmes puis 23 et 24 pour la phase de noire sur 14 bits, poids fort en premier. Ces messages sont réservés au mapping. Les supprimer des routes destinées aux synthés.
+
+Avant retour à une ancienne version, supprimer les routes Link vers Mixxx et quitter Link Lead.

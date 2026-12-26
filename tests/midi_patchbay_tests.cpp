@@ -1274,6 +1274,102 @@ bool testLinkTransportKeepsTheBar() {
 }
 
 #ifdef TIMOX_TEST_MIDI_LINK
+bool testLinkMixxxAudioSync() {
+    SimulatedCard card;
+    card.actual = card.nominal;
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    MidiPatchbay bay(std::make_unique<FakeBackend>(state), tempStore("link-mixxx-sync.json"));
+    bay.SetTimeSourcesForTesting(fakeSteadyNs, fakeUnixMs);
+    bay.SetTimebaseForTesting(&card.timebase);
+    CHECK(bay.Start().success);
+    MidiPatchbayConfiguration config;
+    config.engineClockMode = "link-lead";
+    config.engineClockSource = "midi:port:1:usb-keys";
+    config.bridge.enabled = true;
+    config.bridge.ports = {{"synth", "Synth", "midi:port:1:usb-synth"}};
+    config.routes = {{"direct", "midi:clock:link-mixxx", "midi:port:1:usb-synth"},
+                     {"sync", "midi:clock:link-mixxx", "midi:bridge:synth"}};
+    CHECK(bay.Apply(config).success);
+    const auto keys = cookieOf(state, "usb-keys");
+    const std::uint32_t start = 0x10FA0000, tick = 0x10F80000;
+    state.handler(keys, &start, 1, 0);
+    for (int i = 0; i < 24; ++i) {
+        gSteadyNs += 20'000'000;
+        state.handler(keys, &tick, 1, 0);
+    }
+    for (const double rate : {48000., 44100.}) {
+        // Just over half a sample past the frame boundary, so rounding schedules ahead.
+        card.nominal = card.actual = rate;
+        card.Begin(gSteadyNs);
+        gSteadyNs += 50'013'000;
+        card.Advance(gSteadyNs);
+        state.sentAt.clear();
+        bay.PumpClock(gSteadyNs);
+        const auto mapping = card.timebase.Current();
+        const auto at = mapping.HostNs(std::round(mapping.CardSeconds(gSteadyNs) * rate) / rate);
+        CHECK(at > gSteadyNs && bay.Snapshot().routes[1].active);
+        CHECK(state.sentAt.size() == 10);
+        CHECK(std::count(state.sentAt.begin(), state.sentAt.end(), 0) == 5);
+        CHECK(std::count(state.sentAt.begin(), state.sentAt.end(), at) == 5);
+        card.timebase.End();
+        gSteadyNs += 50'000'000;
+        state.sentAt.clear();
+        bay.PumpClock(gSteadyNs);
+        CHECK(!bay.Snapshot().routes[1].active);
+        CHECK(state.sentAt.size() == 5 && std::count(state.sentAt.begin(), state.sentAt.end(), 0) == 5);
+    }
+    return true;
+}
+
+bool testLinkLead() {
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    MidiPatchbay bay(std::make_unique<FakeBackend>(state), tempStore("link-lead.json"));
+    bay.SetTimeSourcesForTesting(fakeSteadyNs, fakeUnixMs);
+    CHECK(bay.Start().success);
+    CHECK(bay.SetEngineClock({}, "", "link-lead:midi:port:1:usb-keys").success);
+    CHECK(!bay.SetEngineClock(88, "").success);
+    auto config = bay.Snapshot().configuration;
+    config.routes.push_back({"loop", "midi:clock:link", config.engineClockSource});
+    CHECK(!bay.Apply(config).success);
+    config.routes.clear();
+    config.routes.push_back({"to-mixxx", "midi:clock:link-mixxx", "midi:port:1:usb-synth"});
+    CHECK(bay.Apply(config).success);
+    const auto keys = cookieOf(state, "usb-keys");
+    const auto send = [&](std::uint32_t word) {
+        state.handler(keys, &word, 1, 0);
+        bay.PumpClock(gSteadyNs);
+    };
+    const auto run = [&](double bpm) {
+        const auto first = gSteadyNs + 50000000;
+        for (int i = 0; i < 144; ++i) {
+            gSteadyNs = first + std::llround(i * 2.5e9 / bpm) + (i * 1379 % 4001 - 2000) * 1000;
+            if (i != 72) send(0x10F80000);
+        }
+    };
+    run(120);
+    CHECK(!bay.Snapshot().engineClock.locked && state.sent.empty());
+    send(0x10FA0000);
+    run(128);
+    CHECK(bay.Snapshot().engineClock.locked);
+    CHECK(std::abs(bay.Snapshot().linkClock->bpm - 128.) < .25);
+    CHECK(state.sent.size() >= 5 && state.sent.size() % 5 == 0);
+    for (std::size_t i = 0; i < state.sent.size(); ++i)
+        CHECK((state.sent[i].second[0] & 0xFFFFFF00u) == 0x20BF1400u + ((i % 5) << 8));
+    run(140);
+    CHECK(std::abs(bay.Snapshot().linkClock->bpm - 140.) < .3);
+    send(0x10FC0000);
+    CHECK(!bay.Snapshot().engineClock.locked);
+    send(0x10FA0000);
+    run(120);
+    CHECK(bay.Snapshot().engineClock.locked);
+    gSteadyNs += 1100000000;
+    bay.PumpClock(gSteadyNs);
+    CHECK(!bay.Snapshot().engineClock.locked);
+    return true;
+}
+
 bool testIntegratedLinkModes() {
     FakeBackend::State state;
     state.endpoints = endpoints();
@@ -2092,6 +2188,8 @@ int main(int argc, char** argv) {
 #ifdef TIMOX_TEST_MIDI_LINK
     ok &= testMixxxClock("mixxx-sync");
     ok &= testMixxxClock("mixxx-sync", false, true);
+    ok &= testLinkMixxxAudioSync();
+    ok &= testLinkLead();
     ok &= testIntegratedLinkModes();
 #endif
     ok &= testMidiLearnCapturesMultipleClockSignals();
