@@ -49,7 +49,7 @@ The optional MIDI module publishes one bidirectional **TimoxVasio** device throu
 
 - To send from Live, select TimoxVasio as its MIDI output. Connect **From apps** to a device input.
 - To receive in Live, connect a controller output to **To apps**. Select TimoxVasio as Live’s MIDI input.
-- **MIDI endpoints** changes visibility only. **MIDI routing table…** lists all routes, including hidden ones. The map shows notes, controllers and other messages. Synchronization has its own **Clock** view.
+- **MIDI endpoints** changes visibility only. **MIDI routing table…** lists all routes, including hidden ones. The map shows notes, controllers and other messages. Synchronization has its own **Clock** view. Point at a block or cable to fade the other connections. **Auto-arrange** repositions blocks to reduce crossings.
 - A direct route works independently of audio. Enabling audio sync applies to new cables and resumes synchronized routes when the reference is running. Existing direct cables remain direct.
 
 To create a route without drawing a cable, open **MIDI routing table…**, choose **Source** and **Destination**, then **Route options…**, **Set message filter…** and **Save**. Hidden devices remain available in the table.

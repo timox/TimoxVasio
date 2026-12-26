@@ -36,6 +36,7 @@
 .midi-engine-clock-state { margin-inline-start: auto; }
 .midi-flow .react-flow__edge .react-flow__edge-path { stroke-width: var(--cable-width-saved); }
 .midi-flow .midi-route-active .react-flow__edge-path { stroke-width: var(--cable-width-active); }
+.midi-flow :is(.react-flow__edge, .routing-cable-label).subdued { opacity: var(--opacity-point-32); }
 .midi-flow .react-flow__edge.selected .react-flow__edge-path { stroke-width: var(--cable-width-selected); filter: drop-shadow(0 0 var(--length-3) var(--cable-halo)); }
 .midi-flow :is(.react-flow__node, .react-flow__edge):focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: var(--focus-offset); }
 .midi-context-menu { max-height: min(var(--routing-menu-height), calc(var(--length-100-vh) - var(--space-4))); }

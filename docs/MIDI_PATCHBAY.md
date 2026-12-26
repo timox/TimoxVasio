@@ -52,7 +52,7 @@ Le module MIDI optionnel publie un seul périphérique bidirectionnel **TimoxVas
 
 - Pour envoyer depuis Live, sélectionner TimoxVasio en sortie MIDI dans Live. Relier **From apps** à l’entrée de l’instrument.
 - Pour jouer dans Live, relier la sortie du contrôleur à **To apps**. Sélectionner TimoxVasio en entrée MIDI dans Live.
-- **MIDI endpoints** modifie uniquement la visibilité. **MIDI routing table…** donne accès à toutes les routes, même masquées. La carte montre les notes, contrôleurs et autres messages. L’horloge a sa propre vue, **Clock**.
+- **MIDI endpoints** modifie uniquement la visibilité. **MIDI routing table…** donne accès à toutes les routes, même masquées. La carte montre les notes, contrôleurs et autres messages. L’horloge a sa propre vue, **Clock**. Survolez un bloc ou un câble pour estomper les autres liaisons. **Auto-arrange** replace les blocs pour réduire les croisements.
 - Une route directe fonctionne indépendamment de l’audio. Activer la synchronisation audio l’applique aux nouveaux câbles et réactive les routes synchronisées quand la référence tourne. Les routes directes existantes restent directes.
 
 **MIDI routing table…** permet aussi de créer une route sans câble. Choisir **Source**, **Destination**, puis **Route options…**, **Set message filter…** et **Save**. Un port masqué sur la carte reste disponible dans la table.

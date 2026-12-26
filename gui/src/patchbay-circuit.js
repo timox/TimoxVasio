@@ -93,7 +93,7 @@ export const circuitPoints = ({ source, target, sourceX, sourceY, targetX, targe
 
 export const getCircuitPath = (geometry, nodes, lane) => circuitPathFrom(circuitPoints(geometry, nodes, lane));
 
-export const circuitPathFrom = points => {
+export const circuitPathFrom = (points, labelAt) => {
     if (!points || points.length < 2) return null;
     const cornerRadius = readThemeNumber('--circuit-corner-radius');
     let path = `M${points[0].x},${points[0].y}`;
@@ -114,5 +114,6 @@ export const circuitPathFrom = points => {
             path += ` L${inset(corner, before)} Q${corner.x},${corner.y} ${inset(corner, after)}`;
         } else path += ` L${corner.x},${corner.y}`;
     }
+    label = labelAt || label;
     return [path, label.x, label.y];
 };

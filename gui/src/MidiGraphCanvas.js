@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ReactFlow, Background, useNodesState, useReactFlow } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import RoutingEdge from './RoutingEdge';
@@ -8,6 +8,20 @@ const MidiFlowNode = ({ data }) => data.render();
 const nodeTypes = { midi: MidiFlowNode };
 const edgeTypes = { circuit: RoutingEdge };
 export const midiFitOptions = { padding: 0.15, maxZoom: 1 };
+
+// The block or cable under the pointer or the keyboard focus.
+const pointedAt = event => {
+    const element = event.target.closest?.('.react-flow__edge, .react-flow__node');
+    return element ? (element.classList.contains('react-flow__edge') ? 'edge:' : 'node:') + element.dataset.id : null;
+};
+
+// Fades every cable that does not belong to the pointed block or cable.
+export const emphasizeEdges = (edges, pointed) => {
+    const related = edge => pointed === 'edge:' + edge.id || pointed === 'node:' + edge.source || pointed === 'node:' + edge.target;
+    if (!pointed || !edges.some(related)) return edges;
+    return edges.map(edge => related(edge) ? { ...edge, zIndex: 2 }
+        : { ...edge, className: [edge.className, 'subdued'].filter(Boolean).join(' '), data: { ...edge.data, subdued: true } });
+};
 
 // Recenters when blocks appear or disappear (ports load after the first render).
 function MidiFitView({ viewKey }) {
@@ -35,11 +49,15 @@ export default function MidiGraphCanvas({ modelNodes, edges, layoutRevision, mon
             });
         });
     }, [modelNodes, setNodes, layoutRevision]);
-    return <CircuitTracks edges={edges}><ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} defaultEdgeOptions={{ zIndex: 1 }}
+    const [pointed, setPointed] = useState(null);
+    const shownEdges = useMemo(() => emphasizeEdges(edges, pointed), [edges, pointed]);
+    return <CircuitTracks edges={edges}><ReactFlow nodes={nodes} edges={shownEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} defaultEdgeOptions={{ zIndex: 1 }}
         fitView fitViewOptions={midiFitOptions} minZoom={0.45} maxZoom={2}
         panOnDrag zoomOnScroll={false} zoomOnPinch zoomOnDoubleClick={false}
         deleteKeyCode={null} selectionKeyCode={null} isValidConnection={isValidConnection}
         onNodesChange={onNodesChange}
+        onMouseOver={event => setPointed(pointedAt(event))} onMouseLeave={() => setPointed(null)}
+        onFocus={event => setPointed(pointedAt(event))} onBlur={() => setPointed(null)}
         onNodeDragStop={(event, node) => onSavePosition(node.id, node.position)}
         onConnect={onConnect}
         onPaneContextMenu={event => { event.preventDefault(); onPaneContextMenu(event); }}
