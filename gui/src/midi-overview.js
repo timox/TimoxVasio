@@ -9,7 +9,7 @@ const families = {
 };
 const labels = { ...Object.fromEntries(MESSAGE_CATEGORIES), ...needs };
 const family = id => Object.keys(families).find(key => families[key].includes(id)) || 'Other';
-const hardware = ['clock', 'start', 'stop'];
+export const hardware = ['clock', 'start', 'stop'];
 const linkSources = [LINK_CLOCK_PORT, LINK_MIXXX_PORT];
 const engine = ENGINE_CLOCK_PORT;
 const link = LINK_CLOCK_PORT;
@@ -59,7 +59,7 @@ function signalLabel(group, types, route) {
 // Keep filter permissions, route readiness and traffic evidence separate.
 // Counters are per route, never evidence of a particular type or of physical receipt.
 export function overviewModel({ configuration, portById, portLabel, statusById, observations, engineClock,
-    linkOut, masterPortId, referenceClock, stale, expected = {} }) {
+    linkOut, masterPortId, referenceClock, stale, directLink = [], expected = {} }) {
     const mode = engineClock?.mode;
     const lead = mode === 'link-lead';
     const linked = lead || ['link', 'mixxx-sync', 'mixxx-link'].includes(mode);
@@ -73,6 +73,7 @@ export function overviewModel({ configuration, portById, portLabel, statusById, 
     };
     const seen = id => portById.has(id) ? portObservation(portById.get(id), observations) : {};
     const rows = [];
+    const requirements = new Map();
     const destinations = new Map();
     const routes = configuration.routes.map(route => {
         const from = actualPort(configuration.bridge, route.source);
@@ -105,8 +106,11 @@ export function overviewModel({ configuration, portById, portLabel, statusById, 
     });
     const ordered = [...destinations].sort((a,b) => Math.min(...a[1].map(rank)) - Math.min(...b[1].map(rank)));
     for (const [to, inputs] of ordered) {
+        const native = directLink.includes(to);
         const checks = Object.hasOwn(expected, to) ? expected[to] :
-            inputs.some(item => item.route.source === link) ? hardware : [];
+            !native && inputs.some(item => item.route.source === link) ? hardware : [];
+        requirements.set(to, { native, signals: checks,
+            custom: Object.hasOwn(expected, to) });
         const clocks = inputs.filter(item => !item.issue && item.types.includes('clock') &&
             (item.from === engine || item.from === link || item.clock?.running));
         for (const input of inputs.sort((a,b) => rank(a) - rank(b))) {
@@ -115,7 +119,8 @@ export function overviewModel({ configuration, portById, portLabel, statusById, 
             if (!groups.length) add(input, route.source === LINK_MIXXX_PORT ? 'CC' : 'Other', [], input.issue || 'Signal blocked', 'Blocked');
             for (const group of groups) {
                 const keys = types.filter(t => family(t) === group);
-                const issue = input.issue || (group === 'Clock' && clocks.length > 1 && clocks.includes(input) ? 'Multiple clocks'
+                const issue = input.issue || (group === 'Clock' && native && clocks.includes(input) ? 'Check Link + MIDI clock'
+                    : group === 'Clock' && clocks.length > 1 && clocks.includes(input) ? 'Multiple clocks'
                     : group === 'Clock' && clock?.running === false && (checks.includes('clock') || types.length === 1) ? 'No recent F8'
                     : route.source === LINK_MIXXX_PORT && route.outputChannel && route.outputChannel !== 16 ? 'Needs channel 16' : '');
                 add(input, group, keys, issue, signalLabel(group, keys, route));
@@ -160,5 +165,5 @@ export function overviewModel({ configuration, portById, portLabel, statusById, 
         if (lead) feeds.push({ ...feed, id: 'transport', group: 'Transport', label: 'Start / Stop', issue: stale ? 'Unknown' : '' });
         if (hasEngine && to === link && mode !== 'mixxx-link') feeds.push({ ...feed, id: 'generator', to: engine });
     }
-    return { rows, feeds, hubs, name, seen, localLink, peerCount, hasLink };
+    return { rows, feeds, hubs, requirements, name, seen, localLink, peerCount, hasLink };
 }

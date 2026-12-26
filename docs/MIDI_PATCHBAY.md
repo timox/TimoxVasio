@@ -8,7 +8,11 @@ Dans **Overview**, suivez les flèches de gauche à droite. Cliquez sur un bloc 
 
 **Expected signals** mémorise localement les besoins de chaque sortie. Une sortie alimentée par l’horloge Link attend par défaut Clock, Start et Stop. Pour une boîte à rythmes qui ne doit recevoir que le tempo, décochez Start et Stop. **Issues** signale en pointillés les messages filtrés, les trajets absents et les problèmes de disponibilité. Vérifiez la cause dans **Destination checks** avant de modifier le routage. *Forwarded* compte les messages par route, toutes catégories confondues. Il ne confirme pas la réception physique.
 
-Le bouton **Link** avec le nombre de pairs indique la participation locale et les destinations MIDI configurées. Link communique le nombre de pairs distants sans fournir leurs noms. Un appareil relié en MIDI ne devient pas automatiquement un pair Link.
+À gauche, **Ableton Link** partage le tempo et la phase. Au centre, **MIDI clock** convertit cette référence en horloge MIDI et messages de transport. **Mixxx follow** envoie les CC 20 à 24 sur le canal 16 pour le script Mixette Link Follow. Cliquez sur une passerelle pour isoler ses sorties. Les ports MIDI à droite ne permettent pas d’identifier les participants Link.
+
+Le bouton **Link** affiche le nombre d’autres pairs. Pour identifier une application, désactivez puis réactivez Link dans cette application et observez le compteur. **Possible peers** conserve vos hypothèses en local, sans associer de nom aux connexions détectées.
+
+Dans **Expected signals**, cochez **Uses Link directly (manual)** si vous savez que la destination suit déjà Link. Cela suspend les besoins par défaut et conserve les choix personnalisés. **Check Link + MIDI clock** invite à vérifier une éventuelle double synchronisation. Aucune route n’est modifiée.
 
 Afficher un appareil ne crée aucune connexion. Si Ableton envoie directement à la SSL 12, TimoxVasio ne filtre ni ne recale ce trajet. Si vous ajoutez un trajet parallèle via TimoxVasio, seule cette copie suit les règles de la table. Pour éviter les doublons, choisissez un seul trajet.
 

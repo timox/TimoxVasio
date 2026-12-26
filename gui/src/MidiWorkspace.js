@@ -13,8 +13,8 @@ import { arrangePatchbayNodes } from './patchbay-layout';
 import { MidiGraphProfiles, MidiGraphToolbar } from './MidiGraphToolbar';
 import { readMidiGraphPreferences, saveMidiGraphPreferences } from './midi-graph-preferences';
 import { midiPalette } from './midi-graph-appearance';
-import MidiOverview, { readExpectations } from './MidiOverview';
-import { needs } from './midi-overview';
+import MidiOverview, { nativeKey, readDirectLink, readExpectations } from './MidiOverview';
+import { hardware, needs } from './midi-overview';
 import MidiSignalPaths from './MidiSignalPaths';
 import MidiAppearanceForm from './MidiAppearanceForm';
 import { makeMidiGraphEdges } from './midi-graph-edges';
@@ -656,6 +656,7 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
     const [tick, setTick] = useState(() => Date.now());
     const [menu, setMenu] = useState(null);
     const [view, setView] = useState('overview');
+    const [directLink, setDirectLink] = useState(() => readDirectLink(storage));
     const [expected, setExpected] = useState(() => readExpectations(storage));
     const overview = view === 'overview';
     const showPaths = view === 'paths';
@@ -1223,9 +1224,9 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
             {!!conflicts.size && <strong role="alert">Multiple F8 routes to {[...conflicts].join(', ')}. Keep one clock per destination.</strong>}
         </div>}
         <div className="midi-graph-area" ref={graphRef} tabIndex="-1">
-        {!active ? null : overview ? <MidiOverview
+        {!active ? null : overview ? <MidiOverview storage={storage}
             data={{ configuration, portById, portLabel, statusById, observations, engineClock, linkOut,
-                masterPortId, referenceClock, expected, stale: !!readError || unavailable }}
+                masterPortId, referenceClock, expected, directLink, stale: !!readError || unavailable }}
             busy={busy || !midi?.available || !!readError} onMenu={openRuleMenu}
             onClock={event => { menuTrigger.current = event.currentTarget; setDialog({ kind: 'clock-source' }); }}
             onMap={() => setView('map')} onRoutes={() => setDialog({ kind: 'routes' })}
@@ -1477,11 +1478,13 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
             onSave={bpm => { setDialog(null); setClock({ bpm }); }} />}
         {dialog?.kind === 'expected' && <Modal label="Expected signals" onClose={() => setDialog(null)}>
             <p className="hint">Local checks only. By default, Link clock outputs expect Clock, Start and Stop.
-                Change a check to override that default. An empty selection means no required signals.</p>
-            {[...new Set([...routes.map(r => r.destination), ...Object.keys(expected),
+                Mark a destination that already follows Link to check for duplicate clock routes.
+                This suspends default checks and keeps custom requirements. It does not change routing or verify membership.</p>
+            {[...new Set([...routes.map(r => r.destination), ...Object.keys(expected), ...directLink,
                 ...[...portById.values()].filter(p => p.destination && !p.id.startsWith(BRIDGE_PREFIX)).map(p => p.id)])].map(id => {
-                const values = expected[id] ?? (routes.some(r => r.destination === id && r.source === LINK_CLOCK_PORT)
-                    ? ['clock', 'start', 'stop'] : []);
+                const native = directLink.includes(id);
+                const values = expected[id] ?? (!native && routes.some(r => r.destination === id && r.source === LINK_CLOCK_PORT)
+                    ? hardware : []);
                 const update = next => {
                     const result = { ...expected, [id]: next };
                     if (!next) delete result[id];
@@ -1490,6 +1493,12 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
                     catch { setError('Checks apply only until this view closes. Local storage unavailable.'); }
                 };
                 return <fieldset key={id}><legend>{portById.has(id) ? portLabel(id) : id}</legend>
+                    <label><input type="checkbox" checked={native} onChange={event => {
+                        const next = event.target.checked ? [...directLink, id] : directLink.filter(port => port !== id);
+                        setDirectLink(next);
+                        try { storage.setItem(nativeKey, JSON.stringify(next)); }
+                        catch { setError('Direct Link selection is temporary. Local storage unavailable.'); }
+                    }} /> Uses Link directly (manual)</label>
                     <div className="mo-tools">{Object.entries(needs).map(([type, label]) => <label key={type}>
                         <input type="checkbox" checked={values.includes(type)} onChange={event => update(event.target.checked
                             ? [...values, type] : values.filter(v => v !== type))} /> {label}</label>)}

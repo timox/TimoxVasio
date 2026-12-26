@@ -1385,3 +1385,39 @@ test('focusing Link traces Clock out to hardware and excludes unrelated inputs',
         expect(table.textContent).toContain('Tempo + phase');
     } finally { await view.unmount(); }
 });
+
+test('Link notes stay unverified and bridge focus isolates CC without changing MIDI configuration', async () => {
+    const destination = 'midi:port:2:usb';
+    const api = fakeApi(document_({ virtualPorts: [], routes: [
+        { id: 'phase', source: 'midi:clock:link-mixxx', destination, messages: ['ordinaryControlChange'] },
+        { id: 'clock', source: 'midi:clock:link', destination, messages: ['clock', 'start', 'stop'] }
+    ] }, { linkClock: { enabled: true, running: true, bpm: 125, peers: 2 } }));
+    const storage = memoryStorage();
+    const view = await mount(api, storage, 'Overview');
+    try {
+        const ui = within(getByRole(view.container, 'region', { name: 'Unified MIDI routing' }));
+        const click = name => act(async () => ui.getByRole('button', { name }).click());
+        await click(/Link · 2 peers/);
+        const box = ui.getByRole('textbox', { name: /Possible peers · unverified/ });
+        await act(async () => Simulate.change(box, { target: { value: 'Studio laptop' } }));
+        await act(async () => api.emit({ midi: { linkClock: { enabled: true, running: true, peers: 1 } } }));
+        expect(box.value).toBe('Studio laptop');
+        expect(ui.getByRole('button', { name: /Link · 1 peer/ })).toBeTruthy();
+        await click(/Link → CC Mixxx follow/);
+        expect(ui.getByRole('table').textContent).toContain('CC 20–24');
+        expect(ui.getByRole('table').textContent).not.toContain('Clock · F8');
+        await click(/Expected signals/);
+        const dialog = within(getByRole(document.body, 'dialog'));
+        const group = within(dialog.getByRole('group', { name: /UM-ONE Out/ }));
+        await act(async () => group.getByRole('checkbox', { name: /Uses Link directly/ }).click());
+        expect(group.getByRole('checkbox', { name: 'Clock' }).checked).toBe(false);
+        expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
+    } finally { await view.unmount(); }
+    const restored = await mount(api, storage, 'Overview');
+    try {
+        const ui = within(restored.container);
+        expect(ui.getByRole('table').textContent).toContain('Check Link + MIDI clock');
+        await act(async () => ui.getByRole('button', { name: /Link · 2 peers/ }).click());
+        expect(ui.getByRole('textbox', { name: /Possible peers/ }).value).toBe('Studio laptop');
+    } finally { await restored.unmount(); }
+});
