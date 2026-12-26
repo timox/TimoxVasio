@@ -63,13 +63,14 @@ function memoryStorage() {
     return { values, getItem: key => values[key] ?? null, setItem: (key, value) => { values[key] = value; } };
 }
 
-async function mount(api, storage = memoryStorage()) {
+async function mount(api, storage = memoryStorage(), view = 'Map') {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
     const display = active => act(async () => root.render(<MidiWorkspace active={active} api={api} storage={storage} now={NOW} />));
     await display(true);
+    if (view === 'Map') await act(async () => getByRole(container, 'button', { name: 'Map' }).click());
     return { container, storage, display, unmount: async () => { await act(async () => root.unmount()); container.remove(); } };
 }
 
@@ -1330,5 +1331,36 @@ test('Link Lead has one input and separate hardware and Mixxx outputs', async ()
         await act(async () => menuItem('Use as Link Lead…').click());
         await act(async () => dialogButton('Save').click());
         expect(api.setMidiClock).toHaveBeenLastCalledWith({ source: 'link-lead:' + source });
+    } finally { await view.unmount(); }
+});
+
+test('overview filters in place, shows live peers and remembers local checks without rewriting routing', async () => {
+    const destination = 'midi:port:2:usb';
+    const api = fakeApi(document_({ virtualPorts: [], routes: [
+        { id: 'out', source: 'midi:clock:link', destination, messages: ['clock'] }
+    ] }, { linkClock: { enabled: true, running: true, bpm: 128, peers: 1 } }));
+    const view = await mount(api, memoryStorage(), 'Overview');
+    try {
+        const ui = within(getByRole(view.container, 'region', { name: 'Unified MIDI routing' }));
+        const click = name => act(async () => ui.getByRole('button', { name }).click());
+        const table = ui.getByRole('table');
+        const dest = view.container.querySelector('.mo-card.destination');
+        const position = dest.style.top;
+        await click(/Issues/);
+        expect(table.textContent).toContain('Filtered out');
+        expect(table.textContent).not.toContain('Clock · F8');
+        expect(dest.style.top).toBe(position);
+        await click(/Link · 1 peer/);
+        expect(ui.getByText(/remote peers/)).toBeTruthy();
+        await act(async () => api.emit({ midi: { linkClock: { enabled: true, running: true, peers: 3 },
+            ports: [{ portId: destination, online: false }] } }));
+        expect(ui.getByRole('button', { name: /Link · 3 peers/ })).toBeTruthy();
+        expect(table.textContent).toContain('Offline');
+        await click(/Expected signals/);
+        const dialog = within(getByRole(document.body, 'dialog'));
+        const group = within(dialog.getByRole('group', { name: /UM-ONE Out/ }));
+        await act(async () => group.getByRole('checkbox', { name: 'Start' }).click());
+        expect(JSON.parse(view.storage.values['timox.midi.expected.v1'])[destination]).toEqual(['clock', 'stop']);
+        expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
     } finally { await view.unmount(); }
 });

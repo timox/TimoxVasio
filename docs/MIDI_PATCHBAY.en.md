@@ -2,6 +2,14 @@
 
 [Français](MIDI_PATCHBAY.md) | [English](MIDI_PATCHBAY.en.md)
 
+## Reading the MIDI graph
+
+In **Overview**, follow the arrows from left to right. Select a block to isolate its paths or use a filter to dim the other cables. Blocks stay in place. Select a cable label for route options. Use **Map** to draw a new connection.
+
+**Expected signals** stores requirements locally for each destination. Link clock outputs default to Clock, Start and Stop. For a drum machine that only needs tempo, clear Start and Stop. **Issues** highlights filtered signals, missing paths and availability problems with dashed lines. Check **Destination checks** for the cause before editing routes. *Forwarded* counts all messages on the route across categories. Hardware receipt is unverified.
+
+The **Link** peer count button shows local participation and configured MIDI destinations. Link exposes a remote peer count without names. Connecting a MIDI device does not automatically make it a Link peer.
+
 Showing a device creates no connection. If Ableton sends directly to the SSL 12, TimoxVasio leaves that traffic and its timing untouched. If you add a parallel path through TimoxVasio, only that copy follows the routing rules. Choose one path to avoid duplicates.
 
 The engine connects MIDI 1.0 ports to each other, like a hardware patchbay. It uses **Windows MIDI Services** but stays **MIDI 1.0 only**: only MIDI 1.0 devices are listed, MIDI 2.0 endpoints are ignored, and only MIDI 1.0 messages travel. ASIO does not carry MIDI: these ports are separate from the audio driver.

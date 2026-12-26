@@ -2,6 +2,14 @@
 
 [Français](MIDI_PATCHBAY.md) | [English](MIDI_PATCHBAY.en.md)
 
+## Lire le graphe MIDI
+
+Dans **Overview**, suivez les flèches de gauche à droite. Cliquez sur un bloc pour isoler ses trajets ou choisissez un filtre pour atténuer les autres câbles. Les blocs gardent leur position. Une étiquette ouvre le menu de la route. Utilisez **Map** pour tirer un nouveau câble.
+
+**Expected signals** mémorise localement les besoins de chaque sortie. Une sortie alimentée par l’horloge Link attend par défaut Clock, Start et Stop. Pour une boîte à rythmes qui ne doit recevoir que le tempo, décochez Start et Stop. **Issues** signale en pointillés les messages filtrés, les trajets absents et les problèmes de disponibilité. Vérifiez la cause dans **Destination checks** avant de modifier le routage. *Forwarded* compte les messages par route, toutes catégories confondues. Il ne confirme pas la réception physique.
+
+Le bouton **Link** avec le nombre de pairs indique la participation locale et les destinations MIDI configurées. Link communique le nombre de pairs distants sans fournir leurs noms. Un appareil relié en MIDI ne devient pas automatiquement un pair Link.
+
 Afficher un appareil ne crée aucune connexion. Si Ableton envoie directement à la SSL 12, TimoxVasio ne filtre ni ne recale ce trajet. Si vous ajoutez un trajet parallèle via TimoxVasio, seule cette copie suit les règles de la table. Pour éviter les doublons, choisissez un seul trajet.
 
 Le moteur relie des ports MIDI 1.0 entre eux, comme un patch bay matériel. Il s'appuie sur **Windows MIDI Services** mais reste **exclusivement MIDI 1.0** : seuls les appareils MIDI 1.0 sont listés, les endpoints MIDI 2.0 sont ignorés, et seuls les messages MIDI 1.0 circulent. ASIO ne transporte pas le MIDI : ces ports sont distincts du pilote audio.

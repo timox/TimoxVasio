@@ -16,10 +16,11 @@ export function MidiGraphToolbar({ view, onView, endpoints, profileCount, onDiag
 
     return <div className="patchbay-graph-toolbar" role="group" aria-label="MIDI graph controls">
         <div className="patchbay-toolbar-actions">
+            <button type="button" className="patchbay-toolbar-control" aria-pressed={view === 'overview'} onClick={() => onView('overview')}>Overview</button>
             <button type="button" className="patchbay-toolbar-control" aria-pressed={view === 'map'} onClick={() => onView('map')}>Map</button>
             <button type="button" className="patchbay-toolbar-control" aria-pressed={view === 'clock'} onClick={() => onView('clock')}>Clock</button>
             <button type="button" className="patchbay-toolbar-control" aria-pressed={view === 'paths'} onClick={() => onView('paths')}>Signal paths</button>
-            {view !== 'paths' && <details className="patchbay-toolbar-foldout" ref={dropdown} onToggle={event => { if (!event.currentTarget.open) setQuery(''); }} onKeyDown={event => {
+            {view !== 'paths' && view !== 'overview' && <details className="patchbay-toolbar-foldout" ref={dropdown} onToggle={event => { if (!event.currentTarget.open) setQuery(''); }} onKeyDown={event => {
                 if (event.key !== 'Escape') return;
                 dropdown.current.open = false;
                 dropdown.current.querySelector('summary').focus();
@@ -42,7 +43,7 @@ export function MidiGraphToolbar({ view, onView, endpoints, profileCount, onDiag
                 </div>
             </details>}
             <button type="button" className="patchbay-toolbar-control" onClick={onRoutes} aria-haspopup="dialog">MIDI routing table…</button>
-            {view === 'clock' && <><button type="button" className="patchbay-toolbar-control" onClick={onClockSource} disabled={!onClockSource}
+            {(view === 'clock' || view === 'overview') && <><button type="button" className="patchbay-toolbar-control" onClick={onClockSource} disabled={!onClockSource}
                 aria-haspopup="dialog">Clock source…</button>
             <button type="button" className="patchbay-toolbar-control" onClick={onClocks} disabled={!onClocks}
                 aria-haspopup="dialog">Detect MIDI clocks…</button>
@@ -51,7 +52,7 @@ export function MidiGraphToolbar({ view, onView, endpoints, profileCount, onDiag
                 <ToolbarIcon icon="profiles" />MIDI profiles <span className="patchbay-profile-count">{profileCount}</span>
             </button>
         </div>
-        {view !== 'paths' && <PatchbayViewportControls {...viewport} />}
+        {view !== 'paths' && view !== 'overview' && <PatchbayViewportControls {...viewport} />}
     </div>;
 }
 

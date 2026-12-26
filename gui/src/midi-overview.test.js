@@ -1,0 +1,51 @@
+import { overviewModel } from './midi-overview';
+import { ENGINE_CLOCK_PORT, LINK_CLOCK_PORT, LINK_MIXXX_PORT } from './midi-model';
+
+const link = { id: 'link', source: LINK_CLOCK_PORT, destination: 'synth', messages: ['clock'] };
+function model(routes, overrides = {}) {
+    return overviewModel({
+        configuration: { routes }, portById: new Map([['synth', { id: 'synth', online: true }]]),
+        portLabel: id => id, statusById: Object.fromEntries(routes.map(r => [r.id, { active: true, forwarded: 34 }])),
+        linkOut: { enabled: true, running: true, peers: 0 }, ...overrides
+    });
+}
+
+test('Link checks aggregate all routes before reporting missing transport', () => {
+    const transport = { id: 'play', source: 'keys', destination: 'synth', action: 'deny', messages: ['clock', 'stop'] };
+    const { rows, peerCount } = model([link, transport]);
+    expect(peerCount).toBe(0);
+    expect(rows.filter(r => r.missing)).toMatchObject([{ label: 'Stop', issue: 'Filtered out', route: link }]);
+    expect(model([link, { ...transport, messages: ['clock'] }]).rows.some(r => r.issue)).toBe(false);
+    expect(model([link], { expected: { synth: [] } }).rows).toHaveLength(1);
+});
+
+test('missing endpoints, unavailable snapshots and disabled routes stay distinct', () => {
+    expect(model([], { expected: { synth: ['noteOn'] }, linkOut: undefined }).rows[0]).toMatchObject({
+        issue: 'No route', from: null, to: 'synth'
+    });
+    expect(model([link], { observations: { synth: { online: false } } }).rows[0].issue).toBe('Offline');
+    expect(model([link], { stale: true }).rows[0].issue).toBe('Unknown');
+    expect(model([{ ...link, enabled: false }]).rows[0].issue).toBe('Disabled');
+});
+
+test('audio bridge routes check the real output and report lost reference', () => {
+    const configuration = { routes: [{ ...link, destination: 'midi:bridge:out' }],
+        bridge: { enabled: true, ports: [{ id: 'out', portId: 'synth' }] } };
+    expect(model([link], { configuration, referenceClock: { source: 'none' } }).rows[0])
+        .toMatchObject({ sync: true, to: 'synth', issue: 'No audio reference' });
+});
+
+test('Link phase feedback is limited to CC on channel 16 and cannot supply transport', () => {
+    const route = { ...link, source: LINK_MIXXX_PORT, messages: ['controlChange'] };
+    expect(model([route]).rows).toMatchObject([{ label: 'CC 20–24 · BPM + phase', group: 'CC', issue: '' }]);
+    expect(model([{ ...route, channels: [1] }]).rows[0].issue).toBe('Signal blocked');
+    expect(model([{ ...route, outputChannel: 3 }]).rows[0].issue).toBe('Needs channel 16');
+    expect(model([route], { expected: { synth: ['start'] } }).rows[1].issue).toBe('No route');
+});
+
+test('two available clock paths are flagged, idle generators remain distinct', () => {
+    const routes = [link, { ...link, id: 'gen', source: ENGINE_CLOCK_PORT }];
+    const clocks = running => model(routes, { engineClock: { running } }).rows.filter(r => r.group === 'Clock');
+    expect(clocks(true).map(r => r.issue)).toEqual(['Multiple clocks', 'Multiple clocks']);
+    expect(clocks(false).map(r => r.issue)).toEqual(['', 'Generator idle']);
+});
