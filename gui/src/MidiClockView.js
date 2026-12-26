@@ -54,7 +54,7 @@ function Receiver({ port, label, paths, active }) {
     </ClockPortNode>;
 }
 
-export function makeMidiClockView({ routes, portById, portLabel, statusById, observations, engineClock, reference, clockInputs,
+export function makeMidiClockView({ routes, portById, portLabel, statusById, observations, engineClock, reference, clockInputs, clockTargets = [],
     generator, shared, stale, cables, layout }) {
     const clockOf = id => portById.has(id) ? portObservation(portById.get(id), observations).clock : null;
     const shown = routes.filter(route => isClockRoute(route, clockOf(route.source)));
@@ -71,6 +71,8 @@ export function makeMidiClockView({ routes, portById, portLabel, statusById, obs
         item.active = item.active || running(route);
         receivers.set(route.destination, item);
     }
+    // Displayed outputs without a clock stay available to drop a cable on.
+    for (const id of clockTargets) if (!receivers.has(id) && id !== reference?.id) receivers.set(id, { paths: 0, active: false });
     const portNode = (id, prefix, column, row, render) => ({ id: prefix + id, type: 'midi',
         ariaLabel: (prefix === SEND ? 'Sends clock: ' : 'Receives clock: ') + portLabel(id),
         position: layout[prefix + id] || { x: COLUMNS[column], y: 20 + row * ROW }, data: { render } });

@@ -319,6 +319,27 @@ test('synchronization has its own view, where every arrow reads from sender to r
     expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
 });
 
+test('a displayed output without any clock accepts its first cable from the generator', async () => {
+    const state = document_({ virtualPorts: [], routes: [
+        { id: 'notes', source: 'midi:port:1:timox-bridge', destination: 'midi:port:2:usb', messages: ['noteOn'] }] },
+    { referenceClock: { source: 'asio' }, engineClock: { mode: 'manual', bpm: 120, running: false } });
+    state.ports.push({ id: 'midi:clock:engine', kind: 'engineClock', source: true, online: true });
+    const api = fakeApi(state);
+    const view = await mount(api);
+    const receiver = () => view.container.querySelector('[data-flow-node="clock-receive:midi:port:2:usb"]');
+    try {
+        await openClockView(view);
+        expect(receiver()).toBeNull();
+        await act(async () => endpointCheckbox(view.container, 'UM-ONE').click());
+        expect(receiver().textContent).toContain('No clock sent');
+        await act(async () => globalThis.__midiFlow.onConnect({ sourceHandle: 'out:midi:clock:engine', targetHandle: 'in:midi:port:2:usb' }));
+        await act(async () => menuItem('Route clock to device…').click());
+        await act(async () => dialogButton('Route engine clock').click());
+        expect(api.replaceMidiConfiguration.mock.calls[0][0].routes[1]).toMatchObject({
+            source: 'midi:clock:engine', destination: 'midi:port:2:usb', messages: ['clock'] });
+    } finally { await view.unmount(); }
+});
+
 test('a clock counted twice too fast or too slow is corrected without changing the source', async () => {
     const source = 'midi:port:1:timox-bridge';
     const state = document_({ virtualPorts: [], routes: [] }, {
@@ -486,7 +507,7 @@ test.each(['link', 'mixxx-link'])('%s shows clock status without adding a device
         }
         const linked = mode === 'mixxx-link';
         expect(globalThis.__midiFlow.nodes.map(node => node.id)).toEqual(
-            [...(linked ? ['clock-send:' + input.id] : []), 'midi-clock-block']);
+            [...(linked ? ['clock-send:' + input.id] : []), 'midi-clock-block', 'clock-receive:midi:port:1:timox-bridge']);
         expect(globalThis.__midiFlow.edges).toHaveLength(linked ? 1 : 0);
     } finally { await view.unmount(); }
 });

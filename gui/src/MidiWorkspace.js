@@ -960,6 +960,7 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
     const clockGraph = clockView && makeMidiClockView({ routes, portById, portLabel, statusById, observations, engineClock,
         reference: ['midi-clock', 'midi-learn'].includes(engineClock?.mode) || mixxxClock || engineClock?.mode === 'mixxx-link'
             ? portById.get(masterPortId) : null,
+        clockTargets: visibleNodes.flatMap(node => node.ports).filter(port => port.side === 'destination' && liveMidiPort(port.portRef)).map(port => port.id),
         clockInputs, generator, shared: (midi?.ports || []).filter(isTimoxPort).length > 1, stale: !!readError,
         cables: preferences.cables, layout });
     if (clockGraph) flowNodes = clockGraph.nodes;

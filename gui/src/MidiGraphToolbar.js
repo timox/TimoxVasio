@@ -19,7 +19,7 @@ export function MidiGraphToolbar({ view, onView, endpoints, profileCount, onDiag
             <button type="button" className="patchbay-toolbar-control" aria-pressed={view === 'map'} onClick={() => onView('map')}>Map</button>
             <button type="button" className="patchbay-toolbar-control" aria-pressed={view === 'clock'} onClick={() => onView('clock')}>Clock</button>
             <button type="button" className="patchbay-toolbar-control" aria-pressed={view === 'paths'} onClick={() => onView('paths')}>Signal paths</button>
-            {view === 'map' && <details className="patchbay-toolbar-foldout" ref={dropdown} onToggle={event => { if (!event.currentTarget.open) setQuery(''); }} onKeyDown={event => {
+            {view !== 'paths' && <details className="patchbay-toolbar-foldout" ref={dropdown} onToggle={event => { if (!event.currentTarget.open) setQuery(''); }} onKeyDown={event => {
                 if (event.key !== 'Escape') return;
                 dropdown.current.open = false;
                 dropdown.current.querySelector('summary').focus();
@@ -28,7 +28,7 @@ export function MidiGraphToolbar({ view, onView, endpoints, profileCount, onDiag
                 <summary className="patchbay-toolbar-control"><ToolbarIcon icon="graph" />MIDI endpoints</summary>
                 <div>
                     <fieldset className="midi-endpoint-list">
-                        <legend>Show on map · routing stays unchanged</legend>
+                        <legend>Show on graph · routing stays unchanged</legend>
                         <input type="search" aria-label="Search MIDI endpoints" placeholder="Search endpoints" value={query} onChange={event => setQuery(event.target.value)} />
                         {!matches.length && !!endpoints.length && <span>No matching endpoints</span>}
                         {matches.map(endpoint => <label key={endpoint.id}>
