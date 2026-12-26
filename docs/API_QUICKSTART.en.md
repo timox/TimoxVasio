@@ -4,7 +4,7 @@
 
 This guide introduces the components and first requests for integrating a tool with the engine. For the complete contract, schemas, and errors, see the [API reference](API.en.md), [OpenAPI contract](../api/openapi-v1.json), and [JSON schemas](../api/schemas/api-v1.json). The [feature guide](FONCTIONS.en.md) illustrates views and measurements.
 
-With **TimoxVasio 1.16.4**, **API 2.0** retains the `/api/v1/` paths. To try the [1.3.0 SDK](../sdk/client/README.md), start the engine and run `.\bin\TimoxConsole.exe show devices` from the installation directory or extracted ZIP root. Use `.\bin\TimoxConsole.exe setup` for guided ASIO or WASAPI selection. The diagram below shows a physical ASIO interface. A [primary WASAPI bridge](FONCTIONS.en.md) can also provide playback and timing.
+With **TimoxVasio 1.17.2**, **API 2.0** retains the `/api/v1/` paths. To try the [1.4.0 SDK](../sdk/client/README.md), start the engine and run `.\bin\TimoxConsole.exe show devices` from the installation directory or extracted ZIP root. Use `.\bin\TimoxConsole.exe setup` for guided ASIO or WASAPI selection. The diagram below shows a physical ASIO interface. A [primary WASAPI bridge](FONCTIONS.en.md) can also provide playback and timing.
 
 ## Full architecture
 
@@ -175,4 +175,4 @@ Invoke-RestMethod `
 
 Logs are stored at `%LOCALAPPDATA%\TimoxVasio\logs\engine.log`. `debug` adds control events; it does not log audio samples.
 
-With SDK 1.3.0, use `TimoxConsole.exe show clients` to distinguish configured capacity, open buffers and callbacks. See [ASIO configuration and activity](API.en.md#asio-configuration-and-activity).
+With SDK 1.4.0, use `TimoxConsole.exe show clients` to distinguish configured capacity, open buffers and callbacks. See [ASIO configuration and activity](API.en.md#asio-configuration-and-activity).

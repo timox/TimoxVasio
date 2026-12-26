@@ -6,7 +6,13 @@ See the [feature guide](FONCTIONS.en.md) to choose an output. The [exploratory A
 
 ## Purpose
 
-Virtual ASIO driver 1.2.9 exposes channels to Windows x64 applications. Engine 1.16.4 transports audio blocks and routes them to other clients and devices. A physical ASIO driver can set the graph’s sample rate and block size. A primary WASAPI bridge can also provide playback and timing. One clock drives the graph at a time.
+Virtual ASIO driver 1.2.10 exposes channels to Windows x64 applications. Engine 1.17.2 transports audio blocks and routes them to other clients and devices. A physical ASIO driver can set the graph’s sample rate and block size. A primary WASAPI bridge can also provide playback and timing. One clock drives the graph at a time.
+
+## Ecosystem
+
+TimoxVasio is one of several related audio projects. SCMixer and TimoxVasio SC FX exchange audio with the engine. SC-DSP and SCMixer-Builder come into play before run time and process no TimoxVasio stream.
+
+![TimoxVasio ecosystem: SC-DSP feeds SC-VST and SCMixer, SCMixer-Builder compiles a standalone app, TimoxVasio connects software, the sound card, Windows and Linux](images/timoxvasio-ecosysteme-en.svg)
 
 ## Overview
 

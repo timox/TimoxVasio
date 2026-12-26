@@ -10,9 +10,9 @@ Grâce à son pilote ASIO virtuel, plusieurs applications peuvent partager une m
 
 Son architecture modulaire permet également de contrôler le routage par API et de transporter le son sur le réseau, notamment vers PipeWire sous Linux.
 
-[**Télécharger TimoxVasio 1.16.4 pour Windows x64**](https://github.com/timox/TimoxVasio/releases/download/v1.16.4/TimoxVasio-1.16.4-Setup.exe) · [Installation](#installation) · [Guide illustré](docs/guide-illustre.md) · [Limites](#limites-connues)
+[**Télécharger TimoxVasio 1.17.2 pour Windows x64**](https://github.com/timox/TimoxVasio/releases/download/v1.17.2/TimoxVasio-1.17.2-Setup.exe) · [Installation](#installation) · [Guide illustré](docs/guide-illustre.md) · [Limites](#limites-connues)
 
-**Linux amd64** · [Configurer APT, canal unstable](https://timox.github.io/apt/#unstable) · [Recevoir le son dans PipeWire](docs/FONCTIONS.md#avec-pipewire-sous-linux) · [Piloter le moteur depuis Linux](sdk/client/README.md#linux)
+**Linux amd64** · [Configurer APT](https://timox.github.io/apt/#stable) · [Recevoir le son dans PipeWire](docs/FONCTIONS.md#avec-pipewire-sous-linux) · [Piloter le moteur depuis Linux](sdk/client/README.md#linux)
 
 ## Fonctionnalités principales
 
@@ -23,7 +23,7 @@ Son architecture modulaire permet également de contrôler le routage par API et
 - **[Routage MIDI](docs/MIDI_PATCHBAY.md)** entre applications et périphériques.
 - **Transport audio en réseau** avec [PWAR et PipeWire sous Linux](docs/FONCTIONS.md#avec-pipewire-sous-linux).
 - **[API de contrôle](docs/API_QUICKSTART.md) et [SDK C++](sdk/client/README.md)** pour automatiser le routage.
-- **[Administration à distance par navigateur](docs/FONCTIONS.md#accès-distant)** (version 1.17 en développement).
+- **[Administration à distance par navigateur](docs/FONCTIONS.md#accès-distant)**, désactivée par défaut.
 
 ## Usage
 
@@ -59,17 +59,21 @@ Pour d'obscures raisons, je voulais envoyer le son de Mixxx et de Renoise dans S
 
 ## Projets associés
 
+![Écosystème TimoxVasio : SC-DSP alimente SC-VST et SCMixer, SCMixer-Builder compile une application autonome, TimoxVasio relie les logiciels, la carte son, Windows et Linux](docs/images/timoxvasio-ecosysteme-fr.svg)
+
 | Besoin | Projet | Prérequis |
 |---|---|---|
-| Mixer plusieurs applications et traiter leurs pistes | [SCMixer](https://github.com/timox/SCMixer) · [0.2.44](https://github.com/timox/SCMixer/releases/tag/v0.2.44-windows-linux) | TimoxVasio ≥ 1.3.5, Node.js ≥ 22. SuperCollider inclus. |
-| Traiter une piste dans un hôte VST3 | [SC-VST](https://github.com/timox/SC-VST) · **Timox SC FX Direct** [1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | Fonctionne sans TimoxVasio. |
-| Relier un insert VST3 à d’autres applications | [SC-VST](https://github.com/timox/SC-VST) · **TimoxVasio SC FX** [1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | TimoxVasio ≥ 1.3.5. |
+| Mixer plusieurs applications et traiter leurs pistes | [SCMixer](https://github.com/timox/SCMixer) · [0.2.49 Windows](https://github.com/timox/SCMixer/releases/tag/v0.2.49-windows) · [0.2.44 Linux](https://github.com/timox/SCMixer/releases/tag/v0.2.44-windows-linux) | Node.js ≥ 22. SuperCollider inclus sous Windows. TimoxVasio ≥ 1.3.5 pour le routage entre applications. |
+| Traiter une piste dans un hôte VST3 | [SC-VST](https://github.com/timox/SC-VST) · **Timox SC FX Direct** [1.2.7](https://github.com/timox/SC-VST/releases/tag/v1.2.7) | Fonctionne sans TimoxVasio. |
+| Relier un insert VST3 à d’autres applications | [SC-VST](https://github.com/timox/SC-VST) · **TimoxVasio SC FX** [1.2.7](https://github.com/timox/SC-VST/releases/tag/v1.2.7) | TimoxVasio ≥ 1.3.5. |
+| Consulter les effets partagés par SCMixer et SC-VST | [SC-DSP](https://github.com/timox/SC-DSP) · [dictionnaire](https://timox.github.io/sc-dsp/) | Déjà intégré aux deux logiciels. |
+| Compiler un modèle SCMixer en application Windows autonome (expérimental) | [SCMixer-Builder](https://github.com/timox/SCMixer-Builder) | Compte GitHub avec Actions. |
 
 Les deux effets SC-VST demandent **SuperCollider 3.14.1 x64** installé séparément.
 
 ## Installation
 
-Windows 10 ou 11 x64, avec des logiciels ASIO 64 bits. Un assistant aide à choisir la sortie au premier lancement. [Guide d’installation](docs/INSTALL.md) · [Version 1.16.4 et empreintes](https://github.com/timox/TimoxVasio/releases/tag/v1.16.4) · [Changelog](CHANGELOG.md)
+Windows 10 ou 11 x64, avec des logiciels ASIO 64 bits. Un assistant aide à choisir la sortie au premier lancement. [Guide d’installation](docs/INSTALL.md) · [Version 1.17.2 et empreintes](https://github.com/timox/TimoxVasio/releases/tag/v1.17.2) · [Changelog](CHANGELOG.md)
 
 ## Limites connues
 

@@ -8,8 +8,8 @@ This page covers the components, audio transport, clock and graph, then the stat
 
 | Part | File | Role | Delivery |
 |---|---|---|---|
-| **Virtual ASIO driver** (1.2.9) | `TimoxVasio.dll` | Shows up as an ASIO device named **TimoxVasio** in every 64-bit application. It produces no sound itself: it passes audio blocks to the engine. | Setup, or ZIP for manual install |
-| **Audio engine** (1.16.4) | `TimoxVirtualAsioEngine.exe` | The core. Opens the real output (the interface's ASIO driver, or a Windows output through WASAPI), provides the clock, applies the routing graph, stores profiles and serves the API. | Setup |
+| **Virtual ASIO driver** (1.2.10) | `TimoxVasio.dll` | Shows up as an ASIO device named **TimoxVasio** in every 64-bit application. It produces no sound itself: it passes audio blocks to the engine. | Setup, or ZIP for manual install |
+| **Audio engine** (1.17.2) | `TimoxVirtualAsioEngine.exe` | The core. Opens the real output (the interface's ASIO driver, or a Windows output through WASAPI), provides the clock, applies the routing graph, stores profiles and serves the API. | Setup |
 | **Control interface** | Timox VASIO Control | Desktop application: output selection, cable graph, measurements, diagnostics. It starts the engine and talks to it only through the API. | Setup |
 | **Local API 2.0** | — | REST and WebSocket on `127.0.0.1`. Anything the interface does, a script can do. | Built into the engine |
 | **C++17 SDK 1.4.0 and TimoxConsole** | `TimoxConsole.exe`, sources | Control the engine from a program, or exchange audio with it without going through ASIO. TimoxConsole is a command-line assistant. | Setup option, or separate ZIP |
@@ -23,7 +23,7 @@ The engine also runs without the optional modules. The [native kernel driver pro
 
 The engine and the driver are written in C++17 for Windows x64. The interface is an Electron and React application.
 
-**Virtual driver.** `TimoxVasio.dll` is a COM server loaded into the application's process. It implements the `IASIO` interface of Steinberg's ASIO SDK. The installer registers it as an ASIO driver from `C:\Program Files\Steinberg\VirtualASIO\1.2.9\`. This versioned folder lets a driver with a different number install while an application still holds the old DLL open.
+**Virtual driver.** `TimoxVasio.dll` is a COM server loaded into the application's process. It implements the `IASIO` interface of Steinberg's ASIO SDK. The installer registers it as an ASIO driver from `C:\Program Files\Steinberg\VirtualASIO\1.2.10\`. This versioned folder lets a driver with a different number install while an application still holds the old DLL open.
 
 **Attaching to the engine.** On `init()`, the DLL creates a shared-memory area named after the application's PID (`Local\VASIO-…`) and waits for the engine. The engine writes the channel counts to announce, then raises the `engineAttached` flag. The engine first uses the counts applied to that process, then those remembered for the executable name, then the global `defaultClientChannels` setting (8/8 by default). On `createBuffers()`, the DLL checks the requested channels (bounds, duplicates) and publishes the channels actually opened to the engine.
 
@@ -51,7 +51,7 @@ Each mechanism maps to specific code. The table shows where it lives and what ha
 
 | Mechanism | Code | Status |
 |---|---|---|
-| Virtual ASIO driver | [`src/vasio_driver.cpp`](../src/vasio_driver.cpp), [`src/vasio_driver_factory.cpp`](../src/vasio_driver_factory.cpp) | Shipped (1.2.9). Tested with Ableton Live, Renoise and Mixxx. The `vasio-probe` live-reconfiguration test has not been re-run since 1.2.1. |
+| Virtual ASIO driver | [`src/vasio_driver.cpp`](../src/vasio_driver.cpp), [`src/vasio_driver_factory.cpp`](../src/vasio_driver_factory.cpp) | Shipped (1.2.10). Tested with Ableton Live, Renoise and Mixxx in 1.2.9. The `vasio-probe` live-reconfiguration test has not been re-run since 1.2.1. |
 | Shared memory between DLL and engine | [`src/audio_transport.cpp`](../src/audio_transport.cpp), [`src/spsc_audio_ring.h`](../src/spsc_audio_ring.h) | Shipped, transport v10. One area per client process. |
 | Opening the interface's ASIO driver | [`src/physical_asio_host.cpp`](../src/physical_asio_host.cpp), [`src/asio_host.cpp`](../src/asio_host.cpp) | Shipped. Validated on the SSL 12 only. |
 | Routing graph | [`src/routing_graph.cpp`](../src/routing_graph.cpp), [`src/audio_routing_runtime.cpp`](../src/audio_routing_runtime.cpp), [`src/graph_loops.h`](../src/graph_loops.h) | Shipped. Cables apply live, loops are detected. |

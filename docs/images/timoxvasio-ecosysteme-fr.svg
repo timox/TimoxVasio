@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1040" font-family="Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-label="Écosystème TimoxVasio. SC-DSP fournit ses effets à SC-VST et à SCMixer. SCMixer-Builder compile un modèle SCMixer en application Windows autonome. TimoxVasio relie SC-VST, SCMixer, les logiciels ASIO et Windows, la carte son et PipeWire sous Linux.">
+<defs><marker id="a" viewBox="0 0 10 10" refX="7" refY="5" markerUnits="userSpaceOnUse" markerWidth="15" markerHeight="15" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0b6e70"/></marker><marker id="c" viewBox="0 0 10 10" refX="7" refY="5" markerUnits="userSpaceOnUse" markerWidth="15" markerHeight="15" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#a86a00"/></marker><marker id="b" viewBox="0 0 10 10" refX="7" refY="5" markerUnits="userSpaceOnUse" markerWidth="15" markerHeight="15" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#7a5cb8"/></marker></defs>
+<rect width="1280" height="1040" rx="14" fill="#fff"/>
+<rect x="400" y="30" width="280" height="86" rx="10" fill="#efe9fa" stroke="#7a5cb8" stroke-width="1.5"/>
+<text x="540.0" y="69.0" font-size="23" fill="#1d2733" text-anchor="middle" font-weight="700">SC-DSP</text>
+<text x="540.0" y="92.0" font-size="17" fill="#4c5866" text-anchor="middle">41 effets SuperCollider</text>
+<rect x="750" y="30" width="220" height="86" rx="10" fill="#efe9fa" stroke="#7a5cb8" stroke-width="1.5"/>
+<text x="860.0" y="69.0" font-size="21" fill="#1d2733" text-anchor="middle" font-weight="700">SCMixer-Builder</text>
+<text x="860.0" y="92.0" font-size="17" fill="#4c5866" text-anchor="middle">compile avec Actions</text>
+<rect x="1020" y="30" width="230" height="86" rx="10" fill="#fff" stroke="#8a95a1" stroke-width="1.5"/>
+<text x="1135.0" y="69.0" font-size="19" fill="#1d2733" text-anchor="middle" font-weight="700">Application autonome</text>
+<text x="1135.0" y="92.0" font-size="17" fill="#4c5866" text-anchor="middle">Windows, expérimental</text>
+<path d="M970 73L1014 73" fill="none" stroke="#7a5cb8" stroke-width="2.5" stroke-dasharray="2 5" stroke-linecap="round" marker-end="url(#b)"/>
+<rect x="30" y="200" width="560" height="230" rx="10" fill="#f3f5f7" stroke="#8a95a1" stroke-width="1.5"/>
+<text x="50" y="229" font-size="17" fill="#4c5866" text-anchor="start">Hôte VST3 · Renoise, Ableton Live…</text>
+<rect x="50" y="245" width="520" height="168" rx="10" fill="#e3f5f4" stroke="#0b6e70" stroke-width="2"/>
+<text x="70" y="276" font-size="23" fill="#1d2733" text-anchor="start" font-weight="700">SC-VST</text>
+<rect x="70" y="292" width="230" height="104" rx="10" fill="#fff" stroke="#0b6e70" stroke-width="1.5"/>
+<text x="185.0" y="329.0" font-size="19" fill="#1d2733" text-anchor="middle" font-weight="700">Timox SC FX Direct</text>
+<text x="185.0" y="352.0" font-size="17" fill="#4c5866" text-anchor="middle">effet sur la piste,</text>
+<text x="185.0" y="375.0" font-size="17" fill="#4c5866" text-anchor="middle">sans TimoxVasio</text>
+<rect x="320" y="292" width="230" height="104" rx="10" fill="#fff" stroke="#0b6e70" stroke-width="1.5"/>
+<text x="435.0" y="329.0" font-size="19" fill="#1d2733" text-anchor="middle" font-weight="700">TimoxVasio SC FX</text>
+<text x="435.0" y="352.0" font-size="17" fill="#4c5866" text-anchor="middle">échange avec les</text>
+<text x="435.0" y="375.0" font-size="17" fill="#4c5866" text-anchor="middle">autres logiciels</text>
+<rect x="630" y="200" width="620" height="230" rx="10" fill="#e3f5f4" stroke="#0b6e70" stroke-width="2"/>
+<text x="650" y="233" font-size="23" fill="#1d2733" text-anchor="start" font-weight="700">SCMixer</text>
+<text x="765" y="232" font-size="17" fill="#4c5866" text-anchor="start">console et traitements audio, sans écrire de code</text>
+<text x="650" y="263" font-size="17" fill="#4c5866" text-anchor="start">Fonctionne aussi sans TimoxVasio : ASIO, WASAPI ou PipeWire direct</text>
+<rect x="650" y="292" width="270" height="104" rx="10" fill="#fff" stroke="#0b6e70" stroke-width="1.5"/>
+<text x="785.0" y="340.0" font-size="19" fill="#1d2733" text-anchor="middle" font-weight="700">Interface et service</text>
+<text x="785.0" y="363.0" font-size="17" fill="#4c5866" text-anchor="middle">couloirs, sessions, API</text>
+<rect x="980" y="292" width="250" height="104" rx="10" fill="#fff" stroke="#0b6e70" stroke-width="1.5"/>
+<text x="1105.0" y="340.0" font-size="19" fill="#1d2733" text-anchor="middle" font-weight="700">SuperCollider</text>
+<text x="1105.0" y="363.0" font-size="17" fill="#4c5866" text-anchor="middle">calcule le son</text>
+<path d="M926 344L974 344" fill="none" stroke="#a86a00" stroke-width="2.5" stroke-dasharray="8 5" marker-end="url(#c)"/>
+<path d="M530 116L530 239" fill="none" stroke="#7a5cb8" stroke-width="2.5" stroke-dasharray="2 5" stroke-linecap="round" marker-end="url(#b)"/>
+<path d="M655 116L655 194" fill="none" stroke="#7a5cb8" stroke-width="2.5" stroke-dasharray="2 5" stroke-linecap="round" marker-end="url(#b)"/>
+<path d="M860 200L860 122" fill="none" stroke="#7a5cb8" stroke-width="2.5" stroke-dasharray="2 5" stroke-linecap="round" marker-end="url(#b)"/>
+<text x="874" y="164" font-size="17" fill="#4c5866" text-anchor="start">modèle JSON</text>
+<rect x="30" y="520" width="1220" height="190" rx="10" fill="#0b6e70" stroke="#0b6e70" stroke-width="1.5"/>
+<text x="50" y="556" font-size="25" fill="#fff" text-anchor="start" font-weight="700">TimoxVasio</text>
+<text x="210" y="555" font-size="18" fill="#e3f5f4" text-anchor="start">moteur de routage : relie les canaux des logiciels et des périphériques</text>
+<rect x="50.0" y="582" width="222" height="104" rx="10" fill="#f4fbfb" stroke="#0b6e70" stroke-width="1.5"/>
+<text x="161.0" y="630.0" font-size="19" fill="#1d2733" text-anchor="middle" font-weight="700">Pilote ASIO virtuel</text>
+<text x="161.0" y="653.0" font-size="17" fill="#4c5866" text-anchor="middle">un port par logiciel</text>
+<rect x="289.5" y="582" width="222" height="104" rx="10" fill="#f4fbfb" stroke="#0b6e70" stroke-width="1.5"/>
+<text x="400.5" y="630.0" font-size="19" fill="#1d2733" text-anchor="middle" font-weight="700">SDK client C++</text>
+<text x="400.5" y="653.0" font-size="17" fill="#4c5866" text-anchor="middle">transport audio</text>
+<rect x="529.0" y="582" width="222" height="104" rx="10" fill="#f4fbfb" stroke="#0b6e70" stroke-width="1.5"/>
+<text x="640.0" y="630.0" font-size="19" fill="#1d2733" text-anchor="middle" font-weight="700">Ponts WASAPI</text>
+<text x="640.0" y="653.0" font-size="17" fill="#4c5866" text-anchor="middle">son de Windows</text>
+<rect x="768.5" y="582" width="222" height="104" rx="10" fill="#f4fbfb" stroke="#0b6e70" stroke-width="1.5"/>
+<text x="879.5" y="630.0" font-size="19" fill="#1d2733" text-anchor="middle" font-weight="700">API de contrôle</text>
+<text x="879.5" y="653.0" font-size="17" fill="#4c5866" text-anchor="middle">routes et profils</text>
+<rect x="1008.0" y="582" width="222" height="104" rx="10" fill="#f4fbfb" stroke="#0b6e70" stroke-width="1.5"/>
+<text x="1119.0" y="630.0" font-size="19" fill="#1d2733" text-anchor="middle" font-weight="700">PWAR (alpha)</text>
+<text x="1119.0" y="653.0" font-size="17" fill="#4c5866" text-anchor="middle">lien réseau</text>
+<path d="M160 436L160 514" fill="none" stroke="#0b6e70" stroke-width="3.5" marker-end="url(#a)" marker-start="url(#a)"/>
+<text x="174" y="481" font-size="17" fill="#4c5866" text-anchor="start">ASIO</text>
+<path d="M435 402L435 514" fill="none" stroke="#0b6e70" stroke-width="3.5" marker-end="url(#a)" marker-start="url(#a)"/>
+<text x="449" y="481" font-size="17" fill="#4c5866" text-anchor="start">mémoire partagée</text>
+<path d="M785 402L785 514" fill="none" stroke="#a86a00" stroke-width="2.5" stroke-dasharray="8 5" marker-end="url(#c)" marker-start="url(#c)"/>
+<text x="799" y="481" font-size="17" fill="#4c5866" text-anchor="start">HTTP, WebSocket</text>
+<path d="M1105 402L1105 514" fill="none" stroke="#0b6e70" stroke-width="3.5" marker-end="url(#a)" marker-start="url(#a)"/>
+<text x="1119" y="481" font-size="17" fill="#4c5866" text-anchor="start">ASIO</text>
+<rect x="30" y="800" width="290" height="86" rx="10" fill="#fff" stroke="#8a95a1" stroke-width="1.5"/>
+<text x="175.0" y="839.0" font-size="19" fill="#1d2733" text-anchor="middle" font-weight="700">Logiciels ASIO</text>
+<text x="175.0" y="862.0" font-size="17" fill="#4c5866" text-anchor="middle">Mixxx, Renoise, Live…</text>
+<path d="M175 716L175 794" fill="none" stroke="#0b6e70" stroke-width="3.5" marker-end="url(#a)" marker-start="url(#a)"/>
+<text x="189" y="762" font-size="17" fill="#4c5866" text-anchor="start">ASIO</text>
+<rect x="340" y="800" width="290" height="86" rx="10" fill="#fff" stroke="#8a95a1" stroke-width="1.5"/>
+<text x="485.0" y="839.0" font-size="19" fill="#1d2733" text-anchor="middle" font-weight="700">Carte son</text>
+<text x="485.0" y="862.0" font-size="17" fill="#4c5866" text-anchor="middle">par son pilote ASIO</text>
+<path d="M485 716L485 794" fill="none" stroke="#0b6e70" stroke-width="3.5" marker-end="url(#a)" marker-start="url(#a)"/>
+<text x="499" y="762" font-size="17" fill="#4c5866" text-anchor="start">ASIO</text>
+<rect x="650" y="800" width="290" height="86" rx="10" fill="#fff" stroke="#8a95a1" stroke-width="1.5"/>
+<text x="795.0" y="839.0" font-size="19" fill="#1d2733" text-anchor="middle" font-weight="700">Windows</text>
+<text x="795.0" y="862.0" font-size="17" fill="#4c5866" text-anchor="middle">navigateur, casque, micro</text>
+<path d="M795 716L795 794" fill="none" stroke="#0b6e70" stroke-width="3.5" marker-end="url(#a)" marker-start="url(#a)"/>
+<text x="809" y="762" font-size="17" fill="#4c5866" text-anchor="start">WASAPI</text>
+<rect x="960" y="800" width="290" height="86" rx="10" fill="#fff" stroke="#8a95a1" stroke-width="1.5"/>
+<text x="1105.0" y="839.0" font-size="19" fill="#1d2733" text-anchor="middle" font-weight="700">Linux</text>
+<text x="1105.0" y="862.0" font-size="17" fill="#4c5866" text-anchor="middle">graphe PipeWire</text>
+<path d="M1105 716L1105 794" fill="none" stroke="#0b6e70" stroke-width="3.5" marker-end="url(#a)" marker-start="url(#a)"/>
+<text x="1119" y="762" font-size="17" fill="#4c5866" text-anchor="start">réseau</text>
+<rect x="30" y="920" width="1220" height="56" rx="10" fill="#fff" stroke="#7a5cb8" stroke-width="1.5" stroke-dasharray="6 5"/>
+<text x="640" y="954" font-size="17" fill="#4c5866" text-anchor="middle"><tspan font-weight="700" fill="#1d2733">timox.github.io</tspan> · documentation, dictionnaire SC-DSP et dépôt APT des paquets Linux</text>
+<path d="M330 1008L380 1008" fill="none" stroke="#0b6e70" stroke-width="3.5" marker-end="url(#a)"/>
+<text x="396" y="1014" font-size="17" fill="#4c5866" text-anchor="start">son</text>
+<path d="M500 1008L550 1008" fill="none" stroke="#a86a00" stroke-width="2.5" stroke-dasharray="8 5" marker-end="url(#c)"/>
+<text x="566" y="1014" font-size="17" fill="#4c5866" text-anchor="start">commande</text>
+<path d="M720 1008L770 1008" fill="none" stroke="#7a5cb8" stroke-width="2.5" stroke-dasharray="2 5" stroke-linecap="round" marker-end="url(#b)"/>
+<text x="786" y="1014" font-size="17" fill="#4c5866" text-anchor="start">intégration et compilation</text>
+</svg>

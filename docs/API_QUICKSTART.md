@@ -9,7 +9,7 @@ des erreurs, voir la [référence API](API.md), le
 [schémas JSON](../api/schemas/api-v1.json). Les vues et mesures de Timox VASIO Control
 sont illustrées dans le [guide des fonctions](FONCTIONS.md).
 
-Avec **TimoxVasio 1.16.4**, le contrat **API 2.0** conserve les chemins `/api/v1/`. Pour essayer le [SDK 1.3.0](../sdk/client/README.md), démarrez le moteur et lancez `.\bin\TimoxConsole.exe show devices` depuis le dossier d’installation avec la console ou la racine du ZIP extrait. La commande `.\bin\TimoxConsole.exe setup` guide le choix ASIO ou WASAPI. Le schéma ci-dessous illustre le cas d’une interface ASIO physique. Le [pont WASAPI principal](FONCTIONS.md) peut aussi fournir l’horloge et la sortie.
+Avec **TimoxVasio 1.17.2**, le contrat **API 2.0** conserve les chemins `/api/v1/`. Pour essayer le [SDK 1.4.0](../sdk/client/README.md), démarrez le moteur et lancez `.\bin\TimoxConsole.exe show devices` depuis le dossier d’installation avec la console ou la racine du ZIP extrait. La commande `.\bin\TimoxConsole.exe setup` guide le choix ASIO ou WASAPI. Le schéma ci-dessous illustre le cas d’une interface ASIO physique. Le [pont WASAPI principal](FONCTIONS.md) peut aussi fournir l’horloge et la sortie.
 
 ## Architecture complète
 
@@ -246,4 +246,4 @@ Les journaux sont enregistrés sous `%LOCALAPPDATA%\TimoxVasio\logs\engine.log`.
 Le mode `debug` ajoute des événements de contrôle; aucun échantillon audio
 n’est écrit.
 
-Avec le SDK 1.3.0, utilisez `TimoxConsole.exe show clients` pour distinguer la capacité configurée, les buffers ouverts et les callbacks. Consultez [le contrat ASIO](API.md#configuration-et-activité-asio) avant d’activer des routes.
+Avec le SDK 1.4.0, utilisez `TimoxConsole.exe show clients` pour distinguer la capacité configurée, les buffers ouverts et les callbacks. Consultez [le contrat ASIO](API.md#configuration-et-activité-asio) avant d’activer des routes.

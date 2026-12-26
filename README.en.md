@@ -10,9 +10,9 @@ Its virtual ASIO driver lets several applications share one audio interface and 
 
 Its modular architecture also lets you control routing through an API and send audio over the network, including to PipeWire on Linux.
 
-[**Download TimoxVasio 1.16.4 for Windows x64**](https://github.com/timox/TimoxVasio/releases/download/v1.16.4/TimoxVasio-1.16.4-Setup.exe) · [Install](#install) · [Illustrated guide](docs/guide-illustre.md) · [Limitations](#known-limitations)
+[**Download TimoxVasio 1.17.2 for Windows x64**](https://github.com/timox/TimoxVasio/releases/download/v1.17.2/TimoxVasio-1.17.2-Setup.exe) · [Install](#install) · [Illustrated guide](docs/guide-illustre.md) · [Limitations](#known-limitations)
 
-**Linux amd64** · [Set up APT unstable](https://timox.github.io/apt/#unstable) · [Receive audio in PipeWire](docs/FONCTIONS.en.md#with-pipewire-on-linux) · [Control the engine from Linux](sdk/client/README.md#linux)
+**Linux amd64** · [Set up APT](https://timox.github.io/apt/#stable) · [Receive audio in PipeWire](docs/FONCTIONS.en.md#with-pipewire-on-linux) · [Control the engine from Linux](sdk/client/README.md#linux)
 
 ## Key features
 
@@ -23,7 +23,7 @@ Its modular architecture also lets you control routing through an API and send a
 - **[MIDI routing](docs/MIDI_PATCHBAY.en.md)** connects applications and hardware.
 - **Network audio** connects Windows to Linux through [PWAR and PipeWire](docs/FONCTIONS.en.md#with-pipewire-on-linux).
 - **[Control API](docs/API_QUICKSTART.en.md) and [C++ SDK](sdk/client/README.md)** let you automate routing.
-- **[Browser-based remote control](docs/FONCTIONS.en.md#remote-access)** is available in 1.17 development builds.
+- **[Browser-based remote control](docs/FONCTIONS.en.md#remote-access)**, off by default.
 
 ## Usage
 
@@ -59,17 +59,21 @@ For obscure reasons, I wanted to send audio from Mixxx and Renoise into SuperCol
 
 ## Related projects
 
+![TimoxVasio ecosystem: SC-DSP feeds SC-VST and SCMixer, SCMixer-Builder compiles a standalone app, TimoxVasio connects software, the sound card, Windows and Linux](docs/images/timoxvasio-ecosysteme-en.svg)
+
 | Goal | Project | Requirements |
 |---|---|---|
-| Mix several applications and process their tracks | [SCMixer](https://github.com/timox/SCMixer) · [0.2.44](https://github.com/timox/SCMixer/releases/tag/v0.2.44-windows-linux) | TimoxVasio ≥ 1.3.5, Node.js ≥ 22. SuperCollider bundled. |
-| Process a track inside a VST3 host | [SC-VST](https://github.com/timox/SC-VST) · **Timox SC FX Direct** [1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | Works without TimoxVasio. |
-| Connect a VST3 insert to other applications | [SC-VST](https://github.com/timox/SC-VST) · **TimoxVasio SC FX** [1.2.4](https://github.com/timox/SC-VST/releases/tag/v1.2.4) | TimoxVasio ≥ 1.3.5. |
+| Mix several applications and process their tracks | [SCMixer](https://github.com/timox/SCMixer) · [0.2.49 Windows](https://github.com/timox/SCMixer/releases/tag/v0.2.49-windows) · [0.2.44 Linux](https://github.com/timox/SCMixer/releases/tag/v0.2.44-windows-linux) | Node.js ≥ 22. SuperCollider bundled on Windows. TimoxVasio ≥ 1.3.5 to route between applications. |
+| Process a track inside a VST3 host | [SC-VST](https://github.com/timox/SC-VST) · **Timox SC FX Direct** [1.2.7](https://github.com/timox/SC-VST/releases/tag/v1.2.7) | Works without TimoxVasio. |
+| Connect a VST3 insert to other applications | [SC-VST](https://github.com/timox/SC-VST) · **TimoxVasio SC FX** [1.2.7](https://github.com/timox/SC-VST/releases/tag/v1.2.7) | TimoxVasio ≥ 1.3.5. |
+| Look up the effects shared by SCMixer and SC-VST | [SC-DSP](https://github.com/timox/SC-DSP) · [dictionary](https://timox.github.io/sc-dsp/) | Already bundled with both. |
+| Compile an SCMixer model into a standalone Windows application (experimental) | [SCMixer-Builder](https://github.com/timox/SCMixer-Builder) | GitHub account with Actions. |
 
 Both SC-VST effects require **SuperCollider 3.14.1 x64**, installed separately.
 
 ## Install
 
-Windows 10 or 11 x64, with 64-bit ASIO applications. An assistant helps you choose the output on first launch. [Install guide](docs/INSTALL.en.md) · [Version 1.16.4 and checksums](https://github.com/timox/TimoxVasio/releases/tag/v1.16.4) · [Changelog](CHANGELOG.md)
+Windows 10 or 11 x64, with 64-bit ASIO applications. An assistant helps you choose the output on first launch. [Install guide](docs/INSTALL.en.md) · [Version 1.17.2 and checksums](https://github.com/timox/TimoxVasio/releases/tag/v1.17.2) · [Changelog](CHANGELOG.md)
 
 ## Known limitations
 

@@ -1,6 +1,8 @@
 # Changelog
 
-## À venir
+## [1.17.2](https://github.com/timox/TimoxVasio/releases/tag/v1.17.2)
+
+Première version publique depuis la 1.16.4. Elle réunit les étapes 1.16.5 à 1.17.1, restées sans release publique. Pilote ASIO 1.2.10, SDK 1.4.0 et PWAR 0.1.0-alpha.3.
 
 - **Horloge MIDI externe** : le générateur reste calé sur la source. Un changement de tempo ou un tick perdu ne laisse plus de décalage durable.
 - **[Vue Clock](docs/MIDI_PATCHBAY.md#vue-clock)** : l’horloge quitte la carte MIDI. Une vue séparée montre qui envoie, ce que suit le générateur et qui reçoit.
@@ -9,10 +11,6 @@
 - **Ableton Link** : les appareils MIDI reçoivent Start au début de la mesure et Stop à l’arrêt. Un menu les relance sur la mesure suivante.
 - **Link clock** : une seconde horloge convertit Link en MIDI, en même temps que la source choisie pour **Clock out**.
 - **Traktor** : les réglages d’envoi et de réception de l’horloge sont rappelés dans les fenêtres concernées.
-
-## 1.17.2 · compilation de test
-
-La [compilation Windows](https://github.com/timox/TimoxVasio/actions/runs/51609884703) actualise les numéros de version. La dernière [release publique 1.16.4](https://github.com/timox/TimoxVasio/releases/tag/v1.16.4) reste disponible avec le pilote 1.2.9.
 
 ## 1.17.1 · brouillon
 
@@ -30,14 +28,14 @@ Pilote ASIO 1.2.10, inchangé.
 ## SDK 1.4.0
 
 - **Linux** : `TimoxVasio::Control` et TimoxConsole lisent et modifient la configuration du moteur depuis Linux, par [un tunnel SSH](sdk/client/README.md#linux). Le son reste sur le PC Windows.
-- **Paquet `timoxvasio-sdk`** (`.deb`) pour Debian 12 et 13 et Ubuntu 24.04 et 26.04, disponible sur le [canal unstable](https://timox.github.io/apt/#unstable).
+- **Paquet `timoxvasio-sdk`** (`.deb`) pour Debian 12 et 13 et Ubuntu 24.04 et 26.04, disponible dans le [dépôt APT](https://timox.github.io/apt/#stable).
 - Sous Windows, l’interface du SDK ne change pas.
 
 ## PWAR 0.1.0-alpha.3
 
 - **Relais Linux** : après un débordement de la file de réception, le son revient au lieu de rester remplacé par du silence jusqu’à l’arrêt du relais.
 - **Nom du récepteur** : `--receive_name` choisit le nom affiché dans PipeWire.
-- **Paquet `timoxvasio-pwar`** (`.deb`) pour Debian 12 et 13 et Ubuntu 24.04 et 26.04, disponible sur le [canal unstable](https://timox.github.io/apt/#unstable).
+- **Paquet `timoxvasio-pwar`** (`.deb`) pour Debian 12 et 13 et Ubuntu 24.04 et 26.04, disponible dans le [dépôt APT](https://timox.github.io/apt/#stable).
 - **Documentation** : [recevoir sous Linux le son du PC Windows](docs/FONCTIONS.md#avec-pipewire-sous-linux).
 - L’ancien relais `libpwar`, `pwar_cli` et l’interface Qt sont supprimés. `pwar_stream_cli` est le seul relais.
 
