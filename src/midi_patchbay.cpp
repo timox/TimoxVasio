@@ -1852,7 +1852,11 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
             const auto state = session.captureAppSessionState();
             if (state.tempo() >= 20 && state.tempo() <= 300) {
                 activityChanged_.store(true, std::memory_order_relaxed);
-                BackendSink sink(*backend_, runtime->targets, steadyNs_(), unixMs_());
+                // Keep all five CCs on one frame. Direct outputs stay immediate.
+                const auto steady = steadyNs_();
+                const FrameEvent event{std::round(mapping.CardSeconds(steady) * mapping.nominalRate), mapping.generation};
+                BackendSink sink(*backend_, runtime->targets, steady, unixMs_(), 0, timebase_,
+                    runtime->bridgeEnabled && mapping.referenceRunning ? &event : nullptr, &runtime->bridgePorts);
                 for (auto word : mixxxLinkFrame(state.tempo(), state.phaseAtTime(session.clock().micros(), 1))) {
                     sink.measure(*runtime, word, *runtime->mixxxOutput, steadyNs_);
                     runtime->graph->Process(*runtime->mixxxOutput, &word, 1, sink);
