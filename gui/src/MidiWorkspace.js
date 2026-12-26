@@ -13,6 +13,8 @@ import { arrangePatchbayNodes } from './patchbay-layout';
 import { MidiGraphProfiles, MidiGraphToolbar } from './MidiGraphToolbar';
 import { readMidiGraphPreferences, saveMidiGraphPreferences } from './midi-graph-preferences';
 import { midiPalette } from './midi-graph-appearance';
+import MidiOverview, { readExpectations } from './MidiOverview';
+import { needs } from './midi-overview';
 import MidiSignalPaths from './MidiSignalPaths';
 import MidiAppearanceForm from './MidiAppearanceForm';
 import { makeMidiGraphEdges } from './midi-graph-edges';
@@ -653,7 +655,9 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
     const [layoutRevision, setLayoutRevision] = useState(0);
     const [tick, setTick] = useState(() => Date.now());
     const [menu, setMenu] = useState(null);
-    const [view, setView] = useState('map');
+    const [view, setView] = useState('overview');
+    const [expected, setExpected] = useState(() => readExpectations(storage));
+    const overview = view === 'overview';
     const showPaths = view === 'paths';
     const clockView = view === 'clock';
     const [dialog, setDialog] = useState(null);
@@ -1143,7 +1147,7 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
         const { left, bottom } = event.currentTarget.getBoundingClientRect();
         setDialog(null);
         openMenu({ clientX: left, clientY: bottom }, 'edge', `route:${route.id}`);
-        if (showPaths && !dialog) menuTrigger.current = event.currentTarget;
+        if ((showPaths || overview) && !dialog) menuTrigger.current = event.currentTarget;
     };
     const menuAction = action => { setMenu(null); action(); };
     const contextNode = menu?.id === CLOCK_NODE ? { ...clockNode, kind: 'router' } : menu?.id === LINK_NODE ? linkNode : menu?.kind !== 'node' ? null
@@ -1164,7 +1168,7 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
             <MidiRestart api={api} />
             <div className="midi-status" role="status">
                 {working ? 'Applying…' : unavailable ? `MIDI unavailable · ${unavailableMessage}` :
-                    midi ? `${flowNodes.length} block${flowNodes.length === 1 ? '' : 's'} · ${configuration.routes.length} connection${configuration.routes.length === 1 ? '' : 's'}` : 'Loading…'}
+                    midi && overview ? `${configuration.routes.length} configured routes` : midi ? `${flowNodes.length} block${flowNodes.length === 1 ? '' : 's'} · ${configuration.routes.length} connection${configuration.routes.length === 1 ? '' : 's'}` : 'Loading…'}
             </div></div>
         {readError && <p className="notice midi-error" role="alert" title={readError}>
             {readError.includes('fetch failed') ? 'Cannot reach the engine. MIDI status may be out of date.' : readError}
@@ -1219,7 +1223,14 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
             {!!conflicts.size && <strong role="alert">Multiple F8 routes to {[...conflicts].join(', ')}. Keep one clock per destination.</strong>}
         </div>}
         <div className="midi-graph-area" ref={graphRef} tabIndex="-1">
-        {!active ? null : showPaths ? <MidiSignalPaths {...{ configuration, portLabel, statusById, clockName, referenceClock }}
+        {!active ? null : overview ? <MidiOverview
+            data={{ configuration, portById, portLabel, statusById, observations, engineClock, linkOut,
+                masterPortId, referenceClock, expected, stale: !!readError || unavailable }}
+            busy={busy || !midi?.available || !!readError} onMenu={openRuleMenu}
+            onClock={event => { menuTrigger.current = event.currentTarget; setDialog({ kind: 'clock-source' }); }}
+            onMap={() => setView('map')} onRoutes={() => setDialog({ kind: 'routes' })}
+            onNeeds={event => { menuTrigger.current = event.currentTarget; setDialog({ kind: 'expected' }); }} />
+        : showPaths ? <MidiSignalPaths {...{ configuration, portLabel, statusById, clockName, referenceClock }}
             busy={busy || !midi?.available || !!readError} stale={!!readError}
             onMenu={openRuleMenu} />
         : <div className="patchbay-flow midi-flow" role="region" aria-label="MIDI connections" tabIndex="0"
@@ -1464,6 +1475,28 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
             onSave={route => { setDialog(null); apply(withUpdatedRoute(dialog.draft || configuration, route)); }} />}
         {dialog?.kind === 'tempo' && <TempoDialog bpm={engineClock?.bpm} onClose={() => setDialog(null)}
             onSave={bpm => { setDialog(null); setClock({ bpm }); }} />}
+        {dialog?.kind === 'expected' && <Modal label="Expected signals" onClose={() => setDialog(null)}>
+            <p className="hint">Local checks only. By default, Link clock outputs expect Clock, Start and Stop.
+                Change a check to override that default. An empty selection means no required signals.</p>
+            {[...new Set([...routes.map(r => r.destination), ...Object.keys(expected),
+                ...[...portById.values()].filter(p => p.destination && !p.id.startsWith(BRIDGE_PREFIX)).map(p => p.id)])].map(id => {
+                const values = expected[id] ?? (routes.some(r => r.destination === id && r.source === LINK_CLOCK_PORT)
+                    ? ['clock', 'start', 'stop'] : []);
+                const update = next => {
+                    const result = { ...expected, [id]: next };
+                    if (!next) delete result[id];
+                    setExpected(result);
+                    try { storage?.setItem('timox.midi.expected.v1', JSON.stringify(result)); }
+                    catch { setError('Checks apply only until this view closes. Local storage unavailable.'); }
+                };
+                return <fieldset key={id}><legend>{portById.has(id) ? portLabel(id) : id}</legend>
+                    <div className="mo-tools">{Object.entries(needs).map(([type, label]) => <label key={type}>
+                        <input type="checkbox" checked={values.includes(type)} onChange={event => update(event.target.checked
+                            ? [...values, type] : values.filter(v => v !== type))} /> {label}</label>)}
+                    <button type="button" disabled={!expected[id]} onClick={() => update(null)}>Use defaults</button></div>
+                </fieldset>;
+            })}
+        </Modal>}
         {dialog?.kind === 'clock-source' && <ClockSourceDialog ports={midi?.ports || []} engineClock={dialog.portId || dialog.lead ? { ...engineClock, mode: dialog.lead ? 'link-lead' : 'midi-clock', source: dialog.portId || masterPortId } : engineClock} current={engineClock} observations={observations}
             onClose={() => setDialog(null)}
             onSave={settings => { setDialog(null); setClock(settings); }} />}
