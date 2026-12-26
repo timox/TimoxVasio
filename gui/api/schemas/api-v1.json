@@ -266,6 +266,7 @@
         },
         "ratio": {"enum": [0.5, 1, 2], "description": "Generated tempo divided by the tempo received in midi-clock mode."},
         "linkPeers": {"type": "integer", "minimum": 0},
+        "startPending": {"type": "boolean", "description": "Link mode: Start waits for the next four-beat bar of the session."},
         "locked": {
           "type": "boolean",
           "description": "Enough external F8 ticks have arrived to estimate a valid tempo."

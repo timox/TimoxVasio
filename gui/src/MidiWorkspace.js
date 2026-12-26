@@ -364,6 +364,8 @@ function ClockOutputs({ initialSource, initialDestination, midi, configuration, 
     const link = engineClock?.mode === 'link';
     const generator = !!engineClock && engineClock.mode !== 'mixxx-link';
     const mixxx = isMixxxClock(engineClock?.mode);
+    // An engine without startPending sends ticks only in Link mode.
+    const autoTransport = generated && (mixxx || (link && engineClock.startPending !== undefined));
     const ready = generated ? generator && (mixxx ? reference?.source === 'asio' : link || (reference?.source && reference.source !== 'none'))
         : detected?.clock.bpm > 0;
     const label = port => [...new Set([port.endpointName, port.name].filter(Boolean))].join(' · ');
@@ -374,7 +376,7 @@ function ClockOutputs({ initialSource, initialDestination, midi, configuration, 
     const selected = destinations.filter(port => outputs.includes(port.id) && !conflict(port.id));
     const save = () => {
         let next = configuration;
-        const messages = generated && mixxx && mixxxTransport ? mixxxMessages :
+        const messages = autoTransport && mixxxTransport ? mixxxMessages :
             external && transport ? syncMessages : ['clock'];
         for (const port of selected) {
             next = withRoute(next, source, port.id);
@@ -414,9 +416,10 @@ function ClockOutputs({ initialSource, initialDestination, midi, configuration, 
         {selected.some(isTimoxPort) && <TraktorClockHelp />}
         {!generated && detected && <label className="checkbox"><input type="checkbox" checked={correct}
             onChange={event => setCorrect(event.target.checked)} />Clock correction</label>}
-        {generated && mixxx ? <label className="checkbox"><input type="checkbox" checked={mixxxTransport}
+        {autoTransport ? <label className="checkbox"><input type="checkbox" checked={mixxxTransport}
             onChange={event => setMixxxTransport(event.target.checked)} />
-            Send Start on beat lock and Stop when beats or ASIO disappear</label>
+            {link ? 'Send Start on the bar and Stop with the Link session (no notes)'
+                : 'Send Start on beat lock and Stop when beats or ASIO disappear'}</label>
             : external ? <label className="checkbox"><input type="checkbox" checked={transport} onChange={event => setTransport(event.target.checked)} />
             Include Start, Continue, Stop and Song Position with F8 (no notes)</label>
             : <p className="hint">Adds clock-only routes without changing the engine source. Notes and transport stay on their current routes. Check that no other application sends clock to these outputs.</p>}
@@ -481,7 +484,8 @@ function ClockSourceDialog({ ports, engineClock, current, observations, onSave, 
             </select></label>
             <p className="hint">F8 always means 1/24 of a quarter note. If the source or the device counts eighth notes or half notes, correct it here. Ticks alone cannot reveal it.</p></>}
         {mode === 'midi-clock' && isTimoxPort({ id: portId, endpointId: portId.split(':').slice(3).join(':') }) && <TraktorClockHelp sending />}
-        {mode === 'link' && <p className="hint">Link peers share tempo and beat phase over the local network. Enable Link in another app to generate 24 MIDI ticks per beat.</p>}
+        {mode === 'link' && <p className="hint">Link peers share tempo and beat phase over the local network. Enable Link in another app to generate 24 MIDI ticks per beat.
+            {engineClock?.startPending !== undefined && ' Devices start on the next bar when an app that shares Start/Stop plays. In Ableton Live, turn on Start Stop Sync in the Link preferences. For other apps, right-click MIDI clock to start devices on the bar.'}</p>}
         {mode === 'manual' && <p className="hint">Start audio, then use Set tempo and Start clock on the Internal clock block.</p>}
         {mode === 'midi-clock' && <p className="hint">The generator stays on the source ticks after Start or Continue. Avoid a second direct F8 route.</p>}
         {mode === 'mixxx' && <>
@@ -902,7 +906,8 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
         const output = route.destination === TIMOX_PORT ? 'TimoxVasio · To apps' : portLabel(route.destination);
         if (clockOutputs.has(route.destination)) conflicts.add(output);
         clockOutputs.add(route.destination);
-        const incomplete = route.restartTicks || (route.source === ENGINE_CLOCK_PORT && mixxxClock)
+        const incomplete = route.restartTicks || (route.source === ENGINE_CLOCK_PORT &&
+            (mixxxClock || (engineClock?.mode === 'link' && engineClock.startPending !== undefined)))
             ? ['start', 'stop'].some(id => selectedMidiMessages(route.messages).has(id) === (route.action === 'deny'))
             : (route.source !== ENGINE_CLOCK_PORT || engineClock?.mode === 'midi-clock') && !passesTransport(route);
         paths.get(route.source).push(output + (incomplete ? ' · transport filtered' : '') + (active === false ? ' (inactive)' : active ? '' : ' (configured)'));
@@ -1287,6 +1292,15 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
                         disabled={busy || !engineClock.running || engineClock.waitingForReferenceClock}
                         title="Send Stop then Start to all outputs that allow transport. Mixxx Beat carries no bar number."
                         onClick={() => menuAction(() => setClock({ transport: 'start' }))}>Restart patterns on next Mixxx beat</button>}
+                    {contextNode.id === CLOCK_NODE && engineClock?.mode === 'link' && engineClock.startPending !== undefined && <>
+                        <button type="button" role="menuitem" disabled={busy || !engineClock.running}
+                            title="Sends Start on the first beat of the next four-beat bar to outputs that allow transport. Other Link apps are not started."
+                            onClick={() => menuAction(() => setClock({ transport: 'start' }))}>
+                            {engineClock.transport === 'start' ? 'Restart devices on the next bar' : 'Start devices on the next bar'}</button>
+                        <button type="button" role="menuitem" disabled={busy || !engineClock.running || (engineClock.transport !== 'start' && !engineClock.startPending)}
+                            title="Sends Stop to outputs that allow transport. Other Link apps keep playing."
+                            onClick={() => menuAction(() => setClock({ transport: 'stop' }))}>Stop devices</button>
+                    </>}
                     {contextNode.id === CLOCK_NODE && !externalTransport && <>
                         <button type="button" role="menuitem" disabled={busy || engineClock?.running || !referenceClock || referenceClock.source === 'none'}
                             title={referenceClock?.source === 'none' ? 'Start audio first: the clock counts the reference clock samples' : undefined}

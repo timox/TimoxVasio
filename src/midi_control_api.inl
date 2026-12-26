@@ -81,6 +81,7 @@
                 {"ratio", snapshot.engineClock.ratio},
                 {"locked", snapshot.engineClock.locked},
                 {"linkPeers", snapshot.engineClock.linkPeers},
+                {"startPending", snapshot.engineClock.startPending},
                 {"learningSlot", snapshot.engineClock.learningSlot.empty() ? Json(nullptr) : Json(snapshot.engineClock.learningSlot)},
                 {"learnedSignals", [&] { Json result = Json::object(); for (const auto& item : snapshot.engineClock.learnedSignals)
                     result[item.first] = {{"port", item.second.portId}, {"status", item.second.status},
@@ -242,7 +243,7 @@
             if (!applied.success) {
                 const auto state = midi->Snapshot();
                 const bool unavailable = !state.available;
-                const bool noReference = !unavailable && !state.referenceClock.running &&
+                const bool noReference = !unavailable && state.engineClock.mode != "link" && !state.referenceClock.running &&
                     (transport == "start" || transport == "continue");
                 response.status = unavailable ? 503 : noReference ? 409 : 400;
                 response.set_content(Json{{"code", unavailable ? "MIDI_UNAVAILABLE" : noReference ? "NO_REFERENCE_CLOCK" : "INVALID_MIDI_CLOCK"},

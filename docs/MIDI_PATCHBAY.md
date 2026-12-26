@@ -97,6 +97,10 @@ Si le panneau est absent, cochez **Preferences → Global Settings → Show Glob
 **Clock source…** choisit ce qui pilote **Clock out**. La vue **Clock** sépare cette sortie des entrées F8 routées directement. Les flèches indiquent les destinations configurées, y compris les périphériques masqués. Une route active ne garantit pas la réception. Si plusieurs routes autorisent F8 vers une même sortie, ouvrez **MIDI routing table…** et retirez le type **Clock** des routes en trop.
 
 - **Ableton Link** partage le tempo et la phase musicale entre applications du réseau local. Chaque participant peut changer le tempo. Avec au moins un autre participant, TimoxVasio produit 24 ticks F8 par noire. Pour les distribuer, ouvrez **Detect MIDI clocks…**, choisissez **Clock out · Ableton Link**, cochez les sorties puis validez.
+  - **Start et Stop** : quand une application qui partage Start/Stop lance la lecture, les appareils reçoivent Start au début de la mesure suivante. Ils reçoivent Stop quand elle s’arrête ou quand le dernier participant disparaît. Dans Ableton Live, activez **Start Stop Sync** dans les préférences Link.
+  - **Applications qui ne partagent pas Start/Stop** : clic droit sur **MIDI clock**, puis **Start devices on the next bar**. **Restart** recale un appareil sur la mesure et **Stop devices** l’arrête. Les autres applications Link ne sont ni lancées ni arrêtées.
+  - **Mesure** : toujours quatre temps. Le premier temps doit être bien placé dans l’application source. Dans un logiciel de DJ, vérifiez la grille du morceau.
+  - **Routes déjà créées** : elles ne transmettent que F8. Ajoutez **Start** et **Stop** dans leurs propriétés.
 - **External MIDI Clock (F8)** suit les ticks du port sélectionné. Choisissez TimoxVasio si Traktor y envoie ses ticks. Pour transmettre directement ces ticks, choisissez ce port dans **Detect MIDI clocks…**.
 - **Internal** utilise le tempo manuel. La référence audio cadence le générateur.
 

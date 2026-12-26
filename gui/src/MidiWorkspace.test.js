@@ -771,6 +771,34 @@ test('Link can route Clock out without starting transport or selecting a MIDI in
     } finally { await view.unmount(); }
 });
 
+test('Link routes Start and Stop, and its context menu starts and stops only the devices', async () => {
+    const state = document_({ virtualPorts: [], routes: [] }, {
+        referenceClock: { source: 'none' },
+        engineClock: { mode: 'link', linkPeers: 1, running: true, bpm: 125, startPending: true }
+    });
+    state.ports.push({ id: 'midi:clock:engine', kind: 'engineClock', source: true, online: true });
+    const api = fakeApi(state);
+    const view = await mount(api);
+    const command = async name => {
+        const block = view.container.querySelector('[data-node-id="midi-clock-block"]');
+        await act(async () => Simulate.contextMenu(block, { clientX: 10, clientY: 10 }));
+        await act(async () => menuItem(name).click());
+    };
+    try {
+        await openClockView(view);
+        expect(view.container.querySelector('.midi-engine-clock-state').textContent).toBe('Start on the next bar');
+        await command('Start devices on the next bar');
+        expect(api.setMidiClock).toHaveBeenLastCalledWith({ transport: 'start' });
+        await act(async () => getByRole(view.container, 'button', { name: 'Detect MIDI clocks…' }).click());
+        const dialog = within(document.querySelector('[role="dialog"]'));
+        await act(async () => Simulate.change(dialog.getByRole('combobox'), { target: { value: 'midi:clock:engine' } }));
+        expect(dialog.getByRole('checkbox', { name: /Send Start on the bar/ }).checked).toBe(true);
+        await act(async () => dialog.getByRole('checkbox', { name: /UM-ONE Out/ }).click());
+        await act(async () => dialogButton('Route engine clock').click());
+        expect(api.replaceMidiConfiguration.mock.calls[0][0].routes[0].messages).toEqual(['clock', 'start', 'stop']);
+    } finally { await view.unmount(); }
+});
+
 test.each([false, true])('Mixxx is an ASIO clock with optional Link publishing (%s)', async publish => {
     const state = document_({ virtualPorts: [], routes: [] }, {
         referenceClock: { source: 'asio', nominalSampleRate: 48000 },
