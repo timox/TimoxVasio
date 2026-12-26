@@ -3,6 +3,10 @@ name: Client SDK Linux
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      revision:
+        type: string
+        required: false
   push:
     branches: [main]
     paths:
@@ -32,6 +36,8 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends build-essential ca-certificates cmake dpkg-dev file git
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.revision || github.sha }}
       - name: Test the control client
         run: |
           cmake -S sdk/client -B build/sdk -DCMAKE_BUILD_TYPE=Release
@@ -69,7 +75,8 @@ jobs:
           TimoxConsole show state 2>&1 | grep "Engine unavailable"
           mkdir client
           printf '%s\n' '#include <timoxvasio/control.h>' 'int main() { timoxvasio::Control client; }' > client/main.cpp
-          printf '%s\n' 'cmake_minimum_required(VERSION 3.25)' 'project(client CXX)' 'find_package(TimoxVasioClient 1.4 REQUIRED)' 'add_executable(client main.cpp)' 'target_link_libraries(client PRIVATE TimoxVasio::Control)' > client/CMakeLists.txt
+          version=$(dpkg-query -W -f='${Version}' timoxvasio-sdk)
+          printf '%s\n' 'cmake_minimum_required(VERSION 3.25)' 'project(client CXX)' "find_package(TimoxVasioClient $version EXACT REQUIRED)" 'add_executable(client main.cpp)' 'target_link_libraries(client PRIVATE TimoxVasio::Control)' > client/CMakeLists.txt
           cmake -S client -B client/build && cmake --build client/build && client/build/client
           apt-get remove -y timoxvasio-sdk
           test ! -e /usr/include/timoxvasio

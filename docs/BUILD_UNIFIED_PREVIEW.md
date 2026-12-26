@@ -18,7 +18,10 @@ The installer is written to `gui/dist/TimoxVasio-<version>-Setup.exe`. The separ
 
 The **Installeur Windows et paquets Linux (manuel)** workflow (`.github/workflows/release-installer.yml`) runs the same script with `-Package` on a `windows-2025-vs2026` runner. Start it from the Actions tab with **Run workflow** and pick the branch or revision to build.
 
-- `version` (optional) sets a new product version, `X.Y.Z` or `X.Y.Z-alpha.N`, before building. The run calls `scripts/set-version.cjs`, which updates `gui/package.json`, `gui/package-lock.json`, `gui/artifacts.lock.json` (product, GUI and engine versions, channel), `cmake/EngineVersion.cmake` and the engine version shown in About, then commits `Version X.Y.Z` on the selected branch, fetches and rebases onto its current remote tip before pushing, and builds the resulting commit. A rebase conflict stops the run without overwriting remote changes. It stops if the tag `vX.Y.Z` already exists. Leave it empty to build the version already committed. Locally: `node scripts/set-version.cjs 1.3.5`. The driver and PWAR keep their own versions.
+- Leave `preview` checked on the first run. **Plan** reads the latest stable GitHub release and its asset names, then shows published, branch and proposed versions plus any blockers. It makes no commits, builds or drafts. GitHub displays static form descriptions, so the numbers appear in the run summary. Uncheck `preview` to build. The plan runs again before any changes.
+- `version` sets the application version (`X.Y.Z` or `X.Y.Z-alpha.N`) via `scripts/set-version.cjs`. Leave it blank to keep the branch version.
+- `sdk_version` sets the common Windows and Linux SDK version (`X.Y.Z`) in `sdk/client/CMakeLists.txt`. Leave it blank to keep the branch version. To bump the SDK, leave both SDK choices on `automatique`. A conflicting `reprendre` choice blocks the build.
+- When setting either version, select a branch. After validation, Plan commits and pushes the version changes together. If the branch has advanced, rerun on its new tip. Both SDK builds check out the resulting commit.
 - `driver`, `sdk_windows`, `sdk_linux` and `pwar_linux` each choose what to do with one component:
   - `automatique` (default) rebuilds it if its version differs from the last published release, and otherwise takes the published file, checked against that release’s `SHA256SUMS.txt`.
   - `régénérer` always rebuilds it.
@@ -27,8 +30,6 @@ The **Installeur Windows et paquets Linux (manuel)** workflow (`.github/workflow
 - The run stops at once if a component’s code changed since its last delivery and its version did not. Files checked are listed in `scripts/release-plan.cjs`.
 - The Windows application (engine, PWAR client, SSL 12 and MIDI modules, interface) is always built: its version names the release.
 - `draft_release` also creates a draft GitHub release tagged `v<version>`, with the same files and the list of components. It stops if the tag already exists on another commit or the release already exists.
-
-The first job, **Plan**, takes a few seconds. Its summary compares published versions, versions in the branch and the decision for each component. Published versions also appear in the form; GitHub only shows fixed text there, so refresh them after each publication with `node scripts/release-plan.cjs --form` and commit the result. The plan warns when they are out of date.
 
 The run uploads an artifact with:
 
