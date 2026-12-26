@@ -266,10 +266,26 @@
         },
         "ratio": {"enum": [0.5, 1, 2], "description": "Generated tempo divided by the tempo received in midi-clock mode."},
         "linkPeers": {"type": "integer", "minimum": 0},
+        "startPending": {"type": "boolean", "description": "Link mode: Start waits for the next four-beat bar of the session."},
         "locked": {
           "type": "boolean",
           "description": "Enough external F8 ticks have arrived to estimate a valid tempo."
         }
+      }
+    },
+    "midiLinkClock": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Ableton Link to MIDI Clock, independent of the engine clock. It joins the Link session while an enabled route starts from midi:clock:link. Absent when the engine has no Link support.",
+      "required": ["enabled", "running", "startPending", "bpm", "peers", "ticks", "transport"],
+      "properties": {
+        "enabled": {"type": "boolean", "description": "An enabled route uses the Link clock."},
+        "running": {"type": "boolean", "description": "Ticks are sent: at least one other participant is connected."},
+        "startPending": {"type": "boolean", "description": "Start waits for the next four-beat bar of the session."},
+        "bpm": {"type": ["number", "null"]},
+        "peers": {"type": "integer", "minimum": 0},
+        "ticks": {"type": "integer", "minimum": 0},
+        "transport": {"enum": ["start", "stop", null], "description": "Last message sent to the devices."}
       }
     },
     "midiClockLearnBinding": {
@@ -292,14 +308,14 @@
         "destination"
       ],
       "additionalProperties": false,
-      "description": "Directed MIDI 1.0 link. Use midi:port:1:timox-bridge as the source for messages from Windows apps or as the destination to send to apps. Other devices use midi:port:<group>:<endpoint>. Internal assigned ports use midi:bridge:<binding id> and connect only to other internal ports, with midi:clock:engine also allowed as an internal source. Bindings, not cross-domain route cables, cross the synchronized-domain boundary. Existing ordinary and engine-clock routes remain supported. Channels are 1-based.",
+      "description": "Directed MIDI 1.0 link. Use midi:port:1:timox-bridge as the source for messages from Windows apps or as the destination to send to apps. Other devices use midi:port:<group>:<endpoint>. Internal assigned ports use midi:bridge:<binding id> and connect only to other internal ports, with midi:clock:engine and midi:clock:link also allowed as internal sources. Bindings, not cross-domain route cables, cross the synchronized-domain boundary. Existing ordinary and engine-clock routes remain supported. Channels are 1-based.",
       "allOf": [{
         "if": { "anyOf": [
           { "properties": { "source": { "pattern": "^midi:bridge:" } }, "required": ["source"] },
           { "properties": { "destination": { "pattern": "^midi:bridge:" } }, "required": ["destination"] }
         ] },
         "then": { "properties": {
-          "source": { "pattern": "^midi:(bridge:[a-z0-9-]{1,24}|clock:engine)$" },
+          "source": { "pattern": "^midi:(bridge:[a-z0-9-]{1,24}|clock:(engine|link))$" },
           "destination": { "pattern": "^midi:bridge:[a-z0-9-]{1,24}$" }
         } }
       }],
@@ -311,7 +327,7 @@
         },
         "source": {
           "type": "string",
-          "pattern": "^midi:(bridge:[a-z0-9-]{1,24}|port:([1-9]|1[0-6]):.+|clock:engine)$"
+          "pattern": "^midi:(bridge:[a-z0-9-]{1,24}|port:([1-9]|1[0-6]):.+|clock:(engine|link))$"
         },
         "destination": {
           "type": "string",
@@ -528,9 +544,10 @@
           "enum": [
             "port",
             "bridge",
-            "engineClock"
+            "engineClock",
+            "linkClock"
           ],
-          "description": "engineClock is midi:clock:engine. bridge is midi:bridge:<binding id>, an internal representation of the ordinary port identified by endpointId, not a new Windows MIDI endpoint."
+          "description": "engineClock is midi:clock:engine. linkClock is midi:clock:link, Ableton Link converted to MIDI Clock independently of the engine clock. bridge is midi:bridge:<binding id>, an internal representation of the ordinary port identified by endpointId, not a new Windows MIDI endpoint."
         },
         "endpointId": {
           "type": [
@@ -941,6 +958,9 @@
         },
         "engineClock": {
           "$ref": "#/definitions/midiEngineClock"
+        },
+        "linkClock": {
+          "$ref": "#/definitions/midiLinkClock"
         }
       }
     },

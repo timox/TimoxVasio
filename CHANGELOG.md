@@ -6,6 +6,8 @@
 - **[Vue Clock](docs/MIDI_PATCHBAY.md#vue-clock)** : l’horloge quitte la carte MIDI. Une vue séparée montre qui envoie, ce que suit le générateur et qui reçoit.
 - **Câbles MIDI** : chaque liaison garde sa propre ligne et son étiquette. Survoler un bloc ou un câble estompe les autres.
 - **[Tempo double ou moitié](docs/MIDI_PATCHBAY.md#tempo-double-ou-moitié)** : le générateur peut diviser ou multiplier par deux le tempo reçu.
+- **Ableton Link** : les appareils MIDI reçoivent Start au début de la mesure et Stop à l’arrêt. Un menu les relance sur la mesure suivante.
+- **Link clock** : une seconde horloge convertit Link en MIDI, en même temps que la source choisie pour **Clock out**.
 - **Traktor** : les réglages d’envoi et de réception de l’horloge sont rappelés dans les fenêtres concernées.
 
 ## 1.17.2 · compilation de test

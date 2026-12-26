@@ -94,6 +94,14 @@ If the panel is missing, tick **Preferences → Global Settings → Show Global 
 **Clock source…** selects what drives **Clock out**. The **Clock** view separates this output from directly routed F8 inputs. Arrows show configured destinations, including hidden devices. An active route does not confirm delivery. If multiple routes allow F8 to the same output, open **MIDI routing table…** and exclude **Clock** on the extra routes.
 
 - **Ableton Link** shares tempo and beat phase across apps on the local network. Any participant can change tempo. With at least one other participant, TimoxVasio generates 24 F8 ticks per quarter note. Open **Detect MIDI clocks…**, choose **Clock out · Ableton Link**, select outputs and confirm.
+  - **Start and Stop**: when an app that shares Start/Stop plays, devices receive Start at the beginning of the next bar. They receive Stop when it stops or when the last participant leaves. In Ableton Live, turn on **Start Stop Sync** in the Link preferences.
+  - **Apps that do not share Start/Stop**: right-click **MIDI clock**, then **Start devices on the next bar**. **Restart** realigns a device with the bar and **Stop devices** stops it. Other Link apps are neither started nor stopped.
+  - **Bar**: always four beats. The downbeat must be right in the source app. In DJ software, check the track's beat grid.
+  - **Existing routes**: they only pass F8. Add **Start** and **Stop** in their properties.
+- **Link clock** is a second clock, always driven by Link. It runs alongside any **Clock out** source. One device can follow Link while another follows the internal clock.
+  - **Enable**: in the **Clock** view, drag a cable from the **Link clock** block to a device. TimoxVasio then joins the Link session. It leaves when no connection starts from this block, unless **Clock out** also uses Link.
+  - **Start or stop devices**: same rules and commands as above, by right-clicking **Link clock**.
+  - **One clock per device**: do not connect **Clock out** and **Link clock** to the same output.
 - **External MIDI Clock (F8)** follows the selected input. Choose TimoxVasio if Traktor sends ticks there. To forward those ticks directly, select that input in **Detect MIDI clocks…**.
 - **Internal** uses the manual tempo. The audio reference paces the generator.
 

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Handle, MarkerType, Position } from '@xyflow/react';
-import { CLOCK_INPUT, CLOCK_NODE, inHandle, outHandle } from './MidiGraphNodes';
-import { ENGINE_CLOCK_PORT, formatBpm, isClockRoute, midiClockApps, passesClock, passesTransport, portObservation } from './midi-model';
+import { CLOCK_INPUT, CLOCK_NODE, LINK_NODE, inHandle, outHandle } from './MidiGraphNodes';
+import { ENGINE_CLOCK_PORT, LINK_CLOCK_PORT, formatBpm, isClockRoute, isGeneratedClock, midiClockApps, passesClock, passesTransport, portObservation } from './midi-model';
 import { cableColor } from './routing-appearance';
 import { midiPalette } from './midi-graph-appearance';
 import { readThemeNumber } from './theme/read-theme-token';
@@ -55,15 +55,15 @@ function Receiver({ port, label, paths, active }) {
 }
 
 export function makeMidiClockView({ routes, portById, portLabel, statusById, observations, engineClock, reference, clockInputs, clockTargets = [],
-    generator, shared, stale, cables, layout }) {
+    generator, linkClock, linkBlock, shared, stale, cables, layout }) {
     const clockOf = id => portById.has(id) ? portObservation(portById.get(id), observations).clock : null;
     const shown = routes.filter(route => isClockRoute(route, clockOf(route.source)));
     const senders = new Set([...clockInputs.map(port => port.id), ...shown.map(route => route.source)]
-        .filter(id => id !== ENGINE_CLOCK_PORT));
+        .filter(id => !isGeneratedClock(id)));
     if (reference) senders.add(reference.id);
     const receivers = new Map();
     const running = route => route.enabled !== false && passesClock(route) && statusById[route.id]?.active === true &&
-        (route.source === ENGINE_CLOCK_PORT ? engineClock?.running && !engineClock.waitingForReferenceClock && engineClock.mode !== 'mixxx-link'
+        (route.source === LINK_CLOCK_PORT ? linkClock?.running : route.source === ENGINE_CLOCK_PORT ? engineClock?.running && !engineClock.waitingForReferenceClock && engineClock.mode !== 'mixxx-link'
             : clockOf(route.source)?.running) === true;
     for (const route of shown) {
         const item = receivers.get(route.destination) || { paths: 0, active: false };
@@ -81,6 +81,7 @@ export function makeMidiClockView({ routes, portById, portLabel, statusById, obs
         ...[...senders].map((id, row) => portNode(id, SEND, 'send', row, () => <Sender port={find(id)} label={portLabel(id)}
             clock={clockOf(id)} shared={shared} stale={stale} />)),
         ...(generator ? [{ ...generator, position: layout['clock:' + CLOCK_NODE] || { x: COLUMNS.generator, y: 20 } }] : []),
+        ...(linkBlock ? [{ ...linkBlock, position: layout[LINK_NODE] || { x: COLUMNS.generator, y: 20 + 2 * ROW } }] : []),
         ...[...receivers].map(([id, item], row) => portNode(id, RECEIVE, 'receive', row, () => <Receiver port={find(id)}
             label={portLabel(id)} {...item} />)),
     ];
@@ -89,8 +90,9 @@ export function makeMidiClockView({ routes, portById, portLabel, statusById, obs
         markerEnd: MarkerType ? { type: MarkerType.ArrowClosed, color, width: size, height: size, markerUnits: 'userSpaceOnUse' } : undefined,
         ...rest, style: { stroke: color, ...rest.style }, data: { outgoingStyle: 'circuit', routeType: 'midi', ignoreObstacles: [], ...rest.data } });
     const edges = shown.map(route => {
-        const generated = route.source === ENGINE_CLOCK_PORT;
-        if (generated && !generator) return null;
+        const linked = route.source === LINK_CLOCK_PORT;
+        const generated = isGeneratedClock(route.source);
+        if (generated && !(linked ? linkBlock : generator)) return null;
         const active = running(route);
         const visual = cables[route.id];
         const color = route.enabled === false ? 'var(--cable-muted)'
@@ -99,11 +101,11 @@ export function makeMidiClockView({ routes, portById, portLabel, statusById, obs
             passesClock(route) ? 'F8' + (passesTransport(route) ? ' + transport' : '') : 'Transport only',
             !generated && passesClock(route) && (route.reclock ? 'Corrected' : route.synchronized ? 'Audio sync' : 'Unchanged'),
             route.enabled === false ? 'Disabled' : statusById[route.id]?.active !== true && 'Inactive'].filter(Boolean).join(' · ');
-        return edge(color, { id: 'route:' + route.id, source: generated ? CLOCK_NODE : SEND + route.source, target: RECEIVE + route.destination,
+        return edge(color, { id: 'route:' + route.id, source: linked ? LINK_NODE : generated ? CLOCK_NODE : SEND + route.source, target: RECEIVE + route.destination,
             sourceHandle: outHandle(route.source), targetHandle: inHandle(route.destination),
             className: active ? 'midi-route-active' : undefined,
             style: active ? undefined : { strokeDasharray: 'var(--cable-dash-muted)' },
-            data: { label }, ariaLabel: `${generated ? 'Clock generator' : portLabel(route.source)} sends clock to ${portLabel(route.destination)} · ${label}` });
+            data: { label }, ariaLabel: `${linked ? 'Link clock' : generated ? 'Clock generator' : portLabel(route.source)} sends clock to ${portLabel(route.destination)} · ${label}` });
     }).filter(Boolean);
     if (reference && generator) edges.unshift(edge('var(--routing-midi-clock)', { id: CLOCK_INPUT, source: SEND + reference.id, target: CLOCK_NODE,
         sourceHandle: outHandle(reference.id), targetHandle: CLOCK_INPUT, data: { label: 'Followed by the generator' },

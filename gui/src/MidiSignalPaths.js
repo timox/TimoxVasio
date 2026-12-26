@@ -1,10 +1,11 @@
 import React from 'react';
-import { actualPort, clockTreatment, ENGINE_CLOCK_PORT, passesClock, ruleSummary, TIMOX_PORT } from './midi-model';
+import { actualPort, clockTreatment, ENGINE_CLOCK_PORT, isGeneratedClock, LINK_CLOCK_PORT, passesClock, ruleSummary, TIMOX_PORT } from './midi-model';
 
 export default function MidiSignalPaths({ configuration, portLabel, statusById, clockName, referenceClock, onMenu, busy, stale }) {
     function endpoint(id, source) {
         const port = actualPort(configuration.bridge, id);
         if (port === ENGINE_CLOCK_PORT) return clockName + ' → Clock out';
+        if (port === LINK_CLOCK_PORT) return 'Ableton Link → Link clock';
         if (port === TIMOX_PORT) return source ? 'TimoxVasio · From apps' : 'TimoxVasio · To apps';
         return portLabel(port);
     }
@@ -18,7 +19,7 @@ export default function MidiSignalPaths({ configuration, portLabel, statusById, 
             const transform = [route.outputChannel != null && 'Output ch ' + route.outputChannel,
                 !!route.transpose && (route.transpose > 0 ? '+' : '') + route.transpose + ' semitones'].filter(Boolean).join(' · ');
             const clock = clockTreatment(route, referenceClock);
-            const timing = route.source === ENGINE_CLOCK_PORT ? 'Generated F8' :
+            const timing = isGeneratedClock(route.source) ? 'Generated F8' :
                 clock === 'Correction on' ? 'F8 correction' : 'F8 · ' + clock;
             return <div key={route.id} className="midi-path" role="group" aria-label={route.id}>
                 <div><small>Source</small><strong>{endpoint(route.source, true)}</strong></div>

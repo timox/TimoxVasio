@@ -1,18 +1,29 @@
 #pragma once
 
+#include "midi_link_transport.h"
+
 #include <ableton/Link.hpp>
 #include <atomic>
 #include <chrono>
 #include <cmath>
-#include <optional>
+#include <cstdint>
+#include <string>
 
-// One session per selected clock source, retained when graph routes are edited.
+// The Link clock, independent of the generator (clockMutex_).
+struct MidiLinkBridge {
+    MidiLinkTransport transport;
+    double bpm = 120.0;
+    bool running = false;
+    std::uint64_t ticks = 0;
+    std::string lastTransport;
+};
+
+// The engine's only Link participant, shared by its clocks and retained while one uses it.
 struct MidiLinkSession {
     MidiLinkSession(double bpm, bool discoverPeers) : link(bpm) { link.enable(discoverPeers); }
     ableton::Link link;
     std::atomic<long long> beatUs{-1};
     std::atomic<int> bpmMessage{0};
-    std::optional<long long> lastTick;
 
     void receiveMixxx(std::uint32_t word, std::int64_t eventNs) {
         if ((word >> 28) != 2 || ((word >> 20) & 15) != 9) return;

@@ -1,4 +1,4 @@
-import { actualPort, ENGINE_CLOCK_PORT, isMixxxClock, passesClock } from './midi-model';
+import { actualPort, ENGINE_CLOCK_PORT, LINK_CLOCK_PORT, isMixxxClock, passesClock } from './midi-model';
 
 export function clockPaths(midi) {
     if (!midi) return [];
@@ -12,8 +12,9 @@ export function clockPaths(midi) {
     return routes.map(route => {
         const generated = route.source === ENGINE_CLOCK_PORT;
         const beat = generated && isMixxxClock(clock.mode);
-        const input = generated ? (beat || clock.mode === 'midi-clock' ? clock.source : null) : resolve(route.source);
-        const origin = beat ? 'Mixxx · ' + label(input) : input ? label(input)
+        const linked = route.source === LINK_CLOCK_PORT;
+        const input = linked ? null : generated ? (beat || clock.mode === 'midi-clock' ? clock.source : null) : resolve(route.source);
+        const origin = linked ? 'Link clock' : beat ? 'Mixxx · ' + label(input) : input ? label(input)
             : ({ manual: 'Internal', link: 'Ableton Link', 'mixxx-link': 'Link only · generator off',
                 'midi-learn': 'MIDI Learn' }[clock.mode] || 'Engine');
         const inactive = midi.routes?.find(r => r.id === route.id)?.active === false;

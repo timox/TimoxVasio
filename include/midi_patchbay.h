@@ -162,6 +162,7 @@ struct MidiEngineClockStatus {
     std::string source;
     double ratio = 1.0;        // generated tempo / received tempo
     std::size_t linkPeers = 0;
+    bool startPending = false; // link mode: Start waits for the next bar
     bool locked = false;
     std::string learningSlot;
     std::map<std::string, MidiClockLearnBinding> learnedSignals;
@@ -184,6 +185,15 @@ struct MidiClockTrace {
     std::int64_t session = 0;
 };
 
+// Ableton Link to MIDI, independent of the engine clock. Enabled by its routes.
+struct MidiLinkClockStatus {
+    bool enabled = false, running = false, startPending = false;
+    double bpm = 0;
+    std::size_t peers = 0;
+    std::uint64_t ticks = 0;
+    std::string transport;     // last "start" or "stop" sent
+};
+
 struct MidiPatchbaySnapshot {
     std::optional<MidiClockTrace> clockTrace;
     bool available = false;
@@ -194,6 +204,7 @@ struct MidiPatchbaySnapshot {
     std::vector<MidiRouteStatus> routes;
     MidiReferenceClockStatus referenceClock;
     MidiEngineClockStatus engineClock;
+    std::optional<MidiLinkClockStatus> linkClock;  // only in engines built with Link
 };
 
 struct MidiApplyResult {
@@ -207,12 +218,16 @@ bool Decode(const std::string& text, MidiPatchbayConfiguration& configuration, s
 std::string Encode(const MidiPatchbayConfiguration& configuration);
 }
 
+class MidiLinkTransport;
+
 class MidiPatchbay final {
 public:
     static constexpr const char* kVirtualPrefix = "midi:virtual:";
     static constexpr const char* kBridgePrefix = "midi:bridge:";
     static constexpr const char* kPortPrefix = "midi:port:";
     static constexpr const char* kEngineClockPort = "midi:clock:engine";
+    static constexpr const char* kLinkClockPort = "midi:clock:link";
+    static bool generatedClock(const std::string& portId) noexcept;
 
     // Parses midi:port:<group>:<endpointId>; group is returned 0-based.
     static bool ParsePortId(const std::string& portId, std::uint8_t& group, std::string& endpointId);
@@ -246,6 +261,8 @@ public:
     // follows its real frequency and never drifts from the audio.
     MidiApplyResult SetEngineClock(std::optional<double> bpm, const std::string& transport,
         std::optional<std::string> source = std::nullopt, std::optional<double> ratio = std::nullopt);
+    // Starts or stops the MIDI devices of the Link clock, never other participants.
+    MidiApplyResult SetLinkClock(const std::string& transport);
     MidiApplyResult BeginMidiClockLearn(const std::string& slot, const std::string& portId);
     MidiApplyResult CommitMidiClockLearn(const std::string& slot);
     MidiApplyResult CancelMidiClockLearn();
@@ -286,7 +303,12 @@ private:
     void OnReceive(std::uint64_t cookie, const std::uint32_t* words, std::size_t count, std::int64_t hostNs) noexcept;
     void Route(const Runtime& runtime, std::uint64_t cookie, const std::uint32_t* words, std::size_t count,
         std::int64_t hostNs) noexcept;
-    void EmitEngineClock(const Runtime& runtime, std::uint32_t word, std::int64_t atHostNs, bool finalStop = false) noexcept;
+    void EmitEngineClock(const Runtime& runtime, std::uint32_t word, std::int64_t atHostNs, bool finalStop = false, bool link = false,
+        bool synchronizedOnly = false) noexcept;
+    void EmitFinalStop() noexcept;
+    void EmitLinkFinalStop() noexcept;
+    std::uint64_t PumpLink(const Runtime& runtime, MidiLinkTransport& transport, bool link, std::int64_t lookaheadNs,
+        double& bpm, bool& running, std::string& lastTransport);
     void ClockThread();
     void PumpFollowedClock(const Runtime& runtime, const AudioTimebase::Mapping& mapping, std::int64_t hostNs);
     bool Save(const MidiPatchbayConfiguration& configuration, std::string& error) const;

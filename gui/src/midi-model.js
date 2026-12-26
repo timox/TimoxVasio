@@ -2,10 +2,12 @@ export const BRIDGE_PREFIX = 'midi:bridge:';
 export const MIDI_ROUTER_NODE = 'midi-router';
 export const validMidiRoute = (source, destination) => source !== destination &&
     (source.startsWith(BRIDGE_PREFIX) ? destination.startsWith(BRIDGE_PREFIX)
-        : destination.startsWith(BRIDGE_PREFIX) ? source === ENGINE_CLOCK_PORT : true);
+        : destination.startsWith(BRIDGE_PREFIX) ? isGeneratedClock(source) : true);
 
 export const isMixxxClock = mode => mode === 'mixxx' || mode === 'mixxx-sync';
 export const ENGINE_CLOCK_PORT = 'midi:clock:engine';
+export const LINK_CLOCK_PORT = 'midi:clock:link';
+export const isGeneratedClock = id => id === ENGINE_CLOCK_PORT || id === LINK_CLOCK_PORT;
 export const MIDI_CHANNELS = Array.from({ length: 16 }, (_, index) => index + 1);
 export const MESSAGE_CATEGORIES = [
     ['noteOff', 'Note off'], ['noteOn', 'Note on'], ['polyPressure', 'Polyphonic pressure'],
@@ -43,7 +45,7 @@ export const passesPerformance = route => passes(route, NOT_CLOCK_MESSAGES);
 // An unfiltered route could carry a clock. Show it as a clock path only once
 // its source sent ticks, or when its filter names them.
 export const isClockRoute = (route, sourceClock) => passes(route, CLOCK_MESSAGES) &&
-    (route.source === ENGINE_CLOCK_PORT || sourceClock?.running || sourceClock?.ticks > 0 || !passesPerformance(route) || !!route.reclock || !!route.restartTicks);
+    (isGeneratedClock(route.source) || sourceClock?.running || sourceClock?.ticks > 0 || !passesPerformance(route) || !!route.reclock || !!route.restartTicks);
 
 export function passesTransport(route) {
     const types = selectedMidiMessages(route.messages);
@@ -59,7 +61,7 @@ export function ruleSummary(route) {
 
 export function clockTreatment(route, reference) {
     if (!passesClock(route)) return 'Blocked';
-    if (route.source === ENGINE_CLOCK_PORT) return 'Generated';
+    if (isGeneratedClock(route.source)) return 'Generated';
     const synchronized = route.destination.startsWith(BRIDGE_PREFIX);
     if (!reference?.source || reference.source === 'none')
         return synchronized ? 'Waiting for audio' : 'Direct';
@@ -148,10 +150,10 @@ export function midiPortUsageTags(port, midi, monitoredIds = []) {
         if (route.source === port.id) add('source', active ? 'Timox · Route source' : 'Route source configured',
             'Source of an enabled MIDI route. Configured does not mean the route is currently active or carrying messages.', 'source');
         if (route.destination === port.id) {
-            const clock = route.source === ENGINE_CLOCK_PORT;
+            const clock = isGeneratedClock(route.source);
             add(clock ? 'clock-output' : 'destination', active ? clock ? 'Timox · Clock route' : 'Timox · Route destination'
                 : clock ? 'Clock route configured' : 'Route destination configured',
-                clock ? 'Destination of a route from the engine MIDI clock. This describes the route, not clock activity.'
+                clock ? 'Destination of a route from a TimoxVasio MIDI clock. This describes the route, not clock activity.'
                     : 'Destination of an enabled MIDI route. Configured does not mean the route is currently active or carrying messages.', 'destination');
         }
     }
@@ -319,7 +321,7 @@ export function connectEndpoints(config, source, destination, ports) {
     if (!bridge?.enabled) return withRoute(config, source, destination);
     const bindings = usedBindings(bridge, config.routes);
     const bind = portId => {
-        if (portId === ENGINE_CLOCK_PORT) return portId;
+        if (isGeneratedClock(portId)) return portId;
         const existing = bindings.find(binding => binding.portId === portId);
         if (existing) return BRIDGE_PREFIX + existing.id;
         const id = slugify('port', new Set(bindings.map(binding => binding.id)));

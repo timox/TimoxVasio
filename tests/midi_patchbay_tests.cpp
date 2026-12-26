@@ -1,4 +1,5 @@
 #include "midi_virtual_shutdown.h"
+#include "midi_link_transport.h"
 #include "midi_patchbay.h"
 #include "midi_groups.h"
 
@@ -1129,6 +1130,149 @@ bool testExternalClockKeepsThePhase() {
     return true;
 }
 
+// A simulated shared session: one position, moved by tempo or phase changes.
+struct LinkBench {
+    struct Sent { int status; std::int64_t at; bool rejoin = false; };
+    MidiLinkTransport transport;
+    std::int64_t now = 1'000'000, origin = 1'000'000, playingSince = 0;
+    double originBeat = 1.5, bpm = 120;
+    bool playing = false;
+    std::vector<Sent> sent;
+
+    double beatAt(std::int64_t at) const { return originBeat + (at - origin) * bpm / 60e6; }
+    std::int64_t timeAt(double beat) const { return origin + std::llround((beat - originBeat) * 60e6 / bpm); }
+    void move(double beats) { originBeat = beatAt(now) + beats; origin = now; }
+    void pump() {
+        transport.Pump(now, now + 20'000, playing, playingSince,
+            [&](std::int64_t at) { return beatAt(at); }, [&](double beat) { return timeAt(beat); }, [] { return false; },
+            [&](std::uint8_t status, std::int64_t at, bool rejoin) { sent.push_back({status, at ? at : now, rejoin}); });
+    }
+    void run(std::int64_t us) { for (const auto end = now + us; now < end; now += 2'000) pump(); }
+    void play(bool value) { playing = value; playingSince = now; }
+    int count(int status) const {
+        return static_cast<int>(std::count_if(sent.begin(), sent.end(), [&](const Sent& s) { return s.status == status; }));
+    }
+    // Beat within the bar of the first F8 after the last Start.
+    double startBeat() const {
+        for (std::size_t i = sent.size(); i-- > 0;)
+            if (sent[i].status == 0xFA && i + 1 < sent.size() && sent[i + 1].status == 0xF8)
+                return std::abs(std::remainder(beatAt(sent[i + 1].at), 4.0));
+        return 99;
+    }
+    bool ordered() const {
+        return std::is_sorted(sent.begin(), sent.end(), [](const Sent& a, const Sent& b) { return a.at < b.at; });
+    }
+};
+
+bool testLinkTransportStartsOnTheBar() {
+    LinkBench s;
+    s.run(3'000'000);  // ticks run without transport until someone plays
+    CHECK(s.count(0xF8) >= 143 && s.count(0xFA) == 0 && s.count(0xFC) == 0);
+    s.play(true);
+    s.pump();
+    CHECK(s.transport.pending() && !s.transport.started());
+    s.run(2'100'000);
+    CHECK(s.count(0xFA) == 1 && s.startBeat() < 0.001 && s.transport.started() && !s.transport.pending());
+    s.play(false);
+    s.run(100'000);
+    CHECK(s.count(0xFC) == 1 && !s.transport.started() && s.ordered());
+
+    // A Stop just after Start was queued must not overtake it.
+    s.play(true);
+    while (!s.transport.started()) s.run(2'000);
+    s.play(false);
+    s.run(10'000);
+    CHECK(s.count(0xFA) == 2 && s.count(0xFC) == 2 && s.ordered());
+
+    // A start planned in the future waits for it.
+    s.playing = true;
+    s.playingSince = s.now + 3'000'000;
+    s.run(2'900'000);
+    CHECK(s.count(0xFA) == 2);
+    s.run(2'200'000);
+    CHECK(s.count(0xFA) == 3 && s.startBeat() < 0.001);
+    return true;
+}
+
+bool testLinkTransportAtExtremeTempos() {
+    for (const double bpm : {20.0, 760.0, 999.0}) {
+        LinkBench s;
+        s.bpm = bpm;
+        s.transport.Request(true);
+        s.run(20'000'000);
+        CHECK(std::abs(s.count(0xF8) - bpm * 8) <= 10 && s.count(0xFA) == 1 && s.count(0xFC) == 0 && s.ordered());
+        // Slowing down leaves the queue further ahead than the new tempo needs.
+        s.move(0); s.bpm = 100; s.run(3'000'000);
+        CHECK(s.count(0xFA) == 1 && s.ordered());
+    }
+    return true;
+}
+
+bool testLinkTransportRejoinsWithAudio() {
+    LinkBench s;
+    const auto rejoins = [&] { return std::count_if(s.sent.begin(), s.sent.end(), [](const LinkBench::Sent& e) { return e.rejoin; }); };
+    s.transport.SetReference(7);  // nothing to rejoin before Start
+    s.run(500'000);
+    s.transport.SetReference(std::nullopt);
+    s.transport.Request(true);
+    s.run(3'000'000);
+    CHECK(s.count(0xFA) == 1 && rejoins() == 0);
+    s.transport.SetReference(8);
+    s.run(3'000'000);
+    s.transport.SetReference(8);
+    s.run(3'000'000);
+    // One Stop and one Start on the bar, for synchronized outputs only.
+    CHECK(rejoins() == 2 && s.count(0xFA) == 2 && s.count(0xFC) == 1 && s.startBeat() < 0.001 && s.ordered());
+    s.transport.SetReference(9);
+    s.transport.Request(false);  // stopped before the bar: nobody rejoins
+    s.run(3'000'000);
+    CHECK(rejoins() == 2 && s.count(0xFA) == 2 && s.count(0xFC) == 2);
+    return true;
+}
+
+bool testLinkTransportKeepsTheBar() {
+    LinkBench s;
+    s.transport.Request(true);  // for participants that do not share Start and Stop
+    s.run(2'100'000);
+    CHECK(s.count(0xFA) == 1 && s.startBeat() < 0.001);
+    s.transport.Request(true);
+    s.run(2'100'000);
+    CHECK(s.count(0xFA) == 2 && s.count(0xFC) == 1 && s.startBeat() < 0.001);
+
+    // Tempo changes, renumbered bars and short stalls lose no tick.
+    s.sent.clear();
+    const auto beats = s.beatAt(s.now);
+    s.move(0); s.bpm = 174; s.run(1'000'000);
+    s.move(0); s.bpm = 87; s.run(1'000'000);
+    const auto passed = s.beatAt(s.now) - beats;
+    s.move(400); s.run(500'000);
+    s.now += 45'000; s.run(500'000);
+    CHECK(s.count(0xFA) == 0);
+    const auto expected = (passed + s.beatAt(s.now) - s.beatAt(s.origin)) * 24;
+    CHECK(std::abs(s.count(0xF8) - expected) <= 2);
+
+    // A phase jump or a long stall leaves the bar: restart on the next one.
+    s.move(1.3); s.run(3'000'000);
+    CHECK(s.count(0xFC) == 1 && s.count(0xFA) == 1 && s.startBeat() < 0.001);
+    s.now += 900'000; s.run(3'000'000);
+    CHECK(s.count(0xFC) == 2 && s.count(0xFA) == 2 && s.startBeat() < 0.001);
+
+    // Losing every participant stops the devices, and they return on a bar.
+    const auto emit = [&](std::uint8_t status, std::int64_t at, bool) { s.sent.push_back({status, at ? at : s.now}); };
+    s.transport.Suspend(s.now, emit);
+    s.transport.Suspend(s.now, emit);
+    CHECK(s.count(0xFC) == 3 && !s.transport.started());
+    s.now += 700'000; s.run(3'000'000);
+    CHECK(s.count(0xFA) == 3 && s.startBeat() < 0.001);
+    s.transport.Request(false);
+    s.run(100'000);
+    CHECK(s.count(0xFC) == 4);
+    s.transport.Suspend(s.now, emit);
+    s.run(3'000'000);
+    CHECK(s.count(0xFA) == 3);
+    return true;
+}
+
 #ifdef TIMOX_TEST_MIDI_LINK
 bool testIntegratedLinkModes() {
     FakeBackend::State state;
@@ -1152,6 +1296,22 @@ bool testIntegratedLinkModes() {
     CHECK(!patchbay.SetEngineClock({}, "stop").success);
     CHECK(patchbay.SetEngineClock({}, "", "").success);
     CHECK(patchbay.Snapshot().engineClock.mode == "manual");
+
+    // The Link clock lives as long as one enabled route uses it, whatever drives the generator.
+    CHECK(!patchbay.Snapshot().linkClock->enabled && !patchbay.SetLinkClock("start").success);
+    MidiPatchbayConfiguration configuration;
+    configuration.routes.push_back({"link", "midi:clock:link", "midi:port:1:usb-synth"});
+    CHECK(patchbay.Apply(configuration).success);
+    CHECK(patchbay.Snapshot().linkClock->enabled && patchbay.Snapshot().routes[0].active);
+    CHECK(patchbay.SetEngineClock({}, "", "link").success && patchbay.SetEngineClock({}, "", "").success);
+    patchbay.PumpClock(gSteadyNs);
+    CHECK(patchbay.Snapshot().linkClock->enabled && !patchbay.Snapshot().linkClock->running);
+    CHECK(!patchbay.SetLinkClock("start").success && !patchbay.SetLinkClock("continue").success);  // no participant
+    configuration = patchbay.Snapshot().configuration;
+    configuration.routes[0].enabled = false;
+    CHECK(patchbay.Apply(configuration).success && !patchbay.Snapshot().linkClock->enabled);
+    configuration.routes[0] = {"loop", "midi:port:1:usb-keys", "midi:clock:link"};
+    CHECK(!patchbay.Apply(configuration).success);
     return true;
 }
 #endif
@@ -1925,6 +2085,10 @@ int main(int argc, char** argv) {
     ok &= testMixxxClock("mixxx");
     ok &= testMixxxClock("mixxx", true);
     ok &= testMixxxClock("mixxx", false, true);
+    ok &= testLinkTransportStartsOnTheBar();
+    ok &= testLinkTransportKeepsTheBar();
+    ok &= testLinkTransportAtExtremeTempos();
+    ok &= testLinkTransportRejoinsWithAudio();
 #ifdef TIMOX_TEST_MIDI_LINK
     ok &= testMixxxClock("mixxx-sync");
     ok &= testMixxxClock("mixxx-sync", false, true);

@@ -229,7 +229,7 @@
       "put": {
         "operationId": "setMidiEngineClock",
         "summary": "Set the engine MIDI clock tempo and transport",
-        "description": "The engine clock (port midi:clock:engine) counts the samples of the reference clock, the clock that paces the audio graph (ASIO driver, WASAPI output without external ASIO, or software clock): each tick is scheduled at its sample time converted to a send timestamp with the measured reference frequency, so it never drifts from the audio. bpm is saved; transport sends start (FA), continue (FB) or stop (FC) to every port routed from the engine clock and starts or stops the ticks. start and continue require a running reference clock (409 NO_REFERENCE_CLOCK otherwise); if it stops later, the engine clock waits (waitingForReferenceClock) instead of using Windows timers.",
+        "description": "The engine clock (port midi:clock:engine) counts the samples of the reference clock, the clock that paces the audio graph (ASIO driver, WASAPI output without external ASIO, or software clock): each tick is scheduled at its sample time converted to a send timestamp with the measured reference frequency, so it never drifts from the audio. bpm is saved; transport sends start (FA), continue (FB) or stop (FC) to every port routed from the engine clock and starts or stops the ticks. start and continue require a running reference clock (409 NO_REFERENCE_CLOCK otherwise); if it stops later, the engine clock waits (waitingForReferenceClock) instead of using Windows timers. In link mode, ticks follow the Link session and need no reference clock: Start is sent on the next four-beat bar when a participant that shares Start/Stop plays, Stop when it stops. There, transport start (or restart) and stop act on the MIDI outputs only, never on the other participants, and require a connected participant. Port midi:clock:link is a second clock that converts the Link session at the same time as any engine clock source: route it to an output to enable it, and send clock=link with transport start or stop to start or stop its outputs.",
         "requestBody": {
           "required": true,
           "content": {
@@ -251,6 +251,10 @@
                   "ratio": {
                     "enum": [0.5, 1, 2],
                     "description": "Generated tempo divided by the tempo received from an external MIDI Clock. Alone, it applies without stopping the clock. A new source without a ratio uses 1."
+                  },
+                  "clock": {
+                    "const": "link",
+                    "description": "Act on the Link clock (midi:clock:link) instead of the engine clock. Only with transport start or stop."
                   },
                   "transport": {
                     "enum": [
