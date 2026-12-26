@@ -21,7 +21,7 @@ on:
         options: [automatique, régénérer, reprendre]
         default: automatique
       sdk_version:
-        description: "Version du SDK Windows et Linux : X.Y.Z, vide = celle de la branche"
+        description: "SDK Windows et Linux : X.Y.Z, vide = correctif automatique si le code a changé"
         type: string
         default: ""
       sdk_windows:
@@ -88,7 +88,7 @@ jobs:
         if: ${{ !inputs.preview }}
         env:
           VERSION: ${{ inputs.version }}
-          SDK_VERSION: ${{ inputs.sdk_version }}
+          SDK_VERSION: ${{ steps.plan.outputs.sdk_version }}
         run: |
           if [[ -n "$VERSION" || -n "$SDK_VERSION" ]]; then
             if [[ "$GITHUB_REF_TYPE" != branch ]]; then
