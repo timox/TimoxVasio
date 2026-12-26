@@ -59,6 +59,13 @@ function layout({ rows, feeds, hubs }) {
     for (const [id, edges] of outgoing) {
         const hub = hubY.has(id);
         edges.forEach((edge,i) => {
+            // Link and Clock out share a column. Route their feed around the left
+            // side so it never crosses the cards or the outgoing hardware paths.
+            if (hub && edge.input) {
+                edge.path = 'M360 ' + hubY.get(id) + ' H230 V' + edge.end + ' H360';
+                edge.tip = 360;
+                return;
+            }
             const offset = (i - (edges.length - 1) / 2) * Math.min(34, 76 / edges.length);
             const y = (hubY.get(id) ?? sources.get(id) ?? edge.end) + offset;
             const x = edge.input ? 360 : 780;
@@ -118,7 +125,7 @@ export default function MidiOverview({ data, busy, onMenu, onClock, onRoutes, on
             <strong>Ableton Link · {peers}</strong>
             <span>{localLink ? 'TimoxVasio · local participant' : 'No local session'}</span>
             <span>Link reports the number of remote peers, not their names.</span>
-            <span>MIDI destinations · {[...new Set(rows.filter(r => r.from === link).map(r => name(r.to)))].join(', ') || 'None'}</span>
+            <span>MIDI destinations · {[...new Set(rows.filter(r => r.from === link || r.linkDriven).map(r => name(r.to)))].join(', ') || 'None'}</span>
         </div>}
         <div className="mo-scroll" tabIndex={0} role="region" aria-label="Signal graph">
             <div className="mo-board" style={{ height }}>

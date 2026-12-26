@@ -49,3 +49,31 @@ test('two available clock paths are flagged, idle generators remain distinct', (
     expect(clocks(true).map(r => r.issue)).toEqual(['Multiple clocks', 'Multiple clocks']);
     expect(clocks(false).map(r => r.issue)).toEqual(['', 'Generator idle']);
 });
+
+test('Link to Mixxx evaluates a deny mask only on its generated channel 16', () => {
+    const route = { ...link, source: LINK_MIXXX_PORT, messages: ['controlChange'], action: 'deny' };
+    const check = channels => model([{ ...route, channels }], { expected: { synth: ['ordinaryControlChange'] } }).rows;
+    expect(check([1])).toMatchObject([{ group: 'CC', issue: '', missing: false }]);
+    for (const channels of [[16], undefined]) {
+        expect(check(channels).map(row => row.issue)).toEqual(['Signal blocked', 'Filtered out']);
+    }
+});
+
+test('scoped deny leaves other channels open but still blocks channel-less system events', () => {
+    const route = { ...link, source: 'keys', channels: [1], action: 'deny', messages: ['notes', 'clock', 'start'] };
+    const expected = { synth: ['noteOn', 'noteOff', 'clock', 'start'] };
+    const { rows } = model([route], { expected });
+    expect(rows.find(r => r.group === 'Notes').label).toBe('Notes · except 1');
+    expect(rows.filter(r => r.missing).flatMap(r => r.types)).toEqual(['clock', 'start']);
+    expect(model([{ ...route, channels: undefined }], { expected }).rows.find(r => r.group === 'Notes').missing).toBe(true);
+});
+
+test('only Link-driven Clock out gets a Link feed', () => {
+    const route = { ...link, source: ENGINE_CLOCK_PORT };
+    const engineClock = { running: true, mode: 'link', linkPeers: 1 };
+    expect(model([route], { engineClock, linkOut: undefined }).feeds).toMatchObject([
+        { from: LINK_CLOCK_PORT, to: ENGINE_CLOCK_PORT, group: 'Clock', issue: '' }
+    ]);
+    expect(model([], { engineClock }).feeds).toEqual([]);
+    expect(model([route], { engineClock: { ...engineClock, mode: 'internal' } }).feeds).toEqual([]);
+});

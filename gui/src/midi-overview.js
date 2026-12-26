@@ -1,5 +1,5 @@
 import { actualPort, BRIDGE_PREFIX, ENGINE_CLOCK_PORT, LINK_CLOCK_PORT, LINK_MIXXX_PORT,
-    MESSAGE_CATEGORIES, portObservation, selectedMidiMessages, TIMOX_PORT } from './midi-model';
+    MESSAGE_CATEGORIES, MIDI_CHANNELS, portObservation, selectedMidiMessages, TIMOX_PORT } from './midi-model';
 
 export const needs = { clock: 'Clock', start: 'Start', stop: 'Stop', continue: 'Continue',
     noteOn: 'Note on', noteOff: 'Note off', ordinaryControlChange: 'CC' };
@@ -14,13 +14,24 @@ const linkSources = [LINK_CLOCK_PORT, LINK_MIXXX_PORT];
 const engine = ENGINE_CLOCK_PORT;
 const link = LINK_CLOCK_PORT;
 
+const channelVoice = new Set([...families.Notes, ...families.CC, 'polyPressure', 'programChange',
+    'channelPressure', 'pitchBend']);
+
+// MidiRoutingGraph::Process applies the message mask on selected channels.
+// A deny rule passes every category on the remaining channels.
+function passingChannels(route, mask, key) {
+    const selected = route.channels || MIDI_CHANNELS;
+    if (route.action !== 'deny') return mask.has(key) ? selected : [];
+    return mask.has(key) ? MIDI_CHANNELS.filter(ch => !selected.includes(ch)) : MIDI_CHANNELS;
+}
+
 function routeTypes(route, mode) {
     const mask = selectedMidiMessages(route.messages);
-    const allowed = key => mask.has(key) !== (route.action === 'deny');
-    if (route.source === LINK_MIXXX_PORT) {
-        const channel = !route.channels || route.channels.includes(16);
-        return channel && allowed('ordinaryControlChange') ? ['ordinaryControlChange'] : [];
-    }
+    // System events have no channel, so their mask always applies.
+    const allowed = key => channelVoice.has(key) ? passingChannels(route, mask, key).length > 0
+        : mask.has(key) !== (route.action === 'deny');
+    if (route.source === LINK_MIXXX_PORT)
+        return passingChannels(route, mask, 'ordinaryControlChange').includes(16) ? ['ordinaryControlChange'] : [];
     if (route.source === link || (route.source === engine && ['link','mixxx','mixxx-sync'].includes(mode)))
         return hardware.filter(allowed);
     if (route.source === engine) return [...hardware, 'continue', 'songPosition'].filter(allowed);
@@ -33,7 +44,11 @@ function signalLabel(group, types, route) {
     if (group === 'Notes' || group === 'CC') {
         const name = group === 'Notes' && types.length === 2 ? 'Notes'
             : types.length === 1 ? labels[types[0]] : 'CC / RPN';
-        const ch = route.channels?.length === 1 ? route.channels[0] : route.channels?.length < 16 ? 'multi' : 'all';
+        const mask = selectedMidiMessages(route.messages);
+        const channels = passingChannels(route, mask, types[0]);
+        const mixed = types.some(key => passingChannels(route, mask, key).length !== channels.length);
+        const ch = mixed ? 'varies' : channels.length === 1 ? channels[0] : channels.length === 16 ? 'all'
+            : route.action === 'deny' && route.channels?.length === 1 ? 'except ' + route.channels[0] : 'multi';
         return name + (ch === 'all' && !route.outputChannel ? '' : ' · ' + ch) +
             (route.outputChannel ? ' → ' + route.outputChannel : '');
     }
@@ -129,6 +144,10 @@ export function overviewModel({ configuration, portById, portLabel, statusById, 
         detail: stale || peerCount == null ? 'Network peers unknown' : peerCount + ' network peer' + (peerCount === 1 ? '' : 's') });
     if (hasEngine) hubs.push({ id: engine, name: name(engine), clock: engineClock, info: mode === 'link' ? 'From Ableton Link' : mode || 'Unknown',
         detail: engineClock?.waitingForReferenceClock ? 'Waiting for audio' : engineClock?.running ? 'Running' : 'Idle' });
+    if (hasEngine && mode === 'link') {
+        feeds.push({ id: 'link-engine', from: link, to: engine, group: 'Clock', label: 'Tempo + phase',
+            issue: stale ? 'Unknown' : peerCount === 0 ? 'Waiting for Link' : '' });
+    }
     if (masterPortId && mode !== 'link' && (linked || hasEngine)) {
         const from = actualPort(configuration.bridge, masterPortId);
         const to = lead || mode === 'mixxx-link' || mode === 'mixxx-sync' ? link : engine;

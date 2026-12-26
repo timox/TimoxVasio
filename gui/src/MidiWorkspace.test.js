@@ -1364,3 +1364,24 @@ test('overview filters in place, shows live peers and remembers local checks wit
         expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
     } finally { await view.unmount(); }
 });
+
+test('focusing Link traces Clock out to hardware and excludes unrelated inputs', async () => {
+    const destination = 'midi:port:2:usb';
+    const api = fakeApi(document_({ virtualPorts: [], routes: [
+        { id: 'clock', source: 'midi:clock:engine', destination, messages: ['clock'] },
+        { id: 'keys', source: 'midi:port:1:usb', destination, messages: ['notes'] }
+    ] }, { engineClock: { mode: 'link', running: true, bpm: 123, linkPeers: 1 } }));
+    const view = await mount(api, memoryStorage(), 'Overview');
+    try {
+        const ui = within(getByRole(view.container, 'region', { name: 'Unified MIDI routing' }));
+        const table = ui.getByRole('table');
+        expect(table.textContent).toContain('Notes');
+        await act(async () => ui.getByRole('button', { name: /local Ableton Link/ }).click());
+        expect(table.textContent).toContain('Tempo + phase');
+        expect(table.textContent).toContain('Clock · F8');
+        expect(table.textContent).toContain('UM-ONE Out');
+        expect(table.textContent).not.toContain('Notes');
+        await act(async () => ui.getByRole('button', { name: /Receives.*UM-ONE Out/ }).click());
+        expect(table.textContent).toContain('Tempo + phase');
+    } finally { await view.unmount(); }
+});
