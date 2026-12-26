@@ -1311,3 +1311,24 @@ test('conversation taps copy IN and SEND across navigation without filtering the
         expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
     } finally { await view.unmount(); }
 });
+
+test('Link Lead has one input and separate hardware and Mixxx outputs', async () => {
+    const source = 'midi:port:1:usb';
+    const state = document_({ virtualPorts: [], routes: [
+        { id: 'phase', source: 'midi:clock:link-mixxx', destination: 'midi:port:1:timox-bridge', messages: ['ordinaryControlChange'] },
+        { id: 'synth', source: 'midi:clock:link', destination: 'midi:port:2:usb', messages: ['clock', 'start', 'stop'] }
+    ] }, { engineClock: { mode: 'link-lead', source, locked: true }, linkClock: { enabled: true, running: true, bpm: 128, peers: 1 } });
+    for (const id of ['midi:clock:link', 'midi:clock:link-mixxx'])
+        state.ports.push({ id, kind: 'linkClock', source: true, online: true });
+    const api = fakeApi(state);
+    const view = await mount(api);
+    try {
+        await openClockView(view);
+        expect(globalThis.__midiFlow.edges.map(edge => edge.id)).toEqual(['route:synth', 'route:phase', 'link-lead-input']);
+        expect(globalThis.__midiFlow.nodes.some(node => node.id === 'midi-clock-block')).toBe(false);
+        await act(async () => globalThis.__midiFlow.onConnect({ sourceHandle: 'out:' + source, targetHandle: 'link-lead-input' }));
+        await act(async () => menuItem('Use as Link Lead…').click());
+        await act(async () => dialogButton('Save').click());
+        expect(api.setMidiClock).toHaveBeenLastCalledWith({ source: 'link-lead:' + source });
+    } finally { await view.unmount(); }
+});
