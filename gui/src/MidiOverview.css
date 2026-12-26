@@ -40,3 +40,8 @@
 .mo-table td:first-child { font-weight: var(--weight-title); }
 .mo-table tr:hover { background: var(--surface-inset); }
 .mo-table td button { white-space: nowrap; }
+.mo-board .bridge { background: var(--midi-domain-surface); border-color: var(--midi-domain-outline); }
+.mo-board .bridge strong { color: var(--routing-midi-alias); font-size: var(--text-view-title); }
+.mo-board .mo-check { color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mo-panel label { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.mo-panel input { width: 24ch; max-width: 100%; }

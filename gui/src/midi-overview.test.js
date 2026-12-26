@@ -77,3 +77,15 @@ test('only Link-driven Clock out gets a Link feed', () => {
     expect(model([], { engineClock }).feeds).toEqual([]);
     expect(model([route], { engineClock: { ...engineClock, mode: 'internal' } }).feeds).toEqual([]);
 });
+
+test('declaring direct Link suspends default transport checks and only warns for available clocks', () => {
+    const directLink = ['synth'];
+    const result = model([link], { directLink });
+    expect(result.rows).toMatchObject([{ issue: 'Check Link + MIDI clock', missing: false }]);
+    expect(result.requirements.get('synth')).toEqual({ native: true, signals: [], custom: false });
+    expect(model([link], { directLink, stale: true }).rows[0].issue).toBe('Unknown');
+    expect(model([{ ...link, enabled: false }], { directLink }).rows[0].issue).toBe('Disabled');
+    expect(model([link], { directLink, expected: { synth: ['stop'] } }).rows[1])
+        .toMatchObject({ label: 'Stop', missing: true });
+    expect(model([], { directLink }).rows).toEqual([]);
+});
