@@ -1275,6 +1275,39 @@ bool testLinkTransportKeepsTheBar() {
 }
 
 #ifdef TIMOX_TEST_MIDI_LINK
+// Opt in on an isolated network. This test advertises two real participants
+// and changes the shared tempo. Only the activity listener reads the monitor.
+bool testLinkObservers() {
+    using namespace std::chrono_literals;
+    std::mutex mutex;
+    std::condition_variable changed;
+    MidiLinkClockStatus observed;
+    FakeBackend::State state;
+    MidiPatchbay bay(std::make_unique<FakeBackend>(state), tempStore("link-observers.json"));
+    bay.SetActivityListener([&] {
+        const auto snapshot = bay.Snapshot();
+        std::lock_guard<std::mutex> lock(mutex);
+        observed = snapshot.linkClock.value();
+        changed.notify_one();
+    });
+    const auto waitFor = [&](auto condition) {
+        std::unique_lock<std::mutex> lock(mutex);
+        return changed.wait_for(lock, 10s, condition);
+    };
+    CHECK(bay.Start().success);
+    std::string reply;
+    CHECK(bay.LinkRequest(R"({"standalone":true})", reply) == 200);
+    LinkControl peer;
+    CHECK(peer.request(R"({"standalone":true})", reply) == 200);
+    CHECK(waitFor([&] { return observed.peers == 1; }));
+    CHECK(peer.request(R"({"bpm":125})", reply) == 200);
+    CHECK(waitFor([&] { return std::abs(observed.bpm - 125) < .01; }));
+    CHECK(peer.request(R"({"standalone":false})", reply) == 200);
+    CHECK(waitFor([&] { return observed.peers == 0; }));
+    bay.Stop();
+    return true;
+}
+
 bool testStandaloneLink() {
     FakeBackend::State state;
     state.endpoints = endpoints();
@@ -2182,6 +2215,9 @@ bool testPatternWorker() {
 #endif
 
 int main(int argc, char** argv) {
+#ifdef TIMOX_TEST_MIDI_LINK
+    if (argc == 2 && std::string(argv[1]) == "--link-observers") return testLinkObservers() ? 0 : 1;
+#endif
 #ifdef TIMOX_FANOUT_TEST
     if (!testMixxxWorkerStop(true) || !testMixxxWorkerStop(false) || !testPatternWorker() || !testOutputDeadlines()) return 1;
     if (!testHeldEndpoint(0, true) || !testHeldEndpoint(10) || !testHeldEndpoint(100)) return 1;

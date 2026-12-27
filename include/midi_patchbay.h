@@ -323,7 +323,9 @@ private:
     std::string unavailableReason_;
     const Ports ports_;
 
-    LinkControl linkControl_;
+    // A session can outlive a route. Callbacks retain only the activity flag.
+    const std::shared_ptr<std::atomic<bool>> activityChanged_ = std::make_shared<std::atomic<bool>>(false);
+    LinkControl linkControl_{activityChanged_};
     mutable std::mutex controlMutex_;
     MidiPatchbayConfiguration configuration_;
     std::vector<MidiEndpointInfo> endpoints_;
@@ -354,7 +356,6 @@ private:
 
     std::mutex listenerMutex_;
     std::function<void()> activityListener_;
-    std::atomic<bool> activityChanged_{false};
     bool clockThreadEnabled_ = true;
     std::thread clockThread_;
     std::mutex clockThreadMutex_;

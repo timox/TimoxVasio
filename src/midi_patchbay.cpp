@@ -1187,7 +1187,7 @@ void MidiPatchbay::ClockThread() {
             bool active;
             { std::lock_guard<std::mutex> guard(clockMutex_); active = clockRunning_; }
             const auto audio = timebase_->Current().referenceRunning;
-            const bool traffic = activityChanged_.exchange(false, std::memory_order_relaxed);
+            const bool traffic = activityChanged_->exchange(false, std::memory_order_relaxed);
             if (traffic || active != running || audio != reference || (expiry && now >= expiry)) {
                 running = active;
                 reference = audio;
@@ -1525,7 +1525,7 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
         if (runtime_) runtime->linkSession = runtime_->linkSession;
         if (!runtime->linkSession) runtime->linkSession = linkControl_.standalone;
         if (!runtime->linkSession) {
-            try { runtime->linkSession = std::make_shared<MidiLinkSession>(configuration.engineClockBpm, clockThreadEnabled_); }
+            try { runtime->linkSession = std::make_shared<MidiLinkSession>(configuration.engineClockBpm, clockThreadEnabled_, activityChanged_); }
             catch (const std::exception& e) { rollback(); return {false, e.what()}; }
         }
         if (engineLink) runtime->engineLink = sameClock ? runtime_->engineLink : std::make_shared<MidiLinkTransport>();
@@ -1644,7 +1644,7 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
         sourceIndex = fallback->second;
     }
     if (midi_ump::Category(words[0]) == 0 && !learningArmed_.load(std::memory_order_relaxed)) return;
-    activityChanged_.store(true, std::memory_order_relaxed);
+    activityChanged_->store(true, std::memory_order_relaxed);
     // Measure event time, not the jitter of the receive callback.
     const auto steady = steadyNs_(), wall = unixMs_();
     const auto eventNs = hostNs > 0 ? hostNs : steady;
@@ -1778,7 +1778,7 @@ void MidiPatchbay::EmitEngineClock(const Runtime& runtime, std::uint32_t word, s
     const auto port = link ? runtime.linkClockIndex : runtime.engineClockIndex;
     sink.measure(runtime, word, port, steadyNs_);
     runtime.graph->Process(port, &word, 1, sink);
-    activityChanged_.store(true, std::memory_order_relaxed);
+    activityChanged_->store(true, std::memory_order_relaxed);
 }
 
 // Devices started by Mixxx beats or a Link session must not keep running once
@@ -1862,7 +1862,7 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
         if (linkControl_.standalone || session.numPeers() || (runtime->lead && runtime->lead->active)) {
             const auto state = session.captureAppSessionState();
             if (state.tempo() >= 20 && state.tempo() <= 300) {
-                activityChanged_.store(true, std::memory_order_relaxed);
+                activityChanged_->store(true, std::memory_order_relaxed);
                 // Keep all five CCs on one frame. Direct outputs stay immediate.
                 const auto steady = steadyNs_();
                 const FrameEvent event{std::round(mapping.CardSeconds(steady) * mapping.nominalRate), mapping.generation};

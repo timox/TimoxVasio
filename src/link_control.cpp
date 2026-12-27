@@ -5,7 +5,7 @@
 using Json = nlohmann::json;
 
 void LinkControl::resume(double bpm, bool playing) {
-    auto session = std::make_shared<MidiLinkSession>(bpm, false);
+    auto session = std::make_shared<MidiLinkSession>(bpm, false, activityChanged);
     session->link.enableStartStopSync(true);
     if (playing) {
         auto state = session->link.captureAppSessionState();
@@ -31,7 +31,7 @@ int LinkControl::request(const std::string& body, std::string& response,
                 return fail(400, "Expected one Link setting");
             if (update.contains("standalone") && update.at("standalone").is_boolean()) {
                 if (update.at("standalone") == true) {
-                    if (!standalone) standalone = routed ? routed : std::make_shared<MidiLinkSession>(120, discover);
+                    if (!standalone) standalone = routed ? routed : std::make_shared<MidiLinkSession>(120, discover, activityChanged);
                     standalone->link.enableStartStopSync(true);
                 } else {
                     if (routed) routed->link.enableStartStopSync(sync);
