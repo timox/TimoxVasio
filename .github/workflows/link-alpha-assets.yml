@@ -1,0 +1,25 @@
+name: Attach verified Link lab files to 1.18.9-alpha.1 draft
+on:
+  push:
+    branches: [build/link-1.18.9-alpha.1]
+    paths: [link-delivery/**, .github/workflows/link-alpha-assets.yml]
+permissions:
+  contents: write
+jobs:
+  attach:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify tested package and draft target before uploading
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: link-delivery
+        run: |
+          set -eu
+          sha256sum -c SHA256SUMS-Link.txt
+          echo 'b3bf786e046e95373b0d4ff625298e70124b15407fa17d3bb523aaac92697146  timox-link_0.1.0~beta1_amd64.deb' | sha256sum -c -
+          gh api repos/timox/TimoxVasio/releases/499934186 | jq -e '.draft and .tag_name=="v1.18.9-alpha.1" and .target_commitish=="d987463e5b9ceab07de0e75ce6fbf47364157414"'
+          gh release upload v1.18.9-alpha.1 --repo timox/TimoxVasio ./*.deb ./*.md ./mesure.sh ./mesure.txt ./timox-link-sources.tar.gz ./SHA256SUMS-Link.txt
