@@ -187,8 +187,7 @@ annoncées par le pilote. Les types de routes autorisés sont décrits dans la
 [référence](API.md#règles-de-routage).
 
 `configuration.apply` remplace le pilote, les paramètres et la liste entière
-des routes : incluez toutes celles à conserver. Une répétition ne duplique pas
-les routes, mais peut reconstruire le flux et provoquer une brève interruption.
+des routes : incluez toutes celles à conserver. Modifier uniquement les câbles conserve le flux en cours. Un changement de pilote ou de format peut interrompre le son.
 Une route virtuelle n’est acceptée que si le processus a ouvert ce canal
 maintenant ; sinon la commande est refusée avec `ENDPOINT_UNAVAILABLE`. Deux
 routes de même source et même destination sont refusées avec

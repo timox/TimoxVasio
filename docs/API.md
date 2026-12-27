@@ -264,17 +264,11 @@ Les codes d’erreur sont stables et leur texte peut être localisé :
 
 ## Interruption de configuration
 
-Un changement effectif arrête le flux avant de détruire ou reconstruire les buffers et le graphe. L’ordre observable est :
+Pendant la lecture, une modification des câbles à pilote, horloge, fréquence et taille de tampon inchangés conserve le flux actif. Le moteur prépare le graphe puis le publie au callback audio. Retirer le dernier câble laisse le flux en état `running`. Une erreur de préparation conserve le graphe en cours.
 
-1. réponse de commande `accepted` ;
-2. événement `engine.status` avec `state: "reconfiguring"` ;
-3. événement `engine.status` avec `state: "stopped"` si le pilote physique est configuré mais qu’aucune route n’existe encore ; ses capacités et ses endpoints sont alors publiés par `/api/v1/drivers`, sans démarrer de flux audio ;
-4. événement `engine.status` avec `state: "running"` si au moins une route existe et que la validation, l’ouverture du périphérique, la création des buffers et le démarrage réussissent ;
-5. sinon, événement `engine.error` puis `engine.status` avec `state: "error"`. Le moteur reste arrêté et ne réactive pas l’ancien graphe.
+Le maître ASIO réserve toutes les entrées et sorties annoncées au démarrage. Elles restent disponibles pour le câblage à chaud. Les sorties sans route restent silencieuses. Cette réservation peut augmenter la charge sur les grandes interfaces.
 
-Une configuration identique à celle qui est déjà active peut reconstruire le flux. Une commande invalide est rejetée avant toute interruption. L’interface désactive les mutations pendant `reconfiguring` et affiche l’état confirmé par le moteur.
-
-L’état `stopped` sans route signifie que le pilote a été configuré mais que le callback audio n’a pas démarré. Après `engine.stop`, l’état `stopped` peut aussi contenir des routes mémorisées, prêtes à être restaurées par `engine.start`. Le serveur HTTP/WebSocket reste disponible dans les deux cas pendant la durée de vie du processus moteur; à la fermeture de la fenêtre Electron, le processus moteur reste disponible pour les clients API qui en dépendent.
+Changer de périphérique ou de format peut interrompre le flux pendant `reconfiguring`. L’état `idle` indique que le pilote est configuré sans flux actif. Après `engine.stop`, l’état `stopped` peut contenir des routes mémorisées pour `engine.start`. Le serveur HTTP/WebSocket reste disponible dans les deux cas pendant la durée de vie du processus moteur; à la fermeture de la fenêtre Electron, le processus moteur reste disponible pour les clients API qui en dépendent.
 
 ## Événements
 
