@@ -7,6 +7,26 @@
 struct MidiLinkSession;
 struct MixxxLinkPeer;
 
+// Both the Link page and MIDI monitor expose the same peer observation.
+struct MixxxPeerStatus {
+    std::string port;
+    int deck;
+    bool transport, connected;
+    struct Report { int target = 0, measured = 0, status = -1; } report;
+
+    template<class Json>
+    friend void to_json(Json& out, const MixxxPeerStatus& peer) {
+        out = {{"port", peer.port}, {"deck", peer.deck}, {"transport", peer.transport}, {"connected", peer.connected}};
+        const auto& report = peer.report;
+        if (report.status >= 0) {
+            static constexpr const char* reasons[] = {"tracking", "noFrame", "paused", "scratch",
+                "sync", "noGrid", "range", "rateRejected"};
+            out["report"] = {{"target", report.target / 100.0},
+                {"measured", report.measured / 100.0}, {"state", reasons[report.status]}};
+        }
+    }
+};
+
 // A standalone claim keeps the same participant alive across route changes.
 // Serialized by the owner's control lock, never called on the audio thread.
 struct LinkControl {

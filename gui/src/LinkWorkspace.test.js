@@ -55,3 +55,56 @@ test('standalone controls work with MIDI stopped and use SDK phase even after St
         delete global.IS_REACT_ACT_ENVIRONMENT;
     }
 });
+
+test('Link connects a dedicated Mixxx group and distinguishes a heartbeat from actual deck BPM', async () => {
+    global.IS_REACT_ACT_ENVIRONMENT = true;
+    jest.useFakeTimers();
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    const port = 'midi:port:4:timox-bridge';
+    const source = 'midi:clock:link-mixxx';
+    const other = { id: 'keep', source: 'midi:clock:link', destination: 'other' };
+    const midi = { available: true, ports: [{ id: port, name: 'Mixxx', endpointId: 'timox-bridge', group: 4,
+        online: true, kind: 'port', source: true, destination: true }],
+        configuration: { routes: [other, { id: 'old', source, destination: 'offline', mixxxPeer: true },
+            { id: 'phase', source, destination: port }] } };
+    let link = { enabled: false };
+    const api = { getLink: async () => link, getMidi: async () => midi,
+        replaceMidiConfiguration: jest.fn(async configuration => {
+            midi.configuration = configuration;
+            link = { enabled: true, phase: 1, bpm: 110, peers: 3, channelProviders: { '0x1234': { peerName: 'Studio', channels: ['A', 'B'] } }, mixxxPeer: { port, connected: true, deck: 1 } };
+        }) };
+    const click = name => act(async () => Simulate.click(getByRole(host, 'button', { name })));
+    try {
+        await act(async () => root.render(<LinkWorkspace api={api} canEdit moduleState="running" Modal={({ children }) => <div role="dialog">{children}</div>} />));
+        await click('Connect Mixxx');
+        await act(async () => Simulate.click(getByRole(host, 'menuitem', { name: /Group 4/ })));
+        expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
+        await click('Disable listed routes and connect');
+        expect(midi.configuration.routes).toEqual([other, expect.objectContaining({ id: 'old', enabled: false }),
+            { id: 'phase', source, destination: port, mixxxPeer: true, enabled: true, channels: [16], messages: ['ordinaryControlChange'] }]);
+        expect(host.textContent).toContain('Tempo unverified');
+        expect(host.textContent).toContain('3 other peers');
+        expect(host.textContent).toContain('Studio · A, B');
+        const read = async report => {
+            link = { ...link, mixxxPeer: { ...link.mixxxPeer, report } };
+            await act(async () => jest.advanceTimersByTime(100));
+        };
+        await read({ target: 110, measured: 120, state: 'range' });
+        expect(host.textContent).toContain('Increase the pitch range');
+        expect(host.textContent).toContain('Mixxx 120 BPM');
+        await read({ target: 120, measured: 120, state: 'tracking' });
+        expect(host.textContent).toContain('Waiting for the current');
+        await read({ target: 110, measured: 110, state: 'tracking' });
+        expect(host.textContent).toContain('Following tempo');
+        await read(undefined);
+        expect(host.textContent).not.toContain('Following tempo');
+        await click('Mixxx connection…');
+        await act(async () => Simulate.click(getByRole(host, 'menuitem', { name: 'Disconnect Mixxx' })));
+        expect(midi.configuration.routes[2].enabled).toBe(false);
+    } finally {
+        await act(async () => root.unmount());
+        jest.useRealTimers();
+        delete global.IS_REACT_ACT_ENVIRONMENT;
+    }
+});

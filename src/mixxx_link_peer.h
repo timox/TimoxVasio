@@ -1,6 +1,7 @@
 #pragma once
 
 #include "midi_link_session.h"
+#include "link_control.h"
 #include <mutex>
 
 // A dedicated duplex MIDI group represents one Mixxx deck. Only the clock
@@ -11,10 +12,12 @@ struct MixxxLinkPeer {
     const bool discover;
     int deck = 0;
     bool transport = false;
+    using Report = MixxxPeerStatus::Report;
+    Report report; // Published by pump under the clock lock, like deck.
 
     MixxxLinkPeer(const std::string& id, double bpm, bool network,
                   const std::shared_ptr<std::atomic<bool>>& activity)
-        : session(bpm, false, activity), port(id), discover(network) {}
+        : session(bpm, false, activity, "Mixxx via TimoxVasio"), port(id), discover(network) {}
 
     void receive(std::uint32_t word, std::int64_t now) {
         // MIDI 1.0 CC, channel 15. Even a reflected feedback frame (16,
@@ -29,11 +32,30 @@ struct MixxxLinkPeer {
                 playing = -1;
                 next = 26;
             }
+            // A report must follow one heartbeat, in order, within 100 ms.
+            if (value != presence || now >= until) reportUntil = 0;
+            reportNext = 40;
+            reportDeadline = now + 100'000'000;
             presence = value;
             until = now + 1'500'000'000;
             return;
         }
         if (!presence || now >= until) return;
+        // Observations are never tempo or transport commands.
+        if (cc >= 40 && cc <= 46) {
+            if (cc != reportNext || now >= reportDeadline) { reportNext = 0; return; }
+            ++reportNext;
+            if (cc == 40 || cc == 43) partialReport = 0;
+            if (cc < 46) partialReport = partialReport * 128 + value;
+            if (cc == 42) target = partialReport;
+            if (cc == 46 && value <= 7 && (value == 1 || (target >= 2000 && target <= 30000)) &&
+                    partialReport <= 99900) {
+                received = {target, partialReport, value};
+                reportUntil = now + 800'000'000;
+            }
+            return;
+        }
+        reportNext = 0;
         if (cc == 29 && (presence & 8) && value <= 1) playing = value;
         if (cc == 26) {
             partial = 0;
@@ -50,11 +72,14 @@ struct MixxxLinkPeer {
 
     bool connected() const { return deck && session.link.numPeers() > 0; }
 
+    MixxxPeerStatus status() const { return {port, deck, transport, connected(), report}; }
+
     bool pump(std::int64_t now, bool& changed) {
         int flags, bpm, play;
         {
             std::lock_guard<std::mutex> guard(mutex);
             flags = now < until ? presence : 0;
+            report = flags && now < reportUntil ? received : Report{};
             bpm = tempo;
             play = playing;
             tempo = 0;
@@ -80,6 +105,9 @@ struct MixxxLinkPeer {
     }
 
 private:
+    Report received;
+    std::int64_t reportDeadline = 0, reportUntil = 0;
+    int reportNext = 0, partialReport = 0, target = 0;
     std::mutex mutex;
     std::int64_t until = 0, deadline = 0;
     int presence = 0, tempo = 0, playing = -1, partial = 0, next = 26;

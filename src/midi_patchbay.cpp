@@ -2506,7 +2506,7 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot(const std::map<std::string, std::uin
         lastExternalTick != 0 && now - lastExternalTick <= kClockTimeoutNs;
 #ifdef TIMOX_MIDI_LINK
     auto& link = snapshot.linkClock.emplace();
-    if (runtime_ && runtime_->peer && runtime_->peer->connected()) link.mixxxDeck = runtime_->peer->deck;
+    if (runtime_ && runtime_->peer) link.mixxxPeer = runtime_->peer->status();
     if (linkControl_.standalone) {
         auto& session = linkControl_.standalone->link;
         link.standalone = true;
