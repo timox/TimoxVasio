@@ -5,6 +5,7 @@
 #include <string>
 
 struct MidiLinkSession;
+struct LinkPorts;
 struct MixxxLinkPeer;
 
 // Both the Link page and MIDI monitor expose the same peer observation.
@@ -33,6 +34,9 @@ struct LinkControl {
     explicit LinkControl(std::shared_ptr<std::atomic<bool>> activity = {}) : activityChanged(activity) {}
     std::shared_ptr<std::atomic<bool>> activityChanged;
     std::shared_ptr<MidiLinkSession> standalone;
+    static inline bool companionProcess=false;
+    unsigned audioRevision=0;
+    std::shared_ptr<LinkPorts> ports;
     int request(const std::string& body, std::string& response,
                 std::shared_ptr<MidiLinkSession> routed = {}, bool sync = false,
                 const std::string& publisher = {}, bool discover = true, const MixxxLinkPeer* peer = nullptr);

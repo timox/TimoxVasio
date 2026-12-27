@@ -63,6 +63,7 @@ int wmain(int argc, wchar_t** argv) {
     const auto updates = handle(5), changed = handle(6);
     HANDLE events[]{handle(4), handle(2), changed};
     if (WaitForSingleObject(events[0], 0) != WAIT_TIMEOUT) return 4;
+    LinkControl::companionProcess=true;
     AudioTimebase::BindShared(&channel->clock);
     std::filesystem::path store;
     if (const auto local = _wgetenv(L"LOCALAPPDATA"); local && *local)

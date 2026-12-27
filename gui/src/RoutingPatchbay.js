@@ -215,7 +215,7 @@ export default function RoutingPatchbay(props) {
     return <ReactFlowProvider><RoutingGraph {...props} /></ReactFlowProvider>;
 }
 
-function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], onAddRoutes, onToggleRoute, onRemoveRoutes, pwarClient,
+function RoutingGraph({ initialPair = '', sourceGroups = [], destinationGroups = [], routes = [], onAddRoutes, onToggleRoute, onRemoveRoutes, pwarClient,
     clientRoutings = [], routingCapabilities, endpointIndex,
     testSignal, onAddSignalGenerator, onStartTestSignal = () => {}, onStopTestSignal = () => {},
     onReconnectRoute = () => {},
@@ -241,7 +241,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     }, [processDialogKey]);
     const [selectedSourceId, setSelectedSourceId] = useState(null);
     const connectedOnly = true;
-    const [focusPairId, setFocusPairId] = useState('');
+    const [focusPairId, setFocusPairId] = useState(initialPair);
     const [matrixOpen, setMatrixOpen] = useState(false);
     const matrixCloseRef = useRef(null);
     const matrixTriggerRef = useRef(null);

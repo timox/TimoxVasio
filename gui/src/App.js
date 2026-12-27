@@ -153,7 +153,9 @@ function App() {
     const { hardwareTransfer, saveTransfer, recoveryError } =
         useConnectionRecovery(!!apiState && !connectionError);
     const [routeVisuals, setRouteVisuals] = useState(readRouteVisuals);
+    const [linkPair, setLinkPair] = useState('');
     const [activeView, setActiveView] = useState(engineClient.remote ? 'channels' : 'configuration');
+    useEffect(() => { if (activeView !== 'channels') setLinkPair(''); }, [activeView]);
     const [setupTab, setSetupTab] = useState('asio');
     const [helpTopic, setHelpTopic] = useState(null);
     const [analysisTab, setAnalysisTab] = useState('timeline');
@@ -745,7 +747,8 @@ function App() {
                 <div className="workspace-heading"><h2>SSL 12</h2></div>
                 <Ssl12Workspace apiState={apiState} active={activeView === 'ssl12'} />
             </main>}
-            {activeView === 'link' && <LinkWorkspace traktorClients={traktorClients} canEdit={canEdit} Modal={Modal}
+            {activeView === 'link' && <LinkWorkspace engine={engine} groups={patchbayGroups} routes={displayedRoutes}
+                focus={id => { setLinkPair(id); setActiveView('channels'); }} traktorClients={traktorClients} canEdit={canEdit} Modal={Modal}
                 moduleState={apiState?.capabilities?.midiModule}
                 onOverview={midiPatchbayAvailable ? () => setActiveView('midi') : undefined} />}
             {midiPatchbayAvailable ? <MidiWorkspace traktorClients={traktorClients} onSession={standaloneLink ? () => setActiveView('link') : undefined} active={activeView === 'midi'} embedded
@@ -1239,7 +1242,7 @@ function App() {
                     <p className="notice" role="status" key={pending.profileId}>Profile {pending.profileId}: waiting for reset by the application · {pending.nodes.map(node =>
                         `${node.nodeId} (PID ${node.pid}: ${node.inputChannels} in / ${node.outputChannels} out)`).join(', ')} · {pending.connectionCount} connections</p>)}
                 {activeView === 'channels' && <section className="section routing-workspace-section">
-                    <RoutingPatchbay pwarClient={pwarClient} routingCapabilities={routingCapabilities} endpointIndex={endpointIndex} sourceGroups={patchbayGroups.sources}
+                    <RoutingPatchbay initialPair={linkPair} pwarClient={pwarClient} routingCapabilities={routingCapabilities} endpointIndex={endpointIndex} sourceGroups={patchbayGroups.sources}
                         destinationGroups={patchbayGroups.destinations} routes={displayedRoutes}
                         connectionPoints={apiState?.connectionPoints} routeHealth={apiState?.routeHealth || []}
                         nodeHealth={apiState?.nodeHealth || []} graphLoops={apiState?.graphLoops || []}

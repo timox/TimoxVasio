@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import LinkAudio from './LinkAudio';
 import { TapTempo } from 'tempo-tap';
 import { engineClient } from './engine-client';
 import LinkSession, { useLinkSession } from './LinkSession';
@@ -105,7 +106,7 @@ function MixxxConnection({ Modal, api, peer, onChange, disabled, moduleState }) 
     </fieldset>;
 }
 
-export default function LinkWorkspace({ traktorClients, canEdit, Modal, moduleState, onOverview, api = engineClient }) {
+export default function LinkWorkspace({ engine, groups, routes, focus, traktorClients, canEdit, Modal, moduleState, onOverview, api = engineClient }) {
     const [link, setLink] = useState(null);
     const [error, setError] = useState('');
     const [readError, setReadError] = useState('');
@@ -167,6 +168,7 @@ export default function LinkWorkspace({ traktorClients, canEdit, Modal, moduleSt
             <label><input type="checkbox" checked={!!link?.standalone} disabled={!canEdit || busy || !link}
                 onChange={event => send({ standalone: event.target.checked })} /> Standalone Link</label>
         </div>
+        <h3>Synchronization</h3>
         {link?.publisher && <p role="status">Tempo controlled by {link.publisher}. Release this source in MIDI to take control.</p>}
         {readError && <p role="alert">{readError}{' '}
             <button type="button" onClick={requestRefresh}>Refresh Link</button></p>}
@@ -190,6 +192,8 @@ export default function LinkWorkspace({ traktorClients, canEdit, Modal, moduleSt
             {[0, 1, 2, 3].map(beat => <div key={beat} data-current={beat === Math.floor(link?.phase)}>
                 {beat + 1}<progress max="1" value={Math.min(1, Math.max(0, (link?.phase ?? 0) - beat))} /></div>)}
         </div>
+        <LinkAudio link={link} engine={engine} groups={groups} routes={routes} focus={focus}
+            disabled={busy || !canEdit} send={send} />
         <LinkSession traktorClients={traktorClients} session={session} storage={window.localStorage} Modal={Modal} onOverview={onOverview}>
             {canEdit && api.getMidi && api.replaceMidiConfiguration &&
                 <MixxxConnection Modal={Modal} key={moduleState + (link?.mixxxPeer?.port || '')} api={api} peer={link?.mixxxPeer}

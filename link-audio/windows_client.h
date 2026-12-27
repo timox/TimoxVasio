@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: GPL-3.0
+#pragma once
+#include "audio.h"
+#include "audio_transport.h"
+#include <thread>
+
+// Only the companion process may own this SDK v10 client. The engine is the server.
+struct LinkPorts {
+    using Mapping=AudioClientMapping;
+    using State=Mapping::ClientState;
+    using Json=nlohmann::json;
+    using Send=timox_link::Send;
+    using Subscription=timox_link::Subscription;
+    ableton::LinkAudio& link;
+    const unsigned frames;
+    const std::shared_ptr<std::atomic<bool>> activity;
+    std::unique_ptr<Mapping> client;
+    std::unique_ptr<Send> tx;
+    std::unique_ptr<Subscription> rx;
+    std::atomic_flag rendering=ATOMIC_FLAG_INIT;
+    std::atomic<bool> stop{},running{};
+    std::atomic<const char*> error{};
+    std::atomic<uint64_t> missed{};
+    std::thread worker;
+
+    LinkPorts(ableton::LinkAudio& session,unsigned n,std::shared_ptr<std::atomic<bool>> changed)
+        :link(session),frames(n),activity(changed),
+         client(Mapping::CreateClient(1,GetCurrentProcessId(),timox_link::rate,n)){
+        if(!client) throw std::runtime_error("SDK v10 mapping unavailable");
+        client->PublishClientRequestedFormat(timox_link::rate,n);
+        client->PublishClientState(State::Initialized);
+        worker=std::thread([this]{run();});
+    }
+    void observe(){
+        link.setChannelsChangedCallback([changed=activity]{
+            if(changed) changed->store(true);
+        });
+    }
+    ~LinkPorts(){
+        observe();
+        stop=true;
+        client->SignalClient();
+        worker.join();
+        client->PublishClientState(State::Stopped);
+        if(client->AudioEpoch()) client->RetireAudioGeneration();
+        client->PublishClientState(State::Detached);
+    }
+    void fail(const char* msg){error=msg;running=false;}
+    bool compatible(){
+        return client->EngineAttached() && client->SampleRate()==timox_link::rate &&
+               client->BlockFrames()==frames;
+    }
+    void run(){
+        if(!client->EngineAttached() && !client->WaitForClientSignal(5000))
+            return fail("SDK attach deadline exceeded");
+        if(stop) return;
+        if(!compatible()) return fail("expected attached engine at 48000 Hz and selected block size");
+        Mapping::ChannelMask mask{};
+        mask[0]=3;
+        if(!client->SetActiveChannels(mask,mask)) return fail("SDK stereo allocation failed");
+        client->PublishClientState(State::BuffersReady);
+        const auto deadline=GetTickCount64()+5000;
+        while(!client->AudioGenerationAcknowledged()){
+            const auto now=GetTickCount64();
+            if(stop) return;
+            if(!compatible() || now>=deadline || !client->WaitForClientSignal(DWORD(deadline-now)))
+                return fail("SDK generation changed or not acknowledged");
+        }
+        std::array<float,timox_link::maximum*2> input{},output{};
+        client->PublishClientState(State::Running);
+        running=true;
+        while(!stop){
+            // Wait between callbacks on the SDK client thread. Never wait in render().
+            if(!client->WaitForClientSignal(2000)) return fail("SDK audio clock stopped");
+            if(stop) return;
+            if(!compatible() || !client->AudioGenerationAcknowledged()) return fail("SDK format or generation changed");
+            auto available=client->ClientInputAvailable();
+            if(!available) continue; // SDK state notification
+            if(available%frames) return fail("unaligned SDK input");
+            while(available>frames){
+                if(client->ReadClientInput(input.data(),frames)!=frames) return fail("short expired block");
+                available-=frames;
+                missed+=frames;
+            }
+            if(client->ReadClientInput(input.data(),frames)!=frames) return fail("short SDK input");
+            render(input.data(),output.data());
+            if(!client->WriteClientOutput(output.data(),frames)) return fail("SDK output full");
+        }
+    }
+    void render(const float* in,float* out){
+        std::fill_n(out,2*frames,0.f);
+        if(rendering.test_and_set()){missed+=frames;return;}
+        const auto time=link.clock().micros();
+        const auto state=link.captureAudioSessionState();
+        if(tx) tx->process(in,frames,state,time);
+        if(rx) rx->audio->process(out,frames,state,time);
+        rendering.clear();
+    }
+    template<class T>
+    void replace(std::unique_ptr<T>& slot,std::unique_ptr<T> prepared={}){
+        if(rendering.test_and_set()) throw std::runtime_error("audio block in progress, change rejected");
+        slot.swap(prepared);
+        rendering.clear(); // destroy only on the control thread
+    }
+    void change(const Json& request){
+        auto op=request.at("op").get<std::string>();
+        if(op=="unpublish" && tx){replace(tx);return;}
+        if(op=="unsubscribe" && rx){replace(rx);observe();return;}
+        if(!running || error) throw std::runtime_error("SDK client not running");
+        if(op=="publish" && request.at("shareSession")==true){
+            auto name=request.at("name").get<std::string>();
+            if(name.empty() || name.size()>256 || name.find('\0')!=std::string::npos)
+                throw std::runtime_error("expected 1..256 UTF-8 bytes");
+            if(!tx) replace(tx,std::make_unique<Send>(link,name,2));
+            else if(tx->sink.name()!=name) throw std::runtime_error("publication changed");
+            return;
+        }
+        if(op=="subscribe"){
+            auto id=request.at("id").get<std::string>();
+            auto ms=request.at("offsetMs");
+            if(!ms.is_number_unsigned() || ms<1 || ms>500) throw std::runtime_error("offset must be 1..500 ms");
+            if(rx){
+                if(rx->id!=id || rx->audio->offset.count()!=ms.get<int>()*1000 || rx->audio->fault)
+                    throw std::runtime_error("subscription changed or failed");
+                return;
+            }
+            replace(rx,std::make_unique<Subscription>(link,id,2,ms.get<unsigned>()));
+            auto check=[a=rx->audio,id,session=&link,changed=activity]{
+                if(changed) changed->store(true);
+                for(auto& c:session->channels()) if(timox_link::key(c.id)==id) return;
+                a->fail("channel withdrawn");
+            };
+            link.setChannelsChangedCallback(check);
+            check();
+            return;
+        }
+        throw std::runtime_error("invalid Link audio command or inactive branch");
+    }
+    Json status(){
+        auto now=link.clock().micros();
+        auto failure=error.load();
+        Json result={{"pid",GetCurrentProcessId()},{"processStart",std::to_string(client->ProcessCreationTime())},{"frames",frames},{"running",running.load()},
+            {"missedFrames",missed.load()},{"error",failure?Json(failure):Json(nullptr)}};
+        if(tx){result["publish"]=tx->status(now);result["publish"]["name"]=tx->sink.name();}
+        if(rx){result["subscribe"]=rx->audio->status(now);result["subscribe"]["id"]=rx->id;}
+        return result;
+    }
+};

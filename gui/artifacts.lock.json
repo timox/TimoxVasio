@@ -69,18 +69,18 @@
   "schemas": [
     {
       "path": "api/openapi-v1.json",
-      "sha256": "7662e754d8ec7d77cec6ea586f8de3de5a7e115185765041c993c48ad582391c"
+      "sha256": "abf98b7bc3e08b359a85d538fc62b4879a63f0a7135b7350239162298c599759"
     },
     {
       "path": "api/schemas/api-v1.json",
-      "sha256": "6e387a6226a57b6c5a1ef10b9ca4403194b759a505d939119028e89c4f918463"
+      "sha256": "657151880ae58bae9e84bad79e7108f91cadee91ee4bf2a9670c38a7cc7337e8"
     }
   ],
   "release": {
-    "channel": "stable",
-    "productVersion": "1.18.8",
-    "guiVersion": "1.18.8",
-    "status": "1.18.8-release",
+    "channel": "alpha",
+    "productVersion": "1.18.9",
+    "guiVersion": "1.18.9-alpha.1",
+    "status": "1.18.9-preview-not-released",
     "driver": {
       "repository": "timox/TimoxVasio",
       "version": "1.2.10",
@@ -91,7 +91,7 @@
     "engine": {
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "version": "1.18.8",
+      "version": "1.18.9-alpha.1",
       "revision": "74f2478338a76b97737909a27b9a07503b8bac52",
       "apiVersion": "2.0",
       "windowsMidiServices": true
@@ -118,7 +118,7 @@
       "defaultSelected": false,
       "executable": "TimoxSsl12Module.exe"
     },
-    "testOnly": false,
+    "testOnly": true,
     "midiModule": {
       "optional": true,
       "defaultSelected": false,
