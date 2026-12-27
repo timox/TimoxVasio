@@ -1,4 +1,5 @@
 #pragma once
+#include "link_control.h"
 #include "midi_startup.h"
 
 #include <array>
@@ -187,6 +188,7 @@ struct MidiClockTrace {
 
 // Ableton Link to MIDI, independent of the engine clock. Enabled by its routes.
 struct MidiLinkClockStatus {
+    bool standalone = false;
     bool enabled = false, running = false, startPending = false;
     double bpm = 0;
     std::size_t peers = 0;
@@ -263,6 +265,8 @@ public:
     MidiApplyResult SetEngineClock(std::optional<double> bpm, const std::string& transport,
         std::optional<std::string> source = std::nullopt, std::optional<double> ratio = std::nullopt);
     // Starts or stops the MIDI devices of the Link clock, never other participants.
+    int LinkRequest(const std::string& body, std::string& response);
+    void ResumeLink(double bpm, bool playing) { linkControl_.resume(bpm, playing); }
     MidiApplyResult SetLinkClock(const std::string& transport);
     MidiApplyResult BeginMidiClockLearn(const std::string& slot, const std::string& portId);
     MidiApplyResult CommitMidiClockLearn(const std::string& slot);
@@ -319,6 +323,9 @@ private:
     std::string unavailableReason_;
     const Ports ports_;
 
+    // A session can outlive a route. Callbacks retain only the activity flag.
+    const std::shared_ptr<std::atomic<bool>> activityChanged_ = std::make_shared<std::atomic<bool>>(false);
+    LinkControl linkControl_{activityChanged_};
     mutable std::mutex controlMutex_;
     MidiPatchbayConfiguration configuration_;
     std::vector<MidiEndpointInfo> endpoints_;
@@ -349,7 +356,6 @@ private:
 
     std::mutex listenerMutex_;
     std::function<void()> activityListener_;
-    std::atomic<bool> activityChanged_{false};
     bool clockThreadEnabled_ = true;
     std::thread clockThread_;
     std::mutex clockThreadMutex_;

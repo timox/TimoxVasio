@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <string>
 
 // The Link clock, independent of the generator (clockMutex_).
@@ -20,7 +21,18 @@ struct MidiLinkBridge {
 
 // The engine's only Link participant, shared by its clocks and retained while one uses it.
 struct MidiLinkSession {
-    MidiLinkSession(double bpm, bool discoverPeers) : link(bpm) { link.enable(discoverPeers); }
+    MidiLinkSession(double bpm, bool discoverPeers, const std::shared_ptr<std::atomic<bool>>& activity)
+        : link(bpm) {
+        if (activity) {
+            // Link owns the callback thread. Only mark the existing MIDI stream
+            // dirty here, leaving notification and sampling to ClockThread.
+            const auto changed = [activity](auto) { activity->store(true, std::memory_order_relaxed); };
+            link.setNumPeersCallback(changed);
+            link.setTempoCallback(changed);
+            link.setStartStopCallback(changed);
+        }
+        link.enable(discoverPeers);
+    }
     ableton::Link link;
     std::atomic<long long> beatUs{-1};
     std::atomic<int> bpmMessage{0};

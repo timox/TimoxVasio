@@ -77,6 +77,27 @@
         }
       }
     },
+    "/api/v1/link": {
+      "get": {
+        "operationId": "getLinkSession",
+        "summary": "Read the local Link participant and phase in beats within a four-beat quantum",
+        "responses": {
+          "200": {"description":"Current session", "content":{"application/json":{"schema":{"$ref":"./schemas/api-v1.json#/definitions/linkSession"}}}},
+          "503": {"description":"Session unavailable"}
+        }
+      },
+      "put": {
+        "operationId": "setLinkSession",
+        "summary": "Enable standalone Link or change the shared tempo or transport",
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"$ref":"./schemas/api-v1.json#/definitions/linkChange"}}}},
+        "responses": {
+          "200": {"description":"Updated session", "content":{"application/json":{"schema":{"$ref":"./schemas/api-v1.json#/definitions/linkSession"}}}},
+          "400": {"description":"Invalid setting"},
+          "409": {"description":"Standalone control disabled or MIDI source publishing"},
+          "503": {"description":"Session unavailable"}
+        }
+      }
+    },
     "/api/v1/midi": {
       "get": {
         "operationId": "getMidiPatchbay",

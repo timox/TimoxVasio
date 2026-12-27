@@ -14,6 +14,16 @@ Le bouton **Link** ouvre le suivi de session décrit ci-dessous.
 
 Dans **Expected signals**, cochez **Uses Link directly (manual)** si vous savez que la destination suit déjà Link. Cela suspend les besoins par défaut et conserve les choix personnalisés. **Check Link + MIDI clock** invite à vérifier une éventuelle double synchronisation. Aucune route n’est modifiée.
 
+## Piloter Link sans MIDI
+
+Dans la barre latérale de l’application locale, ouvrez **Ableton Link** et cochez **Standalone Link**. Le module MIDI peut rester arrêté. TimoxVasio rejoint le réseau local et ne crée aucune route MIDI. Le compteur exclut cette instance.
+
+1. Saisissez de 20 à 300 BPM puis choisissez **Set BPM**, ou appuyez au moins deux fois sur **Tap Tempo**. Après une pause de plus de trois secondes, recommencez la série. Les autres participants peuvent changer le tempo.
+2. **Start** et **Stop** partagent le transport avec les participants qui activent **Start Stop Sync**. La phase continue de défiler sur quatre temps même à l’arrêt. Ces boutons ne démarrent aucune application audio.
+3. Pour une RD-3, configurez séparément la sortie dans **MIDI**. Une route depuis **Link clock** utilise la même session, même avec zéro pair distant. Pour régler le tempo à la main, libérez d’abord la source Link Lead ou Mixxx si elle publie vers Link.
+
+Décochez **Standalone Link** pour libérer la commande locale. Les routes et sources qui utilisent Link maintiennent la session. Cette activation vaut pour la durée de vie du moteur. Lors d’un arrêt ou redémarrage manuel du module MIDI, le participant change de processus et rejoint de nouveau la session. Une interruption de phase est possible.
+
 ## Suivre la session Link
 
 Dans **MIDI → Link session**, le tempo et le nombre d’autres pairs viennent du moteur. **TimoxVasio · local role** indique si le moteur suit la session, attend une entrée ou publie depuis une source. En Link Lead, il peut réimposer le tempo de la source. Ouvrir cette vue ne change aucun réglage.
@@ -120,13 +130,13 @@ Si le panneau est absent, cochez **Preferences → Global Settings → Show Glob
 
 **Clock source…** choisit ce qui pilote **Clock out**. La vue **Clock** sépare cette sortie des entrées F8 routées directement. Les flèches indiquent les destinations configurées, y compris les périphériques masqués. Une route active ne garantit pas la réception. Si plusieurs routes autorisent F8 vers une même sortie, ouvrez **MIDI routing table…** et retirez le type **Clock** des routes en trop.
 
-- **Ableton Link** partage le tempo et la phase musicale entre applications du réseau local. Chaque participant peut changer le tempo. Avec au moins un autre participant, TimoxVasio produit 24 ticks F8 par noire. Pour les distribuer, ouvrez **Detect MIDI clocks…**, choisissez **Clock out · Ableton Link**, cochez les sorties puis validez.
-  - **Start et Stop** : quand une application qui partage Start/Stop lance la lecture, les appareils reçoivent Start au début de la mesure suivante. Ils reçoivent Stop quand elle s’arrête ou quand le dernier participant disparaît. Dans Ableton Live, activez **Start Stop Sync** dans les préférences Link.
+- **Ableton Link** partage le tempo et la phase musicale entre applications du réseau local. Chaque participant peut changer le tempo. En mode autonome ou avec au moins un autre participant, TimoxVasio produit 24 ticks F8 par noire. Pour les distribuer, ouvrez **Detect MIDI clocks…**, choisissez **Clock out · Ableton Link**, cochez les sorties puis validez.
+  - **Start et Stop** : quand une application qui partage Start/Stop lance la lecture, les appareils reçoivent Start au début de la mesure suivante. Ils reçoivent Stop quand elle s’arrête ou quand le dernier participant disparaît hors mode autonome. Dans Ableton Live, activez **Start Stop Sync** dans les préférences Link.
   - **Applications qui ne partagent pas Start/Stop** : clic droit sur **MIDI clock**, puis **Start devices on the next bar**. **Restart** recale un appareil sur la mesure et **Stop devices** l’arrête. Les autres applications Link ne sont ni lancées ni arrêtées.
   - **Mesure** : toujours quatre temps. Le premier temps doit être bien placé dans l’application source. Dans un logiciel de DJ, vérifiez la grille du morceau.
   - **Routes déjà créées** : elles ne transmettent que F8. Ajoutez **Start** et **Stop** dans leurs propriétés.
 - **Link clock** est une seconde horloge, toujours pilotée par Link. Elle fonctionne en même temps que n’importe quelle source de **Clock out**. Une machine peut ainsi suivre Link pendant qu’une autre suit l’horloge interne.
-  - **Activer** : dans la vue **Clock**, tirez un câble depuis le bloc **Link clock** vers un appareil. TimoxVasio rejoint alors la session Link. Il la quitte quand plus aucune connexion ne part de ce bloc, sauf si **Clock out** utilise aussi Link.
+  - **Activer** : dans la vue **Clock**, tirez un câble depuis le bloc **Link clock** vers un appareil. TimoxVasio rejoint alors la session Link. Il la quitte quand plus aucune connexion ne part de ce bloc, sauf si le mode autonome ou une autre source utilise aussi Link.
   - **Lancer ou arrêter les machines** : mêmes règles et mêmes commandes que ci-dessus, par clic droit sur **Link clock**.
   - **Une seule horloge par appareil** : ne reliez pas **Clock out** et **Link clock** à la même sortie.
 - **External MIDI Clock (F8)** suit les ticks du port sélectionné. Choisissez TimoxVasio si Traktor y envoie ses ticks. Pour transmettre directement ces ticks, choisissez ce port dans **Detect MIDI clocks…**.

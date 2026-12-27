@@ -1,4 +1,7 @@
 #include <httplib.h>
+#ifdef TIMOX_STANDALONE_LINK
+#include "link_control.h"
+#endif
 #include <nlohmann/json.hpp>
 
 #include "wasapi_original_output.h"
@@ -1651,6 +1654,9 @@ struct ControlApiServer::Impl {
 #elif defined(TIMOX_ENGINE_MIDI)
         capabilities["midiPatchbay"] = midi != nullptr;
 #endif
+#ifdef TIMOX_STANDALONE_LINK
+        capabilities["standaloneLink"] = true;
+#endif
         auto registry = routingSnapshot();
         Json result{{"apiVersion", "2.0"}, {"configurationRevision", state.configurationRevision},
             {"capabilities", std::move(capabilities)},
@@ -2630,6 +2636,42 @@ struct ControlApiServer::Impl {
         });
     }
 
+#ifdef TIMOX_STANDALONE_LINK
+    std::mutex linkMutex;
+    LinkControl localLink;
+
+    int linkRequest(const std::string& body, std::string& reply) {
+#ifdef TIMOX_MIDI_COMPANION
+        if (module && module->HasLiveChild()) {
+            if (std::string(module->State()) != "running") return 503;
+            return module->Request(Json{{"path", "/api/v1/link"}, {"params", Json::array()}, {"body", body}}.dump(), reply);
+        }
+#elif defined(TIMOX_ENGINE_MIDI)
+        if (midi) {
+            const int status = midi->LinkRequest(body, reply);
+            if (status == 200 && !body.empty()) notifyMidiMap();
+            return status;
+        }
+#endif
+        return localLink.request(body, reply);
+    }
+
+    void configureLinkRoutes() {
+        auto handle = [this](const httplib::Request& request, httplib::Response& response) {
+            setCors(request, response);
+            std::lock_guard<std::mutex> guard(linkMutex);
+            std::string reply;
+            const auto body = request.method == "GET" ? std::string{} :
+                (request.body.empty() ? std::string("null") : request.body);
+            response.status = linkRequest(body, reply);
+            if (reply.empty()) reply = R"({"code":"LINK_UNAVAILABLE","message":"Link session unavailable during module transition"})";
+            response.set_content(std::move(reply), "application/json");
+        };
+        server.Get("/api/v1/link", handle);
+        server.Put("/api/v1/link", handle);
+    }
+#endif
+
 #if defined(TIMOX_MIDI_COMPANION)
     void configureMidiRoutes() {
         auto forward = [this](const httplib::Request& request, httplib::Response& response) {
@@ -2661,7 +2703,26 @@ struct ControlApiServer::Impl {
             }
             std::string error = "MIDI module unavailable";
             std::string recovery;
-            const bool ok = module && module->Restart(error, recovery, restart);
+            std::lock_guard<std::mutex> guard(linkMutex);
+            LinkResume resume;
+            std::string current;
+            if (linkRequest({}, current) == 200) {
+                const auto snapshot = Json::parse(current);
+                if (snapshot.at("standalone") == true)
+                    resume = {snapshot.at("bpm").get<double>(), snapshot.at("playing").get<bool>()};
+            }
+            // Release the engine participant before the new child can join.
+            const bool movingToChild = restart && localLink.standalone && resume.bpm;
+            if (movingToChild) localLink.standalone.reset();
+            const bool ok = module && module->Restart(error, recovery, restart, resume);
+            if (resume.bpm && !localLink.standalone && module && !module->HasLiveChild()) {
+                try { localLink.resume(resume.bpm, resume.playing); }
+                catch (const std::exception& e) {
+                    response.status = 503;
+                    response.set_content(Json{{"code", "LINK_UNAVAILABLE"}, {"message", e.what()}}.dump(), "application/json");
+                    return;
+                }
+            }
             if (!recovery.empty()) diagnostics.Write(EngineDiagnostics::Level::Warning, "midi", recovery);
             diagnostics.Write(ok ? EngineDiagnostics::Level::Info : EngineDiagnostics::Level::Error,
                 "midi", ok ? std::string("Manual MIDI ") + action + " requested" : error);
@@ -2918,6 +2979,10 @@ struct ControlApiServer::Impl {
         server.Options("/api/v1/pwar", optionsHandler);
         server.Options("/api/v1/virtual-sound-card", optionsHandler);
         server.Options("/api/v1/diagnostics", optionsHandler);
+#ifdef TIMOX_STANDALONE_LINK
+        configureLinkRoutes();
+        server.Options("/api/v1/link", optionsHandler);
+#endif
 #if defined(TIMOX_ENGINE_MIDI) || defined(TIMOX_MIDI_COMPANION)
         for (const auto* route : {"/api/v1/midi", "/api/v1/midi/configuration", "/api/v1/midi/clock", "/api/v1/midi/clock/learn", "/api/v1/midi/module/restart", "/api/v1/midi/module/stop"})
             server.Options(route, optionsHandler);

@@ -41,6 +41,8 @@ contextBridge.exposeInMainWorld('vasio', {
     getMidiGroups: () => ipcRenderer.invoke('midi:groups'),
     saveMidiGroups: names => ipcRenderer.invoke('midi:save-groups', names),
     setMidiStream: settings => ipcRenderer.invoke('midi:stream', settings),
+    getLink: () => ipcRenderer.invoke('link:get'),
+    setLink: value => ipcRenderer.invoke('link:set', value),
     getMidi: () => ipcRenderer.invoke('midi:get-state'),
     clockTrace: (cursor, input1) => ipcRenderer.invoke('midi:clock-trace', cursor, input1),
     observeMidi: (ports, after) => ipcRenderer.invoke('midi:observe', ports, after),

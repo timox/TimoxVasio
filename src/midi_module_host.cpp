@@ -8,7 +8,7 @@
 
 void MidiModuleHost::Start() { launch(0); }
 
-void MidiModuleHost::launch(DWORD flags) {
+void MidiModuleHost::launch(DWORD flags, LinkResume link) {
     startedAt_ = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
     wchar_t path[32768];
@@ -65,6 +65,7 @@ void MidiModuleHost::launch(DWORD flags) {
         }
         childJob_ = job;
     }
+    channel_->linkResume = link;
     HANDLE parent = OpenProcess(SYNCHRONIZE, TRUE, GetCurrentProcessId());
     if (!parent) return;
     HANDLE handles[] = {mapping_, request_, response_, parent, updates_, changed_};
@@ -146,7 +147,7 @@ std::string MidiModuleHost::diagnostic() const {
         ", Win32 " + std::to_string(service.error) + ")";
 }
 
-bool MidiModuleHost::Restart(std::string& error, std::string& recovery, bool relaunch) {
+bool MidiModuleHost::Restart(std::string& error, std::string& recovery, bool relaunch, LinkResume link) {
     recovery.clear();
     std::unique_lock lock(lifecycle_, std::try_to_lock);
     // A hung MIDI request releases its shared lock after ten seconds.
@@ -165,11 +166,11 @@ bool MidiModuleHost::Restart(std::string& error, std::string& recovery, bool rel
         error = "Cannot reconnect to Windows MIDI Services" + diagnostic();
         return false;
     }
-    return restartChild(error, recovery);
+    return restartChild(error, recovery, true, link);
 }
 
 // Caller holds lifecycle_ exclusively. Do not start a second clock consumer.
-bool MidiModuleHost::restartChild(std::string& error, std::string& recovery, bool relaunch) {
+bool MidiModuleHost::restartChild(std::string& error, std::string& recovery, bool relaunch, LinkResume link) {
     if (process_) {
         channel_->stopping.store(true);
         SetEvent(request_);
@@ -207,9 +208,14 @@ bool MidiModuleHost::restartChild(std::string& error, std::string& recovery, boo
         return true;
     }
     initial_ = "absent";
-    Start();
+    launch(0, link);
     if (!process_) { error = "MIDI module launch failed" + diagnostic(); return false; }
     return true;
+}
+
+bool MidiModuleHost::HasLiveChild() const {
+    std::shared_lock lock(lifecycle_);
+    return process_ && WaitForSingleObject(process_, 0) != WAIT_OBJECT_0;
 }
 
 const char* MidiModuleHost::State() const {

@@ -28,7 +28,7 @@ struct MidiCommands {
     static void setCors(const httplib::Request&, httplib::Response&) {}
 #include "midi_control_api.inl"
 
-    void Dispatch(MidiChannel& channel) {
+    bool Dispatch(MidiChannel& channel) {
         try {
             if (channel.bytes > sizeof(channel.data)) throw std::invalid_argument("size");
             const auto command = Json::parse(channel.data, channel.data + channel.bytes);
@@ -37,14 +37,18 @@ struct MidiCommands {
             for (const auto& pair : command.at("params"))
                 request.params.emplace(pair.at(0).get<std::string>(), pair.at(1).get<std::string>());
             httplib::Response response;
-            server.handlers.at(command.at("path").get<std::string>())(request, response);
+            const auto path = command.at("path").get<std::string>();
+            server.handlers.at(path)(request, response);
             if (response.body.size() > sizeof(channel.data)) throw std::length_error("MIDI response too large");
             std::memcpy(channel.data, response.body.data(), response.body.size());
             channel.bytes = static_cast<unsigned>(response.body.size());
             channel.status = response.status < 0 ? 200 : response.status;
+            // Phase reads do not invalidate MIDI inventory or observations.
+            return path != "/api/v1/link" || !request.body.empty();
         } catch (const std::exception&) {
             channel.bytes = 0;
             channel.status = 500;
+            return false;
         }
     }
 };
@@ -100,6 +104,11 @@ int wmain(int argc, wchar_t** argv) {
     MidiPatchbay patchbay(std::move(backend), store, reason, MidiPatchbay::Ports::ExistingOnly);
     patchbay.SetActivityListener([channel, changed] {
         if (channel->subscription.load() & 1u) SetEvent(changed);
+    });
+    if (channel->linkResume.bpm > 0)
+        patchbay.ResumeLink(channel->linkResume.bpm, channel->linkResume.playing);
+    commands.server.Get("/api/v1/link", [&patchbay](const httplib::Request& request, httplib::Response& response) {
+        response.status = patchbay.LinkRequest(request.body, response.body);
     });
     commands.midi = &patchbay;
     commands.configureMidiRoutes();
@@ -175,9 +184,9 @@ int wmain(int argc, wchar_t** argv) {
             continue;
         }
         channel->stage.store(MidiStage::Command);
-        commands.Dispatch(*channel);
+        const bool changedState = commands.Dispatch(*channel);
         channel->stage.store(MidiStage::Ready);
-        SetEvent(changed);
+        if (changedState) SetEvent(changed);
         if (!SetEvent(handle(3))) break;
     }
     channel->ready.store(false);

@@ -73,11 +73,11 @@ export default function LinkSession({ session, storage, Modal, portLabel, onOver
                     snapshot.state === 'Joined' ? 'Any peer can change tempo' : 'No current session data'}</span></div>
         </div>
         <div className="ls-actions"><span>Link shares tempo and phase. MIDI outputs are separate destinations.</span>
-            <button type="button" onClick={onOverview}>View bridges and MIDI outputs →</button></div>
+            {onOverview && <button type="button" onClick={onOverview}>View bridges and MIDI outputs →</button>}</div>
         <div className="ls-columns">
             <section>
                 <div className="ls-actions"><h3>Session history</h3><button type="button" onClick={clear} disabled={!events.length}>Clear history</button></div>
-                <p>Last 100 changes sampled while MIDI is open. Link does not identify who changed the tempo.</p>
+                <p>Last 100 changes sampled while this view is open. Link does not identify who changed the tempo.</p>
                 <div className="ls-log"><table aria-label="Link events">
                     <thead><tr><th>Local time</th><th>Event</th><th>Observation</th></tr></thead>
                     <tbody>{events.map((event,i) => <tr key={i} className={event.kind === 'Check tempo' ? 'ls-warning' : ''}>

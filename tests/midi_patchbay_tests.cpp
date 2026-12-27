@@ -1,3 +1,4 @@
+#include <nlohmann/json.hpp>
 #include "midi_virtual_shutdown.h"
 #include "midi_link_transport.h"
 #include "midi_patchbay.h"
@@ -1274,6 +1275,69 @@ bool testLinkTransportKeepsTheBar() {
 }
 
 #ifdef TIMOX_TEST_MIDI_LINK
+// Opt in on an isolated network. This test advertises two real participants
+// and changes the shared tempo. Only the activity listener reads the monitor.
+bool testLinkObservers() {
+    using namespace std::chrono_literals;
+    std::mutex mutex;
+    std::condition_variable changed;
+    MidiLinkClockStatus observed;
+    FakeBackend::State state;
+    MidiPatchbay bay(std::make_unique<FakeBackend>(state), tempStore("link-observers.json"));
+    bay.SetActivityListener([&] {
+        const auto snapshot = bay.Snapshot();
+        std::lock_guard<std::mutex> lock(mutex);
+        observed = snapshot.linkClock.value();
+        changed.notify_one();
+    });
+    const auto waitFor = [&](auto condition) {
+        std::unique_lock<std::mutex> lock(mutex);
+        return changed.wait_for(lock, 10s, condition);
+    };
+    CHECK(bay.Start().success);
+    std::string reply;
+    CHECK(bay.LinkRequest(R"({"standalone":true})", reply) == 200);
+    LinkControl peer;
+    CHECK(peer.request(R"({"standalone":true})", reply) == 200);
+    CHECK(waitFor([&] { return observed.peers == 1; }));
+    CHECK(peer.request(R"({"bpm":125})", reply) == 200);
+    CHECK(waitFor([&] { return std::abs(observed.bpm - 125) < .01; }));
+    CHECK(peer.request(R"({"standalone":false})", reply) == 200);
+    CHECK(waitFor([&] { return observed.peers == 0; }));
+    bay.Stop();
+    return true;
+}
+
+bool testStandaloneLink() {
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    MidiPatchbay bay(std::make_unique<FakeBackend>(state), tempStore("standalone.json"));
+    bay.SetTimeSourcesForTesting(fakeSteadyNs, fakeUnixMs);
+    std::string reply;
+    CHECK(bay.LinkRequest(R"({"playing":true})", reply) == 409);
+    CHECK(bay.LinkRequest(R"({"standalone":true})", reply) == 200);
+    CHECK(bay.LinkRequest(R"({"bpm":301})", reply) == 400);
+    CHECK(bay.LinkRequest(R"({"bpm":125})", reply) == 200);
+    CHECK(bay.LinkRequest(R"({"playing":true})", reply) == 200);
+    auto snapshot = nlohmann::json::parse(reply);
+    CHECK(snapshot["playing"] == true && snapshot["peers"] == 0);
+    CHECK(snapshot["phase"] >= 0 && snapshot["phase"] < 4);
+    CHECK(bay.Start().success);
+    MidiPatchbayConfiguration config;
+    config.routes = {{"direct", "midi:clock:link", "midi:port:1:usb-synth"}};
+    CHECK(bay.Apply(config).success);
+    CHECK(bay.LinkRequest("", reply) == 200);
+    snapshot = nlohmann::json::parse(reply);
+    CHECK(snapshot["routed"] == true && snapshot["bpm"] == 125);
+    CHECK(bay.LinkRequest(R"({"playing":false})", reply) == 200);
+    CHECK(nlohmann::json::parse(reply)["playing"] == false);
+    CHECK(bay.LinkRequest(R"({"standalone":false})", reply) == 200);
+    CHECK(nlohmann::json::parse(reply)["enabled"] == true);
+    CHECK(bay.Apply(MidiPatchbayConfiguration{}).success);
+    CHECK(bay.LinkRequest("", reply) == 200 && nlohmann::json::parse(reply)["enabled"] == false);
+    return true;
+}
+
 bool testLinkMixxxAudioSync() {
     SimulatedCard card;
     card.actual = card.nominal;
@@ -2151,6 +2215,9 @@ bool testPatternWorker() {
 #endif
 
 int main(int argc, char** argv) {
+#ifdef TIMOX_TEST_MIDI_LINK
+    if (argc == 2 && std::string(argv[1]) == "--link-observers") return testLinkObservers() ? 0 : 1;
+#endif
 #ifdef TIMOX_FANOUT_TEST
     if (!testMixxxWorkerStop(true) || !testMixxxWorkerStop(false) || !testPatternWorker() || !testOutputDeadlines()) return 1;
     if (!testHeldEndpoint(0, true) || !testHeldEndpoint(10) || !testHeldEndpoint(100)) return 1;
@@ -2188,6 +2255,7 @@ int main(int argc, char** argv) {
 #ifdef TIMOX_TEST_MIDI_LINK
     ok &= testMixxxClock("mixxx-sync");
     ok &= testMixxxClock("mixxx-sync", false, true);
+    ok &= testStandaloneLink();
     ok &= testLinkMixxxAudioSync();
     ok &= testLinkLead();
     ok &= testIntegratedLinkModes();

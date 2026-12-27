@@ -17,6 +17,8 @@ struct MidiModuleHostTest {
     }
     static bool blockedRestart() {
         MidiModuleHost host;
+        host.initial_ = "unavailable";
+        if (host.HasLiveChild() || std::string_view(host.State()) != "unavailable") return false;
         host.launch(CREATE_SUSPENDED);
         if (!host.process_) return false;
         auto* audio = &AudioTimebase::Shared();
@@ -34,7 +36,7 @@ struct MidiModuleHostTest {
         bool tracked = step(MidiStage::CreateDevice, "MidiVirtualDeviceManager::CreateVirtualDevice") &&
             step(MidiStage::OpenEndpoint, "MidiEndpointConnection::Open") && host.StartupWaitMs() != INFINITE;
         host.launchTick_ -= 90001;
-        tracked = tracked && host.StartupWaitMs() == INFINITE &&
+        tracked = tracked && host.HasLiveChild() && host.StartupWaitMs() == INFINITE &&
             std::string_view(host.State()) == "unavailable" &&
             host.Detail().find("MidiEndpointConnection::Open") != std::string::npos;
         host.channel_->stage.store(MidiStage::CloseSession);
@@ -90,9 +92,11 @@ int main(int argc, char** argv) {
             std::string error, recovery;
             if (!host.Restart(error, recovery, false) || std::string_view(host.State()) != "stopped" ||
                 &AudioTimebase::Shared() != audio || host.Request("{}", response) != 503) return 15;
-            if (!host.Restart(error, recovery) || !recovery.empty() || &AudioTimebase::Shared() != audio) return 10;
+            if (!host.Restart(error, recovery, true, {125, true}) || !recovery.empty() || &AudioTimebase::Shared() != audio) return 10;
             for (int i = 0; i < 400 && std::string_view(host.State()) == "starting"; ++i) Sleep(50);
             if (host.Request(R"({"path":"/api/v1/midi","body":"","params":[]})", response) != 200) return 11;
+            if (host.Request(R"({"path":"/api/v1/link","body":"","params":[]})", response) != 200 ||
+                response.find(R"("standalone":true)") == std::string::npos) return 17;
         }
     }
     if (!MidiModuleHostTest::engineExitDuringStartup()) return 16;
