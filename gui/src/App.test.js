@@ -1815,7 +1815,7 @@ test('Add a connection proposes only points the engine reports available', async
     });
 });
 
-test('Add a connection recognizes an existing live PID cable and refuses a stale addition', async () => {
+test('Add a connection recognizes an existing live PID cable and treats a repeated addition as success', async () => {
     const sourceEndpointId = 'virtual:TimoxVasio:42:output:1';
     const destinationEndpointId = 'physical:interface-1:output:1';
     const cable = { id: 'mon-l', sourceEndpointId, destinationEndpointId, gainDb: -3, mute: false };
@@ -1838,6 +1838,7 @@ test('Add a connection recognizes an existing live PID cable and refuses a stale
         window.vasio.getState.mockResolvedValue({ ...state, routes: [cable] });
         await addFromMenu(container, sourceEndpointId, destinationEndpointId);
         expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
-        expect(container.textContent).toContain('already connected');
+        expect(container.textContent).toContain('Routing unchanged');
+        expect(container.textContent).not.toContain('Routing change failed');
     });
 });

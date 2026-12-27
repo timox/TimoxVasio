@@ -22,7 +22,7 @@ import WasapiDeviceTree from './WasapiDeviceTree';
 import WasapiProcessList from './WasapiProcessList';
 import WasapiEndpointPicker from './WasapiEndpointPicker';
 import AudioFlowIcon from './AudioFlowIcon';
-import QuickRouting from './QuickRouting';
+import QuickRouting, { missingRoutes } from './QuickRouting';
 import ProfileCatalogDialog from './ProfileCatalogDialog';
 import ProfileSaveDialog, { graphProfileCandidates } from './ProfileSaveDialog';
 import ProfileApplyDialog from './ProfileApplyDialog';
@@ -409,11 +409,9 @@ function App() {
     const findCable = (routes, source, destination) => routes.find(route =>
         liveEndpointId(route.sourceEndpointId) === source && liveEndpointId(route.destinationEndpointId) === destination);
     const addRoutes = routes => updateRouting(current => {
-        const additions = routes.map(({ sourceEndpointId, destinationEndpointId }, index) => {
+        const additions = missingRoutes(liveRoutes(current.routes), routes).map(({ sourceEndpointId, destinationEndpointId }, index) => {
             if (!bridgeConnectionAllowed(sourceEndpointId, destinationEndpointId))
                 throw new Error('The requested bridge connection is unavailable.');
-            const existing = findCable(current.routes, sourceEndpointId, destinationEndpointId);
-            if (existing) throw new Error('These ports are already connected by ' + existing.id + '.');
             return { id: `route-${Date.now()}-${current.routes.length + index}`,
                 sourceEndpointId: savedEndpointId(sourceEndpointId), destinationEndpointId: savedEndpointId(destinationEndpointId),
                 gainDb: 0, mute: false };

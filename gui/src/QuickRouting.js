@@ -19,6 +19,10 @@ const pickStart = (starts, selected, used, group, stereo, preferredChannel) => s
     || starts.find(endpoint => pair(group, endpoint, stereo).every(channel => !used.has(channel.id)))
     || starts[0];
 
+export const missingRoutes = (routes, proposed) => proposed.filter(route => !routes.some(existing =>
+        existing.sourceEndpointId === route.sourceEndpointId &&
+        existing.destinationEndpointId === route.destinationEndpointId));
+
 export default function QuickRouting({ sourceGroups = [], destinationGroups = [], routes = [], onAddRoutes,
     disabled = false, preferredGroupIds = [], isConnectionAllowed = () => true, routingCapabilities }) {
     const usableSources = sourceGroups.filter(group => group.endpoints.length > 0);
@@ -55,9 +59,7 @@ export default function QuickRouting({ sourceGroups = [], destinationGroups = []
         sources.every((source, i) => targets[i] && isConnectionAllowed(source.id, targets[i].id));
     const proposed = complete ? sources.map((source, index) => ({ sourceEndpointId: source.id,
         destinationEndpointId: targets[index].id })) : [];
-    const missing = proposed.filter(route => !routes.some(existing =>
-        existing.sourceEndpointId === route.sourceEndpointId &&
-        existing.destinationEndpointId === route.destinationEndpointId));
+    const missing = missingRoutes(routes, proposed);
     const channelLabel = endpoints => endpoints.map(endpoint => endpoint.channel).join('–');
     const add = () => {
         if (!missing.length || disabled) return;

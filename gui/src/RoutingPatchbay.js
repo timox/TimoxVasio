@@ -540,7 +540,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
     const connect = (destinationId, destinationKind) => {
         const sourceId = selectedSourceRef.current;
         if (disabled || !sourceId || !routeAllowed(sourceMap.get(sourceId), destinationKind, routingCapabilities) || !isConnectionAllowed(sourceId, destinationId)) return;
-        onToggleRoute(sourceId, destinationId);
+        onAddRoutes([{ sourceEndpointId: sourceId, destinationEndpointId: destinationId }]);
         selectSource(null);
     };
 
