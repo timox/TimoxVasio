@@ -431,6 +431,6 @@ Relier **Mixxx · BPM + phase** au groupe de retour et choisir **Send tempo and 
 
 ### API
 
-Pour publier, envoyer à `PUT /api/v1/midi/clock` un objet tel que `{"source":"link-lead:midi:port:1:timox-bridge"}`. Pour revenir à la source interne, envoyer `{"source":""}`. Les sorties indépendantes du graphe sont `midi:clock:link` (F8 et transport) et `midi:clock:link-mixxx` (CC canal 16). Cette dernière envoie toutes les 40 ms environ les CC 20 à 22 pour le BPM en centièmes puis 23 et 24 pour la phase de noire sur 14 bits, poids fort en premier. Ces messages sont réservés au mapping. Les supprimer des routes destinées aux synthés.
+Pour publier, envoyer à `PUT /api/v1/midi/clock` un objet tel que `{"source":"link-lead:midi:port:1:timox-bridge"}`. Pour revenir à la source interne, envoyer `{"source":""}`. Les sorties indépendantes du graphe sont `midi:clock:link` (F8 et transport) et `midi:clock:link-mixxx` (CC canal 16). Cette dernière envoie toutes les 10 ms environ les CC 20 à 22 pour le BPM en centièmes puis 23 et 24 pour la phase de noire sur 14 bits, poids fort en premier. Ces messages sont réservés au mapping. Les supprimer des routes destinées aux synthés.
 
 Avant retour à une ancienne version, supprimer les routes Link vers Mixxx et quitter Link Lead.
