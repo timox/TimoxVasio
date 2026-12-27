@@ -7,12 +7,15 @@ on:
       - scripts/prepare-midi-sdk.ps1
       - src/**
       - tests/audio_controller_native_tests.cpp
+      - tests/realtime_callback_slot_tests.cpp
+      - tests/audio_routing_hot_swap_tests.cpp
       - tests/audio_controller_wasapi_tests.cpp
       - tests/midi_patchbay_tests.cpp
       - tests/midi_fanout.inl
       - tests/midi_module_tests.cpp
       - tests/midi_module_smoke.ps1
       - include/**
+      - link-audio/**
       - cmake/**
       - CMakeLists.txt
 

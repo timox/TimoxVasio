@@ -10,6 +10,7 @@ on:
       - scripts/build-client-sdk.ps1
       - scripts/package-client-sdk.cmake
       - include/**
+      - link-audio/**
       - src/**
       - api/**
       - tests/**
@@ -24,6 +25,7 @@ on:
       - scripts/build-client-sdk.ps1
       - scripts/package-client-sdk.cmake
       - include/**
+      - link-audio/**
       - src/**
       - api/**
       - tests/**
