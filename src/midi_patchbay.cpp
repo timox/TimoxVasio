@@ -1862,9 +1862,13 @@ int MidiPatchbay::LinkRequest(const std::string& body, std::string& response) {
     std::lock_guard<std::mutex> clock(clockMutex_);
     const auto& mode = configuration_.engineClockMode;
     const bool publishing = runtime_ && (runtime_->lead || mode == "mixxx-sync" || mode == "mixxx-link");
+    std::int64_t queuedThroughUs = 0;
+    if (runtime_ && runtime_->linkBridge) queuedThroughUs = runtime_->linkBridge->transport.queuedThroughUs();
+    if (runtime_ && runtime_->engineLink)
+        queuedThroughUs = std::max(queuedThroughUs, runtime_->engineLink->queuedThroughUs());
     return linkControl_.request(body, response, runtime_ ? runtime_->linkSession : nullptr,
         runtime_ && (runtime_->peer || runtime_->lead || runtime_->linkBridge || mode == "link"),
-        publishing ? mode : "", clockThreadEnabled_, runtime_ ? runtime_->peer.get() : nullptr);
+        publishing ? mode : "", clockThreadEnabled_, runtime_ ? runtime_->peer.get() : nullptr, queuedThroughUs);
 }
 
 void MidiPatchbay::EmitLinkFinalStop() noexcept {
@@ -1934,9 +1938,14 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
                     sink.measure(*runtime, word, *runtime->mixxxOutput, steadyNs_);
                     runtime->graph->Process(*runtime->mixxxOutput, &word, 1, sink);
                 };
-                for (auto word : mixxxLinkFrame(state.tempo(), state.phaseAtTime(session.clock().micros(), 1)))
+                const auto frameTime = session.clock().micros();
+                for (auto word : mixxxLinkFrame(state.tempo(), state.phaseAtTime(frameTime, 1)))
                     emitCC(word);
-                if (runtime->peer) emitCC(0x20BF1900u | (runtime->peer->transport ? unsigned(state.isPlaying()) : 2u));
+                // Link announces a scheduled start before it takes effect. CC25 has no timestamp.
+                if (runtime->peer) {
+                    const bool playing = state.isPlaying() && !MidiLinkSession::startPending(state, frameTime);
+                    emitCC(0x20BF1900u | (runtime->peer->transport ? unsigned(playing) : 2u));
+                }
             }
         }
     }

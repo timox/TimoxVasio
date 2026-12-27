@@ -294,6 +294,7 @@
             "properties":{"peerName":{"type":"string"},"channels":{"type":"array","items":{"type":"string"}}}}},
         "publisher": {"enum":["", "link-lead", "mixxx-link", "mixxx-sync"]},
         "bpm": {"type":"number"}, "playing": {"type":"boolean"}, "peers": {"type":"integer","minimum":0},
+        "startInMs": {"type":"number","minimum":0,"description":"Time remaining before the scheduled Link start."},
         "phase": {"type":"number","minimum":0,"exclusiveMaximum":4}
       }
     },
@@ -301,6 +302,7 @@
       "type":"object", "minProperties":1, "maxProperties":1, "additionalProperties":false,
       "properties": {
         "standalone":{"type":"boolean"}, "playing":{"type":"boolean"},
+        "startOnBar":{"type":"boolean","description":"Schedule the next available four-beat Link boundary or cancel a pending launch before MIDI Start is queued."},
         "bpm":{"type":"number","minimum":20,"maximum":300}
       }
     },
