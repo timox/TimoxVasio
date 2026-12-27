@@ -169,6 +169,7 @@ export function Modal({ label, onClose, children }) {
 function RouteDialog({ addRestart, supportsRouteActions, route, title, status, onSave, onDelete, onClose }) {
     const [enabled, setEnabled] = useState(route.enabled !== false);
     const [deny, setDeny] = useState(route.action === 'deny');
+    const [mixxxPeer, setMixxxPeer] = useState(!!route.mixxxPeer);
     const [reclock, setReclock] = useState(route.reclock === true);
     const fromEngineClock = isGeneratedClock(route.source);
     const [channels, setChannels] = useState(() => new Set(route.channels || MIDI_CHANNELS));
@@ -200,6 +201,7 @@ function RouteDialog({ addRestart, supportsRouteActions, route, title, status, o
             if (first) next.startOnFirstTick = true;
             if (startOnly) next.startOnly = true;
         }
+        if (mixxxPeer) next.mixxxPeer = true;
         if (deny) next.action = 'deny';
         if (allowTick && reclock && !fromEngineClock) next.reclock = true;
         onSave(next);
@@ -207,6 +209,10 @@ function RouteDialog({ addRestart, supportsRouteActions, route, title, status, o
     return <Modal label="MIDI connection properties" onClose={onClose}>
         <p className="hint">{title}</p>
         {status && <p className="hint">{formatRouteStatus(route, status)}</p>}
+        {route.source === LINK_MIXXX_PORT && <label className="field">
+            <input type="checkbox" checked={mixxxPeer} onChange={event => setMixxxPeer(event.target.checked)} />
+            Mixxx Link Peer · reserve this duplex group for the bidirectional script
+        </label>}
         {supportsRouteActions ? <label className="field">Filter action
             <select value={deny ? 'deny' : 'allow'} onChange={event => setDeny(event.target.value === 'deny')}>
                 <option value="allow">Allow only selected messages</option>
@@ -1329,9 +1335,14 @@ function MidiGraph({ active, onSession, onMonitoring, api = getMidiClient(), onD
                 <button type="button" role="menuitem" onClick={() => setMenu(null)}>Cancel</button>
             </>}
             {menu.kind === 'new-route' && <>
-                <strong>{menu.route.source === LINK_MIXXX_PORT ? 'Link → Mixxx · CC 20–24' : 'New connection'}</strong>
-                {menu.route.source === LINK_MIXXX_PORT ? <button type="button" role="menuitem" onClick={() => menuAction(() =>
-                    apply(withUpdatedRoute(menu.next, { ...menu.route, messages: ['ordinaryControlChange'] })))}>Send tempo and phase</button> : <>
+                <strong>{menu.route.source === LINK_MIXXX_PORT ? 'Link and Mixxx' : 'New connection'}</strong>
+                {menu.route.source === LINK_MIXXX_PORT ? <>
+                    <button type="button" role="menuitem" onClick={() => menuAction(() =>
+                        apply(withUpdatedRoute(menu.next, { ...menu.route, messages: ['ordinaryControlChange'] })))}>Send tempo and phase</button>
+                    <button type="button" role="menuitem" onClick={() => menuAction(() =>
+                        apply(withUpdatedRoute(menu.next, { ...menu.route, messages: ['ordinaryControlChange'], mixxxPeer: true })))}>
+                        Mixxx Link Peer · bidirectional</button>
+                </> : <>
                 <button type="button" role="menuitem" onClick={() => menuAction(() =>
                     setDialog({ kind: 'route', route: menu.route, draft: menu.next }))}>Set message filter…</button>
                 <button type="button" role="menuitem" onClick={() => menuAction(() => apply(withUpdatedRoute(menu.next,

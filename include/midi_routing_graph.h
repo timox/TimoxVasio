@@ -29,6 +29,8 @@ struct MidiRoute {
     bool startOnFirstTick = false;
     bool startOnly = false;
 
+    bool mixxxPeer = false;  // exclusive duplex Link endpoint
+
     std::uint32_t AllowedTypes() const noexcept {
         return deny ? (midi_ump::AllCategories ^ messages) : messages;
     }

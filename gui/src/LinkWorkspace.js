@@ -67,6 +67,9 @@ export default function LinkWorkspace({ canEdit, Modal, moduleState, onOverview,
         </div>
         <p>{link?.routed ? 'Shared with MIDI. Turning off standalone control keeps the routed session connected.'
             : 'Join the local network without MIDI. Start and Stop are shared with peers using Start Stop Sync.'}</p>
+        {link?.mixxxPeer && <p role="status"><strong>Mixxx Link Peer</strong> · {link.mixxxPeer.connected
+            ? 'Connected · Deck ' + link.mixxxPeer.deck + (link.mixxxPeer.transport ? ' · Start/Stop shared' : ' · Manual playback')
+            : link.mixxxPeer.deck ? 'Joining Link' : 'Waiting for Mixette Link Peer'} · {link.mixxxPeer.port}</p>}
         {link?.publisher && <p role="status">Tempo controlled by {link.publisher}. Release this source in MIDI to take control.</p>}
         {readError && <p role="alert">{readError}{' '}
             <button type="button" onClick={requestRefresh}>Refresh Link</button></p>}

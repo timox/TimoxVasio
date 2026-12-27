@@ -40,6 +40,7 @@ function routeTypes(route, mode) {
 }
 
 function signalLabel(group, types, route) {
+    if (route?.mixxxPeer) return 'CC 20–25 → · ← 26–30';
     if (route?.source === LINK_MIXXX_PORT) return 'CC 20–24 · BPM + phase';
     if (group === 'Clock') return 'Clock · F8';
     if (group === 'Notes' || group === 'CC') {
@@ -94,6 +95,7 @@ export function overviewModel({ configuration, portById, portLabel, statusById, 
             : !status.active ? 'Inactive'
             : from === engine && engineClock?.waitingForReferenceClock ? 'Waiting for audio'
             : from === engine && mode === 'mixxx-link' ? 'Generator off'
+            : route.mixxxPeer && !linkOut?.mixxxDeck ? 'Waiting for Mixette Link Peer'
             : isLink && !clock?.running ? 'Waiting for Link'
             : from === engine && !clock?.running ? 'Generator idle' : '';
         const item = { route, from: sender, to, status, sync, types, issue, clock, linkDriven: from === engine && mode === 'link' };

@@ -24,7 +24,7 @@ export function useLinkSession(engine, link, stale, active, now) {
         const time = now ?? Date.now();
         setHistory(previous => observeLink(previous, { state, source, role, peers, bpm }, time));
     }, [active, state, source, role, peers, bpm, now]);
-    return { snapshot, events: history.events, clear: () => setHistory(h => ({ ...emptyHistory, last: h.last })) };
+    return { snapshot, mixxxDeck: !stale && active && link?.mixxxDeck, events: history.events, clear: () => setHistory(h => ({ ...emptyHistory, last: h.last })) };
 }
 
 function RoleEditor({ entries, onSave }) {
@@ -67,7 +67,7 @@ export default function LinkSession({ session, storage, Modal, portLabel, onOver
             <div><small>Session tempo</small><strong>{snapshot.bpm != null ? snapshot.bpm + ' BPM' : '—'}</strong>
                 <span>{snapshot.state}</span></div>
             <div><small>Other Link peers</small><strong>{snapshot.peers ?? '—'}</strong>
-                <span>Excludes this TimoxVasio session</span></div>
+                <span>{session.mixxxDeck ? 'Mixxx · delegated deck ' + session.mixxxDeck : 'Excludes this TimoxVasio session'}</span></div>
             <div><small>TimoxVasio · local role</small><strong>{snapshot.role || '—'}</strong>
                 <span>{snapshot.source ? 'Source · ' + portLabel(snapshot.source) :
                     snapshot.state === 'Joined' ? 'Any peer can change tempo' : 'No current session data'}</span></div>

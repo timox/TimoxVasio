@@ -30,9 +30,11 @@ function layout({ rows, feeds, hubs }) {
     // Keep conversion blocks separate from ports. They share the original
     // routes and counters and never add synthetic MIDI messages to the table.
     const session = hubs.find(h => h.id === link);
+    const delegate = rows.some(r => r.route?.mixxxPeer);
     const bridges = [
         { id: 'bridge-clock', source: link, name: 'MIDI clock', info: 'Link → MIDI', detail: '24 ticks per beat · transport' },
-        { id: 'bridge-mixxx', source: LINK_MIXXX_PORT, name: 'Mixxx follow', info: 'Link → CC', detail: 'CC 20–24 · Channel 16' }
+        delegate ? { id: 'bridge-mixxx', source: LINK_MIXXX_PORT, name: 'Mixxx Link Peer', info: 'Link ↔ Mixxx', detail: 'Ch 16 → deck · Ch 15 → Link' }
+            : { id: 'bridge-mixxx', source: LINK_MIXXX_PORT, name: 'Mixxx follow', info: 'Link → CC', detail: 'CC 20–24 · Channel 16' }
     ].filter(b => rows.some(r => r.route?.source === b.source));
     const middle = [...bridges, ...hubs.filter(h => h !== session)];
     const hubY = new Map(middle.map((hub, i) => [hub.id, 126 + i * 168]));
@@ -104,12 +106,13 @@ function layout({ rows, feeds, hubs }) {
                 ` H${turn - 7} Q${turn} ${via} ${turn} ${via + bend}` +
                 ` V${edge.end - bend} Q${turn} ${edge.end} ${turn + 7} ${edge.end} H${x}`;
             edge.tip = x;
+            edge.start = y;
         }
     }
     const links = bridges.map((bridge, i) => {
         const y = sessionY + 36 * (i - (bridges.length - 1) / 2) + (feeds.some(f => f.from === link) ? 30 : 0);
         const end = hubY.get(bridge.id);
-        return { id: bridge.id, end, path: 'M220 ' + y + ' C300 ' + y + ' 280 ' + end + ' 360 ' + end };
+        return { id: bridge.id, end, start: y, duplex: delegate && bridge.source === LINK_MIXXX_PORT, path: 'M220 ' + y + ' C300 ' + y + ' 280 ' + end + ' 360 ' + end };
     });
     return { cards, lines, links, height: Math.max(bottom, top - 48, 48 + middle.length * 168, 220) };
 }
@@ -157,10 +160,12 @@ export default function MidiOverview({ onSession, data, busy, onMenu, onClock, o
                     {links.map(wire => <g key={wire.id} className={'mo-Link' +
                         (lines.some(l => l.via === wire.id && shown(l)) ? '' : ' faint')}>
                         <path d={wire.path} stroke="currentColor" strokeWidth="2" fill="none" />
+                        {wire.duplex && <path transform={'translate(222 ' + wire.start + ')'} d="M8 -5L0 0L8 5Z" fill="currentColor" />}
                         <path transform={'translate(358 ' + wire.end + ')'} d="M-8 -5L0 0L-8 5Z" fill="currentColor" />
                     </g>)}
                     {lines.map(l => <g key={l.id} className={'mo-' + l.group + (l.issue ? ' problem' : '') + (!shown(l) ? ' faint' : '')}>
                         <path d={l.path} stroke="currentColor" strokeDasharray={l.issue ? '6 4' : undefined} strokeWidth="2" fill="none" />
+                        {l.route?.mixxxPeer && <path transform={'translate(562 ' + l.start + ')'} d="M8 -5L0 0L8 5Z" fill="currentColor" />}
                         <path transform={l.up ? 'translate(' + l.tip + ' 198) rotate(-90)' : 'translate(' + (l.tip - 2) + ' ' + l.end + ')'} d="M-8 -5L0 0L-8 5Z" fill="currentColor" />
                     </g>)}
                 </svg>
@@ -185,7 +190,7 @@ export default function MidiOverview({ onSession, data, busy, onMenu, onClock, o
                         className={'mo-card ' + role + (problems.length ? ' alert' : '') +
                             ((filter !== 'All' || selected) && !related.some(shown) && selected !== id ? ' faint' : '')}
                         style={{ left: card.x + '%', top: card.y-card.height/2, height: card.height }} onClick={() => choose(id)}>
-                        <small>{hub ? card.info : sender ? 'Sends' : 'Receives'}</small>
+                        <small>{hub ? card.info : sender ? 'Sends' : related.some(l => l.route?.mixxxPeer) ? 'Sends and receives' : 'Receives'}</small>
                         <strong>{label}</strong>
                         {card.sessionBpm != null && <b>{card.sessionBpm} BPM</b>}
                         {clock?.running && !data.stale && <b>{formatBpm(clock)} BPM</b>}

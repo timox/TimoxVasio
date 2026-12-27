@@ -89,7 +89,7 @@
                         {"data1", item.second.data1}, {"data2", item.second.data2 ? Json(*item.second.data2) : Json(nullptr)}}; return result; }()}}}};
         if (snapshot.linkClock) {
             const auto& link = *snapshot.linkClock;
-            resultJson["linkClock"] = {{"standalone", link.standalone}, {"enabled", link.enabled}, {"running", link.running}, {"startPending", link.startPending},
+            resultJson["linkClock"] = {{"mixxxDeck", link.mixxxDeck}, {"standalone", link.standalone}, {"enabled", link.enabled}, {"running", link.running}, {"startPending", link.startPending},
                 {"bpm", (link.enabled || link.standalone) ? Json(link.bpm) : Json(nullptr)}, {"peers", link.peers}, {"ticks", link.ticks},
                 {"transport", link.transport.empty() ? Json(nullptr) : Json(link.transport)}};
         }
