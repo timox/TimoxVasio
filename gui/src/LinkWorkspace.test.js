@@ -14,6 +14,7 @@ test('standalone controls work with MIDI stopped and use SDK phase even after St
         getLink: jest.fn(async () => state).mockRejectedValueOnce(new Error('Link unavailable')),
         setLink: jest.fn(async change => {
             state = { bpm: 125, peers: 0, playing: false, phase: 2.25, ...state, ...change, enabled: true };
+            state.startInMs = change.startOnBar ? 850 : undefined;
             return state;
         })
     };
@@ -30,6 +31,14 @@ test('standalone controls work with MIDI stopped and use SDK phase even after St
         await act(async () => jest.advanceTimersByTime(500));
         await click('Tap Tempo');
         expect(api.setLink).toHaveBeenLastCalledWith({ bpm: 120 });
+        await click('Start on next bar');
+        expect(api.setLink).toHaveBeenLastCalledWith({ startOnBar: true });
+        expect(host.textContent).toContain('Starting in 850 ms');
+        expect(getByRole(host, 'button', { name: 'Start' }).disabled).toBe(true);
+        expect(getByRole(host, 'button', { name: 'Set BPM' }).disabled).toBe(true);
+        expect(getByRole(host, 'button', { name: 'Tap Tempo' }).disabled).toBe(true);
+        await click('Cancel start');
+        expect(api.setLink).toHaveBeenLastCalledWith({ startOnBar: false });
         await click('Start');
         expect(api.setLink).toHaveBeenLastCalledWith({ playing: true });
         await click('Stop');
