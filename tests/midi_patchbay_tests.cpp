@@ -1416,6 +1416,21 @@ bool testMixxxPeer() {
     CHECK(monitor && monitor->mixxxPeer && nlohmann::json(*monitor->mixxxPeer)["report"] == report);
     CHECK(report["target"] == 125 && report["measured"] == 121.25 && report["state"] == "range");
     CHECK(state.sent[19].second[0] == expected[1]); // report must not change Link
+    auto sendPhase = [&](bool complete) {
+        input(0x20BE1E09);
+        input(0x20BE2800); input(0x20BE2961); input(0x20BE2A54);
+        input(0x20BE2B00); input(0x20BE2C61); input(0x20BE2D54);
+        input(0x20BE2E00);
+        input(0x20BE2F48); // +1/16 beat at 125 BPM = 30 ms late
+        if (complete) input(0x20BE3000);
+        tick();
+    };
+    sendPhase(true);
+    CHECK(bay.LinkRequest("", reply) == 200);
+    CHECK(nlohmann::json::parse(reply)["mixxxPeer"]["report"]["phaseErrorMs"] == 30.0);
+    sendPhase(false);
+    CHECK(bay.LinkRequest("", reply) == 200);
+    CHECK(!nlohmann::json::parse(reply)["mixxxPeer"]["report"].contains("phaseErrorMs"));
     gSteadyNs += 800'000'000;
     tick();
     CHECK(bay.LinkRequest("", reply) == 200);
