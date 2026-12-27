@@ -192,7 +192,7 @@ Events are pushed when the state changes, never resent unchanged. A reply carrie
 | `clients.activity` | Measurement for each half second of processed audio: `clients[]` with `pid`, `processCpuPercent`, `processCpuWindowMs`, `activity` |
 | `audio.performance` | Measurement: `bufferHealth` and `performanceMeasurements`, as in the state, sent when a window changes |
 | `pwar.client.status` | PWAR client status |
-| `client.routing.changed` | `clientRoutingsRevision` and the complete `clientRoutings` list, once per change |
+| `client.routing.changed` | `clientRoutingsRevision`, complete `clientRoutings` and current `clientRoutingErrors`, once per registry change |
 | `connection.recovery.changed` | `connectionRecoveryRevision` after a saved `/api/v1/connection-recovery` update; read it again with GET |
 | `virtualSoundCard.changed` | Complete virtual sound card state, as in `GET /api/v1/virtual-sound-card`, on each change |
 | `diagnostics.entry` | One line added to the engine log, like an entry of `GET /api/v1/diagnostics` |
@@ -276,7 +276,7 @@ This stage supports shared mode, endpoint loopback and per-process loopback of s
 
 ## Client routing publication
 
-A client that can describe its routing publishes a complete snapshot over the WebSocket with `client.routing.publish` (`clientId`, `processId`, `processName`, `revision`, `sources`, `outputs`, `routes`). The engine accepts it only while that process is attached to TimoxVasio. `processStart` is optional: when present, the `processId` + `processStart` pair must match the attached client; when absent, the engine takes the client attached under that PID. `processName` is display text only and is never checked. `GET /api/v1/state` exposes the snapshots in `clientRoutings`; `client.routing.changed` broadcasts them. Closing the connection removes its snapshot. Omit the envelope `id` to publish without a reply. Immediately read `GET /api/v1/state` and check the same process, revision, `missingInputs` and `missingOutputs`. Read again if the previous revision is still visible. Legacy commands with an `id` retain the generic response.
+A client that can describe its routing publishes a complete snapshot over the WebSocket with `client.routing.publish` (`clientId`, `processId`, `processName`, `revision`, `sources`, `outputs`, `routes`). The engine accepts it only while that process is attached to TimoxVasio. `processStart` is optional: when present, the `processId` + `processStart` pair must match the attached client; when absent, the engine takes the client attached under that PID. `processName` is display text only and is never checked. `GET /api/v1/state` exposes the snapshots in `clientRoutings`; `client.routing.changed` broadcasts them. Closing the connection removes its snapshot. The envelope must not contain an `id`; publication has no reply. If the client explicitly wants to inspect the state, make one separate `GET /api/v1/state` request. Do not reread automatically or use events as acknowledgements. An envelope containing an `id` is invalid and is rejected without applying the publication.
 
 A client may also declare cables in `cables[]` (`sourceEndpointId`, `destinationEndpointId`, `gainDb`, `mute`). Each becomes an ordinary connection, without owner, in one new configuration revision. A cable already present is ignored; publishing again without a cable does not destroy it (destruction goes through `configuration.apply` or the ended-process rule). If an end is not available now, the whole publication is refused with `ENDPOINT_UNAVAILABLE`: no cable is added and the published routing is not applied.
 
@@ -292,7 +292,7 @@ Sources may specify `hostSide: "replacesTrackInput"` and outputs `hostSide: "rep
 
 ### Checking a one-way routing publication
 
-When state advertises `routingPublishNoReply`, send one complete `client.routing.publish` without an ID and keep the socket open. Check `GET /api/v1/state` for the same `clientId`, `processId`, `processStart` and `revision` in `clientRoutings` or `clientRoutingErrors`. The latter retains the latest identifiable rejection per socket until a successful publication or disconnect. A stale snapshot can be read again after `client.routing.changed` within the configuration deadline. Never resend to advance a revision. Identified commands retain their reply.
+Send one complete `client.routing.publish` without an ID and keep the socket open. If explicitly requested, inspect one `GET /api/v1/state` snapshot for the same `clientId`, `processId`, `processStart` and `revision` in `clientRoutings` or `clientRoutingErrors`. The latter retains the latest identifiable rejection per socket until a successful publication or disconnect. A stale snapshot is not a reason to reread or resend. Events describe actual state changes, not command acknowledgements.
 
 A prepared scsynth reserves 256 inputs and eight outputs. With negotiated `manageInputs`, an empty source list clears the published inputs. An unreserved process needs capacity up to the highest channel across its publishers, with a minimum of one. Compare `publishedInputs`, `missingInputs` and `missingOutputs` against the actual open channels on the same process instance. Check callback progress before activation. A reset request alone does not open host buffers.
 

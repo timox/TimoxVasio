@@ -14,7 +14,6 @@ namespace timoxvasio {
 using Json=nlohmann::json;
 class Control {
     detail::Transport transport;
-    bool capabilitiesKnown = false, noReply = false;
     unsigned long long serial = 0;
 public:
     explicit Control(unsigned short port = 52525):transport(port) {}
@@ -60,15 +59,11 @@ public:
     Json state() {
         auto result=http("/api/v1/state");
         if(result.value("apiVersion","")!="2.0")throw std::runtime_error("API 2.0 required");
-        noReply=result.value("routingPublishNoReply",false);
-        capabilitiesKnown=true;
         return result;
     }
     // Keep a publication socket open for the lifetime of the publishing client.
     void publish(const Json& payload) {
-        if (!capabilitiesKnown) state();
-        if (noReply) send(Json{{"command","client.routing.publish"},{"payload",payload}});
-        else command("client.routing.publish", payload);
+        send(Json{{"command","client.routing.publish"},{"payload",payload}});
     }
 
     // Inspect one HTTP snapshot. The application decides when to read it.
@@ -78,6 +73,9 @@ public:
                 if (!item.contains(key) || item.at(key) != report.at(key)) return false;
             return true;
         };
+        if (snapshot.contains("clientRoutingErrors"))
+            for (const auto& item : snapshot.at("clientRoutingErrors"))
+                if (matches(item)) return Json{{"published",false},{"error",item.at("error")}};
         for (const auto& item : snapshot.at("clientRoutings")) {
             if (!matches(item)) continue;
             for (const auto& driver : snapshot.at("virtualDrivers")) {
@@ -93,9 +91,6 @@ public:
                 }
             }
         }
-        if (snapshot.contains("clientRoutingErrors"))
-            for (const auto& item : snapshot.at("clientRoutingErrors"))
-                if (matches(item)) return Json{{"published",false},{"error",item.at("error")}};
         return Json{{"published",false}};
     }
 
@@ -108,6 +103,7 @@ public:
 
     // Synchronous control operations only. Use one Control per thread.
     Json command(const std::string& name, const Json& payload = nullptr) {
+        if (name == "client.routing.publish") throw std::invalid_argument("Use one-way publish()");
         const auto id = "sdk-" + std::to_string(++serial);
         Json envelope{{"id",id},{"command",name}};
         if (!payload.is_null()) envelope["payload"] = payload;

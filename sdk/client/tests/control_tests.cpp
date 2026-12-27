@@ -5,6 +5,7 @@
 #include <timoxvasio/control.h>
 #include <httplib.h>
 #include <csignal>
+#include <atomic>
 #include <iostream>
 #include <thread>
 
@@ -21,7 +22,9 @@ int main() try {
     std::mutex mutex;
     std::condition_variable arrived;
     std::vector<Json> published;
+    std::atomic<int> stateReads{0};
     server.Get("/api/v1/state",[&](const auto&, auto& response) {
+        ++stateReads;
         response.set_content(R"({"apiVersion":"2.0","routingPublishNoReply":true})","application/json");
     });
     server.Get("/api/v1/midi",[&](const httplib::Request& request, auto& response) {
@@ -65,7 +68,15 @@ int main() try {
     struct Stop { httplib::Server& server; std::thread& thread; ~Stop(){ server.stop(); thread.join(); } } stop{server,listener};
     {
         timoxvasio::Control control(static_cast<unsigned short>(port));
-        check(control.state().at("apiVersion") == "2.0","state");
+        check(failure([&]{ control.command("client.routing.publish",{{"revision",3}}); }) == "Use one-way publish()","acknowledged publication is forbidden");
+        control.publish({{"revision",3}});
+        {
+            std::unique_lock<std::mutex> lock(mutex);
+            check(arrived.wait_for(lock,std::chrono::seconds(5),[&]{ return !published.empty(); }),"publication received");
+            check(published.size() == 1 && published.at(0).at("payload").at("revision") == 3,"one publication without id");
+            check(stateReads == 0,"publish must not read state");
+        }
+        check(control.state().at("apiVersion") == "2.0" && stateReads == 1,"state only on explicit request");
         control.monitorMidi({"port \xC3\xA9&"},{{"a/b",7}});
         check(path == "/api/v1/midi?observe=1&monitor=%70%6F%72%74%20%C3%A9%26&after=7:%61%2F%62","MIDI ids stay encoded");
         check(control.setMidiClock({{"bpm",125}}).at("bpm") == 125 && type == "application/json","PUT body");
@@ -74,11 +85,6 @@ int main() try {
         check(control.command("echo",{{"text",large}}).at("echo").at("text") == large,"command and large reply");
         check(protocol == "vasio.api.v1","subprotocol");
         check(failure([&]{ control.command("refuse"); }) == "CONFLICT: Revision","command error");
-        control.publish({{"revision",3}});
-        std::unique_lock<std::mutex> lock(mutex);
-        check(arrived.wait_for(lock,std::chrono::seconds(5),[&]{ return !published.empty(); }),"publication received");
-        check(published.at(0).at("payload").at("revision") == 3,"publication content");
-        lock.unlock();
         check(failure([&]{ control.command("drop"); }) == timoxvasio::detail::responseLost,"lost reply is reported, never retried");
     }
     timoxvasio::Control absent(1);

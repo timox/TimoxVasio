@@ -133,7 +133,7 @@ Close connections and destroy the backend before destroying callback state.
 When the service or matching runtime is unavailable, the factory returns null
 and explains why. Do not silently substitute a simulated MIDI backend.
 
-`Control::publish` sends once without waiting for a reply when HTTP state advertises `routingPublishNoReply`. Older engines still receive an identified command. See the SDK proof for a bounded HTTP check of the process instance and revision, including `clientRoutingErrors`.
+`Control::publish` sends once without an ID, without requesting state and without waiting for a reply. To inspect the state, the application explicitly calls `state()` once and may pass that snapshot to `publicationStatus`. No automatic reread, acknowledgement or retry.
 
 ### Confirm channel configuration separately from audio
 

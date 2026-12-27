@@ -395,8 +395,34 @@ int wmain(int argc, wchar_t** argv) {
             {"routes", nlohmann::json::array({
                 nlohmann::json{{"sourceId", "source-1"}, {"outputId", "master"}, {"gain", 1.0}},
                 nlohmann::json{{"sourceId", "source-1"}, {"outputId", "cue"}, {"gain", 0.25}}})}};
-        const auto unattachedRouting = clockCommand({{"id", "unattached-routing"},
-            {"command", "client.routing.publish"}, {"payload", routingReport}});
+        const auto publishAndObserve = [&](httplib::ws::WebSocketClient& publisher, const nlohmann::json& report) {
+            const nlohmann::json envelope{{"command", "client.routing.publish"}, {"payload", report}};
+            if (!publisher.send(envelope.dump())) return nlohmann::json::object();
+            const auto deadline = GetTickCount64() + 3000;
+            while (GetTickCount64() < deadline) {
+                if (publisher.read(websocketMessage) != httplib::ws::Text) continue;
+                const auto message = nlohmann::json::parse(websocketMessage);
+                passed = require(!message.contains("id"), "publication has no response envelope") && passed;
+                if (message.value("event", std::string{}) != "client.routing.changed") continue;
+                const auto& state = message.at("payload");
+                const auto matches = [&](const nlohmann::json& item) {
+                    return item.at("clientId") == report.at("clientId") && item.at("processId") == report.at("processId") &&
+                        item.value("processStart", std::string{}) == report.value("processStart", std::string{}) &&
+                        item.at("revision") == report.at("revision");
+                };
+                for (const auto& item : state.at("clientRoutingErrors"))
+                    if (matches(item)) return nlohmann::json{{"success", false}, {"error", item.at("error")}};
+                for (const auto& item : state.at("clientRoutings"))
+                    if (matches(item)) return nlohmann::json{{"success", true}};
+            }
+            return nlohmann::json::object();
+        };
+        // An id is not a valid publish envelope. The error rejects it without applying a publication.
+        const auto invalidEnvelope = clockCommand({{"id", "invalid-publish-envelope"}, {"command", "client.routing.publish"}, {"payload", routingReport}});
+        passed = require(!invalidEnvelope.value("success", true) &&
+            invalidEnvelope.value("error", nlohmann::json{}).value("code", std::string{}) == "INVALID_CLIENT_ROUTING",
+            "ConAPI refuses an acknowledged publication envelope") && passed;
+        const auto unattachedRouting = publishAndObserve(websocket, routingReport);
         passed = require(!unattachedRouting.value("success", true) &&
             unattachedRouting.value("error", nlohmann::json{}).value("code", std::string{}) == "CLIENT_NOT_ATTACHED",
             "ConAPI publication rejects a process that is not an attached Timox ASIO client") && passed;
@@ -448,26 +474,19 @@ int wmain(int argc, wchar_t** argv) {
                 passed = require(static_cast<bool>(routingWebSocket.connect()), "ConAPI publisher opens a separate WebSocket") && passed;
                 if (routingWebSocket.is_open()) {
                     const auto routingCommand = [&](const nlohmann::json& request, bool* changedEvent = nullptr) {
+                        if (request.at("command") == "client.routing.publish") {
+                            const auto outcome = publishAndObserve(routingWebSocket, request.at("payload"));
+                            if (changedEvent) *changedEvent = outcome.value("success", false);
+                            return outcome;
+                        }
                         if (!routingWebSocket.send(request.dump())) return nlohmann::json{};
-                        nlohmann::json response;
                         const auto deadline = GetTickCount64() + 3000;
                         while (GetTickCount64() < deadline) {
                             if (routingWebSocket.read(websocketMessage) != httplib::ws::Text) continue;
                             const auto message = nlohmann::json::parse(websocketMessage);
-                            passed = require(message.contains("event") || message.value("id", std::string{}) == request.at("id"),
-                                "one-way publications send no reply before the next identified command") && passed;
-                            if (message.value("event", std::string{}) == "client.routing.changed" && changedEvent) {
-                                const auto reports = message["payload"]["clientRoutings"];
-                                if (reports.is_array() && !reports.empty() && reports[0].value("clientId", std::string{}) == "scmixer")
-                                    *changedEvent = true;
-                            }
-                            if (message.value("id", std::string{}) == request["id"].get<std::string>()) {
-                                response = message;
-                                if (!message.value("success",false)) break;
-                            }
-                            if (!response.is_null() && (!changedEvent || *changedEvent)) break;
+                            if (message.value("id", std::string{}) == request.at("id")) return message;
                         }
-                        return response;
+                        return nlohmann::json{};
                     };
                     routingReport["displayName"] = "Host - Track 1";
                     const auto clientMetadata = [&]() {
@@ -498,8 +517,7 @@ int wmain(int argc, wchar_t** argv) {
                     routingReport["outputs"][0]["active"] = false;
                     routingReport["outputs"][0]["hostSide"] = "replacesTrackOutput";
                     bool publishedEvent = false;
-                    const auto acceptedRouting = routingCommand({{"id", "attached-routing"},
-                        {"command", "client.routing.publish"}, {"payload", routingReport}}, &publishedEvent);
+                    const auto acceptedRouting = routingCommand({{"command", "client.routing.publish"}, {"payload", routingReport}}, &publishedEvent);
                     if (!acceptedRouting.value("success", false)) std::fprintf(stderr, "publish reply: %s\n", acceptedRouting.dump().c_str());
                     passed = require(acceptedRouting.value("success", false),
                         "ConAPI accepts a full topology from an attached Timox ASIO process") && passed;
@@ -523,21 +541,8 @@ int wmain(int argc, wchar_t** argv) {
                     managed["manageInputs"] = true;
                     managed["processStart"] = metadata["processStart"];
                     const auto publish = [&](const nlohmann::json& report, bool reject = false) {
-                        const nlohmann::json envelope{{"command","client.routing.publish"},{"payload",report}};
-                        if (!routingWebSocket.send(envelope.dump())) return false;
-                        for (DWORD wait : {0u, 100u}) {
-                            if (wait) Sleep(wait);
-                            const auto state = client.Get("/api/v1/state");
-                            if (!state || state->status != 200) return false;
-                            const auto body = nlohmann::json::parse(state->body);
-                            if (!body.value("routingPublishNoReply",false)) return false;
-                            for (const auto& item : body.at(reject ? "clientRoutingErrors" : "clientRoutings")) {
-                                if (item.at("clientId") == report.at("clientId") && item.at("processId") == report.at("processId") &&
-                                    item.value("processStart", std::string{}) == report.at("processStart") && item.at("revision") == report.at("revision"))
-                                    return !reject || !item.at("error").at("message").empty();
-                            }
-                        }
-                        return false;
+                        const auto result = publishAndObserve(routingWebSocket, report);
+                        return result.contains("success") && result.value("success", false) != reject;
                     };
                     auto rejected = managed;
                     rejected["processStart"] = "1";
@@ -598,39 +603,34 @@ int wmain(int argc, wchar_t** argv) {
                                 : nlohmann::json::array({index % 256 + 1});
                             capacityReport["sources"].push_back(source);
                         }
-                        const auto reply = routingCommand({{"id", "capacity-" + std::to_string(count)},
-                            {"command", "client.routing.publish"}, {"payload", capacityReport}});
+                        const auto reply = routingCommand({{"command", "client.routing.publish"}, {"payload", capacityReport}});
                         passed = require(reply.value("success", false) == (count <= 256),
                             "ConAPI accepts 128 stereo/256 mono strips and rejects 257 strips") && passed;
                         if (count > 256) passed = require(reply.value("error", nlohmann::json{}).value("code", std::string{}) == "INVALID_CLIENT_ROUTING",
                             "over-capacity publication fails validation before revision processing") && passed;
                     }
                     routingReport["revision"] = 300;
-                    passed = require(routingCommand({{"id", "restore-routing"}, {"command", "client.routing.publish"},
+                    passed = require(routingCommand({{"command", "client.routing.publish"},
                         {"payload", routingReport}}).value("success", false), "restore original routing after capacity checks") && passed;
                     auto invalidChannels = routingReport;
                     invalidChannels["sources"][0]["inputChannels"] = {257};
-                    const auto invalidChannelsReply = routingCommand({{"id", "invalid-routing-channels"},
-                        {"command", "client.routing.publish"}, {"payload", invalidChannels}});
+                    const auto invalidChannelsReply = routingCommand({{"command", "client.routing.publish"}, {"payload", invalidChannels}});
                     passed = require(!invalidChannelsReply.value("success", true) &&
                         invalidChannelsReply.value("error", nlohmann::json{}).value("code", std::string{}) == "INVALID_CLIENT_ROUTING",
                         "ConAPI rejects channels outside the Timox ASIO range") && passed;
                     auto mismatchedProcess = routingReport;
                     mismatchedProcess["processName"] = "scsynth.exe";
                     mismatchedProcess["revision"] = 301;
-                    const auto mismatchedProcessReply = routingCommand({{"id", "mismatched-routing-process"},
-                        {"command", "client.routing.publish"}, {"payload", mismatchedProcess}});
+                    const auto mismatchedProcessReply = routingCommand({{"command", "client.routing.publish"}, {"payload", mismatchedProcess}});
                     passed = require(mismatchedProcessReply.value("success", false),
                         "ConAPI treats the reported process name as display text, not identity") && passed;
                     auto duplicateIds = routingReport;
                     duplicateIds["sources"].push_back(duplicateIds["sources"][0]);
-                    const auto duplicateReply = routingCommand({{"id", "duplicate-routing"},
-                        {"command", "client.routing.publish"}, {"payload", duplicateIds}});
+                    const auto duplicateReply = routingCommand({{"command", "client.routing.publish"}, {"payload", duplicateIds}});
                     passed = require(!duplicateReply.value("success", true) &&
                         duplicateReply.value("error", nlohmann::json{}).value("code", std::string{}) == "INVALID_CLIENT_ROUTING",
                         "ConAPI rejects duplicate node IDs") && passed;
-                    const auto staleReply = routingCommand({{"id", "stale-routing"},
-                        {"command", "client.routing.publish"}, {"payload", routingReport}});
+                    const auto staleReply = routingCommand({{"command", "client.routing.publish"}, {"payload", routingReport}});
                     passed = require(!staleReply.value("success", true) &&
                         staleReply.value("error", nlohmann::json{}).value("code", std::string{}) == "STALE_CLIENT_ROUTING",
                         "ConAPI rejects a repeated revision on one publisher connection") && passed;
@@ -640,8 +640,7 @@ int wmain(int argc, wchar_t** argv) {
                     second["manageInputs"] = true;
                     second["processStart"] = metadata["processStart"];
                     second["sources"][0]["inputChannels"] = {1, 2};
-                    const auto sharedReply = routingCommand({{"id", "shared-inputs"},
-                        {"command", "client.routing.publish"}, {"payload", second}});
+                    const auto sharedReply = routingCommand({{"command", "client.routing.publish"}, {"payload", second}});
                     const auto sharedState = clientMetadata();
                     passed = require(sharedReply.value("success", false) &&
                         sharedState.at("announcedInputChannels") == 10 &&
@@ -699,8 +698,8 @@ int wmain(int argc, wchar_t** argv) {
                         relay["displayName"] = "Track 2";
                         relay["routes"] = nlohmann::json::array();
                         relay["attachment"] = {{"kind", "pluginInsert"}, {"transport", "sharedMemory"}, {"label", "Track 2"}};
-                        const auto rejected = [&](nlohmann::json payload, const char* requestId, const char* code) {
-                            const auto reply = routingCommand({{"id", requestId}, {"command", "client.routing.publish"},
+                        const auto rejected = [&](nlohmann::json payload, const char* code) {
+                            const auto reply = routingCommand({{"command", "client.routing.publish"},
                                 {"payload", std::move(payload)}});
                             return !reply.value("success", true) &&
                                 reply.value("error", nlohmann::json{}).value("code", std::string{}) == code;
@@ -708,20 +707,20 @@ int wmain(int argc, wchar_t** argv) {
                         auto fiveFields = relay;
                         fiveFields["attachment"]["hostProcessId"] = 20044;
                         fiveFields["attachment"]["hostProcessName"] = "Host.exe";
-                        passed = require(rejected(fiveFields, "attachment-five-fields", "INVALID_CLIENT_ROUTING"),
+                        passed = require(rejected(fiveFields, "INVALID_CLIENT_ROUTING"),
                             "the unverified host form (hostProcessId, hostProcessName) is refused") && passed;
                         auto declaredHost = relay;
                         declaredHost["attachment"]["hostApplication"] = {{"processId", GetCurrentProcessId()}, {"processStart", "1"}};
-                        passed = require(rejected(declaredHost, "attachment-declared-host", "INVALID_CLIENT_ROUTING"),
+                        passed = require(rejected(declaredHost, "INVALID_CLIENT_ROUTING"),
                             "the host application is resolved by the engine, not declared") && passed;
                         auto badFormat = relay;
                         badFormat["attachment"]["pluginFormat"] = "dll";
-                        passed = require(rejected(badFormat, "attachment-bad-format", "INVALID_CLIENT_ROUTING"),
+                        passed = require(rejected(badFormat, "INVALID_CLIENT_ROUTING"),
                             "an unknown plug-in format is refused") && passed;
                         auto reused = relay;
                         reused["attachment"]["pluginProcess"] = {{"processId", pluginProcess.dwProcessId},
                             {"processStart", std::to_string(pluginStart + 1)}};
-                        passed = require(rejected(reused, "attachment-reused-pid", "ATTACHMENT_PROCESS_NOT_RUNNING"),
+                        passed = require(rejected(reused, "ATTACHMENT_PROCESS_NOT_RUNNING"),
                             "a declared plug-in PID whose creation time differs is refused") && passed;
                         FILETIME siblingCreated{}, siblingExited{}, siblingKernel{}, siblingUser{};
                         GetProcessTimes(routingProcess.hProcess, &siblingCreated, &siblingExited, &siblingKernel, &siblingUser);
@@ -729,7 +728,7 @@ int wmain(int argc, wchar_t** argv) {
                         notAncestor["attachment"]["pluginProcess"] = {{"processId", routingProcess.dwProcessId},
                             {"processStart", std::to_string((static_cast<std::uint64_t>(siblingCreated.dwHighDateTime) << 32) |
                                 siblingCreated.dwLowDateTime)}};
-                        passed = require(rejected(notAncestor, "attachment-not-ancestor", "ATTACHMENT_PROCESS_NOT_RUNNING"),
+                        passed = require(rejected(notAncestor, "ATTACHMENT_PROCESS_NOT_RUNNING"),
                             "a declared plug-in process that is not an ancestor of the client is refused") && passed;
                         const auto findRelay = [&]() {
                             const auto state = client.Get("/api/v1/state");
@@ -739,8 +738,7 @@ int wmain(int argc, wchar_t** argv) {
                                 if (report.value("clientId", std::string{}) == "relay-1") return report;
                             return nlohmann::json{};
                         };
-                        const auto acceptedMinimal = routingCommand({{"id", "attachment-minimal"},
-                            {"command", "client.routing.publish"}, {"payload", relay}});
+                        const auto acceptedMinimal = routingCommand({{"command", "client.routing.publish"}, {"payload", relay}});
                         passed = require(acceptedMinimal.value("success", false),
                             "the minimal attachment {kind, label, transport} is accepted") && passed;
                         const auto minimal = findRelay();
@@ -759,8 +757,7 @@ int wmain(int argc, wchar_t** argv) {
                             {"processStart", std::to_string(pluginStart)}};
                         explicitForm["attachment"]["latency"] = {{"reportedToHostSamples", 512}, {"transportSamples", 256},
                             {"sampleRate", 48000}, {"hostBlockFrames", 256}};
-                        const auto acceptedExplicit = routingCommand({{"id", "attachment-explicit"},
-                            {"command", "client.routing.publish"}, {"payload", explicitForm}});
+                        const auto acceptedExplicit = routingCommand({{"command", "client.routing.publish"}, {"payload", explicitForm}});
                         const auto listed = findRelay();
                         passed = require(acceptedExplicit.value("success", false) && !listed.is_null() &&
                             listed["attachment"]["pluginProcess"]["processId"] == pluginProcess.dwProcessId &&

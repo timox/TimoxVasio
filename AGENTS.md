@@ -30,3 +30,15 @@ The 1.2.10 driver installs to `C:\Program Files\Steinberg\VirtualASIO\1.2.10\Tim
 - Routing object actions originate in the context menu of the background, process, or cable. Their detail forms open in modal dialogs.
 - Never render a permanent connection-properties panel beside the graph, on either side. Selecting a cable alone must not open a detail panel or dialog.
 - Keep this rule across screen sizes and future changes unless the user explicitly changes it.
+
+
+## One-way routing publications — user decision, 2026-12-27
+- No redundant processing or tests justified as reliability or security. One authoritative implementation and one proof per distinct invariant; fail fast, without fallback, retry or auxiliary cache.
+- Send `client.routing.publish` once without an envelope ID, without waiting for an acknowledgement and without automatic state reads. An explicitly requested verification is one separate GET state call. Do not turn a state-change event or an old revision into a read loop or a simulated acknowledgement.
+- Keep the actual audio state, a sent declaration and an observed rejection distinct. A legacy acknowledged publication is not an allowed fallback for new clients.
+
+## Mandatory invariant: one path, fail fast
+- If an engine, route, device, identity, capacity or revision changes and invalidates an operation already in progress, abort that operation immediately with an explicit error identifying the operation and expected/observed condition. Do not repair, re-read to check again, retry, wait for the inconsistency to disappear, substitute defaults or adapt parameters silently. A new attempt requires a new explicit request.
+- Normal state changes are events, not confirmations. Waiting for a necessary event may use a single deadline; no polling or automatic replay. Any requested state read is a single snapshot. Do not treat an error, unavailable state or inconsistent data as a valid empty result.
+- Cleanup may release only actually engaged resources; it is not an alternative execution path. Report cleanup failures separately. Do not interrupt the real-time audio stream to hide a control-plane design error.
+- This applies to every component, GUI, SDK, examples, standalone tools and tests. One source of truth, one execution path, one proof per distinct invariant. No additional cache, duplicate validation or defensive fallback. Exceptions require the user's explicit decision based on a demonstrated constraint.

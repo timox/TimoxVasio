@@ -1198,16 +1198,9 @@ AudioControllerResult AudioController::ResetAudio() {
             StopPhysicalRuntime();
             if (physicalHost_) physicalHost_->close();
             RefreshPhysicalDriversOnWorker();
-            const auto began = GetTickCount64();
-            AudioControllerResult result{false, {}};
-            for (int attempt = 1; attempt <= 3; ++attempt) {
-                result = ApplyConfigurationCore(desiredConfiguration_);
-                Log(!result.success, "Physical driver reset, attempt " + std::to_string(attempt) + ": " +
-                    (result.success ? std::string("opened") : result.error));
-                if (result.success || GetTickCount64() - began > 3000) break;
-                if (physicalHost_) physicalHost_->close();
-                Sleep(300);
-            }
+            const auto result = ApplyConfigurationCore(desiredConfiguration_);
+            Log(!result.success, "Physical driver reset: " +
+                (result.success ? std::string("opened") : result.error));
             if (result.success) {audioStoppedByCommand_ = false;ReconcileNativeOnWorker();}
             else {
                 // The previous runtime is gone: never leave a stale « running » state behind.
@@ -1512,8 +1505,8 @@ void AudioController::Run() noexcept {
                 RefreshPhysicalDriversOnWorker();
                 SetStatus(Snapshot());
             }
-            // A device was plugged or unplugged: check the ASIO device in use, or try once
-            // to reopen it if audio stopped on an error (the device may be back).
+            // A device notification updates inventory and checks a running driver.
+            // A failed driver requires an explicit start or reset.
             if (devicesChanged) {
                 RefreshPhysicalDriversOnWorker();
                 SetStatus(Snapshot());
@@ -1532,7 +1525,7 @@ void AudioController::Run() noexcept {
                         failed.lastError = "The audio device stopped responding after a Windows device change: " + error;
                         SetStatus(failed);
                     }
-                } else if (current.state == "error" || current.state == "idle") {
+                } else if (current.state == "idle") {
                     ApplyConfigurationCore(desiredConfiguration_);
                 }
             }
@@ -1563,8 +1556,8 @@ void AudioController::Run() noexcept {
             if (clockError) {
                 auto failed = Snapshot();
                 StopPhysicalRuntime();
-                // Retry a disconnected output only on a device notification or explicit reset.
-                audioStoppedByCommand_ = !IsWasapiMaster(failed.clockSource);
+                // The failed clock may only be restarted by an explicit request.
+                audioStoppedByCommand_ = true;
                 reconcileFailedAt_ = std::make_pair(clients_.Revision(), configurationRevision_);
                 failed.state = "error";
                 failed.clockCapabilities = {};
