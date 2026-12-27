@@ -215,7 +215,7 @@ export default function RoutingPatchbay(props) {
     return <ReactFlowProvider><RoutingGraph {...props} /></ReactFlowProvider>;
 }
 
-function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], onToggleRoute, onRemoveRoutes, pwarClient,
+function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], onAddRoutes, onToggleRoute, onRemoveRoutes, pwarClient,
     clientRoutings = [], routingCapabilities, endpointIndex,
     testSignal, onAddSignalGenerator, onStartTestSignal = () => {}, onStopTestSignal = () => {},
     onReconnectRoute = () => {},
@@ -946,7 +946,7 @@ function RoutingGraph({ sourceGroups = [], destinationGroups = [], routes = [], 
                 onConnectEnd={() => setDraggedSource(null)}
                 onConnect={connection => {
                     if (!disabled && validFlowConnection(connection))
-                        onToggleRoute(connection.sourceHandle, connection.targetHandle);
+                        onAddRoutes([{ sourceEndpointId: connection.sourceHandle, destinationEndpointId: connection.targetHandle }]);
                     selectSource(null);
                 }}
                 onReconnect={(edge, connection) => {

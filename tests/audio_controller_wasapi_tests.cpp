@@ -414,8 +414,8 @@ void DormantNativePhysicalReservations(const std::wstring& path) {
         {"bad-native","native:windows:input:3","physical:fake:output:2",0,false},
         {"bad-direction","native:windows:output:1","physical:fake:input:1",0,false}};
     Require(controller.ApplyConfiguration(config,std::nullopt,false,false,false).success,"dormant native physical setup");
-    Require(trace->inputs==std::vector<std::uint32_t>{2} && trace->outputs==std::vector<std::uint32_t>{3},
-        "dormant native routes did not reserve sparse global channels");
+    Require(trace->inputs==std::vector<std::uint32_t>{0,1,2,3} && trace->outputs==trace->inputs,
+        "ASIO master must open all ports before the first active route");
     Require(controller.Snapshot().routes.empty(),"unavailable native routes activated");
     const auto starts=trace->starts;
     config.routes[0].gainDb=-12;config.routes[0].mute=false;
@@ -425,12 +425,16 @@ void DormantNativePhysicalReservations(const std::wstring& path) {
     Require(snapshot.configuredRoutes[0].gainDb==-12 && !snapshot.configuredRoutes[0].mute,
         "reservation changed desired gain or mute");
     config.routes.push_back({"extra","native:windows:input:1","physical:fake:output:2",0,false});
-    Require(controller.ApplyConfiguration(config).success && trace->starts==starts+1 &&
-        trace->outputs==std::vector<std::uint32_t>({1,3}),"new dormant reservation bypassed host restart");
-    const auto expanded=trace->starts;
-    config.routes.pop_back();
-    Require(controller.ApplyConfiguration(config).success && trace->starts==expanded,
-        "reserved superset was not reusable");
+    Require(controller.ApplyConfiguration(config).success && trace->starts==starts,
+        "dormant route restarted ASIO");
+    config.routes.push_back({"left","physical:fake:input:1","physical:fake:output:1",0,false});
+    config.routes.push_back({"right","physical:fake:input:2","physical:fake:output:2",0,false});
+    Require(controller.ApplyConfiguration(config).success && trace->starts==starts &&
+        controller.Snapshot().routes.size()==2,"first stereo connection restarted ASIO or was not applied");
+    config.routes.clear();
+    Require(controller.ApplyConfiguration(config).success && trace->starts==starts &&
+        controller.Snapshot().routes.empty() && controller.Snapshot().state=="running",
+        "removing the final cables interrupted ASIO");
     controller.Stop();
 }
 

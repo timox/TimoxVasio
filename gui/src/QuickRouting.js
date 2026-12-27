@@ -13,14 +13,14 @@ const pair = (group, start, stereo) => !start ? [] : stereo
     ? [start, group.endpoints.find(endpoint => endpoint.channel === start.channel + 1)].filter(Boolean)
     : [start];
 
-const pickStart = (starts, selected, used, group, stereo, preferredChannel, resolveEndpointId) => starts.find(endpoint => endpoint.id === selected)
+const pickStart = (starts, selected, used, group, stereo, preferredChannel) => starts.find(endpoint => endpoint.id === selected)
     || starts.find(endpoint => endpoint.channel === preferredChannel &&
-        pair(group, endpoint, stereo).every(channel => !used.has(resolveEndpointId(channel.id))))
-    || starts.find(endpoint => pair(group, endpoint, stereo).every(channel => !used.has(resolveEndpointId(channel.id))))
+        pair(group, endpoint, stereo).every(channel => !used.has(channel.id)))
+    || starts.find(endpoint => pair(group, endpoint, stereo).every(channel => !used.has(channel.id)))
     || starts[0];
 
 export default function QuickRouting({ sourceGroups = [], destinationGroups = [], routes = [], onAddRoutes,
-    resolveEndpointId = id => id, disabled = false, preferredGroupIds = [], isConnectionAllowed = () => true, routingCapabilities }) {
+    disabled = false, preferredGroupIds = [], isConnectionAllowed = () => true, routingCapabilities }) {
     const usableSources = sourceGroups.filter(group => group.endpoints.length > 0);
     const usableDestinations = destinationGroups.filter(group => group.endpoints.length > 0);
     // The node the connection was asked from, by its group ids: never by executable name.
@@ -40,10 +40,9 @@ export default function QuickRouting({ sourceGroups = [], destinationGroups = []
     const usedDestinations = new Set(routes.map(route => route.destinationEndpointId));
     const sourceStarts = startsFor(sourceGroup, stereo);
     const destinationStarts = startsFor(destinationGroup, stereo);
-    const sourceStart = pickStart(sourceStarts, sourceStartId, usedSources, sourceGroup, stereo,
-        undefined, resolveEndpointId);
+    const sourceStart = pickStart(sourceStarts, sourceStartId, usedSources, sourceGroup, stereo);
     const destinationStart = pickStart(destinationStarts, destinationStartId, usedDestinations,
-        destinationGroup, stereo, sourceStart?.channel, resolveEndpointId);
+        destinationGroup, stereo, sourceStart?.channel);
     const sources = pair(sourceGroup, sourceStart, stereo);
     const targets = pair(destinationGroup, destinationStart, stereo);
     const closed = (ports, group, side) => {
@@ -57,8 +56,8 @@ export default function QuickRouting({ sourceGroups = [], destinationGroups = []
     const proposed = complete ? sources.map((source, index) => ({ sourceEndpointId: source.id,
         destinationEndpointId: targets[index].id })) : [];
     const missing = proposed.filter(route => !routes.some(existing =>
-        existing.sourceEndpointId === resolveEndpointId(route.sourceEndpointId) &&
-        existing.destinationEndpointId === resolveEndpointId(route.destinationEndpointId)));
+        existing.sourceEndpointId === route.sourceEndpointId &&
+        existing.destinationEndpointId === route.destinationEndpointId));
     const channelLabel = endpoints => endpoints.map(endpoint => endpoint.channel).join('–');
     const add = () => {
         if (!missing.length || disabled) return;

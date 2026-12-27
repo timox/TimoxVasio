@@ -138,3 +138,17 @@ test('a late state response cannot replace a newer VST configuration', async () 
     expect(session.apiState.configurationRevision).toBe(2);
     expect(session.configuration.routes).toEqual(current.routes);
 });
+
+test('a later engine event updates a just-wired route even when the previous event read is still pending', async () => {
+    const before = current;
+    let finish;
+    engineClient.getState.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await refreshEvent();
+    current = state([...before.routes, route('traktor')], 2);
+    await act(async () => event({ event: 'engine.status', payload: current.engine }));
+    await act(async () => finish(before));
+    expect(session.connectionError).toBe('');
+    expect(session.configuration.routes).toEqual(current.routes);
+    expect(session.apiState.configurationRevision).toBe(2);
+    expect(engineClient.applyConfiguration).not.toHaveBeenCalled();
+});
