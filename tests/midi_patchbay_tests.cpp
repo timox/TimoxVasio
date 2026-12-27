@@ -1386,12 +1386,14 @@ bool testMixxxPeer() {
     CHECK(bay.Apply(decoded).success);
     const auto port = cookieOf(state, "usb-multi");
     const auto input = [&](std::uint32_t word) { state.handler(port, &word, 1, 0); };
-    const auto tick = [&] { gSteadyNs += 40'000'000; bay.PumpClock(gSteadyNs); };
+    const auto tick = [&] { gSteadyNs += 10'000'000; bay.PumpClock(gSteadyNs); };
     input(0x21BE1E09); // wrong group
     input(0x20BF1901); // reflected transport
     tick();
     CHECK(state.sent.empty());
     input(0x20BE1E09); // deck 1, Start Stop Sync
+    bay.PumpClock(gSteadyNs + 9'999'999);
+    CHECK(state.sent.empty());
     tick();
     CHECK(state.sent.size() == 6);
     input(0x20BE1A00); input(0x20BE1B61); input(0x20BE1C54); // 125.00
