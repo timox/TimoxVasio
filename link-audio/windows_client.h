@@ -2,7 +2,9 @@
 #pragma once
 #include "audio.h"
 #include "audio_transport.h"
+#include "realtime_callback_slot.h"
 #include <thread>
+#include <type_traits>
 
 // Only the companion process may own this SDK v10 client. The engine is the server.
 struct LinkPorts {
@@ -17,7 +19,13 @@ struct LinkPorts {
     std::unique_ptr<Mapping> client;
     std::unique_ptr<Send> tx;
     std::unique_ptr<Subscription> rx;
-    std::atomic_flag rendering=ATOMIC_FLAG_INIT;
+    struct RenderContext {
+        ableton::LinkAudio& link;
+        Send* tx;
+        timox_link::Receive* rx;
+    };
+    std::unique_ptr<RenderContext> rendering;
+    RealtimeCallbackSlot callbacks{&LinkPorts::Render};
     std::atomic<bool> stop{},running{};
     std::atomic<const char*> error{};
     std::atomic<uint64_t> missed{};
@@ -29,6 +37,8 @@ struct LinkPorts {
         if(!client) throw std::runtime_error("SDK v10 mapping unavailable");
         client->PublishClientRequestedFormat(timox_link::rate,n);
         client->PublishClientState(State::Initialized);
+        rendering=std::make_unique<RenderContext>(RenderContext{link,nullptr,nullptr});
+        callbacks.Publish(rendering.get());
         worker=std::thread([this]{run();});
     }
     void observe(){
@@ -84,23 +94,34 @@ struct LinkPorts {
             }
             if(client->ReadClientInput(input.data(),frames)!=frames) return fail("short SDK input");
             render(input.data(),output.data());
-            if(!client->WriteClientOutput(output.data(),frames)) return fail("SDK output full");
+            const bool written=client->WriteClientOutput(output.data(),frames);
+            client->PublishClientExchange(written?frames:0);
+            if(!written) return fail("SDK output full");
         }
+    }
+    static void Render(const float* const* in,float* const* out,uint32_t n,void* context) noexcept {
+        auto& current=*static_cast<RenderContext*>(context);
+        const auto time=current.link.clock().micros();
+        const auto state=current.link.captureAudioSessionState();
+        if(current.tx) current.tx->process(in[0],n,state,time);
+        if(current.rx) current.rx->process(out[0],n,state,time);
     }
     void render(const float* in,float* out){
         std::fill_n(out,2*frames,0.f);
-        if(rendering.test_and_set()){missed+=frames;return;}
-        const auto time=link.clock().micros();
-        const auto state=link.captureAudioSessionState();
-        if(tx) tx->process(in,frames,state,time);
-        if(rx) rx->audio->process(out,frames,state,time);
-        rendering.clear();
+        const float* inputs[]{in};
+        float* outputs[]{out};
+        RealtimeCallbackSlot::Dispatch(inputs,outputs,frames,&callbacks);
     }
     template<class T>
     void replace(std::unique_ptr<T>& slot,std::unique_ptr<T> prepared={}){
-        if(rendering.test_and_set()) throw std::runtime_error("audio block in progress, change rejected");
+        auto next=std::make_unique<RenderContext>(RenderContext{link,tx.get(),rx?rx->audio.get():nullptr});
+        if constexpr(std::is_same_v<T,Send>) next->tx=prepared.get();
+        else next->rx=prepared?prepared->audio.get():nullptr;
+        auto retired=std::move(rendering);
+        rendering=std::move(next);
+        callbacks.Publish(rendering.get());
+        callbacks.WaitForQuiescence(); // retire borrowed contexts off the audio thread
         slot.swap(prepared);
-        rendering.clear(); // destroy only on the control thread
     }
     void change(const Json& request){
         auto op=request.at("op").get<std::string>();
