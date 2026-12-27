@@ -30,6 +30,7 @@ beforeEach(async () => {
     engineClient.applyConfiguration.mockImplementation(async config => {
         current = { ...current, configurationRevision: current.configurationRevision + 1,
             configuredRoutes: config.routes, routes: config.routes };
+        event({ event: 'routes.changed', payload: { routes: config.routes } });
     });
     container = document.createElement('div'); document.body.appendChild(container);
     root = createRoot(container);
@@ -66,7 +67,7 @@ test('a concurrent edit keeps the draft and reports the conflict', async () => {
     expect(engineClient.applyConfiguration).not.toHaveBeenCalled();
 });
 
-test('applying a draft preserves a VST route received while the latest-state read is pending', async () => {
+test('a configuration read invalidated by a new VST route refuses the operation', async () => {
     await act(async () => session.setConfiguration(config => ({ ...config,
         routes: [...config.routes, route('draft')] })));
     let resolveRead, applying;
@@ -77,9 +78,9 @@ test('applying a draft preserves a VST route received while the latest-state rea
     current = state([route('saved'), route('vst')], 2);
     await refreshEvent();
     await act(async () => { resolveRead(current); await applying; });
-    expect(engineClient.applyConfiguration.mock.calls[0][0].routes.map(item => item.id))
-        .toEqual(['saved', 'vst', 'draft']);
-    expect(session.configurationDirty).toBe(false);
+    expect(engineClient.applyConfiguration).not.toHaveBeenCalled();
+    expect(session.notice).toMatch(/changed during the state read/);
+    expect(session.configurationDirty).toBe(true);
 });
 
 test('routing applies immediately against the latest state without applying pending device settings', async () => {
@@ -98,19 +99,21 @@ test('routing applies immediately against the latest state without applying pend
     expect(entry.message).toMatch(/applied.*1 added/i);
 });
 
-test('queued routing actions preserve each other and retry a revision conflict against new VST routes', async () => {
+test('a revision conflict fails once; a distinct queued action is not a replay', async () => {
     const apply = engineClient.applyConfiguration.getMockImplementation();
     engineClient.applyConfiguration.mockImplementationOnce(async () => {
         current = state([route('saved'), route('vst')], 2);
         throw new Error('CONFIGURATION_CONFLICT');
     }).mockImplementation(apply);
+    let outcomes;
     await act(async () => {
-        await Promise.all(['one', 'two'].map(id => session.applyRouting(config => ({ ...config,
+        outcomes = await Promise.all(['one', 'two'].map(id => session.applyRouting(config => ({ ...config,
             routes: [...config.routes, route(id)] }))));
     });
-    expect(current.routes.map(item => item.id)).toEqual(['saved', 'vst', 'one', 'two']);
+    expect(outcomes[0].message).toMatch(/failed.*CONFIGURATION_CONFLICT/);
+    expect(current.routes.map(item => item.id)).toEqual(['saved', 'vst', 'two']);
     expect(session.configuration.routes).toEqual(current.routes);
-    expect(engineClient.applyConfiguration).toHaveBeenCalledTimes(3);
+    expect(engineClient.applyConfiguration).toHaveBeenCalledTimes(2);
     expect(session.applying).toBe(false);
 });
 
@@ -128,10 +131,10 @@ test('a late state response cannot replace a newer VST configuration', async () 
     let resolveOld, oldRead;
     const oldState = current;
     engineClient.getState.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve; }));
-    await act(async () => { oldRead = session.refreshState(); });
+    await act(async () => { oldRead = session.refreshState().catch(error => error); });
     current = state([route('saved'), route('vst')], 2);
     await refreshEvent();
-    await act(async () => { resolveOld(oldState); await oldRead; });
+    await act(async () => { resolveOld(oldState); expect((await oldRead).message).toMatch(/changed during the state read|newer state/); });
     expect(session.apiState.configurationRevision).toBe(2);
     expect(session.configuration.routes).toEqual(current.routes);
 });

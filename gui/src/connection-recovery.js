@@ -54,17 +54,20 @@ export function useConnectionRecovery(connected) {
         if (!supported || !connected) return undefined;
         let disposed = false;
         let reading = false;
+        let invalidated = false;
         const refresh = async () => {
             if (reading) return;
             reading = true;
+            invalidated = false;
             const current = generation.current;
             try {
                 const remote = await engineClient.getConnectionRecovery();
-                if (disposed || generation.current !== current) return;
-                if (remote.status === 404) { setMode('legacy'); setReadError(''); return; }
+                if (disposed) return;
+                if (invalidated || generation.current !== current) throw new Error('Connection recovery data changed during the read.');
                 if (remote.status !== 200) throw recoveryError(remote);
                 const migration = await importLegacyRecovery();
-                if (disposed || generation.current !== current) return;
+                if (disposed) return;
+                if (invalidated || generation.current !== current) throw new Error('Connection recovery data changed during the read.');
                 const latest = migration || remote;
                 if (latest.status === 200 || latest.status === 409) {
                     state.current = latest.body;
@@ -74,23 +77,18 @@ export function useConnectionRecovery(connected) {
                 if (latest.status !== 200) throw recoveryError(latest);
                 setReadError('');
             } catch (error) {
-                if (!disposed && generation.current === current) setReadError(error.message);
+                if (!disposed) setReadError(error.message);
             } finally { reading = false; }
         };
-        // Another interface's save reaches this one as connection.recovery.changed. An event that
-        // arrives during a read causes one more read.
-        let pending = false;
-        const readNow = async () => {
-            await refresh();
-            if (pending && !disposed) { pending = false; readNow(); }
-        };
+        // A later event invalidates the concurrent read; it must not schedule another attempt.
         const unsubscribe = engineClient.supports('subscribeEvents')
             ? engineClient.subscribeEvents(message => {
                 if (message.event !== 'connection.recovery.changed') return;
-                if (reading) pending = true; else readNow();
+                if (reading) { invalidated = true; return; }
+                refresh();
             })
             : () => {};
-        readNow();
+        refresh();
         return () => { disposed = true; unsubscribe(); };
     }, [connected, supported]);
 

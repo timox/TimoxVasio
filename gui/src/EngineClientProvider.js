@@ -13,6 +13,7 @@ export function EngineClientProvider({ applicationProductName, children }) {
     const [apiState, setApiState] = useState(null);
     const connectionGeneration = useRef(0);
     const stateReadSequence = useRef(0);
+    const stateEventRevision = useRef(0);
     const lastStateRead = useRef(null);
     const [configuration, setConfiguration] = useState(null);
     const [pwarClient, setPwarClient] = useState(null);
@@ -98,17 +99,26 @@ export function EngineClientProvider({ applicationProductName, children }) {
         return changed;
     }, []);
 
+    const readOperationState = useCallback(async () => {
+        const generation = connectionGeneration.current;
+        const revision = stateEventRevision.current;
+        const state = await engineClient.getState();
+        if (generation !== connectionGeneration.current || revision !== stateEventRevision.current)
+            throw new Error('Engine, routing or devices changed during the state read. Request the operation again explicitly.');
+        return state;
+    }, []);
+
     const refreshState = useCallback(async ({ resetDraft = false } = {}) => {
         const generation = connectionGeneration.current;
         const sequence = ++stateReadSequence.current;
-        const state = await engineClient.getState();
-        if (generation !== connectionGeneration.current) return;
+        const state = await readOperationState();
+        if (generation !== connectionGeneration.current) throw new Error('Engine connection changed during the state read.');
         const previousRead = lastStateRead.current;
         if (previousRead?.generation === generation &&
             ((Number.isInteger(state.configurationRevision) &&
                 state.configurationRevision < previousRead.state.configurationRevision) ||
             (state.configurationRevision === previousRead.state.configurationRevision && sequence < previousRead.sequence)))
-            return previousRead.state;
+            throw new Error("A newer state was already observed; this state read is invalid.");
         lastStateRead.current = { generation, sequence, state };
         setConnectionError('');
         updateMeterTopology(state);
@@ -139,18 +149,17 @@ export function EngineClientProvider({ applicationProductName, children }) {
         lastConfirmedConfiguration.current = confirmedConfiguration;
         setSelectedStereoPairId(current => state.stereoPairs?.some(pair => pair.id === current) ? current : '');
         return state;
-    }, [recordPerformanceState, updateMeterTopology]);
+    }, [readOperationState, recordPerformanceState, updateMeterTopology]);
 
-    // Events that change the state read it once; events arriving during a read cause one more read.
+    // Read a missing part of the state once for an event. A later event invalidates the active read; never replay it.
     const refreshing = useRef(null);
-    const refreshAgain = useRef(false);
     const requestRefresh = useCallback(() => {
-        if (refreshing.current) { refreshAgain.current = true; return; }
+        ++stateEventRevision.current;
+        if (refreshing.current) return;
         refreshing.current = refreshState()
             .catch(error => setConnectionError(error.message))
             .finally(() => {
                 refreshing.current = null;
-                if (refreshAgain.current) { refreshAgain.current = false; requestRefresh(); }
             });
     }, [refreshState]);
 
@@ -228,7 +237,7 @@ export function EngineClientProvider({ applicationProductName, children }) {
             if (message.event === 'audio.stereoPairs.changed')
                 setApiState(current => current && ({ ...current, stereoPairs: message.payload.stereoPairs }));
             if (message.event === 'client.routing.changed')
-                setApiState(current => current && ({ ...current, clientRoutings: message.payload.clientRoutings }));
+                setApiState(current => current && ({ ...current, ...message.payload }));
             if (message.event === 'audio.testSignal.changed')
                 setApiState(current => current && ({ ...current, testSignal: message.payload }));
             if (message.event === 'audio.recording.changed')
@@ -330,53 +339,34 @@ export function EngineClientProvider({ applicationProductName, children }) {
         const run = async () => {
             const time = new Date().toISOString();
             try {
-                for (let attempt = 0; attempt < 2; attempt++) {
-                    const latestState = await engineClient.getState();
-                    const latest = configurationFromState(latestState);
-                    const next = update(latest);
-                    const routes = next.routes;
-                    if (JSON.stringify(next) === JSON.stringify(latest)) {
-                        await refreshState();
-                        setRoutingStatus({ state: 'applied', message: 'Routing unchanged. Changes apply immediately.' });
-                        return { time, message: 'Routing unchanged.' };
-                    }
-                    try {
-                        // Routing uses the confirmed device settings, never a pending device edit.
-                        await engineClient.applyConfiguration({ ...next,
-                            ...(Number.isInteger(latestState.configurationRevision)
-                                ? { expectedConfigurationRevision: latestState.configurationRevision } : {}) });
-                    } catch (error) {
-                        if (!attempt && (error.code === 'CONFIGURATION_CONFLICT' || error.message.includes('CONFIGURATION_CONFLICT'))) continue;
-                        throw error;
-                    }
-                    const confirmed = await refreshState();
-                    if (!confirmed) throw new Error('Engine disconnected before routing was confirmed.');
-                    const before = new Map(latest.routes.map(route => [route.id, route]));
-                    const after = new Map(routes.map(route => [route.id, route]));
-                    // The requester checks the links it touched: requested routes present as sent, removed routes absent.
-                    const applied = new Map(configurationFromState(confirmed).routes.map(route => [route.id, route]));
-                    const sameRoute = (a, b) => !!a && !!b && ['sourceEndpointId', 'destinationEndpointId', 'gainDb', 'mute']
-                        .every(field => a[field] === b[field]);
-                    if (routes.some(route => !sameRoute(route, before.get(route.id)) && !sameRoute(route, applied.get(route.id))) ||
-                        latest.routes.some(route => !after.has(route.id) && applied.has(route.id)))
-                        throw new Error('the engine did not execute the requested routing change.');
-                    const added = routes.filter(route => !before.has(route.id)).length;
-                    const removed = latest.routes.filter(route => !after.has(route.id)).length;
-                    const modified = routes.filter(route => before.has(route.id) &&
-                        JSON.stringify(route) !== JSON.stringify(before.get(route.id))).length;
-                    const bridgesChanged = JSON.stringify(latest.wasapiBridges) !== JSON.stringify(next.wasapiBridges);
-                    const message = `Routing applied immediately: ${added} added, ${removed} removed, ${modified} modified.` +
-                        (bridgesChanged ? ' Windows audio bridges updated.' : '') +
-                        (routes.length && !confirmed.routes.length ? ' Saved; waiting for available application channels.' : '');
-                    setRoutingStatus({ state: 'applied', message });
-                    setNotice(message);
-                    setApiEvents(current => [...current, { time, event: 'routing.applied',
-                        payload: { added, removed, modified, routes } }].slice(-500));
-                    return { time, message };
+                const latestState = await readOperationState();
+                const latest = configurationFromState(latestState);
+                const next = update(latest);
+                const routes = next.routes;
+                if (JSON.stringify(next) === JSON.stringify(latest)) {
+                    setRoutingStatus({ state: 'applied', message: 'Routing unchanged. Changes apply immediately.' });
+                    return { time, message: 'Routing unchanged.' };
                 }
+                // A revision conflict is the outcome of this operation, never permission to recompute it.
+                await engineClient.applyConfiguration({ ...next,
+                    ...(Number.isInteger(latestState.configurationRevision)
+                        ? { expectedConfigurationRevision: latestState.configurationRevision } : {}) });
+                const before = new Map(latest.routes.map(route => [route.id, route]));
+                const after = new Map(routes.map(route => [route.id, route]));
+                const added = routes.filter(route => !before.has(route.id)).length;
+                const removed = latest.routes.filter(route => !after.has(route.id)).length;
+                const modified = routes.filter(route => before.has(route.id) &&
+                    JSON.stringify(route) !== JSON.stringify(before.get(route.id))).length;
+                const bridgesChanged = JSON.stringify(latest.wasapiBridges) !== JSON.stringify(next.wasapiBridges);
+                const message = `Routing applied immediately: ${added} added, ${removed} removed, ${modified} modified.` +
+                    (bridgesChanged ? ' Windows audio bridges updated.' : '');
+                setRoutingStatus({ state: 'applied', message });
+                setNotice(message);
+                setApiEvents(current => [...current, { time, event: 'routing.applied',
+                    payload: { added, removed, modified, routes } }].slice(-500));
+                return { time, message };
             } catch (error) {
                 const message = `Routing change failed: ${error.message}`;
-                await refreshState().catch(() => {});
                 setRoutingStatus({ state: 'failed', message });
                 setNotice(message);
                 setApiEvents(current => [...current, { time, event: 'routing.failed', payload: { message } }].slice(-500));
@@ -399,7 +389,7 @@ export function EngineClientProvider({ applicationProductName, children }) {
         setApplying(true);
         setNotice('Applying configuration…');
         try {
-            const latestState = await engineClient.getState();
+            const latestState = await readOperationState();
             const latestConfiguration = configurationFromState(latestState);
             const merged = mergeDraftWith(latestConfiguration);
             await engineClient.applyConfiguration(Number.isInteger(latestState.configurationRevision)

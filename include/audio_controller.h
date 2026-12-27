@@ -465,7 +465,7 @@ private:
     std::vector<NativeRoutingBinding> NativeBindings() const;
     bool TryHotSwapRoutes(const std::vector<AudioRoute>& routes,
         const std::vector<VasioClientSnapshot>& clients,
-        const std::shared_ptr<WasapiBridgeManager>& manager = {});
+        const std::shared_ptr<WasapiBridgeManager>& manager = {}, std::string* rejection = nullptr);
     void StopPhysicalRuntime() noexcept;
     RealtimeCallbackSlot callbackSlot_;
     std::vector<std::uint32_t> hostPhysicalInputs_;
