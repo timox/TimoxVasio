@@ -1405,15 +1405,29 @@ bool testMixxxPeer() {
     input(0x20BE1A00); input(0x20BE1C00); // partial command
     tick();
     CHECK(state.sent.size() == 18 && state.sent[13].second[0] == expected[1]);
+    input(0x20BE1E09);
+    input(0x20BE2800); input(0x20BE2961); input(0x20BE2A54); // target 125
+    input(0x20BE2B00); input(0x20BE2C5E); input(0x20BE2D5D); // observed 121.25
+    input(0x20BE2E06); // out of range
+    tick();
+    CHECK(bay.LinkRequest("", reply) == 200);
+    const auto report = nlohmann::json::parse(reply)["mixxxPeer"]["report"];
+    CHECK(report["target"] == 125 && report["measured"] == 121.25 && report["state"] == "range");
+    CHECK(state.sent[19].second[0] == expected[1]); // report must not change Link
+    gSteadyNs += 800'000'000;
+    tick();
+    CHECK(bay.LinkRequest("", reply) == 200);
+    CHECK(!nlohmann::json::parse(reply)["mixxxPeer"].contains("report"));
+    const auto sentBeforeStop = state.sent.size();
     input(0x20BE1E00);
     tick();
-    CHECK(state.sent.size() == 18);
+    CHECK(state.sent.size() == sentBeforeStop);
     input(0x20BE1E02);
     tick();
     CHECK(state.sent.back().second[0] == 0x20BF1902);
     gSteadyNs += 1'500'000'000;
     tick();
-    CHECK(state.sent.size() == 24);
+    CHECK(state.sent.size() == sentBeforeStop + 6);
     CHECK(bay.LinkRequest("", reply) == 200);
     CHECK(nlohmann::json::parse(reply)["mixxxPeer"]["deck"] == 0);
     return true;

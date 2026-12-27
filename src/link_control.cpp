@@ -59,6 +59,13 @@ int LinkControl::request(const std::string& body, std::string& response,
         if (peer) {
             result["mixxxPeer"] = {{"port", peer->port}, {"deck", peer->deck},
                 {"transport", peer->transport}, {"connected", peer->connected()}};
+            const auto& report = peer->report;
+            if (report.status >= 0) {
+                static constexpr const char* reasons[] = {"tracking", "noFrame", "paused", "scratch",
+                    "sync", "noGrid", "range", "rateRejected"};
+                result["mixxxPeer"]["report"] = {{"target", report.target / 100.0},
+                    {"measured", report.measured / 100.0}, {"state", reasons[report.status]}};
+            }
         }
         if (session) {
             auto& link = session->link;

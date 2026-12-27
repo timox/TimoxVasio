@@ -281,7 +281,11 @@
         "mixxxPeer": {
           "type":"object","additionalProperties":false,"required":["port","deck","transport","connected"],
           "properties":{"port":{"type":"string"},"deck":{"type":"integer","minimum":0,"maximum":4},
-            "transport":{"type":"boolean"},"connected":{"type":"boolean"}}
+            "transport":{"type":"boolean"},"connected":{"type":"boolean"},
+            "report":{"type":"object","additionalProperties":false,"required":["target","measured","state"],
+              "properties":{"target":{"type":"number","minimum":0,"maximum":300},
+                "measured":{"type":"number","minimum":0,"maximum":999},
+                "state":{"enum":["tracking","noFrame","paused","scratch","sync","noGrid","range","rateRejected"]}}}}
         },
         "publisher": {"enum":["", "link-lead", "mixxx-link", "mixxx-sync"]},
         "bpm": {"type":"number"}, "playing": {"type":"boolean"}, "peers": {"type":"integer","minimum":0},

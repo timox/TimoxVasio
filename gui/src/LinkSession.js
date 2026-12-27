@@ -53,7 +53,23 @@ function RoleEditor({ entries, onSave }) {
     </form>;
 }
 
-export default function LinkSession({ traktorClients, session, storage, Modal, portLabel, onOverview }) {
+const pauseReasons = {
+    noFrame: 'No tempo received from Link', paused: 'Start playback in Mixxx',
+    sync: 'Turn off SYNC in Mixxx', scratch: 'Scratching · follow suspended',
+    noGrid: 'Check the beatgrid and pitch controls', range: 'Increase the pitch range in Mixxx',
+    rateRejected: 'Mixxx did not apply the pitch setting'
+};
+
+function MixxxTempo({ report, bpm }) {
+    if (!report) return <p>Tempo unverified · waiting for a measurement from Mixette Link Peer.</p>;
+    const { target, measured, state } = report;
+    const status = pauseReasons[state] || (!measured ? 'Deck BPM unavailable'
+        : !target || !bpm || Math.abs(target - bpm) > 0.01 ? 'Waiting for the current Link tempo'
+        : Math.abs(measured - target) <= 0.1 ? 'Following tempo' : 'Tempo mismatch');
+    return <p>{status}<br />Received {target || '—'} BPM · Mixxx {measured || '—'} BPM</p>;
+}
+
+export default function LinkSession({ children, traktorClients, session, storage, Modal, portLabel, onOverview }) {
     const { snapshot, deck, peer, events, clear } = session;
     const unavailable = snapshot.state === 'Unavailable';
     const [editing, setEditing] = useState(false);
@@ -72,11 +88,12 @@ export default function LinkSession({ traktorClients, session, storage, Modal, p
                 <span>{snapshot.role}{snapshot.source && ' · ' + portLabel(snapshot.source)}</span></div>
             <div data-offline={!deck}><small>Mixxx via TimoxVasio</small>
                 <strong>{unavailable ? 'Unknown' : deck ? 'Connected · Deck ' + deck : 'Not connected'}</strong>
-                {deck ? <span>Follows Link and can change tempo</span> :
+                {deck ? <MixxxTempo report={peer?.report} bpm={snapshot.bpm} /> :
                     <span role={peer ? 'alert' : undefined}>{unavailable ? 'Link status unavailable' :
                         peer?.deck ? 'Script detected. No Link peer detected.' :
                         peer ? 'No signal from Mixette Link Peer on ' + peer.port : 'No active Mixxx Link Peer connection'}</span>}
-                {deck > 0 && peer && <p>{peer.transport ? 'Start/Stop shared' : 'Manual playback'}</p>}</div>
+                {deck > 0 && peer && <p>{peer.transport ? 'Start/Stop shared' : 'Manual playback'}</p>}
+                {children}</div>
             <div data-offline="true"><small>Traktor</small><strong>Link unverified</strong>
                 <span>{!traktorClients ? 'ASIO status unavailable' : !traktorClients.length ? 'No Traktor ASIO client detected' :
                     traktorClients.map(client => client.processName + ' · ASIO PID ' + client.pid).join(', ')}</span></div>

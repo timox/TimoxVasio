@@ -3,6 +3,82 @@ import { TapTempo } from 'tempo-tap';
 import { engineClient } from './engine-client';
 import LinkSession, { useLinkSession } from './LinkSession';
 
+import { actualPort, isTimoxPort, liveMidiPort, LINK_MIXXX_PORT, withRoute, withUpdatedRoute } from './midi-model';
+
+const groups = midi => midi.ports.filter(port => isTimoxPort(port) && liveMidiPort(port) && port.source && port.destination);
+const groupName = port => port.name + ' · Group ' + port.group;
+
+function MixxxConnection({ api, peer, onChange, disabled, moduleState }) {
+    const [midi, setMidi] = useState(null);
+    const [id, select] = useState('');
+    const [error, setError] = useState('');
+    const [busy, setBusy] = useState(false);
+    const config = midi?.configuration;
+    const destination = route => actualPort(config.bridge, route.destination);
+    const existing = id && config?.routes.find(route => route.source === LINK_MIXXX_PORT && destination(route) === id);
+    const conflicts = id && config ? config.routes.filter(route => route !== existing && route.enabled !== false &&
+        (route.source === LINK_MIXXX_PORT || destination(route) === id || actualPort(config.bridge, route.source) === id)) : [];
+    const label = key => midi.ports.find(port => port.id === actualPort(config.bridge, key))?.name || key;
+
+    async function configure(action) {
+        setBusy(true);
+        setError('');
+        try {
+            const current = await api.getMidi();
+            if (!current.available || !current.configuration) throw new Error(current.error || 'MIDI unavailable.');
+            if (action === 'choose') {
+                if (!groups(current).length) throw new Error('Enable a TimoxVasio duplex group in MIDI ports and groups.');
+                setMidi(current);
+                select('');
+                return;
+            }
+            const previous = current.configuration;
+            const active = previous.routes.find(r => r.mixxxPeer && r.enabled !== false);
+            let next;
+            if (action === 'disconnect') {
+                if (!active || active.destination !== peer.port) throw new Error('Mixxx connection changed. Check the current group.');
+                next = withUpdatedRoute(previous, { ...active, enabled: false });
+            } else {
+                if (active || JSON.stringify(previous) !== JSON.stringify(config) ||
+                        !groups(current).some(port => port.id === id && groupName(port) === groupName(groups(midi).find(p => p.id === id))))
+                    throw new Error('MIDI configuration changed. Cancel and select the group again.');
+                next = existing ? previous : withRoute(previous, LINK_MIXXX_PORT, id);
+                const route = existing || next.routes[next.routes.length - 1];
+                next = withUpdatedRoute(next, { ...route, enabled: true, mixxxPeer: true });
+                if (conflicts.length) next.routes = next.routes.map(r =>
+                    conflicts.some(other => other.id === r.id) ? { ...r, enabled: false } : r);
+            }
+            await api.replaceMidiConfiguration(next);
+            setMidi(null);
+            onChange();
+        } catch (e) { setError(e.message); }
+        finally { setBusy(false); }
+    }
+
+    if (moduleState !== 'running') return <p>Start the MIDI module to connect Mixxx.</p>;
+    return <fieldset disabled={disabled || busy}>
+        {peer ? <div className="ls-entry"><span>{peer.port}</span>
+            <button type="button" onClick={() => configure('disconnect')}>Disconnect Mixxx</button></div>
+        : !midi ? <button type="button" onClick={() => configure('choose')}>Connect Mixxx</button>
+        : <>
+            <label className="field">Mixxx group
+                <select value={id} onChange={event => { select(event.target.value); setError(''); }}>
+                    <option value="">Choose a group</option>
+                    {groups(midi).map(port => <option key={port.id} value={port.id}>{groupName(port)}</option>)}
+                </select>
+            </label>
+            <p>Enable Mixette Link Peer on the same group in Mixxx → Preferences → Controllers.</p>
+            {existing && <p>Use the existing Link route as a dedicated bidirectional connection.</p>}
+            {conflicts.length > 0 && <><p>Connecting will disable these MIDI routes. Disconnecting leaves them disabled.</p>
+                <ul>{conflicts.map(r => <li key={r.id}>{label(r.source)} → {label(r.destination)} ({r.id})</li>)}</ul></>}
+            <div className="ls-entry"><button type="button" disabled={!id} onClick={() => configure('connect')}>
+                {conflicts.length ? 'Disable listed routes and connect' : 'Connect'}</button>
+                <button type="button" onClick={() => { setMidi(null); setError(''); }}>Cancel</button></div>
+        </>}
+        {error && <p role="alert">{error}</p>}
+    </fieldset>;
+}
+
 export default function LinkWorkspace({ traktorClients, canEdit, Modal, moduleState, onOverview, api = engineClient }) {
     const [link, setLink] = useState(null);
     const [error, setError] = useState('');
@@ -88,6 +164,10 @@ export default function LinkWorkspace({ traktorClients, canEdit, Modal, moduleSt
             {[0, 1, 2, 3].map(beat => <div key={beat} data-current={beat === Math.floor(link?.phase)}>
                 {beat + 1}<progress max="1" value={Math.min(1, Math.max(0, (link?.phase ?? 0) - beat))} /></div>)}
         </div>
-        <LinkSession traktorClients={traktorClients} session={session} storage={window.localStorage} Modal={Modal} onOverview={onOverview} />
+        <LinkSession traktorClients={traktorClients} session={session} storage={window.localStorage} Modal={Modal} onOverview={onOverview}>
+            {canEdit && api.getMidi && api.replaceMidiConfiguration &&
+                <MixxxConnection key={moduleState + (link?.mixxxPeer?.port || '')} api={api} peer={link?.mixxxPeer}
+                    disabled={busy || !link} moduleState={moduleState} onChange={requestRefresh} />}
+        </LinkSession>
     </section></main>;
 }
