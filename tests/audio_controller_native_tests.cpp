@@ -171,7 +171,7 @@ void AvailabilityAndRetirement(const std::wstring& path){
     Await([&]{return native->opens>0;},"native factory was not invoked");
     auto absent=controller.Snapshot();Require(absent.state=="running"&&absent.routes.empty()&&absent.configuredRoutes.size()==2&&absent.configuredNativeAudio.enabled,"absence stopped master or deleted desired routes");
     Require(!absent.nativeAudio.attached&&absent.nativeAudio.lastResult.code==NativeTransferCode::Unavailable,"absence not exposed distinctly");
-    {std::lock_guard<std::mutex> lock(master->mutex);Require(master->inputs==std::vector<std::uint32_t>{0}&&master->outputs==std::vector<std::uint32_t>{1},"dormant native physical channels not reserved");}
+    {std::lock_guard<std::mutex> lock(master->mutex);Require(master->inputs==std::vector<std::uint32_t>{0,1}&&master->outputs==std::vector<std::uint32_t>{0,1},"ASIO ports not reserved at startup");}
     const auto starts=master->starts.load(),callbacks=master->callbacks.load();native->openCode=NativeTransferCode::Ok;
     controller.NotifyDevicesChanged(); // Windows reports the native device's arrival.
     Await([&]{return controller.Snapshot().nativeAudio.attached&&controller.Snapshot().routes.size()==2;},"native unavailable did not recover to active routes");

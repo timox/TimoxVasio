@@ -22,7 +22,7 @@ import WasapiDeviceTree from './WasapiDeviceTree';
 import WasapiProcessList from './WasapiProcessList';
 import WasapiEndpointPicker from './WasapiEndpointPicker';
 import AudioFlowIcon from './AudioFlowIcon';
-import QuickRouting from './QuickRouting';
+import QuickRouting, { missingRoutes } from './QuickRouting';
 import ProfileCatalogDialog from './ProfileCatalogDialog';
 import ProfileSaveDialog, { graphProfileCandidates } from './ProfileSaveDialog';
 import ProfileApplyDialog from './ProfileApplyDialog';
@@ -397,6 +397,7 @@ function App() {
     const liveRoutes = routes => routes.map(route => ({ ...route, sourceEndpointId: liveEndpointId(route.sourceEndpointId),
         destinationEndpointId: liveEndpointId(route.destinationEndpointId) }));
     const pointAvailable = connectionPointAvailability(apiState?.connectionPoints);
+    const displayedRoutes = liveRoutes(configuration?.routes || []);
     const confirmedRoutes = apiState ? liveRoutes(configurationFromState(apiState).routes) : [];
     const updateDraft = (update) => setConfiguration(current =>
         configurationLocked || !current ? current : update(current));
@@ -405,23 +406,27 @@ function App() {
         await applyRouting(update);
     };
     const updateConfiguration = (field, value) => updateDraft(current => ({ ...current, [field]: value }));
-    const toggleRoute = (sourceEndpointId, destinationEndpointId) => updateRouting(current => {
-        if (configurationLocked || !current) return current;
-        const stableSource = savedEndpointId(sourceEndpointId);
-        const stableDestination = savedEndpointId(destinationEndpointId);
-        // The graph shows live ids: a route matches when its stored ends display as these.
-        const existing = current.routes.find(route => liveEndpointId(route.sourceEndpointId) === liveEndpointId(sourceEndpointId) &&
-            liveEndpointId(route.destinationEndpointId) === liveEndpointId(destinationEndpointId));
-        if (existing) return { ...current, routes: current.routes.filter(route => route.id !== existing.id) };
-        if (!bridgeConnectionAllowed(sourceEndpointId, destinationEndpointId)) return current;
-        return { ...current, routes: [...current.routes, {
-            id: `route-${Date.now()}-${current.routes.length}`,
-            sourceEndpointId: stableSource,
-            destinationEndpointId: stableDestination,
-            gainDb: 0,
-            mute: false
-        }] };
+    const findCable = (routes, source, destination) => routes.find(route =>
+        liveEndpointId(route.sourceEndpointId) === source && liveEndpointId(route.destinationEndpointId) === destination);
+    const addRoutes = routes => updateRouting(current => {
+        const additions = missingRoutes(liveRoutes(current.routes), routes).map(({ sourceEndpointId, destinationEndpointId }, index) => {
+            if (!bridgeConnectionAllowed(sourceEndpointId, destinationEndpointId))
+                throw new Error('The requested bridge connection is unavailable.');
+            return { id: `route-${Date.now()}-${current.routes.length + index}`,
+                sourceEndpointId: savedEndpointId(sourceEndpointId), destinationEndpointId: savedEndpointId(destinationEndpointId),
+                gainDb: 0, mute: false };
+        });
+        return { ...current, routes: [...current.routes, ...additions] };
     });
+    const toggleRoute = (source, destination) => {
+        const shown = findCable(displayedRoutes, source, destination);
+        if (!shown) return addRoutes([{ sourceEndpointId: source, destinationEndpointId: destination }]);
+        return updateRouting(current => {
+            if (findCable(current.routes, source, destination)?.id !== shown.id)
+                throw new Error('The selected connection changed before removal.');
+            return { ...current, routes: current.routes.filter(route => route.id !== shown.id) };
+        });
+    };
     const reconnectRoute = (routeId, sourceEndpointId, destinationEndpointId) => updateRouting(current => {
         if (!bridgeConnectionAllowed(sourceEndpointId, destinationEndpointId)) return current;
         sourceEndpointId = savedEndpointId(sourceEndpointId);
@@ -436,14 +441,6 @@ function App() {
         const ids = new Set(routeIds);
         return { ...current, routes: current.routes.filter(route => !ids.has(route.id)) };
     });
-    const addRoutes = routes => updateRouting(current => ({ ...current,
-        routes: [...current.routes, ...routes.filter(route => bridgeConnectionAllowed(route.sourceEndpointId, route.destinationEndpointId)).map((route, index) => ({
-            id: `route-${Date.now()}-${current.routes.length + index}`,
-            ...route, sourceEndpointId: savedEndpointId(route.sourceEndpointId),
-            destinationEndpointId: savedEndpointId(route.destinationEndpointId),
-            gainDb: 0, mute: false
-        }))]
-    }));
     const editRoute = (id, field, value) => updateRouting(current => ({
         ...current, routes: current.routes.map(route => route.id === id ? { ...route, [field]: value } : route)
     }));
@@ -1243,7 +1240,7 @@ function App() {
                         `${node.nodeId} (PID ${node.pid}: ${node.inputChannels} in / ${node.outputChannels} out)`).join(', ')} · {pending.connectionCount} connections</p>)}
                 {activeView === 'channels' && <section className="section routing-workspace-section">
                     <RoutingPatchbay pwarClient={pwarClient} routingCapabilities={routingCapabilities} endpointIndex={endpointIndex} sourceGroups={patchbayGroups.sources}
-                        destinationGroups={patchbayGroups.destinations} routes={liveRoutes(configuration?.routes || [])}
+                        destinationGroups={patchbayGroups.destinations} routes={displayedRoutes}
                         connectionPoints={apiState?.connectionPoints} routeHealth={apiState?.routeHealth || []}
                         nodeHealth={apiState?.nodeHealth || []} graphLoops={apiState?.graphLoops || []}
                         contestedConnections={apiState?.contestedConnections || []}
@@ -1255,7 +1252,7 @@ function App() {
                         onStartTestSignal={() => setTestSignal(true)}
                         onStopTestSignal={() => setTestSignal(false)}
                         confirmedRoutes={confirmedRoutes} activeRoutes={apiState?.routes || []}
-                        meters={meters} onToggleRoute={toggleRoute} onRemoveRoutes={removeRoutes} onReconnectRoute={reconnectRoute} selectedRouteId={selectedRouteId}
+                        meters={meters} onAddRoutes={addRoutes} onToggleRoute={toggleRoute} onRemoveRoutes={removeRoutes} onReconnectRoute={reconnectRoute} selectedRouteId={selectedRouteId}
                         routeVisuals={routeVisuals} onChangeRouteVisual={updateRouteVisual}
                         onBulkChangeRouteVisuals={updateManyRouteVisuals}
                         onSelectRoute={setSelectedRouteId} onEditRoute={editRoute}
@@ -1285,8 +1282,8 @@ function App() {
                     <div className="routing-dialog-heading"><h2>{routingDialog.kind === 'add' ? 'Add a connection' : 'Process and channel detail'}</h2>
                         <button type="button" onClick={() => setRoutingDialog(null)}>Close</button></div>
                     {routingDialog.kind === 'add' ? <QuickRouting routingCapabilities={routingCapabilities} sourceGroups={patchbayGroups.sources}
-                        destinationGroups={patchbayGroups.destinations} routes={configuration?.routes || []}
-                        onAddRoutes={addRoutes} resolveEndpointId={savedEndpointId}
+                        destinationGroups={patchbayGroups.destinations} routes={displayedRoutes}
+                        onAddRoutes={addRoutes}
                         isConnectionAllowed={(sourceId, destinationId) => pointAvailable(sourceId) && pointAvailable(destinationId) &&
                             bridgeConnectionAllowed(sourceId, destinationId)}
                         preferredGroupIds={routingDialog.groupIds || []}

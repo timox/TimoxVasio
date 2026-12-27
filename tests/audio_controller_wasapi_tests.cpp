@@ -211,7 +211,9 @@ void RecordingFileClosesOnStop(const std::wstring& path) {
     struct RemoveWav {const std::filesystem::path& path; ~RemoveWav(){std::error_code error;std::filesystem::remove(path,error);}} cleanup{wav};
     auto native=std::make_shared<NativeState>();
     VasioClientManager clients;
-    AudioController controller(clients,path,path+L".profiles",{},[native]{return std::make_unique<Backend>(native);});
+    // Same standalone catalog as the SDK proof engine. The recording uses the real software clock.
+    AudioController controller(clients,path,path+L".profiles",[]{return std::make_unique<PhysicalAsioHost>();},
+        [native]{return std::make_unique<Backend>(native);});
     Require(controller.Start(),"recording controller startup");
     AudioControllerConfiguration config;
     config.clockSource=AudioClockSource::Software;
@@ -221,7 +223,8 @@ void RecordingFileClosesOnStop(const std::wstring& path) {
     const std::string left="wasapi:sink:output:1",right="wasapi:sink:output:2";
     config.routes={{"tone-left","test-signal:source",left,0,false},
                    {"tone-right","test-signal:source",right,0,false}};
-    Require(controller.ApplyConfiguration(config).success,"recording graph configuration rejected");
+    const auto recording=controller.ApplyConfiguration(config);
+    if(!recording.success)throw std::runtime_error("recording graph configuration rejected: "+recording.error);
     Require(controller.StartTestSignal().success,"test tone failed to start");
     Require(controller.StartRecording(left,right,wav.u8string()).success,"recording failed to start");
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -331,7 +334,7 @@ void Transactions(const std::wstring& path){
     controller.Stop();Require(!native->wrongThread,"native ownership escaped worker");
 }
 
-struct ClockTrace { unsigned starts=0;std::vector<std::uint32_t> inputs,outputs; };
+struct ClockTrace { unsigned starts=0,stops=0;std::vector<std::uint32_t> inputs,outputs; };
 class Clock final:public AudioClockHost {
 public:
     bool present;
@@ -353,7 +356,7 @@ public:
                AudioClockProcessCallback,void*,std::string&)override{
         if(trace_){++trace_->starts;trace_->inputs=inputs;trace_->outputs=outputs;}return true;
     }
-    void stop()noexcept override{}
+    void stop()noexcept override{if(trace_)++trace_->stops;}
     void close()noexcept override{}
 private:AudioClockCapabilities caps;std::shared_ptr<ClockTrace> trace_;
 };
@@ -413,11 +416,13 @@ void DormantNativePhysicalReservations(const std::wstring& path) {
         {"bad-suffix","native:windows:input:1","physical:fake:output:2x",0,false},
         {"bad-native","native:windows:input:3","physical:fake:output:2",0,false},
         {"bad-direction","native:windows:output:1","physical:fake:input:1",0,false}};
-    Require(controller.ApplyConfiguration(config,std::nullopt,false,false,false).success,"dormant native physical setup");
-    Require(trace->inputs==std::vector<std::uint32_t>{2} && trace->outputs==std::vector<std::uint32_t>{3},
-        "dormant native routes did not reserve sparse global channels");
+    const auto setup=controller.ApplyConfiguration(config,std::nullopt,false,false,false);
+    if(!setup.success)throw std::runtime_error("dormant native physical setup: "+setup.error);
+    Require(trace->inputs==std::vector<std::uint32_t>{0,1,2,3} && trace->outputs==trace->inputs,
+        "ASIO master must open all ports before the first active route");
     Require(controller.Snapshot().routes.empty(),"unavailable native routes activated");
-    const auto starts=trace->starts;
+    const auto starts=trace->starts,stops=trace->stops;
+    Require(starts==1,"expected one ASIO stream at startup");
     config.routes[0].gainDb=-12;config.routes[0].mute=false;
     Require(controller.ApplyConfiguration(config).success && trace->starts==starts,
         "compatible dormant route edit reopened master");
@@ -425,12 +430,18 @@ void DormantNativePhysicalReservations(const std::wstring& path) {
     Require(snapshot.configuredRoutes[0].gainDb==-12 && !snapshot.configuredRoutes[0].mute,
         "reservation changed desired gain or mute");
     config.routes.push_back({"extra","native:windows:input:1","physical:fake:output:2",0,false});
-    Require(controller.ApplyConfiguration(config).success && trace->starts==starts+1 &&
-        trace->outputs==std::vector<std::uint32_t>({1,3}),"new dormant reservation bypassed host restart");
-    const auto expanded=trace->starts;
-    config.routes.pop_back();
-    Require(controller.ApplyConfiguration(config).success && trace->starts==expanded,
-        "reserved superset was not reusable");
+    Require(controller.ApplyConfiguration(config).success && trace->starts==starts,
+        "dormant route restarted ASIO");
+    config.routes.push_back({"left","physical:fake:input:1","physical:fake:output:1",0,false});
+    Require(controller.ApplyConfiguration(config).success && controller.Snapshot().routes.size()==1,
+        "first cable was not applied");
+    config.routes.push_back({"right","physical:fake:input:2","physical:fake:output:2",0,false});
+    Require(controller.ApplyConfiguration(config).success && trace->starts==starts &&
+        controller.Snapshot().routes.size()==2,"first stereo connection restarted ASIO or was not applied");
+    config.routes.clear();
+    Require(controller.ApplyConfiguration(config).success && trace->starts==starts &&
+        trace->stops==stops && controller.Snapshot().routes.empty() && controller.Snapshot().state=="running",
+        "adding or removing cables interrupted ASIO");
     controller.Stop();
 }
 
@@ -587,6 +598,12 @@ int main(int argc,char** argv){
         }catch(const std::exception& e){std::cerr<<e.what()<<'\n';DeleteFileW(path.c_str());return 1;}
     }
     try{
+        if(argc>1 && std::string(argv[1])=="--live-routing") {
+            DormantNativePhysicalReservations(path);
+            DeleteFileW(path.c_str());DeleteFileW((path+L".profiles").c_str());
+            std::cout<<"ASIO live routing passed without stopping or restarting the master\n";
+            return 0;
+        }
         RecordingFileClosesOnStop(path);
         if(argc<=1 || std::string(argv[1])!="--recording-probe") {
             DeleteFileW(path.c_str());

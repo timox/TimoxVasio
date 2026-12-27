@@ -658,24 +658,24 @@ test('a focused cable opens its menu and supports keyboard muting and reconnecti
 
 test('a selected source connects to a compatible destination and existing links are visible', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    const onToggleRoute = jest.fn();
+    const onAddRoutes = jest.fn();
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
     try {
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups}
-            destinationGroups={destinationGroups} routes={[{ id: 'one', sourceEndpointId: sourceGroups[0].endpoints[0].id, destinationEndpointId: destinationGroups[0].endpoints[0].id }, { id: 'two', sourceEndpointId: sourceGroups[1].endpoints[0].id, destinationEndpointId: destinationGroups[1].endpoints[0].id }]} onToggleRoute={onToggleRoute} />));
+            destinationGroups={destinationGroups} routes={[{ id: 'one', sourceEndpointId: sourceGroups[0].endpoints[0].id, destinationEndpointId: destinationGroups[0].endpoints[0].id }, { id: 'two', sourceEndpointId: sourceGroups[1].endpoints[0].id, destinationEndpointId: destinationGroups[1].endpoints[0].id }]} onAddRoutes={onAddRoutes} />));
         expect(within(getByRole(container, 'region', { name: 'Graphical connections' })).queryAllByRole('button').filter(port => port.hasAttribute('data-port-id'))).toHaveLength(4);
         await act(async () => Simulate.click(within(getByRole(container, 'group', { name: 'Routing graph controls' })).getByRole('button', { name: 'Expand all' })));
         expect(container.textContent).toContain('AudioApp.exe');
         expect(within(getByRole(container, 'region', { name: 'Graphical connections' })).queryAllByRole('button').filter(port => port.hasAttribute('data-port-id'))).toHaveLength(4);
         await act(async () => Simulate.click(container.querySelector('[data-port-id="virtual:TimoxVasio:42:output:1"]')));
         await act(async () => Simulate.click(container.querySelector('[data-port-id="physical:device:output:1"]')));
-        expect(onToggleRoute).toHaveBeenCalledWith('virtual:TimoxVasio:42:output:1', 'physical:device:output:1');
+        expect(onAddRoutes).toHaveBeenCalledWith([{ sourceEndpointId: 'virtual:TimoxVasio:42:output:1', destinationEndpointId: 'physical:device:output:1' }]);
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups}
             destinationGroups={destinationGroups} routes={[{ id: 'route-1',
                 sourceEndpointId: 'virtual:TimoxVasio:42:output:1',
-                destinationEndpointId: 'physical:device:output:1' }]} onToggleRoute={onToggleRoute} />));
+                destinationEndpointId: 'physical:device:output:1' }]} onAddRoutes={onAddRoutes} />));
         expect(container.querySelector('[data-port-id="physical:device:output:1"]').getAttribute('aria-label')).toContain('connected');
     } finally {
         await act(async () => root.unmount());
@@ -685,18 +685,18 @@ test('a selected source connects to a compatible destination and existing links 
 
 test('a physical input connects to a physical output for direct monitoring', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    const onToggleRoute = jest.fn();
+    const onAddRoutes = jest.fn();
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
     try {
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups}
-            destinationGroups={destinationGroups} routes={[{ id: 'one', sourceEndpointId: sourceGroups[0].endpoints[0].id, destinationEndpointId: destinationGroups[0].endpoints[0].id }, { id: 'two', sourceEndpointId: sourceGroups[1].endpoints[0].id, destinationEndpointId: destinationGroups[1].endpoints[0].id }]} onToggleRoute={onToggleRoute} />));
+            destinationGroups={destinationGroups} routes={[{ id: 'one', sourceEndpointId: sourceGroups[0].endpoints[0].id, destinationEndpointId: destinationGroups[0].endpoints[0].id }, { id: 'two', sourceEndpointId: sourceGroups[1].endpoints[0].id, destinationEndpointId: destinationGroups[1].endpoints[0].id }]} onAddRoutes={onAddRoutes} />));
         await act(async () => Simulate.click(within(getByRole(container, 'group', { name: 'Routing graph controls' })).getByRole('button', { name: 'Expand all' })));
         await act(async () => Simulate.click(container.querySelector('[data-port-id="physical:device:input:1"]')));
         expect(container.querySelector('[data-port-id="physical:device:output:1"]').disabled).toBe(false);
         await act(async () => Simulate.click(container.querySelector('[data-port-id="physical:device:output:1"]')));
-        expect(onToggleRoute).toHaveBeenCalledWith('physical:device:input:1', 'physical:device:output:1');
+        expect(onAddRoutes).toHaveBeenCalledWith([{ sourceEndpointId: 'physical:device:input:1', destinationEndpointId: 'physical:device:output:1' }]);
     } finally {
         await act(async () => root.unmount());
         container.remove();
@@ -705,13 +705,13 @@ test('a physical input connects to a physical output for direct monitoring', asy
 
 test('ports expose native graph handles and click routing remains available', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    const onToggleRoute = jest.fn();
+    const onAddRoutes = jest.fn();
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
     try {
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups}
-            destinationGroups={destinationGroups} routes={[{ id: 'one', sourceEndpointId: sourceGroups[0].endpoints[0].id, destinationEndpointId: destinationGroups[0].endpoints[0].id }, { id: 'two', sourceEndpointId: sourceGroups[1].endpoints[0].id, destinationEndpointId: destinationGroups[1].endpoints[0].id }]} onToggleRoute={onToggleRoute} />));
+            destinationGroups={destinationGroups} routes={[{ id: 'one', sourceEndpointId: sourceGroups[0].endpoints[0].id, destinationEndpointId: destinationGroups[0].endpoints[0].id }, { id: 'two', sourceEndpointId: sourceGroups[1].endpoints[0].id, destinationEndpointId: destinationGroups[1].endpoints[0].id }]} onAddRoutes={onAddRoutes} />));
         await act(async () => Simulate.click(within(getByRole(container, 'group', { name: 'Routing graph controls' })).getByRole('button', { name: 'Expand all' })));
         const source = container.querySelector('[data-port-id="virtual:TimoxVasio:42:output:1"]');
         const destination = container.querySelector('[data-port-id="physical:device:output:1"]');
@@ -720,8 +720,8 @@ test('ports expose native graph handles and click routing remains available', as
         expect(destination.querySelector('[data-handlepos="left"]')).not.toBeNull();
         await act(async () => Simulate.click(source));
         await act(async () => Simulate.click(destination));
-        expect(onToggleRoute).toHaveBeenCalledTimes(1);
-        expect(onToggleRoute).toHaveBeenCalledWith(source.dataset.portId, destination.dataset.portId);
+        expect(onAddRoutes).toHaveBeenCalledTimes(1);
+        expect(onAddRoutes).toHaveBeenCalledWith([{ sourceEndpointId: source.dataset.portId, destinationEndpointId: destination.dataset.portId }]);
     } finally {
         await act(async () => root.unmount());
         container.remove();
@@ -1047,25 +1047,25 @@ const pointsFor = (unavailable = []) => [...sourceGroups, ...destinationGroups].
 
 test('an unavailable connection point is never a drop target', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    const onToggleRoute = jest.fn();
+    const onAddRoutes = jest.fn();
     const container = document.body.appendChild(document.createElement('div'));
     const root = createRoot(container);
     const routes = [{ id: 'one', sourceEndpointId: sourceGroups[0].endpoints[0].id, destinationEndpointId: destinationGroups[0].endpoints[0].id },
         { id: 'two', sourceEndpointId: sourceGroups[1].endpoints[0].id, destinationEndpointId: destinationGroups[1].endpoints[0].id }];
     try {
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups} destinationGroups={destinationGroups}
-            routes={routes} onToggleRoute={onToggleRoute} connectionPoints={pointsFor(['virtual:TimoxVasio:42:input:1'])} />));
+            routes={routes} onAddRoutes={onAddRoutes} connectionPoints={pointsFor(['virtual:TimoxVasio:42:input:1'])} />));
         await act(async () => Simulate.click(container.querySelector('[data-port-id="physical:device:input:1"]')));
         const unavailable = container.querySelector('[data-port-id="virtual:TimoxVasio:42:input:1"]');
         expect(unavailable.disabled).toBe(true);
         await act(async () => Simulate.click(unavailable));
-        expect(onToggleRoute).not.toHaveBeenCalled();
+        expect(onAddRoutes).not.toHaveBeenCalled();
     } finally { await act(async () => root.unmount()); container.remove(); }
 });
 
 test('an available point that already carries a connection stays a drop target', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    const onToggleRoute = jest.fn();
+    const onAddRoutes = jest.fn();
     const container = document.body.appendChild(document.createElement('div'));
     const root = createRoot(container);
     const routes = [{ id: 'one', sourceEndpointId: sourceGroups[0].endpoints[0].id, destinationEndpointId: destinationGroups[0].endpoints[0].id },
@@ -1073,12 +1073,12 @@ test('an available point that already carries a connection stays a drop target',
     const points = pointsFor().map(point => point.endpointId === 'virtual:TimoxVasio:42:input:1' ? { ...point, routeIds: ['two'] } : point);
     try {
         await act(async () => root.render(<RoutingPatchbay sourceGroups={sourceGroups} destinationGroups={destinationGroups}
-            routes={routes} onToggleRoute={onToggleRoute} connectionPoints={points} />));
+            routes={routes} onAddRoutes={onAddRoutes} connectionPoints={points} />));
         await act(async () => Simulate.click(container.querySelector('[data-port-id="virtual:TimoxVasio:42:output:1"]')));
         const busy = container.querySelector('[data-port-id="virtual:TimoxVasio:42:input:1"]');
         expect(busy.disabled).toBe(false);
         await act(async () => Simulate.click(busy));
-        expect(onToggleRoute).toHaveBeenCalledWith('virtual:TimoxVasio:42:output:1', 'virtual:TimoxVasio:42:input:1');
+        expect(onAddRoutes).toHaveBeenCalledWith([{ sourceEndpointId: 'virtual:TimoxVasio:42:output:1', destinationEndpointId: 'virtual:TimoxVasio:42:input:1' }]);
     } finally { await act(async () => root.unmount()); container.remove(); }
 });
 

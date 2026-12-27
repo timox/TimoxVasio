@@ -1814,3 +1814,31 @@ test('Add a connection proposes only points the engine reports available', async
         expect([...field('Quick route destination').options].map(option => option.value)).not.toContain('interface-1:output');
     });
 });
+
+test('Add a connection recognizes an existing live PID cable and treats a repeated addition as success', async () => {
+    const sourceEndpointId = 'virtual:TimoxVasio:42:output:1';
+    const destinationEndpointId = 'physical:interface-1:output:1';
+    const cable = { id: 'mon-l', sourceEndpointId, destinationEndpointId, gainDb: -3, mute: false };
+    await withClockApp({ ...state, routes: [cable] }, async container => {
+        await act(async () => sectionButton(container, 'Routing').click());
+        await chooseContextAction(graph(container), 'Create a new connection');
+        const dialog = addConnectionDialog();
+        await act(async () => dialog.getByRole('button', { name: 'Mono' }).click());
+        await act(async () => Simulate.change(dialog.getByLabelText('Quick route source'), {
+            target: { value: 'TimoxVasio:42@4200:output' }
+        }));
+        await act(async () => Simulate.change(dialog.getByLabelText('Quick route destination'), {
+            target: { value: 'interface-1:output' }
+        }));
+        expect(dialog.getByRole('status').textContent).toContain('Existing connections');
+        expect(dialog.getByRole('button', { name: /Add routes?/ }).disabled).toBe(true);
+    });
+    await withClockApp(state, async container => {
+        await act(async () => sectionButton(container, 'Routing').click());
+        window.vasio.getState.mockResolvedValue({ ...state, routes: [cable] });
+        await addFromMenu(container, sourceEndpointId, destinationEndpointId);
+        expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
+        expect(container.textContent).toContain('Routing unchanged');
+        expect(container.textContent).not.toContain('Routing change failed');
+    });
+});

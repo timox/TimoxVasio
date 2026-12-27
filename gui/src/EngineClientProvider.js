@@ -151,26 +151,22 @@ export function EngineClientProvider({ applicationProductName, children }) {
         return state;
     }, [readOperationState, recordPerformanceState, updateMeterTopology]);
 
-    // Read a missing part of the state once for an event. A later event invalidates the active read; never replay it.
-    const refreshing = useRef(null);
-    const requestRefresh = useCallback(() => {
-        ++stateEventRevision.current;
-        if (refreshing.current) return;
-        refreshing.current = refreshState()
-            .catch(error => setConnectionError(error.message))
-            .finally(() => {
-                refreshing.current = null;
-            });
-    }, [refreshState]);
-
     useEffect(() => {
         let disposed = false;
-        let disconnectListener;
-        let diagnosticListener;
+        ++connectionGeneration.current;
         if (!engineClient.supports('subscribeEvents')) {
             setConnectionError(`Launch ${applicationProductName} to access the audio engine.`);
             return undefined;
         }
+        // A newer event owns its own snapshot. Never drop it or replay a user operation.
+        const requestRefresh = () => {
+            const generation = connectionGeneration.current;
+            const revision = ++stateEventRevision.current;
+            refreshState().catch(error => {
+                if (!disposed && generation === connectionGeneration.current && revision === stateEventRevision.current)
+                    setConnectionError(error.message);
+            });
+        };
         const unsubscribeEvents = engineClient.subscribeEvents(message => {
             if (['engine.status', 'devices.changed', 'routes.changed', 'engine.error', 'audio.meter', 'audio.correlation', 'audio.testSignal.changed', 'audio.recording.changed', 'audio.stereoPairs.changed', 'supervision.observations', 'client.routing.changed', 'audio.performance', 'routes.contested'].includes(message.event))
                 setApiEvents(current => [...current, { time: new Date().toISOString(), event: message.event, payload: message.payload }].slice(-500));
@@ -248,53 +244,35 @@ export function EngineClientProvider({ applicationProductName, children }) {
                     message.payload.correlation == null ? current : [...current, message.payload.correlation].slice(-40));
             }
         });
-        const connect = async () => {
-            try {
-                await refreshState();
-                if (disposed) return;
-                if (engineClient.pwarModuleInstalled) engineClient.getPwarClient().then(response => {
-                    if (!disposed && response.status >= 200 && response.status < 300) setPwarClient(response.body.client);
-                }).catch(() => {});
-                setConnectionError('');
-                disconnectListener = engineClient.onEngineConnection(status => {
-                    const generation = ++connectionGeneration.current;
-                    if (!status.connected) {
-                        metersRef.current = {}; setMeters({}); deviceTopologyRef.current = null;
-                        setConnectionError(status.error || 'The VASIO engine is stopped');
-                    }
-                    else refreshState().then(() => {
-                        if (!disposed && generation === connectionGeneration.current) setConnectionError('');
-                    }).catch(error => {
-                        if (!disposed && generation === connectionGeneration.current) setConnectionError(error.message);
-                    });
-                });
-                diagnosticListener = engineClient.onEngineDiagnostic(message => {
-                    setNotice(message);
-                    setApiEvents(current => [...current, { time: new Date().toISOString(), event: 'engine.diagnostic', payload: { message } }].slice(-500));
-                });
-                const unsubscribeDisconnect = engineClient.onDisconnect(() => {
-                    ++connectionGeneration.current;
-                    if (!disposed) {
-                        metersRef.current = {}; setMeters({}); deviceTopologyRef.current = null;
-                        setConnectionError('API connection lost');
-                    }
-                });
-                disconnectListener = (() => {
-                    const removeEngineListener = disconnectListener;
-                    return () => { removeEngineListener(); unsubscribeDisconnect(); };
-                })();
-            } catch (error) {
-                if (!disposed) setConnectionError(error.message);
+        const disconnectListener = engineClient.onEngineConnection(status => {
+            ++connectionGeneration.current;
+            if (status.connected) requestRefresh();
+            else {
+                metersRef.current = {}; setMeters({}); deviceTopologyRef.current = null;
+                setConnectionError(status.error || 'The VASIO engine is stopped');
             }
-        };
-        connect();
+        });
+        const diagnosticListener = engineClient.onEngineDiagnostic(message => {
+            setNotice(message);
+            setApiEvents(current => [...current, { time: new Date().toISOString(), event: 'engine.diagnostic', payload: { message } }].slice(-500));
+        });
+        const unsubscribeDisconnect = engineClient.onDisconnect(() => {
+            ++connectionGeneration.current;
+            metersRef.current = {}; setMeters({}); deviceTopologyRef.current = null;
+            setConnectionError('API connection lost');
+        });
+        requestRefresh();
+        if (engineClient.pwarModuleInstalled) engineClient.getPwarClient().then(response => {
+            if (!disposed && response.status >= 200 && response.status < 300) setPwarClient(response.body.client);
+        }).catch(() => {});
         return () => {
             disposed = true;
             unsubscribeEvents();
-            if (disconnectListener) disconnectListener();
-            if (diagnosticListener) diagnosticListener();
+            disconnectListener();
+            diagnosticListener();
+            unsubscribeDisconnect();
         };
-    }, [applicationProductName, attempt, recordPerformanceState, refreshState, requestRefresh, updateMeterTopology]);
+    }, [applicationProductName, attempt, recordPerformanceState, refreshState, updateMeterTopology]);
 
     const reconnect = () => {
         ++connectionGeneration.current;

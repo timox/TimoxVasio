@@ -19,7 +19,7 @@
 #include <cmath>
 #include <algorithm>
 #include <chrono>
-#include <charconv>
+#include <numeric>
 #include <cstring>
 #include <filesystem>
 #include <stdexcept>
@@ -216,35 +216,6 @@ bool hasAttachedClient(const std::vector<VasioClientSnapshot>& clients) noexcept
     return std::any_of(clients.begin(), clients.end(), [](const VasioClientSnapshot& client) {
         return client.info.driverId == 1 && client.mapping && client.mapping->EngineAttached();
     });
-}
-
-// Reserve only valid desired native/physical pairs, even before native IO exists.
-// These remain dormant graph routes; opening ASIO channels does not activate them.
-// Channel vectors contain global zero-based indices, not compact plane indices.
-void reserveNativePhysicalChannels(const std::vector<AudioRoute>& routes,
-    const std::optional<std::string>& driver,const PhysicalAsioCapabilities& caps,
-    std::vector<std::uint32_t>& inputs,std::vector<std::uint32_t>& outputs) {
-    if(!driver)return;
-    const auto add=[&](const std::string& id,const char* direction,long count,
-                       std::vector<std::uint32_t>& channels) {
-        const auto prefix="physical:"+*driver+":"+direction+":";
-        if(count<=0 || id.compare(0,prefix.size(),prefix)!=0)return;
-        const auto text=id.substr(prefix.size());std::uint32_t channel=0;
-        const auto parsed=std::from_chars(text.data(),text.data()+text.size(),channel);
-        if(parsed.ec!=std::errc{} || parsed.ptr!=text.data()+text.size() || !channel ||
-           channel>static_cast<unsigned long>(count) || text!=std::to_string(channel))return;
-        channels.push_back(channel-1);
-    };
-    for(const auto& route:routes) {
-        if(PersistentRoutes::NativeEndpointType(route.destinationEndpointId)==RoutingEndpointType::NativeDestination)
-            add(route.sourceEndpointId,"input",caps.inputChannels,inputs);
-        if(PersistentRoutes::NativeEndpointType(route.sourceEndpointId)==RoutingEndpointType::NativeSource)
-            add(route.destinationEndpointId,"output",caps.outputChannels,outputs);
-    }
-    for(auto* channels:{&inputs,&outputs}) {
-        std::sort(channels->begin(),channels->end());
-        channels->erase(std::unique(channels->begin(),channels->end()),channels->end());
-    }
 }
 
 void acknowledgePublishedGenerations(const std::vector<VasioClientSnapshot>& clients,
@@ -644,15 +615,13 @@ std::optional<AudioControllerResult> AudioController::ApplyPreparedLive(
     layout.nativeBindings=nativeBindings;
     auto replacement=AudioRoutingRuntime::Create(std::move(layout),error);
     if(!replacement)return AudioControllerResult{false,error};
-    auto requiredInputs=replacement->RoutedPhysicalInputChannels();
-    auto requiredOutputs=replacement->RoutedPhysicalOutputChannels();
-    reserveNativePhysicalChannels(configuration.routes,current.physicalDriverId,
-        current.physicalCapabilities,requiredInputs,requiredOutputs);
+    const auto& requiredInputs=replacement->RoutedPhysicalInputChannels();
+    const auto& requiredOutputs=replacement->RoutedPhysicalOutputChannels();
     if(!std::includes(hostPhysicalInputs_.begin(),hostPhysicalInputs_.end(),
           requiredInputs.begin(),requiredInputs.end()) ||
        !std::includes(hostPhysicalOutputs_.begin(),hostPhysicalOutputs_.end(),
           requiredOutputs.begin(),requiredOutputs.end()))
-        return std::nullopt;
+        return AudioControllerResult{false,"Routing requires channels outside the running audio stream"};
     // All fallible preparation precedes persistence and callback publication.
     auto updated=current;updated.routes=routes;updated.configuredRoutes=configuration.routes;
     updated.configuredWasapiBridges=configuration.wasapiBridges;
@@ -2079,15 +2048,12 @@ AudioControllerResult AudioController::ApplyConfigurationCore(
         return {true, {}};
     }
 
-    auto reservedInputs=runtime_->RoutedPhysicalInputChannels();
-    auto reservedOutputs=runtime_->RoutedPhysicalOutputChannels();
-    reserveNativePhysicalChannels(configuration.routes,configuration.physicalDriverId,
-        capabilities,reservedInputs,reservedOutputs);
-    // A render stream always carries the complete endpoint. New routes need no device restart.
-    if (wasapi) {
-        reservedOutputs.clear();
-        for (long i = 0; i < capabilities.outputChannels; ++i) reservedOutputs.push_back(i);
-    }
+    // ASIO fixes the buffer list at start. Reserve the master's ports once,
+    // just as for WASAPI render, so a cable edit only publishes a new graph.
+    std::vector<std::uint32_t> reservedInputs(software || wasapi ? 0 : capabilities.inputChannels);
+    std::vector<std::uint32_t> reservedOutputs(software ? 0 : capabilities.outputChannels);
+    std::iota(reservedInputs.begin(),reservedInputs.end(),0u);
+    std::iota(reservedOutputs.begin(),reservedOutputs.end(),0u);
     AttachMeasurementsOnWorker(*runtime_);
     PublishMetersOnWorker();
     callbackSlot_.Publish(runtime_.get());
