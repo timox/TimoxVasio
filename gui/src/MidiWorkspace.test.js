@@ -1509,21 +1509,30 @@ test('new Mixxx Peer bypasses audio sync without leaving a virtual binding', asy
     } finally { await view.unmount(); }
 });
 
-test('Mixxx Peer refuses a busy group and names the conflicting cable without writing', async () => {
+test('Mixxx Peer keeps the draft on engine rejection and prevents concurrent deletion', async () => {
     const destination = 'midi:port:1:timox-bridge';
     const state = document_({ virtualPorts: [], routes: [
         { id: 'phase', source: 'midi:clock:link-mixxx', destination, messages: ['ordinaryControlChange'] },
         { id: 'ticks', source: 'midi:clock:link', destination, messages: ['clock'] }
     ] }, { linkClock: { enabled: true, running: true, bpm: 155 } });
     const api = fakeApi(state);
+    let reject;
+    api.replaceMidiConfiguration.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
     const view = await mount(api);
     try {
         await openClockView(view);
         await choose(view.container.querySelector('[data-flow-edge="route:phase"]'), 'Connection properties…');
         const dialog = within(document.querySelector('[role="dialog"]'));
         await act(async () => dialog.getByRole('checkbox', { name: 'Mixxx Link Peer' }).click());
-        expect(dialog.getByRole('alert').textContent).toContain('Link clock → TimoxVasio');
+        await act(async () => dialogButton('Save').click());
         expect(dialogButton('Save').disabled).toBe(true);
-        expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
+        expect(dialogButton('Delete connection').disabled).toBe(true);
+        expect(api.replaceMidiConfiguration.mock.calls[0][0].routes[1]).toEqual(state.configuration.routes[1]);
+        const message = 'Mixxx Link Peer conflicts with route ticks';
+        await act(async () => reject(new Error(message)));
+        expect(dialog.getByRole('alert').textContent).toBe(message);
+        expect(dialog.getByRole('checkbox', { name: 'Mixxx Link Peer' }).checked).toBe(true);
+        expect(dialogButton('Save').disabled).toBe(false);
+        expect(api.replaceMidiConfiguration).toHaveBeenCalledTimes(1);
     } finally { await view.unmount(); }
 });

@@ -190,9 +190,6 @@ function RouteDialog({ configuration, portLabel, busy, error, addRestart, suppor
     });
     const transposeValid = Number.isInteger(Number(transpose)) && Math.abs(Number(transpose)) <= 127;
     const group = actualPort(configuration.bridge, route.destination);
-    const conflicts = mixxxPeer && enabled ? configuration.routes.filter(other =>
-        other.enabled !== false && other.id !== route.id && (other.source === LINK_MIXXX_PORT ||
-            actualPort(configuration.bridge, other.source) === group || actualPort(configuration.bridge, other.destination) === group)) : [];
     const valid = mixxxPeer || (channels.size > 0 && messages.size > 0 && transposeValid && (!restart || (validInterval && transportAllowed)));
     const save = () => {
         if (mixxxPeer) return onSave({ ...route, enabled, mixxxPeer });
@@ -222,10 +219,6 @@ function RouteDialog({ configuration, portLabel, busy, error, addRestart, suppor
         {mixxxPeer ? <>
             <p>Direct connection to {portLabel(group)}.
                 TimoxVasio sends tempo and phase on channel 16. Mixxx replies on channel 15.</p>
-            {conflicts.length > 0 && <div role="alert">
-                Mixxx needs this group exclusively. Disconnect the following routes first.
-                <ul>{conflicts.map(item => <li key={item.id}>{portLabel(item.source)} → {portLabel(item.destination)}</li>)}</ul>
-            </div>}
         </> : <>
         {supportsRouteActions ? <label className="field">Filter action
             <select value={deny ? 'deny' : 'allow'} onChange={event => setDeny(event.target.value === 'deny')}>
@@ -294,9 +287,9 @@ function RouteDialog({ configuration, portLabel, busy, error, addRestart, suppor
         {error && <p role="alert" className="midi-dialog-error">{error}</p>}
         {!valid && <p className="midi-dialog-error">Select at least one channel and one message type. Transpose must be between −127 and 127 semitones.</p>}
         <div className="dialog-actions">
-            {onDelete && <button type="button" className="danger" onClick={onDelete}>Delete connection</button>}
+            {onDelete && <button type="button" className="danger" disabled={busy} onClick={onDelete}>Delete connection</button>}
             <button type="button" onClick={onClose}>Cancel</button>
-            <button type="button" className="primary" disabled={!valid || busy || conflicts.length > 0} onClick={save}>Save</button>
+            <button type="button" className="primary" disabled={!valid || busy} onClick={save}>Save</button>
         </div>
     </Modal>;
 }
@@ -1513,7 +1506,8 @@ function MidiGraph({ traktorClients, active, onSession, onMonitoring, api = getM
             onClose={() => setDialog(null)}
             onDelete={dialog.draft ? null : () => { setDialog(null); apply(withoutRoute(configuration, dialog.route.id)); }}
             onSave={async route => {
-                if (await apply(withUpdatedRoute(dialog.draft || configuration, route))) setDialog(null);
+                if (await apply(withUpdatedRoute(dialog.draft || configuration, route)))
+                    setDialog(current => current === dialog ? null : current);
             }} />}
         {dialog?.kind === 'tempo' && <TempoDialog bpm={engineClock?.bpm} onClose={() => setDialog(null)}
             onSave={bpm => { setDialog(null); setClock({ bpm }); }} />}
