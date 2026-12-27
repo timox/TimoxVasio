@@ -26,3 +26,7 @@ Base `b1a446d8ef867c2256f69ef71c8a691fbecf11b3`. Inspected the first-party C++ e
 | `gui/src/route-groups.js`, `src/wasapi_device_enumerator.cpp`, `gui/src/patchbay-layout.js` | Display placeholders for disconnected endpoints / missing device labels and explicit cosmetic defaults. Must not be used to route audio or report an invalid observation as valid. |
 
 No Windows compilation, physical ASIO validation or dropout measurement was performed in this environment. Linux C++ SDK loopback test and Electron API tests ran; React and native controller tests require CI. Both projects must be reviewed together: SCMixer #256 and TimoxVasio #164.
+
+## Mandatory upstream references (2026-12-27)
+
+The user prohibits reimplementing functionality that already exists. Every audio change must first examine existing SCMixer/TimoxVasio code and relevant upstream free/open-source audio implementations (ALSA, PulseAudio, PipeWire, Mixxx and specialized DSP libraries as applicable). Record project, tag/SHA, file/symbol, observed behavior and reuse decision. Incompatibility requires an explicit user decision, not a second implementation. See `AGENTS.md`; applies jointly to PRs SCMixer #256 and TimoxVasio #164. This documentation commit does not change audio behavior.
