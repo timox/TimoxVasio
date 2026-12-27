@@ -1,6 +1,9 @@
 #include <nlohmann/json.hpp>
 #include "midi_virtual_shutdown.h"
 #include "midi_link_transport.h"
+#ifdef TIMOX_TEST_MIDI_LINK
+#include "../src/midi_link_lead.h"
+#endif
 #include "midi_patchbay.h"
 #include "midi_groups.h"
 
@@ -1308,6 +1311,109 @@ bool testLinkObservers() {
     return true;
 }
 
+MidiPatchbayConfiguration peerConfiguration() {
+    MidiPatchbayConfiguration config;
+    config.routes = {{"peer", "midi:clock:link-mixxx", "midi:port:1:usb-multi"}};
+    config.routes.front().mixxxPeer = true;
+    return config;
+}
+
+// Isolated network only: the real peer publishes transport and tempo.
+// The only MIDI input is the script protocol. Read the other SDK participant
+// through the engine API, so looped-back MIDI cannot satisfy this test.
+bool testMixxxPeerNetwork() {
+    using namespace std::chrono_literals;
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    std::atomic<int> returnedTempo{0}, returnedPlay{-1};
+    int partial = 0;
+    state.afterSend = [&] {
+        const auto word = state.sent.back().second.front();
+        const int cc = (word >> 8) & 127, value = word & 127;
+        if (cc == 20) partial = value;
+        if (cc == 21) partial = partial * 128 + value;
+        if (cc == 22) returnedTempo.store(partial * 128 + value);
+        if (cc == 25) returnedPlay.store(value);
+    };
+    MidiPatchbay bay(std::make_unique<FakeBackend>(state), tempStore("peer-network.json"));
+    CHECK(bay.Start().success);
+    CHECK(bay.Apply(peerConfiguration()).success);
+    const auto port = cookieOf(state, "usb-multi");
+    const auto input = [&](std::uint32_t word) { state.handler(port, &word, 1, 0); };
+    std::string reply;
+    CHECK(bay.LinkRequest(R"({"standalone":true})", reply) == 200);
+    CHECK(nlohmann::json::parse(reply)["peers"] == 0);
+    const auto waitFor = [&](auto condition, bool heartbeat = true) {
+        for (int i = 0; i < 100; ++i) {
+            if (heartbeat && i % 4 == 0) input(0x20BE1E09);
+            std::this_thread::sleep_for(100ms);
+            if (bay.LinkRequest("", reply) == 200 && condition(nlohmann::json::parse(reply))) return true;
+        }
+        return false;
+    };
+    CHECK(waitFor([&](const auto& s) { return s["peers"] == 1 && s["mixxxPeer"]["connected"] == true && returnedTempo.load() > 0; }));
+    input(0x20BE1A00); input(0x20BE1B61); input(0x20BE1C54); input(0x20BE1D01);
+    CHECK(waitFor([](const auto& s) { return s["bpm"] == 125 && s["playing"] == true; }));
+    CHECK(bay.LinkRequest(R"({"bpm":128})", reply) == 200);
+    CHECK(bay.LinkRequest(R"({"playing":false})", reply) == 200);
+    CHECK(waitFor([&](const auto&) { return returnedTempo.load() == 12800 && returnedPlay.load() == 0; }));
+    CHECK(waitFor([](const auto& s) { return s["peers"] == 0 && s["mixxxPeer"]["deck"] == 0; }, false));
+    bay.Stop();
+    return true;
+}
+
+bool testMixxxPeer() {
+    FakeBackend::State state;
+    state.endpoints = endpoints();
+    MidiPatchbay bay(std::make_unique<FakeBackend>(state), tempStore("peer.json"));
+    bay.SetTimeSourcesForTesting(fakeSteadyNs, fakeUnixMs);
+    CHECK(bay.Start().success);
+    auto config = peerConfiguration();
+    MidiPatchbayConfiguration decoded;
+    std::string error, reply;
+    CHECK(midi_patchbay_json::Decode(midi_patchbay_json::Encode(config), decoded, error));
+    CHECK(decoded.routes.front().mixxxPeer);
+    config.routes.push_back({"loop", "midi:port:1:usb-multi", "midi:port:1:usb-synth"});
+    CHECK(!bay.Apply(config).success);
+    config.routes.pop_back();
+    config.routes.front().destinationPortId = "midi:port:1:usb-synth";
+    CHECK(!bay.Apply(config).success);
+    CHECK(bay.Apply(decoded).success);
+    const auto port = cookieOf(state, "usb-multi");
+    const auto input = [&](std::uint32_t word) { state.handler(port, &word, 1, 0); };
+    const auto tick = [&] { gSteadyNs += 40'000'000; bay.PumpClock(gSteadyNs); };
+    input(0x21BE1E09); // wrong group
+    input(0x20BF1901); // reflected transport
+    tick();
+    CHECK(state.sent.empty());
+    input(0x20BE1E09); // deck 1, Start Stop Sync
+    tick();
+    CHECK(state.sent.size() == 6);
+    input(0x20BE1A00); input(0x20BE1B61); input(0x20BE1C54); // 125.00
+    input(0x20BE1D01);
+    tick();
+    CHECK(state.sent.size() == 12);
+    const auto expected = mixxxLinkFrame(125, 0);
+    for (int i = 0; i < 3; ++i) CHECK(state.sent[6+i].second[0] == expected[i]);
+    CHECK(state.sent.back().second[0] == 0x20BF1901);
+    for (int i = 6; i < 12; ++i) input(state.sent[i].second[0]);
+    input(0x20BE1A00); input(0x20BE1C00); // partial command
+    tick();
+    CHECK(state.sent.size() == 18 && state.sent[13].second[0] == expected[1]);
+    input(0x20BE1E00);
+    tick();
+    CHECK(state.sent.size() == 18);
+    input(0x20BE1E02);
+    tick();
+    CHECK(state.sent.back().second[0] == 0x20BF1902);
+    gSteadyNs += 1'500'000'000;
+    tick();
+    CHECK(state.sent.size() == 24);
+    CHECK(bay.LinkRequest("", reply) == 200);
+    CHECK(nlohmann::json::parse(reply)["mixxxPeer"]["deck"] == 0);
+    return true;
+}
+
 bool testStandaloneLink() {
     FakeBackend::State state;
     state.endpoints = endpoints();
@@ -2216,6 +2322,7 @@ bool testPatternWorker() {
 
 int main(int argc, char** argv) {
 #ifdef TIMOX_TEST_MIDI_LINK
+    if (argc == 2 && std::string(argv[1]) == "--mixxx-peer") return testMixxxPeerNetwork() ? 0 : 1;
     if (argc == 2 && std::string(argv[1]) == "--link-observers") return testLinkObservers() ? 0 : 1;
 #endif
 #ifdef TIMOX_FANOUT_TEST
@@ -2255,6 +2362,7 @@ int main(int argc, char** argv) {
 #ifdef TIMOX_TEST_MIDI_LINK
     ok &= testMixxxClock("mixxx-sync");
     ok &= testMixxxClock("mixxx-sync", false, true);
+    ok &= testMixxxPeer();
     ok &= testStandaloneLink();
     ok &= testLinkMixxxAudioSync();
     ok &= testLinkLead();

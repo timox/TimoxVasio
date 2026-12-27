@@ -19,7 +19,7 @@ struct MidiLinkBridge {
     std::string lastTransport;
 };
 
-// The engine's only Link participant, shared by its clocks and retained while one uses it.
+// One SDK participant. The engine clocks share one and a delegated deck owns another.
 struct MidiLinkSession {
     MidiLinkSession(double bpm, bool discoverPeers, const std::shared_ptr<std::atomic<bool>>& activity)
         : link(bpm) {

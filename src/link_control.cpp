@@ -1,5 +1,6 @@
 #include "midi_link_session.h"
 #include "link_control.h"
+#include "mixxx_link_peer.h"
 #include <nlohmann/json.hpp>
 
 using Json = nlohmann::json;
@@ -18,7 +19,7 @@ void LinkControl::resume(double bpm, bool playing) {
 
 int LinkControl::request(const std::string& body, std::string& response,
                          std::shared_ptr<MidiLinkSession> routed, bool sync,
-                         const std::string& publisher, bool discover) {
+                         const std::string& publisher, bool discover, const MixxxLinkPeer* peer) {
     const auto fail = [&](int status, const char* message) {
         response = Json{{"code", status == 400 ? "INVALID_REQUEST" : "LINK_UNAVAILABLE"},
                         {"message", message}}.dump();
@@ -55,6 +56,10 @@ int LinkControl::request(const std::string& body, std::string& response,
         const auto session = standalone ? standalone : routed;
         Json result{{"enabled", bool(session)}, {"standalone", bool(standalone)},
                     {"routed", bool(routed)}, {"publisher", publisher}};
+        if (peer) {
+            result["mixxxPeer"] = {{"port", peer->port}, {"deck", peer->deck},
+                {"transport", peer->transport}, {"connected", peer->connected()}};
+        }
         if (session) {
             auto& link = session->link;
             const auto state = link.captureAppSessionState();

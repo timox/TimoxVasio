@@ -91,3 +91,12 @@ test('declaring direct Link suspends default transport checks and only warns for
         .toMatchObject({ label: 'Stop', missing: true });
     expect(model([], { directLink }).rows).toEqual([]);
 });
+
+test('delegated Mixxx needs the script even when other Link peers exist', () => {
+    const peer = { ...link, source: LINK_MIXXX_PORT, messages: ['ordinaryControlChange'], mixxxPeer: true };
+    const linkOut = { enabled: true, running: true, peers: 2 };
+    expect(model([peer], { linkOut }).rows[0].issue).toBe('Waiting for Mixette Link Peer');
+    expect(model([peer], { linkOut: { ...linkOut, mixxxDeck: 1 } }).rows[0]).toMatchObject({
+        issue: '', group: 'CC', label: 'CC 20–25 → · ← 26–30'
+    });
+});

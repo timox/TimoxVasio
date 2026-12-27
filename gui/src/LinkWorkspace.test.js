@@ -34,6 +34,9 @@ test('standalone controls work with MIDI stopped and use SDK phase even after St
         await click('Stop');
         expect(api.setLink).toHaveBeenLastCalledWith({ playing: false });
         expect(getByRole(host, 'meter').getAttribute('aria-valuenow')).toBe('2.25');
+        state = { ...state, peers: 1, mixxxPeer: { connected: true, deck: 2, transport: true, port: 'group2' } };
+        await act(async () => jest.advanceTimersByTime(100));
+        expect(host.textContent).toContain('Connected · Deck 2 · Start/Stop shared');
         state = { ...state, publisher: 'link-lead' };
         await act(async () => jest.advanceTimersByTime(100));
         expect(getByRole(host, 'button', { name: 'Start' }).closest('fieldset').disabled).toBe(true);

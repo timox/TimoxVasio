@@ -405,6 +405,16 @@ L’entrée accepte Start (FA), Continue (FB), Clock (F8) et Stop (FC). La publi
 
 Relier **MIDI Clock** du bloc Link au port de la machine, par exemple une TD-3. Choisir **Route clock to device…** et inclure Start et Stop. Sur la machine, sélectionner l’horloge externe USB ou DIN. Retirer toute route F8 parallèle. Les anciennes routes peuvent filtrer le transport. Le démarrage attend la prochaine mesure de quatre temps. Pour une application sans partage du transport, utiliser le menu du bloc Link quand une sortie MIDI Clock est raccordée.
 
+### Mixxx comme participant Link délégué
+
+Dans **MIDI → Clock**, relier **Mixxx · BPM + phase** à un groupe TimoxVasio bidirectionnel libre et choisir **Mixxx Link Peer · bidirectional**. Le câble peut aussi être modifié dans ses propriétés. Utiliser une seule sortie Mixxx directe, sans autre route sur ce groupe, sans Link Lead, Mixxx Link ni Mixxx Sync. Le mode refuse les configurations concurrentes. Les sorties Link vers des appareils MIDI sur d’autres groupes restent utilisables.
+
+Installer `MixetteFollow.js` et `MixettePeer.midi.xml` du [projet k3](https://github.com/timox/k3/tree/main/mixxx_midi_clock). Activer seulement **Mixette Link Peer** sur ce groupe, SYNC désactivé sur la platine choisie. Le canal 16 transporte le tempo, la phase à la noire et le transport (CC 20–25). Le canal 15 transporte les commandes de tempo, le transport facultatif et la présence (CC 26–30). Ne pas câbler de retour supplémentaire.
+
+La vue **Ableton Link** distingue la platine déléguée du participant local. La route `mixxxPeer: true` conserve le participant du moteur. Le script active un deuxième participant à sa présence, retiré à la fermeture ou après 1,5 s de silence. La lecture reste manuelle sauf si `shareTransport` est activé dans le script. Les autres pairs voient un participant supplémentaire, sans garantie de nom. Le réglage du pitch pendant la lecture propose un tempo. Le recalage de la platine ne change pas la phase du réseau.
+
+Sur réseau isolé, `MidiPatchbayTests --mixxx-peer` vérifie la découverte, les deux sens et la perte de présence avec le [SDK Link](https://github.com/Ableton/link/tree/45931b8bd2a7066f1950f2a0beab81a0c51f28fe). Ce test change le tempo et la lecture.
+
 ### Link vers Mixxx
 
 Relier **Mixxx · BPM + phase** au groupe de retour et choisir **Send tempo and phase**. Dans Mixxx, activer **Mixette Link Follow** sur ce groupe. Désactiver SYNC sur la platine suivie et lancer la lecture manuellement. Sans platine leader locale, il faut au moins un autre participant Link. Utiliser une seule direction pour une même platine.

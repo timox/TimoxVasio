@@ -24,6 +24,14 @@ Open **Ableton Link** in the local app sidebar and check **Standalone Link**. Th
 
 Uncheck **Standalone Link** to release local control. Routes and sources using Link keep the session active. Standalone activation lasts for the engine lifetime. Manually stopping or restarting the MIDI module moves the participant between processes and rejoins the session. Phase may be interrupted.
 
+## Delegating one Link participant to Mixxx
+
+In **MIDI → Clock**, connect **Mixxx · BPM + phase** to an unused direct duplex TimoxVasio group and choose **Mixxx Link Peer · bidirectional**. Set `mixxxPeer: true` on this route only. Keep other routes off this group and disable Link Lead, Mixxx Link and Mixxx Sync. Other hardware can still receive Link clock on separate groups.
+
+Install `MixetteFollow.js` and `MixettePeer.midi.xml` from [k3](https://github.com/timox/k3/tree/main/mixxx_midi_clock). Enable only **Mixette Link Peer** on this group with deck SYNC off. Channel 16 carries tempo, beat phase and transport to Mixxx (CC 20–25). Channel 15 carries tempo proposals, optional transport and presence to the engine (CC 26–30). Do not add a return cable.
+
+Check the delegated deck under **Ableton Link**. The engine hosts one additional SDK participant while the script is present, leaving on shutdown or after 1.5 s of silence. Moving pitch during playback proposes tempo. Phase corrections stay local. Playback is manual unless `shareTransport` is enabled. Run `MidiPatchbayTests --mixxx-peer` only on an isolated network as it changes tempo and transport.
+
 ## Monitoring a Link session
 
 Open **MIDI → Link session** to see the tempo and number of other peers reported by the engine. **TimoxVasio · local role** shows whether it follows Link, waits for input or publishes from a source. Link Lead can reassert the source tempo. Opening this view changes no settings.

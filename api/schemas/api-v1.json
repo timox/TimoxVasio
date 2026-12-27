@@ -278,6 +278,11 @@
       "required": ["enabled", "standalone", "routed", "publisher"],
       "properties": {
         "enabled": {"type":"boolean"}, "standalone": {"type":"boolean"}, "routed": {"type":"boolean"},
+        "mixxxPeer": {
+          "type":"object","additionalProperties":false,"required":["port","deck","transport","connected"],
+          "properties":{"port":{"type":"string"},"deck":{"type":"integer","minimum":0,"maximum":4},
+            "transport":{"type":"boolean"},"connected":{"type":"boolean"}}
+        },
         "publisher": {"enum":["", "link-lead", "mixxx-link", "mixxx-sync"]},
         "bpm": {"type":"number"}, "playing": {"type":"boolean"}, "peers": {"type":"integer","minimum":0},
         "phase": {"type":"number","minimum":0,"exclusiveMaximum":4}
@@ -296,6 +301,7 @@
       "description": "Ableton Link to MIDI Clock, independent of the engine clock. Active for Link Lead or a route from midi:clock:link or midi:clock:link-mixxx. Absent when the engine has no Link support.",
       "required": ["enabled", "running", "startPending", "bpm", "peers", "ticks", "transport"],
       "properties": {
+        "mixxxDeck": {"type":"integer","minimum":0,"maximum":4,"description":"Connected delegated Mixxx deck, zero when absent."},
         "standalone": {"type": "boolean"},
         "enabled": {"type": "boolean", "description": "An enabled route uses the Link clock."},
         "running": {"type": "boolean", "description": "The MIDI bridge has a local or remote Link clock."},
@@ -333,7 +339,7 @@
           { "properties": { "destination": { "pattern": "^midi:bridge:" } }, "required": ["destination"] }
         ] },
         "then": { "properties": {
-          "source": { "pattern": "^midi:(bridge:[a-z0-9-]{1,24}|clock:(engine|link))$" },
+          "source": { "pattern": "^midi:(bridge:[a-z0-9-]{1,24}|clock:(engine|link|link-mixxx))$" },
           "destination": { "pattern": "^midi:bridge:[a-z0-9-]{1,24}$" }
         } }
       }],
@@ -345,7 +351,7 @@
         },
         "source": {
           "type": "string",
-          "pattern": "^midi:(bridge:[a-z0-9-]{1,24}|port:([1-9]|1[0-6]):.+|clock:(engine|link))$"
+          "pattern": "^midi:(bridge:[a-z0-9-]{1,24}|port:([1-9]|1[0-6]):.+|clock:(engine|link|link-mixxx))$"
         },
         "destination": {
           "type": "string",
@@ -426,6 +432,10 @@
           "maximum": 127,
           "default": 0,
           "description": "Semitones applied to note numbers; notes moved out of 0..127 are dropped."
+        },
+        "mixxxPeer": {
+          "type":"boolean","default":false,
+          "description":"Reserve one direct duplex Link to Mixxx route. CC 20–25 channel 16 out and CC 26–30 channel 15 in."
         },
         "restartTicks": {
           "type": "integer", "minimum": 1, "maximum": 65535,
@@ -565,7 +575,7 @@
             "engineClock",
             "linkClock"
           ],
-          "description": "engineClock is midi:clock:engine. linkClock covers midi:clock:link-mixxx (CC 20–24, channel 16) and midi:clock:link, Ableton Link converted to MIDI Clock independently of the engine clock. bridge is midi:bridge:<binding id>, an internal representation of the ordinary port identified by endpointId, not a new Windows MIDI endpoint."
+          "description": "engineClock is midi:clock:engine. linkClock covers midi:clock:link-mixxx (channel 16 CC 20–24, plus 25 for a delegated peer) and midi:clock:link, Ableton Link converted to MIDI Clock independently of the engine clock. bridge is midi:bridge:<binding id>, an internal representation of the ordinary port identified by endpointId, not a new Windows MIDI endpoint."
         },
         "endpointId": {
           "type": [

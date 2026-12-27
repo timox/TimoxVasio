@@ -188,6 +188,7 @@ struct MidiClockTrace {
 
 // Ableton Link to MIDI, independent of the engine clock. Enabled by its routes.
 struct MidiLinkClockStatus {
+    int mixxxDeck = 0;
     bool standalone = false;
     bool enabled = false, running = false, startPending = false;
     double bpm = 0;

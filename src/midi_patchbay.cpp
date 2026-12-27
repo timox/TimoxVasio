@@ -1,6 +1,7 @@
 #ifdef TIMOX_MIDI_LINK
 #include "midi_link_session.h"
 #include "midi_link_lead.h"
+#include "mixxx_link_peer.h"
 #endif
 #include "midi_patchbay.h"
 
@@ -111,7 +112,7 @@ bool decodeOptionalNumber(const Json& value, std::optional<std::uint8_t>& result
 
 bool decodeRoute(const Json& item, MidiRoute& route, std::string& error) {
     static const std::set<std::string> allowed{"id", "source", "destination", "enabled",
-        "channels", "messages", "outputChannel", "transpose", "reclock", "action", "restartTicks", "startOnFirstTick", "startOnly"};
+        "channels", "messages", "outputChannel", "transpose", "reclock", "action", "restartTicks", "startOnFirstTick", "startOnly", "mixxxPeer"};
     if (!item.is_object()) { error = "Each MIDI route must be an object"; return false; }
     for (const auto& entry : item.items())
         if (!allowed.count(entry.key())) { error = "Unknown MIDI route field " + entry.key(); return false; }
@@ -154,6 +155,10 @@ bool decodeRoute(const Json& item, MidiRoute& route, std::string& error) {
     }
     if (item.contains("outputChannel") && !decodeOptionalNumber(item["outputChannel"], route.outputChannel, "outputChannel", error))
         return false;
+    if (item.contains("mixxxPeer")) {
+        if (!item["mixxxPeer"].is_boolean()) { error = "mixxxPeer must be a boolean"; return false; }
+        route.mixxxPeer = item["mixxxPeer"].get<bool>();
+    }
     if (item.contains("reclock")) {
         if (!item["reclock"].is_boolean()) { error = "reclock must be a boolean"; return false; }
         route.reclock = item["reclock"].get<bool>();
@@ -199,6 +204,7 @@ Json encodeRoute(const MidiRoute& route) {
         {"channels", encodeMask(route.channelMask)}, {"messages", std::move(messages)},
         {"outputChannel", route.outputChannel ? Json(*route.outputChannel + 1) : Json(nullptr)},
         {"transpose", route.transpose}, {"reclock", route.reclock}};
+    if (route.mixxxPeer) result["mixxxPeer"] = true;
     if (route.restartTicks) result["restartTicks"] = route.restartTicks;
     if (route.startOnly) result["startOnly"] = true;
     if (route.startOnFirstTick) result["startOnFirstTick"] = true;
@@ -660,7 +666,8 @@ struct MidiPatchbay::Runtime : std::enable_shared_from_this<Runtime> {
     std::vector<std::string> routeIds;
     std::vector<std::string> portIds;
 #ifdef TIMOX_MIDI_LINK
-    // One Link participant for the whole engine: two would see each other as peers.
+    std::shared_ptr<MixxxLinkPeer> peer;
+    std::optional<std::size_t> peerInput;
     std::shared_ptr<MidiLinkSession> linkSession;
     std::shared_ptr<MidiLinkLead> lead;
     std::optional<std::size_t> mixxxOutput;
@@ -1054,6 +1061,13 @@ bool MidiPatchbay::Validate(const MidiPatchbayConfiguration& configuration, std:
     }
     for (const auto& route : configuration.routes) {
         if (!MidiRoutingGraph::ValidateRoute(route, error)) return false;
+        if (route.mixxxPeer && (route.sourcePortId != kLinkMixxxPort ||
+                startsWith(route.destinationPortId, kBridgePrefix) || route.deny ||
+                !(route.channelMask & 0x8000) || !(route.messages & midi_ump::OrdinaryControlChange) ||
+                (route.outputChannel && *route.outputChannel != 15))) {
+            error = "Mixxx Link Peer requires direct Link to Mixxx CC on channel 16";
+            return false;
+        }
         constexpr auto required = midi_ump::Clock | midi_ump::Start | midi_ump::Stop;
         if (((route.startOnFirstTick || route.startOnly) && !route.restartTicks) || route.restartTicks > 65535 ||
             (route.restartTicks && (route.AllowedTypes() & required) != required)) {
@@ -1299,6 +1313,25 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
 
     // A route is live only when its source can send and its destination can
     // receive; otherwise it stays configured but inactive.
+    for (const auto& peer : configuration.routes) {
+        if (!peer.enabled || !peer.mixxxPeer) continue;
+        const auto& id = peer.destinationPortId;
+        if (usable(id, false) && !usable(id, true))
+            return {false, "Mixxx Link Peer requires a duplex group"};
+        const auto& mode = configuration.engineClockMode;
+        if (mode == "link-lead" || mode == "mixxx-link" || mode == "mixxx-sync" ||
+                configuration.engineClockSource == id)
+            return {false, "Release the MIDI clock source before enabling Mixxx Link Peer"};
+        for (const auto& binding : configuration.engineClockLearn)
+            if (mode == "midi-learn" && binding.second.portId == id)
+                return {false, "Mixxx Link Peer cannot be the MIDI Learn clock"};
+        for (const auto& other : configuration.routes) {
+            if (&other == &peer || !other.enabled) continue;
+            if (other.sourcePortId == kLinkMixxxPort || ordinaryId(other.sourcePortId) == id ||
+                    ordinaryId(other.destinationPortId) == id)
+                return {false, "Reserve a single Mixxx Link output and a dedicated duplex group"};
+        }
+    }
     auto routes = configuration.routes;
     std::set<std::string> wantedEndpoints;
     for (auto& route : routes) {
@@ -1528,6 +1561,17 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
             try { runtime->linkSession = std::make_shared<MidiLinkSession>(configuration.engineClockBpm, clockThreadEnabled_, activityChanged_); }
             catch (const std::exception& e) { rollback(); return {false, e.what()}; }
         }
+        for (const auto& route : routes) {
+            if (!route.enabled || !route.mixxxPeer) continue;
+            const auto& id = route.destinationPortId;
+            runtime->peerInput = std::find(ports.begin(), ports.end(), id) - ports.begin();
+            if (runtime_ && runtime_->peer && runtime_->peer->port == id)
+                runtime->peer = runtime_->peer;
+            else try {
+                runtime->peer = std::make_shared<MixxxLinkPeer>(id,
+                    runtime->linkSession->link.captureAppSessionState().tempo(), clockThreadEnabled_, activityChanged_);
+            } catch (const std::exception& e) { rollback(); return {false, e.what()}; }
+        }
         if (engineLink) runtime->engineLink = sameClock ? runtime_->engineLink : std::make_shared<MidiLinkTransport>();
         if (linkBridge) runtime->linkBridge = runtime_ && runtime_->linkBridge ? runtime_->linkBridge : std::make_shared<MidiLinkBridge>();
     }
@@ -1576,7 +1620,7 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
         if (!runtime->linkBridge) EmitLinkFinalStop();
         // Keep transport sharing enabled until the previous leader has sent Stop.
         if (runtime->linkSession)
-            runtime->linkSession->link.enableStartStopSync(linkControl_.standalone || runtime->lead || linkBridge || configuration.engineClockMode == "link");
+            runtime->linkSession->link.enableStartStopSync(linkControl_.standalone || runtime->peer || runtime->lead || linkBridge || configuration.engineClockMode == "link");
 #endif
         {
             std::lock_guard<std::mutex> runtimeLock(runtimeMutex_);
@@ -1654,6 +1698,12 @@ void MidiPatchbay::Route(const Runtime& runtime, std::uint64_t cookie, const std
     const std::optional<double> frame = mapping.referenceRunning
         ? std::optional<double>(std::round(card * mapping.nominalRate)) : std::nullopt;
     const double tickTime = sourceCounters->Observe(words, count, eventNs, wall, card, hostNs > 0, frame, mapping.generation);
+#ifdef TIMOX_MIDI_LINK
+    if (mappedGroup && runtime.peerInput == sourceIndex) {
+        runtime.peer->receive(words[0], steady);
+        return; // A dedicated command port never feeds the routing graph.
+    }
+#endif
     if (learningArmed_.load(std::memory_order_relaxed) && sourceIndex < runtime.portIds.size()) {
         std::lock_guard<std::mutex> lock(learnMutex_);
         if (runtime.portIds[sourceIndex] == learningPortId_ && !learningSlot_.empty() && !pendingLearn_)
@@ -1805,8 +1855,8 @@ int MidiPatchbay::LinkRequest(const std::string& body, std::string& response) {
     const auto& mode = configuration_.engineClockMode;
     const bool publishing = runtime_ && (runtime_->lead || mode == "mixxx-sync" || mode == "mixxx-link");
     return linkControl_.request(body, response, runtime_ ? runtime_->linkSession : nullptr,
-        runtime_ && (runtime_->lead || runtime_->linkBridge || mode == "link"),
-        publishing ? mode : "", clockThreadEnabled_);
+        runtime_ && (runtime_->peer || runtime_->lead || runtime_->linkBridge || mode == "link"),
+        publishing ? mode : "", clockThreadEnabled_, runtime_ ? runtime_->peer.get() : nullptr);
 }
 
 void MidiPatchbay::EmitLinkFinalStop() noexcept {
@@ -1858,8 +1908,12 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
         runtime->lead->pump(runtime->linkSession->link, externalClockRunning_.load(), hostNs);
     if (runtime->mixxxOutput && hostNs >= runtime->nextMixxxNs) {
         runtime->nextMixxxNs = hostNs + 40'000'000;
-        auto& session = runtime->linkSession->link;
-        if (linkControl_.standalone || session.numPeers() || (runtime->lead && runtime->lead->active)) {
+        bool changed = false;
+        auto& session = runtime->peer ? runtime->peer->session.link : runtime->linkSession->link;
+        const bool send = runtime->peer ? runtime->peer->pump(hostNs, changed)
+            : linkControl_.standalone || session.numPeers() || (runtime->lead && runtime->lead->active);
+        if (changed) activityChanged_->store(true, std::memory_order_relaxed);
+        if (send) {
             const auto state = session.captureAppSessionState();
             if (state.tempo() >= 20 && state.tempo() <= 300) {
                 activityChanged_->store(true, std::memory_order_relaxed);
@@ -1868,10 +1922,13 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
                 const FrameEvent event{std::round(mapping.CardSeconds(steady) * mapping.nominalRate), mapping.generation};
                 BackendSink sink(*backend_, runtime->targets, steady, unixMs_(), 0, timebase_,
                     runtime->bridgeEnabled && mapping.referenceRunning ? &event : nullptr, &runtime->bridgePorts);
-                for (auto word : mixxxLinkFrame(state.tempo(), state.phaseAtTime(session.clock().micros(), 1))) {
+                const auto emitCC = [&](std::uint32_t word) {
                     sink.measure(*runtime, word, *runtime->mixxxOutput, steadyNs_);
                     runtime->graph->Process(*runtime->mixxxOutput, &word, 1, sink);
-                }
+                };
+                for (auto word : mixxxLinkFrame(state.tempo(), state.phaseAtTime(session.clock().micros(), 1)))
+                    emitCC(word);
+                if (runtime->peer) emitCC(0x20BF1900u | (runtime->peer->transport ? unsigned(state.isPlaying()) : 2u));
             }
         }
     }
@@ -2441,6 +2498,7 @@ MidiPatchbaySnapshot MidiPatchbay::Snapshot(const std::map<std::string, std::uin
         lastExternalTick != 0 && now - lastExternalTick <= kClockTimeoutNs;
 #ifdef TIMOX_MIDI_LINK
     auto& link = snapshot.linkClock.emplace();
+    if (runtime_ && runtime_->peer && runtime_->peer->connected()) link.mixxxDeck = runtime_->peer->deck;
     if (linkControl_.standalone) {
         auto& session = linkControl_.standalone->link;
         link.standalone = true;
