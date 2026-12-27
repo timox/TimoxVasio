@@ -187,6 +187,7 @@ export default function MidiOverview({ onSession, data, busy, onMenu, onClock, o
                         style={{ left: card.x + '%', top: card.y-card.height/2, height: card.height }} onClick={() => choose(id)}>
                         <small>{hub ? card.info : sender ? 'Sends' : 'Receives'}</small>
                         <strong>{label}</strong>
+                        {card.sessionBpm != null && <b>{card.sessionBpm} BPM</b>}
                         {clock?.running && !data.stale && <b>{formatBpm(clock)} BPM</b>}
                         <span>{detail}</span>
                         {summary && <small className="mo-check">{summary}</small>}

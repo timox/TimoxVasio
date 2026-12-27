@@ -1199,7 +1199,7 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
                         {generator && <div>
                             <strong>{clockName} → {engineClock.mode === 'mixxx-link' ? 'Clock out off' : 'Clock out'}</strong>
                             <span>{readError ? 'Last known state' : engineClock.mode === 'mixxx-link' ? 'Link only'
-                                : engineClock.mode === 'link' && !engineClock.linkPeers ? 'Waiting for a Link peer'
+                                : engineClock.mode === 'link' && session.snapshot.peers === 0 ? 'Waiting for a Link peer'
                                 : mixxxClock && engineClock.waitingForReferenceClock ? 'Waiting for ASIO'
                                 : mixxxClock && !engineClock.running ? 'Waiting for Mixxx beats'
                                 : engineClock.waitingForReferenceClock ? 'Waiting for audio'
@@ -1218,8 +1218,8 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
                         <IncomingClocks shared={midi.ports.filter(isTimoxPort).length > 1} inputs={clockInputs} observations={observations} stale={!!readError} paths={paths} />
                     </section>
                     {showClock && <div className="midi-clock-master">
-                        {lead ? 'Link Lead · ' + portLabel(masterPortId) : mixxxClock ? (engineClock.mode === 'mixxx-sync' ? 'Mixxx · Link peers: ' + (engineClock.linkPeers ?? 0) : 'Mixxx · ASIO')
-                            : linkClock ? `${engineClock.mode === 'link' ? 'Ableton Link → MIDI Clock' : `Mixxx (${portLabel(masterPortId)}) → Ableton Link`} · Link peers: ${engineClock.linkPeers ?? 0}`
+                        {lead ? 'Link Lead · ' + portLabel(masterPortId) : mixxxClock ? (engineClock.mode === 'mixxx-sync' ? 'Mixxx · Link peers: ' + (session.snapshot.peers ?? '—') : 'Mixxx · ASIO')
+                            : linkClock ? `${engineClock.mode === 'link' ? 'Ableton Link → MIDI Clock' : `Mixxx (${portLabel(masterPortId)}) → Ableton Link`} · Link peers: ${session.snapshot.peers ?? '—'}`
                             : externalTransport ? `Selected clock input: ${masterPortId ? portLabel(masterPortId) : 'Unknown port'}` : 'Internal clock · manual tempo'}
                         {learnedClock && ' · MIDI Learn'}
                         {engineClock.mode === 'midi-clock' && !clockInputs.some(port => port.id === masterPortId) && ' · waiting for clock ticks'}
@@ -1237,7 +1237,7 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
             portLabel={id => portById.has(id) ? portLabel(id) : id} onOverview={() => setView('overview')} />
         : overview ? <MidiOverview onSession={() => setView('session')}
             data={{ configuration, portById, portLabel, statusById, observations, engineClock, linkOut,
-                masterPortId, referenceClock, expected, directLink, stale: !!readError || unavailable }}
+                session: session.snapshot, masterPortId, referenceClock, expected, directLink, stale: !!readError || unavailable }}
             busy={busy || !midi?.available || !!readError} onMenu={openRuleMenu}
             onClock={event => { menuTrigger.current = event.currentTarget; setDialog({ kind: 'clock-source' }); }}
             onMap={() => setView('map')} onRoutes={() => setDialog({ kind: 'routes' })}

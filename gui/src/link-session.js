@@ -1,10 +1,11 @@
+export const usesLink = mode => ['link', 'link-lead', 'mixxx-link', 'mixxx-sync'].includes(mode);
+
 // A Link peer count is not an inventory. Never associate observed changes
 // with an entry in the user's local role list or with a MIDI port name.
 export function linkSnapshot(engine, link, stale) {
     if (stale) return { state: 'Unavailable' };
     const mode = engine?.mode;
-    const usesSession = ['link', 'link-lead', 'mixxx-link', 'mixxx-sync'].includes(mode);
-    if (!link?.enabled && !usesSession) return { state: link ? 'Inactive' : 'Unavailable' };
+    if (!link?.enabled && !usesLink(mode)) return { state: link ? 'Inactive' : 'Unavailable' };
     const peers = link?.enabled ? link.peers : engine.linkPeers;
     // In mixxx-sync, engineClock.bpm measures the input, not a session reading.
     const tempo = link?.enabled ? link.bpm : ['link', 'mixxx-link'].includes(mode) ? engine.bpm : null;

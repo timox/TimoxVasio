@@ -1,13 +1,15 @@
+import { linkSnapshot } from './link-session';
 import { overviewModel } from './midi-overview';
 import { ENGINE_CLOCK_PORT, LINK_CLOCK_PORT, LINK_MIXXX_PORT } from './midi-model';
 
 const link = { id: 'link', source: LINK_CLOCK_PORT, destination: 'synth', messages: ['clock'] };
 function model(routes, overrides = {}) {
-    return overviewModel({
+    const data = {
         configuration: { routes }, portById: new Map([['synth', { id: 'synth', online: true }]]),
         portLabel: id => id, statusById: Object.fromEntries(routes.map(r => [r.id, { active: true, forwarded: 34 }])),
         linkOut: { enabled: true, running: true, peers: 0 }, ...overrides
-    });
+    };
+    return overviewModel({ ...data, session: linkSnapshot(data.engineClock, data.linkOut, data.stale) });
 }
 
 test('Link checks aggregate all routes before reporting missing transport', () => {
