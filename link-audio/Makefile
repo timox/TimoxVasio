@@ -1,0 +1,13 @@
+LINK ?= /tmp/link
+PIN := $(shell awk '/GIT_TAG/{print $$2}' ../cmake/MidiLink.cmake)
+CPPFLAGS += -I../vendor -I$(LINK)/include -I$(LINK)/modules/asio-standalone/include -DLINK_PLATFORM_UNIX=1 -DLINK_PLATFORM_LINUX=1
+CXXFLAGS += -std=c++17 -O2 -pthread
+LDLIBS += -latomic
+.PHONY: check-sdk
+check-sdk:
+	test "$$(git -C $(LINK) rev-parse HEAD)" = "$(PIN)"
+	test "$$(git -C $(LINK) submodule status modules/asio-standalone | cut -c1)" = " "
+timox-link: relay.cpp audio.h | check-sdk
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -o $@ $$(pkg-config --cflags --libs libpipewire-0.3) $(LDLIBS)
+.DEFAULT_GOAL := timox-link
+probe: probe.cpp | check-sdk
