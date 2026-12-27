@@ -1,0 +1,123 @@
+name: Link Audio clients (transport only)
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [link-audio/**, cmake/MidiLink.cmake, .github/workflows/link-audio-clients.yml]
+  push:
+    branches: [build/link-audio-clients]
+    paths: [link-audio/**, cmake/MidiLink.cmake, .github/workflows/link-audio-clients.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    container: debian:13
+    timeout-minutes: 20
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates git pkg-config libpipewire-0.3-dev
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Build the pinned Link client and package
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$PWD"
+          git rev-parse --show-toplevel
+          git status --short
+          pin=$(awk '/GIT_TAG/{print $2}' cmake/MidiLink.cmake)
+          git clone https://github.com/Ableton/link.git /tmp/link
+          git -C /tmp/link checkout --detach "$pin"
+          git -C /tmp/link submodule update --init modules/asio-standalone
+          ./link-audio/package.sh
+          ./link-audio/timox-link --help
+          mkdir -p build/link-clients
+          cp link-audio/timox-link_*.deb build/link-clients/
+          cp link-audio/DELIVERY.md build/link-clients/README.md
+          sha=$(git rev-parse HEAD)
+          printf 'TimoxVasio=%s\nAbletonLink=%s\nApplicationSync=false\n' "$sha" "$pin" > build/link-clients/SOURCE.txt
+          # Include corresponding sources and the pinned SDK, not a prebuilt historical package.
+          mkdir -p build/link-source
+          git archive HEAD | tar -xf - -C build/link-source
+          cp -a /tmp/link build/link-source/link-sdk
+          tar -czf "build/link-clients/Timox-Link-sources-$sha.tar.gz" -C build/link-source .
+          cd build/link-clients
+          sha256sum ./*.deb ./*.tar.gz README.md SOURCE.txt > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Timox-Link-linux-${{ github.event.pull_request.head.sha || github.sha }}
+          path: build/link-clients/
+          if-no-files-found: error
+
+  linux-install:
+    needs: linux
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:13", "ubuntu:26.04"]
+    container: ${{ matrix.image }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Timox-Link-linux-${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify, install, run and remove the delivered package
+        run: |
+          set -eu
+          sha256sum -c SHA256SUMS.txt
+          apt-get update
+          apt-get install -y --no-install-recommends ./timox-link_*.deb
+          dpkg-deb -x ./timox-link_*.deb extracted
+          cmp extracted/usr/bin/timox-link /usr/bin/timox-link
+          timox-link --help
+          apt-get remove -y timox-link
+          test ! -e /usr/bin/timox-link
+
+  windows:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: gui/package-lock.json
+      - name: Build the existing Windows client and verified Setup
+        env:
+          TIMOX_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          git rev-parse --show-toplevel
+          git status --short
+          ./scripts/build-unified-preview.ps1 -Package -UsePinnedDriver
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Gather the installer and its provenance
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = New-Item -ItemType Directory -Path build/link-clients
+          $version = (Get-Content gui/package.json -Raw | ConvertFrom-Json).version
+          Copy-Item "gui/dist/TimoxVasio-$version-Setup.exe" $out
+          Copy-Item gui/build/release-manifest.json $out
+          Copy-Item link-audio/DELIVERY.md (Join-Path $out README.md)
+          $sha = (git rev-parse HEAD).Trim()
+          [IO.File]::WriteAllText((Join-Path $out SOURCE.txt), "TimoxVasio=$sha`nApplicationSync=false`n")
+          $sums = Get-ChildItem $out -File | Sort-Object Name | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
+          }
+          [IO.File]::WriteAllText((Join-Path $out SHA256SUMS.txt), ($sums -join "`n") + "`n")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Timox-Link-windows-${{ github.event.pull_request.head.sha || github.sha }}
+          path: build/link-clients/
+          if-no-files-found: error
