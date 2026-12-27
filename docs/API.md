@@ -222,7 +222,9 @@ le serveur HTTP/WebSocket. Un programme externe peut donc contrôler le moteur
 tant que cet hôte API a déjà été lancé par Timox VASIO Control ou un
 superviseur; l’API ne peut pas démarrer un processus hôte qui n’existe pas.
 
-La commande `{ "id": "reset-1", "command": "engine.reset" }` rouvre le pilote physique avec la dernière configuration enregistrée, même si le moteur tourne déjà. Elle conserve les connexions et interrompt brièvement le son ; elle n'applique pas les modifications en attente dans l'interface.
+La commande `{ "id": "reset-1", "command": "engine.reset" }` rouvre le pilote physique avec la dernière configuration enregistrée, même si le moteur tourne déjà. Elle conserve les connexions et interrompt brièvement le son ; elle n'applique pas les modifications en attente dans l'interface. Une seule tentative est exécutée : un refus ou un échec est retourné, sans nouvelle tentative automatique.
+
+La commande explicite `{ "id": "diagnose-1", "command": "driver.diagnose" }` diagnostique le pilote ASIO physique configuré. Le payload facultatif `driverId` désigne autrement l’identifiant exact d’un pilote ASIO retourné par `GET /api/v1/drivers`. Elle contrôle l'inscription du pilote, la DLL, les processus qui l'ont chargée et, si le pilote n'est pas déjà ouvert par le moteur, son activation et son initialisation. La réponse `result.steps` est une liste d'étapes `{ "step": "…", "ok": true, "detail": "…" }`. Un succès de la commande ne signifie pas que toutes les étapes sont réussies : lire leur champ `ok`. Si aucun pilote ASIO n'est sélectionné ou si l’identifiant sélectionné est une sortie WASAPI, le diagnostic rapporte l'impossibilité, sans sélectionner un autre pilote.
 
 Un succès est acquitté avec le même identifiant :
 

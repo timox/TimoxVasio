@@ -73,14 +73,19 @@ const withClockApp = async (initialState, check, bridge = {}) => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     window.localStorage.clear();
     let currentState = initialState;
+    const listeners = new Set();
     window.vasio = { getState: jest.fn().mockImplementation(async () => currentState),
         getDiagnostics: jest.fn().mockResolvedValue({ level: 'info', entries: [] }),
-        subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}),
+        subscribeEvents: jest.fn(listener => { listeners.add(listener); return () => listeners.delete(listener); }),
+        onDisconnect: jest.fn(() => () => {}),
         applyConfiguration: jest.fn().mockImplementation(async config => {
             currentState = { ...currentState, engine: { ...currentState.engine,
                 physicalDriverId: config.physicalDriverId, sampleRate: config.sampleRate, bufferFrames: config.bufferFrames },
+                ...(Number.isInteger(currentState.configurationRevision) && { configurationRevision: currentState.configurationRevision + 1 }),
                 configuredRoutes: config.routes, routes: config.routes,
                 ...(config.wasapiBridges ? { configuredWasapiBridges: config.wasapiBridges } : {}) };
+            // The engine publishes configuration changes to its subscribers. The command result is not state.
+            for (const listener of listeners) listener({ event: 'routes.changed', payload: { routes: currentState.routes } });
             return { accepted: true };
         }),
         observeMidi: jest.fn().mockResolvedValue({}),
@@ -403,7 +408,7 @@ test('native status waits for a fresh snapshot after reconnection', async () => 
     });
 });
 
-test('API 1.1 bridges create, edit, disable and remove through context actions and preserve routes', async () => {
+test('API 2.0 bridges create, edit, disable and remove through context actions and preserve routes', async () => {
     const initial = { ...state, apiVersion: '2.0', configurationRevision: 7, configuredWasapiBridges: [],
         wasapiBridges: [], wasapiDevices: [{ id: 'mic-device', name: 'Desk microphone', flow: 'capture', state: 1,
             mixFormat: null, error: 'Unsupported device format' }], wasapiInventoryError: null };
@@ -423,7 +428,7 @@ test('API 1.1 bridges create, edit, disable and remove through context actions a
         await act(async () => Simulate.change(field('Default endpoint role'), { target: { value: 'communications' } }));
         await act(async () => Simulate.change(field('Bridge enabled'), { target: { checked: false } }));
         await act(async () => Simulate.click(button('Save bridge')));
-        expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({ expectedConfigurationRevision: 7,
+        expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({ expectedConfigurationRevision: 8,
             wasapiBridges: [{ id: 'desk', kind: 'capture', enabled: false, defaultRole: 'communications', bufferDuration100ns: 0 }] }));
     });
     const bridge = { id: 'desk', kind: 'capture', endpointId: 'mic-device', enabled: false, bufferDuration100ns: 0 };
@@ -895,7 +900,6 @@ test('routing applies immediately, has no validation step and reports the result
 });
 
 test('quick routing suggests the next free stereo pair and applies each stereo pair immediately', async () => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const channels = [1, 2, 3, 4];
     const routedState = { ...state, physicalDrivers: [{ ...state.physicalDrivers[0],
         outputEndpoints: channels.map(channel => ({ id: `physical:interface-1:output:${channel}`,
@@ -905,21 +909,8 @@ test('quick routing suggests the next free stereo pair and applies each stereo p
         inputEndpoints: [],
         outputEndpoints: channels.map(channel => ({ id: `virtual:TimoxVasio:42:output:${channel}`,
             name: `AudioApp Out ${channel}`, direction: 'output', channel })) }] };
-    let currentState = routedState;
-    const applyConfiguration = jest.fn().mockImplementation(async config => {
-        currentState = { ...currentState, configuredRoutes: config.routes, routes: config.routes };
-        return { accepted: true };
-    });
-    window.vasio = { getState: jest.fn().mockImplementation(async () => currentState),
-        subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}),
-        applyConfiguration };
-    window.electronAPI = { onEngineConnection: jest.fn(() => () => {}),
-        onEngineDiagnostic: jest.fn(() => () => {}) };
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    try {
-        await act(async () => { root.render(<App />); await Promise.resolve(); });
+    await withClockApp(routedState, async container => {
+        const applyConfiguration = window.vasio.applyConfiguration;
         await act(async () => Simulate.click(sectionButton(container, 'Routing')));
         await act(async () => Simulate.contextMenu(graph(container), { clientX: 100, clientY: 100 }));
         await act(async () => Simulate.click(within(getByRole(document.body, 'menu', { name: 'Graph actions' })).getByRole('menuitem', { name: 'Create a new connection' })));
@@ -938,10 +929,7 @@ test('quick routing suggests the next free stereo pair and applies each stereo p
             ['virtual:TimoxVasio:42@4200:output:3', 'physical:interface-1:output:3'],
             ['virtual:TimoxVasio:42@4200:output:4', 'physical:interface-1:output:4']
         ]);
-    } finally {
-        await act(async () => root.unmount());
-        container.remove(); delete window.vasio; delete window.electronAPI;
-    }
+    });
 });
 
 
