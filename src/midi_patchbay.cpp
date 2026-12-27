@@ -1934,9 +1934,14 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
                     sink.measure(*runtime, word, *runtime->mixxxOutput, steadyNs_);
                     runtime->graph->Process(*runtime->mixxxOutput, &word, 1, sink);
                 };
-                for (auto word : mixxxLinkFrame(state.tempo(), state.phaseAtTime(session.clock().micros(), 1)))
+                const auto frameTime = session.clock().micros();
+                for (auto word : mixxxLinkFrame(state.tempo(), state.phaseAtTime(frameTime, 1)))
                     emitCC(word);
-                if (runtime->peer) emitCC(0x20BF1900u | (runtime->peer->transport ? unsigned(state.isPlaying()) : 2u));
+                // Link announces a scheduled start before it takes effect. CC25 has no timestamp.
+                if (runtime->peer) {
+                    const bool playing = state.isPlaying() && !MidiLinkSession::startPending(state, frameTime);
+                    emitCC(0x20BF1900u | (runtime->peer->transport ? unsigned(playing) : 2u));
+                }
             }
         }
     }

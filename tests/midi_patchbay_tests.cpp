@@ -1359,6 +1359,12 @@ bool testMixxxPeerNetwork() {
     CHECK(bay.LinkRequest(R"({"bpm":128})", reply) == 200);
     CHECK(bay.LinkRequest(R"({"playing":false})", reply) == 200);
     CHECK(waitFor([&](const auto&) { return returnedTempo.load() == 12800 && returnedPlay.load() == 0; }));
+    CHECK(waitFor([](const auto& s) { return s["phase"] >= .5 && s["phase"] < 1.; }));
+    CHECK(bay.LinkRequest(R"({"startOnBar":true})", reply) == 200);
+    CHECK(nlohmann::json::parse(reply).contains("startInMs"));
+    CHECK(waitFor([&](const auto& s) { return s["playing"] == true || returnedPlay.load() == 1; }));
+    CHECK(bay.LinkRequest("", reply) == 200 && nlohmann::json::parse(reply)["playing"] == true);
+    CHECK(waitFor([&](const auto&) { return returnedPlay.load() == 1; }));
     CHECK(waitFor([](const auto& s) { return s["peers"] == 0 && s["mixxxPeer"]["deck"] == 0; }, false));
     bay.Stop();
     return true;
@@ -1453,6 +1459,21 @@ bool testMixxxPeer() {
 }
 
 bool testStandaloneLink() {
+    // Use the real SDK timeline. Check the scheduled instant, not a UI timer or a sleep.
+    {
+        LinkControl control;
+        std::string result;
+        CHECK(control.request(R"({"standalone":true})", result, {}, false, "", false) == 200);
+        CHECK(control.request(R"({"startOnBar":false})", result) == 400);
+        CHECK(control.request(R"({"startOnBar":true})", result) == 200);
+        const auto launch = nlohmann::json::parse(result);
+        CHECK(launch["playing"] == false && launch.at("startInMs").get<double>() > 0);
+        const double beatsToStart = launch.at("startInMs").get<double>() * launch.at("bpm").get<double>() / 60000.0;
+        CHECK(std::abs(launch.at("phase").get<double>() + beatsToStart - MidiLinkTransport::kQuantum) < .00001);
+        CHECK(control.request(R"({"startOnBar":true})", result) == 409);
+        CHECK(control.request(R"({"playing":false})", result) == 200);
+        CHECK(!nlohmann::json::parse(result).contains("startInMs"));
+    }
     FakeBackend::State state;
     state.endpoints = endpoints();
     MidiPatchbay bay(std::make_unique<FakeBackend>(state), tempStore("standalone.json"));

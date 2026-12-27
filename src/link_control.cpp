@@ -2,6 +2,7 @@
 #include "link_control.h"
 #include "mixxx_link_peer.h"
 #include <nlohmann/json.hpp>
+#include <ableton/link/Phase.hpp>
 #include <sstream>
 
 using Json = nlohmann::json;
@@ -42,15 +43,24 @@ int LinkControl::request(const std::string& body, std::string& response,
             } else {
                 const bool tempo = update.contains("bpm") && update.at("bpm").is_number() &&
                     update.at("bpm") >= 20 && update.at("bpm") <= 300;
-                if (!tempo && !(update.contains("playing") && update.at("playing").is_boolean()))
-                    return fail(400, "Expected standalone, playing or a tempo from 20 to 300 BPM");
+                const bool onBar = update.contains("startOnBar") && update.at("startOnBar") == true;
+                if (!tempo && !onBar && !(update.contains("playing") && update.at("playing").is_boolean()))
+                    return fail(400, "Expected standalone, playing, startOnBar=true or a tempo from 20 to 300 BPM");
                 if (!standalone) return fail(409, "Enable standalone Link first");
                 if (!publisher.empty()) return fail(409, "Release the MIDI tempo source first");
                 auto& link = standalone->link;
                 auto state = link.captureAppSessionState();
                 const auto now = link.clock().micros();
                 if (tempo) state.setTempo(update.at("bpm").get<double>(), now);
-                else state.setIsPlaying(update.at("playing").get<bool>(), now);
+                else if (onBar) {
+                    if (state.isPlaying()) return fail(409, "Stop Link before scheduling another start");
+                    // Schedule transport on the existing timeline without resetting any peer's phase.
+                    using ableton::link::Beats;
+                    constexpr double q = MidiLinkTransport::kQuantum;
+                    const auto beat = ableton::link::nextPhaseMatch(
+                        Beats{state.beatAtTime(now + std::chrono::microseconds(1), q)}, Beats{0.0}, Beats{q});
+                    state.setIsPlaying(true, state.timeAtBeat(beat.floating(), q));
+                } else state.setIsPlaying(update.at("playing").get<bool>(), now);
                 link.commitAppSessionState(state);
             }
         }
@@ -62,7 +72,10 @@ int LinkControl::request(const std::string& body, std::string& response,
             auto& link = session->link;
             const auto state = link.captureAppSessionState();
             result["bpm"] = state.tempo();
-            result["playing"] = state.isPlaying();
+            const auto now = link.clock().micros();
+            const bool waiting = MidiLinkSession::startPending(state, now);
+            result["playing"] = state.isPlaying() && !waiting;
+            if (waiting) result["startInMs"] = (state.timeForIsPlaying() - now).count() / 1000.0;
             result["peers"] = link.numPeers();
             // The public channel list identifies publishers, not every tempo peer.
             auto& providers = result["channelProviders"] = Json::object();
@@ -73,7 +86,7 @@ int LinkControl::request(const std::string& body, std::string& response,
                 provider["peerName"] = channel.peerName;
                 provider["channels"].push_back(channel.name);
             }
-            result["phase"] = state.phaseAtTime(link.clock().micros(), MidiLinkTransport::kQuantum);
+            result["phase"] = state.phaseAtTime(now, MidiLinkTransport::kQuantum);
         }
         response = result.dump();
         return 200;

@@ -20,6 +20,7 @@ Open **Ableton Link** in the local app sidebar and check **Standalone Link**. Th
 
 1. Enter 20 to 300 BPM and select **Set BPM**, or press **Tap Tempo** at least twice. After a pause of more than three seconds, start a new series. Other participants can change the tempo.
 2. **Start** and **Stop** share transport with peers using **Start Stop Sync**. Four-beat phase keeps moving even while stopped. These buttons do not launch audio applications.
+   With transport stopped, choose **Start on next bar** to schedule beat 1 of the next four-beat Link bar. **Cancel start** cancels the countdown. **Start** remains immediate. In Mixxx, enable **Share Start/Stop** in Mixette Link Peer and cue the first beat. The bridge sends Play in the first frame at or after launch (nominal 10 ms interval). Link does not seek tracks or enforce a launch policy on other applications.
 3. For an RD-3, configure the output separately in **MIDI**. A route from **Link clock** shares this participant even with zero remote peers. Release any Link Lead or Mixxx publisher before adjusting tempo manually.
 
 Uncheck **Standalone Link** to release local control. Routes and sources using Link keep the session active. Standalone activation lasts for the engine lifetime. Manually stopping or restarting the MIDI module moves the participant between processes and rejoins the session. Phase may be interrupted.

@@ -116,6 +116,7 @@ export default function LinkWorkspace({ traktorClients, canEdit, Modal, moduleSt
     const taps = useRef({ ...TapTempo, timeContainer: [] });
     const timer = useRef();
     const session = useLinkSession(null, link, !link, true);
+    const waiting = link?.startInMs != null;
     const enabled = link?.standalone && !link.publisher && canEdit;
     useEffect(() => {
         const tapper = taps.current;
@@ -167,6 +168,7 @@ export default function LinkWorkspace({ traktorClients, canEdit, Modal, moduleSt
             <label><input type="checkbox" checked={!!link?.standalone} disabled={!canEdit || busy || !link}
                 onChange={event => send({ standalone: event.target.checked })} /> Standalone Link</label>
         </div>
+        {link && !link.standalone && <p>Enable Standalone Link to control the transport.</p>}
         {link?.publisher && <p role="status">Tempo controlled by {link.publisher}. Release this source in MIDI to take control.</p>}
         {readError && <p role="alert">{readError}{' '}
             <button type="button" onClick={requestRefresh}>Refresh Link</button></p>}
@@ -178,13 +180,17 @@ export default function LinkWorkspace({ traktorClients, canEdit, Modal, moduleSt
                 <button type="submit" disabled={!draft}>Set BPM</button>
             </form>
             <button type="button" onClick={tap}>Tap Tempo</button>
-            <button type="button" disabled={!!link?.playing} onClick={() => send({ playing: true })}>Start</button>
-            <button type="button" disabled={!link?.playing} onClick={() => send({ playing: false })}>Stop</button>
-            <strong>{link?.enabled ? link.playing ? 'Playing' : 'Stopped' : 'Disconnected'}</strong>
+            <button type="button" disabled={waiting || !!link?.playing} onClick={() => send({ playing: true })}>Start</button>
+            <button type="button" disabled={waiting || !!link?.playing}
+                onClick={() => send({ startOnBar: true })}>Start on next bar</button>
+            <button type="button" disabled={!waiting && !link?.playing}
+                onClick={() => send({ playing: false })}>{waiting ? 'Cancel start' : 'Stop'}</button>
+            <strong>{waiting ? 'Starting in ' + Math.ceil(link.startInMs) + ' ms' :
+                link?.enabled ? link.playing ? 'Playing' : 'Stopped' : 'Disconnected'}</strong>
             {tapping && <span>Tap again to refine tempo</span>}
         </fieldset>
         <div className="ls-actions"><strong>Phase · 4 beats</strong>
-            <span>Link phase continues while stopped</span></div>
+            <span>Beat 1 of 4 · Enable Start/Stop Sync in each participating app.</span></div>
         <div className="link-phase" aria-label="Link phase" role="meter" aria-valuemin={0} aria-valuemax={4}
             aria-valuenow={link?.phase ?? 0} aria-valuetext={link?.enabled ? link.phase.toFixed(2) + ' beats' : 'Unavailable'}>
             {[0, 1, 2, 3].map(beat => <div key={beat} data-current={beat === Math.floor(link?.phase)}>
