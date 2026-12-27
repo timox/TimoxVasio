@@ -100,7 +100,7 @@ export default function LinkSession({ children, traktorClients, session, storage
                     <span role={peer ? 'alert' : undefined}>{unavailable ? 'Link status unavailable' :
                         peer?.deck ? 'Script detected. No Link peer detected.' :
                         peer ? 'No signal from Mixette Link Peer on ' + peer.port : 'No active Mixxx Link Peer connection'}</span>}
-                {deck > 0 && peer && <p>{peer.transport ? 'Start/Stop shared' : 'Manual playback'}</p>}
+                {deck > 0 && peer && <p>{peer.transport ? 'Start/Stop shared' : 'Manual playback · Enable Share Start/Stop in Mixette Link Peer to launch from Link'}</p>}
                 {children}</div>
             <div data-offline={!snapshot.peers}><small>Link network</small>
                 <strong>{snapshot.peers ?? '—'} other {snapshot.peers === 1 ? 'peer' : 'peers'}</strong>

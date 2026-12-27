@@ -1188,6 +1188,23 @@ bool testLinkTransportStartsOnTheBar() {
     s.run(10'000);
     CHECK(s.count(0xFA) == 2 && s.count(0xFC) == 2 && s.ordered());
 
+    // A queued downbeat is no longer available to a new start request.
+    LinkBench queued;
+    queued.now = queued.timeAt(4) - 10'000;
+    queued.pump();
+    CHECK(queued.transport.queuedThroughUs() == queued.timeAt(4));
+
+    // While playing stays true a faster peer moves the requested launch earlier.
+    LinkBench faster;
+    faster.playing = true;
+    faster.playingSince = faster.timeAt(4);
+    faster.run(500'000);
+    faster.move(0);
+    faster.bpm = 160;
+    faster.playingSince = faster.timeAt(4);
+    faster.run(faster.playingSince - faster.now + 10'000);
+    CHECK(faster.count(0xFA) == 1 && faster.startBeat() < .001);
+
     // A start planned in the future waits for it.
     s.playing = true;
     s.playingSince = s.now + 3'000'000;
@@ -1359,6 +1376,21 @@ bool testMixxxPeerNetwork() {
     CHECK(bay.LinkRequest(R"({"bpm":128})", reply) == 200);
     CHECK(bay.LinkRequest(R"({"playing":false})", reply) == 200);
     CHECK(waitFor([&](const auto&) { return returnedTempo.load() == 12800 && returnedPlay.load() == 0; }));
+    CHECK(waitFor([](const auto& s) { return s["phase"] >= .5 && s["phase"] < 1.; }));
+    CHECK(bay.LinkRequest(R"({"startOnBar":true})", reply) == 200);
+    CHECK(nlohmann::json::parse(reply).contains("startInMs"));
+    // A peer changes tempo during count-in. Link's Controller::updateSessionTiming
+    // maps the session start beat to a new host time on every participant.
+    input(0x20BE1A00); input(0x20BE1B7D); input(0x20BE1C00); // 160 BPM
+    CHECK(waitFor([](const auto& s) { return s["bpm"] == 160; }));
+    const auto pending = nlohmann::json::parse(reply);
+    CHECK(pending.contains("startInMs") && returnedPlay.load() == 0);
+    const double beatAtLaunch = pending.at("phase").get<double>() +
+        pending.at("startInMs").get<double>() * 160.0 / 60000.0;
+    CHECK(std::abs(beatAtLaunch - MidiLinkTransport::kQuantum) < .001);
+    CHECK(waitFor([&](const auto& s) { return s["playing"] == true || returnedPlay.load() == 1; }));
+    CHECK(bay.LinkRequest("", reply) == 200 && nlohmann::json::parse(reply)["playing"] == true);
+    CHECK(waitFor([&](const auto&) { return returnedPlay.load() == 1; }));
     CHECK(waitFor([](const auto& s) { return s["peers"] == 0 && s["mixxxPeer"]["deck"] == 0; }, false));
     bay.Stop();
     return true;
@@ -1453,6 +1485,24 @@ bool testMixxxPeer() {
 }
 
 bool testStandaloneLink() {
+    // Use the real SDK timeline. Check the scheduled instant, not a UI timer or a sleep.
+    {
+        LinkControl control;
+        std::string result;
+        CHECK(control.request(R"({"standalone":true})", result, {}, false, "", false) == 200);
+        CHECK(control.request(R"({"startOnBar":false})", result) == 409);
+        CHECK(control.request(R"({"startOnBar":true})", result) == 200);
+        const auto launch = nlohmann::json::parse(result);
+        CHECK(launch["playing"] == false && launch.at("startInMs").get<double>() > 0);
+        const double beatsToStart = launch.at("startInMs").get<double>() * launch.at("bpm").get<double>() / 60000.0;
+        CHECK(std::abs(launch.at("phase").get<double>() + beatsToStart - MidiLinkTransport::kQuantum) < .00001);
+        CHECK(control.request(R"({"startOnBar":true})", result) == 409);
+        CHECK(control.request(R"({"bpm":160})", result) == 409);
+        CHECK(control.request(R"({"startOnBar":false})", result, {}, false, "", false, nullptr, INT64_MAX) == 409);
+        CHECK(result.find("MIDI Start already queued") != std::string::npos);
+        CHECK(control.request(R"({"startOnBar":false})", result) == 200);
+        CHECK(!nlohmann::json::parse(result).contains("startInMs"));
+    }
     FakeBackend::State state;
     state.endpoints = endpoints();
     MidiPatchbay bay(std::make_unique<FakeBackend>(state), tempStore("standalone.json"));

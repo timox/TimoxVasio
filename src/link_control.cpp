@@ -2,6 +2,7 @@
 #include "link_control.h"
 #include "mixxx_link_peer.h"
 #include <nlohmann/json.hpp>
+#include <ableton/link/Phase.hpp>
 #include <sstream>
 #ifdef TIMOX_COMPANION_AUDIO
 #include "../link-audio/windows_client.h"
@@ -23,7 +24,8 @@ void LinkControl::resume(double bpm, bool playing) {
 
 int LinkControl::request(const std::string& body, std::string& response,
                          std::shared_ptr<MidiLinkSession> routed, bool sync,
-                         const std::string& publisher, bool discover, const MixxxLinkPeer* peer) {
+                         const std::string& publisher, bool discover, const MixxxLinkPeer* peer,
+                         std::int64_t queuedThroughUs) {
     const auto fail = [&](int status, const char* message) {
         response = Json{{"code", status == 400 ? "INVALID_REQUEST" : "LINK_UNAVAILABLE"},
                         {"message", message}}.dump();
@@ -69,15 +71,37 @@ int LinkControl::request(const std::string& body, std::string& response,
             } else {
                 const bool tempo = update.contains("bpm") && update.at("bpm").is_number() &&
                     update.at("bpm") >= 20 && update.at("bpm") <= 300;
-                if (!tempo && !(update.contains("playing") && update.at("playing").is_boolean()))
-                    return fail(400, "Expected standalone, playing or a tempo from 20 to 300 BPM");
+                const bool onBar = update.contains("startOnBar") && update.at("startOnBar").is_boolean();
+                if (!tempo && !onBar && !(update.contains("playing") && update.at("playing").is_boolean()))
+                    return fail(400, "Expected standalone, playing, startOnBar or a tempo from 20 to 300 BPM");
                 if (!standalone) return fail(409, "Enable standalone Link first");
                 if (!publisher.empty()) return fail(409, "Release the MIDI tempo source first");
                 auto& link = standalone->link;
                 auto state = link.captureAppSessionState();
                 const auto now = link.clock().micros();
+                const bool pending = MidiLinkSession::startPending(state, now);
+                const bool cancel = onBar && !update.at("startOnBar").get<bool>();
+                if (cancel && !pending)
+                    return fail(409, "No pending Link start to cancel. Use Stop to stop playback.");
+                if (pending) {
+                    if (tempo || (!onBar && update.at("playing") == true))
+                        return fail(409, "Cancel the scheduled Link start first");
+                    if (MidiLinkTransport::reachesLaunch(queuedThroughUs, state.timeForIsPlaying().count()))
+                        return fail(409, "MIDI Start already queued. Cannot cancel. Use Stop after launch.");
+                }
                 if (tempo) state.setTempo(update.at("bpm").get<double>(), now);
-                else state.setIsPlaying(update.at("playing").get<bool>(), now);
+                else if (cancel) state.setIsPlaying(false, now);
+                else if (onBar) {
+                    if (state.isPlaying()) return fail(409, "Stop Link before scheduling another start");
+                    // Schedule transport on the existing timeline without resetting any peer's phase.
+                    using ableton::link::Beats;
+                    constexpr double q = MidiLinkTransport::kQuantum;
+                    // Never target a downbeat whose F8 has already entered a MIDI queue.
+                    const auto after = std::max(now, std::chrono::microseconds(queuedThroughUs));
+                    const auto beat = ableton::link::nextPhaseMatch(
+                        Beats{state.beatAtTime(after + std::chrono::microseconds(2), q)}, Beats{0.0}, Beats{q});
+                    state.setIsPlaying(true, state.timeAtBeat(beat.floating(), q));
+                } else state.setIsPlaying(update.at("playing").get<bool>(), now);
                 link.commitAppSessionState(state);
             }
         }
@@ -89,7 +113,10 @@ int LinkControl::request(const std::string& body, std::string& response,
             auto& link = session->link;
             const auto state = link.captureAppSessionState();
             result["bpm"] = state.tempo();
-            result["playing"] = state.isPlaying();
+            const auto now = link.clock().micros();
+            const bool waiting = MidiLinkSession::startPending(state, now);
+            result["playing"] = state.isPlaying() && !waiting;
+            if (waiting) result["startInMs"] = (state.timeForIsPlaying() - now).count() / 1000.0;
             result["peers"] = link.numPeers();
 #ifdef TIMOX_COMPANION_AUDIO
             if (companionProcess && standalone) {
@@ -109,7 +136,7 @@ int LinkControl::request(const std::string& body, std::string& response,
                 channelKey << channel.id;
                 provider["ids"].push_back(channelKey.str());
             }
-            result["phase"] = state.phaseAtTime(link.clock().micros(), MidiLinkTransport::kQuantum);
+            result["phase"] = state.phaseAtTime(now, MidiLinkTransport::kQuantum);
         }
         response = result.dump();
         return 200;
