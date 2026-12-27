@@ -2,8 +2,21 @@ name: Link Audio clients (transport only)
 
 on:
   workflow_dispatch:
+    inputs:
+      build_windows:
+        description: Build the Windows Setup as well as the PipeWire package
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      revision:
+        type: string
+        required: true
+      build_windows:
+        type: boolean
+        default: false
   pull_request:
-    paths: [link-audio/**, cmake/MidiLink.cmake, .github/workflows/link-audio-clients.yml]
+    paths: [link-audio/**, cmake/MidiLink.cmake, gui/scripts/link-delivery.test.cjs, .github/workflows/link-audio-clients.yml, .github/workflows/release-installer.yml]
 
 permissions:
   contents: read
@@ -21,7 +34,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ inputs.revision || github.event.pull_request.head.sha || github.sha }}
       - name: Build the pinned Link client and package
         shell: bash
         run: |
@@ -49,7 +62,7 @@ jobs:
           sha256sum ./*.deb ./*.tar.gz README.md SOURCE.txt > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Timox-Link-linux-${{ github.event.pull_request.head.sha || github.sha }}
+          name: Timox-Link-linux-${{ inputs.revision || github.event.pull_request.head.sha || github.sha }}
           path: build/link-clients/
           if-no-files-found: error
 
@@ -65,7 +78,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Timox-Link-linux-${{ github.event.pull_request.head.sha || github.sha }}
+          name: Timox-Link-linux-${{ inputs.revision || github.event.pull_request.head.sha || github.sha }}
       - name: Verify, install, run and remove the delivered package
         run: |
           set -eu
@@ -79,18 +92,21 @@ jobs:
           test ! -e /usr/bin/timox-link
 
   windows:
+    if: github.event_name == 'pull_request' || inputs.build_windows
     runs-on: windows-2025-vs2026
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ inputs.revision || github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: gui/package-lock.json
+      - name: Test optional release delivery with isolated file fixtures
+        run: node --test gui/scripts/link-delivery.test.cjs
       - name: Build the existing Windows client and verified Setup
         env:
           TIMOX_GITHUB_TOKEN: ${{ github.token }}
@@ -115,6 +131,6 @@ jobs:
           [IO.File]::WriteAllText((Join-Path $out SHA256SUMS.txt), ($sums -join "`n") + "`n")
       - uses: actions/upload-artifact@v4
         with:
-          name: Timox-Link-windows-${{ github.event.pull_request.head.sha || github.sha }}
+          name: Timox-Link-windows-${{ inputs.revision || github.event.pull_request.head.sha || github.sha }}
           path: build/link-clients/
           if-no-files-found: error
