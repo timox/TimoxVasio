@@ -251,8 +251,18 @@ export function withoutRoute(configuration, routeId) {
     return { ...configuration, routes, bridge: { ...bridge, ports: usedBindings(bridge, routes) } };
 }
 
-export const withUpdatedRoute = (configuration, route) =>
-    ({ ...configuration, routes: configuration.routes.map(item => item.id === route.id ? route : item) });
+export function withUpdatedRoute(configuration, route) {
+    const { bridge } = configuration;
+    // The Mixxx script receives CC on 16. Its return channel is owned by the engine.
+    const updated = route.mixxxPeer && route.source === LINK_MIXXX_PORT
+        ? { id: route.id, source: route.source, destination: actualPort(bridge, route.destination),
+            enabled: route.enabled !== false, mixxxPeer: true, channels: [16], messages: ['ordinaryControlChange'] }
+        : route;
+    const routes = configuration.routes.map(item => item.id === route.id ? updated : item);
+    if (bridge && updated.destination !== route.destination)
+        return { ...configuration, routes, bridge: { ...bridge, ports: usedBindings(bridge, routes) } };
+    return { ...configuration, routes };
+}
 
 export function loadLayout(storage) {
     try {

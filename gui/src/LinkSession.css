@@ -1,6 +1,6 @@
 .link-session { flex: 1; min-width: 0; font-size: var(--text-control); color: var(--text-primary); }
 .ls-stats, .ls-columns { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
-.ls-stats { grid-template-columns: 1fr 1fr 1.6fr; }
+.ls-stats { grid-template-columns: repeat(3, 1fr); }
 .ls-columns { grid-template-columns: 1.3fr 1fr; }
 .ls-stats > div, .ls-columns > section { background: var(--surface-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-10); padding: var(--space-4); min-width: 0; overflow-wrap: anywhere; }
 .ls-stats > div { background: var(--success-surface); border-color: var(--routing-midi-loopback); }
@@ -18,8 +18,8 @@
 .ls-log td:first-child { white-space: nowrap; }
 .ls-warning { background: var(--danger-surface); color: var(--danger); }
 @media (max-width: 980px) { .ls-columns, .ls-stats { grid-template-columns: 1fr; } }
-.ls-stats[data-joined=false] > div { background: var(--surface-inset); border-color: var(--border-subtle); }
-.ls-stats[data-joined=false] strong { color: var(--text-secondary); }
+.ls-stats > div[data-offline=true], .ls-stats[data-joined=false] > div { background: var(--surface-inset); border-color: var(--border-subtle); }
+.ls-stats [data-offline=true] strong, .ls-stats[data-joined=false] strong { color: var(--text-secondary); }
 .midi-dialog:has(.ls-entry), .midi-dialog[aria-label="Edit Link roles"] { background: var(--surface-card); color: var(--text-primary); width: min(var(--length-850), 100%); }
 .midi-dialog fieldset.ls-entry { padding: var(--space-3); }
 .midi-dialog fieldset.ls-entry label { display: grid; align-items: start; min-width: 0; }

@@ -24,7 +24,9 @@ export function useLinkSession(engine, link, stale, active, now) {
         const time = now ?? Date.now();
         setHistory(previous => observeLink(previous, { state, source, role, peers, bpm }, time));
     }, [active, state, source, role, peers, bpm, now]);
-    return { snapshot, mixxxDeck: !stale && active && link?.mixxxDeck, events: history.events, clear: () => setHistory(h => ({ ...emptyHistory, last: h.last })) };
+    const peer = !stale && active && link?.mixxxPeer;
+    const deck = !stale && active && (peer ? peer.connected && peer.deck : link?.mixxxDeck);
+    return { snapshot, deck, peer, events: history.events, clear: () => setHistory(h => ({ ...emptyHistory, last: h.last })) };
 }
 
 function RoleEditor({ entries, onSave }) {
@@ -51,8 +53,9 @@ function RoleEditor({ entries, onSave }) {
     </form>;
 }
 
-export default function LinkSession({ session, storage, Modal, portLabel, onOverview }) {
-    const { snapshot, events, clear } = session;
+export default function LinkSession({ traktorClients, session, storage, Modal, portLabel, onOverview }) {
+    const { snapshot, deck, peer, events, clear } = session;
+    const unavailable = snapshot.state === 'Unavailable';
     const [editing, setEditing] = useState(false);
     const [entries, setEntries] = useState(() => readRoster(storage));
     const [notes, setNotes] = useState(() => {
@@ -63,17 +66,25 @@ export default function LinkSession({ session, storage, Modal, portLabel, onOver
         try { storage.setItem(key, value); } catch { setUnsaved(true); }
     };
     return <section className="link-session" aria-label="Ableton Link session">
+        <h3>Link connections</h3>
         <div className="ls-stats" data-joined={snapshot.state === 'Joined'}>
-            <div><small>Session tempo</small><strong>{snapshot.bpm != null ? snapshot.bpm + ' BPM' : '—'}</strong>
-                <span>{snapshot.state}</span></div>
-            <div><small>Other Link peers</small><strong>{snapshot.peers ?? '—'}</strong>
-                <span>{session.mixxxDeck ? 'Mixxx · delegated deck ' + session.mixxxDeck : 'Excludes this TimoxVasio session'}</span></div>
-            <div><small>TimoxVasio · local role</small><strong>{snapshot.role || '—'}</strong>
-                <span>{snapshot.source ? 'Source · ' + portLabel(snapshot.source) :
-                    snapshot.state === 'Joined' ? 'Any peer can change tempo' : 'No current session data'}</span></div>
+            <div><small>TimoxVasio</small><strong>{snapshot.state}{snapshot.bpm != null && ' · ' + snapshot.bpm + ' BPM'}</strong>
+                <span>{snapshot.role}{snapshot.source && ' · ' + portLabel(snapshot.source)}</span></div>
+            <div data-offline={!deck}><small>Mixxx via TimoxVasio</small>
+                <strong>{unavailable ? 'Unknown' : deck ? 'Connected · Deck ' + deck : 'Not connected'}</strong>
+                {deck ? <span>Follows Link and can change tempo</span> :
+                    <span role={peer ? 'alert' : undefined}>{unavailable ? 'Link status unavailable' :
+                        peer?.deck ? 'Script detected. No Link peer detected.' :
+                        peer ? 'No signal from Mixette Link Peer on ' + peer.port : 'No active Mixxx Link Peer connection'}</span>}
+                {deck > 0 && peer && <p>{peer.transport ? 'Start/Stop shared' : 'Manual playback'}</p>}</div>
+            <div data-offline="true"><small>Traktor</small><strong>Link unverified</strong>
+                <span>{!traktorClients ? 'ASIO status unavailable' : !traktorClients.length ? 'No Traktor ASIO client detected' :
+                    traktorClients.map(client => client.processName + ' · ASIO PID ' + client.pid).join(', ')}</span></div>
         </div>
-        <div className="ls-actions"><span>Link shares tempo and phase. MIDI outputs are separate destinations.</span>
+        <div className="ls-actions"><span>Other Link peers seen by TimoxVasio · {snapshot.peers ?? '—'}.
+            Link reports a count without names or roles. Any participant can change tempo.</span>
             {onOverview && <button type="button" onClick={onOverview}>View bridges and MIDI outputs →</button>}</div>
+        <details><summary>History and manual notes</summary>
         <div className="ls-columns">
             <section>
                 <div className="ls-actions"><h3>Session history</h3><button type="button" onClick={clear} disabled={!events.length}>Clear history</button></div>
@@ -104,6 +115,7 @@ export default function LinkSession({ session, storage, Modal, portLabel, onOver
                 {unsaved && <p role="alert">Storage unavailable. Changes are temporary.</p>}
             </section>
         </div>
+        </details>
         {editing && <Modal label="Edit Link roles" onClose={() => setEditing(false)}>
             <RoleEditor entries={entries} onSave={next => {
                 setEntries(next);

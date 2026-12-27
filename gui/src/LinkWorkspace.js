@@ -3,7 +3,7 @@ import { TapTempo } from 'tempo-tap';
 import { engineClient } from './engine-client';
 import LinkSession, { useLinkSession } from './LinkSession';
 
-export default function LinkWorkspace({ canEdit, Modal, moduleState, onOverview, api = engineClient }) {
+export default function LinkWorkspace({ traktorClients, canEdit, Modal, moduleState, onOverview, api = engineClient }) {
     const [link, setLink] = useState(null);
     const [error, setError] = useState('');
     const [readError, setReadError] = useState('');
@@ -65,11 +65,6 @@ export default function LinkWorkspace({ canEdit, Modal, moduleState, onOverview,
             <label><input type="checkbox" checked={!!link?.standalone} disabled={!canEdit || busy || !link}
                 onChange={event => send({ standalone: event.target.checked })} /> Standalone Link</label>
         </div>
-        <p>{link?.routed ? 'Shared with MIDI. Turning off standalone control keeps the routed session connected.'
-            : 'Join the local network without MIDI. Start and Stop are shared with peers using Start Stop Sync.'}</p>
-        {link?.mixxxPeer && <p role="status"><strong>Mixxx Link Peer</strong> · {link.mixxxPeer.connected
-            ? 'Connected · Deck ' + link.mixxxPeer.deck + (link.mixxxPeer.transport ? ' · Start/Stop shared' : ' · Manual playback')
-            : link.mixxxPeer.deck ? 'Joining Link' : 'Waiting for Mixette Link Peer'} · {link.mixxxPeer.port}</p>}
         {link?.publisher && <p role="status">Tempo controlled by {link.publisher}. Release this source in MIDI to take control.</p>}
         {readError && <p role="alert">{readError}{' '}
             <button type="button" onClick={requestRefresh}>Refresh Link</button></p>}
@@ -93,6 +88,6 @@ export default function LinkWorkspace({ canEdit, Modal, moduleState, onOverview,
             {[0, 1, 2, 3].map(beat => <div key={beat} data-current={beat === Math.floor(link?.phase)}>
                 {beat + 1}<progress max="1" value={Math.min(1, Math.max(0, (link?.phase ?? 0) - beat))} /></div>)}
         </div>
-        <LinkSession session={session} storage={window.localStorage} Modal={Modal} onOverview={onOverview} />
+        <LinkSession traktorClients={traktorClients} session={session} storage={window.localStorage} Modal={Modal} onOverview={onOverview} />
     </section></main>;
 }

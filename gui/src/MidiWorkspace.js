@@ -166,7 +166,7 @@ export function Modal({ label, onClose, children }) {
     </div>, document.body);
 }
 
-function RouteDialog({ addRestart, supportsRouteActions, route, title, status, onSave, onDelete, onClose }) {
+function RouteDialog({ configuration, portLabel, busy, error, addRestart, supportsRouteActions, route, title, status, onSave, onDelete, onClose }) {
     const [enabled, setEnabled] = useState(route.enabled !== false);
     const [deny, setDeny] = useState(route.action === 'deny');
     const [mixxxPeer, setMixxxPeer] = useState(!!route.mixxxPeer);
@@ -189,8 +189,13 @@ function RouteDialog({ addRestart, supportsRouteActions, route, title, status, o
         return next;
     });
     const transposeValid = Number.isInteger(Number(transpose)) && Math.abs(Number(transpose)) <= 127;
-    const valid = channels.size > 0 && messages.size > 0 && transposeValid && (!restart || (validInterval && transportAllowed));
+    const group = actualPort(configuration.bridge, route.destination);
+    const conflicts = mixxxPeer && enabled ? configuration.routes.filter(other =>
+        other.enabled !== false && other.id !== route.id && (other.source === LINK_MIXXX_PORT ||
+            actualPort(configuration.bridge, other.source) === group || actualPort(configuration.bridge, other.destination) === group)) : [];
+    const valid = mixxxPeer || (channels.size > 0 && messages.size > 0 && transposeValid && (!restart || (validInterval && transportAllowed)));
     const save = () => {
+        if (mixxxPeer) return onSave({ ...route, enabled, mixxxPeer });
         const next = { id: route.id, source: route.source, destination: route.destination, enabled };
         if (channels.size < MIDI_CHANNELS.length) next.channels = MIDI_CHANNELS.filter(channel => channels.has(channel));
         if (messages.size < MESSAGE_CATEGORIES.length) next.messages = MESSAGE_CATEGORIES.map(([id]) => id).filter(id => messages.has(id));
@@ -201,7 +206,6 @@ function RouteDialog({ addRestart, supportsRouteActions, route, title, status, o
             if (first) next.startOnFirstTick = true;
             if (startOnly) next.startOnly = true;
         }
-        if (mixxxPeer) next.mixxxPeer = true;
         if (deny) next.action = 'deny';
         if (allowTick && reclock && !fromEngineClock) next.reclock = true;
         onSave(next);
@@ -209,10 +213,20 @@ function RouteDialog({ addRestart, supportsRouteActions, route, title, status, o
     return <Modal label="MIDI connection properties" onClose={onClose}>
         <p className="hint">{title}</p>
         {status && <p className="hint">{formatRouteStatus(route, status)}</p>}
-        {route.source === LINK_MIXXX_PORT && <label className="field">
+        {route.source === LINK_MIXXX_PORT && <label className="checkbox">
             <input type="checkbox" checked={mixxxPeer} onChange={event => setMixxxPeer(event.target.checked)} />
-            Mixxx Link Peer · reserve this duplex group for the bidirectional script
+            Mixxx Link Peer
         </label>}
+        <label className="checkbox"><input type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)} />
+            Connection enabled</label>
+        {mixxxPeer ? <>
+            <p>Direct connection to {portLabel(group)}.
+                TimoxVasio sends tempo and phase on channel 16. Mixxx replies on channel 15.</p>
+            {conflicts.length > 0 && <div role="alert">
+                Mixxx needs this group exclusively. Disconnect the following routes first.
+                <ul>{conflicts.map(item => <li key={item.id}>{portLabel(item.source)} → {portLabel(item.destination)}</li>)}</ul>
+            </div>}
+        </> : <>
         {supportsRouteActions ? <label className="field">Filter action
             <select value={deny ? 'deny' : 'allow'} onChange={event => setDeny(event.target.value === 'deny')}>
                 <option value="allow">Allow only selected messages</option>
@@ -221,8 +235,6 @@ function RouteDialog({ addRestart, supportsRouteActions, route, title, status, o
         </label> : <p className="hint">Update the MIDI module to use deny filters.</p>}
         <p className="hint">{deny ? 'Matches are dropped. Other messages pass through.' :
             'Only matches pass through. Other messages are dropped.'} This rule applies to this connection only.</p>
-        <label className="checkbox"><input type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)} />
-            Connection enabled</label>
         {!fromEngineClock && <label className="checkbox"><input type="checkbox" checked={allowTick && reclock} disabled={!allowTick}
             onChange={event => setReclock(event.target.checked)} />
             Reclock MIDI ticks on this cable when audio is running</label>}
@@ -278,11 +290,13 @@ function RouteDialog({ addRestart, supportsRouteActions, route, title, status, o
             <label className="field">Transpose (semitones)
                 <input type="number" min="-127" max="127" value={transpose} onChange={event => setTranspose(event.target.value)} /></label>
         </details>
+        </>}
+        {error && <p role="alert" className="midi-dialog-error">{error}</p>}
         {!valid && <p className="midi-dialog-error">Select at least one channel and one message type. Transpose must be between −127 and 127 semitones.</p>}
         <div className="dialog-actions">
             {onDelete && <button type="button" className="danger" onClick={onDelete}>Delete connection</button>}
             <button type="button" onClick={onClose}>Cancel</button>
-            <button type="button" className="primary" disabled={!valid} onClick={save}>Save</button>
+            <button type="button" className="primary" disabled={!valid || busy || conflicts.length > 0} onClick={save}>Save</button>
         </div>
     </Modal>;
 }
@@ -645,7 +659,7 @@ export default function MidiWorkspace({ active = true, embedded, ...props }) {
     return embedded ? <main className="main-content" hidden={!active}>{graph}</main> : graph;
 }
 
-function MidiGraph({ active, onSession, onMonitoring, api = getMidiClient(), onDiagnostics,
+function MidiGraph({ traktorClients, active, onSession, onMonitoring, api = getMidiClient(), onDiagnostics,
     storage = typeof window !== 'undefined' ? window.localStorage : undefined, now: fixedNow }) {
     const [midi, setMidi] = useState(null);
     const [error, setError] = useState('');
@@ -927,6 +941,7 @@ function MidiGraph({ active, onSession, onMonitoring, api = getMidiClient(), onD
     const portById = new Map((midi?.ports || []).map(port => [port.id, port]));
     const portLabel = id => {
         if (id === LINK_CLOCK_PORT) return 'Link clock';
+        if (id === LINK_MIXXX_PORT) return 'Link to Mixxx';
         const port = portById.get(actualPort(bridge, id));
         return [...new Set([port?.endpointName, multiGroup.has(port?.id) && port.group && `Group ${port.group}`, port?.name].filter(Boolean))].join(' · ') || 'Disconnected device';
     };
@@ -1240,7 +1255,7 @@ function MidiGraph({ active, onSession, onMonitoring, api = getMidiClient(), onD
             {!!conflicts.size && <strong role="alert">Multiple F8 routes to {[...conflicts].join(', ')}. Keep one clock per destination.</strong>}
         </div>}
         <div className="midi-graph-area" ref={graphRef} tabIndex="-1">
-        {!active ? null : sessionView ? <LinkSession session={session} storage={storage} Modal={Modal}
+        {!active ? null : sessionView ? <LinkSession traktorClients={traktorClients} session={session} storage={storage} Modal={Modal}
             portLabel={id => portById.has(id) ? portLabel(id) : id} onOverview={() => setView('overview')} />
         : overview ? <MidiOverview onSession={() => setView('session')}
             data={{ configuration, portById, portLabel, statusById, observations, engineClock, linkOut,
@@ -1340,7 +1355,7 @@ function MidiGraph({ active, onSession, onMonitoring, api = getMidiClient(), onD
                     <button type="button" role="menuitem" onClick={() => menuAction(() =>
                         apply(withUpdatedRoute(menu.next, { ...menu.route, messages: ['ordinaryControlChange'] })))}>Send tempo and phase</button>
                     <button type="button" role="menuitem" onClick={() => menuAction(() =>
-                        apply(withUpdatedRoute(menu.next, { ...menu.route, messages: ['ordinaryControlChange'], mixxxPeer: true })))}>
+                        apply(withUpdatedRoute(menu.next, { ...menu.route, mixxxPeer: true })))}>
                         Mixxx Link Peer · bidirectional</button>
                 </> : <>
                 <button type="button" role="menuitem" onClick={() => menuAction(() =>
@@ -1490,13 +1505,16 @@ function MidiGraph({ active, onSession, onMonitoring, api = getMidiClient(), onD
             <p className="hint">Channels apply to channel messages only. Clock and transport are independent of channel.</p>
         </Modal>}
         {dialog?.kind === 'route' && <RouteDialog addRestart={dialog.restart} route={dialog.route} supportsRouteActions={supportsRouteActions}
-            status={statusById[dialog.route.id]}
+            status={statusById[dialog.route.id]} portLabel={portLabel} busy={busy} error={error}
+            configuration={dialog.draft || configuration}
             title={dialog.draft ? ['source', 'destination'].map(side =>
                 portLabel(actualPort(dialog.draft.bridge, dialog.route[side]))).join(' → ') :
                 `${portLabel(dialog.route.source)} → ${portLabel(dialog.route.destination)}`}
             onClose={() => setDialog(null)}
             onDelete={dialog.draft ? null : () => { setDialog(null); apply(withoutRoute(configuration, dialog.route.id)); }}
-            onSave={route => { setDialog(null); apply(withUpdatedRoute(dialog.draft || configuration, route)); }} />}
+            onSave={async route => {
+                if (await apply(withUpdatedRoute(dialog.draft || configuration, route))) setDialog(null);
+            }} />}
         {dialog?.kind === 'tempo' && <TempoDialog bpm={engineClock?.bpm} onClose={() => setDialog(null)}
             onSave={bpm => { setDialog(null); setClock({ bpm }); }} />}
         {dialog?.kind === 'expected' && <Modal label="Expected signals" onClose={() => setDialog(null)}>

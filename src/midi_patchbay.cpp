@@ -1061,12 +1061,19 @@ bool MidiPatchbay::Validate(const MidiPatchbayConfiguration& configuration, std:
     }
     for (const auto& route : configuration.routes) {
         if (!MidiRoutingGraph::ValidateRoute(route, error)) return false;
-        if (route.mixxxPeer && (route.sourcePortId != kLinkMixxxPort ||
-                startsWith(route.destinationPortId, kBridgePrefix) || route.deny ||
-                !(route.channelMask & 0x8000) || !(route.messages & midi_ump::OrdinaryControlChange) ||
-                (route.outputChannel && *route.outputChannel != 15))) {
-            error = "Mixxx Link Peer requires direct Link to Mixxx CC on channel 16";
-            return false;
+        if (route.mixxxPeer) {
+            const char* reason = nullptr;
+            if (route.sourcePortId != kLinkMixxxPort)
+                reason = "Mixxx Link Peer requires the Link to Mixxx source";
+            else if (startsWith(route.destinationPortId, kBridgePrefix))
+                reason = "Mixxx Link Peer requires a direct MIDI group. The destination uses audio sync.";
+            else if (route.deny || !(route.messages & midi_ump::OrdinaryControlChange))
+                reason = "Mixxx Link Peer requires an allow filter for Control Change";
+            else if (!(route.channelMask & 0x8000))
+                reason = "Mixxx Link Peer input filter excludes channel 16";
+            else if (route.outputChannel && *route.outputChannel != 15)
+                reason = "Mixxx Link Peer cannot remap output away from channel 16";
+            if (reason) { error = reason; return false; }
         }
         constexpr auto required = midi_ump::Clock | midi_ump::Start | midi_ump::Stop;
         if (((route.startOnFirstTick || route.startOnly) && !route.restartTicks) || route.restartTicks > 65535 ||
@@ -1329,7 +1336,8 @@ MidiApplyResult MidiPatchbay::ApplyLocked(const MidiPatchbayConfiguration& confi
             if (&other == &peer || !other.enabled) continue;
             if (other.sourcePortId == kLinkMixxxPort || ordinaryId(other.sourcePortId) == id ||
                     ordinaryId(other.destinationPortId) == id)
-                return {false, "Reserve a single Mixxx Link output and a dedicated duplex group"};
+                return {false, "Mixxx Link Peer conflicts with route " + other.id + " (" +
+                    ordinaryId(other.sourcePortId) + " -> " + ordinaryId(other.destinationPortId) + ")"};
         }
     }
     auto routes = configuration.routes;
