@@ -21,7 +21,7 @@ GET /api/v1/link expose channelProviders par peerId, avec deux tableaux alignés
 {"audio":{"op":"close","revision":5}}
 ```
 
-Open lance une demande d’attachement asynchrone. Contrôler running et error. Une commande identique sur une branche saine conserve les objets et le routage. Une demande incompatible échoue. Le compteur missedFrames comprend le retard du client SDK et les blocs manqués pendant un échange de branche. Un bloc sans signal ne suffit pas à prouver une perte réseau.
+Open lance une demande d’attachement asynchrone. Contrôler running et error. Une commande identique sur une branche saine conserve les objets et le routage. Une demande incompatible échoue. Le compteur missedFrames compte les blocs SDK expirés avant traitement. Un échange de branche ne saute pas de bloc de rendu ; les échanges SDK terminés publient leur activité via PublishClientExchange. Un bloc sans signal ne suffit pas à prouver une perte réseau.
 
 ## Architecture et limites
 
