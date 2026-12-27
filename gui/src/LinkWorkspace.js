@@ -175,11 +175,11 @@ export default function LinkWorkspace({ traktorClients, canEdit, Modal, moduleSt
         {error && <p role="alert">{error}</p>}
         <fieldset className="ls-entry" disabled={!enabled || busy}>
             <form className="ls-entry" onSubmit={event => { event.preventDefault(); send({ bpm: Number(draft) }); }}>
-                <label>Tempo (BPM)<input type="number" min="20" max="300" step="0.01" required
+                <label>Tempo (BPM)<input disabled={waiting} type="number" min="20" max="300" step="0.01" required
                     placeholder={String(session.snapshot.bpm ?? '—')} value={draft} onChange={e => setDraft(e.target.value)} /></label>
-                <button type="submit" disabled={!draft}>Set BPM</button>
+                <button type="submit" disabled={waiting || !draft}>Set BPM</button>
             </form>
-            <button type="button" onClick={tap}>Tap Tempo</button>
+            <button type="button" disabled={waiting} onClick={tap}>Tap Tempo</button>
             <button type="button" disabled={waiting || !!link?.playing} onClick={() => send({ playing: true })}>Start</button>
             <button type="button" disabled={waiting || !!link?.playing}
                 onClick={() => send({ startOnBar: true })}>Start on next bar</button>

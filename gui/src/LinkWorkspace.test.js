@@ -35,6 +35,8 @@ test('standalone controls work with MIDI stopped and use SDK phase even after St
         expect(api.setLink).toHaveBeenLastCalledWith({ startOnBar: true });
         expect(host.textContent).toContain('Starting in 850 ms');
         expect(getByRole(host, 'button', { name: 'Start' }).disabled).toBe(true);
+        expect(getByRole(host, 'button', { name: 'Set BPM' }).disabled).toBe(true);
+        expect(getByRole(host, 'button', { name: 'Tap Tempo' }).disabled).toBe(true);
         await click('Cancel start');
         expect(api.setLink).toHaveBeenLastCalledWith({ playing: false });
         await click('Start');

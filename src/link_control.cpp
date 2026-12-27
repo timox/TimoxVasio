@@ -51,6 +51,8 @@ int LinkControl::request(const std::string& body, std::string& response,
                 auto& link = standalone->link;
                 auto state = link.captureAppSessionState();
                 const auto now = link.clock().micros();
+                if (tempo && MidiLinkSession::startPending(state, now))
+                    return fail(409, "Cancel the scheduled Link start before changing tempo");
                 if (tempo) state.setTempo(update.at("bpm").get<double>(), now);
                 else if (onBar) {
                     if (state.isPlaying()) return fail(409, "Stop Link before scheduling another start");

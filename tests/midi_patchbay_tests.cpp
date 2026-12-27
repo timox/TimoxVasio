@@ -1362,6 +1362,15 @@ bool testMixxxPeerNetwork() {
     CHECK(waitFor([](const auto& s) { return s["phase"] >= .5 && s["phase"] < 1.; }));
     CHECK(bay.LinkRequest(R"({"startOnBar":true})", reply) == 200);
     CHECK(nlohmann::json::parse(reply).contains("startInMs"));
+    // A peer changes tempo during count-in. Link's Controller::updateSessionTiming
+    // maps the session start beat to a new host time on every participant.
+    input(0x20BE1A00); input(0x20BE1B7D); input(0x20BE1C00); // 160 BPM
+    CHECK(waitFor([](const auto& s) { return s["bpm"] == 160; }));
+    const auto pending = nlohmann::json::parse(reply);
+    CHECK(pending.contains("startInMs") && returnedPlay.load() == 0);
+    const double beatAtLaunch = pending.at("phase").get<double>() +
+        pending.at("startInMs").get<double>() * 160.0 / 60000.0;
+    CHECK(std::abs(beatAtLaunch - MidiLinkTransport::kQuantum) < .001);
     CHECK(waitFor([&](const auto& s) { return s["playing"] == true || returnedPlay.load() == 1; }));
     CHECK(bay.LinkRequest("", reply) == 200 && nlohmann::json::parse(reply)["playing"] == true);
     CHECK(waitFor([&](const auto&) { return returnedPlay.load() == 1; }));
@@ -1471,6 +1480,7 @@ bool testStandaloneLink() {
         const double beatsToStart = launch.at("startInMs").get<double>() * launch.at("bpm").get<double>() / 60000.0;
         CHECK(std::abs(launch.at("phase").get<double>() + beatsToStart - MidiLinkTransport::kQuantum) < .00001);
         CHECK(control.request(R"({"startOnBar":true})", result) == 409);
+        CHECK(control.request(R"({"bpm":160})", result) == 409);
         CHECK(control.request(R"({"playing":false})", result) == 200);
         CHECK(!nlohmann::json::parse(result).contains("startInMs"));
     }
