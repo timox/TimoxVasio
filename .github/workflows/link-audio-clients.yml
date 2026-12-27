@@ -4,9 +4,6 @@ on:
   workflow_dispatch:
   pull_request:
     paths: [link-audio/**, cmake/MidiLink.cmake, .github/workflows/link-audio-clients.yml]
-  push:
-    branches: [build/link-audio-clients]
-    paths: [link-audio/**, cmake/MidiLink.cmake, .github/workflows/link-audio-clients.yml]
 
 permissions:
   contents: read
