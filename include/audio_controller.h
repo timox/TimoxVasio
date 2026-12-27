@@ -239,7 +239,7 @@ public:
     void ExpireContested();
     AudioControllerResult StartAudio();
     // Reset: closes and unloads the physical driver, rereads the installed drivers, then reopens
-    // the saved configuration, retrying while the driver refuses (within the driver call limit).
+    // the saved configuration once; a refusal is returned immediately.
     AudioControllerResult ResetAudio();
     // Diagnosis of an ASIO driver (the configured one when driverId is empty); see DiagnoseAsioDriver.
     std::vector<AsioDriverDiagnosticStep> DiagnoseDriver(const std::string& driverId);
@@ -465,7 +465,7 @@ private:
     std::vector<NativeRoutingBinding> NativeBindings() const;
     bool TryHotSwapRoutes(const std::vector<AudioRoute>& routes,
         const std::vector<VasioClientSnapshot>& clients,
-        const std::shared_ptr<WasapiBridgeManager>& manager = {});
+        const std::shared_ptr<WasapiBridgeManager>& manager = {}, std::string* rejection = nullptr);
     void StopPhysicalRuntime() noexcept;
     RealtimeCallbackSlot callbackSlot_;
     std::vector<std::uint32_t> hostPhysicalInputs_;

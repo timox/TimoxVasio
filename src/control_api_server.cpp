@@ -742,9 +742,10 @@ struct ControlApiServer::Impl {
         const auto key = structureKey(devices);
         add("devices.changed", std::move(devices), key);
         add("audio.stereoPairs.changed", Json{{"stereoPairs", std::move(pairs)}});
-        const auto routingsRevision = clientRoutingsRevision.load();
-        add("client.routing.changed", Json{{"clientRoutingsRevision", routingsRevision},
-            {"clientRoutings", clientRoutingsJson()}}, std::to_string(routingsRevision));
+        auto routings = routingSnapshot();
+        add("client.routing.changed", Json{{"clientRoutingsRevision", routings.revision},
+            {"clientRoutings", std::move(routings.reports)}, {"clientRoutingErrors", std::move(routings.errors)}},
+            std::to_string(routings.revision));
         add("connection.recovery.changed", Json{{"connectionRecoveryRevision", connectionRecoveryRevision.load()}});
         add("virtualSoundCard.changed", virtualSoundCard.Snapshot());
         return result;
@@ -1460,7 +1461,6 @@ struct ControlApiServer::Impl {
     }
 
     std::unordered_map<std::uint64_t, Json> clientRoutingErrors;
-    Json clientRoutingsJson() const { return routingSnapshot().reports; }
 
     // bufferHealth and performanceMeasurements: measurement windows, closed on read. Shared by
     // the state and the audio.performance measurement stream.
@@ -1900,7 +1900,9 @@ struct ControlApiServer::Impl {
                 {"inputs", p["inputs"]}, {"outputs", p["outputs"]}, {"manageInputs", true}}}};
         }
         if (request["command"] == "client.routing.publish") {
-            if (request.size() != (notification ? 2u : 3u) || !request.contains("payload") || !request["payload"].is_object())
+            if (!notification)
+                return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Routing publication must not carry an id", "validate");
+            if (request.size() != 2u || !request.contains("payload") || !request["payload"].is_object())
                 return errorEnvelope(id, "INVALID_CLIENT_ROUTING", "Expected a complete routing payload", "validate");
             const auto& payload = request["payload"];
             const auto stringField = [](const Json& object, const char* key, std::size_t maximum) {
@@ -3080,13 +3082,13 @@ struct ControlApiServer::Impl {
                             const auto& p = request.contains("payload") ? request.at("payload") : request;
                             if (p.is_object() && p.contains("clientId") && p["clientId"].is_string() &&
                                 p["clientId"].get_ref<const std::string&>().size() <= 128 &&
-                                p.contains("processStart") && p["processStart"].is_string() &&
-                                p["processStart"].get_ref<const std::string&>().size() <= 32 &&
+                                (!p.contains("processStart") || (p["processStart"].is_string() &&
+                                    p["processStart"].get_ref<const std::string&>().size() <= 32)) &&
                                 p.contains("processId") && p["processId"].is_number_unsigned() &&
                                 p.contains("revision") && p["revision"].is_number_unsigned()) {
                                 std::lock_guard<std::mutex> lock(clientRoutingMutex);
                                 clientRoutingErrors[websocketId] = Json{{"clientId", p["clientId"]},
-                                    {"processId", p["processId"]}, {"processStart", p["processStart"]},
+                                    {"processId", p["processId"]}, {"processStart", p.value("processStart", std::string{})},
                                     {"revision", p["revision"]}, {"error", reply.at("error")}};
                                 ++clientRoutingsRevision;
                             }

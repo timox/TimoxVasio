@@ -350,7 +350,11 @@ void AudioController::StopPhysicalRuntime() noexcept {
 
 bool AudioController::TryHotSwapRoutes(const std::vector<AudioRoute>& routes,
     const std::vector<VasioClientSnapshot>& clients,
-    const std::shared_ptr<WasapiBridgeManager>& requestedManager) {
+    const std::shared_ptr<WasapiBridgeManager>& requestedManager, std::string* rejection) {
+    const auto reject = [rejection](const std::string& reason) {
+        if (rejection) *rejection = reason;
+        return false;
+    };
     const auto current = Snapshot();
     const auto manager=requestedManager?requestedManager:wasapiManager_;
     const auto bindings=manager?manager->Bindings():std::vector<WasapiRoutingBinding>{};
@@ -363,7 +367,7 @@ bool AudioController::TryHotSwapRoutes(const std::vector<AudioRoute>& routes,
         current.physicalDriverId != desiredConfiguration_.physicalDriverId ||
         (desiredConfiguration_.sampleRate && current.sampleRate != desiredConfiguration_.sampleRate) ||
         (desiredConfiguration_.bufferFrames && current.bufferFrames != desiredConfiguration_.bufferFrames))
-        return false;
+        return reject("Running clock or runtime does not match the requested configuration");
 
     AudioRoutingLayout layout;
     layout.physicalAsioClock = current.clockSource == AudioClockSource::Asio;
@@ -377,16 +381,16 @@ bool AudioController::TryHotSwapRoutes(const std::vector<AudioRoute>& routes,
     layout.wasapiBindings=bindings;layout.nativeBindings=nativeBindings;
     std::string error;
     auto replacement = AudioRoutingRuntime::Create(std::move(layout), error);
-    if (!replacement ||
-        !std::includes(hostPhysicalInputs_.begin(), hostPhysicalInputs_.end(),
+    if (!replacement) return reject("Audio routing graph creation failed: " + error);
+    if (!std::includes(hostPhysicalInputs_.begin(), hostPhysicalInputs_.end(),
             replacement->RoutedPhysicalInputChannels().begin(),
             replacement->RoutedPhysicalInputChannels().end()) ||
         !std::includes(hostPhysicalOutputs_.begin(), hostPhysicalOutputs_.end(),
             replacement->RoutedPhysicalOutputChannels().begin(),
             replacement->RoutedPhysicalOutputChannels().end()))
-        return false;
+        return reject("Routing requires physical channels that are not open");
     if (recording_ && !replacement->SetRecordingEndpoints(recording_->LeftId(), recording_->RightId(), recording_->Ring(), recording_->Filled()))
-        return false;
+        return reject("Routing would invalidate the active recording");
 
     ResetPerformanceMeasurementsWindow();
     const bool measurementsEnabled = ReadPerformanceMeasurements().enabled;
@@ -1198,16 +1202,9 @@ AudioControllerResult AudioController::ResetAudio() {
             StopPhysicalRuntime();
             if (physicalHost_) physicalHost_->close();
             RefreshPhysicalDriversOnWorker();
-            const auto began = GetTickCount64();
-            AudioControllerResult result{false, {}};
-            for (int attempt = 1; attempt <= 3; ++attempt) {
-                result = ApplyConfigurationCore(desiredConfiguration_);
-                Log(!result.success, "Physical driver reset, attempt " + std::to_string(attempt) + ": " +
-                    (result.success ? std::string("opened") : result.error));
-                if (result.success || GetTickCount64() - began > 3000) break;
-                if (physicalHost_) physicalHost_->close();
-                Sleep(300);
-            }
+            const auto result = ApplyConfigurationCore(desiredConfiguration_);
+            Log(!result.success, "Physical driver reset: " +
+                (result.success ? std::string("opened") : result.error));
             if (result.success) {audioStoppedByCommand_ = false;ReconcileNativeOnWorker();}
             else {
                 // The previous runtime is gone: never leave a stale « running » state behind.
@@ -1512,8 +1509,8 @@ void AudioController::Run() noexcept {
                 RefreshPhysicalDriversOnWorker();
                 SetStatus(Snapshot());
             }
-            // A device was plugged or unplugged: check the ASIO device in use, or try once
-            // to reopen it if audio stopped on an error (the device may be back).
+            // A device notification updates inventory and checks a running driver.
+            // A failed driver requires an explicit start or reset.
             if (devicesChanged) {
                 RefreshPhysicalDriversOnWorker();
                 SetStatus(Snapshot());
@@ -1526,13 +1523,14 @@ void AudioController::Run() noexcept {
                     std::string error;
                     if (!physicalHost_->refreshCapabilities(capabilities, error)) {
                         StopPhysicalRuntime();
+                        audioStoppedByCommand_ = true;
                         auto failed = Snapshot();
                         failed.state = "error";
                         failed.physicalCapabilities = {};
                         failed.lastError = "The audio device stopped responding after a Windows device change: " + error;
                         SetStatus(failed);
                     }
-                } else if (current.state == "error" || current.state == "idle") {
+                } else if (current.state == "idle") {
                     ApplyConfigurationCore(desiredConfiguration_);
                 }
             }
@@ -1563,8 +1561,8 @@ void AudioController::Run() noexcept {
             if (clockError) {
                 auto failed = Snapshot();
                 StopPhysicalRuntime();
-                // Retry a disconnected output only on a device notification or explicit reset.
-                audioStoppedByCommand_ = !IsWasapiMaster(failed.clockSource);
+                // The failed clock may only be restarted by an explicit request.
+                audioStoppedByCommand_ = true;
                 reconcileFailedAt_ = std::make_pair(clients_.Revision(), configurationRevision_);
                 failed.state = "error";
                 failed.clockCapabilities = {};
@@ -1576,6 +1574,7 @@ void AudioController::Run() noexcept {
             if (!clockError && physicalHost_ && physicalHost_->consumeSampleRateChange()) {
                 const auto previous = Snapshot();
                 StopPhysicalRuntime();
+                audioStoppedByCommand_ = true;
                 AudioControllerSnapshot failed = previous;
                 failed.state = "error";
                 failed.physicalCapabilities = {};
@@ -1604,9 +1603,14 @@ void AudioController::Run() noexcept {
                 const std::pair<std::uint64_t, std::uint64_t> reconcileKey{clients_.Revision(), configurationRevision_};
                 if ((routesChanged || generationChanged || callbackNeeded) && reconcileFailedAt_ != reconcileKey) {
                     // One attempt per client or configuration change; a failure stays displayed.
-                    const bool swapped = TryHotSwapRoutes(resolved, clients);
-                    const auto applied = swapped ? AudioControllerResult{true, {}} :
-                        ApplyConfigurationCore(desiredConfiguration_);
+                    std::string rejection;
+                    const auto applied = current.state == "running"
+                        ? (TryHotSwapRoutes(resolved, clients, {}, &rejection)
+                            ? AudioControllerResult{true, {}}
+                            : AudioControllerResult{false, rejection})
+                        : current.state == "error"
+                            ? AudioControllerResult{false, current.lastError}
+                            : ApplyConfigurationCore(desiredConfiguration_);
                     if (applied.success) reconcileFailedAt_.reset();
                     else {
                         reconcileFailedAt_ = reconcileKey;

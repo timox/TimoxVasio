@@ -222,7 +222,9 @@ le serveur HTTP/WebSocket. Un programme externe peut donc contrôler le moteur
 tant que cet hôte API a déjà été lancé par Timox VASIO Control ou un
 superviseur; l’API ne peut pas démarrer un processus hôte qui n’existe pas.
 
-La commande `{ "id": "reset-1", "command": "engine.reset" }` rouvre le pilote physique avec la dernière configuration enregistrée, même si le moteur tourne déjà. Elle conserve les connexions et interrompt brièvement le son ; elle n'applique pas les modifications en attente dans l'interface.
+La commande `{ "id": "reset-1", "command": "engine.reset" }` rouvre le pilote physique avec la dernière configuration enregistrée, même si le moteur tourne déjà. Elle conserve les connexions et interrompt brièvement le son ; elle n'applique pas les modifications en attente dans l'interface. Une seule tentative est exécutée : un refus ou un échec est retourné, sans nouvelle tentative automatique.
+
+La commande explicite `{ "id": "diagnose-1", "command": "driver.diagnose" }` diagnostique le pilote ASIO physique configuré. Le payload facultatif `driverId` désigne autrement l’identifiant exact d’un pilote ASIO retourné par `GET /api/v1/drivers`. Elle contrôle l'inscription du pilote, la DLL, les processus qui l'ont chargée et, si le pilote n'est pas déjà ouvert par le moteur, son activation et son initialisation. La réponse `result.steps` est une liste d'étapes `{ "step": "…", "ok": true, "detail": "…" }`. Un succès de la commande ne signifie pas que toutes les étapes sont réussies : lire leur champ `ok`. Si aucun pilote ASIO n'est sélectionné ou si l’identifiant sélectionné est une sortie WASAPI, le diagnostic rapporte l'impossibilité, sans sélectionner un autre pilote.
 
 Un succès est acquitté avec le même identifiant :
 
@@ -295,7 +297,7 @@ Les événements sont poussés quand l’état change, jamais renvoyés à l’i
 | `audio.meter` | `endpointId`, `peakDbfs`, `shortTermLufs` (null pendant la mesure initiale de 3 s), `lufsWindowSeconds`, compteurs cumulatifs `underruns` et `overruns` |
 | `engine.error` | Erreur structurée avec `code`, `message` et, si disponible, opération, pilote et code ASIO |
 | `audio.stereoPairs.changed` | `{ "stereoPairs": [...] }`, liste complète des paires L/R ouvertes et routées |
-| `client.routing.changed` | `clientRoutingsRevision` et liste complète `clientRoutings` publiée par les clients connectés, une fois par changement |
+| `client.routing.changed` | `clientRoutingsRevision`, liste complète `clientRoutings` et erreurs courantes `clientRoutingErrors`, une fois par changement du registre |
 | `audio.testSignal.changed` | État du signal généré, actif ou arrêté |
 | `audio.recording.changed` | Endpoint, chemin WAV, fréquence et compteur d’overruns de l’enregistrement |
 | `audio.correlation` | `stereoPairId`, identifiants L/R, coefficient borné à `[-1, 1]` ou `null`, et `state` (`measuring`, `no_signal` ou `stopped`) |
@@ -362,7 +364,6 @@ vérifié. Les numéros de canaux commencent à 1 et les gains sont linéaires
 
 ```json
 {
-  "id": "scmixer-routing-1",
   "command": "client.routing.publish",
   "payload": {
     "clientId": "scmixer",
@@ -520,7 +521,7 @@ Avant que le pilote interroge le moteur, SCMixer envoie sur le WebSocket une dem
 
 La réponse de succès contient `result.accepted`, `result.inputs` et `result.outputs`. Chaque nombre de canaux doit être entier entre 1 et 256. Une demande invalide produit `INVALID_CLIENT_ROUTING`. L’association utilise le PID et la date de création du lanceur. Elle est consommée au premier attachement de son scsynth, direct ou via cmd.exe. Une demande ultérieure pour le même lanceur remplace la précédente avant consommation. Aucun profil ni réglage global ne change.
 
-Après ouverture, `client.routing.publish` déclare les paires et sorties. Le client vérifie sa révision dans `clientRoutings` et les canaux effectivement ouverts dans `virtualDrivers`. L’acquittement de la préparation ne confirme pas le démarrage audio.
+Après ouverture, `client.routing.publish` déclare les paires et sorties sans attendre de réponse. Une vérification d’état éventuelle est une opération distincte. L’acquittement de la préparation ne confirme pas le démarrage audio.
 
 ### Publication complète des entrées ASIO
 
@@ -528,9 +529,9 @@ Si la réponse de `client.routing.prepare` contient `manageInputs: true`, le cli
 
 Hors réserve, une publication qui demande la gestion ajuste le nombre annoncé au dernier numéro demandé (minimum technique de 1). Les sorties restent inchangées. Le pilote en activité peut demander une réinitialisation ASIO. Seule l’application peut rouvrir les buffers. Les publications classiques sans cette option restent descriptives.
 
-Envoyer `client.routing.publish` sans `id`, puis demander immédiatement `GET /api/v1/state`. Le serveur ne répond pas à cet envoi. Si la révision lue est ancienne, relire l’état. Le journal signale les publications rejetées. Les clients historiques qui fournissent un `id` conservent la réponse générique. Suivre ensuite `devices.changed` pour la même instance. Dans `virtualDrivers[].clients[]`, `publishedInputs` indique les numéros publiés en gestion automatique, `inputChannels` et `outputChannels` les buffers ouverts, `missingInputs` et `missingOutputs` les canaux attendus qui ne sont pas ouverts. Contrôler aussi la révision du rapport, l’état audio et la progression des callbacks. Les écarts et leur résolution sont journalisés dans la catégorie clients.
+Envoyer une seule fois `client.routing.publish` sans `id`. Le serveur ne répond pas à cet envoi. Si le client souhaite vérifier l’état, il demande explicitement un instantané `GET /api/v1/state` ; ce n’est pas une étape de publication. Un instantané antérieur ne déclenche ni nouvelle lecture ni nouvelle publication. Les événements décrivent les changements d’état, sans acquittement ni relecture automatique. Le journal signale les publications rejetées. Une enveloppe contenant un `id` est invalide et refusée sans appliquer la publication.
 
-Le SDK reconnaît la publication sans réponse grâce à `routingPublishNoReply` dans l’état. Le tableau `clientRoutingErrors` conserve le dernier refus identifiable de chaque connexion jusqu’à sa prochaine publication réussie ou sa fermeture. Comparer les quatre champs `clientId`, `processId`, `processStart` et `revision` avant de présenter l’erreur. Si la lecture précède le traitement de la publication, `client.routing.changed` permet de relire l’état dans le délai de configuration, sans republier.
+Dans l’instantané demandé, `clientRoutingErrors` conserve le dernier refus identifiable de chaque connexion jusqu’à sa prochaine publication réussie ou sa fermeture. Comparer les quatre champs `clientId`, `processId`, `processStart` et `revision` avant de présenter l’erreur.
 
 ### Configuration et activité ASIO
 

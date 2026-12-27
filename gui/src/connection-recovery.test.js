@@ -42,6 +42,31 @@ test('clears a recovery read error when the next connection.recovery.changed rea
     }
 });
 
+test('a change during recovery read invalidates it without a second read', async () => {
+    const root = createRoot(document.createElement('div'));
+    const original = window.vasio;
+    let resolveRead, listener, recovery;
+    window.vasio = {
+        getConnectionRecovery: jest.fn(() => new Promise(resolve => { resolveRead = resolve; })),
+        updateConnectionRecovery: jest.fn(),
+        subscribeEvents: jest.fn(callback => { listener = callback; return () => {}; })
+    };
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    function RecoveryProbe() { recovery = useConnectionRecovery(true); return null; }
+    try {
+        await act(async () => root.render(<RecoveryProbe />));
+        await act(async () => listener({ event: 'connection.recovery.changed', payload: { connectionRecoveryRevision: 2 } }));
+        await act(async () => resolveRead({ status: 200, body: { hardwareTransfer: plan, migrationLog } }));
+        expect(recovery.recoveryError).toMatch(/changed during the read/);
+        expect(window.vasio.getConnectionRecovery).toHaveBeenCalledTimes(1);
+        expect(window.vasio.updateConnectionRecovery).not.toHaveBeenCalled();
+    } finally {
+        act(() => root.unmount());
+        window.vasio = original;
+        delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+    }
+});
+
 test.each([200, 500])('retains the legacy recovery data until a successful import (HTTP %i)', async status => {
     const root = createRoot(document.createElement('div'));
     let recovery;

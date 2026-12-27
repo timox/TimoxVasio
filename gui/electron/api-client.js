@@ -181,26 +181,18 @@ class ApiClient extends EventEmitter {
             (typeof path === 'string' && /^\/api\/v1\/diagnostics\?limit=\d+$/.test(path));
         if (!['GET', 'PUT'].includes(method) || !documented)
             throw new TypeError('Request is outside the documented TimoxVasio HTTP routes');
-        const send = () => fetch(`${this.baseUrl}${path}`, {
+        const response = await fetch(`${this.baseUrl}${path}`, {
             method,
             headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
             body: body === undefined ? undefined : JSON.stringify(body)
-        });
-        const response = await send().catch(error => {
-            const code = error.cause?.code;
-            if (method !== 'GET' || path !== '/api/v1/connection-recovery' ||
-                !['UND_ERR_SOCKET', 'ECONNRESET', 'ECONNREFUSED'].includes(code)) throw error;
-            console.warn('Retrying connection recovery read after transport failure:', code);
-            return send().catch(retryError => {
-                console.warn('Connection recovery read failed:', retryError.cause ?? retryError);
-                throw new Error('Unable to read connection recovery data. Retrying automatically.', { cause: retryError });
-            });
         });
         const bodyUnavailable = path === '/api/v1/connection-recovery' && response.status === 404;
         return { status: response.status, body: bodyUnavailable ? null : await response.json() };
     }
 
     sendCommand(command) {
+        if (command.command === 'client.routing.publish')
+            return Promise.reject(new Error('Routing publication cannot use an acknowledged command'));
         if (!this.socket || this.socket.readyState !== this.WebSocket.OPEN)
             return Promise.reject(new Error('WebSocket disconnected'));
         return new Promise((resolve, reject) => {

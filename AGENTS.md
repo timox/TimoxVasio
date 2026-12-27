@@ -31,6 +31,22 @@ The 1.2.10 driver installs to `C:\Program Files\Steinberg\VirtualASIO\1.2.10\Tim
 - Never render a permanent connection-properties panel beside the graph, on either side. Selecting a cable alone must not open a detail panel or dialog.
 - Keep this rule across screen sizes and future changes unless the user explicitly changes it.
 
+## One-way routing publications — user decision, 2026-12-27
+- No redundant processing or tests justified as reliability or security. One authoritative implementation and one proof per distinct invariant; fail fast, without fallback, retry or auxiliary cache.
+- Send `client.routing.publish` once without an envelope ID, without waiting for an acknowledgement and without automatic state reads. An explicitly requested verification is one separate GET state call. Do not turn a state-change event or an old revision into a read loop or a simulated acknowledgement.
+- Keep the actual audio state, a sent declaration and an observed rejection distinct. A legacy acknowledged publication is not an allowed fallback for new clients.
+
+## Mandatory invariant: one path, fail fast
+- If an engine, route, device, identity, capacity or revision changes and invalidates an operation already in progress, abort that operation immediately with an explicit error identifying the operation and expected/observed condition. Do not repair, re-read to check again, retry, wait for the inconsistency to disappear, substitute defaults or adapt parameters silently. A new attempt requires a new explicit request.
+- Normal state changes are events, not confirmations. Waiting for a necessary event may use a single deadline; no polling or automatic replay. Any requested state read is a single snapshot. Do not treat an error, unavailable state or inconsistent data as a valid empty result.
+- Cleanup may release only actually engaged resources; it is not an alternative execution path. Report cleanup failures separately. Do not interrupt the real-time audio stream to hide a control-plane design error.
+- This applies to every component, GUI, SDK, examples, standalone tools and tests. One source of truth, one execution path, one proof per distinct invariant. No additional cache, duplicate validation or defensive fallback. Exceptions require the user's explicit decision based on a demonstrated constraint.
+
+## Pull request ownership and qualification — user decision, 2026-12-27
+- The agent who opens a PR owns its qualification through to completion: inspect the actual head and base, resolve conflicts, run and verify the applicable checks, and read and address every review comment. Resolve review threads only after the requested correction has actually been made or a documented technical objection has been agreed; never merely dismiss the comment.
+- After every corrective change, qualify the new exact head (and integration with the current base). A previous green run, a queued suite, a skipped job or a result from another revision is not evidence that the current head passes. Report tests that were not run, measurements that were not made, and any unresolved limitations.
+- Merge only after the agreed acceptance criteria, applicable required checks and review corrections are satisfied. Respect dependency order between PRs, including across SCMixer and TimoxVasio; do not merge a dependent PR before its prerequisite is qualified and merged. Do not circumvent checks or branch protection, force a merge, conceal failures, or claim qualification without evidence. If qualification is blocked by an unavailable environment or unresolved decision, stop and document the blocker rather than merging.
+
 ## **Réutilisation obligatoire — projets audio libres de référence**
 
 **Interdiction d'implémenter quelque chose qui a déjà été fait.** Cette règle s'applique à tous les agents : architecture, génie logiciel, DSP, intégration et tests.
@@ -47,7 +63,7 @@ Pour toute décision concernant l'audio, consulter les sources et la documentati
 
 | Projet libre | Domaine de référence |
 | --- | --- |
-| [ALSA](https://alsa.alsa-project.org/alsa-doc/alsa-lib/pcm.html?utm_source=chatgpt.com) | Interfaces audio, buffers et horloges |
+| [ALSA](https://alsa.alsa-project.org/alsa-doc/alsa-lib/pcm.html?utm_source=chatgpt.com) ([alsa-lib](https://github.com/alsa-project/alsa-lib)) | Interfaces audio, buffers et horloges |
 | [PulseAudio](https://gitlab.freedesktop.org/pulseaudio/pulseaudio?utm_source=chatgpt.com) | Gestion des flux, états et contrôle |
 | [PipeWire](https://gitlab.freedesktop.org/pipewire/pipewire?utm_source=chatgpt.com) | Graphe audio, routage, négociation et ordonnancement temps réel |
 | [Mixxx](https://github.com/mixxxdj/mixxx?utm_source=chatgpt.com) | Architecture multiplateforme, mixage et DSP |
@@ -57,19 +73,19 @@ Pour toute décision concernant l'audio, consulter les sources et la documentati
 
 Chaque PR concernant l'audio doit identifier :
 
-- Le projet libre consulté.
+- Le projet libre consulté (y compris les bibliothèques SCMixer/TimoxVasio existantes lorsque pertinentes).
 - Sa version ou son commit de référence.
 - Le fichier et la fonction étudiés.
 - Le comportement observé.
-- La solution existante retenue et ses contraintes.
+- La solution existante retenue, l'implémentation locale concernée et leurs contraintes.
 
-Une simple citation du nom du projet ou l'utilisation d'un skill ne constitue pas une preuve suffisante.
+Une simple citation du nom du projet ou l'utilisation d'un skill ne constitue pas une preuve suffisante. Si aucun équivalent n'est trouvé, documenter la recherche et la lacune avant de proposer du code.
 
 ### **4. Interdiction de réimplémenter par défaut**
 
 Si une solution existante ne peut pas être intégrée pour des raisons de licence, de performances, de plateforme ou de compatibilité, **l'agent doit interrompre sa proposition et soumettre le problème à l'utilisateur.**
 
-Aucune réimplémentation, adaptation divergente ou nouvelle dépendance structurante sans décision explicite de l'utilisateur.
+Aucune réimplémentation, adaptation divergente ou nouvelle dépendance structurante sans décision explicite de l'utilisateur. Respecter les obligations de licence, d'attribution et de distribution ; ne pas recopier aveuglément le code amont.
 
 ### **5. Primauté des règles architecturales**
 
