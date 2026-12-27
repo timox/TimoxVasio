@@ -5,12 +5,15 @@ export const usesLink = mode => ['link', 'link-lead', 'mixxx-link', 'mixxx-sync'
 export function linkSnapshot(engine, link, stale) {
     if (stale) return { state: 'Unavailable' };
     const mode = engine?.mode;
-    if (!link?.enabled && !usesLink(mode)) return { state: link ? 'Inactive' : 'Unavailable' };
-    const peers = link?.enabled ? link.peers : engine.linkPeers;
+    const joined = link?.standalone || link?.enabled;
+    if (!joined && !usesLink(mode)) return { state: link ? 'Inactive' : 'Unavailable' };
+    const peers = joined ? link.peers : engine.linkPeers;
     // In mixxx-sync, engineClock.bpm measures the input, not a session reading.
-    const tempo = link?.enabled ? link.bpm : ['link', 'mixxx-link'].includes(mode) ? engine.bpm : null;
+    const tempo = joined ? link.bpm : ['link', 'mixxx-link'].includes(mode) ? engine.bpm : null;
     const source = ['link-lead', 'mixxx-link', 'mixxx-sync'].includes(mode) ? engine.source : null;
     let role = peers === 0 ? 'Listening · no other peers' : 'Follows Link';
+    if (link?.standalone) role = 'Standalone · shared tempo';
+    if (link?.publisher) role = 'MIDI source · ' + link.publisher;
     if (mode === 'link-lead') role = engine.locked ? 'Publishing · Link Lead' : 'Link Lead · waiting for input';
     if (mode === 'mixxx-link') role = 'Publishes Mixxx events';
     if (mode === 'mixxx-sync') role = engine.locked ? 'Publishing · Mixxx beats' : 'Mixxx · waiting for beats';

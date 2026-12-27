@@ -38,6 +38,7 @@
     "electron-builder": "^24.6.4",
     "react-scripts": "5.0.1",
     "swagger-ui-dist": "^5.33.1",
+    "tempo-tap": "1.0.5",
     "wait-on": "^7.0.1"
   },
   "eslintConfig": {

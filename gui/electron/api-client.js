@@ -58,6 +58,14 @@ class ApiClient extends EventEmitter {
         catch { return { status: response.status, body: { message: text } }; }
     }
 
+    getLink() { return this.getJson('/api/v1/link'); }
+
+    setLink(value) {
+        return this.requestJson('/api/v1/link', {
+            method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(value)
+        });
+    }
+
     getMidi(observe = false, monitoredPorts, after, clockAfter, input1) {
         if (!observe) return this.getJson('/api/v1/midi');
         const query = new URLSearchParams({ observe: '1' });
@@ -99,7 +107,8 @@ class ApiClient extends EventEmitter {
         const statusRead = path === '/api/v1/state' || path === '/api/v1/drivers';
         const midi = path.startsWith('/api/v1/midi');
         const timeout = path === '/api/v1/midi/module/stop' ? 22000 : 15000;
-        const signal = midi || statusRead ? AbortSignal.timeout(timeout) : undefined;
+        const link = path === '/api/v1/link';
+        const signal = link || midi || statusRead ? AbortSignal.timeout(timeout) : undefined;
         let response, body;
         try {
             response = await fetch(`${this.baseUrl}${path}`, signal ? { ...options, signal } : options);
@@ -108,7 +117,7 @@ class ApiClient extends EventEmitter {
             if (!signal) throw error;
             const reason = signal.aborted ? 'Request timed out' : error.cause?.code || error.message;
             if (options?.method === 'PUT')
-                throw new Error(`MIDI change unconfirmed (${reason}). Check the current settings before trying again.`);
+                throw new Error(`${link ? 'Link' : 'MIDI'} change unconfirmed (${reason}). Check the current settings before trying again.`);
             throw new Error(`Cannot read ${midi ? 'MIDI' : 'engine'} status (${reason}).`);
         }
         if (!response.ok) {

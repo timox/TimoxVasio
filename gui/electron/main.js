@@ -437,6 +437,12 @@ ipcMain.handle('midi:stream', async (_event, settings) => {
     setMidiStream(settings);
     if (midiStream.map || midiStream.trace) await getApiClient();
 });
+ipcMain.handle('link:get', async () => (await getApiClient()).getLink());
+ipcMain.handle('link:set', (_event, value) => {
+    remoteAccess.requireHost();
+    return logged(hostName, 'Link change', async () => (await getApiClient()).setLink(value),
+        () => [`Ableton Link: ${settings(value)}`]);
+});
 ipcMain.handle('midi:get-state', async () => (await getApiClient()).getMidi());
 ipcMain.handle('midi:clock-trace', async (_event, cursor, input1) => (await getApiClient()).getMidi(true, undefined, undefined, cursor, input1));
 ipcMain.handle('midi:observe', async (_event, ports, after) => (await getApiClient()).getMidi(true, ports, after));

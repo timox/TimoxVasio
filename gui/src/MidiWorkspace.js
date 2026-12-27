@@ -139,7 +139,7 @@ export function MidiGroupsDialog({ api, midi, onClose }) {
     </Modal>;
 }
 
-function Modal({ label, onClose, children }) {
+export function Modal({ label, onClose, children }) {
     const panel = useRef(null);
     useEffect(() => {
         const dialog = panel.current;
@@ -404,7 +404,7 @@ function ClockOutputs({ initialSource, initialDestination, midi, configuration, 
         </label>
         {generated ? <p className="hint">{manual ? 'Right-click Internal clock to set the tempo and start it.'
             : mixxx ? 'Start ASIO and enable Beat in Mixxx MIDI for light. Clock out starts after two beats.'
-            : linked ? 'Link clock follows the Link session whatever Clock out does. It sends 24 ticks per beat while another Link participant is connected.'
+            : linked ? 'Link clock follows the Link session whatever Clock out does. It sends 24 ticks per beat while standalone Link is enabled or a peer is connected.'
             : link ? 'Clock out sends 24 ticks per beat while another Link participant is connected.'
             : 'Clock out follows the selected external source while audio is running.'}</p>
             : <p className="hint">Correction smooths F8 timing on the same cable. The source sets the tempo.</p>}
@@ -639,7 +639,7 @@ export default function MidiWorkspace({ active = true, embedded, ...props }) {
     return embedded ? <main className="main-content" hidden={!active}>{graph}</main> : graph;
 }
 
-function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
+function MidiGraph({ active, onSession, onMonitoring, api = getMidiClient(), onDiagnostics,
     storage = typeof window !== 'undefined' ? window.localStorage : undefined, now: fixedNow }) {
     const [midi, setMidi] = useState(null);
     const [error, setError] = useState('');
@@ -1175,6 +1175,7 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
     return <section className="section patchbay midi-workspace" aria-label="MIDI patchbay">
         <div className="workspace-heading"><h2>{sessionView ? 'Ableton Link' : 'MIDI'}</h2>
             {!sessionView && midi?.supportsMidiGroups && !engineClient.remote && <button type="button" onClick={() => setDialog({ kind: 'midi-groups' })}>MIDI ports and groups…</button>}
+            {sessionView && onSession && <button type="button" onClick={onSession}>Open standalone controls →</button>}
             {!sessionView && <MidiRestart api={api} />}
             <div className="midi-status" role="status">
                 {working ? 'Applying…' : unavailable ? `MIDI unavailable · ${unavailableMessage}` :
@@ -1199,7 +1200,7 @@ function MidiGraph({ active, onMonitoring, api = getMidiClient(), onDiagnostics,
                         {generator && <div>
                             <strong>{clockName} → {engineClock.mode === 'mixxx-link' ? 'Clock out off' : 'Clock out'}</strong>
                             <span>{readError ? 'Last known state' : engineClock.mode === 'mixxx-link' ? 'Link only'
-                                : engineClock.mode === 'link' && session.snapshot.peers === 0 ? 'Waiting for a Link peer'
+                                : engineClock.mode === 'link' && !linkOut?.standalone && session.snapshot.peers === 0 ? 'Waiting for a Link peer'
                                 : mixxxClock && engineClock.waitingForReferenceClock ? 'Waiting for ASIO'
                                 : mixxxClock && !engineClock.running ? 'Waiting for Mixxx beats'
                                 : engineClock.waitingForReferenceClock ? 'Waiting for audio'

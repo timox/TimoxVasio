@@ -145,7 +145,7 @@ export function MidiClockNode({ clock, input, name, destinations, stale }) {
     const hasInput = external || light || clock.mode === 'midi-learn';
     const sending = !stale && clock.running && !clock.waitingForReferenceClock && clock.mode !== 'mixxx-link';
     const state = stale ? 'Last known state' : clock.mode === 'mixxx-link' ? (clock.linkPeers ? 'Link only · Generator off' : 'No Link peers')
-        : clock.mode === 'link' && !clock.linkPeers ? 'No Link peers'
+        : clock.mode === 'link' && !clock.linkPeers && !sending ? 'No Link peers'
         : clock.waitingForReferenceClock ? 'Waiting for the reference clock'
         : external && externalClockStatus(clock, input) ? externalClockStatus(clock, input)
         : light && !sending ? 'Waiting for Beat'

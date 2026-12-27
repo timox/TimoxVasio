@@ -9,8 +9,14 @@
 
 // Anonymous, inherited by exactly one child of the same revision. Only the
 // engine writes clock anchors. Control traffic never runs on the audio thread.
+struct LinkResume {
+    double bpm = 0;
+    bool playing = false;
+};
+
 struct MidiChannel {
-    static constexpr unsigned version = 5;
+    LinkResume linkResume;
+    static constexpr unsigned version = 6;
     unsigned protocol = version;
     char revision[41] = TIMOX_ENGINE_REVISION;
     AudioTimebase clock;
@@ -46,15 +52,15 @@ public:
     void Subscribe(unsigned subscription);
     bool TakeUpdate(unsigned& version, std::string& data, bool& progressChanged);
     DWORD StartupWaitMs() const;
-    bool Restart(std::string& error, std::string& recovery, bool relaunch = true);
+    bool Restart(std::string& error, std::string& recovery, bool relaunch = true, LinkResume link = {});
     const char* State() const;
     std::string Detail() const;
     unsigned long long StartedAt() const { return startedAt_.load(); }
     int Request(const std::string& command, std::string& body);
 private:
     friend struct MidiModuleHostTest;
-    void launch(DWORD flags);
-    bool restartChild(std::string& error, std::string& recovery, bool relaunch = true);
+    void launch(DWORD flags, LinkResume link = {});
+    bool restartChild(std::string& error, std::string& recovery, bool relaunch = true, LinkResume link = {});
     // Slow device enumeration can exceed a minute. Do not kill a Windows
     // session on timeout or retry it in parallel. Late readiness is accepted.
     static constexpr DWORD startupLimitMs = 90000;

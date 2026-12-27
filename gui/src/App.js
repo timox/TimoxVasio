@@ -12,7 +12,8 @@ import ContextHelp from './ContextHelp';
 import SectionTabs from './SectionTabs';
 import Ssl12Workspace from './Ssl12Workspace';
 import ClockDiagnostics from './ClockDiagnostics';
-import MidiWorkspace, { MidiRestart, MidiGroupsDialog } from './MidiWorkspace';
+import LinkWorkspace from './LinkWorkspace';
+import MidiWorkspace, { MidiRestart, MidiGroupsDialog, Modal } from './MidiWorkspace';
 import RoutingPatchbay, { TEST_SIGNAL_SOURCE_ID } from './RoutingPatchbay';
 import NativeAudioDialog from './NativeAudioDialog';
 import PwarDialog from './PwarDialog';
@@ -109,6 +110,7 @@ function App() {
         meters, transportHistory, setTransportHistory, performanceHistory, setPerformanceHistory,
         selectedStereoPairId, setSelectedStereoPairId, correlation, correlationHistory, setCorrelationHistory, apiEvents
     } = useEngineSession();
+    const standaloneLink = apiState?.capabilities?.standaloneLink && engineClient.supports('getLink');
     const midiPatchbayAvailable = apiState?.capabilities?.midiPatchbay === true && engineClient.supports('getMidi');
     const { darkMode, toggleTheme } = useAppTheme();
     useEffect(() => { document.title = applicationProductName; }, []);
@@ -733,7 +735,7 @@ function App() {
                 <RemoteBanner access={remoteAccess} />
             </header>
             <nav className="section-rail" aria-label="Application sections">
-                {navigation.filter(section => (!engineClient.remote || remoteViews.includes(section.id)) && section.isAvailable({ ssl12ModuleInstalled: engineClient.ssl12ModuleInstalled, midiPatchbayAvailable, midiModule: apiState?.capabilities?.midiModule })).map(({ id, label, icon }) =>
+                {navigation.filter(section => (!engineClient.remote || remoteViews.includes(section.id)) && section.isAvailable({ standaloneLink, ssl12ModuleInstalled: engineClient.ssl12ModuleInstalled, midiPatchbayAvailable, midiModule: apiState?.capabilities?.midiModule })).map(({ id, label, icon }) =>
                     <button key={id} type="button" aria-label={label} aria-current={activeView === id ? 'page' : undefined}
                         onClick={() => { setRoutingDialog(null); setProfileDialog(null); setActiveView(id); }}>
                         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d={icon} /></svg>
@@ -744,7 +746,10 @@ function App() {
                 <div className="workspace-heading"><h2>SSL 12</h2></div>
                 <Ssl12Workspace apiState={apiState} active={activeView === 'ssl12'} />
             </main>}
-            {midiPatchbayAvailable ? <MidiWorkspace active={activeView === 'midi'} embedded
+            {activeView === 'link' && <LinkWorkspace canEdit={canEdit} Modal={Modal}
+                moduleState={apiState?.capabilities?.midiModule}
+                onOverview={midiPatchbayAvailable ? () => setActiveView('midi') : undefined} />}
+            {midiPatchbayAvailable ? <MidiWorkspace onSession={standaloneLink ? () => setActiveView('link') : undefined} active={activeView === 'midi'} embedded
                 onDiagnostics={engineClient.remote ? undefined : () => { setActiveView('performance'); setPerformanceTab('clocks'); }} />
                 : activeView === 'midi' && <main className="main-content">
                     <MidiStartup capabilities={apiState?.capabilities} onDiagnostic={() => {
@@ -766,7 +771,7 @@ function App() {
                     {apiState?.capabilities?.midiModule && <MidiStartup capabilities={apiState.capabilities} about />}
                     <dl className="about-contracts"><div><dt>Version GUI</dt><dd>{releaseInfo.product.version}</dd></div><div><dt>API requise</dt><dd>{releaseInfo.apiVersion}</dd></div></dl>
                 </section>
-            </main> : activeView === 'ssl12' || activeView === 'midi' ? null
+            </main> : activeView === 'ssl12' || activeView === 'midi' || activeView === 'link' ? null
                 : activeView === 'recording' ? <main className="main-content api-console">
                 <div className="workspace-heading"><h2>Recording</h2></div>
                 <AudioRecordingPanel apiState={apiState} engine={engine} onRefresh={refreshState} />
