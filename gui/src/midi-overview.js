@@ -1,3 +1,4 @@
+import { usesLink } from './link-session';
 import { actualPort, BRIDGE_PREFIX, ENGINE_CLOCK_PORT, LINK_CLOCK_PORT, LINK_MIXXX_PORT,
     MESSAGE_CATEGORIES, MIDI_CHANNELS, portObservation, selectedMidiMessages, TIMOX_PORT } from './midi-model';
 
@@ -59,12 +60,12 @@ function signalLabel(group, types, route) {
 // Keep filter permissions, route readiness and traffic evidence separate.
 // Counters are per route, never evidence of a particular type or of physical receipt.
 export function overviewModel({ configuration, portById, portLabel, statusById, observations, engineClock,
-    linkOut, masterPortId, referenceClock, stale, directLink = [], expected = {} }) {
+    linkOut, session, masterPortId, referenceClock, stale, directLink = [], expected = {} }) {
     const mode = engineClock?.mode;
     const lead = mode === 'link-lead';
-    const linked = lead || ['link', 'mixxx-sync', 'mixxx-link'].includes(mode);
-    const peerCount = linkOut?.enabled ? linkOut.peers : linked ? engineClock?.linkPeers : undefined;
-    const localLink = linked || linkOut?.enabled;
+    const linked = usesLink(mode);
+    const peerCount = session.peers;
+    const localLink = session.state === 'Joined';
     const name = id => {
         if (id === link) return 'Ableton Link';
         if (id === engine) return 'Clock out';
@@ -144,7 +145,7 @@ export function overviewModel({ configuration, portById, portLabel, statusById, 
     const feeds = [];
     const hasEngine = routes.some(r => r.from === engine);
     const hasLink = !!linkOut || linked || routes.some(r => r.from === link);
-    if (hasLink) hubs.push({ id: link, name: name(link), clock: linkOut?.enabled ? linkOut : linked ? engineClock : null,
+    if (hasLink) hubs.push({ id: link, name: name(link), sessionBpm: session.bpm,
         info: stale ? 'Last known state' : localLink ? 'TimoxVasio · local' : 'Session inactive',
         detail: stale || peerCount == null ? 'Network peers unknown' : peerCount + ' network peer' + (peerCount === 1 ? '' : 's') });
     if (hasEngine) hubs.push({ id: engine, name: name(engine), clock: engineClock, info: mode === 'link' ? 'From Ableton Link' : mode || 'Unknown',

@@ -1350,8 +1350,7 @@ test('overview filters in place, shows live peers and remembers local checks wit
         expect(table.textContent).toContain('Filtered out');
         expect(table.textContent).not.toContain('Clock · F8');
         expect(dest.style.top).toBe(position);
-        await click(/Link · 1 peer/);
-        expect(ui.getByText(/remote peers/)).toBeTruthy();
+        expect(ui.getByRole('button', { name: /Link · 1 peer/ })).toBeTruthy();
         await act(async () => api.emit({ midi: { linkClock: { enabled: true, running: true, peers: 3 },
             ports: [{ portId: destination, online: false }] } }));
         expect(ui.getByRole('button', { name: /Link · 3 peers/ })).toBeTruthy();
@@ -1398,15 +1397,20 @@ test('Link notes stay unverified and bridge focus isolates CC without changing M
         const ui = within(getByRole(view.container, 'region', { name: 'Unified MIDI routing' }));
         const click = name => act(async () => ui.getByRole('button', { name }).click());
         await click(/Link · 2 peers/);
-        const box = ui.getByRole('textbox', { name: /Possible peers · unverified/ });
+        const panel = within(getByRole(view.container, 'region', { name: 'Ableton Link session' }));
+        expect(panel.getByText(/remote peers/)).toBeTruthy();
+        const box = panel.getByRole('textbox', { name: /Possible peers · unverified/ });
         await act(async () => Simulate.change(box, { target: { value: 'Studio laptop' } }));
         await act(async () => api.emit({ midi: { linkClock: { enabled: true, running: true, peers: 1 } } }));
         expect(box.value).toBe('Studio laptop');
-        expect(ui.getByRole('button', { name: /Link · 1 peer/ })).toBeTruthy();
-        await click(/Link → CC Mixxx follow/);
-        expect(ui.getByRole('table').textContent).toContain('CC 20–24');
-        expect(ui.getByRole('table').textContent).not.toContain('Clock · F8');
-        await click(/Expected signals/);
+        expect(panel.getByText('2 → 1')).toBeTruthy();
+        await act(async () => panel.getByRole('button', { name: /View bridges/ }).click());
+        const overview = within(getByRole(view.container, 'region', { name: 'Unified MIDI routing' }));
+        expect(overview.getByRole('button', { name: /Link · 1 peer/ })).toBeTruthy();
+        await act(async () => overview.getByRole('button', { name: /Link → CC Mixxx follow/ }).click());
+        expect(overview.getByRole('table').textContent).toContain('CC 20–24');
+        expect(overview.getByRole('table').textContent).not.toContain('Clock · F8');
+        await act(async () => overview.getByRole('button', { name: /Expected signals/ }).click());
         const dialog = within(getByRole(document.body, 'dialog'));
         const group = within(dialog.getByRole('group', { name: /UM-ONE Out/ }));
         await act(async () => group.getByRole('checkbox', { name: /Uses Link directly/ }).click());
@@ -1420,4 +1424,36 @@ test('Link notes stay unverified and bridge focus isolates CC without changing M
         await act(async () => ui.getByRole('button', { name: /Link · 2 peers/ }).click());
         expect(ui.getByRole('textbox', { name: /Possible peers/ }).value).toBe('Studio laptop');
     } finally { await restored.unmount(); }
+});
+
+test('Link session logs changes across MIDI views, keeps roles local and separates the MIDI paths', async () => {
+    const api = fakeApi(document_({ virtualPorts: [], routes: [
+        { id: 'phase', source: 'midi:clock:link-mixxx', destination: 'midi:port:2:usb' }
+    ] }, { linkClock: { enabled: true, running: true, bpm: 125, peers: 2 } }));
+    const view = await mount(api);
+    try {
+        const ui = within(view.container);
+        const click = name => act(async () => ui.getByRole('button', { name }).click());
+        for (const bpm of [130, 125, 130])
+            await act(async () => api.emit({ midi: { linkClock: { enabled: true, running: true, bpm, peers: 2 } } }));
+        await click('Link session');
+        expect(ui.getByText(/possible competing sources/)).toBeTruthy();
+        expect(ui.queryByRole('button', { name: /MIDI routing table/ })).toBeNull();
+        await click(/Edit roles/);
+        const dialog = within(getByRole(document.body, 'dialog'));
+        await act(async () => dialog.getByRole('button', { name: 'Add participant' }).click());
+        await act(async () => Simulate.change(dialog.getByLabelText('Name'), { target: { value: 'Studio A' } }));
+        await act(async () => Simulate.change(dialog.getByLabelText('Intended role'), { target: { value: 'Tempo source' } }));
+        await act(async () => dialog.getByRole('button', { name: 'Save roles' }).click());
+        expect(ui.getByRole('table', { name: 'Link events' }).textContent).not.toContain('Studio A');
+        await click('Signal paths');
+        expect(ui.getByText('CC source · Ch 16')).toBeTruthy();
+        expect(view.container.textContent).not.toContain('Generated F8');
+        await click('Link session');
+        expect(ui.getByText('Studio A')).toBeTruthy();
+        await click('Clear history');
+        expect(ui.queryByText(/possible competing sources/)).toBeNull();
+        expect(api.setMidiClock).not.toHaveBeenCalled();
+        expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
+    } finally { await view.unmount(); }
 });

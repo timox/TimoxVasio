@@ -30,3 +30,61 @@ The 1.2.10 driver installs to `C:\Program Files\Steinberg\VirtualASIO\1.2.10\Tim
 - Routing object actions originate in the context menu of the background, process, or cable. Their detail forms open in modal dialogs.
 - Never render a permanent connection-properties panel beside the graph, on either side. Selecting a cable alone must not open a detail panel or dialog.
 - Keep this rule across screen sizes and future changes unless the user explicitly changes it.
+
+## **Réutilisation obligatoire — projets audio libres de référence**
+
+**Interdiction d'implémenter quelque chose qui a déjà été fait.** Cette règle s'applique à tous les agents : architecture, génie logiciel, DSP, intégration et tests.
+
+### **1. Recherche systématique de l'existant**
+
+Avant de concevoir, modifier ou optimiser un traitement, rechercher systématiquement l'existant dans SCMixer, TimoxVasio, leurs bibliothèques et les projets libres pertinents.
+
+Réutiliser la solution existante et son contrat. Supprimer les implémentations concurrentes, sans ajouter de couche de cache, de mécanisme de secours ou d'intermédiaire redondant.
+
+### **2. Références techniques obligatoires**
+
+Pour toute décision concernant l'audio, consulter les sources et la documentation des projets pertinents.
+
+| Projet libre | Domaine de référence |
+| --- | --- |
+| [ALSA](https://alsa.alsa-project.org/alsa-doc/alsa-lib/pcm.html?utm_source=chatgpt.com) | Interfaces audio, buffers et horloges |
+| [PulseAudio](https://gitlab.freedesktop.org/pulseaudio/pulseaudio?utm_source=chatgpt.com) | Gestion des flux, états et contrôle |
+| [PipeWire](https://gitlab.freedesktop.org/pipewire/pipewire?utm_source=chatgpt.com) | Graphe audio, routage, négociation et ordonnancement temps réel |
+| [Mixxx](https://github.com/mixxxdj/mixxx?utm_source=chatgpt.com) | Architecture multiplateforme, mixage et DSP |
+| [SuperCollider](https://github.com/supercollider/supercollider?utm_source=chatgpt.com) | Traitement du signal et exécution des graphes DSP |
+
+### **3. Obligation de justification**
+
+Chaque PR concernant l'audio doit identifier :
+
+- Le projet libre consulté.
+- Sa version ou son commit de référence.
+- Le fichier et la fonction étudiés.
+- Le comportement observé.
+- La solution existante retenue et ses contraintes.
+
+Une simple citation du nom du projet ou l'utilisation d'un skill ne constitue pas une preuve suffisante.
+
+### **4. Interdiction de réimplémenter par défaut**
+
+Si une solution existante ne peut pas être intégrée pour des raisons de licence, de performances, de plateforme ou de compatibilité, **l'agent doit interrompre sa proposition et soumettre le problème à l'utilisateur.**
+
+Aucune réimplémentation, adaptation divergente ou nouvelle dépendance structurante sans décision explicite de l'utilisateur.
+
+### **5. Primauté des règles architecturales**
+
+Les projets libres constituent des références techniques, pas une justification pour introduire de nouvelles couches ou dépendances.
+
+Les règles suivantes demeurent impératives :
+
+- Un traitement unique.
+- Une source de vérité unique.
+- Une architecture événementielle.
+- Une erreur explicite en cas d'incohérence.
+- Aucun fallback, retry ou cache redondant.
+- Aucun acquittement de publication.
+- Aucun test redondant.
+
+### **6. Application au MIDI et aux horloges**
+
+Ces règles couvrent le routage et le filtrage MIDI, l’horloge MIDI (F8), le transport et les passerelles Ableton Link. Avant toute intervention, vérifier les contrats existants de `MidiRoutingGraph`, `MidiClockFollower`, `MidiLinkTransport` et `MidiPatchbay` selon le trajet concerné. Pour l’affichage, réutiliser les observations du moteur. Ne pas recréer une horloge dans l’interface ni déduire l’identité d’un pair Link du nom d’un port MIDI.
