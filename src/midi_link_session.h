@@ -37,6 +37,11 @@ struct MidiLinkSession {
         link.enableLinkAudio(true);
         link.enable(discoverPeers);
     }
+    // isPlaying() announces a future Start as soon as it is committed.
+    static bool startPending(const ableton::LinkAudio::SessionState& state, std::chrono::microseconds now) {
+        return state.isPlaying() && now < state.timeForIsPlaying();
+    }
+
     ableton::LinkAudio link;
     std::atomic<long long> beatUs{-1};
     std::atomic<int> bpmMessage{0};

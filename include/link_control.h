@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -42,6 +43,7 @@ struct LinkControl {
     std::shared_ptr<LinkPorts> ports;
     int request(const std::string& body, std::string& response,
                 std::shared_ptr<MidiLinkSession> routed = {}, bool sync = false,
-                const std::string& publisher = {}, bool discover = true, const MixxxLinkPeer* peer = nullptr);
+                const std::string& publisher = {}, bool discover = true, const MixxxLinkPeer* peer = nullptr,
+                std::int64_t queuedThroughUs = 0);
     void resume(double bpm, bool playing);
 };
