@@ -1,6 +1,7 @@
 #pragma once
 
 #include "midi_link_session.h"
+#include "link_control.h"
 #include <mutex>
 
 // A dedicated duplex MIDI group represents one Mixxx deck. Only the clock
@@ -11,7 +12,7 @@ struct MixxxLinkPeer {
     const bool discover;
     int deck = 0;
     bool transport = false;
-    struct Report { int target = 0, measured = 0, status = -1; };
+    using Report = MixxxPeerStatus::Report;
     Report report; // Published by pump under the clock lock, like deck.
 
     MixxxLinkPeer(const std::string& id, double bpm, bool network,
@@ -70,6 +71,8 @@ struct MixxxLinkPeer {
     }
 
     bool connected() const { return deck && session.link.numPeers() > 0; }
+
+    MixxxPeerStatus status() const { return {port, deck, transport, connected(), report}; }
 
     bool pump(std::int64_t now, bool& changed) {
         int flags, bpm, play;

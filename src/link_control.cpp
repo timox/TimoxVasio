@@ -57,17 +57,7 @@ int LinkControl::request(const std::string& body, std::string& response,
         const auto session = standalone ? standalone : routed;
         Json result{{"enabled", bool(session)}, {"standalone", bool(standalone)},
                     {"routed", bool(routed)}, {"publisher", publisher}};
-        if (peer) {
-            result["mixxxPeer"] = {{"port", peer->port}, {"deck", peer->deck},
-                {"transport", peer->transport}, {"connected", peer->connected()}};
-            const auto& report = peer->report;
-            if (report.status >= 0) {
-                static constexpr const char* reasons[] = {"tracking", "noFrame", "paused", "scratch",
-                    "sync", "noGrid", "range", "rateRejected"};
-                result["mixxxPeer"]["report"] = {{"target", report.target / 100.0},
-                    {"measured", report.measured / 100.0}, {"state", reasons[report.status]}};
-            }
-        }
+        if (peer) result["mixxxPeer"] = peer->status();
         if (session) {
             auto& link = session->link;
             const auto state = link.captureAppSessionState();

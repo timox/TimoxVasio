@@ -1412,6 +1412,8 @@ bool testMixxxPeer() {
     tick();
     CHECK(bay.LinkRequest("", reply) == 200);
     const auto report = nlohmann::json::parse(reply)["mixxxPeer"]["report"];
+    const auto monitor = bay.Snapshot().linkClock;
+    CHECK(monitor && monitor->mixxxPeer && nlohmann::json(*monitor->mixxxPeer)["report"] == report);
     CHECK(report["target"] == 125 && report["measured"] == 121.25 && report["state"] == "range");
     CHECK(state.sent[19].second[0] == expected[1]); // report must not change Link
     gSteadyNs += 800'000'000;
