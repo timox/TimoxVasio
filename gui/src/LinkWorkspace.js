@@ -7,6 +7,7 @@ export default function LinkWorkspace({ canEdit, Modal, moduleState, onOverview,
     const [link, setLink] = useState(null);
     const [error, setError] = useState('');
     const [readError, setReadError] = useState('');
+    const [refresh, requestRefresh] = React.useReducer(n => n + 1, 0);
     const [busy, setBusy] = useState(false);
     const [draft, setDraft] = useState('');
     const [tapping, setTapping] = useState(false);
@@ -39,12 +40,12 @@ export default function LinkWorkspace({ canEdit, Modal, moduleState, onOverview,
         };
         read();
         return () => { cancelled = true; clearTimeout(timeout); };
-    }, [api, busy, moduleState, link?.enabled]);
+    }, [api, busy, moduleState, refresh]);
 
     async function send(change) {
         setBusy(true);
         setError('');
-        try { setLink(await api.setLink(change)); setDraft(''); }
+        try { setLink(await api.setLink(change)); setDraft(''); requestRefresh(); }
         catch (e) { setError(e.message); }
         finally { setBusy(false); }
     }
@@ -67,7 +68,8 @@ export default function LinkWorkspace({ canEdit, Modal, moduleState, onOverview,
         <p>{link?.routed ? 'Shared with MIDI. Turning off standalone control keeps the routed session connected.'
             : 'Join the local network without MIDI. Start and Stop are shared with peers using Start Stop Sync.'}</p>
         {link?.publisher && <p role="status">Tempo controlled by {link.publisher}. Release this source in MIDI to take control.</p>}
-        {readError && <p role="alert">{readError}</p>}
+        {readError && <p role="alert">{readError}{' '}
+            <button type="button" onClick={requestRefresh}>Refresh Link</button></p>}
         {error && <p role="alert">{error}</p>}
         <fieldset className="ls-entry" disabled={!enabled || busy}>
             <form className="ls-entry" onSubmit={event => { event.preventDefault(); send({ bpm: Number(draft) }); }}>

@@ -213,6 +213,11 @@ bool MidiModuleHost::restartChild(std::string& error, std::string& recovery, boo
     return true;
 }
 
+bool MidiModuleHost::HasLiveChild() const {
+    std::shared_lock lock(lifecycle_);
+    return process_ && WaitForSingleObject(process_, 0) != WAIT_OBJECT_0;
+}
+
 const char* MidiModuleHost::State() const {
     std::shared_lock lock(lifecycle_);
     if (!process_) return initial_;

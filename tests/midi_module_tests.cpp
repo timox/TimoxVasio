@@ -17,6 +17,8 @@ struct MidiModuleHostTest {
     }
     static bool blockedRestart() {
         MidiModuleHost host;
+        host.initial_ = "unavailable";
+        if (host.HasLiveChild() || std::string_view(host.State()) != "unavailable") return false;
         host.launch(CREATE_SUSPENDED);
         if (!host.process_) return false;
         auto* audio = &AudioTimebase::Shared();
@@ -34,7 +36,7 @@ struct MidiModuleHostTest {
         bool tracked = step(MidiStage::CreateDevice, "MidiVirtualDeviceManager::CreateVirtualDevice") &&
             step(MidiStage::OpenEndpoint, "MidiEndpointConnection::Open") && host.StartupWaitMs() != INFINITE;
         host.launchTick_ -= 90001;
-        tracked = tracked && host.StartupWaitMs() == INFINITE &&
+        tracked = tracked && host.HasLiveChild() && host.StartupWaitMs() == INFINITE &&
             std::string_view(host.State()) == "unavailable" &&
             host.Detail().find("MidiEndpointConnection::Open") != std::string::npos;
         host.channel_->stage.store(MidiStage::CloseSession);

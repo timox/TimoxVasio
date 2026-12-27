@@ -53,6 +53,8 @@ public:
     bool TakeUpdate(unsigned& version, std::string& data, bool& progressChanged);
     DWORD StartupWaitMs() const;
     bool Restart(std::string& error, std::string& recovery, bool relaunch = true, LinkResume link = {});
+    // A failed launch and an unresponsive child can both report unavailable.
+    bool HasLiveChild() const;
     const char* State() const;
     std::string Detail() const;
     unsigned long long StartedAt() const { return startedAt_.load(); }

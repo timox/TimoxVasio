@@ -2642,14 +2642,16 @@ struct ControlApiServer::Impl {
 
     int linkRequest(const std::string& body, std::string& reply) {
 #ifdef TIMOX_MIDI_COMPANION
-        if (module) {
-            const std::string state = module->State();
-            if (state == "running")
-                return module->Request(Json{{"path", "/api/v1/link"}, {"params", Json::array()}, {"body", body}}.dump(), reply);
-            if (state == "starting" || state == "unavailable") return 503;
+        if (module && module->HasLiveChild()) {
+            if (std::string(module->State()) != "running") return 503;
+            return module->Request(Json{{"path", "/api/v1/link"}, {"params", Json::array()}, {"body", body}}.dump(), reply);
         }
 #elif defined(TIMOX_ENGINE_MIDI)
-        if (midi) return midi->LinkRequest(body, reply);
+        if (midi) {
+            const int status = midi->LinkRequest(body, reply);
+            if (status == 200 && !body.empty()) notifyMidiMap();
+            return status;
+        }
 #endif
         return localLink.request(body, reply);
     }
@@ -2713,8 +2715,7 @@ struct ControlApiServer::Impl {
             const bool movingToChild = restart && localLink.standalone && resume.bpm;
             if (movingToChild) localLink.standalone.reset();
             const bool ok = module && module->Restart(error, recovery, restart, resume);
-            if (resume.bpm && !localLink.standalone && ((ok && !restart) ||
-                    (!ok && (movingToChild || (module && std::string(module->State()) == "absent"))))) {
+            if (resume.bpm && !localLink.standalone && module && !module->HasLiveChild()) {
                 try { localLink.resume(resume.bpm, resume.playing); }
                 catch (const std::exception& e) {
                     response.status = 503;

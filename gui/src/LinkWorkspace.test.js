@@ -11,7 +11,7 @@ test('standalone controls work with MIDI stopped and use SDK phase even after St
     const root = createRoot(host);
     let state = { standalone: false, enabled: false };
     const api = {
-        getLink: async () => state,
+        getLink: jest.fn(async () => state).mockRejectedValueOnce(new Error('Link unavailable')),
         setLink: jest.fn(async change => {
             state = { bpm: 125, peers: 0, playing: false, phase: 2.25, ...state, ...change, enabled: true };
             return state;
@@ -20,6 +20,9 @@ test('standalone controls work with MIDI stopped and use SDK phase even after St
     const click = name => act(async () => Simulate.click(getByRole(host, 'button', { name })));
     try {
         await act(async () => root.render(<LinkWorkspace api={api} canEdit moduleState="stopped" />));
+        expect(getByRole(host, 'checkbox').disabled).toBe(true);
+        await click('Refresh Link');
+        expect(getByRole(host, 'checkbox').disabled).toBe(false);
         await act(async () => Simulate.change(getByRole(host, 'checkbox'), { target: { checked: true } }));
         await click('Tap Tempo');
         expect(api.setLink).toHaveBeenCalledTimes(1);
