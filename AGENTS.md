@@ -31,7 +31,6 @@ The 1.2.10 driver installs to `C:\Program Files\Steinberg\VirtualASIO\1.2.10\Tim
 - Never render a permanent connection-properties panel beside the graph, on either side. Selecting a cable alone must not open a detail panel or dialog.
 - Keep this rule across screen sizes and future changes unless the user explicitly changes it.
 
-
 ## One-way routing publications — user decision, 2026-12-27
 - No redundant processing or tests justified as reliability or security. One authoritative implementation and one proof per distinct invariant; fail fast, without fallback, retry or auxiliary cache.
 - Send `client.routing.publish` once without an envelope ID, without waiting for an acknowledgement and without automatic state reads. An explicitly requested verification is one separate GET state call. Do not turn a state-change event or an old revision into a read loop or a simulated acknowledgement.
@@ -43,12 +42,65 @@ The 1.2.10 driver installs to `C:\Program Files\Steinberg\VirtualASIO\1.2.10\Tim
 - Cleanup may release only actually engaged resources; it is not an alternative execution path. Report cleanup failures separately. Do not interrupt the real-time audio stream to hide a control-plane design error.
 - This applies to every component, GUI, SDK, examples, standalone tools and tests. One source of truth, one execution path, one proof per distinct invariant. No additional cache, duplicate validation or defensive fallback. Exceptions require the user's explicit decision based on a demonstrated constraint.
 
-## Mandatory reuse — upstream open-source audio references
+## Pull request ownership and qualification — user decision, 2026-12-27
+- The agent who opens a PR owns its qualification through to completion: inspect the actual head and base, resolve conflicts, run and verify the applicable checks, and read and address every review comment. Resolve review threads only after the requested correction has actually been made or a documented technical objection has been agreed; never merely dismiss the comment.
+- After every corrective change, qualify the new exact head (and integration with the current base). A previous green run, a queued suite, a skipped job or a result from another revision is not evidence that the current head passes. Report tests that were not run, measurements that were not made, and any unresolved limitations.
+- Merge only after the agreed acceptance criteria, applicable required checks and review corrections are satisfied. Respect dependency order between PRs, including across SCMixer and TimoxVasio; do not merge a dependent PR before its prerequisite is qualified and merged. Do not circumvent checks or branch protection, force a merge, conceal failures, or claim qualification without evidence. If qualification is blocked by an unavailable environment or unresolved decision, stop and document the blocker rather than merging.
 
-User decision (2026-12-27): **do not implement something that has already been implemented**. This applies to every agent (architecture, software, DSP, integration and tests), in addition to the skills and fail-fast rules.
+## **Réutilisation obligatoire — projets audio libres de référence**
 
-- Before designing, modifying or optimizing any processing, systematically search SCMixer, TimoxVasio, their existing libraries and relevant free/open-source audio projects. Reuse an existing implementation and its contract; eliminate competing implementations without adding redundant wrappers, caches or fallback paths.
-- For every audio decision, consult relevant upstream source and documentation: [ALSA](https://alsa.alsa-project.org/alsa-doc/alsa-lib/pcm.html) ([alsa-lib](https://github.com/alsa-project/alsa-lib), PCM parameters, buffers and clocks), [PulseAudio](https://gitlab.freedesktop.org/pulseaudio/pulseaudio) (streams, states and control), [PipeWire](https://gitlab.freedesktop.org/pipewire/pipewire) (graph, ports, negotiation and real-time scheduling), [Mixxx](https://github.com/mixxxdj/mixxx) (cross-platform DJ engine, mixing, routing, DSP and architecture). For specialized DSP, consult the relevant existing free/open-source library or project as well, e.g. SuperCollider.
-- For every audio PR, record the upstream project, version/tag or commit SHA, file/symbol and reference behavior, existing local implementation, reuse decision and constraints. Naming a project or a skill is not evidence. If no equivalent exists, document the search and gap before proposing new code.
-- If an existing implementation cannot be integrated (license, real-time constraint, platform, dependency or contract), stop and present evidence to the user. No reimplementation, divergent adaptation or new structural dependency without the user's explicit decision. Respect licensing, attribution and distribution obligations; do not copy upstream code blindly.
-- These projects are references to study, not dependencies to add indiscriminately. Upstream patterns do not override the user's one-path, event-driven, no-publication-acknowledgement, fail-fast, no-retry, no-fallback, no-cache and no-redundant-tests requirements.
+**Interdiction d'implémenter quelque chose qui a déjà été fait.** Cette règle s'applique à tous les agents : architecture, génie logiciel, DSP, intégration et tests.
+
+### **1. Recherche systématique de l'existant**
+
+Avant de concevoir, modifier ou optimiser un traitement, rechercher systématiquement l'existant dans SCMixer, TimoxVasio, leurs bibliothèques et les projets libres pertinents.
+
+Réutiliser la solution existante et son contrat. Supprimer les implémentations concurrentes, sans ajouter de couche de cache, de mécanisme de secours ou d'intermédiaire redondant.
+
+### **2. Références techniques obligatoires**
+
+Pour toute décision concernant l'audio, consulter les sources et la documentation des projets pertinents.
+
+| Projet libre | Domaine de référence |
+| --- | --- |
+| [ALSA](https://alsa.alsa-project.org/alsa-doc/alsa-lib/pcm.html?utm_source=chatgpt.com) ([alsa-lib](https://github.com/alsa-project/alsa-lib)) | Interfaces audio, buffers et horloges |
+| [PulseAudio](https://gitlab.freedesktop.org/pulseaudio/pulseaudio?utm_source=chatgpt.com) | Gestion des flux, états et contrôle |
+| [PipeWire](https://gitlab.freedesktop.org/pipewire/pipewire?utm_source=chatgpt.com) | Graphe audio, routage, négociation et ordonnancement temps réel |
+| [Mixxx](https://github.com/mixxxdj/mixxx?utm_source=chatgpt.com) | Architecture multiplateforme, mixage et DSP |
+| [SuperCollider](https://github.com/supercollider/supercollider?utm_source=chatgpt.com) | Traitement du signal et exécution des graphes DSP |
+
+### **3. Obligation de justification**
+
+Chaque PR concernant l'audio doit identifier :
+
+- Le projet libre consulté (y compris les bibliothèques SCMixer/TimoxVasio existantes lorsque pertinentes).
+- Sa version ou son commit de référence.
+- Le fichier et la fonction étudiés.
+- Le comportement observé.
+- La solution existante retenue, l'implémentation locale concernée et leurs contraintes.
+
+Une simple citation du nom du projet ou l'utilisation d'un skill ne constitue pas une preuve suffisante. Si aucun équivalent n'est trouvé, documenter la recherche et la lacune avant de proposer du code.
+
+### **4. Interdiction de réimplémenter par défaut**
+
+Si une solution existante ne peut pas être intégrée pour des raisons de licence, de performances, de plateforme ou de compatibilité, **l'agent doit interrompre sa proposition et soumettre le problème à l'utilisateur.**
+
+Aucune réimplémentation, adaptation divergente ou nouvelle dépendance structurante sans décision explicite de l'utilisateur. Respecter les obligations de licence, d'attribution et de distribution ; ne pas recopier aveuglément le code amont.
+
+### **5. Primauté des règles architecturales**
+
+Les projets libres constituent des références techniques, pas une justification pour introduire de nouvelles couches ou dépendances.
+
+Les règles suivantes demeurent impératives :
+
+- Un traitement unique.
+- Une source de vérité unique.
+- Une architecture événementielle.
+- Une erreur explicite en cas d'incohérence.
+- Aucun fallback, retry ou cache redondant.
+- Aucun acquittement de publication.
+- Aucun test redondant.
+
+### **6. Application au MIDI et aux horloges**
+
+Ces règles couvrent le routage et le filtrage MIDI, l’horloge MIDI (F8), le transport et les passerelles Ableton Link. Avant toute intervention, vérifier les contrats existants de `MidiRoutingGraph`, `MidiClockFollower`, `MidiLinkTransport` et `MidiPatchbay` selon le trajet concerné. Pour l’affichage, réutiliser les observations du moteur. Ne pas recréer une horloge dans l’interface ni déduire l’identité d’un pair Link du nom d’un port MIDI.

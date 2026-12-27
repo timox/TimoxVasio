@@ -1,10 +1,11 @@
 import React from 'react';
-import { actualPort, clockTreatment, ENGINE_CLOCK_PORT, isGeneratedClock, LINK_CLOCK_PORT, passesClock, ruleSummary, TIMOX_PORT } from './midi-model';
+import { actualPort, clockTreatment, ENGINE_CLOCK_PORT, isGeneratedClock, LINK_CLOCK_PORT, LINK_MIXXX_PORT, passesClock, ruleSummary, TIMOX_PORT } from './midi-model';
 
 export default function MidiSignalPaths({ configuration, portLabel, statusById, clockName, referenceClock, onMenu, busy, stale }) {
     function endpoint(id, source) {
         const port = actualPort(configuration.bridge, id);
         if (port === ENGINE_CLOCK_PORT) return clockName + ' → Clock out';
+        if (port === LINK_MIXXX_PORT) return 'Mixxx follow · CC 20–24';
         if (port === LINK_CLOCK_PORT) return 'Ableton Link → Link clock';
         if (port === TIMOX_PORT) return source ? 'TimoxVasio · From apps' : 'TimoxVasio · To apps';
         return portLabel(port);
@@ -28,7 +29,7 @@ export default function MidiSignalPaths({ configuration, portLabel, statusById, 
                     <small>{route.action === 'deny' ? 'Block' : 'Allow'}{channels && ' · ' + channels}</small>
                     <strong>{ruleSummary(route)}</strong>
                     {transform && <span>{transform}</span>}
-                    <span className="midi-path-clock">{passesClock(route) ? timing : 'F8 blocked'}</span>
+                    <span className="midi-path-clock">{route.source === LINK_MIXXX_PORT ? 'CC source · Ch 16' : passesClock(route) ? timing : 'F8 blocked'}</span>
                 </button>
                 <span aria-hidden="true">→</span>
                 <div><small>Destination · {state}</small><strong>{endpoint(route.destination, false)}</strong></div>
