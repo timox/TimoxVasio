@@ -26,7 +26,9 @@ Uncheck **Standalone Link** to release local control. Routes and sources using L
 
 ## Delegating one Link participant to Mixxx
 
-In **MIDI → Clock**, connect **Mixxx · BPM + phase** to an unused direct duplex TimoxVasio group and choose **Mixxx Link Peer · bidirectional**. Set `mixxxPeer: true` on this route only. Keep other routes off this group and disable Link Lead, Mixxx Link and Mixxx Sync. Other hardware can still receive Link clock on separate groups.
+In **MIDI → Clock**, connect **Mixxx · BPM + phase** to the duplex Mixxx group and choose **Mixxx Link Peer · bidirectional**. For an existing cable, open **Connection properties…**, select **Mixxx Link Peer**, then **Save**. This mode uses a direct connection with fixed script channels and bypasses audio sync on that cable. Explicitly disable conflicting routes on this group or other Link to Mixxx outputs before saving. Keep Link Lead, Mixxx Link and Mixxx Sync off.
+
+In **Ableton Link**, check the TimoxVasio role and **Mixxx via TimoxVasio**. A connected deck confirms script presence and Link discovery. Audio alignment requires a separate measurement. The Traktor process name and PID confirm only an ASIO connection. Link does not identify remote peers.
 
 Install `MixetteFollow.js` and `MixettePeer.midi.xml` from [k3](https://github.com/timox/k3/tree/main/mixxx_midi_clock). Enable only **Mixette Link Peer** on this group with deck SYNC off. Channel 16 carries tempo, beat phase and transport to Mixxx (CC 20–25). Channel 15 carries tempo proposals, optional transport and presence to the engine (CC 26–30). Do not add a return cable.
 

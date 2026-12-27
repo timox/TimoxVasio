@@ -606,6 +606,8 @@ function App() {
     const routedPids = new Set((apiState?.routes || []).flatMap(route =>
         [route.sourceEndpointId, route.destinationEndpointId].map(id =>
             describeEndpoint(id, endpointIndex).processId).filter(Boolean)));
+    const traktorClients = !connectionError && apiState?.virtualDrivers?.flatMap(driver =>
+        (driver.clients || []).filter(client => /^Traktor(?: Pro)?(?: [0-9]+)?[.]exe$/i.test(client.processName)));
     const routedClients = (virtualDriver?.clients || []).filter(client => routedPids.has(client.pid));
     const performanceClients = performanceClient === null ? routedClients :
         (apiState?.virtualDrivers.find(driver => driver.id === performanceClient.driverId)?.clients || [])
@@ -746,10 +748,10 @@ function App() {
                 <div className="workspace-heading"><h2>SSL 12</h2></div>
                 <Ssl12Workspace apiState={apiState} active={activeView === 'ssl12'} />
             </main>}
-            {activeView === 'link' && <LinkWorkspace canEdit={canEdit} Modal={Modal}
+            {activeView === 'link' && <LinkWorkspace traktorClients={traktorClients} canEdit={canEdit} Modal={Modal}
                 moduleState={apiState?.capabilities?.midiModule}
                 onOverview={midiPatchbayAvailable ? () => setActiveView('midi') : undefined} />}
-            {midiPatchbayAvailable ? <MidiWorkspace onSession={standaloneLink ? () => setActiveView('link') : undefined} active={activeView === 'midi'} embedded
+            {midiPatchbayAvailable ? <MidiWorkspace traktorClients={traktorClients} onSession={standaloneLink ? () => setActiveView('link') : undefined} active={activeView === 'midi'} embedded
                 onDiagnostics={engineClient.remote ? undefined : () => { setActiveView('performance'); setPerformanceTab('clocks'); }} />
                 : activeView === 'midi' && <main className="main-content">
                     <MidiStartup capabilities={apiState?.capabilities} onDiagnostic={() => {

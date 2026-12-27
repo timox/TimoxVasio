@@ -1315,6 +1315,8 @@ MidiPatchbayConfiguration peerConfiguration() {
     MidiPatchbayConfiguration config;
     config.routes = {{"peer", "midi:clock:link-mixxx", "midi:port:1:usb-multi"}};
     config.routes.front().mixxxPeer = true;
+    config.routes.front().channelMask = 0x8000;
+    config.routes.front().messages = midi_ump::OrdinaryControlChange;
     return config;
 }
 
@@ -1373,8 +1375,11 @@ bool testMixxxPeer() {
     std::string error, reply;
     CHECK(midi_patchbay_json::Decode(midi_patchbay_json::Encode(config), decoded, error));
     CHECK(decoded.routes.front().mixxxPeer);
+    config.routes.front().destinationPortId = "midi:bridge:port";
+    CHECK(bay.Apply(config).error.find("audio sync") != std::string::npos);
+    config = decoded;
     config.routes.push_back({"loop", "midi:port:1:usb-multi", "midi:port:1:usb-synth"});
-    CHECK(!bay.Apply(config).success);
+    CHECK(bay.Apply(config).error.find("route loop") != std::string::npos);
     config.routes.pop_back();
     config.routes.front().destinationPortId = "midi:port:1:usb-synth";
     CHECK(!bay.Apply(config).success);

@@ -407,7 +407,9 @@ Relier **MIDI Clock** du bloc Link au port de la machine, par exemple une TD-3. 
 
 ### Mixxx comme participant Link délégué
 
-Dans **MIDI → Clock**, relier **Mixxx · BPM + phase** à un groupe TimoxVasio bidirectionnel libre et choisir **Mixxx Link Peer · bidirectional**. Le câble peut aussi être modifié dans ses propriétés. Utiliser une seule sortie Mixxx directe, sans autre route sur ce groupe, sans Link Lead, Mixxx Link ni Mixxx Sync. Le mode refuse les configurations concurrentes. Les sorties Link vers des appareils MIDI sur d’autres groupes restent utilisables.
+Dans **MIDI → Clock**, relier **Mixxx · BPM + phase** au groupe bidirectionnel de Mixxx et choisir **Mixxx Link Peer · bidirectional**. Sur un câble existant, ouvrir **Connection properties…**, cocher **Mixxx Link Peer** puis **Save**. Ce choix réserve le groupe en direct, sans synchronisation audio sur ce câble. Les canaux du script sont imposés. Si une autre route occupe le groupe ou la sortie Link vers Mixxx, la désactiver explicitement avant d’enregistrer. Ne pas utiliser Link Lead, Mixxx Link ou Mixxx Sync en même temps.
+
+Dans **Ableton Link**, vérifier le rôle de TimoxVasio et la présence de **Mixxx via TimoxVasio**. Une platine connectée confirme la présence du script et d’un pair Link, sans mesurer le calage audio. Pour Traktor, le nom du processus et son PID indiquent uniquement une connexion ASIO au moteur. Le SDK Link ne donne pas l’identité des autres pairs.
 
 Installer `MixetteFollow.js` et `MixettePeer.midi.xml` du [projet k3](https://github.com/timox/k3/tree/main/mixxx_midi_clock). Activer seulement **Mixette Link Peer** sur ce groupe, SYNC désactivé sur la platine choisie. Le canal 16 transporte le tempo, la phase à la noire et le transport (CC 20–25). Le canal 15 transporte les commandes de tempo, le transport facultatif et la présence (CC 26–30). Ne pas câbler de retour supplémentaire.
 

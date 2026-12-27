@@ -1398,6 +1398,7 @@ test('Link notes stay unverified and bridge focus isolates CC without changing M
         const click = name => act(async () => ui.getByRole('button', { name }).click());
         await click(/Link · 2 peers/);
         const panel = within(getByRole(view.container, 'region', { name: 'Ableton Link session' }));
+        await act(async () => panel.getByText('History and manual notes').click());
         expect(panel.getByText(/remote peers/)).toBeTruthy();
         const box = panel.getByRole('textbox', { name: /Possible peers · unverified/ });
         await act(async () => Simulate.change(box, { target: { value: 'Studio laptop' } }));
@@ -1422,6 +1423,7 @@ test('Link notes stay unverified and bridge focus isolates CC without changing M
         const ui = within(restored.container);
         expect(ui.getByRole('table').textContent).toContain('Check Link + MIDI clock');
         await act(async () => ui.getByRole('button', { name: /Link · 2 peers/ }).click());
+        await act(async () => ui.getByText('History and manual notes').click());
         expect(ui.getByRole('textbox', { name: /Possible peers/ }).value).toBe('Studio laptop');
     } finally { await restored.unmount(); }
 });
@@ -1437,6 +1439,7 @@ test('Link session logs changes across MIDI views, keeps roles local and separat
         for (const bpm of [130, 125, 130])
             await act(async () => api.emit({ midi: { linkClock: { enabled: true, running: true, bpm, peers: 2 } } }));
         await click('Link session');
+        await act(async () => ui.getByText('History and manual notes').click());
         expect(ui.getByText(/possible competing sources/)).toBeTruthy();
         expect(ui.queryByRole('button', { name: /MIDI routing table/ })).toBeNull();
         await click(/Edit roles/);
@@ -1450,10 +1453,86 @@ test('Link session logs changes across MIDI views, keeps roles local and separat
         expect(ui.getByText('CC source · Ch 16')).toBeTruthy();
         expect(view.container.textContent).not.toContain('Generated F8');
         await click('Link session');
+        await act(async () => ui.getByText('History and manual notes').click());
         expect(ui.getByText('Studio A')).toBeTruthy();
         await click('Clear history');
         expect(ui.queryByText(/possible competing sources/)).toBeNull();
         expect(api.setMidiClock).not.toHaveBeenCalled();
         expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
+    } finally { await view.unmount(); }
+});
+
+test('Mixxx Peer converts only its cable and preserves other synchronized destinations', async () => {
+    const source = 'midi:clock:link-mixxx', destination = 'midi:port:1:timox-bridge';
+    const binding = { id: 'renoise', portId: 'midi:port:2:usb' };
+    const bridge = { enabled: true, ports: [{ id: 'mixxx', portId: destination }, binding] };
+    const phase = { id: 'phase', source, destination: 'midi:bridge:mixxx', channels: [1], outputChannel: 3,
+        action: 'deny', messages: ['noteOn'], transpose: 2 };
+    const hardware = { id: 'hardware', source: 'midi:clock:link', destination: 'midi:bridge:renoise', messages: ['clock'] };
+    const state = document_({ virtualPorts: [], routes: [phase, hardware], bridge },
+        { linkClock: { enabled: true, running: true, bpm: 155 } });
+    state.ports.push({ id: source, name: 'Link to Mixxx', kind: 'linkClock', source: true, online: true });
+    const api = fakeApi(state);
+    const view = await mount(api);
+    try {
+        await openClockView(view);
+        await choose(view.container.querySelector('[data-flow-edge="route:phase"]'), 'Connection properties…');
+        const dialog = within(document.querySelector('[role="dialog"]'));
+        await act(async () => dialog.getByRole('checkbox', { name: 'Mixxx Link Peer' }).click());
+        expect(dialog.queryByText('Filter action')).toBeNull();
+        expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
+        await act(async () => dialogButton('Save').click());
+        expect(api.replaceMidiConfiguration).toHaveBeenCalledTimes(1);
+        expect(api.replaceMidiConfiguration.mock.calls[0][0]).toEqual({
+            virtualPorts: [], bridge: { enabled: true, ports: [binding] }, routes: [
+                { id: 'phase', source, destination, enabled: true, mixxxPeer: true, channels: [16], messages: ['ordinaryControlChange'] },
+                hardware
+            ]
+        });
+    } finally { await view.unmount(); }
+});
+
+test('new Mixxx Peer bypasses audio sync without leaving a virtual binding', async () => {
+    const source = 'midi:clock:link-mixxx', destination = 'midi:port:1:timox-bridge';
+    const bridge = { enabled: true, ports: [] };
+    const state = document_({ virtualPorts: [], routes: [], bridge }, { linkClock: { enabled: true, running: true } });
+    state.ports.push({ id: source, kind: 'linkClock', source: true, online: true });
+    const api = fakeApi(state);
+    const view = await mount(api);
+    try {
+        await openClockView(view);
+        await act(async () => globalThis.__midiFlow.onConnect({ sourceHandle: 'out:' + source, targetHandle: 'in:' + destination }));
+        await act(async () => menuItem('Mixxx Link Peer · bidirectional').click());
+        expect(api.replaceMidiConfiguration).toHaveBeenCalledWith({ virtualPorts: [], bridge, routes: [
+            { id: expect.any(String), source, destination, enabled: true, mixxxPeer: true, channels: [16], messages: ['ordinaryControlChange'] }
+        ] });
+    } finally { await view.unmount(); }
+});
+
+test('Mixxx Peer keeps the draft on engine rejection and prevents concurrent deletion', async () => {
+    const destination = 'midi:port:1:timox-bridge';
+    const state = document_({ virtualPorts: [], routes: [
+        { id: 'phase', source: 'midi:clock:link-mixxx', destination, messages: ['ordinaryControlChange'] },
+        { id: 'ticks', source: 'midi:clock:link', destination, messages: ['clock'] }
+    ] }, { linkClock: { enabled: true, running: true, bpm: 155 } });
+    const api = fakeApi(state);
+    let reject;
+    api.replaceMidiConfiguration.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+    const view = await mount(api);
+    try {
+        await openClockView(view);
+        await choose(view.container.querySelector('[data-flow-edge="route:phase"]'), 'Connection properties…');
+        const dialog = within(document.querySelector('[role="dialog"]'));
+        await act(async () => dialog.getByRole('checkbox', { name: 'Mixxx Link Peer' }).click());
+        await act(async () => dialogButton('Save').click());
+        expect(dialogButton('Save').disabled).toBe(true);
+        expect(dialogButton('Delete connection').disabled).toBe(true);
+        expect(api.replaceMidiConfiguration.mock.calls[0][0].routes[1]).toEqual(state.configuration.routes[1]);
+        const message = 'Mixxx Link Peer conflicts with route ticks';
+        await act(async () => reject(new Error(message)));
+        expect(dialog.getByRole('alert').textContent).toBe(message);
+        expect(dialog.getByRole('checkbox', { name: 'Mixxx Link Peer' }).checked).toBe(true);
+        expect(dialogButton('Save').disabled).toBe(false);
+        expect(api.replaceMidiConfiguration).toHaveBeenCalledTimes(1);
     } finally { await view.unmount(); }
 });
