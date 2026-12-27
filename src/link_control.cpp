@@ -21,7 +21,8 @@ void LinkControl::resume(double bpm, bool playing) {
 
 int LinkControl::request(const std::string& body, std::string& response,
                          std::shared_ptr<MidiLinkSession> routed, bool sync,
-                         const std::string& publisher, bool discover, const MixxxLinkPeer* peer) {
+                         const std::string& publisher, bool discover, const MixxxLinkPeer* peer,
+                         std::int64_t queuedThroughUs) {
     const auto fail = [&](int status, const char* message) {
         response = Json{{"code", status == 400 ? "INVALID_REQUEST" : "LINK_UNAVAILABLE"},
                         {"message", message}}.dump();
@@ -59,8 +60,10 @@ int LinkControl::request(const std::string& body, std::string& response,
                     // Schedule transport on the existing timeline without resetting any peer's phase.
                     using ableton::link::Beats;
                     constexpr double q = MidiLinkTransport::kQuantum;
+                    // Never target a downbeat whose F8 has already entered a MIDI queue.
+                    const auto after = std::max(now, std::chrono::microseconds(queuedThroughUs));
                     const auto beat = ableton::link::nextPhaseMatch(
-                        Beats{state.beatAtTime(now + std::chrono::microseconds(1), q)}, Beats{0.0}, Beats{q});
+                        Beats{state.beatAtTime(after + std::chrono::microseconds(2), q)}, Beats{0.0}, Beats{q});
                     state.setIsPlaying(true, state.timeAtBeat(beat.floating(), q));
                 } else state.setIsPlaying(update.at("playing").get<bool>(), now);
                 link.commitAppSessionState(state);

@@ -1188,6 +1188,23 @@ bool testLinkTransportStartsOnTheBar() {
     s.run(10'000);
     CHECK(s.count(0xFA) == 2 && s.count(0xFC) == 2 && s.ordered());
 
+    // A queued downbeat is no longer available to a new start request.
+    LinkBench queued;
+    queued.now = queued.timeAt(4) - 10'000;
+    queued.pump();
+    CHECK(queued.transport.queuedThroughUs() == queued.timeAt(4));
+
+    // While playing stays true a faster peer moves the requested launch earlier.
+    LinkBench faster;
+    faster.playing = true;
+    faster.playingSince = faster.timeAt(4);
+    faster.run(500'000);
+    faster.move(0);
+    faster.bpm = 160;
+    faster.playingSince = faster.timeAt(4);
+    faster.run(faster.playingSince - faster.now + 10'000);
+    CHECK(faster.count(0xFA) == 1 && faster.startBeat() < .001);
+
     // A start planned in the future waits for it.
     s.playing = true;
     s.playingSince = s.now + 3'000'000;

@@ -19,11 +19,12 @@ public:
 
     bool started() const noexcept { return started_; }
     bool pending() const noexcept { return pending_; }
+    std::int64_t queuedThroughUs() const noexcept { return lastAt_; }
 
     // A local command for the MIDI devices. The other participants keep playing.
     void Request(bool start) noexcept {
         wanted_ = pending_ = start;
-        notBefore_ = 0;
+        followLaunch_ = false;
         stopRequested_ = !start;
     }
 
@@ -52,12 +53,15 @@ public:
         if (playing != playing_ && (playing || playingSince <= now)) {
             playing_ = playing;
             Request(playing);
-            if (playing) notBefore_ = playingSince;
+            followLaunch_ = playing;
         }
         if (stopRequested_) {
             stopRequested_ = false;
             if (started_) sendStop(now, emit);
         }
+        // Link remaps the session launch beat when tempo changes during count-in.
+        // A local Request has no remote deadline.
+        const auto notBefore = followLaunch_ ? playingSince : 0;
         const auto current = static_cast<long long>(std::floor(beatAt(now) * kTicksPerBar / kQuantum));
         if (lastTick_) {
             // Joining a session may renumber whole bars without moving the phase.
@@ -75,7 +79,7 @@ public:
         for (auto tick = *lastTick_ + 1; ; ++tick) {
             const std::int64_t at = timeAt(static_cast<double>(tick) * kQuantum / kTicksPerBar);
             if (at > horizon || (at > now && boundary())) break;
-            if (pending_ && tick % kTicksPerBar == 0 && at + kClockErrorUs >= notBefore_) {
+            if (pending_ && tick % kTicksPerBar == 0 && at + kClockErrorUs >= notBefore) {
                 if (started_) send(0xFC, at - 2 * kSeparationUs, now, emit);
                 send(0xFA, at - kSeparationUs, now, emit);
                 lastStart_ = at - kSeparationUs;
@@ -115,6 +119,7 @@ private:
 
     std::optional<long long> lastTick_;
     std::optional<std::uint64_t> reference_;
-    std::int64_t lastAt_ = 0, lastStart_ = 0, notBefore_ = 0;
+    std::int64_t lastAt_ = 0, lastStart_ = 0;
+    bool followLaunch_ = false;
     bool playing_ = false, wanted_ = false, pending_ = false, started_ = false, stopRequested_ = false, rejoin_ = false;
 };
