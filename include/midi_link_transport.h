@@ -20,6 +20,9 @@ public:
     bool started() const noexcept { return started_; }
     bool pending() const noexcept { return pending_; }
     std::int64_t queuedThroughUs() const noexcept { return lastAt_; }
+    static bool reachesLaunch(std::int64_t at, std::int64_t launch) noexcept {
+        return at >= launch - kClockErrorUs;
+    }
 
     // A local command for the MIDI devices. The other participants keep playing.
     void Request(bool start) noexcept {
@@ -79,7 +82,7 @@ public:
         for (auto tick = *lastTick_ + 1; ; ++tick) {
             const std::int64_t at = timeAt(static_cast<double>(tick) * kQuantum / kTicksPerBar);
             if (at > horizon || (at > now && boundary())) break;
-            if (pending_ && tick % kTicksPerBar == 0 && at + kClockErrorUs >= notBefore) {
+            if (pending_ && tick % kTicksPerBar == 0 && reachesLaunch(at, notBefore)) {
                 if (started_) send(0xFC, at - 2 * kSeparationUs, now, emit);
                 send(0xFA, at - kSeparationUs, now, emit);
                 lastStart_ = at - kSeparationUs;

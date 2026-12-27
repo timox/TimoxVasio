@@ -184,7 +184,7 @@ export default function LinkWorkspace({ traktorClients, canEdit, Modal, moduleSt
             <button type="button" disabled={waiting || !!link?.playing}
                 onClick={() => send({ startOnBar: true })}>Start on next bar</button>
             <button type="button" disabled={!waiting && !link?.playing}
-                onClick={() => send({ playing: false })}>{waiting ? 'Cancel start' : 'Stop'}</button>
+                onClick={() => send(waiting ? { startOnBar: false } : { playing: false })}>{waiting ? 'Cancel start' : 'Stop'}</button>
             <strong>{waiting ? 'Starting in ' + Math.ceil(link.startInMs) + ' ms' :
                 link?.enabled ? link.playing ? 'Playing' : 'Stopped' : 'Disconnected'}</strong>
             {tapping && <span>Tap again to refine tempo</span>}

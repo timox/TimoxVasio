@@ -1490,7 +1490,7 @@ bool testStandaloneLink() {
         LinkControl control;
         std::string result;
         CHECK(control.request(R"({"standalone":true})", result, {}, false, "", false) == 200);
-        CHECK(control.request(R"({"startOnBar":false})", result) == 400);
+        CHECK(control.request(R"({"startOnBar":false})", result) == 409);
         CHECK(control.request(R"({"startOnBar":true})", result) == 200);
         const auto launch = nlohmann::json::parse(result);
         CHECK(launch["playing"] == false && launch.at("startInMs").get<double>() > 0);
@@ -1498,7 +1498,9 @@ bool testStandaloneLink() {
         CHECK(std::abs(launch.at("phase").get<double>() + beatsToStart - MidiLinkTransport::kQuantum) < .00001);
         CHECK(control.request(R"({"startOnBar":true})", result) == 409);
         CHECK(control.request(R"({"bpm":160})", result) == 409);
-        CHECK(control.request(R"({"playing":false})", result) == 200);
+        CHECK(control.request(R"({"startOnBar":false})", result, {}, false, "", false, nullptr, INT64_MAX) == 409);
+        CHECK(result.find("MIDI Start already queued") != std::string::npos);
+        CHECK(control.request(R"({"startOnBar":false})", result) == 200);
         CHECK(!nlohmann::json::parse(result).contains("startInMs"));
     }
     FakeBackend::State state;

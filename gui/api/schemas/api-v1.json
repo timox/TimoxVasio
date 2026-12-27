@@ -302,7 +302,7 @@
       "type":"object", "minProperties":1, "maxProperties":1, "additionalProperties":false,
       "properties": {
         "standalone":{"type":"boolean"}, "playing":{"type":"boolean"},
-        "startOnBar":{"enum":[true],"description":"Start at the next four-beat Link boundary."},
+        "startOnBar":{"type":"boolean","description":"Schedule the next available four-beat Link boundary or cancel a pending launch before MIDI Start is queued."},
         "bpm":{"type":"number","minimum":20,"maximum":300}
       }
     },

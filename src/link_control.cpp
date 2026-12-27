@@ -44,17 +44,26 @@ int LinkControl::request(const std::string& body, std::string& response,
             } else {
                 const bool tempo = update.contains("bpm") && update.at("bpm").is_number() &&
                     update.at("bpm") >= 20 && update.at("bpm") <= 300;
-                const bool onBar = update.contains("startOnBar") && update.at("startOnBar") == true;
+                const bool onBar = update.contains("startOnBar") && update.at("startOnBar").is_boolean();
                 if (!tempo && !onBar && !(update.contains("playing") && update.at("playing").is_boolean()))
-                    return fail(400, "Expected standalone, playing, startOnBar=true or a tempo from 20 to 300 BPM");
+                    return fail(400, "Expected standalone, playing, startOnBar or a tempo from 20 to 300 BPM");
                 if (!standalone) return fail(409, "Enable standalone Link first");
                 if (!publisher.empty()) return fail(409, "Release the MIDI tempo source first");
                 auto& link = standalone->link;
                 auto state = link.captureAppSessionState();
                 const auto now = link.clock().micros();
-                if (tempo && MidiLinkSession::startPending(state, now))
-                    return fail(409, "Cancel the scheduled Link start before changing tempo");
+                const bool pending = MidiLinkSession::startPending(state, now);
+                const bool cancel = onBar && !update.at("startOnBar").get<bool>();
+                if (cancel && !pending)
+                    return fail(409, "No pending Link start to cancel. Use Stop to stop playback.");
+                if (pending) {
+                    if (tempo || (!onBar && update.at("playing") == true))
+                        return fail(409, "Cancel the scheduled Link start first");
+                    if (MidiLinkTransport::reachesLaunch(queuedThroughUs, state.timeForIsPlaying().count()))
+                        return fail(409, "MIDI Start already queued. Cannot cancel. Use Stop after launch.");
+                }
                 if (tempo) state.setTempo(update.at("bpm").get<double>(), now);
+                else if (cancel) state.setIsPlaying(false, now);
                 else if (onBar) {
                     if (state.isPlaying()) return fail(409, "Stop Link before scheduling another start");
                     // Schedule transport on the existing timeline without resetting any peer's phase.
