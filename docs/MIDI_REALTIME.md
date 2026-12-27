@@ -100,7 +100,7 @@ Le [commit initial](https://github.com/timox/TimoxVasio/commit/1673276) a introd
 
 ## De Link à la carte audio
 
-[Link sous Windows](https://github.com/Ableton/link/blob/45931b8bd2a7066f1950f2a0beab81a0c51f28fe/include/ableton/platforms/windows/Clock.hpp) utilise QueryPerformanceCounter, comme Windows MIDI Services. Pour chaque 1/24 de noire, TimoxVasio convertit l’échéance absolue de Link de microsecondes en nanosecondes. La fenêtre de 20 ms permet de soumettre les ticks futurs à l’avance. Un changement de tempo ou la disparition du dernier participant ne retire pas les ticks déjà confiés au service.
+[Link sous Windows](https://github.com/Ableton/link/blob/fd3cc12552995f16dd91109b4122fd02d8594f9f/include/ableton/platforms/windows/Clock.hpp) utilise QueryPerformanceCounter, comme Windows MIDI Services. Pour chaque 1/24 de noire, TimoxVasio convertit l’échéance absolue de Link de microsecondes en nanosecondes. La fenêtre de 20 ms permet de soumettre les ticks futurs à l’avance. Un changement de tempo ou la disparition du dernier participant ne retire pas les ticks déjà confiés au service.
 
 Une route directe conserve cette échéance. Une route synchronisée la projette sur la position audio avec la fréquence mesurée, arrondit à l’échantillon le plus proche puis retrouve l’échéance Windows. À 48 kHz, le seul arrondi vaut au plus environ 10,4 µs. Cette borne exclut les erreurs de mesure, le service MIDI, les pilotes et le matériel. Aucune attente du prochain bloc audio n’est ajoutée. Link fixe le tempo et la phase. La carte fournit la relation entre temps et échantillons.
 

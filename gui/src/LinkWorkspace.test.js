@@ -66,24 +66,26 @@ test('Link connects a dedicated Mixxx group and distinguishes a heartbeat from a
     const other = { id: 'keep', source: 'midi:clock:link', destination: 'other' };
     const midi = { available: true, ports: [{ id: port, name: 'Mixxx', endpointId: 'timox-bridge', group: 4,
         online: true, kind: 'port', source: true, destination: true }],
-        configuration: { routes: [other, { id: 'old', source: 'midi:clock:link', destination: port },
+        configuration: { routes: [other, { id: 'old', source, destination: 'offline', mixxxPeer: true },
             { id: 'phase', source, destination: port }] } };
     let link = { enabled: false };
     const api = { getLink: async () => link, getMidi: async () => midi,
         replaceMidiConfiguration: jest.fn(async configuration => {
             midi.configuration = configuration;
-            link = { enabled: true, phase: 1, bpm: 110, peers: 3, mixxxPeer: { port, connected: true, deck: 1 } };
+            link = { enabled: true, phase: 1, bpm: 110, peers: 3, channelProviders: { '0x1234': { peerName: 'Studio', channels: ['A', 'B'] } }, mixxxPeer: { port, connected: true, deck: 1 } };
         }) };
     const click = name => act(async () => Simulate.click(getByRole(host, 'button', { name })));
     try {
-        await act(async () => root.render(<LinkWorkspace api={api} canEdit moduleState="running" />));
+        await act(async () => root.render(<LinkWorkspace api={api} canEdit moduleState="running" Modal={({ children }) => <div role="dialog">{children}</div>} />));
         await click('Connect Mixxx');
-        await act(async () => Simulate.change(getByRole(host, 'combobox'), { target: { value: port } }));
+        await act(async () => Simulate.click(getByRole(host, 'menuitem', { name: /Group 4/ })));
         expect(api.replaceMidiConfiguration).not.toHaveBeenCalled();
         await click('Disable listed routes and connect');
         expect(midi.configuration.routes).toEqual([other, expect.objectContaining({ id: 'old', enabled: false }),
             { id: 'phase', source, destination: port, mixxxPeer: true, enabled: true, channels: [16], messages: ['ordinaryControlChange'] }]);
         expect(host.textContent).toContain('Tempo unverified');
+        expect(host.textContent).toContain('3 other peers');
+        expect(host.textContent).toContain('Studio · A, B');
         const read = async report => {
             link = { ...link, mixxxPeer: { ...link.mixxxPeer, report } };
             await act(async () => jest.advanceTimersByTime(100));
@@ -97,7 +99,8 @@ test('Link connects a dedicated Mixxx group and distinguishes a heartbeat from a
         expect(host.textContent).toContain('Following tempo');
         await read(undefined);
         expect(host.textContent).not.toContain('Following tempo');
-        await click('Disconnect Mixxx');
+        await click('Mixxx connection…');
+        await act(async () => Simulate.click(getByRole(host, 'menuitem', { name: 'Disconnect Mixxx' })));
         expect(midi.configuration.routes[2].enabled).toBe(false);
     } finally {
         await act(async () => root.unmount());

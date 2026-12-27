@@ -2,7 +2,7 @@
 
 #include "midi_link_transport.h"
 
-#include <ableton/Link.hpp>
+#include <ableton/LinkAudio.hpp>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -21,19 +21,23 @@ struct MidiLinkBridge {
 
 // One SDK participant. The engine clocks share one and a delegated deck owns another.
 struct MidiLinkSession {
-    MidiLinkSession(double bpm, bool discoverPeers, const std::shared_ptr<std::atomic<bool>>& activity)
-        : link(bpm) {
+    MidiLinkSession(double bpm, bool discoverPeers, const std::shared_ptr<std::atomic<bool>>& activity,
+                    const char* name = "TimoxVasio")
+        : link(bpm, name) {
         if (activity) {
             // Link owns the callback thread. Only mark the existing MIDI stream
             // dirty here, leaving notification and sampling to ClockThread.
             const auto changed = [activity](auto) { activity->store(true, std::memory_order_relaxed); };
+            link.setChannelsChangedCallback([activity] { activity->store(true, std::memory_order_relaxed); });
             link.setNumPeersCallback(changed);
             link.setTempoCallback(changed);
             link.setStartStopCallback(changed);
         }
+        // Discover Link Audio announcements on this participant. No sources or sinks.
+        link.enableLinkAudio(true);
         link.enable(discoverPeers);
     }
-    ableton::Link link;
+    ableton::LinkAudio link;
     std::atomic<long long> beatUs{-1};
     std::atomic<int> bpmMessage{0};
 

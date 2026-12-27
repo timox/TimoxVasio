@@ -1,6 +1,6 @@
 include(FetchContent)
 FetchContent_Declare(link_sdk GIT_REPOSITORY https://github.com/Ableton/link.git
-    GIT_TAG 45931b8bd2a7066f1950f2a0beab81a0c51f28fe SOURCE_SUBDIR unused)
+    GIT_TAG fd3cc12552995f16dd91109b4122fd02d8594f9f SOURCE_SUBDIR unused)
 FetchContent_MakeAvailable(link_sdk)
 include("${link_sdk_SOURCE_DIR}/AbletonLinkConfig.cmake")
 

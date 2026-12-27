@@ -407,6 +407,8 @@ Relier **MIDI Clock** du bloc Link au port de la machine, par exemple une TD-3. 
 
 ### Mixxx comme participant Link délégué
 
+La session locale et le participant Mixxx hébergé par TimoxVasio utilisent le [SDK officiel Link 5.0b4](https://github.com/Ableton/link/blob/fd3cc12552995f16dd91109b4122fd02d8594f9f/include/ableton/LinkAudio.hpp). La découverte Link Audio est activée sans créer de source ni de destination audio. Le tempo et la phase utilisent la session Link habituelle. Le compteur SDK inclut les autres participants même sans canal. La liste `channelProviders` expose les publications disponibles par `peerId`, avec le nom annoncé et les noms de canaux. Un nom ne prouve ni l’identité du processus ni l’auteur d’un changement de tempo.
+
 Dans **Ableton Link → Connect Mixxx**, sélectionner un groupe TimoxVasio bidirectionnel dédié et cliquer sur **Connect**. Aucun câblage manuel. Si des routes utilisent déjà le groupe ou la sortie Link vers Mixxx, vérifier les routes énumérées avant de confirmer leur désactivation. **Disconnect Mixxx** désactive la liaison et laisse ces routes désactivées.
 
 **Received** est la cible Link reçue par le script, **Mixxx** la valeur de la commande `bpm` sur la platine. **Following tempo** exige une platine en suivi actif, une cible à 0,01 BPM ou moins du tempo de session et une mesure à 0,10 BPM ou moins de la cible. Une mesure peut être temporairement différente pendant le recalage. Les [CC40–46 du script](https://github.com/timox/k3/tree/main/mixxx_midi_clock) suivent la présence sur le canal 15. Cette observation expire après 800 ms et ne publie jamais de tempo. Le champ facultatif `mixxxPeer.report` de `GET /api/v1/link` contient `target`, `measured` (0 si indisponible) et `state`. Les anciens scripts restent détectables sans mesure.
@@ -419,7 +421,7 @@ Installer `MixetteFollow.js` et `MixettePeer.midi.xml` du [projet k3](https://gi
 
 La vue **Ableton Link** distingue la platine déléguée du participant local. La route `mixxxPeer: true` conserve le participant du moteur. Le script active un deuxième participant à sa présence, retiré à la fermeture ou après 1,5 s de silence. La lecture reste manuelle sauf si `shareTransport` est activé dans le script. Les autres pairs voient un participant supplémentaire, sans garantie de nom. Le réglage du pitch pendant la lecture propose un tempo. Le recalage de la platine ne change pas la phase du réseau.
 
-Sur réseau isolé, `MidiPatchbayTests --mixxx-peer` vérifie la découverte, les deux sens et la perte de présence avec le [SDK Link](https://github.com/Ableton/link/tree/45931b8bd2a7066f1950f2a0beab81a0c51f28fe). Ce test change le tempo et la lecture.
+Sur réseau isolé, `MidiPatchbayTests --mixxx-peer` vérifie la découverte, les deux sens et la perte de présence avec le [SDK Link](https://github.com/Ableton/link/tree/fd3cc12552995f16dd91109b4122fd02d8594f9f). Ce test change le tempo et la lecture.
 
 ### Link vers Mixxx
 

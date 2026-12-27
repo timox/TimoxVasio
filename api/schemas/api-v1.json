@@ -287,6 +287,9 @@
                 "measured":{"type":"number","minimum":0,"maximum":999},
                 "state":{"enum":["tracking","noFrame","paused","scratch","sync","noGrid","range","rateRejected"]}}}}
         },
+        "channelProviders": {"type":"object","description":"Link Audio channel providers keyed by SDK peer ID. Tempo-only peers need not publish channels.",
+          "additionalProperties":{"type":"object","additionalProperties":false,"required":["peerName","channels"],
+            "properties":{"peerName":{"type":"string"},"channels":{"type":"array","items":{"type":"string"}}}}},
         "publisher": {"enum":["", "link-lead", "mixxx-link", "mixxx-sync"]},
         "bpm": {"type":"number"}, "playing": {"type":"boolean"}, "peers": {"type":"integer","minimum":0},
         "phase": {"type":"number","minimum":0,"exclusiveMaximum":4}

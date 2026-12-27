@@ -2,6 +2,7 @@
 #include "link_control.h"
 #include "mixxx_link_peer.h"
 #include <nlohmann/json.hpp>
+#include <sstream>
 
 using Json = nlohmann::json;
 
@@ -73,6 +74,15 @@ int LinkControl::request(const std::string& body, std::string& response,
             result["bpm"] = state.tempo();
             result["playing"] = state.isPlaying();
             result["peers"] = link.numPeers();
+            // The public channel list identifies publishers, not every tempo peer.
+            auto& providers = result["channelProviders"] = Json::object();
+            for (const auto& channel : link.channels()) {
+                std::ostringstream key;
+                key << channel.peerId;
+                auto& provider = providers[key.str()];
+                provider["peerName"] = channel.peerName;
+                provider["channels"].push_back(channel.name);
+            }
             result["phase"] = state.phaseAtTime(link.clock().micros(), MidiLinkTransport::kQuantum);
         }
         response = result.dump();

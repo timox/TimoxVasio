@@ -26,7 +26,7 @@ export function useLinkSession(engine, link, stale, active, now) {
     }, [active, state, source, role, peers, bpm, now]);
     const peer = !stale && active && link?.mixxxPeer;
     const deck = !stale && active && (peer ? peer.connected && peer.deck : link?.mixxxDeck);
-    return { snapshot, deck, peer, events: history.events, clear: () => setHistory(h => ({ ...emptyHistory, last: h.last })) };
+    return { snapshot, deck, peer, providers: !stale && active ? link?.channelProviders : undefined, events: history.events, clear: () => setHistory(h => ({ ...emptyHistory, last: h.last })) };
 }
 
 function RoleEditor({ entries, onSave }) {
@@ -70,7 +70,7 @@ function MixxxTempo({ report, bpm }) {
 }
 
 export default function LinkSession({ children, traktorClients, session, storage, Modal, portLabel, onOverview }) {
-    const { snapshot, deck, peer, events, clear } = session;
+    const { snapshot, deck, peer, providers, events, clear } = session;
     const unavailable = snapshot.state === 'Unavailable';
     const [editing, setEditing] = useState(false);
     const [entries, setEntries] = useState(() => readRoster(storage));
@@ -94,14 +94,19 @@ export default function LinkSession({ children, traktorClients, session, storage
                         peer ? 'No signal from Mixette Link Peer on ' + peer.port : 'No active Mixxx Link Peer connection'}</span>}
                 {deck > 0 && peer && <p>{peer.transport ? 'Start/Stop shared' : 'Manual playback'}</p>}
                 {children}</div>
-            <div data-offline="true"><small>Traktor</small><strong>Link unverified</strong>
-                <span>{!traktorClients ? 'ASIO status unavailable' : !traktorClients.length ? 'No Traktor ASIO client detected' :
-                    traktorClients.map(client => client.processName + ' · ASIO PID ' + client.pid).join(', ')}</span></div>
+            <div data-offline={!snapshot.peers}><small>Link network</small>
+                <strong>{snapshot.peers ?? '—'} other {snapshot.peers === 1 ? 'peer' : 'peers'}</strong>
+                {providers && Object.entries(providers).map(([id, provider]) =>
+                    <p key={id}><b>{provider.peerName || id}</b> · {provider.channels.join(', ')}</p>)}
+                {providers && !Object.keys(providers).length && <p>No published Link Audio channels.</p>}
+                <span>Names come from published channels. Tempo-only peers count even without a name.</span>
+            </div>
         </div>
-        <div className="ls-actions"><span>Other Link peers seen by TimoxVasio · {snapshot.peers ?? '—'}.
-            Link reports a count without names or roles. Any participant can change tempo.</span>
+        <div className="ls-actions"><span>Any participant can change tempo. No audio is sent or received here.</span>
             {onOverview && <button type="button" onClick={onOverview}>View bridges and MIDI outputs →</button>}</div>
         <details><summary>History and manual notes</summary>
+        {traktorClients?.length > 0 && <p>Traktor · Link unverified · ASIO only · {traktorClients.map(client =>
+            client.processName + ' · ASIO PID ' + client.pid).join(', ')}</p>}
         <div className="ls-columns">
             <section>
                 <div className="ls-actions"><h3>Session history</h3><button type="button" onClick={clear} disabled={!events.length}>Clear history</button></div>
@@ -120,7 +125,7 @@ export default function LinkSession({ children, traktorClients, session, storage
             <section>
                 <div className="ls-actions"><h3>Planned roles · manual</h3>
                     <button type="button" onClick={() => setEditing(true)}>Edit roles…</button></div>
-                <p>Link provides a count of remote peers without names or roles. This local list cannot confirm who is online or enforce a role.</p>
+                <p>Manual notes cannot identify remote peers or enforce a role.</p>
                 {entries.length ? <table aria-label="Planned roles"><thead><tr><th>Name</th><th>Type</th><th>Role</th></tr></thead>
                     <tbody>{entries.map((e,i) => <tr key={i}><td>{e.name}</td><td>{e.kind}</td><td>{e.role}</td></tr>)}</tbody></table>
                     : <p>No roles recorded. Add the applications and devices you expect to join Link.</p>}

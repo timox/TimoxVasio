@@ -8,12 +8,13 @@ import { actualPort, isTimoxPort, liveMidiPort, LINK_MIXXX_PORT, withRoute, with
 const groups = midi => midi.ports.filter(port => isTimoxPort(port) && liveMidiPort(port) && port.source && port.destination);
 const groupName = port => port.name + ' · Group ' + port.group;
 
-function MixxxConnection({ api, peer, onChange, disabled, moduleState }) {
+function MixxxConnection({ Modal, api, peer, onChange, disabled, moduleState }) {
     const [midi, setMidi] = useState(null);
     const [id, select] = useState('');
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
     const config = midi?.configuration;
+    const selected = id && groups(midi).find(port => port.id === id);
     const destination = route => actualPort(config.bridge, route.destination);
     const existing = id && config?.routes.find(route => route.source === LINK_MIXXX_PORT && destination(route) === id);
     const conflicts = id && config ? config.routes.filter(route => route !== existing && route.enabled !== false &&
@@ -27,7 +28,7 @@ function MixxxConnection({ api, peer, onChange, disabled, moduleState }) {
             const current = await api.getMidi();
             if (!current.available || !current.configuration) throw new Error(current.error || 'MIDI unavailable.');
             if (action === 'choose') {
-                if (!groups(current).length) throw new Error('Enable a TimoxVasio duplex group in MIDI ports and groups.');
+                if (!peer && !groups(current).length) throw new Error('Enable a TimoxVasio duplex group in MIDI ports and groups.');
                 setMidi(current);
                 select('');
                 return;
@@ -39,8 +40,8 @@ function MixxxConnection({ api, peer, onChange, disabled, moduleState }) {
                 if (!active || active.destination !== peer.port) throw new Error('Mixxx connection changed. Check the current group.');
                 next = withUpdatedRoute(previous, { ...active, enabled: false });
             } else {
-                if (active || JSON.stringify(previous) !== JSON.stringify(config) ||
-                        !groups(current).some(port => port.id === id && groupName(port) === groupName(groups(midi).find(p => p.id === id))))
+                if (JSON.stringify(previous) !== JSON.stringify(config) ||
+                        !groups(current).some(port => port.id === id && groupName(port) === groupName(selected)))
                     throw new Error('MIDI configuration changed. Cancel and select the group again.');
                 next = existing ? previous : withRoute(previous, LINK_MIXXX_PORT, id);
                 const route = existing || next.routes[next.routes.length - 1];
@@ -49,33 +50,58 @@ function MixxxConnection({ api, peer, onChange, disabled, moduleState }) {
                     conflicts.some(other => other.id === r.id) ? { ...r, enabled: false } : r);
             }
             await api.replaceMidiConfiguration(next);
+            select('');
             setMidi(null);
             onChange();
         } catch (e) { setError(e.message); }
         finally { setBusy(false); }
     }
 
+    const trigger = useRef(null);
+    const menu = useRef(null);
+    useEffect(() => {
+        if (midi && !id) menu.current?.querySelector('button')?.focus();
+    }, [midi, id]);
+    const close = () => {
+        if (busy) return;
+        select('');
+        setMidi(null);
+        setError('');
+        trigger.current?.focus();
+    };
+    const open = event => {
+        event.preventDefault();
+        if (!disabled && !busy) configure('choose');
+    };
     if (moduleState !== 'running') return <p>Start the MIDI module to connect Mixxx.</p>;
-    return <fieldset disabled={disabled || busy}>
-        {peer ? <div className="ls-entry"><span>{peer.port}</span>
-            <button type="button" onClick={() => configure('disconnect')}>Disconnect Mixxx</button></div>
-        : !midi ? <button type="button" onClick={() => configure('choose')}>Connect Mixxx</button>
-        : <>
-            <label className="field">Mixxx group
-                <select value={id} onChange={event => { select(event.target.value); setError(''); }}>
-                    <option value="">Choose a group</option>
-                    {groups(midi).map(port => <option key={port.id} value={port.id}>{groupName(port)}</option>)}
-                </select>
-            </label>
-            <p>Enable Mixette Link Peer on the same group in Mixxx → Preferences → Controllers.</p>
+    return <fieldset disabled={disabled || busy} onContextMenu={open}>
+        {peer && <p>{peer.port}</p>}
+        <button ref={trigger} type="button" aria-haspopup="menu" aria-expanded={!!midi && !id} onClick={open}>
+            {peer ? 'Mixxx connection…' : 'Connect Mixxx'}</button>
+        {midi && !id && <div role="menu" aria-label="Mixxx connection" className="patchbay-context-menu midi-context-menu"
+            ref={menu} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setMidi(null); }}
+            onKeyDown={event => {
+                if (event.key === 'Escape') close();
+                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    const items = [...event.currentTarget.querySelectorAll('button')];
+                    items[(items.indexOf(event.target) + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+                }
+            }}>
+            {peer ? <button type="button" role="menuitem" onClick={() => configure('disconnect')}>Disconnect Mixxx</button>
+                : groups(midi).map(port => <button key={port.id} type="button" role="menuitem"
+                    onClick={() => select(port.id)}>{groupName(port)}</button>)}
+        </div>}
+        {id && <Modal label="Connect Mixxx" onClose={close}>
+            <p>Enable Mixette Link Peer on {groupName(selected)} in Mixxx → Preferences → Controllers.</p>
             {existing && <p>Use the existing Link route as a dedicated bidirectional connection.</p>}
             {conflicts.length > 0 && <><p>Connecting will disable these MIDI routes. Disconnecting leaves them disabled.</p>
                 <ul>{conflicts.map(r => <li key={r.id}>{label(r.source)} → {label(r.destination)} ({r.id})</li>)}</ul></>}
-            <div className="ls-entry"><button type="button" disabled={!id} onClick={() => configure('connect')}>
+            {error && <p role="alert">{error}</p>}
+            <button type="button" disabled={busy || disabled} onClick={() => configure('connect')}>
                 {conflicts.length ? 'Disable listed routes and connect' : 'Connect'}</button>
-                <button type="button" onClick={() => { setMidi(null); setError(''); }}>Cancel</button></div>
-        </>}
-        {error && <p role="alert">{error}</p>}
+        </Modal>}
+        {!id && error && <p role="alert">{error}</p>}
     </fieldset>;
 }
 
@@ -166,7 +192,7 @@ export default function LinkWorkspace({ traktorClients, canEdit, Modal, moduleSt
         </div>
         <LinkSession traktorClients={traktorClients} session={session} storage={window.localStorage} Modal={Modal} onOverview={onOverview}>
             {canEdit && api.getMidi && api.replaceMidiConfiguration &&
-                <MixxxConnection key={moduleState + (link?.mixxxPeer?.port || '')} api={api} peer={link?.mixxxPeer}
+                <MixxxConnection Modal={Modal} key={moduleState + (link?.mixxxPeer?.port || '')} api={api} peer={link?.mixxxPeer}
                     disabled={busy || !link} moduleState={moduleState} onChange={requestRefresh} />}
         </LinkSession>
     </section></main>;
