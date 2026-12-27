@@ -211,7 +211,9 @@ void RecordingFileClosesOnStop(const std::wstring& path) {
     struct RemoveWav {const std::filesystem::path& path; ~RemoveWav(){std::error_code error;std::filesystem::remove(path,error);}} cleanup{wav};
     auto native=std::make_shared<NativeState>();
     VasioClientManager clients;
-    AudioController controller(clients,path,path+L".profiles",{},[native]{return std::make_unique<Backend>(native);});
+    // Same standalone catalog as the SDK proof engine. The recording uses the real software clock.
+    AudioController controller(clients,path,path+L".profiles",[]{return std::make_unique<PhysicalAsioHost>();},
+        [native]{return std::make_unique<Backend>(native);});
     Require(controller.Start(),"recording controller startup");
     AudioControllerConfiguration config;
     config.clockSource=AudioClockSource::Software;
