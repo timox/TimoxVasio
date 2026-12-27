@@ -97,6 +97,11 @@ test('Link connects a dedicated Mixxx group and distinguishes a heartbeat from a
         expect(host.textContent).toContain('Waiting for the current');
         await read({ target: 110, measured: 110, state: 'tracking' });
         expect(host.textContent).toContain('Following tempo');
+        expect(host.textContent).toContain('Deck phase · unavailable');
+        await read({ target: 110, measured: 110, state: 'tracking', phaseErrorMs: 5.25 });
+        expect(host.textContent).toContain('+5.3 ms late');
+        await read({ target: 110, measured: 110, state: 'tracking', phaseErrorMs: -4 });
+        expect(host.textContent).toContain('-4.0 ms early');
         await read(undefined);
         expect(host.textContent).not.toContain('Following tempo');
         await click('Mixxx connection…');

@@ -57,16 +57,24 @@ const pauseReasons = {
     noFrame: 'No tempo received from Link', paused: 'Start playback in Mixxx',
     sync: 'Turn off SYNC in Mixxx', scratch: 'Scratching · follow suspended',
     noGrid: 'Check the beatgrid and pitch controls', range: 'Increase the pitch range in Mixxx',
-    rateRejected: 'Mixxx did not apply the pitch setting'
+    rateRejected: 'Mixxx did not apply the pitch setting',
+    rangeRejected: 'Mixxx requires ±50% pitch range. Reconnect Mixette Link Peer.'
 };
 
 function MixxxTempo({ report, bpm }) {
     if (!report) return <p>Tempo unverified · waiting for a measurement from Mixette Link Peer.</p>;
-    const { target, measured, state } = report;
+    const { target, measured, state, phaseErrorMs } = report;
+    const current = target && bpm && Math.abs(target - bpm) <= 0.01;
     const status = pauseReasons[state] || (!measured ? 'Deck BPM unavailable'
-        : !target || !bpm || Math.abs(target - bpm) > 0.01 ? 'Waiting for the current Link tempo'
+        : !current ? 'Waiting for the current Link tempo'
         : Math.abs(measured - target) <= 0.1 ? 'Following tempo' : 'Tempo mismatch');
-    return <p>{status}<br />Received {target || '—'} BPM · Mixxx {measured || '—'} BPM</p>;
+    const phase = state === 'tracking' && current && Number.isFinite(phaseErrorMs)
+        ? Math.round(phaseErrorMs * 10) / 10 : null;
+    return <p>{status}<br />Received {target || '—'} BPM · Mixxx {measured || '—'} BPM
+        <br /><span title="Beat grid at frame receipt. Audio output latency is not measured.">
+            Deck phase · {phase === null ? 'unavailable' : phase === 0 ? '0.0 ms'
+                : (phase > 0 ? '+' : '') + phase.toFixed(1) + ' ms ' + (phase > 0 ? 'late' : 'early')}
+        </span></p>;
 }
 
 export default function LinkSession({ children, traktorClients, session, storage, Modal, portLabel, onOverview }) {
