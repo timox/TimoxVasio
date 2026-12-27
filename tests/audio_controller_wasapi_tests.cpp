@@ -221,7 +221,8 @@ void RecordingFileClosesOnStop(const std::wstring& path) {
     const std::string left="wasapi:sink:output:1",right="wasapi:sink:output:2";
     config.routes={{"tone-left","test-signal:source",left,0,false},
                    {"tone-right","test-signal:source",right,0,false}};
-    Require(controller.ApplyConfiguration(config).success,"recording graph configuration rejected");
+    const auto recording=controller.ApplyConfiguration(config);
+    if(!recording.success)throw std::runtime_error("recording graph configuration rejected: "+recording.error);
     Require(controller.StartTestSignal().success,"test tone failed to start");
     Require(controller.StartRecording(left,right,wav.u8string()).success,"recording failed to start");
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -413,7 +414,8 @@ void DormantNativePhysicalReservations(const std::wstring& path) {
         {"bad-suffix","native:windows:input:1","physical:fake:output:2x",0,false},
         {"bad-native","native:windows:input:3","physical:fake:output:2",0,false},
         {"bad-direction","native:windows:output:1","physical:fake:input:1",0,false}};
-    Require(controller.ApplyConfiguration(config,std::nullopt,false,false,false).success,"dormant native physical setup");
+    const auto setup=controller.ApplyConfiguration(config,std::nullopt,false,false,false);
+    if(!setup.success)throw std::runtime_error("dormant native physical setup: "+setup.error);
     Require(trace->inputs==std::vector<std::uint32_t>{0,1,2,3} && trace->outputs==trace->inputs,
         "ASIO master must open all ports before the first active route");
     Require(controller.Snapshot().routes.empty(),"unavailable native routes activated");
@@ -594,6 +596,12 @@ int main(int argc,char** argv){
         }catch(const std::exception& e){std::cerr<<e.what()<<'\n';DeleteFileW(path.c_str());return 1;}
     }
     try{
+        if(argc>1 && std::string(argv[1])=="--live-routing") {
+            DormantNativePhysicalReservations(path);
+            DeleteFileW(path.c_str());DeleteFileW((path+L".profiles").c_str());
+            std::cout<<"ASIO live routing passed without stopping or restarting the master\n";
+            return 0;
+        }
         RecordingFileClosesOnStop(path);
         if(argc<=1 || std::string(argv[1])!="--recording-probe") {
             DeleteFileW(path.c_str());

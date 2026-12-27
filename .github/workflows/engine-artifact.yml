@@ -55,10 +55,12 @@ jobs:
         shell: pwsh
         working-directory: build_codex_110/Release
         run: |
-          ./AudioControllerWasapiTests.exe
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./AudioControllerWasapiTests.exe --live-routing
+          $routing = $LASTEXITCODE
           ./AudioControllerNativeTests.exe
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $native = $LASTEXITCODE
+          ./AudioControllerWasapiTests.exe --recording-probe
+          if ($routing -or $native -or $LASTEXITCODE) { throw 'Audio controller test failure' }
       - name: Check optional MIDI companion and clock
         shell: pwsh
         working-directory: build_codex_110/Release
