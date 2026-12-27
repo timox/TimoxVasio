@@ -42,17 +42,23 @@ struct MixxxLinkPeer {
         }
         if (!presence || now >= until) return;
         // Observations are never tempo or transport commands.
-        if (cc >= 40 && cc <= 46) {
+        if (cc >= 40 && cc <= 48) {
             if (cc != reportNext || now >= reportDeadline) { reportNext = 0; return; }
             ++reportNext;
             if (cc == 40 || cc == 43) partialReport = 0;
             if (cc < 46) partialReport = partialReport * 128 + value;
             if (cc == 42) target = partialReport;
-            if (cc == 46 && value <= 7 && (value == 1 || (target >= 2000 && target <= 30000)) &&
+            if (cc == 46 && value <= 8 && (value == 1 || (target >= 2000 && target <= 30000)) &&
                     partialReport <= 99900) {
                 received = {target, partialReport, value};
                 reportUntil = now + 800'000'000;
+            } else if (cc == 46) {
+                reportNext = 0;
             }
+            // Optional signed beat observation, only for this tracking report.
+            if (cc == 47) partialReport = value;
+            if (cc == 48 && received.status == 0)
+                received.phaseCode = partialReport * 128 + value;
             return;
         }
         reportNext = 0;
