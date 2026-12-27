@@ -1915,7 +1915,7 @@ void MidiPatchbay::PumpClock(std::int64_t hostNs) {
     if (runtime->lead)
         runtime->lead->pump(runtime->linkSession->link, externalClockRunning_.load(), hostNs);
     if (runtime->mixxxOutput && hostNs >= runtime->nextMixxxNs) {
-        runtime->nextMixxxNs = hostNs + 40'000'000;
+        runtime->nextMixxxNs = hostNs + 10'000'000;
         bool changed = false;
         auto& session = runtime->peer ? runtime->peer->session.link : runtime->linkSession->link;
         const bool send = runtime->peer ? runtime->peer->pump(hostNs, changed)
