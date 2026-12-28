@@ -1,25 +1,41 @@
-name: Attach verified Link lab files to 1.18.9-alpha.1 draft
+name: Rebuild historical Link sources and package
 on:
-  push:
-    branches: [build/link-1.18.9-alpha.1]
-    paths: [link-delivery/**, .github/workflows/link-alpha-assets.yml]
+  workflow_dispatch:
+  pull_request:
+    paths: [link-delivery/**, link-audio/build-source-package.sh, .github/workflows/link-alpha-assets.yml]
 permissions:
-  contents: write
+  contents: read
 jobs:
-  attach:
+  rebuild:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    container: debian:13
+    timeout-minutes: 20
     steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates git pkg-config libpipewire-0.3-dev
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Verify tested package and draft target before uploading
-        env:
-          GH_TOKEN: ${{ github.token }}
-        working-directory: link-delivery
+          fetch-depth: 0
+      - name: Rebuild from the extracted historical source archive
+        shell: bash
         run: |
-          set -eu
-          sha256sum -c SHA256SUMS-Link.txt
-          echo 'b3bf786e046e95373b0d4ff625298e70124b15407fa17d3bb523aaac92697146  timox-link_0.1.0.beta1_amd64.deb' | sha256sum -c -
-          gh api repos/timox/TimoxVasio/releases/499934186 | jq -e '.draft and .tag_name=="v1.18.9-alpha.1" and .target_commitish=="d987463e5b9ceab07de0e75ce6fbf47364157414"'
-          gh release upload v1.18.9-alpha.1 --repo timox/TimoxVasio ./SHA256SUMS-Link.txt --clobber
+          set -euo pipefail
+          git config --global --add safe.directory "$PWD"
+          revision=d987463e5b9ceab07de0e75ce6fbf47364157414
+          pin=$(git show "$revision:cmake/MidiLink.cmake" | awk '/GIT_TAG/{print $2}')
+          git clone https://github.com/Ableton/link.git /tmp/link
+          git -C /tmp/link checkout --detach "$pin"
+          git -C /tmp/link submodule update --init modules/asio-standalone
+          ./link-audio/build-source-package.sh "$revision" build/link-history
+          (cd link-delivery && sha256sum -c SHA256SUMS-Link.txt)
+          cp link-delivery/*.md link-delivery/mesure.sh link-delivery/mesure.txt build/link-history/
+          cd build/link-history
+          sha256sum ./*.deb ./*.tar.gz ./*.md mesure.sh mesure.txt SOURCE.txt > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Timox-Link-historical-${{ github.event.pull_request.head.sha || github.sha }}
+          path: build/link-history/
+          if-no-files-found: error

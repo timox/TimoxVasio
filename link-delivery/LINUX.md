@@ -1,3 +1,7 @@
+# Archive historique
+
+Les anciens blobs binaires sont retirés de cette PR. Le workflow **Rebuild historical Link sources and package** reconstruit en CI le commit d987463e5b9ceab07de0e75ce6fbf47364157414 depuis une archive extraite contenant ses métadonnées Git et le SDK épinglé. Il fournit le paquet, les sources et leurs nouvelles empreintes en artefact ; il ne publie aucune release. Ces paquets reconstruits ne sont pas les binaires utilisés pour les anciennes mesures. Pour les livrables actuels, utiliser le workflow Link Audio clients.
+
 # Timox Link Audio · laboratoire Linux
 
 Link 5.0b4 est bêta. Une instance rejoint la session à 120 BPM initialement, sans démarrer la lecture. Elle ne publie rien au démarrage. Toute publication expose son entrée aux abonnés de la session. Noms et identifiants ne garantissent aucune identité. Utiliser uniquement sur un LAN de confiance, avec accord des participants. La découverte utilise le multicast UDP local 20808. Le SDK négocie aussi ses échanges unicast, sans tunnel ni serveur. Ne pas ouvrir globalement le pare-feu.
