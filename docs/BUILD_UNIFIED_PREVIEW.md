@@ -21,13 +21,15 @@ The **Installeur Windows et paquets Linux (manuel)** workflow (`.github/workflow
 - Leave `preview` checked on the first run. **Plan** reads the latest stable GitHub release and its asset names, then shows published, branch and proposed versions plus any blockers. It makes no commits, builds or drafts. GitHub displays static form descriptions, so the numbers appear in the run summary. Uncheck `preview` to build. The plan runs again before any changes.
 - `version` sets the application version (`X.Y.Z` or `X.Y.Z-alpha.N`) via `scripts/set-version.cjs`. Leave it blank to keep the branch version.
 - `sdk_version` sets the common Windows and Linux SDK version (`X.Y.Z`) in `sdk/client/CMakeLists.txt`. Leave it blank to increment the patch number once when either platform’s SDK sources changed and its branch version matches the published version (for example, `1.4.0` → `1.4.1`). A retry keeps an already bumped branch version. Preview shows the proposed version without writing it. Leave both SDK choices on `automatique`. A conflicting `reprendre` choice blocks the build.
-- When setting either version, select a branch. After validation, Plan commits and pushes the version changes together. If the branch has advanced, rerun on its new tip. Both SDK builds check out the resulting commit.
-- `driver`, `sdk_windows`, `sdk_linux` and `pwar_linux` each choose what to do with one component:
+- `link_version` sets the Link client version (`X.Y.Z`) in `link-audio/VERSION`. Blank selects the next patch only when published Link code changed, using the same planning rule as the SDK. Package metadata, its filename, source archive and receipt carry this version.
+- When setting a version, select a branch. After validation, Plan commits and pushes the version changes together. If the branch has advanced, rerun on its new tip. Both SDK builds check out the resulting commit.
+- `driver`, `sdk_windows`, `sdk_linux`, `pwar_linux` and `link_linux` each choose what to do with one component:
   - `automatique` (default) rebuilds it if its version differs from the last published release, and otherwise takes the published file, checked against that release’s `SHA256SUMS.txt`.
   - `régénérer` always rebuilds it.
   - `reprendre` takes the published file even if the branch has a newer version.
 - The driver is the exception: it is taken from the DLL committed in the repository, not from a release. Either way, DriverAudioProbe tests the selected DLL in planar stereo mode before packaging.
-- After resolving the SDK version, the run stops if a component’s code changed since its last delivery and its version did not. Files checked are listed in `scripts/release-plan.cjs`.
+- A reused Link package retains its matching source archive, README and provenance from the same release; a missing companion stops the plan.
+- After resolving the SDK and Link versions, the run stops if a component’s code changed since its last delivery and its version did not. Files checked are listed in `scripts/release-plan.cjs`.
 - The Windows application (engine, PWAR client, SSL 12 and MIDI modules, interface) is always built: its version names the release.
 - `draft_release` also creates a draft GitHub release tagged `v<version>`, with the same files and the list of components. It stops if the tag already exists on another commit or the release already exists.
 
@@ -40,6 +42,9 @@ The run uploads an artifact with:
 | `TimoxVasio-SDK-<version>-win-x64.zip` | SDK for Windows |
 | `timoxvasio-sdk_<version>_amd64.deb` | SDK for Debian and Ubuntu |
 | `timoxvasio-pwar_<version>_amd64.deb` | TimoxVasio’s PWAR relay for Debian and Ubuntu |
+| `timox-link_<version>_amd64.deb` | Link Audio client for Debian and Ubuntu |
+| `Timox-Link-sources-<version>-<sha>.tar.gz` | Corresponding Link sources |
+| `Timox-Link-README.md`, `Timox-Link-SOURCE.txt` | Link usage, version and provenance |
 | `release-manifest.json`, `SHA256SUMS.txt` | Revisions and hashes |
 
 Download the files from the successful run’s **Summary > Artifacts**, in `TimoxVasio-<version>-<sha>`. They only appear under **Releases** if `draft_release` was selected; publish that draft to make the release public.

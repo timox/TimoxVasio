@@ -39,10 +39,15 @@ on:
         type: choice
         options: [automatique, régénérer, reprendre]
         default: automatique
+      link_version:
+        description: "Link Audio pour Linux : X.Y.Z, vide = correctif automatique si le code a changé"
+        type: string
+        default: ""
       link_linux:
-        description: "Ajouter le client Link Audio pour Linux/PipeWire (expérimental, sans synchro des applications)"
-        type: boolean
-        default: false
+        description: "Link Audio pour Linux/PipeWire, .deb Debian et Ubuntu"
+        type: choice
+        options: [automatique, régénérer, reprendre]
+        default: automatique
       draft_release:
         description: "Créer la release GitHub en brouillon"
         type: boolean
@@ -67,6 +72,7 @@ jobs:
       sdk_windows: ${{ steps.plan.outputs.sdk_windows }}
       sdk_linux: ${{ steps.plan.outputs.sdk_linux }}
       pwar_linux: ${{ steps.plan.outputs.pwar_linux }}
+      link_linux: ${{ steps.plan.outputs.link_linux }}
       reuse: ${{ steps.plan.outputs.reuse }}
       notes: ${{ steps.plan.outputs.notes }}
     steps:
@@ -84,6 +90,8 @@ jobs:
           SDK_WINDOWS: ${{ inputs.sdk_windows }}
           SDK_LINUX: ${{ inputs.sdk_linux }}
           PWAR_LINUX: ${{ inputs.pwar_linux }}
+          LINK_LINUX: ${{ inputs.link_linux }}
+          LINK_VERSION: ${{ inputs.link_version }}
           DRAFT: ${{ inputs.draft_release }}
         run: node scripts/release-plan.cjs
 
@@ -93,18 +101,20 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           SDK_VERSION: ${{ steps.plan.outputs.sdk_version }}
+          LINK_VERSION: ${{ steps.plan.outputs.link_version }}
         run: |
-          if [[ -n "$VERSION" || -n "$SDK_VERSION" ]]; then
+          if [[ -n "$VERSION" || -n "$SDK_VERSION" || -n "$LINK_VERSION" ]]; then
             if [[ "$GITHUB_REF_TYPE" != branch ]]; then
               echo "::error::Choisir une branche pour fixer les versions."
               exit 1
             fi
             if [[ -n "$VERSION" ]]; then node scripts/set-version.cjs "$VERSION"; fi
             if [[ -n "$SDK_VERSION" ]]; then node scripts/sdk-version.cjs "$SDK_VERSION"; fi
+            if [[ -n "$LINK_VERSION" ]]; then printf '%s\n' "$LINK_VERSION" > link-audio/VERSION; fi
             if ! git diff --quiet; then
               git config user.name 'github-actions[bot]'
               git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-              git commit -am "Versions${VERSION:+ application $VERSION}${SDK_VERSION:+ SDK $SDK_VERSION}"
+              git commit -am "Versions${VERSION:+ application $VERSION}${SDK_VERSION:+ SDK $SDK_VERSION}${LINK_VERSION:+ Link $LINK_VERSION}"
               # Refuse a concurrent branch update so both builds use the reviewed sources.
               git push origin "HEAD:$GITHUB_REF"
             fi
@@ -125,7 +135,7 @@ jobs:
 
   link-linux:
     needs: plan
-    if: ${{ !inputs.preview && inputs.link_linux }}
+    if: ${{ !inputs.preview && needs.plan.outputs.link_linux == 'true' }}
     uses: ./.github/workflows/link-audio-clients.yml
     with:
       revision: ${{ needs.plan.outputs.revision }}
@@ -193,7 +203,7 @@ jobs:
           path: linux-package
 
       - uses: actions/download-artifact@v4
-        if: inputs.link_linux
+        if: needs.plan.outputs.link_linux == 'true'
         with:
           name: Timox-Link-linux-${{ needs.plan.outputs.revision }}
           path: linux-link
@@ -211,17 +221,20 @@ jobs:
           if ($sdk.Count -ne 1) { throw "Une archive du SDK client est attendue." }
           Copy-Item $sdk[0].FullName $out
           Copy-Item gui/build/release-manifest.json $out
-          $packages = @(Get-Item linux-package/*.deb, build/published/*.deb -ErrorAction SilentlyContinue)
-          if ($packages.Count -ne 2) { throw "Deux paquets Linux sont attendus (SDK et PWAR) : $($packages.Name)" }
+          $packages = @(Get-Item linux-package/*.deb, linux-link/*.deb, build/published/*.deb -ErrorAction SilentlyContinue)
+          if ($packages.Count -ne 3) { throw "Trois paquets Linux sont attendus (SDK, PWAR et Link) : $($packages.Name)" }
           Copy-Item $packages $out
-          if ('${{ inputs.link_linux }}' -eq 'true') {
-            $link = @(Get-ChildItem linux-link/timox-link_*.deb -File)
-            $sources = @(Get-ChildItem linux-link/Timox-Link-sources-*.tar.gz -File)
-            if ($link.Count -ne 1 -or $sources.Count -ne 1) { throw 'Un paquet Link et ses sources sont attendus.' }
-            Copy-Item $link[0].FullName $out
-            Copy-Item $sources[0].FullName $out
+          $linkBuilt = '${{ needs.plan.outputs.link_linux }}' -eq 'true'
+          $linkDir = if ($linkBuilt) { 'linux-link' } else { 'build/published' }
+          $link = @(Get-ChildItem "$linkDir/timox-link_*.deb" -File)
+          $sources = @(Get-ChildItem "$linkDir/Timox-Link-sources-*.tar.gz" -File)
+          if ($link.Count -ne 1 -or $sources.Count -ne 1) { throw 'Un paquet Link et ses sources sont attendus.' }
+          Copy-Item $sources[0].FullName $out
+          if ($linkBuilt) {
             Copy-Item linux-link/README.md (Join-Path $out Timox-Link-README.md)
             Copy-Item linux-link/SOURCE.txt (Join-Path $out Timox-Link-SOURCE.txt)
+          } else {
+            Copy-Item build/published/Timox-Link-README.md, build/published/Timox-Link-SOURCE.txt $out
           }
           Push-Location $out
           $sums = Get-ChildItem -File | Sort-Object Name | ForEach-Object {

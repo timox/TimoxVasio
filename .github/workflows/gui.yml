@@ -10,6 +10,9 @@ on:
       - gui/electron/**
       - gui/scripts/release-plan.test.cjs
       - scripts/release-plan.cjs
+      - scripts/component-version.cjs
+      - scripts/sdk-version.cjs
+      - link-audio/VERSION
       - .github/workflows/release-installer.yml
       - gui/package*.json
 permissions:

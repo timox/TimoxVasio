@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const { validateVersion } = require('./component-version.cjs');
 const file = path.resolve(__dirname, '../sdk/client/CMakeLists.txt');
 const declaration = /project\(TimoxVasioClient VERSION ([\d.]+) /;
 
@@ -10,17 +11,12 @@ function sdkVersion(text = fs.readFileSync(file, 'utf8')) {
     return match[1];
 }
 
-function validateSdkVersion(version) {
-    if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version))
-        throw new Error('Version du SDK attendue : X.Y.Z');
-}
-
 function setSdkVersion(text, version) {
-    validateSdkVersion(version);
+    validateVersion(version, 'du SDK');
     const current = sdkVersion(text);
     return text.replace(declaration, line => line.replace(current, version));
 }
 
-module.exports = { sdkVersion, setSdkVersion, validateSdkVersion };
+module.exports = { sdkVersion, setSdkVersion };
 if (require.main === module)
     fs.writeFileSync(file, setSdkVersion(fs.readFileSync(file, 'utf8'), process.argv[2]));
