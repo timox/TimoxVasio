@@ -27,7 +27,7 @@ test('changed code never ships under a version already delivered', () => {
 });
 
 test('versions come from the names of the published files', () => {
-    assert.deepEqual(components.map(component => publishedVersion(release, component)), ['1.2.9', '1.3.0', null, '0.1.0-alpha.3', null]);
+    assert.deepEqual(components.map(component => publishedVersion(release, component)), ['1.2.9', '1.3.0', null, '0.1.0-alpha.3', null, null]);
 });
 
 test('each component has its sources, its version and its line in the form', () => {
@@ -37,10 +37,10 @@ test('each component has its sources, its version and its line in the form', () 
             assert.ok(fs.existsSync(path.join(__dirname, '../..', source)), source);
     }
     const form = fs.readFileSync(workflow, 'utf8').replace(/\r\n/g, '\n');
-    for (const id of ['preview', 'sdk_version', 'link_version', ...components.map(c => c.id)])
+    for (const id of ['preview', 'sdk_version', 'link_version', ...components.map(c => c.id.startsWith('link_') ? 'link_clients' : c.id)])
         assert.ok(form.includes(`\n      ${id}:\n`));
     for (const component of components) {
-        const field = form.split('\n      ' + component.id + ':\n')[1].split(/\n      (?=\S)/)[0];
+        const field = form.split('\n      ' + (component.id.startsWith('link_') ? 'link_clients' : component.id) + ':\n')[1].split(/\n      (?=\S)/)[0];
         assert.match(field, /type: choice/);
         assert.match(field, /options: \[automatique, régénérer, reprendre\]/);
     }

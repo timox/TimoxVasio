@@ -40,11 +40,11 @@ on:
         options: [automatique, régénérer, reprendre]
         default: automatique
       link_version:
-        description: "Link Audio pour Linux : X.Y.Z, vide = correctif automatique si le code a changé"
+        description: "Link Audio Windows et Linux : X.Y.Z, vide = correctif automatique si le code a changé"
         type: string
         default: ""
-      link_linux:
-        description: "Link Audio pour Linux/PipeWire, .deb Debian et Ubuntu"
+      link_clients:
+        description: "Link Audio : ZIP Windows et .deb Linux/PipeWire"
         type: choice
         options: [automatique, régénérer, reprendre]
         default: automatique
@@ -73,6 +73,7 @@ jobs:
       sdk_linux: ${{ steps.plan.outputs.sdk_linux }}
       pwar_linux: ${{ steps.plan.outputs.pwar_linux }}
       link_linux: ${{ steps.plan.outputs.link_linux }}
+      link_windows: ${{ steps.plan.outputs.link_windows }}
       reuse: ${{ steps.plan.outputs.reuse }}
       notes: ${{ steps.plan.outputs.notes }}
     steps:
@@ -90,7 +91,7 @@ jobs:
           SDK_WINDOWS: ${{ inputs.sdk_windows }}
           SDK_LINUX: ${{ inputs.sdk_linux }}
           PWAR_LINUX: ${{ inputs.pwar_linux }}
-          LINK_LINUX: ${{ inputs.link_linux }}
+          LINK_CLIENTS: ${{ inputs.link_clients }}
           LINK_VERSION: ${{ inputs.link_version }}
           DRAFT: ${{ inputs.draft_release }}
         run: node scripts/release-plan.cjs
@@ -133,16 +134,17 @@ jobs:
     with:
       revision: ${{ needs.plan.outputs.revision }}
 
-  link-linux:
+  link-clients:
     needs: plan
-    if: ${{ !inputs.preview && needs.plan.outputs.link_linux == 'true' }}
+    if: ${{ !inputs.preview && (needs.plan.outputs.link_linux == 'true' || needs.plan.outputs.link_windows == 'true') }}
     uses: ./.github/workflows/link-audio-clients.yml
     with:
       revision: ${{ needs.plan.outputs.revision }}
-      build_windows: false
+      build_linux: ${{ needs.plan.outputs.link_linux == 'true' }}
+      build_windows: ${{ needs.plan.outputs.link_windows == 'true' }}
 
   installer:
-    needs: [plan, pwar, sdk-linux, link-linux]
+    needs: [plan, pwar, sdk-linux, link-clients]
     # Un composant repris est « ignoré », ce qui n'empêche pas la suite ; un échec l'arrête.
     if: ${{ !inputs.preview && !failure() && !cancelled() }}
     runs-on: windows-2025-vs2026
@@ -208,6 +210,12 @@ jobs:
           name: Timox-Link-linux-${{ needs.plan.outputs.revision }}
           path: linux-link
 
+      - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.link_windows == 'true'
+        with:
+          name: Timox-Link-windows-${{ needs.plan.outputs.revision }}
+          path: windows-link
+
       - name: Rassembler les livrables
         id: assets
         run: |
@@ -236,6 +244,10 @@ jobs:
           } else {
             Copy-Item build/published/Timox-Link-README.md, build/published/Timox-Link-SOURCE.txt $out
           }
+          $windowsDir = if ('${{ needs.plan.outputs.link_windows }}' -eq 'true') { 'windows-link' } else { 'build/published' }
+          $windowsLink = @(Get-ChildItem "$windowsDir/Timox-Link-*-win-x64.zip" -File)
+          if ($windowsLink.Count -ne 1) { throw 'Un ZIP du client Link Windows est attendu.' }
+          Copy-Item $windowsLink[0].FullName $out
           Push-Location $out
           $sums = Get-ChildItem -File | Sort-Object Name | ForEach-Object {
             "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"

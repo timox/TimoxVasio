@@ -42,6 +42,7 @@ The run uploads an artifact with:
 | `TimoxVasio-SDK-<version>-win-x64.zip` | SDK for Windows |
 | `timoxvasio-sdk_<version>_amd64.deb` | SDK for Debian and Ubuntu |
 | `timoxvasio-pwar_<version>_amd64.deb` | TimoxVasio’s PWAR relay for Debian and Ubuntu |
+| `Timox-Link-<version>-win-x64.zip` | Standalone Link Audio client for the TimoxVasio engine |
 | `timox-link_<version>_amd64.deb` | Link Audio client for Debian and Ubuntu |
 | `Timox-Link-sources-<version>-<sha>.tar.gz` | Corresponding Link sources |
 | `Timox-Link-README.md`, `Timox-Link-SOURCE.txt` | Link usage, version and provenance |

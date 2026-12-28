@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: GPL-3.0
+#include "windows_client.h"
+#include "windows_commands.h"
+#include <cstring>
+#include <iostream>
+
+namespace {
+using timox_link::Json;
+struct Event {
+    HANDLE value=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+    Event(){if(!value) throw std::runtime_error("CreateEvent failed");}
+    ~Event(){CloseHandle(value);}
+    Event(const Event&)=delete;
+    Event& operator=(const Event&)=delete;
+};
+void emit(const Json& value){
+    std::cout<<value.dump()<<std::endl;
+    if(!std::cout) throw std::runtime_error("stdout unavailable");
+}
+}
+
+int main(int argc,char** argv) try {
+    if(argc==2 && std::string(argv[1])=="--version"){
+        std::cout<<"Timox Link " TIMOX_LINK_VERSION " (Windows x64)\n";return 0;
+    }
+    if(argc==1 || (argc==2 && std::string(argv[1])=="--help")){
+        std::cout<<"TimoxLinkClient --frames N --name NAME\n"
+            "Requires the TimoxVasio engine at 48000 Hz and the selected block size (1..4096).\n"
+            "stdin commands: list | status | publish NAME --share-session | subscribe ID OFFSET_MS | unpublish | unsubscribe | stop\n"
+            "Quote names containing spaces. OFFSET_MS: 1..500, explicit. Stereo; no musical transport control.\n"
+            "JSON events on stdout. Connect this process in TimoxVasio Routing. No MIDI module required.\n";return 0;
+    }
+    unsigned frames=0;std::string name;
+    for(int i=1;i<argc;i+=2){
+        if(i+1==argc) throw std::runtime_error("option without value");
+        const std::string option=argv[i],value=argv[i+1];
+        if(option=="--name" && name.empty()) name=value;
+        else if(option=="--frames" && !frames){
+            const auto parsed=std::from_chars(value.data(),value.data()+value.size(),frames);
+            if(parsed.ec!=std::errc{} || parsed.ptr!=value.data()+value.size() || !frames || frames>timox_link::maximum)
+                throw std::runtime_error("frames must be 1..4096");
+        } else throw std::runtime_error("unknown or repeated option");
+    }
+    if(!frames || name.empty() || name.size()>256) throw std::runtime_error("explicit --frames and --name (1..256 bytes) required");
+    Event changed;
+    auto activity=std::make_shared<std::atomic<bool>>(false);
+    ableton::LinkAudio link(120,name);
+    LinkPorts ports(link,frames,activity,changed.value);
+    ports.observe();
+    link.enableLinkAudio(true);link.enable(true);
+    auto status=[&]{return Json{{"name",link.peerName()},{"peers",link.numPeers()},
+        {"providers",timox_link::providers(link)},{"audio",ports.status()}};};
+    emit({{"event","starting"},{"status",status()}});
+    if(WaitForSingleObject(changed.value,INFINITE)!=WAIT_OBJECT_0)
+        throw std::runtime_error("SDK startup wait failed");
+    emit({{"event","state_changed"},{"status",status()}});
+    if(ports.error) return 1;
+    char line[4098];
+    while(std::cin.getline(line,sizeof(line))){
+            if(std::strlen(line)>4096) throw std::runtime_error("command exceeds 4096 bytes");
+            try {
+                const auto request=timox_link::windowsCommand(line);
+                const auto op=request.at("op").get<std::string>();
+                if(op=="stop") return ports.error?1:0;
+                if(op=="list") emit(timox_link::providers(link));
+                else if(op=="status") emit(status());
+                else {ports.change(request);emit(status());}
+            } catch(const std::exception& e){emit({{"failure",e.what()}});}
+    }
+    if(!std::cin.eof()) throw std::runtime_error("stdin unavailable or command exceeds 4096 bytes");
+    return ports.error?1:0;
+} catch(const std::exception& e){
+    std::cerr<<nlohmann::json{{"failure",e.what()}}.dump()<<std::endl;return 1;
+}
