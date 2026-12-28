@@ -747,7 +747,8 @@ function App() {
                 <div className="workspace-heading"><h2>SSL 12</h2></div>
                 <Ssl12Workspace apiState={apiState} active={activeView === 'ssl12'} />
             </main>}
-            {activeView === 'link' && <LinkWorkspace engine={engine} groups={patchbayGroups} routes={displayedRoutes}
+            {(activeView === 'link' || activeView === 'link-audio') && <LinkWorkspace key={activeView}
+                sendOnly={activeView === 'link-audio'} engine={engine} groups={patchbayGroups} routes={liveRoutes(apiState.routes)}
                 focus={id => { setLinkPair(id); setActiveView('channels'); }} traktorClients={traktorClients} canEdit={canEdit} Modal={Modal}
                 moduleState={apiState?.capabilities?.midiModule}
                 onOverview={midiPatchbayAvailable ? () => setActiveView('midi') : undefined} />}
@@ -773,7 +774,7 @@ function App() {
                     {apiState?.capabilities?.midiModule && <MidiStartup capabilities={apiState.capabilities} about />}
                     <dl className="about-contracts"><div><dt>Version GUI</dt><dd>{releaseInfo.product.version}</dd></div><div><dt>API requise</dt><dd>{releaseInfo.apiVersion}</dd></div></dl>
                 </section>
-            </main> : activeView === 'ssl12' || activeView === 'midi' || activeView === 'link' ? null
+            </main> : activeView === 'ssl12' || activeView === 'midi' || activeView === 'link' || activeView === 'link-audio' ? null
                 : activeView === 'recording' ? <main className="main-content api-console">
                 <div className="workspace-heading"><h2>Recording</h2></div>
                 <AudioRecordingPanel apiState={apiState} engine={engine} onRefresh={refreshState} />
