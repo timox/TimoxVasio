@@ -21,6 +21,7 @@ Its modular architecture also lets you control routing through an API and send a
 - **Per-channel routing and mixing** let you create separate mixes.
 - **Per-application audio capture** isolates sound from a single application.
 - **[MIDI routing](docs/MIDI_PATCHBAY.en.md)** connects applications and hardware.
+- **[Link Audio](docs/FONCTIONS.en.md#link-audio)** sends and receives audio at each output’s local rate. [Interactive clock and latency diagram in French](docs/horloges.html).
 - **Network audio** connects Windows to Linux through [PWAR and PipeWire](docs/FONCTIONS.en.md#with-pipewire-on-linux).
 - **[Control API](docs/API_QUICKSTART.en.md) and [C++ SDK](sdk/client/README.md)** let you automate routing.
 - **[Browser-based remote control](docs/FONCTIONS.en.md#remote-access)**, off by default.

@@ -21,6 +21,7 @@ Son architecture modulaire permet également de contrôler le routage par API et
 - **Routage et mixage canal par canal** pour créer des mixages distincts.
 - **Capture audio par application** pour isoler le son d’un logiciel.
 - **[Routage MIDI](docs/MIDI_PATCHBAY.md)** entre applications et périphériques.
+- **[Link Audio](docs/FONCTIONS.md#link-audio)** pour envoyer et recevoir le son à la cadence de chaque sortie. [Schéma interactif des horloges et des latences](docs/horloges.html).
 - **Transport audio en réseau** avec [PWAR et PipeWire sous Linux](docs/FONCTIONS.md#avec-pipewire-sous-linux).
 - **[API de contrôle](docs/API_QUICKSTART.md) et [SDK C++](sdk/client/README.md)** pour automatiser le routage.
 - **[Administration à distance par navigateur](docs/FONCTIONS.md#accès-distant)**, désactivée par défaut.

@@ -8,6 +8,8 @@ L’outil a fourni des acquisitions JPEG de 1920 × 1032 pixels. Les copies de c
 
 Pour la **1.17.2**, consultez aussi [le routage du son Windows et le monitoring direct](FONCTIONS.md#carte-son-virtuelle-et-monitoring-direct). Les captures ci-dessous précèdent ces ajouts.
 
+Pour les échanges entre Windows et Linux, consultez le [schéma interactif Link Audio](horloges.html). Téléchargez le fichier HTML et ouvrez-le dans un navigateur. Vous pouvez inverser le sens du flux et calculer la marge de lecture.
+
 ## Première utilisation
 
 Il faut une carte son ou une sortie Windows fonctionnelle et des applications compatibles. Ouvrez **Audio setup → Setup assistant** pour retrouver l’assistant sans réinitialiser les préférences.

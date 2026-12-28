@@ -78,6 +78,22 @@ La page est en HTTP, sans chiffrement : activez l’accès distant sur un résea
 
 Le profileur présente l’horloge maître et les clients, le coût de leurs callbacks, l’attente et les écarts de format négocié. L’attente ne compte pas comme charge du callback. Les pertes de transport et les échantillons de mesure écartés sont affichés séparément.
 
+### Link Audio
+
+[**Télécharger le schéma interactif des horloges et des latences**](horloges.html). Dans GitHub, utilisez **Download raw file** puis ouvrez le fichier HTML dans un navigateur. Il fonctionne hors ligne. Sélectionnez le sens du flux et réglez les trois curseurs pour estimer la marge de lecture.
+
+```mermaid
+flowchart LR
+    W["Windows · AudioTimebase"] -->|Blocs datés| A["Link Audio"]
+    A -->|Débit adapté à la sortie| L["Linux · pilote PipeWire"]
+    P["Linux · tampons PipeWire"] -->|Blocs datés| B["Link Audio"]
+    B -->|Débit adapté à la sortie| T["Windows · horloge du moteur"]
+```
+
+Dans TimoxVasio 1.18.13 avec Link Audio 0.1.4, **la sortie locale donne la cadence**. Le récepteur corrige les petits écarts de fréquence entre les cartes sans suivre le BPM. Le décalage d’écoute inclut le délai du filtre de 1 ms. Les curseurs simulent un budget de temps. La latence analogique de bout en bout reste à mesurer.
+
+Consultez les guides du [client Windows](../link-audio/WINDOWS.md) et du [relais PipeWire](../link-audio/README.md) pour le routage et les commandes.
+
 ### PWAR entre deux PC Windows
 
 Chaque module PWAR est à la fois client et serveur. Il envoie et reçoit le son. Aucun relais Linux ni serveur supplémentaire n’est nécessaire.

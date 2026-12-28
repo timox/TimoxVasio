@@ -78,6 +78,14 @@ The page uses HTTP, without encryption: turn remote access on only on a network 
 
 The profiler shows the master clock and clients, callback cost, wait time and negotiated format mismatches. Wait time does not count as callback load. Transport losses and discarded timing samples are shown separately.
 
+### Link Audio
+
+[**Download the interactive clock and latency diagram in French**](horloges.html). On GitHub, choose **Download raw file**, then open the HTML file in a browser. It works offline. Switch directions and adjust the sliders to estimate the playout margin.
+
+In TimoxVasio 1.18.13 with Link Audio 0.1.4, the receiving device sets the playback rate. Windows follows the engine clock and Linux follows its PipeWire graph driver. The receiver compensates for small clock differences independently of session tempo. The playout offset includes the 1 ms filter delay. The diagram does not measure end-to-end analog latency.
+
+See the [Windows client](../link-audio/WINDOWS.md) and [PipeWire relay](../link-audio/README.md) guides for routing and commands.
+
 ### PWAR between two Windows PCs
 
 Each PWAR module acts as both client and server, sending and receiving audio. No Linux relay or separate server is needed.
