@@ -38,6 +38,11 @@ execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD WORKING_DIRECTORY "${
     OUTPUT_VARIABLE revision OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
 execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD WORKING_DIRECTORY "${link_sdk_SOURCE_DIR}"
     OUTPUT_VARIABLE sdk_revision OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+file(STRINGS "${root}/cmake/MidiLink.cmake" pin_line REGEX "GIT_TAG ")
+string(REGEX MATCH "GIT_TAG ([0-9a-f]+)" unused "${pin_line}")
+if(NOT sdk_revision STREQUAL CMAKE_MATCH_1)
+    message(FATAL_ERROR "Ableton Link source differs from cmake/MidiLink.cmake")
+endif()
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/SOURCE.txt"
     "TimoxVasio=${revision}\nAbletonLink=${sdk_revision}\nLinkVersion=${PROJECT_VERSION}\nApplicationSync=false\nSources=https://github.com/timox/TimoxVasio/tree/${revision}\n")
 install(TARGETS TimoxLinkClient RUNTIME DESTINATION .)

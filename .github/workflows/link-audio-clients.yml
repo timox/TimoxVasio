@@ -3,6 +3,10 @@ name: Link Audio clients (transport only)
 on:
   workflow_dispatch:
     inputs:
+      build_linux:
+        description: Build the PipeWire package
+        type: boolean
+        default: true
       build_windows:
         description: Build the Windows client ZIP as well as the PipeWire package
         type: boolean
@@ -26,7 +30,7 @@ permissions:
 
 jobs:
   linux:
-    if: github.event_name != 'workflow_call' || inputs.build_linux
+    if: github.event_name == 'pull_request' || inputs.build_linux
     runs-on: ubuntu-24.04
     container: debian:13
     timeout-minutes: 20
@@ -134,5 +138,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Timox-Link-windows-${{ inputs.revision || github.event.pull_request.head.sha || github.sha }}
-          path: build/link-clients/
+          path: |
+            build/link-clients/Timox-Link-*-win-x64.zip
+            build/link-clients/SHA256SUMS.txt
           if-no-files-found: error

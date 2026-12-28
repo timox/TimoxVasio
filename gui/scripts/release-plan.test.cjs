@@ -143,6 +143,11 @@ test('Link uses the common version plan and increments its patch only for change
     assert.equal(componentUpdate(['link_linux'], '', '0.1.1', published, assert.fail), '');
     assert.equal(componentUpdate(['link_linux'], '0.2.0', '0.1.0', published, assert.fail), '0.2.0');
     assert.throws(() => decide({ label: 'Link', source: '0.1.0', published: null, changed: false, choice: 'true' }), /choix/);
+    const windows = components.find(c => c.id === 'link_windows');
+    const both = { tag: 'v1.18.12', assets: ['timox-link_0.1.0_amd64.deb', 'Timox-Link-0.1.0-win-x64.zip'] };
+    assert.equal(componentUpdate(['link_linux', 'link_windows'], '', '0.1.0', both,
+        (tag, paths) => paths === windows.paths), '0.1.1');
+    assert.deepEqual(reusedAssets(both, windows), ['Timox-Link-0.1.0-win-x64.zip']);
 });
 
 test('Link Debian ordering accepts the final version after the former beta and refuses a downgrade',
