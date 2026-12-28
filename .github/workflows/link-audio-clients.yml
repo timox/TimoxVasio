@@ -46,18 +46,9 @@ jobs:
           git clone https://github.com/Ableton/link.git /tmp/link
           git -C /tmp/link checkout --detach "$pin"
           git -C /tmp/link submodule update --init modules/asio-standalone
-          ./link-audio/package.sh
-          ./link-audio/timox-link --help
-          mkdir -p build/link-clients
-          cp link-audio/timox-link_*.deb build/link-clients/
-          cp link-audio/DELIVERY.md build/link-clients/README.md
           sha=$(git rev-parse HEAD)
-          printf 'TimoxVasio=%s\nAbletonLink=%s\nApplicationSync=false\n' "$sha" "$pin" > build/link-clients/SOURCE.txt
-          # Include corresponding sources and the pinned SDK, not a prebuilt historical package.
-          mkdir -p build/link-source
-          git archive HEAD | tar -xf - -C build/link-source
-          cp -a /tmp/link build/link-source/link-sdk
-          tar -czf "build/link-clients/Timox-Link-sources-$sha.tar.gz" -C build/link-source .
+          ./link-audio/build-source-package.sh "$sha" build/link-clients
+          cp link-audio/DELIVERY.md build/link-clients/README.md
           cd build/link-clients
           sha256sum ./*.deb ./*.tar.gz README.md SOURCE.txt > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
