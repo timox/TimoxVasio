@@ -47,6 +47,7 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/SOURCE.txt"
     "TimoxVasio=${revision}\nAbletonLink=${sdk_revision}\nLinkVersion=${PROJECT_VERSION}\nApplicationSync=false\nSources=https://github.com/timox/TimoxVasio/tree/${revision}\n")
 install(TARGETS TimoxLinkClient RUNTIME DESTINATION .)
 install(FILES WINDOWS-CLIENT.md DESTINATION . RENAME README.md)
+install(FILES DELIVERY.md REFERENCES.md DESTINATION .)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/SOURCE.txt" DESTINATION .)
 install(FILES "${root}/LICENSE" DESTINATION licenses RENAME TimoxVasio.txt)
 install(FILES "${link_sdk_SOURCE_DIR}/LICENSE.md" DESTINATION licenses RENAME Ableton-Link.md)
