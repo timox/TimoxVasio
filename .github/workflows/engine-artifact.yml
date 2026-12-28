@@ -7,12 +7,15 @@ on:
       - scripts/prepare-midi-sdk.ps1
       - src/**
       - tests/audio_controller_native_tests.cpp
+      - tests/realtime_callback_slot_tests.cpp
+      - tests/audio_routing_hot_swap_tests.cpp
       - tests/audio_controller_wasapi_tests.cpp
       - tests/midi_patchbay_tests.cpp
       - tests/midi_fanout.inl
       - tests/midi_module_tests.cpp
       - tests/midi_module_smoke.ps1
       - include/**
+      - link-audio/**
       - cmake/**
       - CMakeLists.txt
 
@@ -43,7 +46,7 @@ jobs:
             "-DTIMOX_PWAR_CLIENT_VERSION=$($lock.release.pwar.version)" `
             "-DTIMOX_PWAR_CLIENT_REVISION=$($pwar.revision)" "-DTIMOX_PWAR_CLIENT_SHA256=$($pwar.sha256)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cmake --build build_codex_110 --config Release --target EngineBuildInfo MidiModuleTests AudioTimebaseTests MidiPatchbayTests AudioControllerWasapiTests AudioControllerNativeTests --parallel 3
+          cmake --build build_codex_110 --config Release --target EngineBuildInfo MidiModuleTests AudioTimebaseTests MidiPatchbayTests AudioControllerWasapiTests AudioControllerNativeTests RealtimeCallbackSlotTests AudioRoutingHotSwapTests --parallel 3
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $receipt = Get-Content build_codex_110/Release/engine-build.json -Raw | ConvertFrom-Json
           $engine = Get-Item build_codex_110/Release/TimoxVirtualAsioEngine.exe
@@ -51,6 +54,14 @@ jobs:
           Write-Host "$($engine.FullName) $($engine.LastWriteTimeUtc) SHA256 $hash"
           if ($receipt.dirty -or $receipt.revision -ne $env:GITHUB_SHA -or !$receipt.windowsMidiServices -or
               $receipt.binarySha256 -ne $hash -or $receipt.pwarClientSha256 -ne $pwar.sha256) { throw 'Invalid engine receipt' }
+      - name: Check callback context replacement
+        shell: cmd
+        working-directory: build_codex_110/Release
+        run: |
+          RealtimeCallbackSlotTests.exe
+          if errorlevel 1 exit /b 1
+          AudioRoutingHotSwapTests.exe
+          if errorlevel 1 exit /b 1
       - name: Check live audio routing
         shell: pwsh
         working-directory: build_codex_110/Release

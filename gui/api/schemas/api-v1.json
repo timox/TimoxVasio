@@ -289,9 +289,14 @@
       "properties": {
         "enabled": {"type":"boolean"}, "standalone": {"type":"boolean"}, "routed": {"type":"boolean"},
         "mixxxPeer": {"$ref":"#/definitions/mixxxPeerStatus"},
+        "audioRevision":{"type":"integer","minimum":0},
+        "audio":{"type":["object","null"],"description":"Companion SDK v10 ports. Null when closed. See link-audio/WINDOWS.md.",
+          "properties":{"pid":{"type":"integer"},"processStart":{"type":"string"},"frames":{"type":"integer"},
+            "running":{"type":"boolean"},"missedFrames":{"type":"integer"},"error":{"type":["string","null"]},
+            "publish":{"type":"object"},"subscribe":{"type":"object"}}},
         "channelProviders": {"type":"object","description":"Link Audio channel providers keyed by SDK peer ID. Tempo-only peers need not publish channels.",
           "additionalProperties":{"type":"object","additionalProperties":false,"required":["peerName","channels"],
-            "properties":{"peerName":{"type":"string"},"channels":{"type":"array","items":{"type":"string"}}}}},
+            "properties":{"peerName":{"type":"string"},"ids":{"type":"array","items":{"type":"string"}},"channels":{"type":"array","items":{"type":"string"}}}}},
         "publisher": {"enum":["", "link-lead", "mixxx-link", "mixxx-sync"]},
         "bpm": {"type":"number"}, "playing": {"type":"boolean"}, "peers": {"type":"integer","minimum":0},
         "startInMs": {"type":"number","minimum":0,"description":"Time remaining before the scheduled Link start."},
@@ -301,6 +306,11 @@
     "linkChange": {
       "type":"object", "minProperties":1, "maxProperties":1, "additionalProperties":false,
       "properties": {
+        "audio":{"type":"object","required":["op","revision"],"additionalProperties":false,
+          "properties":{"op":{"enum":["open","close","publish","unpublish","subscribe","unsubscribe"]},
+            "revision":{"type":"integer","minimum":0},"frames":{"type":"integer","minimum":1,"maximum":4096},
+            "shareSession":{"const":true},"id":{"type":"string"},"name":{"type":"string"},
+            "offsetMs":{"type":"integer","minimum":1,"maximum":500}}},
         "standalone":{"type":"boolean"}, "playing":{"type":"boolean"},
         "startOnBar":{"type":"boolean","description":"Schedule the next available four-beat Link boundary or cancel a pending launch before MIDI Start is queued."},
         "bpm":{"type":"number","minimum":20,"maximum":300}

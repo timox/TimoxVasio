@@ -88,7 +88,7 @@
       },
       "put": {
         "operationId": "setLinkSession",
-        "summary": "Enable standalone Link or change the shared tempo or transport",
+        "summary": "Control standalone Link, session tempo, playback or companion audio ports",
         "requestBody": {"required":true,"content":{"application/json":{"schema":{"$ref":"./schemas/api-v1.json#/definitions/linkChange"}}}},
         "responses": {
           "200": {"description":"Updated session", "content":{"application/json":{"schema":{"$ref":"./schemas/api-v1.json#/definitions/linkSession"}}}},

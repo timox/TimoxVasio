@@ -4,6 +4,9 @@
 #include <nlohmann/json.hpp>
 #include <ableton/link/Phase.hpp>
 #include <sstream>
+#ifdef TIMOX_COMPANION_AUDIO
+#include "../link-audio/windows_client.h"
+#endif
 
 using Json = nlohmann::json;
 
@@ -33,11 +36,35 @@ int LinkControl::request(const std::string& body, std::string& response,
             const auto update = Json::parse(body, nullptr, false);
             if (!update.is_object() || update.size() != 1)
                 return fail(400, "Expected one Link setting");
+#ifdef TIMOX_COMPANION_AUDIO
+            if (update.contains("audio")) {
+                if (!companionProcess || !standalone)
+                    return fail(409, "Start MIDI module and enable standalone Link first");
+                auto& command = update.at("audio");
+                if (!command.is_object() || !command.contains("op")) return fail(400, "Expected audio operation");
+                if (command.at("revision") != audioRevision)
+                    return fail(409,"Link audio revision changed");
+                if (command.at("op") == "open") {
+                    auto n=command.at("frames");
+                    if (!n.is_number_unsigned() || n<1 || n>timox_link::maximum)
+                        return fail(400,"Expected 1..4096 frames at 48000 Hz");
+                    if (!ports) ports=std::make_shared<LinkPorts>(standalone->link,n.get<unsigned>(),activityChanged);
+                    else if (ports->frames!=n || ports->error) return fail(409,"SDK format changed or client failed");
+                } else if (!ports) return fail(409,"Open Link ports first");
+                else if (command.at("op")=="close") ports.reset();
+                else {
+                    try { ports->change(command); }
+                    catch (const std::runtime_error& e) { return fail(409,e.what()); }
+                }
+                ++audioRevision;
+            } else
+#endif
             if (update.contains("standalone") && update.at("standalone").is_boolean()) {
                 if (update.at("standalone") == true) {
                     if (!standalone) standalone = routed ? routed : std::make_shared<MidiLinkSession>(120, discover, activityChanged);
                     standalone->link.enableStartStopSync(true);
                 } else {
+                    if (ports) return fail(409,"Close Link audio ports first");
                     if (routed) routed->link.enableStartStopSync(sync);
                     standalone.reset();
                 }
@@ -91,6 +118,12 @@ int LinkControl::request(const std::string& body, std::string& response,
             result["playing"] = state.isPlaying() && !waiting;
             if (waiting) result["startInMs"] = (state.timeForIsPlaying() - now).count() / 1000.0;
             result["peers"] = link.numPeers();
+#ifdef TIMOX_COMPANION_AUDIO
+            if (companionProcess && standalone) {
+                result["audioRevision"]=audioRevision;
+                result["audio"]=ports ? ports->status() : Json(nullptr);
+            }
+#endif
             // The public channel list identifies publishers, not every tempo peer.
             auto& providers = result["channelProviders"] = Json::object();
             for (const auto& channel : link.channels()) {
@@ -99,10 +132,14 @@ int LinkControl::request(const std::string& body, std::string& response,
                 auto& provider = providers[key.str()];
                 provider["peerName"] = channel.peerName;
                 provider["channels"].push_back(channel.name);
+                std::ostringstream channelKey;
+                channelKey << channel.id;
+                provider["ids"].push_back(channelKey.str());
             }
             result["phase"] = state.phaseAtTime(now, MidiLinkTransport::kQuantum);
         }
         response = result.dump();
         return 200;
-    } catch (const std::exception& e) { return fail(503, e.what()); }
+    } catch (const Json::exception& e) { return fail(400, e.what()); }
+    catch (const std::exception& e) { return fail(503, e.what()); }
 }
