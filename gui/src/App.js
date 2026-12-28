@@ -13,6 +13,7 @@ import SectionTabs from './SectionTabs';
 import Ssl12Workspace from './Ssl12Workspace';
 import ClockDiagnostics from './ClockDiagnostics';
 import LinkWorkspace from './LinkWorkspace';
+import LinkAudioWorkspace from './LinkAudioWorkspace';
 import MidiWorkspace, { MidiRestart, MidiGroupsDialog, Modal } from './MidiWorkspace';
 import RoutingPatchbay, { TEST_SIGNAL_SOURCE_ID } from './RoutingPatchbay';
 import NativeAudioDialog from './NativeAudioDialog';
@@ -736,7 +737,7 @@ function App() {
                 <RemoteBanner access={remoteAccess} />
             </header>
             <nav className="section-rail" aria-label="Application sections">
-                {navigation.filter(section => (!engineClient.remote || remoteViews.includes(section.id)) && section.isAvailable({ standaloneLink, ssl12ModuleInstalled: engineClient.ssl12ModuleInstalled, midiPatchbayAvailable, midiModule: apiState?.capabilities?.midiModule })).map(({ id, label, icon }) =>
+                {navigation.filter(section => (!engineClient.remote || remoteViews.includes(section.id)) && section.isAvailable({ standaloneLink, linkAudio: engineClient.supports('linkAudio'), ssl12ModuleInstalled: engineClient.ssl12ModuleInstalled, midiPatchbayAvailable, midiModule: apiState?.capabilities?.midiModule })).map(({ id, label, icon }) =>
                     <button key={id} type="button" aria-label={label} aria-current={activeView === id ? 'page' : undefined}
                         onClick={() => { setRoutingDialog(null); setProfileDialog(null); setActiveView(id); }}>
                         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d={icon} /></svg>
@@ -747,9 +748,10 @@ function App() {
                 <div className="workspace-heading"><h2>SSL 12</h2></div>
                 <Ssl12Workspace apiState={apiState} active={activeView === 'ssl12'} />
             </main>}
-            {(activeView === 'link' || activeView === 'link-audio') && <LinkWorkspace key={activeView}
-                sendOnly={activeView === 'link-audio'} engine={engine} groups={patchbayGroups} routes={liveRoutes(apiState.routes)}
-                focus={id => { setLinkPair(id); setActiveView('channels'); }} traktorClients={traktorClients} canEdit={canEdit} Modal={Modal}
+            {activeView === 'link-audio' && apiState && <LinkAudioWorkspace engine={engine} groups={patchbayGroups}
+                routes={liveRoutes(apiState.routes)} canEdit={canEdit && !connectionError}
+                focus={id => { setLinkPair(id); setActiveView('channels'); }} />}
+            {activeView === 'link' && <LinkWorkspace traktorClients={traktorClients} canEdit={canEdit} Modal={Modal}
                 moduleState={apiState?.capabilities?.midiModule}
                 onOverview={midiPatchbayAvailable ? () => setActiveView('midi') : undefined} />}
             {midiPatchbayAvailable ? <MidiWorkspace traktorClients={traktorClients} onSession={standaloneLink ? () => setActiveView('link') : undefined} active={activeView === 'midi'} embedded

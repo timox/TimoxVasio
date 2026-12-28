@@ -77,6 +77,7 @@ function assertPackageSourcesCommitted(root) {
         'artifacts/backend/TimoxVirtualAsioEngine.exe',
         'artifacts/backend/TimoxSsl12Module.exe',
         'artifacts/backend/TimoxMidiModule.exe',
+        'artifacts/backend/TimoxLinkClient.exe',
         'artifacts/backend/PwarAsioClient.exe',
         'artifacts/backend/engine-build.json',
         'artifacts/backend/pwar-build.json'

@@ -26,7 +26,7 @@ export function useLinkSession(engine, link, stale, active, now) {
     }, [active, state, source, role, peers, bpm, now]);
     const peer = !stale && active && link?.mixxxPeer;
     const deck = !stale && active && (peer ? peer.connected && peer.deck : link?.mixxxDeck);
-    return { snapshot, deck, peer, providers: !stale && active ? link?.channelProviders : undefined, events: history.events, clear: () => setHistory(h => ({ ...emptyHistory, last: h.last })) };
+    return { snapshot, deck, peer, events: history.events, clear: () => setHistory(h => ({ ...emptyHistory, last: h.last })) };
 }
 
 function RoleEditor({ entries, onSave }) {
@@ -78,7 +78,7 @@ function MixxxTempo({ report, bpm }) {
 }
 
 export default function LinkSession({ children, traktorClients, session, storage, Modal, portLabel, onOverview }) {
-    const { snapshot, deck, peer, providers, events, clear } = session;
+    const { snapshot, deck, peer, events, clear } = session;
     const unavailable = snapshot.state === 'Unavailable';
     const [editing, setEditing] = useState(false);
     const [entries, setEntries] = useState(() => readRoster(storage));
@@ -104,10 +104,6 @@ export default function LinkSession({ children, traktorClients, session, storage
                 {children}</div>
             <div data-offline={!snapshot.peers}><small>Link network</small>
                 <strong>{snapshot.peers ?? '—'} other {snapshot.peers === 1 ? 'peer' : 'peers'}</strong>
-                {providers && Object.entries(providers).map(([id, provider]) =>
-                    <p key={id}><b>{provider.peerName || id}</b> · {provider.channels.join(', ')}</p>)}
-                {providers && !Object.keys(providers).length && <p>No published Link Audio channels.</p>}
-                <span>Names come from published channels. Tempo-only peers count even without a name.</span>
             </div>
         </div>
         <div className="ls-actions"><span>Any participant can change tempo. No audio is sent or received here.</span>

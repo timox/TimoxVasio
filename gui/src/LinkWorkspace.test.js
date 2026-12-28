@@ -81,7 +81,7 @@ test('Link connects a dedicated Mixxx group and distinguishes a heartbeat from a
     const api = { getLink: async () => link, getMidi: async () => midi,
         replaceMidiConfiguration: jest.fn(async configuration => {
             midi.configuration = configuration;
-            link = { enabled: true, phase: 1, bpm: 110, peers: 3, channelProviders: { '0x1234': { peerName: 'Studio', channels: ['A', 'B'] } }, mixxxPeer: { port, connected: true, deck: 1 } };
+            link = { enabled: true, phase: 1, bpm: 110, peers: 3, mixxxPeer: { port, connected: true, deck: 1 } };
         }) };
     const click = name => act(async () => Simulate.click(getByRole(host, 'button', { name })));
     try {
@@ -94,7 +94,6 @@ test('Link connects a dedicated Mixxx group and distinguishes a heartbeat from a
             { id: 'phase', source, destination: port, mixxxPeer: true, enabled: true, channels: [16], messages: ['ordinaryControlChange'] }]);
         expect(host.textContent).toContain('Tempo unverified');
         expect(host.textContent).toContain('3 other peers');
-        expect(host.textContent).toContain('Studio · A, B');
         const read = async report => {
             link = { ...link, mixxxPeer: { ...link.mixxxPeer, report } };
             await act(async () => jest.advanceTimersByTime(100));
@@ -119,63 +118,6 @@ test('Link connects a dedicated Mixxx group and distinguishes a heartbeat from a
     } finally {
         await act(async () => root.unmount());
         jest.useRealTimers();
-        delete global.IS_REACT_ACT_ENVIRONMENT;
-    }
-});
-
-test('Link Audio sends only routed engine inputs and never writes tempo or transport', async () => {
-    global.IS_REACT_ACT_ENVIRONMENT = true;
-    const host = document.createElement('div');
-    const root = createRoot(host);
-    const engine = { state: 'running', sampleRate: 44100, bufferFrames: 256 };
-    const groups = { sources: [{ id: 'deck', label: 'Deck', endpoints: [{ id: 'out', name: 'L' }] }],
-        destinations: [{ id: 'link', clientPid: 7, clientProcessStart: '21', endpoints: [{ id: 'in', channel: 1 }] }] };
-    const route = { id: 'r', sourceEndpointId: 'out', destinationEndpointId: 'in', gainDb: -3, mute: true };
-    const session = { standalone: true, enabled: true, peers: 1, audioRevision: 4, audio: null };
-    const ports = { pid: 7, processStart: '21', running: true, frames: 256, missedFrames: 0 };
-    const api = {
-        getLink: jest.fn().mockResolvedValueOnce({ standalone: false }).mockResolvedValueOnce(
-            { ...session, audioRevision: 5, audio: ports }),
-        setLink: jest.fn().mockResolvedValueOnce(session)
-            .mockResolvedValueOnce({ ...session, audioRevision: 5, audio: { ...ports, running: false } })
-            .mockRejectedValueOnce(new Error('Link audio revision changed'))
-            .mockResolvedValueOnce({ ...session, audioRevision: 6, audio: { ...ports, publish: { name: 'Mix' }, subscribe: {} } })
-            .mockResolvedValueOnce({ ...session, audioRevision: 7, audio: ports })
-    };
-    const render = () => act(async () => root.render(<LinkWorkspace sendOnly canEdit moduleState="running"
-        api={api} groups={groups} engine={engine} routes={[route]} />));
-    const button = name => getByRole(host, 'button', { name });
-    const click = name => act(async () => button(name).click());
-    try {
-        await render();
-        expect(host.textContent).not.toContain('Set BPM');
-        await click('Enable standalone Link');
-        expect(button(/Open stereo/).disabled).toBe(true);
-        engine.sampleRate = 48000;
-        await render();
-        await click(/Open stereo/);
-        const field = () => getByRole(host, 'textbox', { name: 'Channel name' });
-        expect(field().closest('fieldset').disabled).toBe(true);
-        await click('Refresh status');
-        expect(host.textContent).toContain('Deck · L · Muted');
-        expect(field().closest('fieldset').disabled).toBe(true);
-        route.mute = false;
-        await render();
-        expect(host.textContent).toContain('Deck · L · -3 dB');
-        await act(async () => Simulate.change(field(), { target: { value: 'Mix' } }));
-        await click('Publish to session');
-        expect(getByRole(host, 'alert').textContent).toBe('Link audio revision changed');
-        expect(field().value).toBe('Mix');
-        expect(api.getLink).toHaveBeenCalledTimes(2);
-        expect(api.setLink).toHaveBeenCalledTimes(3);
-        await click('Publish to session');
-        expect(host.textContent).not.toContain('Close ports');
-        await click('Unpublish');
-        const publish = { audio: { op: 'publish', revision: 5, name: 'Mix', shareSession: true } };
-        expect(api.setLink.mock.calls).toEqual([[{ standalone: true }], [{ audio: { op: 'open', frames: 256, revision: 4 } }],
-            [publish], [publish], [{ audio: { op: 'unpublish', revision: 6 } }]]);
-    } finally {
-        await act(async () => root.unmount());
         delete global.IS_REACT_ACT_ENVIRONMENT;
     }
 });

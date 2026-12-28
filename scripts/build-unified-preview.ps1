@@ -17,7 +17,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Cannot identify the monorepo revision.' }
 $generatedPaths = @(
     'gui/api/openapi-v1.json', 'gui/api/schemas/api-v1.json', 'gui/artifacts.lock.json',
     'gui/artifacts/driver/TimoxVasio.dll', 'gui/artifacts/backend/TimoxVirtualAsioEngine.exe',
-    'gui/artifacts/backend/TimoxSsl12Module.exe',
+    'gui/artifacts/backend/TimoxSsl12Module.exe', 'gui/artifacts/backend/TimoxLinkClient.exe',
     'gui/artifacts/backend/PwarAsioClient.exe', 'gui/artifacts/backend/engine-build.json',
     'gui/artifacts/backend/pwar-build.json')
 $sourceChanges = @(& git -C $repo status --porcelain --untracked-files=normal | Where-Object {
@@ -62,7 +62,7 @@ Invoke-Checked 'cmake' (@('-S', $repo, '-B', $engineBuild) + $toolchain + $midiO
     "-DTIMOX_ENGINE_REVISION=$revision",
     "-DTIMOX_PWAR_CLIENT_VERSION=$pwarVersion",
     "-DTIMOX_PWAR_CLIENT_REVISION=$revision", "-DTIMOX_PWAR_CLIENT_SHA256=$pwarSha256"))
-Invoke-Checked 'cmake' @('--build', $engineBuild, '--config', 'Release', '--target', 'TimoxVirtualAsioEngine', 'TimoxSsl12Module', 'EngineBuildInfo')
+Invoke-Checked 'cmake' @('--build', $engineBuild, '--config', 'Release', '--target', 'TimoxVirtualAsioEngine', 'TimoxSsl12Module', 'TimoxLinkClient', 'EngineBuildInfo')
 Invoke-Checked 'cmake' (@('-S', $repo, '-B', $driverBuild) + $toolchain + @('-DVASIO_BUILD_DRIVERS=ON'))
 Invoke-Checked 'cmake' @('--build', $driverBuild, '--config', 'Release', '--clean-first', '--target', 'DriverAudioProbe')
 if ($UsePinnedDriver) {
@@ -92,6 +92,7 @@ $backend = Join-Path $gui 'artifacts\backend'
 $driverArtifacts = Join-Path $gui 'artifacts\driver'
 New-Item -ItemType Directory -Force -Path $backend, $driverArtifacts | Out-Null
 $outputs = @(
+    @{ Source = (Join-Path $engineBuild 'Release/TimoxLinkClient.exe'); Target = (Join-Path $backend 'TimoxLinkClient.exe') },
     @{ Source = (Join-Path $pwarBuild 'Release\PwarAsioClient.exe'); Target = (Join-Path $backend 'PwarAsioClient.exe') },
     @{ Source = (Join-Path $pwarBuild 'Release\pwar-build.json'); Target = (Join-Path $backend 'pwar-build.json') },
     @{ Source = (Join-Path $engineBuild 'Release\TimoxVirtualAsioEngine.exe'); Target = (Join-Path $backend 'TimoxVirtualAsioEngine.exe') },
@@ -123,6 +124,7 @@ foreach ($runtime in $lock.artifacts | Where-Object component -eq 'midi-runtime'
     }
 }
 $files = @(
+    @{ Path = 'artifacts/backend/TimoxLinkClient.exe'; Component = 'link-audio' },
     @{ Path = 'artifacts/backend/TimoxMidiModule.exe'; Component = 'midi' },
     @{ Path = 'artifacts/driver/TimoxVasio.dll'; Component = 'driver' },
     @{ Path = 'artifacts/backend/TimoxVirtualAsioEngine.exe'; Component = 'engine' },
@@ -143,6 +145,7 @@ foreach ($file in $files) {
     $item.sourcePath = switch ($file.Component) {
         'driver' { 'build_driver_110/Release/TimoxVasio.dll' }
         'engine' { 'build_codex_110/Release/TimoxVirtualAsioEngine.exe' }
+        'link-audio' { 'build_codex_110/Release/TimoxLinkClient.exe' }
         'midi' { 'build_codex_110/Release/midi/TimoxMidiModule.exe' }
         'ssl12' { 'build_codex_110/Release/TimoxSsl12Module.exe' }
         'pwar' { "$relativeBuildRoot/pwar/Release/PwarAsioClient.exe" }
@@ -198,6 +201,9 @@ if ($Package) {
         try {
             Invoke-Checked 'npm' @('ci')
             Invoke-Checked 'npm' @('run', 'dist')
+            if ($env:GITHUB_ACTIONS -eq 'true') {
+                Invoke-Checked 'node' @('scripts/check-link-client.cjs', (Join-Path $gui 'dist/win-unpacked/resources/backend/TimoxLinkClient.exe'))
+            }
         } finally { Pop-Location }
         Copy-Item -LiteralPath $archives[0].FullName -Destination (Join-Path $gui 'dist')
     } finally { Remove-Item -LiteralPath $stage -Recurse -Force }

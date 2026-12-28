@@ -87,7 +87,7 @@ test('Setup stops only the selected installation including headless processes', 
     const other = await launch('../other/TimoxVasio.exe');
     const targets = [];
     for (const file of ['TimoxVasio.exe', 'TimoxVasio.exe', 'resources/backend/TimoxVirtualAsioEngine.exe',
-        'resources/backend/midi/TimoxMidiModule.exe', 'resources/backend/PwarAsioClient.exe',
+        'resources/backend/midi/TimoxMidiModule.exe', 'resources/backend/PwarAsioClient.exe', 'resources/backend/TimoxLinkClient.exe',
         'resources/ssl12/TimoxSsl12Module.exe', 'bin/TimoxConsole.exe']) targets.push(await launch(file));
     const stop = () => spawnSync(helper, ['stop-installed', root + '\\.'], { encoding: 'utf8', timeout: 20000 });
     const result = stop();

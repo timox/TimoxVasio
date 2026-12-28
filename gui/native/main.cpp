@@ -63,7 +63,7 @@ static void stopInstalled(const fs::path& root) {
         throw std::runtime_error("Invalid installation directory.");
     const fs::path targets[] = {
         L"TimoxVasio.exe", L"bin\\TimoxConsole.exe", L"resources\\backend\\TimoxVirtualAsioEngine.exe",
-        L"resources\\backend\\midi\\TimoxMidiModule.exe", L"resources\\backend\\PwarAsioClient.exe",
+        L"resources\\backend\\midi\\TimoxMidiModule.exe", L"resources\\backend\\PwarAsioClient.exe", L"resources\\backend\\TimoxLinkClient.exe",
         L"resources\\ssl12\\TimoxSsl12Module.exe"
     };
     // Let Electron run before-quit and release its children first. A snapshot

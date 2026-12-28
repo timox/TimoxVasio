@@ -3,6 +3,8 @@
 #include "windows_commands.h"
 #include "windows_console.h"
 #include <iostream>
+#include <mutex>
+#include <cstdlib>
 
 namespace {
 using timox_link::Json;
@@ -30,8 +32,9 @@ int wmain(int argc,wchar_t** argv) try {
             "Quote names containing spaces. OFFSET_MS: 1..500, explicit. Stereo; no musical transport control.\n"
             "JSON events on stdout. Connect this process in TimoxVasio Routing. No MIDI module required.\n";return 0;
     }
+    const bool managed=argc>1 && std::wstring(argv[1])==L"--managed";
     unsigned frames=0;std::string name;
-    for(int i=1;i<argc;i+=2){
+    for(int i=managed?2:1;i<argc;i+=2){
         if(i+1==argc) throw std::runtime_error("option without value");
         const std::wstring option=argv[i];const auto value=consoleUtf8(argv[i+1]);
         if(option==L"--name" && name.empty()) name=value;
@@ -43,7 +46,8 @@ int wmain(int argc,wchar_t** argv) try {
     }
     if(!frames || name.empty() || name.size()>256) throw std::runtime_error("explicit --frames and --name (1..256 bytes) required");
     Event changed;
-    ConsoleInput input;
+    std::optional<ConsoleInput> console;
+    if(!managed) console.emplace();
     auto activity=std::make_shared<std::atomic<bool>>(false);
     ableton::LinkAudio link(120,name);
     LinkPorts ports(link,frames,activity,changed.value);
@@ -53,6 +57,37 @@ int wmain(int argc,wchar_t** argv) try {
     auto status=[&]{return Json{{"name",link.peerName()},{"peers",link.numPeers()},
         {"providers",timox_link::providers(link)},{"audio",ports.status()}};};
     emit({{"event","starting"},{"status",status()}});
+    if(managed){
+        // Electron owns stdin. EOF also releases the mapping if the GUI exits.
+        // Serialize status and commands only on control threads, never in Render.
+        std::cin.tie(nullptr);
+        std::mutex control;
+        std::atomic<bool> done{false};
+        std::thread updates([&]{
+            while(WaitForSingleObject(changed.value,INFINITE)==WAIT_OBJECT_0){
+                if(done) return;
+                std::lock_guard<std::mutex> guard(control);
+                try { emit({{"event","state_changed"},{"status",status()}}); }
+                catch(const std::exception& e){std::cerr<<e.what()<<std::endl;std::exit(1);}
+            }
+            std::exit(1);
+        });
+        auto finish=[&]{done=true;SetEvent(changed.value);updates.join();};
+        try {
+            std::string line;
+            while(std::getline(std::cin,line)){
+                std::lock_guard<std::mutex> guard(control);
+                try {
+                    const auto request=Json::parse(line);
+                    if(request.at("op")!="status") ports.change(request);
+                    emit(status());
+                } catch(const std::exception& e){emit({{"failure",e.what()}});}
+            }
+        } catch(...){finish();throw;}
+        finish();
+        return std::cin.eof()?0:1;
+    }
+    auto& input=*console;
     HANDLE events[]{changed.value,input.input};
     for(;;){
         const auto event=WaitForMultipleObjects(2,events,FALSE,INFINITE);

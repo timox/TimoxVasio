@@ -410,7 +410,7 @@ Relier **MIDI Clock** du bloc Link au port de la machine, par exemple une TD-3. 
 
 ### Mixxx comme participant Link délégué
 
-La session locale et le participant Mixxx hébergé par TimoxVasio utilisent le [SDK officiel Link 5.0b4](https://github.com/Ableton/link/blob/fd3cc12552995f16dd91109b4122fd02d8594f9f/include/ableton/LinkAudio.hpp). La découverte Link Audio est activée sans créer de source ni de destination audio. Le tempo et la phase utilisent la session Link habituelle. Le compteur SDK inclut les autres participants même sans canal. La liste `channelProviders` expose les publications disponibles par `peerId`, avec le nom annoncé et les noms de canaux. Un nom ne prouve ni l’identité du processus ni l’auteur d’un changement de tempo.
+La session locale et le participant Mixxx utilisent le [SDK officiel Ableton Link](https://github.com/Ableton/link/blob/fd3cc12552995f16dd91109b4122fd02d8594f9f/include/ableton/Link.hpp) pour le tempo, la phase et le transport. Le compteur indique le nombre de pairs.
 
 Dans **Ableton Link → Connect Mixxx**, sélectionner un groupe TimoxVasio bidirectionnel dédié et cliquer sur **Connect**. Aucun câblage manuel. Si des routes utilisent déjà le groupe ou la sortie Link vers Mixxx, vérifier les routes énumérées avant de confirmer leur désactivation. **Disconnect Mixxx** désactive la liaison et laisse ces routes désactivées.
 

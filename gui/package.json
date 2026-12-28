@@ -74,6 +74,7 @@
         "to": "backend",
         "filter": [
           "TimoxVirtualAsioEngine.exe",
+          "TimoxLinkClient.exe",
           "engine-build.json",
           "pwar-build.json"
         ]
