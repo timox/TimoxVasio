@@ -25,7 +25,7 @@ module_git=$(git -C "$stage/unpacked/link-sdk/modules/asio-standalone" rev-parse
 case "$module_git" in "$stage/unpacked/link-sdk/"*) ;; *) echo 'SDK metadata points outside the extracted archive' >&2; exit 1;; esac
 LINK="$stage/unpacked/link-sdk" "$stage/unpacked/link-audio/package.sh"
 "$stage/unpacked/link-audio/timox-link" --help
-mkdir "$output"
+mkdir -p "$output"
 cp "$stage/unpacked"/link-audio/timox-link_*.deb "$output/"
 mv "$stage/$archive" "$output/"
 pin=$(awk '/GIT_TAG/{print $2}' "$stage/unpacked/cmake/MidiLink.cmake")
