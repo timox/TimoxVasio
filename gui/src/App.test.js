@@ -1148,6 +1148,37 @@ test('performance view refreshes callback timing from audio.performance', async 
     }
 });
 
+test.each(['Restore connections on the new driver', 'Keep current setup and end transfer'])(
+    'release a pending transfer without reapplying audio using %s', async action => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    window.localStorage.clear();
+    const route = { id: 'moved', sourceEndpointId: 'virtual:TimoxVasio:42:output:1',
+        destinationEndpointId: 'physical:new-card:output:1', gainDb: 0, mute: false };
+    const old = { ...route, destinationEndpointId: 'physical:old-card:output:1' };
+    const target = { id: 'new-card', name: 'New card', capabilitiesKnown: true,
+        inputEndpoints: [], outputEndpoints: [{ id: route.destinationEndpointId, direction: 'output', channel: 1 }],
+        sampleRates: [], bufferSizes: null };
+    const routes = action.startsWith('Restore') ? [route] : [];
+    window.localStorage.setItem('timoxvasio.hardware-transfer.v1', JSON.stringify({
+        targetDriverId: target.id, routes: [old], backupPath: 'saved.json' }));
+    window.vasio = { getState: jest.fn().mockResolvedValue({ ...state, engine: { ...state.engine, physicalDriverId: target.id },
+        physicalDrivers: [target], configuredRoutes: routes, routes }),
+        subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}), applyConfiguration: jest.fn() };
+    window.electronAPI = { onEngineConnection: jest.fn(() => () => {}), onEngineDiagnostic: jest.fn(() => () => {}) };
+    const container = document.createElement('div'); document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+        await act(async () => { root.render(<App />); await Promise.resolve(); });
+        await act(async () => Simulate.click(getByRole(container, 'button', { name: action })));
+        expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
+        expect(window.localStorage.getItem('timoxvasio.hardware-transfer.v1')).toBeNull();
+        expect(getByRole(container, 'combobox', { name: 'Physical ASIO driver' }).disabled).toBe(false);
+    } finally {
+        await act(async () => root.unmount());
+        container.remove(); window.localStorage.clear(); delete window.vasio; delete window.electronAPI;
+    }
+});
+
 test('switching physical drivers migrates existing hardware connections by channel', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     window.localStorage.clear();

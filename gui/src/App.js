@@ -459,6 +459,17 @@ function App() {
         const result = transferRoutesToDriver(plan.routes, driver, transferEndpoints);
         const confirmed = configurationFromState(state);
         const archiveOnly = skipTransfer || result.missing.length > 0;
+        const transferred = routes => result.routes.every(route => routes.some(item =>
+            item.sourceEndpointId === route.sourceEndpointId && item.destinationEndpointId === route.destinationEndpointId &&
+            item.gainDb === route.gainDb && item.mute === route.mute));
+        // A prior apply may have succeeded before its state read was invalidated.
+        // An explicit recovery can finish without opening the driver again.
+        if (!archiveOnly && transferred(confirmed.routes) &&
+            !routesForOtherDrivers(confirmed.routes, plan.targetDriverId, transferEndpoints).length) {
+            await saveTransfer(null, plan);
+            setNotice('Connections already present. Driver transfer finished.');
+            return;
+        }
         const obsolete = routesForOtherDrivers(confirmed.routes, plan.targetDriverId, transferEndpoints);
         const backupCoversRoutes = plan.backupPath && obsolete.every(route =>
             plan.routes.some(item => JSON.stringify(item) === JSON.stringify(route)));
@@ -475,8 +486,7 @@ function App() {
         const saved = configurationFromState(final).routes;
         if (final.engine.physicalDriverId !== plan.targetDriverId || final.engine.state === 'error' ||
             (archiveOnly && routesForOtherDrivers(saved, plan.targetDriverId, indexAudioEndpoints(final)).length) ||
-            (!archiveOnly && !result.routes.every(route => saved.some(item => item.sourceEndpointId === route.sourceEndpointId &&
-            item.destinationEndpointId === route.destinationEndpointId && item.gainDb === route.gainDb && item.mute === route.mute)))
+            (!archiveOnly && !transferred(saved))
         ) throw new Error('The new driver or its connections could not be confirmed. Their backup remains available.');
         await saveTransfer(null, plan);
         setNotice(archiveOnly
@@ -511,6 +521,15 @@ function App() {
         setApplying(true);
         try { await restoreHardwareTransfer(hardwareTransfer, await engineClient.getState(), skipTransfer); }
         catch (error) { setNotice(error.message); }
+        finally { setApplying(false); }
+    };
+    const endHardwareTransfer = async () => {
+        if (!hardwareTransfer?.backupPath || configurationLocked) return;
+        setApplying(true);
+        try {
+            await saveTransfer(null, hardwareTransfer);
+            setNotice(`Transfer ended. Current routing unchanged. Backup: ${hardwareTransfer.backupPath}`);
+        } catch (error) { setNotice(error.message); }
         finally { setApplying(false); }
     };
     const restorePreviousPhysicalDriver = async () => {
@@ -1036,6 +1055,10 @@ function App() {
                                 ? <button type="button" disabled={configurationLocked} onClick={() => retryHardwareTransfer()}>Restore connections on the new driver</button>
                                 : <button type="button" disabled={configurationLocked} onClick={() => retryHardwareTransfer(true)}>Keep this driver and archive the old connections</button> :
                             <p>Open the target driver to discover its ports, then restore these connections.</p>}
+                        {hardwareTransfer.backupPath &&
+                            <button type="button" disabled={configurationLocked} onClick={endHardwareTransfer}>
+                                Keep current setup and end transfer
+                            </button>}
                         {hardwareTransfer.previousConfiguration &&
                             <button type="button" disabled={configurationLocked} onClick={restorePreviousPhysicalDriver}>
                                 {hardwareTransfer.previousConfiguration.clockSource?.kind === 'software'

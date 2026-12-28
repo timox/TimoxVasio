@@ -484,7 +484,7 @@ bool PhysicalAsioHost::open(const std::wstring& id, void* systemHandle,
         char message[128]{};
         pending->driver->getErrorMessage(message);
         error = label + ": init() refused - " + (message[0] ? std::string(message) : std::string("no message from the driver")) +
-            ". Use Diagnose driver, then Reset physical driver.";
+            " Check the device connection, select another driver or use Software clock for application routing.";
         return false;
     }
     pending->initialized = true;
