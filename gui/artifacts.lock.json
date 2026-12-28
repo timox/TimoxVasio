@@ -79,7 +79,7 @@
   "release": {
     "channel": "alpha",
     "productVersion": "1.18.13",
-    "guiVersion": "1.18.13-alpha.2",
+    "guiVersion": "1.18.13-alpha.3",
     "status": "1.18.13-preview-not-released",
     "driver": {
       "repository": "timox/TimoxVasio",
@@ -91,7 +91,7 @@
     "engine": {
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "version": "1.18.13-alpha.2",
+      "version": "1.18.13-alpha.3",
       "revision": "74f2478338a76b97737909a27b9a07503b8bac52",
       "apiVersion": "2.0",
       "windowsMidiServices": true
