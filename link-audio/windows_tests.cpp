@@ -15,10 +15,20 @@ int main() try {
     for(const auto ch:std::wstring(L"statuX\bs")) CHECK(!console.character(ch));
     CHECK(console.character(L'\r')=="status");CHECK(console.pending.empty());
     CHECK(console.character(3)=="stop");
+    CHECK(!console.character(0xd83d));CHECK(!console.character(0xde00));
+    CHECK(!console.character(L'\b'));CHECK(console.character(L'\r')=="");
     console.pending=std::wstring(4096,L'a');
     bool oversized=false;
     try {console.character(L'a');} catch(const std::exception&){oversized=true;}
     CHECK(oversized);
+    CHECK(console.pending.empty() && console.discard);
+    CHECK(!console.character(L'x'));CHECK(!console.character(L'\r'));CHECK(!console.discard);
+    CHECK(!console.character(0xd83d));
+    bool unicode=false;
+    try {console.character(L'\r');} catch(const std::invalid_argument&){unicode=true;}
+    CHECK(unicode && console.pending.empty());
+    for(const auto ch:std::wstring(L"status")) CHECK(!console.character(ch));
+    CHECK(console.character(L'\r')=="status");
     CHECK(windowsCommand("publish \"Mix stereo\" --share-session").at("name")=="Mix stereo");
     CHECK(windowsCommand("subscribe 0x1234 80").at("offsetMs").is_number_unsigned());
     for(const auto* command:{"publish Mix", "subscribe id 0", "subscribe id 501", "subscribe id -1",

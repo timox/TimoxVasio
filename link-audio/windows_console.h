@@ -8,20 +8,32 @@
 
 struct ConsoleLine {
     std::wstring pending;
+    bool discard=false;
     std::optional<std::string> character(wchar_t value){
         if(value==3 || value==26) return "stop"; // Ctrl+C / Ctrl+Z
-        if(value==L'\b') {if(!pending.empty()) pending.pop_back();return {};}
+        if(discard){if(value==L'\r') discard=false;return {};}
+        if(value==L'\b') {
+            if(!pending.empty()){
+                const auto removed=pending.back();pending.pop_back();
+                if(removed>=0xdc00 && removed<=0xdfff && !pending.empty() &&
+                   pending.back()>=0xd800 && pending.back()<=0xdbff) pending.pop_back();
+            }
+            return {};
+        }
         if(value==L'\r'){
             if(pending.empty()) return std::string{};
             const auto bytes=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,pending.data(),int(pending.size()),nullptr,0,nullptr,nullptr);
-            if(bytes<1 || bytes>4096) throw std::runtime_error("invalid Unicode or command exceeds 4096 bytes");
+            if(bytes<1 || bytes>4096){pending.clear();throw std::invalid_argument("invalid Unicode or command exceeds 4096 bytes");}
             std::string line(bytes,0);
             if(!WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,pending.data(),int(pending.size()),line.data(),bytes,nullptr,nullptr))
                 throw std::runtime_error("console UTF-8 conversion failed");
             pending.clear();return line;
         }
         if(value>=L' '){
-            if(pending.size()==4096) throw std::runtime_error("command exceeds 4096 characters");
+            if(pending.size()==4096){
+                pending.clear();discard=true;
+                throw std::invalid_argument("command exceeds 4096 characters; discarded until Enter");
+            }
             pending+=value;
         }
         return {};
@@ -56,7 +68,7 @@ struct ConsoleInput {
             auto command=line.character(value);
             if(command){echo(L"\r\n",2);return command;}
             if(backspace) echo(L"\b \b",3);
-            else if(value>=L' ') echo(&value,1);
+            else if(value>=L' ' && !line.discard) echo(&value,1);
         }
         return {};
     }

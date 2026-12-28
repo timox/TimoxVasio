@@ -2,7 +2,6 @@
 #include "windows_client.h"
 #include "windows_commands.h"
 #include "windows_console.h"
-#include <cstring>
 #include <iostream>
 
 namespace {
@@ -61,7 +60,11 @@ int main(int argc,char** argv) try {
             emit({{"event","state_changed"},{"status",status()}});
             if(ports.error) return 1;
         } else if(event==WAIT_OBJECT_0+1){
-            const auto line=input.read();
+            std::optional<std::string> line;
+            try {line=input.read();}
+            catch(const std::invalid_argument& e){
+                input.echo(L"\r\n",2);emit({{"failure",e.what()}});continue;
+            }
             if(!line || line->empty()) continue;
             try {
                 const auto request=timox_link::windowsCommand(*line);
