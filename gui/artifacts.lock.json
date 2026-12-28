@@ -77,10 +77,10 @@
     }
   ],
   "release": {
-    "channel": "stable",
-    "productVersion": "1.18.12",
-    "guiVersion": "1.18.12",
-    "status": "1.18.12-release",
+    "channel": "alpha",
+    "productVersion": "1.18.13",
+    "guiVersion": "1.18.13-alpha.1",
+    "status": "1.18.13-preview-not-released",
     "driver": {
       "repository": "timox/TimoxVasio",
       "version": "1.2.10",
@@ -91,7 +91,7 @@
     "engine": {
       "repository": "timox/TimoxVasio",
       "component": "engine",
-      "version": "1.18.12",
+      "version": "1.18.13-alpha.1",
       "revision": "74f2478338a76b97737909a27b9a07503b8bac52",
       "apiVersion": "2.0",
       "windowsMidiServices": true
@@ -118,7 +118,7 @@
       "defaultSelected": false,
       "executable": "TimoxSsl12Module.exe"
     },
-    "testOnly": false,
+    "testOnly": true,
     "midiModule": {
       "optional": true,
       "defaultSelected": false,
