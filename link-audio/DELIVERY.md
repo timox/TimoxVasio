@@ -28,4 +28,4 @@ Les trous temporels sont rendus silencieux, les données périmées sont écart�
 
 Cette livraison réutilise `Receive::ingest/process`, `Send::process`, le relais PipeWire et `LinkPorts` des PR #170 et #171. Les contrats et commits amont sont dans [REFERENCES.md](REFERENCES.md). Aucun DSP ni protocole n'est réimplémenté. L'analyse et le calage rythmique d'un lecteur SCMixer sont hors périmètre.
 
-Les réserves de revue existantes sur la capacité de file, la concurrence contrôle/rendu Windows et la publication d'activité SDK restent à traiter dans les PR de base. Cette PR de packaging ne les clôt pas. Pas de garantie de continuité, de compensation de dérive, de latence physique ni de parité avec PWAR. Voir [QUALIFICATION.md](QUALIFICATION.md) pour les limites des essais antérieurs.
+Les revues des PR de base et [QUALIFICATION.md](QUALIFICATION.md) distinguent les corrections de code, les contrôles CI et les mesures audio réelles. Un succès de compilation ne prouve ni continuité matérielle, ni compensation de dérive, ni latence physique, ni parité avec PWAR. Vérifier les réserves ouvertes sur les révisions choisies avant de déployer.
