@@ -34,7 +34,7 @@ test('each component has its sources, its version and its line in the form', () 
         for (const source of component.paths.filter(name => !name.startsWith(':')))
             assert.ok(fs.existsSync(path.join(__dirname, '../..', source)), source);
     }
-    const form = fs.readFileSync(workflow, 'utf8');
+    const form = fs.readFileSync(workflow, 'utf8').replace(/\r\n/g, '\n');
     for (const id of ['preview', 'sdk_version', ...components.map(c => c.id)])
         assert.ok(form.includes(`\n      ${id}:\n`));
     assert.doesNotMatch(form, /publié :/);

@@ -1,5 +1,7 @@
 # Timox Link Audio · laboratoire Linux
 
+Les livrables Windows et Linux reconstruits pour chaque révision sont décrits dans [DELIVERY.md](DELIVERY.md). Ils transportent l'audio sans piloter la synchronisation musicale des applications.
+
 Link 5.0b4 est bêta. Une instance rejoint la session à 120 BPM initialement, sans démarrer la lecture. Elle ne publie rien au démarrage. Toute publication expose son entrée aux abonnés de la session. Noms et identifiants ne garantissent aucune identité. Utiliser uniquement sur un LAN de confiance, avec accord des participants. La découverte utilise le multicast UDP local 20808. Le SDK négocie aussi ses échanges unicast, sans tunnel ni serveur. Ne pas ouvrir globalement le pare-feu.
 
 ## Installer et lancer
@@ -11,7 +13,7 @@ sudo apt install build-essential pkg-config libpipewire-0.3-dev git pipewire-bin
 git clone --branch Link-5.0b4 --recursive https://github.com/Ableton/link /tmp/link
 cd link-audio
 ./package.sh
-sudo apt install ./timox-link_0.1.0~beta1_amd64.deb
+sudo apt install ./timox-link_*.deb
 timox-link --help
 timox-link linux start Linux
 ```

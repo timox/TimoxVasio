@@ -39,6 +39,10 @@ on:
         type: choice
         options: [automatique, régénérer, reprendre]
         default: automatique
+      link_linux:
+        description: "Ajouter le client Link Audio pour Linux/PipeWire (expérimental, sans synchro des applications)"
+        type: boolean
+        default: false
       draft_release:
         description: "Créer la release GitHub en brouillon"
         type: boolean
@@ -119,8 +123,16 @@ jobs:
     with:
       revision: ${{ needs.plan.outputs.revision }}
 
+  link-linux:
+    needs: plan
+    if: ${{ !inputs.preview && inputs.link_linux }}
+    uses: ./.github/workflows/link-audio-clients.yml
+    with:
+      revision: ${{ needs.plan.outputs.revision }}
+      build_windows: false
+
   installer:
-    needs: [plan, pwar, sdk-linux]
+    needs: [plan, pwar, sdk-linux, link-linux]
     # Un composant repris est « ignoré », ce qui n'empêche pas la suite ; un échec l'arrête.
     if: ${{ !inputs.preview && !failure() && !cancelled() }}
     runs-on: windows-2025-vs2026
@@ -180,6 +192,12 @@ jobs:
           merge-multiple: true
           path: linux-package
 
+      - uses: actions/download-artifact@v4
+        if: inputs.link_linux
+        with:
+          name: Timox-Link-linux-${{ needs.plan.outputs.revision }}
+          path: linux-link
+
       - name: Rassembler les livrables
         id: assets
         run: |
@@ -196,6 +214,15 @@ jobs:
           $packages = @(Get-Item linux-package/*.deb, build/published/*.deb -ErrorAction SilentlyContinue)
           if ($packages.Count -ne 2) { throw "Deux paquets Linux sont attendus (SDK et PWAR) : $($packages.Name)" }
           Copy-Item $packages $out
+          if ('${{ inputs.link_linux }}' -eq 'true') {
+            $link = @(Get-ChildItem linux-link/timox-link_*.deb -File)
+            $sources = @(Get-ChildItem linux-link/Timox-Link-sources-*.tar.gz -File)
+            if ($link.Count -ne 1 -or $sources.Count -ne 1) { throw 'Un paquet Link et ses sources sont attendus.' }
+            Copy-Item $link[0].FullName $out
+            Copy-Item $sources[0].FullName $out
+            Copy-Item linux-link/README.md (Join-Path $out Timox-Link-README.md)
+            Copy-Item linux-link/SOURCE.txt (Join-Path $out Timox-Link-SOURCE.txt)
+          }
           Push-Location $out
           $sums = Get-ChildItem -File | Sort-Object Name | ForEach-Object {
             "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
