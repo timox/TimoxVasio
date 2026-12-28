@@ -37,7 +37,10 @@ de format ou une erreur du moteur, fermer les ports avant toute nouvelle ouvertu
 
 Le client utilise Ableton Link Audio 5 bêta et le SDK TimoxVasio.
 Le moteur fournit les trames à sa cadence, même lorsque le transport Link
-est arrêté. Le SDK date les blocs sur la grille Link. Le lecteur ne change
+est arrêté. Le client utilise la position des échantillons et l’heure QPC
+fournies par `AudioTimebase` à chaque bloc. Sélectionner la carte ASIO ou
+WASAPI comme horloge du moteur pour travailler à sa cadence. En mode logiciel,
+la référence reste celle du moteur logiciel. Le lecteur ne change
 ni la vitesse ni le BPM. Aucun asservissement musical n’est activé.
 
 Les commandes et événements locaux passent par les flux standards privés du

@@ -10,6 +10,8 @@ make -B timox-link
 stage=$(mktemp -d)
 chmod 755 "$stage"
 trap 'rm -rf "$stage"' EXIT
+make check-timing TEST_BIN="$stage/timing-tests"
+rm "$stage/timing-tests"
 install -Dm755 timox-link "$stage/usr/bin/timox-link"
 install -Dm644 timox-link.service "$stage/usr/lib/systemd/user/timox-link.service"
 install -Dm644 timox-link.1 "$stage/usr/share/man/man1/timox-link.1"

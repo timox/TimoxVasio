@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0
 #pragma once
 #include "audio.h"
+#include "block_clock.h"
 #include "audio_transport.h"
 #include "realtime_callback_slot.h"
 #include <thread>
@@ -20,7 +21,9 @@ struct LinkPorts {
     std::unique_ptr<Mapping> client;
     std::unique_ptr<Send> tx;
     std::unique_ptr<Subscription> rx;
+    timox_link::BlockClock clock;
     struct RenderContext {
+        const timox_link::BlockClock& clock;
         ableton::LinkAudio& link;
         Send* tx;
         timox_link::Receive* rx;
@@ -38,7 +41,7 @@ struct LinkPorts {
         if(!client) throw std::runtime_error("SDK v10 mapping unavailable");
         client->PublishClientRequestedFormat(timox_link::rate,n);
         client->PublishClientState(State::Initialized);
-        rendering=std::make_unique<RenderContext>(RenderContext{link,nullptr,nullptr});
+        rendering=std::make_unique<RenderContext>(RenderContext{clock,link,nullptr,nullptr});
         callbacks.Publish(rendering.get());
         worker=std::thread([this]{run();});
     }
@@ -69,7 +72,7 @@ struct LinkPorts {
         if(!compatible()) return fail("expected attached engine at 48000 Hz and selected block size");
         Mapping::ChannelMask mask{};
         mask[0]=3;
-        if(!client->SetActiveChannels(mask,mask)) return fail("SDK stereo allocation failed");
+        if(!client->SetActiveChannels(mask,mask,0,true)) return fail("SDK stereo allocation failed");
         client->PublishClientState(State::BuffersReady);
         const auto deadline=GetTickCount64()+5000;
         while(!client->AudioGenerationAcknowledged()){
@@ -95,7 +98,12 @@ struct LinkPorts {
                 available-=frames;
                 missed+=frames;
             }
-            if(client->ReadClientInput(input.data(),frames)!=frames) return fail("short SDK input");
+            AudioBlockTime stamp{};
+            if(client->ReadClientInput(input.data(),frames,&stamp)!=frames) return fail("short timed SDK input");
+            // The engine has already consumed this cycle's output. Our first
+            // output follows the next cycle boundary and any pending PCM.
+            if(auto reason=clock.advance(stamp,timox_link::rate,frames+client->ClientOutputAvailable()))
+                return fail(reason);
             render(input.data(),output.data());
             const bool written=client->WriteClientOutput(output.data(),frames);
             client->PublishClientExchange(written?frames:0);
@@ -104,10 +112,9 @@ struct LinkPorts {
     }
     static void Render(const float* const* in,float* const* out,uint32_t n,void* context) noexcept {
         auto& current=*static_cast<RenderContext*>(context);
-        const auto time=current.link.clock().micros();
         const auto state=current.link.captureAudioSessionState();
-        if(current.tx) current.tx->process(in[0],n,state,time);
-        if(current.rx) current.rx->process(out[0],n,state,time);
+        if(current.tx) current.tx->process(in[0],n,state,current.clock.capture);
+        if(current.rx) current.rx->process(out[0],n,state,current.clock.playback);
     }
     void render(const float* in,float* out){
         std::fill_n(out,2*frames,0.f);
@@ -117,7 +124,7 @@ struct LinkPorts {
     }
     template<class T>
     void replace(std::unique_ptr<T>& slot,std::unique_ptr<T> prepared={}){
-        auto next=std::make_unique<RenderContext>(RenderContext{link,tx.get(),rx?rx->audio.get():nullptr});
+        auto next=std::make_unique<RenderContext>(RenderContext{clock,link,tx.get(),rx?rx->audio.get():nullptr});
         if constexpr(std::is_same_v<T,Send>) next->tx=prepared.get();
         else next->rx=prepared?prepared->audio.get():nullptr;
         auto retired=std::move(rendering);
@@ -169,6 +176,12 @@ struct LinkPorts {
         auto failure=error.load();
         Json result={{"pid",GetCurrentProcessId()},{"processStart",std::to_string(client->ProcessCreationTime())},{"frames",frames},{"running",running.load()},
             {"missedFrames",missed.load()},{"error",failure?Json(failure):Json(nullptr)}};
+        const auto measured=clock.reference.Current();
+        if(measured.referenceRunning){
+            result["clockRateHz"]=measured.measuredRate;
+            result["clockDriftPpm"]=measured.driftPpm;
+            result["clockSpanSeconds"]=measured.spanSeconds;
+        }
         if(tx){result["publish"]=tx->status(now);result["publish"]["name"]=tx->sink.name();}
         if(rx){result["subscribe"]=rx->audio->status(now);result["subscribe"]["id"]=rx->id;}
         return result;

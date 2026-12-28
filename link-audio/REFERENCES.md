@@ -17,3 +17,9 @@
 
 - TimoxVasio main 98db560c30a573937201a87d961b720bff5084ca, include/realtime_callback_slot.h RealtimeCallbackSlot::Publish/Dispatch/WaitForQuiescence et src/audio_controller.cpp AudioController::ApplyPreparedLive : publication atomique du contexte, fin des emprunts précédents puis destruction hors rendu. LinkPorts réutilise ce mécanisme sans arrêter le rendu ni attendre sur le thread audio. Les tests existants realtime_callback_slot_tests.cpp et audio_routing_hot_swap_tests.cpp prouvent respectivement la durée de vie du contexte emprunté et le passage PCM au changement de graphe ; ils sont exécutés par le CI moteur, sans test redondant de ces invariants.
 - Même révision, examples/sdk-proof/client.cpp run et src/audio_transport.cpp AudioClientMapping::PublishClientExchange : une publication d’activité par échange terminé, avec le nombre de trames écrites ou zéro si l’écriture échoue. LinkPorts reprend cet appel existant ; aucun compteur miroir ni nouvel IPC.
+
+## Horodatage des flux
+
+- TimoxVasio b6b5095, `AudioTimebase::Publish`, `Update` et `Mapping::HostNs`. Le client consomme les observations jointes au PCM et applique la même régression dans son processus. Il ne vide pas la file d’analyse du moteur.
+- Ableton/link fd3cc125, `include/ableton/platforms/{windows,linux}/Clock.hpp` et `LinkAudio.ipp`. QPC sous Windows, horloge monotone brute sous Linux. La conversion Link positionne le début du bloc. Contrairement au lecteur SCMixer c1e9e8d5, `experiments/qt-faust/portable/LinkFilePlayer.h`, aucun rapport de tempo ne commande la lecture.
+- PipeWire d20a1523, `src/pipewire/stream.c` (impl_node_process_input), `stream.h` (pw_time), `spa/plugins/alsa/alsa-pcm.c` et `spa/plugins/audiomixer/audiomixer.c`. Le cycle propre au tampon évite de décompter deux fois la file de capture. Le PTS du pilote est exploitable si toute la chaîne le conserve.

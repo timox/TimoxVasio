@@ -1,12 +1,13 @@
 #pragma once
 
 #include "clock_input_probe.h"
+#include "audio_block_time.h"
 #include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 
-// Reference clock timebase for MIDI. The reference clock is the clock that
+// Reference clock timebase for the audio graph. The reference clock is the clock that
 // paces the audio graph: the ASIO driver, a WASAPI output without ASIO, or the software
 // clock without a card. (Unrelated to MIDI clock master/slave roles.) At each
 // buffer it publishes its sample position (the driver's own position for ASIO)
@@ -18,7 +19,7 @@
 // Threads: Begin/Publish/End run on the audio callback thread only (lock-free,
 // no allocation). Update runs on one consumer thread only (the MIDI clock
 // thread). Current and the conversions can be called from any thread.
-enum class AudioTimebaseSource : std::uint8_t { None = 0, Asio = 1, Software = 2, Wasapi = 3 };
+
 
 class AudioTimebase {
 public:
@@ -46,6 +47,10 @@ public:
     void Begin(double nominalRate, AudioTimebaseSource source) noexcept;
     void Publish(std::uint64_t framePosition, std::int64_t hostNs) noexcept;
     void End() noexcept;
+
+    // Producer only, during the same synchronous graph callback as Publish.
+    // Independent of the single-consumer analysis queue, which can be idle.
+    static inline thread_local AudioBlockTime block{};
 
     // Consumes published anchors and refreshes the fit. Returns Current().
     Mapping Update(std::int64_t nowNs = 0) noexcept;

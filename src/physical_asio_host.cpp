@@ -2,7 +2,7 @@
 #include "asio_sync_budget.h"
 #include "asio_error.h"
 #include "asio_sample_conversion.h"
-#ifdef TIMOX_ENGINE_MIDI_CLOCK
+#ifdef TIMOX_ENGINE_AUDIO_CLOCK
 #include "audio_timebase.h"
 #endif
 
@@ -180,7 +180,7 @@ struct PhysicalAsioHost::Session {
     std::atomic<bool> stageMeasurementsEnabled{false};
     std::uint32_t stageSampleIndex = 0; // Physical callback thread only.
     StageTimingAccumulator outputCopyTiming;
-#ifdef TIMOX_ENGINE_MIDI_CLOCK
+#ifdef TIMOX_ENGINE_AUDIO_CLOCK
     double inputRate = 0;
     std::uint64_t framesPlayed = 0;
 #endif
@@ -198,7 +198,7 @@ struct PhysicalAsioHost::Session {
         previousCallbackStart = startTick;
         const auto index = static_cast<std::size_t>(bufferIndex);
         const auto frames = bufferFrames;
-#ifdef TIMOX_ENGINE_MIDI_CLOCK
+#ifdef TIMOX_ENGINE_AUDIO_CLOCK
         auto position = framesPlayed;
         ASIOSamples driverPosition{};
         ASIOTimeStamp driverTime{};
@@ -230,7 +230,7 @@ struct PhysicalAsioHost::Session {
             std::fill_n(destination, frames, 0.0f);
             outputPointers[static_cast<std::size_t>(outputChannels[channel].channel)] = destination;
         }
-#ifdef TIMOX_ENGINE_MIDI_CLOCK
+#ifdef TIMOX_ENGINE_AUDIO_CLOCK
         if (!inputPointers.empty())
             AudioTimebase::Shared().input1.Process(inputPointers.front(), frames, inputRate, callbackNs);
 #endif
@@ -280,7 +280,7 @@ struct PhysicalAsioHost::Session {
         if (!driver) return;
         if (started) {
             driver->stop();
-#ifdef TIMOX_ENGINE_MIDI_CLOCK
+#ifdef TIMOX_ENGINE_AUDIO_CLOCK
             AudioTimebase::Shared().End();
 #endif
         }
@@ -810,14 +810,14 @@ bool PhysicalAsioHost::start(std::uint32_t bufferFrames,
             return false;
         }
     }
-#ifdef TIMOX_ENGINE_MIDI_CLOCK
+#ifdef TIMOX_ENGINE_AUDIO_CLOCK
     session.framesPlayed = 0;
     session.inputRate = currentRate;
     AudioTimebase::Shared().Begin(currentRate, AudioTimebaseSource::Asio);
 #endif
     const ASIOError startResult = session.driver->start();
     if (startResult != ASE_OK) {
-#ifdef TIMOX_ENGINE_MIDI_CLOCK
+#ifdef TIMOX_ENGINE_AUDIO_CLOCK
         AudioTimebase::Shared().End();
 #endif
         error = DescribeAsioFailure(*session.driver, "start", startResult);
@@ -836,7 +836,7 @@ void PhysicalAsioHost::stop() noexcept {
     auto& session = *session_;
     if (session.started) {
         session.driver->stop();
-#ifdef TIMOX_ENGINE_MIDI_CLOCK
+#ifdef TIMOX_ENGINE_AUDIO_CLOCK
         AudioTimebase::Shared().End();
 #endif
         session.started = false;

@@ -1,7 +1,7 @@
 #include "wasapi_clock_host.h"
 #include "wasapi_master.h"
 #include "wasapi_sample_conversion.h"
-#ifdef TIMOX_ENGINE_MIDI_CLOCK
+#ifdef TIMOX_ENGINE_AUDIO_CLOCK
 #include "audio_timebase.h"
 #endif
 #include <avrt.h>
@@ -42,7 +42,7 @@ public:
         for (std::uint32_t written = 0; written < count;) {
             if (offset_ == frames_) {
                 std::fill(planar_.begin(), planar_.end(), 0.0f);
-                process(outputs_.data(), frames_);
+                process(outputs_.data(), frames_, written);
                 LARGE_INTEGER begin{}, end{};
                 if (timing) QueryPerformanceCounter(&begin);
                 for (std::uint32_t i = 0; i < frames_; ++i)
@@ -128,7 +128,7 @@ class WasapiClockHost final : public AudioClockHost {
     void stream(IWasapiBackend& backend, const WasapiStreamInfo& info, RenderBlocks& blocks) noexcept {
         DWORD task = 0;
         HANDLE mmcss = AvSetMmThreadCharacteristicsW(L"Pro Audio", &task);
-#ifdef TIMOX_ENGINE_MIDI_CLOCK
+#ifdef TIMOX_ENGINE_AUDIO_CLOCK
         AudioTimebase::Shared().Begin(info.format.sampleRate, AudioTimebaseSource::Wasapi);
         std::uint64_t lastPosition = 0;
 #endif
@@ -140,12 +140,13 @@ class WasapiClockHost final : public AudioClockHost {
                 status = FAILED(event.status) ? event.status : HRESULT_FROM_WIN32(ERROR_TIMEOUT);
                 break;
             }
-#ifdef TIMOX_ENGINE_MIDI_CLOCK
+#ifdef TIMOX_ENGINE_AUDIO_CLOCK
             std::uint64_t position = 0;
             std::int64_t hostNs = 0;
             status = backend.RenderPosition(position, hostNs);
             if (FAILED(status)) break;
-            if (status == S_OK && position != lastPosition) {
+            AudioTimebase::block = {};
+            if (status == S_OK && hostNs > 0) {
                 if (position < lastPosition)
                     AudioTimebase::Shared().Begin(info.format.sampleRate, AudioTimebaseSource::Wasapi);
                 AudioTimebase::Shared().Publish(position, hostNs);
@@ -157,7 +158,11 @@ class WasapiClockHost final : public AudioClockHost {
             if (FAILED(status) || !available) continue;
             status = blocks.write(backend, info.format, available,
                 measure_.load() && callbacks_.load() % 16 == 0 ? &copy_ : nullptr,
-                [&](float** outputs, std::uint32_t frames) noexcept {
+                [&](float** outputs, std::uint32_t frames, [[maybe_unused]] std::uint32_t written) noexcept {
+#ifdef TIMOX_ENGINE_AUDIO_CLOCK
+                // Padding plus any previous partial quantum precede this block.
+                AudioTimebase::block.offsetFrames = info.bufferFrames - available + written;
+#endif
                 const auto start = steady_clock::now();
                 callback_(nullptr, outputs, frames, context_);
                 const auto ns = static_cast<std::uint64_t>(duration_cast<nanoseconds>(steady_clock::now()-start).count());
@@ -167,7 +172,7 @@ class WasapiClockHost final : public AudioClockHost {
                 while (peak < ns && !worstNs_.compare_exchange_weak(peak, ns)) {}
             });
         }
-#ifdef TIMOX_ENGINE_MIDI_CLOCK
+#ifdef TIMOX_ENGINE_AUDIO_CLOCK
         AudioTimebase::Shared().End();
 #endif
         if (mmcss) AvRevertMmThreadCharacteristics(mmcss);

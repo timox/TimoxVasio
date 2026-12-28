@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0
 #include "audio.h"
-#include <pipewire/pipewire.h>
+#include "pipewire_time.h"
 #include <spa/param/audio/format-utils.h>
 #include <sys/un.h>
 #include <sys/stat.h>
@@ -15,6 +15,8 @@ struct Endpoint {
     std::atomic_flag& clockBusy;
     std::string node,label;
     unsigned width;
+    bool usePts=false;
+    int64_t previousNs=0;
     std::unique_ptr<Send> tx;
     std::unique_ptr<Subscription> rx;
     pw_stream* stream=nullptr;
@@ -36,6 +38,7 @@ struct Endpoint {
         auto now=link.clock().micros();
         auto s=tx?tx->status(now):rx->audio->status(now);
         s.update({{"node",node},{"channel",label},{"channels",width},{"rate",rate},
+            {"timestamp",usePts?"spa.pts":tx?"pw_buffer.time":"pw_time.presentation"},
             {"blockFrames",block.load()},{"pipewire",pw_stream_state_as_string(state)}});
         return s;
     }
@@ -68,10 +71,12 @@ struct Endpoint {
             // Translate graph cycle time (monotonic) to Link's monotonic-raw domain.
             pw_time t{};
             if(pw_stream_get_time_n(stream,&t,sizeof(t))<0) meter().fail("graph time unavailable");
+            else if(const auto ns=firstSampleNs(t,*b,rate,bool(tx),usePts); !ns || *ns<=0 || (usePts && *ns<=previousNs))
+                meter().fail(usePts?"missing or non-increasing PipeWire PTS":"invalid PipeWire sample time");
             else {
-                timespec ts{};
-                clock_gettime(CLOCK_MONOTONIC,&ts);
-                const auto start=link.clock().micros()+Time((t.now-ts.tv_sec*1000000000LL-ts.tv_nsec)/1000);
+                previousNs=*ns;
+                const auto now=int64_t(pw_stream_get_nsec(stream));
+                const auto start=link.clock().micros()+round<Time>(nanoseconds(*ns-now));
                 const auto snapshot=link.captureAudioSessionState();
                 if(tx) tx->process(samples,n,snapshot,start);
                 else {rx->audio->process(samples,n,snapshot,start); rendered=true;}
@@ -103,6 +108,15 @@ struct Endpoint {
                 (e.width==1?info.position[0]==SPA_AUDIO_CHANNEL_MONO:
                 info.position[0]==SPA_AUDIO_CHANNEL_FL && info.position[1]==SPA_AUDIO_CHANNEL_FR);
             if(param && !e.valid) e.meter().fail("PipeWire format mismatch");
+            else if(e.valid && e.usePts){
+                uint8_t bytes[256];
+                spa_pod_builder builder=SPA_POD_BUILDER_INIT(bytes,sizeof(bytes));
+                const auto* meta=static_cast<const spa_pod*>(spa_pod_builder_add_object(&builder,
+                    SPA_TYPE_OBJECT_ParamMeta,SPA_PARAM_Meta,
+                    SPA_PARAM_META_type,SPA_POD_Id(SPA_META_Header),
+                    SPA_PARAM_META_size,SPA_POD_Int(int(sizeof(spa_meta_header)))));
+                if(pw_stream_update_params(e.stream,&meta,1)<0) e.meter().fail("PipeWire PTS negotiation failed");
+            }
         };
         auto props=pw_properties_new(PW_KEY_NODE_NAME,node.c_str(),PW_KEY_NODE_DESCRIPTION,node.c_str(),
             PW_KEY_MEDIA_TYPE,"Audio",PW_KEY_MEDIA_CATEGORY,tx?"Capture":"Playback",
@@ -185,7 +199,7 @@ struct Relay {
         else if(op=="status" && a.size()==1) return status();
         else if(op=="unpublish" && a.size()==1 && tx) tx.reset();
         else if(op=="unsubscribe" && a.size()==1 && rx) rx.reset();
-        else if((op=="publish" && a.size()==4 && a[3]=="--share-session") ||
+        else if((op=="publish" && (a.size()==4 || (a.size()==5 && a[4]=="--pts")) && a[3]=="--share-session") ||
                 (op=="subscribe" && a.size()==4)){
             if(disconnected) throw std::runtime_error("PipeWire lost, restart explicitly");
             const bool send=op=="publish";
@@ -194,12 +208,13 @@ struct Relay {
             unsigned width=number(a[2],2);
             int ms=send?0:number(a[3],500);
             if(endpoint){
-                if(endpoint->label!=a[1] || endpoint->width!=width ||
+                if(endpoint->usePts!=(a.size()==5) || endpoint->label!=a[1] || endpoint->width!=width ||
                     (!send && endpoint->rx->audio->offset!=milliseconds(ms)) || endpoint->meter().fault)
                     throw std::runtime_error("branch in use or failed, remove explicitly first");
                 return endpoint->status();
             }
             auto e=std::make_unique<Endpoint>(link,busy,"timox-"+instance+(send?"-send":"-receive"),a[1],width);
+            e->usePts=a.size()==5;
             if(send) e->tx=std::make_unique<Send>(link,a[1],width);
             else e->rx=std::make_unique<Subscription>(link,a[1],width,ms);
             e->open(core);
@@ -268,7 +283,7 @@ COMMANDES
   name NOM                          Renommer le participant local
   list                              Lister les canaux distants et leurs ID
   status                            Afficher l'etat et les compteurs
-  publish NOM 1|2 --share-session    Publier une entree PipeWire
+  publish NOM 1|2 --share-session [--pts]  Publier une entree PipeWire (PTS strict en option)
   subscribe ID 1|2 DECALAGE_MS       Recevoir un canal annonce
   unpublish                         Retirer la publication
   unsubscribe                       Retirer l'abonnement

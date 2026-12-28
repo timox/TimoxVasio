@@ -6,6 +6,13 @@ MIDI Services. Il nécessite le moteur TimoxVasio démarré à **48 kHz** (pilot
 Le ZIP x64 contient les licences, la version et le reçu `SOURCE.txt` ; aucune
 installation de pilote n'est effectuée. Extraire le ZIP dans un dossier.
 
+Utiliser le moteur fourni avec cette version. Le client demande des blocs
+horodatés au moteur. Les anciens moteurs ne prennent pas en charge cette extension.
+La commande `status` expose `clockRateHz`, `clockDriftPpm` et `clockSpanSeconds`.
+Tant que la durée de mesure est nulle, la fréquence affichée est nominale.
+La réception tient compte du prochain cycle et des trames de sortie en attente.
+Le décalage d’écoute reste fixe en millisecondes.
+
 ## Utilisation
 
 Dans un terminal Windows, indiquer la taille de bloc actuelle du moteur :

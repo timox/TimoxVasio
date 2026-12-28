@@ -8,6 +8,7 @@
 #include <sstream>
 #include <atomic>
 #include <memory>
+#include <optional>
 
 namespace timox_link {
 using namespace ableton;
@@ -70,7 +71,7 @@ struct Send:Meter {
     }
 };
 struct Receive:Meter {
-    struct Block { Handle::Info info{}; std::array<int16_t,maximum*2> samples{}; };
+    struct Block { Handle::Info info{}; std::optional<Time> origin; std::array<int16_t,maximum*2> samples{}; };
     // SDK network thread -> single graph render thread. No SDK sample pointer escapes.
     using Queue=link_audio::Queue<Block>;
     Queue queue{128,{}};
@@ -105,20 +106,23 @@ struct Receive:Meter {
         size_t used=0,position=0;
         bool audible=false;
         const auto target=start-offset;
-        const auto first=state.beatAtTime(target,quantum);
-        const auto last=state.beatAtTime(target+Time((n*1000000+rate/2)/rate),quantum);
+        // Link supplies the origin. PCM duration always comes from the
+        // sample count and rate, independent of changes in musical tempo.
         // Only consume the slots already available at the start of this cycle.
-        while(reader.retainSlot()) {}
+        while(reader.retainSlot()) {
+            auto& block=*reader[reader.numRetainedSlots()-1];
+            const auto begin=block.info.beginBeats(state,quantum);
+            // Resolve once, before a tempo change can move queued audio.
+            block.origin=begin ? std::optional<Time>(state.timeAtBeat(*begin,quantum)) : std::nullopt;
+        }
         while(!fault && position<n && reader.numRetainedSlots()) {
             const auto& b=*reader[0];
-            const auto begin=b.info.beginBeats(state,quantum);
-            const auto end=b.info.endBeats(state,quantum);
-            if(!begin || !end) ++foreign;
-            else if(*end<=first) late+=b.info.numFrames-cursor;
-            else if(*begin>=last) break;
+            if(!b.origin || !b.info.beginBeats(state,quantum)) ++foreign;
             else {
-                // Place each contiguous PCM span by its beat time. Trim overlaps, leave gaps zero.
-                const auto at=std::llround((*begin-first)*n/(last-first));
+                const auto delta=*b.origin-target;
+                const auto at=std::llround(delta.count()*(rate/1e6));
+                if(at>=int64_t(n)) break;
+                if(at+int64_t(b.info.numFrames)<=0) late+=b.info.numFrames-cursor;
                 const auto skip=std::max<int64_t>(0,int64_t(position)-at);
                 cursor=std::max(cursor,size_t(skip));
                 if(cursor<b.info.numFrames) {
