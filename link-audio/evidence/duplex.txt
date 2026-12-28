@@ -1,0 +1,40 @@
+{"bpm":120.0,"measuredLatencyMs":null,"name":"Lab-a","peers":1,"providers":{},"publish":{"active":false,"blockFrames":0,"channel":"Test-a","channels":2,"error":null,"frames":0,"node":"timox-a-send","pipewire":"connecting","rate":48000,"rejectedBlocks":0,"signalBlockFrames":0},"subscribe":null}
+{"bpm":120.0,"measuredLatencyMs":null,"name":"Lab-b","peers":1,"providers":{},"publish":{"active":false,"blockFrames":0,"channel":"Test-b","channels":2,"error":null,"frames":0,"node":"timox-b-send","pipewire":"connecting","rate":48000,"rejectedBlocks":0,"signalBlockFrames":0},"subscribe":null}
+{"bpm":120.0,"measuredLatencyMs":null,"name":"Lab-a","peers":1,"providers":{"0x614f567d4c3f364c":{"channels":[{"id":"0x7062475f653d407c","name":"Test-b"}],"peerName":"Lab-b"}},"publish":{"active":false,"blockFrames":0,"channel":"Test-a","channels":2,"error":null,"frames":0,"node":"timox-a-send","pipewire":"paused","rate":48000,"rejectedBlocks":0,"signalBlockFrames":0},"subscribe":{"active":false,"blockFrames":0,"channel":"0x7062475f653d407c","channels":2,"error":null,"foreignBlocks":0,"frames":0,"lateFrames":0,"missingSequences":0,"node":"timox-a-receive","offsetMs":80,"pipewire":"connecting","rate":48000,"receivedFrames":0,"rejectedBlocks":0,"signalBlockFrames":0,"silencedFrames":0}}
+{"bpm":120.0,"measuredLatencyMs":null,"name":"Lab-b","peers":1,"providers":{"0x7d6e657249464e75":{"channels":[{"id":"0x27622f2b33437a75","name":"Test-a"}],"peerName":"Lab-a"}},"publish":{"active":false,"blockFrames":0,"channel":"Test-b","channels":2,"error":null,"frames":0,"node":"timox-b-send","pipewire":"paused","rate":48000,"rejectedBlocks":0,"signalBlockFrames":0},"subscribe":{"active":false,"blockFrames":0,"channel":"0x27622f2b33437a75","channels":2,"error":null,"foreignBlocks":0,"frames":0,"lateFrames":0,"missingSequences":0,"node":"timox-b-receive","offsetMs":80,"pipewire":"connecting","rate":48000,"receivedFrames":0,"rejectedBlocks":0,"signalBlockFrames":0,"silencedFrames":0}}
+timox-a-send:monitor_FL
+timox-a-send:monitor_FR
+timox-b-send:monitor_FL
+timox-b-send:monitor_FR
+timox-a-receive:output_FL
+timox-a-receive:output_FR
+reca:monitor_FL
+reca:monitor_FR
+gena:output_FL
+gena:output_FR
+timox-b-receive:output_FL
+timox-b-receive:output_FR
+genb:output_FL
+genb:output_FR
+recb:monitor_FL
+recb:monitor_FR
+timox-a-send:input_FL
+timox-a-send:input_FR
+timox-b-send:input_FL
+timox-b-send:input_FR
+reca:input_FL
+reca:input_FR
+recb:input_FL
+recb:input_FR
+Found "settings" metadata 31
+set property: id:0 key:clock.force-quantum value:256 type:(null)
+{"bpm":120.0,"measuredLatencyMs":null,"name":"Lab-a","peers":1,"providers":{"0x614f567d4c3f364c":{"channels":[{"id":"0x7062475f653d407c","name":"Test-b"}],"peerName":"Lab-b"}},"publish":{"active":true,"blockFrames":256,"channel":"Test-a","channels":2,"error":null,"frames":193024,"node":"timox-a-send","pipewire":"streaming","rate":48000,"rejectedBlocks":0,"signalBlockFrames":190720},"subscribe":{"active":true,"blockFrames":256,"channel":"0x7062475f653d407c","channels":2,"error":null,"foreignBlocks":0,"frames":176763,"lateFrames":6468,"missingSequences":0,"node":"timox-a-receive","offsetMs":80,"pipewire":"streaming","rate":48000,"receivedFrames":187787,"rejectedBlocks":0,"signalBlockFrames":173435,"silencedFrames":13445}}
+{"bpm":120.0,"measuredLatencyMs":null,"name":"Lab-b","peers":1,"providers":{"0x7d6e657249464e75":{"channels":[{"id":"0x27622f2b33437a75","name":"Test-a"}],"peerName":"Lab-a"}},"publish":{"active":true,"blockFrames":256,"channel":"Test-b","channels":2,"error":null,"frames":188672,"node":"timox-b-send","pipewire":"streaming","rate":48000,"rejectedBlocks":0,"signalBlockFrames":184576},"subscribe":{"active":true,"blockFrames":256,"channel":"0x27622f2b33437a75","channels":2,"error":null,"foreignBlocks":0,"frames":180736,"lateFrames":8177,"missingSequences":0,"node":"timox-b-receive","offsetMs":80,"pipewire":"streaming","rate":48000,"receivedFrames":193751,"rejectedBlocks":0,"signalBlockFrames":178944,"silencedFrames":6400}}
+Found "settings" metadata 31
+set property: id:0 key:clock.force-quantum value:512 type:(null)
+{"bpm":120.0,"measuredLatencyMs":null,"name":"Lab-a","peers":1,"providers":{"0x614f567d4c3f364c":{"channels":[{"id":"0x7062475f653d407c","name":"Test-b"}],"peerName":"Lab-b"}},"publish":{"active":true,"blockFrames":512,"channel":"Test-a","channels":2,"error":null,"frames":385792,"node":"timox-a-send","pipewire":"streaming","rate":48000,"rejectedBlocks":0,"signalBlockFrames":382464},"subscribe":{"active":true,"blockFrames":512,"channel":"0x7062475f653d407c","channels":2,"error":null,"foreignBlocks":0,"frames":365199,"lateFrames":9355,"missingSequences":0,"node":"timox-a-receive","offsetMs":80,"pipewire":"streaming","rate":48000,"receivedFrames":379903,"rejectedBlocks":0,"signalBlockFrames":361359,"silencedFrames":16753}}
+{"bpm":120.0,"measuredLatencyMs":null,"name":"Lab-b","peers":1,"providers":{"0x7d6e657249464e75":{"channels":[{"id":"0x27622f2b33437a75","name":"Test-a"}],"peerName":"Lab-a"}},"publish":{"active":true,"blockFrames":512,"channel":"Test-b","channels":2,"error":null,"frames":380416,"node":"timox-b-send","pipewire":"streaming","rate":48000,"rejectedBlocks":0,"signalBlockFrames":375296},"subscribe":{"active":true,"blockFrames":512,"channel":"0x27622f2b33437a75","channels":2,"error":null,"foreignBlocks":0,"frames":369514,"lateFrames":11358,"missingSequences":0,"node":"timox-b-receive","offsetMs":80,"pipewire":"streaming","rate":48000,"receivedFrames":386262,"rejectedBlocks":0,"signalBlockFrames":367210,"silencedFrames":8854}}
+a 379904 [((-300, 700), 355092), ((0, 0), 23020), ((-300, 0), 1536), ((0, 700), 256)]
+b 382976 [((400, -800), 366186), ((0, 0), 13462), ((400, 0), 3328)]
+Found "settings" metadata 31
+set property: id:0 key:clock.force-quantum value:0 type:(null)
