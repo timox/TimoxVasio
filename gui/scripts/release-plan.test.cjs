@@ -38,7 +38,7 @@ test('each component has its sources, its version and its line in the form', () 
     for (const id of ['preview', 'sdk_version', 'link_version', ...components.map(c => c.id)])
         assert.ok(form.includes(`\n      ${id}:\n`));
     for (const component of components) {
-        const field = form.split('\n      ' + component.id + ':\n')[1].split('\n      ')[0];
+        const field = form.split('\n      ' + component.id + ':\n')[1].split(/\n      (?=\S)/)[0];
         assert.match(field, /type: choice/);
         assert.match(field, /options: \[automatique, régénérer, reprendre\]/);
     }
