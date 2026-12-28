@@ -1,0 +1,85 @@
+# Archive historique
+
+Les anciens blobs binaires sont retirés de cette PR. Le workflow **Rebuild historical Link sources and package** reconstruit en CI le commit d987463e5b9ceab07de0e75ce6fbf47364157414 depuis une archive extraite contenant ses métadonnées Git et le SDK épinglé. Il fournit le paquet, les sources et leurs nouvelles empreintes en artefact ; il ne publie aucune release. Ces paquets reconstruits ne sont pas les binaires utilisés pour les anciennes mesures. Pour les livrables actuels, utiliser le workflow Link Audio clients.
+
+# Timox Link Audio · laboratoire Linux
+
+Link 5.0b4 est bêta. Une instance rejoint la session à 120 BPM initialement, sans démarrer la lecture. Elle ne publie rien au démarrage. Toute publication expose son entrée aux abonnés de la session. Noms et identifiants ne garantissent aucune identité. Utiliser uniquement sur un LAN de confiance, avec accord des participants. La découverte utilise le multicast UDP local 20808. Le SDK négocie aussi ses échanges unicast, sans tunnel ni serveur. Ne pas ouvrir globalement le pare-feu.
+
+## Installer et lancer
+
+Debian 13 amd64, PipeWire 1.4.2 et WirePlumber 0.5.8 testés sur graphe virtuel. Ubuntu non testé. Le paquet cible Debian 13. Pour construire sur cette distribution depuis la racine du dépôt, utiliser un clone propre et ces commandes.
+
+```sh
+sudo apt install build-essential pkg-config libpipewire-0.3-dev git pipewire-bin wireplumber
+git clone --branch Link-5.0b4 --recursive https://github.com/Ableton/link /tmp/link
+cd link-audio
+./package.sh
+sudo apt install ./timox-link_0.1.0~beta1_amd64.deb
+timox-link --help
+timox-link linux start Linux
+```
+
+Le dernier processus reste au premier plan. Sa sortie standard donne des événements JSON par ligne (pairs, annonces, états des ports et opérations). Ctrl+C, SIGTERM ou la commande stop le terminent. Pour une session SSH, se connecter via PAM comme l’utilisateur qui possède PipeWire. Vérifier `echo "$XDG_RUNTIME_DIR"`, le répertoire privé /run/user/UID et `wpctl status`. Ne pas exécuter le relais avec sudo. En mode service, à la place du premier plan, utiliser les commandes suivantes. Le gestionnaire utilisateur doit rester actif après déconnexion si le service doit continuer (linger à convenir avec l’administrateur).
+
+```sh
+systemctl --user daemon-reload
+systemctl --user start pipewire wireplumber
+systemctl --user enable --now timox-link.service
+journalctl --user -fu timox-link.service
+```
+
+## Deux machines sur le même LAN
+
+Sur A lancer `timox-link studio start Studio`. Sur B lancer `timox-link linux start Linux`. Ouvrir un autre terminal sur chaque hôte. Sur A exécuter `timox-link studio publish Mix 2 --share-session`. Sur B exécuter les commandes suivantes, en remplaçant les ID et les ports par les valeurs observées. Les exemples utilisent des applications de test genb et recb sans cible automatique.
+
+```sh
+timox-link linux name Linux
+timox-link linux list
+timox-link linux subscribe "$MIX_ID" 2 80
+timox-link linux publish Retour 2 --share-session
+wpctl status
+pw-link -o
+pw-link -i
+pw-link timox-linux-receive:output_FL recb:input_FL
+pw-link timox-linux-receive:output_FR recb:input_FR
+pw-link genb:output_FL timox-linux-send:input_FL
+pw-link genb:output_FR timox-linux-send:input_FR
+timox-link linux status
+```
+
+Sur A, relever dans la liste l’ID de Retour puis exécuter les commandes suivantes.
+
+```sh
+timox-link studio list
+timox-link studio subscribe "$RETOUR_ID" 2 80
+pw-link gena:output_FL timox-studio-send:input_FL
+pw-link gena:output_FR timox-studio-send:input_FR
+pw-link timox-studio-receive:output_FL reca:input_FL
+pw-link timox-studio-receive:output_FR reca:input_FR
+timox-link studio status
+```
+
+Un gestionnaire de graphe peut effectuer les mêmes liaisons. En mono choisir 1 des deux côtés et le port MONO. Aucun branchement implicite aux enceintes. Pour retirer une liaison seule, reprendre sa commande avec `pw-link -d`. Pour tout retirer, exécuter sur chaque machine avec son identifiant local.
+
+```sh
+timox-link linux unsubscribe
+timox-link linux unpublish
+timox-link linux stop
+# Pour le service
+systemctl --user disable --now timox-link.service
+sudo apt remove timox-link
+systemctl --user daemon-reload
+```
+
+## Contrôle local
+
+Une commande par datagramme Unix dans le répertoire privé XDG_RUNTIME_DIR/timox-link-INSTANCE. INSTANCE accepte 1 à 24 lettres ASCII, chiffres ou tirets. Le client transmet le tableau JSON des arguments après INSTANCE. Le serveur renvoie un objet JSON. Code 0 pour succès local, 2 pour refus de commande par le serveur (failure), 1 pour erreur locale, démarrage impossible ou réponse indisponible après 3 s. Une absence de réponse laisse le résultat inconnu. Après arrêt brutal vérifier que le processus est terminé avant de supprimer son socket résiduel. Aucune commande rejouée.
+
+Une publication et un abonnement par instance, indépendants. Format F32 entrelacé local, PCM16 Link, 48 kHz, 1 ou 2 voies, 4096 trames maximum. Le SDK annonce les noms et ID, le format se vérifie au premier bloc. L’argument de décalage est obligatoire (1 à 500 ms). 80 ms est une valeur expérimentale. Le quantum Link de quatre temps reste distinct du bloc audio. Le rendu place les plages PCM par temps musical, coupe les chevauchements et laisse les trous à zéro. Pas de compensation continue de dérive qualifiée. Une file de 128 blocs peut déborder, notamment avec de petits blocs, une longue marge ou une sortie non reliée.
+
+Observer deux instantanés status pendant le signal. peers compte aussi les participants de tempo seuls. providers regroupe les annonces par peerId. frames augmente sur commit ou rendu effectif. active signifie qu’un tel bloc date de moins de 500 ms. signalBlockFrames compte les trames des blocs contenant au moins une valeur non nulle. Un commit ne prouve aucune écoute. receivedFrames compte les trames reçues avant mise en file. silencedFrames compte le remplissage local, lateFrames les fins de blocs périmés, foreignBlocks les blocs hors session, missingSequences les lacunes de séquence et rejectedBlocks les refus (y compris absence de tampon SDK sans abonné). measuredLatencyMs reste nul tant que non mesuré. Une erreur persistante exige de retirer puis recréer explicitement la branche. Après perte du serveur PipeWire arrêter puis relancer le relais. Les annonces peuvent réapparaître sans reprise du rendu.
+
+## Distribution
+
+GPLv3 pour ce dépôt avec Link GPLv2 ou ultérieure, Asio sous Boost Software License et nlohmann/json MIT. Fournir les sources correspondantes, licences et scripts avec le binaire redistribué. Le Makefile vérifie le commit de cmake/MidiLink.cmake et le sous-module Asio. Publication propriétaire à négocier avec Ableton. Ne pas confondre ce laboratoire avec un produit certifié.
