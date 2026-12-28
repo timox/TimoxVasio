@@ -36,12 +36,12 @@ const components = [
         version: () => found(read('pwar/cmake/PwarVersion.cmake'), /PWAR_VERSION "([^"]+)"/), paths: ['pwar', ':!*.md'] },
     { id: 'link_windows', label: 'Link Audio pour Windows', asset: /^Timox-Link-(.+)-win-x64\.zip$/,
         version: () => read('link-audio/VERSION').trim(),
-        paths: ['link-audio', 'cmake/MidiLink.cmake', 'vendor/nlohmann', 'include/audio_block_time.h', 'include/audio_transport.h',
+        paths: ['link-audio', 'src/drift_resampler.h', 'src/drift_resampler.cpp', 'cmake/MidiLink.cmake', 'vendor/nlohmann', 'include/audio_block_time.h', 'include/audio_transport.h',
             'include/audio_timebase.h', 'src/audio_timebase.cpp', 'include/clock_input_probe.h', 'include/realtime_callback_slot.h', 'include/physical_asio_host.h', 'include/audio_clock_host.h', 'include/asio_tail.h',
             'src/audio_transport.cpp', 'src/audio_transport_layout.h', 'src/audio_transport_names.h', 'src/driver_version.h', ':!*.md'] },
     { id: 'link_linux', label: 'Link Audio pour Linux (Debian, Ubuntu)', asset: /^timox-link_(.+)_amd64\.deb$/,
         version: () => read('link-audio/VERSION').trim(), older: olderDebian,
-        paths: ['link-audio', 'cmake/MidiLink.cmake', 'vendor/nlohmann', ':!*.md'] }
+        paths: ['link-audio', 'src/drift_resampler.h', 'src/drift_resampler.cpp', 'cmake/MidiLink.cmake', 'vendor/nlohmann', ':!*.md'] }
 ];
 
 // source: version in this branch. published: version available for reuse, or null. changed: sources differ since that version.

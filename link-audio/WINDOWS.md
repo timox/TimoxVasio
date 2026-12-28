@@ -40,8 +40,8 @@ Le moteur fournit les trames à sa cadence, même lorsque le transport Link
 est arrêté. Le client utilise la position des échantillons et l’heure QPC
 fournies par `AudioTimebase` à chaque bloc. Sélectionner la carte ASIO ou
 WASAPI comme horloge du moteur pour travailler à sa cadence. En mode logiciel,
-la référence reste celle du moteur logiciel. Le lecteur ne change
-ni la vitesse ni le BPM. Aucun asservissement musical n’est activé.
+la référence reste celle du moteur logiciel. Le récepteur ajuste le débit du flux entrant à cette
+référence pour corriger la dérive des oscillateurs. Le BPM ne pilote pas la lecture.
 
 Les commandes et événements locaux passent par les flux standards privés du
 client lancé avec `--managed`. Le son reste dans les anneaux du SDK et dans

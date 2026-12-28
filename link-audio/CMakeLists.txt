@@ -10,7 +10,7 @@ if(NOT TARGET Ableton::Link)
     include("${root}/cmake/MidiLink.cmake")
 endif()
 find_package(Threads REQUIRED)
-add_library(LinkWindowsRuntime STATIC "${root}/src/audio_transport.cpp" "${root}/src/audio_timebase.cpp")
+add_library(LinkWindowsRuntime STATIC "${root}/src/audio_transport.cpp" "${root}/src/audio_timebase.cpp" "${root}/src/drift_resampler.cpp")
 target_compile_features(LinkWindowsRuntime PUBLIC cxx_std_17)
 target_include_directories(LinkWindowsRuntime PUBLIC "${root}/include" "${root}/src" "${root}/vendor")
 target_compile_definitions(LinkWindowsRuntime PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN LINK_AUDIO=1

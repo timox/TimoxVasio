@@ -11,7 +11,9 @@ horodatés au moteur. Les anciens moteurs ne prennent pas en charge cette extens
 La commande `status` expose `clockRateHz`, `clockDriftPpm` et `clockSpanSeconds`.
 Tant que la durée de mesure est nulle, la fréquence affichée est nominale.
 La réception tient compte du prochain cycle et des trames de sortie en attente.
-Le décalage d’écoute reste fixe en millisecondes.
+Le décalage d’écoute reste fixe en millisecondes et inclut le délai du filtre de 1 ms.
+Le débit reçu est ajusté à l’horloge du moteur avec une limite de ±2 000 ppm.
+La commande `status` expose cette correction dans `subscribe.correctionPpm`.
 
 ## Utilisation
 

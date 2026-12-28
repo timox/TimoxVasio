@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0
 // Based on Ableton LinkAudioRenderer (Copyright 2025 Ableton AG, GPL-2.0-or-later).
 #pragma once
+#include "../src/drift_resampler.h"
 #include <ableton/LinkAudio.hpp>
 #include <ableton/link_audio/Queue.hpp>
 #include <ableton/util/FloatIntConversion.hpp>
@@ -71,7 +72,7 @@ struct Send:Meter {
     }
 };
 struct Receive:Meter {
-    struct Block { Handle::Info info{}; std::optional<Time> origin; std::array<int16_t,maximum*2> samples{}; };
+    struct Block { Handle::Info info{}; std::optional<Time> origin; std::array<float,maximum*2> samples{}; };
     // SDK network thread -> single graph render thread. No SDK sample pointer escapes.
     using Queue=link_audio::Queue<Block>;
     Queue queue{128,{}};
@@ -83,7 +84,19 @@ struct Receive:Meter {
     bool seen=false;
     std::atomic<uint64_t> received{},missing{},silenced{},foreign{},late{};
     size_t cursor=0;
-    Receive(unsigned width,unsigned ms):channels(width),offset(ms*1000){}
+    // The local output clock owns the callback. Adjust only the received PCM.
+    // 97 taps put the centre of the filter exactly 48 frames (1 ms) behind
+    // the input. Read that millisecond early, inside the requested offset.
+    DriftResampler src;
+    const Time filterDelay;
+    const double targetFrames;
+    FillLevelController controller;
+    std::atomic<double> correctionPpm{};
+    uint64_t expected=0;
+    bool continuous=false;
+    Receive(unsigned width,unsigned ms):channels(width),offset(ms*1000),src(width,1.,97),
+        filterDelay(std::llround(src.DelayInputFrames()*1e6/rate)),targetFrames(ms*(rate/1000.)),
+        controller(FillLevelController::Direction::Render,targetFrames,3e-6,1e-6){}
     void ingest(Handle b) {
         if(fault) return;
         const auto& i=b.info;
@@ -98,16 +111,17 @@ struct Receive:Meter {
         if(!writer.retainSlot()) { ++rejected; return; }
         auto& slot=*writer[0];
         slot.info=i;
-        std::copy_n(b.samples,i.numFrames*channels,slot.samples.data());
+        for(size_t k=0;k<i.numFrames*channels;++k)
+            slot.samples[k]=util::int16ToFloat<float>(b.samples[k]);
         writer.releaseSlot();
     }
     void process(float* out,size_t n,const LinkAudio::SessionState& state,Time start) {
         std::fill_n(out,n*channels,0.f);
         size_t used=0,position=0;
-        bool audible=false;
-        const auto target=start-offset;
-        // Link supplies the origin. PCM duration always comes from the
-        // sample count and rate, independent of changes in musical tempo.
+        bool adjusted=false;
+        const auto target=start-offset+filterDelay;
+        // Link supplies the origin. The local sample clock determines how
+        // much PCM to consume, independent of changes in musical tempo.
         // Only consume the slots already available at the start of this cycle.
         while(reader.retainSlot()) {
             auto& block=*reader[reader.numRetainedSlots()-1];
@@ -117,32 +131,61 @@ struct Receive:Meter {
         }
         while(!fault && position<n && reader.numRetainedSlots()) {
             const auto& b=*reader[0];
-            if(!b.origin || !b.info.beginBeats(state,quantum)) ++foreign;
-            else {
-                const auto delta=*b.origin-target;
-                const auto at=std::llround(delta.count()*(rate/1e6));
-                if(at>=int64_t(n)) break;
-                if(at+int64_t(b.info.numFrames)<=0) late+=b.info.numFrames-cursor;
-                const auto skip=std::max<int64_t>(0,int64_t(position)-at);
-                cursor=std::max(cursor,size_t(skip));
-                if(cursor<b.info.numFrames) {
-                    position=size_t(at+int64_t(cursor));
-                    if(position>=n) break;
-                    const size_t count=std::min(n-position,b.info.numFrames-cursor);
-                    for(size_t i=0;i<count*channels;++i) {
-                        auto sample=b.samples[cursor*channels+i];
-                        out[position*channels+i]=util::int16ToFloat<float>(sample);
-                        audible|=sample!=0;
+            if(!b.origin || !b.info.beginBeats(state,quantum)) {
+                ++foreign;
+                src.Reset();
+                correctionPpm=0.;
+                continuous=false;
+            } else {
+                const double at=(*b.origin-target).count()*(rate/1e6);
+                // Signed distance of the next unread input from its scheduled
+                // position. Packet arrival jitter is absent from this measurement.
+                const double lead=at+cursor-position;
+                // A missing sequence or a large jump is not oscillator drift.
+                if(b.info.count!=expected || std::abs(lead)>=std::min(targetFrames,rate*.01))
+                    continuous=false;
+                if(!continuous) {
+                    const auto first=std::llround(at);
+                    if(first+int64_t(cursor)>=int64_t(n)) break;
+                    const auto skipped=std::min<size_t>(b.info.numFrames,
+                        size_t(std::max<int64_t>(0,int64_t(position)-first)));
+                    if(skipped>cursor) {late+=skipped-cursor;cursor=skipped;}
+                    if(cursor<b.info.numFrames) {
+                        const auto next=size_t(first+int64_t(cursor));
+                        // Finish the old filter only inside the actual gap.
+                        used+=src.Flush(out+position*channels,uint32_t(next-position));
+                        position=next;
+                        src.Reset();
+                        correctionPpm=0.;
+                        continuous=true;
                     }
-                    used+=count;
-                    position+=count;
-                    cursor+=count;
+                } else if(!adjusted) {
+                    // Older audio means excess buffered time. Consume more input
+                    // per local frame. Both rates are nominally 48 kHz.
+                    src.SetRatio(controller.Update(targetFrames-lead,double(n)/rate));
+                    correctionPpm=(src.Ratio()-1.)*1e6;
+                    adjusted=true;
+                }
+                if(cursor<b.info.numFrames) {
+                    const auto progress=src.Process(b.samples.data()+cursor*channels,
+                        uint32_t(b.info.numFrames-cursor),out+position*channels,uint32_t(n-position));
+                    position+=progress.produced;
+                    used+=progress.produced;
+                    cursor+=progress.consumed;
+                    expected=b.info.count;
                     if(cursor<b.info.numFrames) break;
+                    ++expected;
                 }
             }
             cursor=0;
             reader.releaseSlot();
         }
+        // Drain the FIR tail if input ends, including across short callbacks.
+        if(position<n) {
+            used+=src.Flush(out+position*channels,uint32_t(n-position));
+            continuous=false;
+        }
+        const bool audible=std::any_of(out,out+n*channels,[](float x){return x!=0;});
         silenced+=n-used;
         record(used,audible,start);
     }
@@ -150,6 +193,7 @@ struct Receive:Meter {
         auto s=Meter::status(now);
         s.update({{"offsetMs",offset.count()/1000},{"receivedFrames",received.load()},
             {"silencedFrames",silenced.load()},{"missingSequences",missing.load()},
+            {"correctionPpm",correctionPpm.load()},{"filterDelayUs",filterDelay.count()},
             {"foreignBlocks",foreign.load()},{"lateFrames",late.load()}});
         return s;
     }

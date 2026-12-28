@@ -303,8 +303,9 @@ Commande refusée par le relais ; la réponse JSON contient
 .BR failure .
 .SH LIMITES
 Une publication et un abonnement par instance. Blocs de 4096 trames maximum.
-La file de réception est bornée à 128 blocs. Pas de compensation continue
-de dérive qualifiée ni de garantie de latence physique.
+La file de réception est bornée à 128 blocs. Le récepteur ajuste le débit du son reçu au pilote PipeWire dans une limite
+de 2 000 ppm dans chaque sens. Le décalage demandé inclut le délai
+du filtre de 1 ms. La latence physique reste à mesurer.
 Noms et identifiants ne sont pas authentifiés : utiliser un réseau de confiance.
 .SH VOIR AUSSI
 .BR pw-link (1),

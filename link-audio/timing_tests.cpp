@@ -52,22 +52,49 @@ int main() try {
     auto state=link.captureAppSessionState();
     const auto start=link.clock().micros();
     Receive rx(1,80);
-    CHECK(rx.writer.retainSlot());
-    auto& block=*rx.writer[0];
-    block.info.sessionId=ableton::detail::linkApiState(state).timelineSessionId;
-    block.info.sessionBeatTime=ableton::detail::sessionTimelineBeatAtLocalBeat(
-        state,state.beatAtTime(start,quantum),quantum).floating();
-    block.info.numFrames=480;
-    std::fill_n(block.samples.data(),480,1234);
-    rx.writer.releaseSlot();
-    float samples[240];
+    auto packet=[&](Receive& receiver,Time when,unsigned seq) {
+        CHECK(receiver.writer.retainSlot());
+        auto& block=*receiver.writer[0];
+        block.info.count=seq;
+        block.info.sessionId=ableton::detail::linkApiState(state).timelineSessionId;
+        block.info.sessionBeatTime=ableton::detail::sessionTimelineBeatAtLocalBeat(
+            state,state.beatAtTime(when,quantum),quantum).floating();
+        block.info.numFrames=480;
+        std::fill_n(block.samples.data(),480,0.25f);
+        receiver.writer.releaseSlot();
+    };
+    packet(rx,start,1);
+    float samples[480];
     rx.process(samples,240,state,start);
     CHECK(!rx.frames);
     state.setTempo(75,start+Time(40000));
+    rx.process(samples,240,state,start+Time(75000));
+    CHECK(rx.frames==48);
     rx.process(samples,240,state,start+Time(80000));
-    CHECK(rx.frames==240);
+    CHECK(samples[0]>.2f && samples[239]>.24f);
     state.setTempo(160,start+Time(83000));
     rx.process(samples,240,state,start+Time(85000));
-    CHECK(rx.frames==480 && rx.signal==480 && !rx.late);
+    CHECK(samples[0]>.24f && samples[239]>.2f && !rx.late);
+    rx.process(samples,240,state,start+Time(90000));
+    CHECK(!samples[239]);
+
+    // Simulate independent oscillators. Each pull is driven by the local
+    // output, while source timestamps and packet cadence drift together.
+    for(double ppm:{-500.,500.}){
+        Receive receiver(1,80);
+        const double speed=1.+ppm/1e6;
+        unsigned sent=0;
+        for(unsigned i=0;i<12000;++i){
+            const auto time=start+Time(i*10000);
+            while(sent<=i*speed){
+                packet(receiver,start+Time(std::llround(sent*10000./speed)),sent);
+                ++sent;
+            }
+            receiver.process(samples,480,state,time);
+            if(i>=9) CHECK(*std::min_element(samples,samples+480)>.24f);
+        }
+        std::cout<<"sender ppm "<<ppm<<" output/input ppm "<<receiver.correctionPpm.load()<<'\n';
+        CHECK(!receiver.late && std::abs(receiver.correctionPpm.load()+ppm)<25);
+    }
     return 0;
 } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
