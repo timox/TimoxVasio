@@ -347,7 +347,7 @@ bool AudioClientMapping::SetActiveChannels(const ChannelMask& inputs, const Chan
         0, bytes, name.c_str());
     if (!map) return false;
     if (GetLastError() == ERROR_ALREADY_EXISTS) { CloseHandle(map); return false; }
-    auto* next = static_cast<Audio*>(MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, bytes)));
+    auto* next = static_cast<Audio*>(MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, bytes));
     if (!next) { CloseHandle(map); return false; }
     std::memset(next, 0, bytes);
     next->planarFrames = planeFrames_ = planarFrames;
