@@ -2,6 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
+const { execFileSync, spawnSync } = require('node:child_process');
 const { components, decide, targetVersion, componentUpdate, publishedVersion, olderDebian, reusedAssets } = require('../../scripts/release-plan.cjs');
 
 const { sdkVersion, setSdkVersion } = require('../../scripts/sdk-version.cjs');
@@ -98,13 +100,39 @@ test('no automatic change for unchanged sources, a first release, retries or exp
     assert.equal(componentUpdate(['sdk_windows', 'sdk_linux'], '', '1.3.0', release, () => true), '1.3.1');
 });
 
-test('the non-preview revision step writes the planned SDK version before both builds', () => {
-    const form = fs.readFileSync(workflow, 'utf8');
-    const revision = form.split('id: revision')[1].split('  pwar:')[0];
-    assert.ok(revision.includes('if: ${{ !inputs.preview }}'));
-    assert.ok(revision.includes('SDK_VERSION: ${{ steps.plan.outputs.sdk_version }}'));
-    assert.ok(revision.includes('node scripts/sdk-version.cjs "$SDK_VERSION"'));
-});
+test('the real revision step commits planned SDK and Link versions before the builds',
+    { skip: process.platform === 'win32' }, t => {
+        const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'timox-version-step-'));
+        t.after(() => fs.rmSync(temporary, { recursive: true, force: true }));
+        const repository = path.join(temporary, 'source'), remote = path.join(temporary, 'remote.git');
+        fs.mkdirSync(path.join(repository, 'scripts'), { recursive: true });
+        fs.mkdirSync(path.join(repository, 'sdk/client'), { recursive: true });
+        fs.mkdirSync(path.join(repository, 'link-audio'));
+        const projectRoot = path.join(__dirname, '../..');
+        for (const name of ['sdk-version.cjs', 'component-version.cjs'])
+            fs.copyFileSync(path.join(projectRoot, 'scripts', name), path.join(repository, 'scripts', name));
+        fs.writeFileSync(path.join(repository, 'sdk/client/CMakeLists.txt'), 'project(TimoxVasioClient VERSION 1.4.0 LANGUAGES CXX)\n');
+        fs.writeFileSync(path.join(repository, 'link-audio/VERSION'), '0.1.0\n');
+        const git = (...args) => execFileSync('git', args, { cwd: repository, encoding: 'utf8' }).trim();
+        git('init', '--initial-branch=main');
+        git('add', '.');
+        git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Fixture');
+        git('init', '--bare', '--initial-branch=main', remote);
+        git('remote', 'add', 'origin', remote);
+        git('push', '-u', 'origin', 'main');
+        const form = fs.readFileSync(workflow, 'utf8').replace(/\r\n/g, '\n');
+        const script = form.split('id: revision')[1].split('  pwar:')[0].split('        run: |\n')[1]
+            .split('\n').map(line => line.replace(/^          /, '')).join('\n');
+        const output = path.join(temporary, 'outputs.txt');
+        const result = spawnSync('bash', ['-eu', '-c', script], { cwd: repository, encoding: 'utf8',
+            env: { ...process.env, VERSION: '', SDK_VERSION: '1.4.1', LINK_VERSION: '0.2.0',
+                GITHUB_REF_TYPE: 'branch', GITHUB_REF: 'refs/heads/main', GITHUB_OUTPUT: output } });
+        assert.equal(result.status, 0, result.stderr || result.error?.message);
+        const published = (...args) => execFileSync('git', ['--git-dir', remote, ...args], { encoding: 'utf8' }).trim();
+        assert.equal(published('show', 'main:link-audio/VERSION'), '0.2.0');
+        assert.match(published('show', 'main:sdk/client/CMakeLists.txt'), /VERSION 1\.4\.1 /);
+        assert.equal(fs.readFileSync(output, 'utf8').trim(), 'sha=' + published('rev-parse', 'main'));
+    });
 
 test('Link uses the common version plan and increments its patch only for changed published code', () => {
     const component = components.find(c => c.id === 'link_linux');
