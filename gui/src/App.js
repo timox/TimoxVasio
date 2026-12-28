@@ -523,12 +523,19 @@ function App() {
         catch (error) { setNotice(error.message); }
         finally { setApplying(false); }
     };
-    const endHardwareTransfer = async () => {
+    const endHardwareTransfer = async (useSoftwareClock = false) => {
         if (!hardwareTransfer?.backupPath || configurationLocked) return;
         setApplying(true);
         try {
             await saveTransfer(null, hardwareTransfer);
-            setNotice(`Transfer ended. Current routing unchanged. Backup: ${hardwareTransfer.backupPath}`);
+            if (useSoftwareClock) {
+                selectClockSource('software');
+                setActiveView('configuration');
+                setSetupTab('clock');
+                setNotice('Transfer ended. Review the software clock settings and click Apply configuration. Physical routes will remain inactive.');
+            } else {
+                setNotice(`Transfer ended. Current routing unchanged. Backup: ${hardwareTransfer.backupPath}`);
+            }
         } catch (error) { setNotice(error.message); }
         finally { setApplying(false); }
     };
@@ -1055,10 +1062,14 @@ function App() {
                                 ? <button type="button" disabled={configurationLocked} onClick={() => retryHardwareTransfer()}>Restore connections on the new driver</button>
                                 : <button type="button" disabled={configurationLocked} onClick={() => retryHardwareTransfer(true)}>Keep this driver and archive the old connections</button> :
                             <p>Open the target driver to discover its ports, then restore these connections.</p>}
-                        {hardwareTransfer.backupPath &&
-                            <button type="button" disabled={configurationLocked} onClick={endHardwareTransfer}>
+                        {hardwareTransfer.backupPath && <>
+                            <button type="button" disabled={configurationLocked} onClick={() => endHardwareTransfer()}>
                                 Keep current setup and end transfer
-                            </button>}
+                            </button>
+                            <button type="button" disabled={configurationLocked} onClick={() => endHardwareTransfer(true)}>
+                                End transfer and select software clock
+                            </button>
+                        </>}
                         {hardwareTransfer.previousConfiguration &&
                             <button type="button" disabled={configurationLocked} onClick={restorePreviousPhysicalDriver}>
                                 {hardwareTransfer.previousConfiguration.clockSource?.kind === 'software'

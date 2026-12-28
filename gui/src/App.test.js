@@ -1148,7 +1148,7 @@ test('performance view refreshes callback timing from audio.performance', async 
     }
 });
 
-test.each(['Restore connections on the new driver', 'Keep current setup and end transfer'])(
+test.each(['Restore connections on the new driver', 'Keep current setup and end transfer', 'End transfer and select software clock'])(
     'release a pending transfer without reapplying audio using %s', async action => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     window.localStorage.clear();
@@ -1172,7 +1172,14 @@ test.each(['Restore connections on the new driver', 'Keep current setup and end 
         await act(async () => Simulate.click(getByRole(container, 'button', { name: action })));
         expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
         expect(window.localStorage.getItem('timoxvasio.hardware-transfer.v1')).toBeNull();
-        expect(getByRole(container, 'combobox', { name: 'Physical ASIO driver' }).disabled).toBe(false);
+        if (action.startsWith('End transfer')) {
+            const clock = getByRole(container, 'combobox', { name: 'Clock source' });
+            expect(clock.disabled).toBe(false);
+            expect(clock.value).toBe('software');
+            expect(getByRole(container, 'button', { name: 'Apply configuration' }).disabled).toBe(false);
+        } else {
+            expect(getByRole(container, 'combobox', { name: 'Physical ASIO driver' }).disabled).toBe(false);
+        }
     } finally {
         await act(async () => root.unmount());
         container.remove(); window.localStorage.clear(); delete window.vasio; delete window.electronAPI;
