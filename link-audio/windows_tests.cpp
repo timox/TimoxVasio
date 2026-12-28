@@ -11,6 +11,8 @@ struct Event {
     ~Event(){CloseHandle(value);}
 };
 int main() try {
+    CHECK(consoleUtf8(L"Studio \u00e9t\u00e9")==u8"Studio \u00e9t\u00e9");
+    CHECK(timox_link::Json({{"name",consoleUtf8(L"Studio \u00e9t\u00e9")}}).dump().size()>0);
     ConsoleLine console;
     for(const auto ch:std::wstring(L"statuX\bs")) CHECK(!console.character(ch));
     CHECK(console.character(L'\r')=="status");CHECK(console.pending.empty());

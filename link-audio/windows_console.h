@@ -6,6 +6,17 @@
 #include <stdexcept>
 #include <cstdio>
 
+inline std::string consoleUtf8(const std::wstring& value){
+    if(value.empty()) return {};
+    if(value.size()>32768) throw std::invalid_argument("Unicode argument too long");
+    const auto bytes=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,value.data(),int(value.size()),nullptr,0,nullptr,nullptr);
+    if(bytes<1) throw std::invalid_argument("invalid Unicode");
+    std::string result(bytes,0);
+    if(WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,value.data(),int(value.size()),result.data(),bytes,nullptr,nullptr)!=bytes)
+        throw std::invalid_argument("UTF-8 conversion failed");
+    return result;
+}
+
 struct ConsoleLine {
     std::wstring pending;
     bool discard=false;
@@ -22,12 +33,10 @@ struct ConsoleLine {
         }
         if(value==L'\r'){
             if(pending.empty()) return std::string{};
-            const auto bytes=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,pending.data(),int(pending.size()),nullptr,0,nullptr,nullptr);
-            if(bytes<1 || bytes>4096){pending.clear();throw std::invalid_argument("invalid Unicode or command exceeds 4096 bytes");}
-            std::string line(bytes,0);
-            if(!WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,pending.data(),int(pending.size()),line.data(),bytes,nullptr,nullptr))
-                throw std::runtime_error("console UTF-8 conversion failed");
-            pending.clear();return line;
+            auto wide=std::move(pending);pending.clear();
+            auto line=consoleUtf8(wide);
+            if(line.size()>4096) throw std::invalid_argument("command exceeds 4096 bytes");
+            return line;
         }
         if(value>=L' '){
             if(pending.size()==4096){

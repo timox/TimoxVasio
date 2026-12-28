@@ -19,11 +19,11 @@ void emit(const Json& value){
 }
 }
 
-int main(int argc,char** argv) try {
-    if(argc==2 && std::string(argv[1])=="--version"){
+int wmain(int argc,wchar_t** argv) try {
+    if(argc==2 && std::wstring(argv[1])==L"--version"){
         std::cout<<"Timox Link " TIMOX_LINK_VERSION " (Windows x64)\n";return 0;
     }
-    if(argc==1 || (argc==2 && std::string(argv[1])=="--help")){
+    if(argc==1 || (argc==2 && std::wstring(argv[1])==L"--help")){
         std::cout<<"TimoxLinkClient --frames N --name NAME\n"
             "Requires the TimoxVasio engine at 48000 Hz and the selected block size (1..4096).\n"
             "Interactive terminal commands: list | status | publish NAME --share-session | subscribe ID OFFSET_MS | unpublish | unsubscribe | stop\n"
@@ -33,9 +33,9 @@ int main(int argc,char** argv) try {
     unsigned frames=0;std::string name;
     for(int i=1;i<argc;i+=2){
         if(i+1==argc) throw std::runtime_error("option without value");
-        const std::string option=argv[i],value=argv[i+1];
-        if(option=="--name" && name.empty()) name=value;
-        else if(option=="--frames" && !frames){
+        const std::wstring option=argv[i];const auto value=consoleUtf8(argv[i+1]);
+        if(option==L"--name" && name.empty()) name=value;
+        else if(option==L"--frames" && !frames){
             const auto parsed=std::from_chars(value.data(),value.data()+value.size(),frames);
             if(parsed.ec!=std::errc{} || parsed.ptr!=value.data()+value.size() || !frames || frames>timox_link::maximum)
                 throw std::runtime_error("frames must be 1..4096");
