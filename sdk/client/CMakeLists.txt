@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(TimoxVasioClient VERSION 1.4.2 LANGUAGES CXX)
+project(TimoxVasioClient VERSION 1.4.3 LANGUAGES CXX)
 
 # Control works on Windows and Linux. Audio transport and MIDI use Windows shared memory and services.
 add_library(timoxvasio_control INTERFACE)
