@@ -332,7 +332,8 @@ bool AudioClientMapping::SupportsPlanes() const noexcept {
 }
 
 bool AudioClientMapping::SetActiveChannels(const ChannelMask& inputs, const ChannelMask& outputs,
-                                           std::uint32_t planarFrames) noexcept {
+                                           std::uint32_t planarFrames, bool timedInputs) noexcept {
+    if (timedInputs && planarFrames) return false;
     static_assert(offsetof(Audio, clientToEngine) == 656512, "Preserve v10 ring offset");
     if (planarFrames && (planarFrames > kRingCapacityFrames / 2 || !SupportsPlanes())) return false;
     if (engineOwner_ || !shared_ ||
@@ -341,17 +342,18 @@ bool AudioClientMapping::SetActiveChannels(const ChannelMask& inputs, const Chan
     const auto epoch = static_cast<std::uint64_t>(InterlockedIncrement64(&shared_->nextAudioEpoch));
     const auto name = audioName(shared_->processId, shared_->driverId,
         shared_->processCreationTime, epoch) + (planarFrames ? L"-planes1" : L"");
+    const DWORD bytes = timedInputs ? sizeof(TimedAudio) : sizeof(Audio);
     HANDLE map = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE,
-        0, sizeof(Audio), name.c_str());
+        0, bytes, name.c_str());
     if (!map) return false;
     if (GetLastError() == ERROR_ALREADY_EXISTS) { CloseHandle(map); return false; }
-    auto* next = static_cast<Audio*>(MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Audio)));
+    auto* next = static_cast<Audio*>(MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, bytes));
     if (!next) { CloseHandle(map); return false; }
-    std::memset(next, 0, sizeof(Audio));
+    std::memset(next, 0, bytes);
     next->planarFrames = planeFrames_ = planarFrames;
     next->magic = kMagic;
     next->version = kVersion;
-    next->size = sizeof(Audio);
+    next->size = bytes;
     next->driverId = shared_->driverId;
     next->processId = shared_->processId;
     next->processCreationTime = shared_->processCreationTime;
@@ -377,6 +379,7 @@ bool AudioClientMapping::SetActiveChannels(const ChannelMask& inputs, const Chan
     if (audioMapping_) CloseHandle(audioMapping_);
     audioMapping_ = map;
     audio_ = next;
+    inputTimes_ = next->size == sizeof(TimedAudio) ? reinterpret_cast<TimedAudio*>(next)->inputs : nullptr;
     inputSlots_.fill(-1);
     outputSlots_.fill(-1);
     for (std::uint32_t i = 0; i < next->inputStride; ++i) inputSlots_[next->inputChannels[i]] = static_cast<std::int16_t>(i);
@@ -424,11 +427,16 @@ bool AudioClientMapping::RefreshAudioGeneration() noexcept {
     const bool planar = !map;
     if (planar) map = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, (name + L"-planes1").c_str());
     if (!map) return false;
-    auto* next = static_cast<Audio*>(MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Audio)));
+    auto* next = static_cast<Audio*>(MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, 0));
     if (!next) { CloseHandle(map); return false; }
+    MEMORY_BASIC_INFORMATION region{};
+    const bool sized = VirtualQuery(next, &region, sizeof(region)) && region.RegionSize >= sizeof(Audio)
+        && (next->size == sizeof(Audio) || (!planar && next->size == sizeof(TimedAudio)
+            && region.RegionSize >= sizeof(TimedAudio)));
+    if (!sized) { UnmapViewOfFile(next); CloseHandle(map); return false; }
     const auto frames = planar ? next->planarFrames : 0u;
     bool valid = (!planar || (frames && frames <= kRingCapacityFrames / 2)) && next->magic == kMagic && next->version == kVersion &&
-        next->size == sizeof(Audio) && next->driverId == shared_->driverId &&
+        next->driverId == shared_->driverId &&
         next->processId == shared_->processId &&
         next->processCreationTime == shared_->processCreationTime &&
         next->epoch == epoch && next->capacityFrames == kRingCapacityFrames &&
@@ -444,6 +452,7 @@ bool AudioClientMapping::RefreshAudioGeneration() noexcept {
     }
     audioMapping_ = map;
     audio_ = next;
+    inputTimes_ = next->size == sizeof(TimedAudio) ? reinterpret_cast<TimedAudio*>(next)->inputs : nullptr;
     planeFrames_ = frames;
     inputSlots_.fill(-1);
     outputSlots_.fill(-1);
@@ -725,7 +734,7 @@ std::uint32_t AudioClientMapping::ClientInputAvailable() const noexcept {
 }
 
 bool AudioClientMapping::Write(const float* src, std::uint32_t frames, volatile LONG64* write,
-    volatile LONG64* read, float* ring, volatile LONG64* overruns, std::uint32_t stride) noexcept {
+    volatile LONG64* read, float* ring, volatile LONG64* overruns, std::uint32_t stride, const AudioBlockTime* time) noexcept {
     if ((!src && stride) || frames > kCapacity) return false;
     const auto w = static_cast<std::uint64_t>(InterlockedCompareExchange64(write, 0, 0));
     const auto r = static_cast<std::uint64_t>(InterlockedCompareExchange64(read, 0, 0));
@@ -740,13 +749,15 @@ bool AudioClientMapping::Write(const float* src, std::uint32_t frames, volatile 
         std::memcpy(ring, src + static_cast<std::size_t>(firstFrames) * stride,
             static_cast<std::size_t>(frames - firstFrames) * stride * sizeof(float));
     }
+    // Timestamp and PCM share the same release cursor, including ring wrap.
+    if (time) inputTimes_[w % kCapacity] = *time;
     InterlockedExchange64(write, static_cast<LONG64>(w + frames));
     return true;
 }
 
 std::uint32_t AudioClientMapping::Read(float* dst, std::uint32_t frames, volatile LONG64* read,
     volatile LONG64* write, const float* ring, volatile LONG64* underruns,
-    std::uint32_t stride) noexcept {
+    std::uint32_t stride, AudioBlockTime* time) noexcept {
     if (!dst && stride) return 0;
     const auto r = static_cast<std::uint64_t>(InterlockedCompareExchange64(read, 0, 0));
     const auto w = static_cast<std::uint64_t>(InterlockedCompareExchange64(write, 0, 0));
@@ -766,6 +777,7 @@ std::uint32_t AudioClientMapping::Read(float* dst, std::uint32_t frames, volatil
                   dst + static_cast<std::size_t>(frames) * stride, 0.0f);
         if (underruns) InterlockedIncrement64(underruns);
     }
+    if (time && count == frames) *time = inputTimes_[r % kCapacity];
     InterlockedExchange64(read, static_cast<LONG64>(r + count));
     return count;
 }
@@ -883,13 +895,15 @@ std::uint32_t AudioClientMapping::ReadClientOutput(float* data, std::uint32_t fr
     }
     return count;
 }
-bool AudioClientMapping::WriteEngineInput(const float* data, std::uint32_t frames) noexcept {
+bool AudioClientMapping::WriteEngineInput(const float* data, std::uint32_t frames, const AudioBlockTime* time) noexcept {
+    if (inputTimes_ && (!time || frames != BlockFrames())) return false;
     return audio_ && !planeFrames_ && Write(data, frames, &audio_->engineWriteFrame, &audio_->clientReadFrame,
-        audio_->engineToClient, &shared_->inputOverruns, audio_->inputStride);
+        audio_->engineToClient, &shared_->inputOverruns, audio_->inputStride, inputTimes_ ? time : nullptr);
 }
-std::uint32_t AudioClientMapping::ReadClientInput(float* data, std::uint32_t frames) noexcept {
+std::uint32_t AudioClientMapping::ReadClientInput(float* data, std::uint32_t frames, AudioBlockTime* time) noexcept {
+    if ((time && !inputTimes_) || (inputTimes_ && frames != BlockFrames())) return 0;
     return audio_ && !planeFrames_ ? Read(data, frames, &audio_->clientReadFrame, &audio_->engineWriteFrame,
-        audio_->engineToClient, &shared_->inputUnderruns, audio_->inputStride) : 0;
+        audio_->engineToClient, &shared_->inputUnderruns, audio_->inputStride, time) : 0;
 }
 bool AudioClientMapping::SignalClient() noexcept { return SetEvent(event_) != FALSE; }
 std::uint64_t AudioClientMapping::ClientOutputOverruns() const noexcept {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio_block_time.h"
 #include <windows.h>
 #include <array>
 #include <atomic>
@@ -99,7 +100,7 @@ public:
     bool SetAnnouncedChannels(long inputs, long outputs) noexcept;
     std::pair<long, long> AnnouncedChannels() const noexcept;
     bool SetActiveChannels(const ChannelMask& inputs, const ChannelMask& outputs,
-                           std::uint32_t planarFrames = 0) noexcept;
+                           std::uint32_t planarFrames = 0, bool timedInputs = false) noexcept;
     bool SupportsPlanes() const noexcept;
     std::uint32_t PlaneFrames() const noexcept { return planeFrames_; }
     float* Plane(bool input, unsigned index, unsigned slot) const noexcept;
@@ -171,8 +172,8 @@ public:
     bool WriteClientOutputMeasured(const float* interleaved, std::uint32_t frames,
         std::uint64_t callbackTicks, std::uint64_t copyTicks, std::uint64_t publishQpc) noexcept;
     std::uint32_t ReadClientOutput(float* interleaved, std::uint32_t frames) noexcept;
-    bool WriteEngineInput(const float* interleaved, std::uint32_t frames) noexcept;
-    std::uint32_t ReadClientInput(float* interleaved, std::uint32_t frames) noexcept;
+    bool WriteEngineInput(const float* interleaved, std::uint32_t frames, const AudioBlockTime* time = nullptr) noexcept;
+    std::uint32_t ReadClientInput(float* interleaved, std::uint32_t frames, AudioBlockTime* time = nullptr) noexcept;
     bool SignalClient() noexcept;
     std::uint64_t ClientOutputOverruns() const noexcept;
     std::uint64_t ClientInputUnderruns() const noexcept;
@@ -191,15 +192,16 @@ public:
 private:
     struct Shared;
     struct Audio;
+    struct TimedAudio;
     AudioClientMapping(HANDLE mapping, HANDLE eventHandle, Shared* shared, bool engineOwner) noexcept;
     static std::unique_ptr<AudioClientMapping> Open(bool create, std::uint32_t driverId,
         std::uint32_t processId, std::uint32_t sampleRate, std::uint32_t blockFrames);
     std::uint32_t Available(volatile LONG64* write, volatile LONG64* read) const noexcept;
     bool Write(const float* src, std::uint32_t frames, volatile LONG64* write,
-        volatile LONG64* read, float* ring, volatile LONG64* overruns, std::uint32_t stride) noexcept;
+        volatile LONG64* read, float* ring, volatile LONG64* overruns, std::uint32_t stride, const AudioBlockTime* time = nullptr) noexcept;
     std::uint32_t Read(float* dst, std::uint32_t frames, volatile LONG64* read,
         volatile LONG64* write, const float* ring, volatile LONG64* underruns,
-        std::uint32_t stride) noexcept;
+        std::uint32_t stride, AudioBlockTime* time = nullptr) noexcept;
 
     // Engine-local, reset with the mapping. Never change the shared v10 layout.
     std::array<std::atomic<std::uint64_t>, static_cast<unsigned>(SyncResult::Count)> syncCounts_{};
@@ -217,6 +219,7 @@ private:
     HANDLE audioMapping_ = nullptr;
     std::uint32_t planeFrames_ = 0;
     Audio* audio_ = nullptr;
+    AudioBlockTime* inputTimes_ = nullptr;
     std::array<std::int16_t, kChannelCount> inputSlots_{};
     std::array<std::int16_t, kChannelCount> outputSlots_{};
     bool engineOwner_ = false;

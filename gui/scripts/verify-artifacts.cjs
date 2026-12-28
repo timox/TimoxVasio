@@ -19,6 +19,9 @@ function verify(root, packaged = false) {
         require('./release-metadata.cjs').checkEngine(root, lock);
         require('./release-metadata.cjs').checkPwar(root, lock);
     }
+    const link = lock.artifacts.find(item => item.component === 'link-audio');
+    if (lock.release && (link?.path !== 'artifacts/backend/TimoxLinkClient.exe' ||
+        link.revision !== lock.release.engine.revision)) throw new Error('Missing or incompatible Link Audio client');
     const moduleInfo = lock.release?.midiModule;
     const midi = lock.artifacts.find(item => item.component === 'midi');
     if (lock.release && (!moduleInfo?.optional || moduleInfo.defaultSelected !== false || moduleInfo.protocol !== 1 ||
@@ -26,7 +29,7 @@ function verify(root, packaged = false) {
         moduleInfo.revision !== lock.release.engine.revision || midi?.revision !== moduleInfo.revision ||
         midi.path !== optionalRuntime[0] || moduleInfo.executable !== path.basename(midi.path)))
         throw new Error('Missing or incompatible optional MIDI module');
-    for (const name of [...required, ...(lock.release ? optionalRuntime : [])]) {
+    for (const name of [...required, ...(lock.release ? [...optionalRuntime, link.path] : [])]) {
         const item = lock.artifacts.find(entry => entry.path === name);
         if (!item?.revision || !/^[a-f0-9]{64}$/.test(item.sha256 || '')) throw new Error(`Unpinned artifact: ${name}`);
         const file = path.join(root, name);

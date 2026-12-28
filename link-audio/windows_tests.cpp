@@ -39,6 +39,31 @@ int main() try {
         try {windowsCommand(command);} catch(const std::exception&){rejected=true;}
         CHECK(rejected);
     }
+    {
+        using Mapping=AudioClientMapping;
+        const auto pid=GetCurrentProcessId();
+        auto client=Mapping::CreateClient(1,pid,48000,240);
+        Mapping::ChannelMask stereo{};
+        stereo[0]=3;
+        CHECK(client && client->SetActiveChannels(stereo,stereo,0,true));
+        auto engine=Mapping::OpenEngine(1,pid,48000);
+        CHECK(engine && engine->AckAudioGeneration(48000,240));
+        std::array<float,480> pcm{};
+        CHECK(!engine->WriteEngineInput(pcm.data(),240));
+        // Queue pairs, skip the first and cross a non-aligned ring boundary.
+        for(unsigned i=0;i<Mapping::kRingCapacityFrames+480;i+=480){
+            for(unsigned pos:{i,i+240}){
+                const AudioBlockTime stamp{pos,1000000000LL+pos,7,0,AudioTimebaseSource::Asio};
+                pcm.fill(float(pos));
+                CHECK(engine->WriteEngineInput(pcm.data(),240,&stamp));
+            }
+            AudioBlockTime read{};
+            CHECK(client->ReadClientInput(pcm.data(),240)==240);
+            CHECK(client->ReadClientInput(pcm.data(),240,&read)==240);
+            CHECK(read.position==i+240 && read.hostNs==1000000000LL+i+240);
+            CHECK(pcm.front()==float(read.position) && pcm.back()==pcm.front());
+        }
+    }
     Event ready;
     HANDLE changed=AudioClientMapping::CreateEngineChangeEvent();CHECK(changed);
     struct Close {HANDLE h;~Close(){CloseHandle(h);}} close{changed};

@@ -17,7 +17,7 @@ struct MixxxLinkPeer {
 
     MixxxLinkPeer(const std::string& id, double bpm, bool network,
                   const std::shared_ptr<std::atomic<bool>>& activity)
-        : session(bpm, false, activity, "Mixxx via TimoxVasio"), port(id), discover(network) {}
+        : session(bpm, false, activity), port(id), discover(network) {}
 
     void receive(std::uint32_t word, std::int64_t now) {
         // MIDI 1.0 CC, channel 15. Even a reflected feedback frame (16,

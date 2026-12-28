@@ -22,7 +22,7 @@ file(MAKE_DIRECTORY "${work}" "${DEST}")
 # engine/driver binaries alongside the client SDK.
 execute_process(COMMAND git archive --format=tar "--output=${work}/sources.tar" "${revision}"
     LICENSE sdk/client examples/sdk-console examples/sdk-proof vendor/nlohmann vendor/cpp-httplib
-    include/audio_transport.h include/windows_midi_services_backend.h include/midi_backend.h
+    include/audio_block_time.h include/audio_transport.h include/windows_midi_services_backend.h include/midi_backend.h
     include/midi_startup.h include/midi_service.h include/midi_virtual_shutdown.h
     src/audio_transport.cpp src/audio_transport_layout.h src/audio_transport_names.h
     src/driver_version.h src/windows_midi_services_backend.cpp cmake/WindowsMidiServices.cmake

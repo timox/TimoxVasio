@@ -23,10 +23,10 @@ const components = [
         version: () => found(read('src/driver_version.h'), /TIMOX_PRODUCT_VERSION_STRING "([^"\\]+)/),
         paths: ['cmake/CMakeLists_VASIO_Drivers.txt', 'src/driver_version.h', 'src/driver_version.rc', 'src/vasio_com_driver.h',
             'src/vasio_driver.cpp', 'src/vasio_driver.def', 'src/vasio_driver_factory.cpp', 'src/audio_transport.cpp',
-            'src/audio_transport_status_reader.cpp', 'src/audio_transport_layout.h', 'src/audio_transport_names.h', 'include/audio_transport.h', 'asiosdk/common'] },
+            'src/audio_transport_status_reader.cpp', 'src/audio_transport_layout.h', 'src/audio_transport_names.h', 'include/audio_block_time.h', 'include/audio_transport.h', 'asiosdk/common'] },
     { id: 'sdk_windows', label: 'SDK pour Windows', asset: /^TimoxVasio-SDK-(.+)-win-x64\.zip$/, version: sdkVersion,
         paths: ['sdk/client', 'examples/sdk-console', 'examples/sdk-proof', 'vendor/nlohmann', 'vendor/cpp-httplib', 'api',
-            'include/audio_transport.h', 'include/windows_midi_services_backend.h', 'include/midi_backend.h', 'include/midi_startup.h',
+            'include/audio_block_time.h', 'include/audio_transport.h', 'include/windows_midi_services_backend.h', 'include/midi_backend.h', 'include/midi_startup.h',
             'include/midi_service.h', 'include/midi_virtual_shutdown.h', 'src/audio_transport.cpp', 'src/audio_transport_layout.h',
             'src/audio_transport_names.h', 'src/driver_version.h', 'src/windows_midi_services_backend.cpp', 'cmake/WindowsMidiServices.cmake',
             'scripts/package-client-sdk.cmake', ':!*.md'] },
@@ -36,12 +36,12 @@ const components = [
         version: () => found(read('pwar/cmake/PwarVersion.cmake'), /PWAR_VERSION "([^"]+)"/), paths: ['pwar', ':!*.md'] },
     { id: 'link_windows', label: 'Link Audio pour Windows', asset: /^Timox-Link-(.+)-win-x64\.zip$/,
         version: () => read('link-audio/VERSION').trim(),
-        paths: ['link-audio', 'cmake/MidiLink.cmake', 'vendor/nlohmann', 'include/audio_transport.h',
-            'include/realtime_callback_slot.h', 'include/physical_asio_host.h', 'include/audio_clock_host.h', 'include/asio_tail.h',
+        paths: ['link-audio', 'src/drift_resampler.h', 'src/drift_resampler.cpp', 'cmake/MidiLink.cmake', 'vendor/nlohmann', 'include/audio_block_time.h', 'include/audio_transport.h',
+            'include/audio_timebase.h', 'src/audio_timebase.cpp', 'include/clock_input_probe.h', 'include/realtime_callback_slot.h', 'include/physical_asio_host.h', 'include/audio_clock_host.h', 'include/asio_tail.h',
             'src/audio_transport.cpp', 'src/audio_transport_layout.h', 'src/audio_transport_names.h', 'src/driver_version.h', ':!*.md'] },
     { id: 'link_linux', label: 'Link Audio pour Linux (Debian, Ubuntu)', asset: /^timox-link_(.+)_amd64\.deb$/,
         version: () => read('link-audio/VERSION').trim(), older: olderDebian,
-        paths: ['link-audio', 'cmake/MidiLink.cmake', 'vendor/nlohmann', ':!*.md'] }
+        paths: ['link-audio', 'src/drift_resampler.h', 'src/drift_resampler.cpp', 'cmake/MidiLink.cmake', 'vendor/nlohmann', ':!*.md'] }
 ];
 
 // source: version in this branch. published: version available for reuse, or null. changed: sources differ since that version.

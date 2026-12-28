@@ -41,6 +41,12 @@ contextBridge.exposeInMainWorld('vasio', {
     getMidiGroups: () => ipcRenderer.invoke('midi:groups'),
     saveMidiGroups: names => ipcRenderer.invoke('midi:save-groups', names),
     setMidiStream: settings => ipcRenderer.invoke('midi:stream', settings),
+    linkAudio: command => ipcRenderer.invoke('link-audio:command', command),
+    onLinkAudio: callback => {
+        const listener = (_event, state) => callback(state);
+        ipcRenderer.on('link-audio:state', listener);
+        return () => ipcRenderer.removeListener('link-audio:state', listener);
+    },
     getLink: () => ipcRenderer.invoke('link:get'),
     setLink: value => ipcRenderer.invoke('link:set', value),
     getMidi: () => ipcRenderer.invoke('midi:get-state'),

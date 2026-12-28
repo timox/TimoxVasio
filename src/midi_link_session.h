@@ -2,7 +2,7 @@
 
 #include "midi_link_transport.h"
 
-#include <ableton/LinkAudio.hpp>
+#include <ableton/Link.hpp>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -21,28 +21,24 @@ struct MidiLinkBridge {
 
 // One SDK participant. The engine clocks share one and a delegated deck owns another.
 struct MidiLinkSession {
-    MidiLinkSession(double bpm, bool discoverPeers, const std::shared_ptr<std::atomic<bool>>& activity,
-                    const char* name = "TimoxVasio")
-        : link(bpm, name) {
+    MidiLinkSession(double bpm, bool discoverPeers, const std::shared_ptr<std::atomic<bool>>& activity)
+        : link(bpm) {
         if (activity) {
             // Link owns the callback thread. Only mark the existing MIDI stream
             // dirty here, leaving notification and sampling to ClockThread.
             const auto changed = [activity](auto) { activity->store(true, std::memory_order_relaxed); };
-            link.setChannelsChangedCallback([activity] { activity->store(true, std::memory_order_relaxed); });
             link.setNumPeersCallback(changed);
             link.setTempoCallback(changed);
             link.setStartStopCallback(changed);
         }
-        // Discover Link Audio announcements on this participant. No sources or sinks.
-        link.enableLinkAudio(true);
         link.enable(discoverPeers);
     }
     // isPlaying() announces a future Start as soon as it is committed.
-    static bool startPending(const ableton::LinkAudio::SessionState& state, std::chrono::microseconds now) {
+    static bool startPending(const ableton::Link::SessionState& state, std::chrono::microseconds now) {
         return state.isPlaying() && now < state.timeForIsPlaying();
     }
 
-    ableton::LinkAudio link;
+    ableton::Link link;
     std::atomic<long long> beatUs{-1};
     std::atomic<int> bpmMessage{0};
 

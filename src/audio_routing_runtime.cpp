@@ -1,4 +1,5 @@
 #include "audio_routing_runtime.h"
+#include "audio_timebase.h"
 #include "asio_sync_budget.h"
 #include "wasapi_master.h"
 #include "spsc_audio_ring.h"
@@ -803,7 +804,7 @@ void AudioRoutingRuntime::Process(const float* const* physicalInputs, float* con
                     source[frame];
             }
         }
-        if (currentGeneration) mapping.WriteEngineInput(input, frames);
+        if (currentGeneration) mapping.WriteEngineInput(input, frames, &AudioTimebase::block);
         mapping.SignalClient();
     }
 

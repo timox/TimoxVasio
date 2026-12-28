@@ -1,10 +1,19 @@
 # Client Link Audio Windows pour TimoxVasio
 
-`TimoxLinkClient.exe` est un client séparé du moteur. Il utilise le même composant
-`LinkPorts` que le compagnon intégré, sans dépendre du module MIDI ni de Windows
+`TimoxLinkClient.exe` est un client séparé du moteur. Le Setup le lance aussi
+depuis la vue Link Audio, sans dépendre du module MIDI ni de Windows
 MIDI Services. Il nécessite le moteur TimoxVasio démarré à **48 kHz** (pilote 1).
 Le ZIP x64 contient les licences, la version et le reçu `SOURCE.txt` ; aucune
 installation de pilote n'est effectuée. Extraire le ZIP dans un dossier.
+
+Utiliser le moteur fourni avec cette version. Le client demande des blocs
+horodatés au moteur. Les anciens moteurs ne prennent pas en charge cette extension.
+La commande `status` expose `clockRateHz`, `clockDriftPpm` et `clockSpanSeconds`.
+Tant que la durée de mesure est nulle, la fréquence affichée est nominale.
+La réception tient compte du prochain cycle et des trames de sortie en attente.
+Le décalage d’écoute reste fixe en millisecondes et inclut le délai du filtre de 1 ms.
+Le débit reçu est ajusté à l’horloge du moteur avec une limite de ±2 000 ppm.
+La commande `status` expose cette correction dans `subscribe.correctionPpm`.
 
 ## Utilisation
 
@@ -48,7 +57,7 @@ unpublish
 stop
 ```
 
-`stop`, Ctrl+C ou Ctrl+Z libère le client. Un terminal Windows interactif est
+`stop`, Ctrl+C ou Ctrl+Z libère le client. En utilisation manuelle, un terminal interactif est
 requis ; les entrées/sorties redirigées sont refusées. `status` est un instantané
 explicitement demandé ; après un défaut SDK, un événement affiche l'erreur
 `audio.error`, puis le client s'arrête. Les changements de pairs et de canaux

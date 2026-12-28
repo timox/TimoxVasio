@@ -437,6 +437,13 @@ ipcMain.handle('midi:stream', async (_event, settings) => {
     setMidiStream(settings);
     if (midiStream.map || midiStream.trace) await getApiClient();
 });
+const linkAudio = require('./link-audio').createLinkAudio(
+    path.join(isDev ? devEngineDirectory : path.join(process.resourcesPath, 'backend'), 'TimoxLinkClient.exe'),
+    state => notifyWindow('link-audio:state', state));
+ipcMain.handle('link-audio:command', (_event, command) => {
+    if (command.op !== 'status') remoteAccess.requireHost();
+    return linkAudio.request(command);
+});
 ipcMain.handle('link:get', async () => (await getApiClient()).getLink());
 ipcMain.handle('link:set', (_event, value) => {
     remoteAccess.requireHost();
@@ -648,6 +655,7 @@ app.on('before-quit', event => {
     }
     remoteAccess.stop();
     if (apiClient) apiClient.close();
+    linkAudio.dispose();
     if (engineProcess) releaseEngine(engineProcess);
     if (ssl12Process) ssl12Process.kill();
 });

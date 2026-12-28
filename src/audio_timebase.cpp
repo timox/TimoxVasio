@@ -39,9 +39,11 @@ void AudioTimebase::End() noexcept {
 }
 
 void AudioTimebase::Publish(std::uint64_t framePosition, std::int64_t hostNs) noexcept {
+    block = {framePosition, hostNs, generation_.load(std::memory_order_relaxed), 0,
+        static_cast<AudioTimebaseSource>(source_.load(std::memory_order_relaxed))};
     const auto head = head_.load(std::memory_order_relaxed);
     if (head - tail_.load(std::memory_order_acquire) >= kRingSize) return;  // consumer behind: drop
-    ring_[head % kRingSize] = {framePosition, hostNs, generation_.load(std::memory_order_relaxed)};
+    ring_[head % kRingSize] = {framePosition, hostNs, block.generation};
     head_.store(head + 1, std::memory_order_release);
 }
 

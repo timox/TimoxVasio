@@ -1,0 +1,32 @@
+import React, { useEffect, useState } from 'react';
+import { engineClient } from './engine-client';
+import LinkAudio from './LinkAudio';
+import './LinkSession.css';
+
+export default function LinkAudioWorkspace({ api = engineClient, canEdit, ...routing }) {
+    const [link, setLink] = useState(null);
+    const [error, setError] = useState('');
+    const [busy, setBusy] = useState(false);
+    useEffect(() => {
+        const unsubscribe = api.onLinkAudio(setLink);
+        api.linkAudio({ op: 'status' }).catch(e => setError(e.message));
+        return unsubscribe;
+    }, [api]);
+
+    async function send(command) {
+        setBusy(true);
+        setError('');
+        try { await api.linkAudio(command); }
+        catch (e) { setError(e.message); }
+        finally { setBusy(false); }
+    }
+
+    return <main className="main-content"><section className="section link-workspace link-session">
+        <div className="workspace-heading"><h2>Link Audio</h2>
+            <button disabled={busy} onClick={() => send({ op: 'status' })}>Refresh status</button>
+        </div>
+        <p>Send and receive stereo audio at the engine rate. Session tempo and Start/Stop do not control playback.</p>
+        {(error || link?.error) && <p role="alert">{error || link.error}</p>}
+        {link && <LinkAudio link={link} {...routing} disabled={busy || !canEdit} send={send} />}
+    </section></main>;
+}

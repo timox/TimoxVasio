@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import LinkAudio from './LinkAudio';
 import { TapTempo } from 'tempo-tap';
 import { engineClient } from './engine-client';
 import LinkSession, { useLinkSession } from './LinkSession';
@@ -106,7 +105,7 @@ function MixxxConnection({ Modal, api, peer, onChange, disabled, moduleState }) 
     </fieldset>;
 }
 
-export default function LinkWorkspace({ sendOnly = false, engine, groups, routes, focus, traktorClients, canEdit, Modal, moduleState, onOverview, api = engineClient }) {
+export default function LinkWorkspace({ traktorClients, canEdit, Modal, moduleState, onOverview, api = engineClient }) {
     const [link, setLink] = useState(null);
     const [error, setError] = useState('');
     const [readError, setReadError] = useState('');
@@ -116,7 +115,7 @@ export default function LinkWorkspace({ sendOnly = false, engine, groups, routes
     const [tapping, setTapping] = useState(false);
     const taps = useRef({ ...TapTempo, timeContainer: [] });
     const timer = useRef();
-    const session = useLinkSession(null, link, !link, !sendOnly);
+    const session = useLinkSession(null, link, !link, true);
     const waiting = link?.startInMs != null;
     const enabled = link?.standalone && !link.publisher && canEdit;
     useEffect(() => {
@@ -126,14 +125,10 @@ export default function LinkWorkspace({ sendOnly = false, engine, groups, routes
         return () => clearTimeout(timer.current);
     }, [enabled]);
 
-    // The sender reads a snapshot on entry or explicit refresh. It never samples phase.
-    const [reading, setReading] = useState(false);
-    const pauseSampling = !sendOnly && busy;
     // Phase is sampled from the SDK only while this view is mounted. A write
     // invalidates any older read. Never extrapolate a beat from a UI timer.
     useEffect(() => {
-        if (pauseSampling) return;
-        if (sendOnly) setReading(true);
+        if (busy) return;
         let cancelled = false, timeout;
         const read = async () => {
             try {
@@ -141,21 +136,19 @@ export default function LinkWorkspace({ sendOnly = false, engine, groups, routes
                 if (cancelled) return;
                 setReadError('');
                 setLink(state);
-                if (!sendOnly && state.enabled) timeout = setTimeout(read, 80);
+                if (state.enabled) timeout = setTimeout(read, 80);
             } catch (e) {
                 if (!cancelled) { setLink(null); setReadError(e.message); }
-            } finally {
-                if (sendOnly && !cancelled) setReading(false);
             }
         };
         read();
         return () => { cancelled = true; clearTimeout(timeout); };
-    }, [api, pauseSampling, moduleState, refresh, sendOnly]);
+    }, [api, busy, moduleState, refresh]);
 
     async function send(change) {
         setBusy(true);
         setError('');
-        try { setLink(await api.setLink(change)); setDraft(''); if (!sendOnly) requestRefresh(); }
+        try { setLink(await api.setLink(change)); setDraft(''); requestRefresh(); }
         catch (e) { setError(e.message); }
         finally { setBusy(false); }
     }
@@ -169,20 +162,6 @@ export default function LinkWorkspace({ sendOnly = false, engine, groups, routes
         if (bpm >= 20 && bpm <= 300) send({ bpm });
         else { taps.current.clear(); setError('Tap between 20 and 300 BPM.'); }
     }
-
-    if (sendOnly) return <main className="main-content"><section className="section link-workspace link-session">
-        <div className="workspace-heading"><h2>Link Audio</h2>
-            <button disabled={busy || reading} onClick={requestRefresh}>Refresh status</button>
-        </div>
-        <p>Send engine inputs at their original speed. Session tempo and Start/Stop do not control the audio.</p>
-        {readError && <p role="alert">{readError}</p>}
-        {error && <p role="alert">{error}</p>}
-        {moduleState !== 'running' ? <p>Start the MIDI module to use its Link Audio ports.</p> :
-            !link ? null : !link.standalone ? <button disabled={busy || reading || !canEdit}
-                onClick={() => send({ standalone: true })}>Enable standalone Link</button> :
-                <LinkAudio sendOnly link={link} engine={engine} groups={groups} routes={routes} focus={focus}
-                    disabled={busy || reading || !canEdit} send={send} />}
-    </section></main>;
 
     return <main className="main-content"><section className="section link-workspace">
         <div className="workspace-heading"><h2>Ableton Link</h2>
@@ -218,8 +197,6 @@ export default function LinkWorkspace({ sendOnly = false, engine, groups, routes
             {[0, 1, 2, 3].map(beat => <div key={beat} data-current={beat === Math.floor(link?.phase)}>
                 {beat + 1}<progress max="1" value={Math.min(1, Math.max(0, (link?.phase ?? 0) - beat))} /></div>)}
         </div>
-        <LinkAudio link={link} engine={engine} groups={groups} routes={routes} focus={focus}
-            disabled={busy || !canEdit} send={send} />
         <LinkSession traktorClients={traktorClients} session={session} storage={window.localStorage} Modal={Modal} onOverview={onOverview}>
             {canEdit && api.getMidi && api.replaceMidiConfiguration &&
                 <MixxxConnection Modal={Modal} key={moduleState + (link?.mixxxPeer?.port || '')} api={api} peer={link?.mixxxPeer}

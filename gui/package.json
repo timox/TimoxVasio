@@ -1,6 +1,6 @@
 {
   "name": "timox-vasio",
-  "version": "1.18.13-alpha.1",
+  "version": "1.18.13",
   "description": "TimoxVasio audio control",
   "main": "electron/main.js",
   "homepage": "./",
@@ -74,6 +74,7 @@
         "to": "backend",
         "filter": [
           "TimoxVirtualAsioEngine.exe",
+          "TimoxLinkClient.exe",
           "engine-build.json",
           "pwar-build.json"
         ]

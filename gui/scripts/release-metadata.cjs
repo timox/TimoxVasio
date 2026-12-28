@@ -14,8 +14,8 @@ function checkSource(root, lock) {
         throw new Error('Release metadata must match the GUI candidate version/channel');
     if (lock.requiredApiVersion !== '2.0' || release.engine.apiVersion !== lock.requiredApiVersion)
         throw new Error('Release API version mismatch');
-    if (release.driver.version !== '1.2.10' || release.driver.bundled !== true)
-        throw new Error('The preview candidate requires the bundled 1.2.10 driver');
+    if (release.driver.version !== '1.2.11' || release.driver.bundled !== true)
+        throw new Error('The preview candidate requires the bundled 1.2.11 driver');
     const driver = lock.artifacts.find(entry => entry.path === 'artifacts/driver/TimoxVasio.dll');
     if (!driver || driver.sha256 !== release.driver.sha256 || hash(path.join(root, driver.path)) !== driver.sha256)
         throw new Error('Preview driver is missing or does not match its pinned SHA-256');
@@ -77,6 +77,7 @@ function assertPackageSourcesCommitted(root) {
         'artifacts/backend/TimoxVirtualAsioEngine.exe',
         'artifacts/backend/TimoxSsl12Module.exe',
         'artifacts/backend/TimoxMidiModule.exe',
+        'artifacts/backend/TimoxLinkClient.exe',
         'artifacts/backend/PwarAsioClient.exe',
         'artifacts/backend/engine-build.json',
         'artifacts/backend/pwar-build.json'

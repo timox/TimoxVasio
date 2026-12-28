@@ -12,7 +12,7 @@ timox-link \- transmettre et recevoir du son Link Audio avec PipeWire
 .br
 .BI "timox-link " INSTANCE " status"
 .br
-.BI "timox-link " INSTANCE " publish " NOM " " CANAUX " --share-session"
+.BI "timox-link " INSTANCE " publish " NOM " " CANAUX " --share-session [--pts]"
 .br
 .BI "timox-link " INSTANCE " subscribe " ID " " CANAUX " " DECALAGE_MS
 .br
@@ -106,10 +106,15 @@ Afficher un instantané JSON de l'état local : pairs, annonces, branches
 audio, état PipeWire, activité, erreurs et compteurs.
 Cette demande ne crée ni abonnement ni routage.
 .TP
-.BI "publish " NOM " " CANAUX " --share-session"
+.BI "publish " NOM " " CANAUX " --share-session [--pts]"
 Créer l'entrée PipeWire du flux à publier. L'option
 .B --share-session
 est obligatoire : tous les abonnés de la session pourront recevoir cet audio.
+Par défaut, le relais date le tampon avec son cycle PipeWire et le délai du graphe.
+L'option
+.B --pts
+exige un SPA_META_Header.pts strictement croissant en nanosecondes sur
+l'horloge monotone de PipeWire. Un mixage peut perdre cette information.
 .TP
 .BI "subscribe " ID " " CANAUX " " DECALAGE_MS
 Créer la sortie PipeWire d'un canal distant effectivement annoncé.
@@ -298,8 +303,9 @@ Commande refusée par le relais ; la réponse JSON contient
 .BR failure .
 .SH LIMITES
 Une publication et un abonnement par instance. Blocs de 4096 trames maximum.
-La file de réception est bornée à 128 blocs. Pas de compensation continue
-de dérive qualifiée ni de garantie de latence physique.
+La file de réception est bornée à 128 blocs. Le récepteur ajuste le débit du son reçu au pilote PipeWire dans une limite
+de 2 000 ppm dans chaque sens. Le décalage demandé inclut le délai
+du filtre de 1 ms. La latence physique reste à mesurer.
 Noms et identifiants ne sont pas authentifiés : utiliser un réseau de confiance.
 .SH VOIR AUSSI
 .BR pw-link (1),

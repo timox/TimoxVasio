@@ -72,4 +72,11 @@ struct alignas(64) AudioClientMapping::Audio {
     alignas(64) float engineToClient[kRingCapacityFrames * kChannelCount];
 };
 
+// Opt-in extension. Existing v10 control, planar and interleaved layouts
+// retain their exact size and offsets. Older engines reject the larger size.
+struct AudioClientMapping::TimedAudio {
+    Audio pcm;
+    AudioBlockTime inputs[kRingCapacityFrames];
+};
+
 static_assert(sizeof(void*) == 8, "v10 transport requires x64");
