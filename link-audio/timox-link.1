@@ -1,0 +1,312 @@
+.TH TIMOX-LINK 1 "28 décembre 2026" "Timox Link Audio" "Commandes utilisateur"
+.SH NOM
+timox-link \- transmettre et recevoir du son Link Audio avec PipeWire
+.SH SYNOPSIS
+.B timox-link --help
+.br
+.BI "timox-link " INSTANCE " start " NOM
+.br
+.BI "timox-link " INSTANCE " name " NOM
+.br
+.BI "timox-link " INSTANCE " list"
+.br
+.BI "timox-link " INSTANCE " status"
+.br
+.BI "timox-link " INSTANCE " publish " NOM " " CANAUX " --share-session"
+.br
+.BI "timox-link " INSTANCE " subscribe " ID " " CANAUX " " DECALAGE_MS
+.br
+.BI "timox-link " INSTANCE " unpublish"
+.br
+.BI "timox-link " INSTANCE " unsubscribe"
+.br
+.BI "timox-link " INSTANCE " stop"
+.SH DESCRIPTION
+.B timox-link
+est un relais audio entre la session PipeWire de l'utilisateur et les
+participants Ableton Link Audio du réseau local. Il émet et reçoit du son ;
+il ne synchronise ni le tempo, ni la grille, ni le démarrage des applications.
+Le protocole Link Audio est distinct de PWAR : les deux transports ne sont
+pas interopérables.
+.PP
+Le relais crée des ports PipeWire à relier explicitement. Il ne câble aucune
+application ou enceinte et ne modifie ni la fréquence ni le quantum du serveur.
+Une instance peut avoir une publication et un abonnement indépendants.
+.PP
+Format actuel : 48 kHz, un ou deux canaux, F32 local et PCM16 sur le réseau.
+Link Audio 5 bêta est expérimental.
+.SH DEMARRAGE RAPIDE
+Exécuter le relais comme l'utilisateur qui possède la session PipeWire,
+.B sans sudo
+:
+.PP
+.nf
+timox-link linux start Linux
+.fi
+.PP
+Ce terminal reste occupé par le relais et affiche des événements JSON.
+Ouvrir un autre terminal pour les commandes de contrôle :
+.PP
+.nf
+timox-link linux list
+timox-link linux publish "Mix Linux" 2 --share-session
+.fi
+.PP
+Relier ensuite la sortie de l'application aux entrées du relais dans le
+gestionnaire de graphe PipeWire. La publication seule ne transmet pas le son
+d'une application qui n'est pas reliée.
+.SH ARGUMENTS
+.TP
+.I INSTANCE
+Identifiant local de 1 à 24 lettres ASCII, chiffres ou tirets.
+Il sélectionne le relais à contrôler et fait partie du nom des ports PipeWire.
+Toutes les commandes d'une même instance utilisent le même identifiant.
+.TP
+.I NOM
+Nom du participant avec
+.BR start / name ,
+ou nom du flux avec
+.BR publish .
+De 1 à 256 octets, sans caractère nul. Mettre les noms contenant des espaces
+entre guillemets. Un nom ne constitue pas une identité authentifiée.
+.TP
+.I ID
+Identifiant opaque du canal distant, relevé dans la sortie de
+.BR list .
+Ne pas le remplacer par le nom du flux ou du participant. Aucun canal n'est
+sélectionné automatiquement.
+.TP
+.I CANAUX
+.B 1
+pour mono ou
+.B 2
+pour stéréo. L'abonnement doit correspondre au format du canal distant.
+.TP
+.I DECALAGE_MS
+Marge de rendu obligatoire, de 1 à 500 millisecondes.
+.B 80
+est une valeur d'essai, pas une latence mesurée ni une valeur universelle.
+.SH COMMANDES
+.TP
+.BI "start " NOM
+Rejoindre Link et attendre les commandes au premier plan. Aucune publication,
+aucun abonnement et aucun démarrage de lecture ne sont créés implicitement.
+Ctrl+C ou SIGTERM arrête cette instance.
+.TP
+.BI "name " NOM
+Changer le nom annoncé du participant local.
+.TP
+.B list
+Afficher un instantané JSON des participants qui annoncent des canaux audio,
+avec les noms et identifiants des canaux, groupés par identifiant de pair.
+Un participant de tempo seul peut être présent sans annoncer d'audio.
+.TP
+.B status
+Afficher un instantané JSON de l'état local : pairs, annonces, branches
+audio, état PipeWire, activité, erreurs et compteurs.
+Cette demande ne crée ni abonnement ni routage.
+.TP
+.BI "publish " NOM " " CANAUX " --share-session"
+Créer l'entrée PipeWire du flux à publier. L'option
+.B --share-session
+est obligatoire : tous les abonnés de la session pourront recevoir cet audio.
+.TP
+.BI "subscribe " ID " " CANAUX " " DECALAGE_MS
+Créer la sortie PipeWire d'un canal distant effectivement annoncé.
+Le format est contrôlé à la réception du premier bloc.
+.TP
+.B unpublish
+Retirer la publication locale et son entrée PipeWire.
+.TP
+.B unsubscribe
+Retirer l'abonnement et sa sortie PipeWire.
+.TP
+.B stop
+Terminer le relais et libérer ses branches. Les commandes suivantes
+échouent tant qu'aucune nouvelle instance n'a été démarrée.
+.SH ROUTAGE PIPEWIRE
+Lister les ports réels avant de les relier :
+.PP
+.nf
+wpctl status
+pw-link -o
+pw-link -i
+.fi
+.PP
+Pour une instance appelée
+.B linux
+:
+.TP
+.B timox-linux-send:input_FL / input_FR
+Entrées stéréo à relier aux sorties de l'application dont on veut publier
+le son.
+.TP
+.B timox-linux-receive:output_FL / output_FR
+Sorties stéréo à relier aux entrées de l'application ou du périphérique
+destinataire.
+.PP
+En mono, le port utilise
+.BR MONO .
+Avec une autre instance, remplacer
+.B linux
+dans les noms de ports. Un gestionnaire de graphe peut effectuer les mêmes
+liaisons que
+.BR pw-link .
+.SH EXEMPLES
+.SS Publier la sortie d'une application
+Dans un premier terminal :
+.PP
+.nf
+timox-link linux start Linux
+.fi
+.PP
+Dans un autre terminal, après avoir relevé les vrais ports de l'application :
+.PP
+.nf
+timox-link linux publish "Mix Linux" 2 --share-session
+pw-link application:output_FL timox-linux-send:input_FL
+pw-link application:output_FR timox-linux-send:input_FR
+.fi
+.PP
+.B application
+est un nom d'exemple à remplacer. Sur l'autre machine, relever l'identifiant
+de ce flux avec
+.B list
+puis s'y abonner.
+.SS Recevoir un flux distant
+.nf
+timox-link linux list
+timox-link linux subscribe ID 2 80
+pw-link timox-linux-receive:output_FL destination:input_FL
+pw-link timox-linux-receive:output_FR destination:input_FR
+timox-link linux status
+.fi
+.PP
+Remplacer
+.B ID
+et les ports
+.B destination
+par les valeurs observées. Vérifier niveaux et absence de boucle avant de
+relier les enceintes.
+.SS Retirer les branches et arrêter
+.nf
+timox-link linux unsubscribe
+timox-link linux unpublish
+timox-link linux stop
+.fi
+.PP
+Pour retirer uniquement un câble PipeWire, reprendre sa commande
+.B pw-link
+avec l'option
+.BR -d .
+.SH DIAGNOSTICS
+.TP
+Aucun pair ou canal visible
+Vérifier que les machines partagent un réseau local permettant le multicast
+UDP 20808 et les échanges unicast négociés par le SDK. Vérifier que le pair
+publie réellement un canal audio ; un participant Link de tempo seul ne suffit
+pas. Ne pas ouvrir globalement le pare-feu.
+.TP
+Ports présents mais aucun son
+Vérifier les câbles, gains et mutes dans le graphe. Comparer les compteurs
+de deux demandes explicites
+.B status
+pendant le signal. Une publication ou un commit réseau ne prouve pas une écoute.
+.TP
+PipeWire indisponible, notamment en SSH
+Vérifier
+.B wpctl status
+et
+.BR XDG_RUNTIME_DIR .
+Utiliser une session PAM de l'utilisateur qui possède PipeWire, pas sudo.
+Le répertoire doit appartenir à cet utilisateur et être privé.
+.TP
+Canal retiré, format incompatible ou branche en défaut
+Retirer explicitement la branche avec
+.B unsubscribe
+ou
+.B unpublish
+avant une nouvelle demande. Aucun changement de canal ni rétablissement n'est
+effectué automatiquement. Après un arrêt du serveur PipeWire, arrêter puis
+relancer explicitement le relais.
+.TP
+Réponse de contrôle indisponible
+Le résultat est inconnu après le délai de trois secondes. La commande n'est
+pas rejouée. Une vérification demandée par l'utilisateur est un nouveau
+.B status
+explicite, pas un acquittement de publication.
+.SS Compteurs
+.B frames
+compte le commit ou rendu effectif et
+.B active
+une activité récente, qui peut contenir du silence volontaire.
+.B signalBlockFrames
+compte les trames de blocs contenant au moins un échantillon non nul.
+.B receivedFrames
+compte les trames reçues avant leur mise en file.
+.PP
+Les trous sont rendus silencieux et les données périmées sont écartées.
+.B missingSequences
+compte des séquences, pas des trames ;
+.BR lateFrames ,
+.B rejectedBlocks
+et
+.B silencedFrames
+restent des compteurs distincts. Leur somme n'est pas un taux de perte réseau.
+Aucun seuil de récurrence ne déclenche ici un arrêt automatique.
+.B measuredLatencyMs
+reste nul tant qu'aucune mesure n'a été effectuée.
+.SH SERVICE UTILISATEUR
+Le paquet fournit
+.B timox-link.service
+pour l'instance
+.B linux
+nommée
+.BR Linux .
+Ne pas démarrer en même temps cette instance au premier plan.
+.PP
+.nf
+systemctl --user daemon-reload
+systemctl --user enable --now timox-link.service
+journalctl --user -fu timox-link.service
+systemctl --user disable --now timox-link.service
+.fi
+.PP
+Le paquet ne démarre pas le relais à l'installation. Le service ne redémarre
+pas automatiquement après une erreur. La persistance après déconnexion
+dépend de la configuration du gestionnaire utilisateur.
+.SH ENVIRONNEMENT
+.TP
+.B XDG_RUNTIME_DIR
+Répertoire privé de la session de l'utilisateur. Le socket de contrôle se
+trouve à
+.IR $XDG_RUNTIME_DIR/timox-link-INSTANCE .
+Après un arrêt brutal, vérifier que le processus est terminé avant toute
+suppression manuelle de son socket résiduel.
+.SH CODES DE SORTIE
+.TP
+.B 0
+Succès local de la commande, ou arrêt normal du relais. Ne prouve pas la
+réception audio par un autre participant.
+.TP
+.B 1
+Erreur locale, arguments invalides, démarrage impossible ou réponse
+indisponible.
+.TP
+.B 2
+Commande refusée par le relais ; la réponse JSON contient
+.BR failure .
+.SH LIMITES
+Une publication et un abonnement par instance. Blocs de 4096 trames maximum.
+La file de réception est bornée à 128 blocs. Pas de compensation continue
+de dérive qualifiée ni de garantie de latence physique.
+Noms et identifiants ne sont pas authentifiés : utiliser un réseau de confiance.
+.SH VOIR AUSSI
+.BR pw-link (1),
+.BR wpctl (1),
+.BR pipewire (1),
+.BR systemctl (1),
+.BR journalctl (1)
+.PP
+Documentation du paquet :
+.IR /usr/share/doc/timox-link/README.md .

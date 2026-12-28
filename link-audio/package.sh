@@ -12,6 +12,8 @@ chmod 755 "$stage"
 trap 'rm -rf "$stage"' EXIT
 install -Dm755 timox-link "$stage/usr/bin/timox-link"
 install -Dm644 timox-link.service "$stage/usr/lib/systemd/user/timox-link.service"
+install -Dm644 timox-link.1 "$stage/usr/share/man/man1/timox-link.1"
+gzip -n -9 "$stage/usr/share/man/man1/timox-link.1"
 doc=$stage/usr/share/doc/timox-link
 install -Dm644 README.md "$doc/README.md"
 cat ../LICENSE "${LINK:-/tmp/link}/LICENSE.md" "${LINK:-/tmp/link}/modules/asio-standalone/LICENSE_1_0.txt" ../vendor/nlohmann/LICENSE.MIT > "$doc/copyright"

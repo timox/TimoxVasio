@@ -87,12 +87,19 @@ jobs:
           set -eu
           sha256sum -c SHA256SUMS.txt
           apt-get update
-          apt-get install -y --no-install-recommends ./timox-link_*.deb
+          apt-get install -y --no-install-recommends ./timox-link_*.deb man-db groff-base
           dpkg-deb -x ./timox-link_*.deb extracted
           cmp extracted/usr/bin/timox-link /usr/bin/timox-link
           timox-link --help
+          man -w timox-link
+          MANPAGER=cat man timox-link > manual.txt
+          for section in SYNOPSIS COMMANDES EXEMPLES DIAGNOSTICS 'CODES DE SORTIE'; do
+            grep -F "$section" manual.txt
+          done
+          timox-link --help | grep -F 'man timox-link'
           apt-get remove -y timox-link
           test ! -e /usr/bin/timox-link
+          test ! -e /usr/share/man/man1/timox-link.1.gz
 
   windows:
     if: github.event_name == 'pull_request' || inputs.build_windows
