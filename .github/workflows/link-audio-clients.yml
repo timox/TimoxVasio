@@ -130,8 +130,7 @@ jobs:
           if ($receipt -notcontains "LinkVersion=$version" -or $receipt -notcontains "TimoxVasio=$(git rev-parse HEAD)") { throw 'Packaged provenance differs' }
           $out = Get-Item build/link-clients
           $sum = "$((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($zip))"
-          [IO.File]::WriteAllText((Join-Path $out SHA256SUMS.txt), "$sum
-")
+          [IO.File]::WriteAllText((Join-Path $out SHA256SUMS.txt), $sum + [Environment]::NewLine)
       - uses: actions/upload-artifact@v4
         with:
           name: Timox-Link-windows-${{ inputs.revision || github.event.pull_request.head.sha || github.sha }}
