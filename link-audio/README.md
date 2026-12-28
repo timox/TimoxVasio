@@ -6,6 +6,10 @@ Link 5.0b4 est bêta. Une instance rejoint la session à 120 BPM initialement, s
 
 ## Installer et lancer
 
+Après installation du paquet, `man timox-link` donne la référence structurée
+(commandes, paramètres, exemples, routage, diagnostics, compteurs et codes de
+sortie). `timox-link --help` affiche le résumé des commandes.
+
 Debian 13 amd64, PipeWire 1.4.2 et WirePlumber 0.5.8 testés sur graphe virtuel. Ubuntu non testé. Le paquet cible Debian 13. Pour construire sur cette distribution depuis la racine du dépôt, utiliser un clone propre et ces commandes.
 
 ```sh

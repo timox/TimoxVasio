@@ -258,8 +258,42 @@ struct Relay {
 int main(int argc,char** argv) try {
     std::vector<std::string> a(argv+1,argv+argc);
     if(a.empty() || a[0]=="--help"){
-        std::cout<<"timox-link INSTANCE start NAME | name NAME | status | list | stop | publish NAME 1|2 --share-session | unpublish | subscribe ID 1|2 OFFSET_MS | unsubscribe\n"
-            "Foreground JSON events. Publication exposes the selected PipeWire input to all session subscribers. Names are unauthenticated.\n";
+        std::cout<<R"(TIMOX-LINK - audio Link avec PipeWire
+
+UTILISATION
+  timox-link INSTANCE COMMANDE
+
+COMMANDES
+  start NOM                         Demarrer le relais au premier plan
+  name NOM                          Renommer le participant local
+  list                              Lister les canaux distants et leurs ID
+  status                            Afficher l'etat et les compteurs
+  publish NOM 1|2 --share-session    Publier une entree PipeWire
+  subscribe ID 1|2 DECALAGE_MS       Recevoir un canal annonce
+  unpublish                         Retirer la publication
+  unsubscribe                       Retirer l'abonnement
+  stop                              Arreter le relais
+
+ARGUMENTS
+  INSTANCE       1 a 24 lettres ASCII, chiffres ou tirets (exemple : linux)
+  NOM            1 a 256 octets ; guillemets si le nom contient des espaces
+  1|2            Mono ou stereo, au format du canal distant
+  DECALAGE_MS    1 a 500 ms, obligatoire ; 80 ms est une valeur d'essai
+
+EXEMPLE
+  timox-link linux start Linux
+  Dans un autre terminal :
+  timox-link linux publish "Mix Linux" 2 --share-session
+
+ROUTAGE
+  Relier explicitement l'application aux ports PipeWire du relais.
+  Aucun cable automatique. 48 kHz ; sans sudo, dans la session PipeWire.
+  La publication expose l'audio aux abonnes de la session.
+  Transport experimental, distinct de PWAR ; pas de synchro des applications.
+
+DOCUMENTATION COMPLETE
+  man timox-link
+)";
         return 0;
     }
     auto id=a.front();a.erase(a.begin());
