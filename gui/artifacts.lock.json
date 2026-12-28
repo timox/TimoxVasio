@@ -6,10 +6,10 @@
       "path": "artifacts/driver/TimoxVasio.dll",
       "repository": "timox/TimoxVasio",
       "component": "driver",
-      "revision": "18569040ef477985ca93707b513c20eb8cacea78",
-      "sha256": "76dae2258b5daee5cc1d85c9b024311a9d6db72cff4496fceabbe1f0bc539537",
+      "revision": "948d62f41004e8e0fa9ae7ab1f8c3b2d1249fee7",
+      "sha256": "0a4358a673ec5702c72f782f982fadc6fc1447dc96d7e22892f36d1dd268058b",
       "sourcePath": "build_driver_110/Release/TimoxVasio.dll",
-      "sizeBytes": 60416
+      "sizeBytes": 60928
     },
     {
       "path": "artifacts/backend/TimoxVirtualAsioEngine.exe",
@@ -83,10 +83,10 @@
     "status": "1.18.13-preview-not-released",
     "driver": {
       "repository": "timox/TimoxVasio",
-      "version": "1.2.10",
-      "revision": "18569040ef477985ca93707b513c20eb8cacea78",
+      "version": "1.2.11",
+      "revision": "948d62f41004e8e0fa9ae7ab1f8c3b2d1249fee7",
       "bundled": true,
-      "sha256": "76dae2258b5daee5cc1d85c9b024311a9d6db72cff4496fceabbe1f0bc539537"
+      "sha256": "0a4358a673ec5702c72f782f982fadc6fc1447dc96d7e22892f36d1dd268058b"
     },
     "engine": {
       "repository": "timox/TimoxVasio",

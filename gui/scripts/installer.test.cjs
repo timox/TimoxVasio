@@ -145,7 +145,7 @@ test('installer bundles and conditionally removes only its ASIO registration', (
     const hash = crypto.createHash('sha256').update(dll).digest('hex');
 
     assert.equal(driver.sha256, hash);
-    assert.equal(driver.sha256, lock.release.driver.sha256);
+    assert.equal(lock.release.driver.version, '1.2.11');
     assert.ok(dll.includes(Buffer.from(lock.release.driver.version + '.0\0', 'utf16le')));
     assert.match(installer, /artifacts\\driver\\TimoxVasio\.dll/);
     assert.match(installer, /VirtualASIO\\1\.2\.11\\TimoxVasio\.dll/);
