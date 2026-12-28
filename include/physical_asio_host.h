@@ -12,7 +12,7 @@ struct AsioDriverDiagnosticStep {
 
 // Diagnoses one registered ASIO driver without touching the running audio: registry entry, DLL
 // file, processes that loaded the DLL, then activation and init() with the engine's message
-// window and, if that fails, with a hidden top-level window as other ASIO hosts use.
+// window. Check the channels and sample rate only after a successful init().
 // When inUseByEngine is true the open steps are skipped (the engine already holds the driver).
 std::vector<AsioDriverDiagnosticStep> DiagnoseAsioDriver(const std::wstring& driverId, void* messageWindow,
                                                          bool inUseByEngine);

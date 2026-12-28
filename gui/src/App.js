@@ -1156,7 +1156,7 @@ function App() {
 
                 {activeView === 'configuration' && <section className="section setup-profiles setup-panel" id="setup-asio" role="tabpanel" aria-labelledby="setup-tab-asio" hidden={setupTab !== 'asio'}>
                     <h2>ASIO devices</h2>
-                    <p className="setup-description">Choose your audio interface or use a Windows sound card through the built-in WASAPI bridge.</p>
+                    <p className="setup-description">Installed ASIO drivers stay listed when their hardware is disconnected. For routing without a device, select Software clock under Clock.</p>
                     <label className="field">Selected driver<select aria-label="Physical ASIO driver" disabled={configurationLocked || !!hardwareTransfer}
                         value={wasapiClock ? 'primary-bridge' : softwareClock ? 'software' : configuration?.physicalDriverId || ''}
                         onChange={event => event.target.value === 'primary-bridge' ? openPrimaryBridge() : selectPhysicalDriver(event.target.value)}>

@@ -1,6 +1,6 @@
 #include "physical_asio_host.h"
 #include "asio_sync_budget.h"
-#include "asio_error.h"
+#include "asio_device_check.h"
 #include "asio_sample_conversion.h"
 #ifdef TIMOX_ENGINE_AUDIO_CLOCK
 #include "audio_timebase.h"
@@ -351,18 +351,14 @@ AsioDriverDiagnosticStep tryInit(AsioDriverList& drivers, int index, HWND window
         return result;
     }
     auto* driver = static_cast<IASIO*>(instance);
-    if (driver->init(window) == ASIOTrue) {
-        long inputs = 0, outputs = 0;
-        ASIOSampleRate rate = 0;
-        driver->getChannels(&inputs, &outputs);
-        driver->getSampleRate(&rate);
+    long inputs = 0, outputs = 0;
+    ASIOSampleRate rate = 0;
+    if (AsioDeviceCheck::Initialize(*driver, window, result.detail) &&
+        AsioDeviceCheck::Channels(*driver, inputs, outputs, result.detail) &&
+        AsioDeviceCheck::SampleRate(*driver, rate, result.detail)) {
         result.ok = true;
         result.detail = "accepted: " + std::to_string(inputs) + " inputs, " + std::to_string(outputs) + " outputs, " +
             std::to_string(static_cast<long>(rate)) + " Hz";
-    } else {
-        char message[128]{};
-        driver->getErrorMessage(message);
-        result.detail = std::string("refused - ") + (message[0] ? message : "no message from the driver");
     }
     drivers.asioCloseDriver(index);
     CoFreeUnusedLibrariesEx(0, 0);
@@ -406,15 +402,7 @@ std::vector<AsioDriverDiagnosticStep> DiagnoseAsioDriver(const std::wstring& dri
         steps.push_back({"Open and init()", true, "skipped: the engine is running on this driver"});
         return steps;
     }
-    const auto withEngineWindow = tryInit(drivers, index, static_cast<HWND>(messageWindow), "init() with the engine window");
-    steps.push_back(withEngineWindow);
-    if (!withEngineWindow.ok) {
-        // Other ASIO hosts pass a top-level window; a message-only window receives no broadcasts.
-        const HWND topLevel = CreateWindowExW(0, L"STATIC", L"TimoxVasio driver diagnosis", WS_OVERLAPPED, 0, 0, 0, 0,
-            nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
-        steps.push_back(tryInit(drivers, index, topLevel, "init() with a top-level window"));
-        if (topLevel) DestroyWindow(topLevel);
-    }
+    steps.push_back(tryInit(drivers, index, static_cast<HWND>(messageWindow), "init() with the engine window"));
     return steps;
 }
 
@@ -480,11 +468,8 @@ bool PhysicalAsioHost::open(const std::wstring& id, void* systemHandle,
     }
     pending->driver = static_cast<IASIO*>(instance);
     pending->hostWindow = static_cast<HWND>(systemHandle);
-    if (pending->driver->init(systemHandle) != ASIOTrue) {
-        char message[128]{};
-        pending->driver->getErrorMessage(message);
-        error = label + ": init() refused - " + (message[0] ? std::string(message) : std::string("no message from the driver")) +
-            " Check the device connection, select another driver or use Software clock for application routing.";
+    if (!AsioDeviceCheck::Initialize(*pending->driver, systemHandle, error)) {
+        error = label + ": " + error;
         return false;
     }
     pending->initialized = true;
@@ -492,29 +477,21 @@ bool PhysicalAsioHost::open(const std::wstring& id, void* systemHandle,
     // PortAudio's LoadAsioDriver uses the same capability handshake.
     pending->postOutput = pending->driver->outputReady() == ASE_OK;
 
-    ASIOError result = pending->driver->getChannels(&capabilities.inputChannels,
-                                                     &capabilities.outputChannels);
-    if (result != ASE_OK) {
-        error = "ASIO getChannels failed (code " + std::to_string(result) + ")";
+    if (!AsioDeviceCheck::Channels(*pending->driver, capabilities.inputChannels, capabilities.outputChannels, error))
         return false;
-    }
     readChannelNames(*pending->driver, capabilities.inputChannels, capabilities.outputChannels,
                      capabilities.inputChannelNames, capabilities.outputChannelNames);
     resolveKnownPhysicalChannelNames(pending->physicalDriverName, capabilities.inputChannels,
                                      capabilities.outputChannels, capabilities.outputChannelNames);
-    result = pending->driver->getBufferSize(&capabilities.minBufferFrames,
+    const ASIOError result = pending->driver->getBufferSize(&capabilities.minBufferFrames,
         &capabilities.maxBufferFrames, &capabilities.preferredBufferFrames,
         &capabilities.bufferGranularity);
     if (result != ASE_OK) {
-        error = "ASIO getBufferSize failed (code " + std::to_string(result) + ")";
+        error = DescribeAsioFailure(*pending->driver, "getBufferSize", result);
         return false;
     }
     ASIOSampleRate currentRate = 0.0;
-    result = pending->driver->getSampleRate(&currentRate);
-    if (result != ASE_OK) {
-        error = "ASIO getSampleRate failed (code " + std::to_string(result) + ")";
-        return false;
-    }
+    if (!AsioDeviceCheck::SampleRate(*pending->driver, currentRate, error)) return false;
     capabilities.currentSampleRate = currentRate;
 
     constexpr std::array<double, 15> candidates{
@@ -541,10 +518,7 @@ bool PhysicalAsioHost::setSampleRate(double sampleRate, std::string& error) {
         return false;
     }
     ASIOSampleRate current = 0.0;
-    if (session_->driver->getSampleRate(&current) != ASE_OK) {
-        error = "ASIO getSampleRate failed before setting the engine clock";
-        return false;
-    }
+    if (!AsioDeviceCheck::SampleRate(*session_->driver, current, error)) return false;
     if (current != sampleRate && session_->driver->setSampleRate(sampleRate) != ASE_OK) {
         error = "ASIO driver rejected the requested sample rate";
         return false;
@@ -560,11 +534,7 @@ bool PhysicalAsioHost::refreshCapabilities(PhysicalAsioCapabilities& capabilitie
     }
     auto& driver = *session_->driver;
     PhysicalAsioCapabilities refreshed;
-    if (driver.getChannels(&refreshed.inputChannels, &refreshed.outputChannels) != ASE_OK ||
-        refreshed.inputChannels < 0 || refreshed.outputChannels < 0) {
-        error = "ASIO getChannels failed after applying the sample rate";
-        return false;
-    }
+    if (!AsioDeviceCheck::Channels(driver, refreshed.inputChannels, refreshed.outputChannels, error)) return false;
     readChannelNames(driver, refreshed.inputChannels, refreshed.outputChannels,
                      refreshed.inputChannelNames, refreshed.outputChannelNames);
     resolveKnownPhysicalChannelNames(session_->physicalDriverName, refreshed.inputChannels,
@@ -575,10 +545,7 @@ bool PhysicalAsioHost::refreshCapabilities(PhysicalAsioCapabilities& capabilitie
         return false;
     }
     ASIOSampleRate currentRate = 0.0;
-    if (driver.getSampleRate(&currentRate) != ASE_OK || !std::isfinite(currentRate) || currentRate <= 0.0) {
-        error = "ASIO getSampleRate failed after applying the sample rate";
-        return false;
-    }
+    if (!AsioDeviceCheck::SampleRate(driver, currentRate, error)) return false;
     refreshed.currentSampleRate = currentRate;
     constexpr std::array<double, 15> candidates{
         8000.0, 11025.0, 16000.0, 22050.0, 24000.0, 32000.0, 44100.0, 48000.0,
@@ -661,10 +628,7 @@ bool PhysicalAsioHost::start(std::uint32_t bufferFrames,
     }
 
     long inputCount = 0, outputCount = 0;
-    if (session.driver->getChannels(&inputCount, &outputCount) != ASE_OK || inputCount < 0 || outputCount < 0) {
-        error = "ASIO getChannels failed while preparing buffers";
-        return false;
-    }
+    if (!AsioDeviceCheck::Channels(*session.driver, inputCount, outputCount, error)) return false;
     auto validateSelection = [&](const std::vector<std::uint32_t>& selected, long available,
                                  const char* direction) {
         std::vector<bool> seen(static_cast<std::size_t>(available), false);
@@ -736,12 +700,11 @@ bool PhysicalAsioHost::start(std::uint32_t bufferFrames,
     session.bufferFrames = bufferFrames;
     LARGE_INTEGER frequency{};
     ASIOSampleRate currentRate = 0.0;
-    if (!QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0 ||
-        session.driver->getSampleRate(&currentRate) != ASE_OK || !std::isfinite(currentRate) ||
-        currentRate <= 0.0) {
+    if (!QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0) {
         error = "Unable to initialize physical ASIO callback timing";
         return false;
     }
+    if (!AsioDeviceCheck::SampleRate(*session.driver, currentRate, error)) return false;
     session.timingFrequency = static_cast<std::uint64_t>(frequency.QuadPart);
     session.timingPeriodTicks = static_cast<std::uint64_t>(
         static_cast<long double>(session.timingFrequency) * bufferFrames / currentRate);
