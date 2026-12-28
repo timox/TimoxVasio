@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: GPL-3.0
+#include "windows_client.h"
+#include "windows_commands.h"
+#include "windows_console.h"
+#include <iostream>
+#define CHECK(x) do {if(!(x)) throw std::runtime_error(#x);} while(0)
+using timox_link::windowsCommand;
+struct Event {
+    HANDLE value=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+    Event(){CHECK(value);}
+    ~Event(){CloseHandle(value);}
+};
+int main() try {
+    CHECK(consoleUtf8(L"Studio \u00e9t\u00e9")==u8"Studio \u00e9t\u00e9");
+    CHECK(timox_link::Json({{"name",consoleUtf8(L"Studio \u00e9t\u00e9")}}).dump().size()>0);
+    ConsoleLine console;
+    for(const auto ch:std::wstring(L"statuX\bs")) CHECK(!console.character(ch));
+    CHECK(console.character(L'\r')=="status");CHECK(console.pending.empty());
+    CHECK(console.character(3)=="stop");
+    CHECK(!console.character(0xd83d));CHECK(!console.character(0xde00));
+    CHECK(!console.character(L'\b'));CHECK(console.character(L'\r')=="");
+    console.pending=std::wstring(4096,L'a');
+    bool oversized=false;
+    try {console.character(L'a');} catch(const std::exception&){oversized=true;}
+    CHECK(oversized);
+    CHECK(console.pending.empty() && console.discard);
+    CHECK(!console.character(L'x'));CHECK(!console.character(L'\r'));CHECK(!console.discard);
+    CHECK(!console.character(0xd83d));
+    bool unicode=false;
+    try {console.character(L'\r');} catch(const std::invalid_argument&){unicode=true;}
+    CHECK(unicode && console.pending.empty());
+    for(const auto ch:std::wstring(L"status")) CHECK(!console.character(ch));
+    CHECK(console.character(L'\r')=="status");
+    CHECK(windowsCommand("publish \"Mix stereo\" --share-session").at("name")=="Mix stereo");
+    CHECK(windowsCommand("subscribe 0x1234 80").at("offsetMs").is_number_unsigned());
+    for(const auto* command:{"publish Mix", "subscribe id 0", "subscribe id 501", "subscribe id -1",
+                            "subscribe id 80oops", "status extra", "status \"", "publish \"bad --share-session"}){
+        bool rejected=false;
+        try {windowsCommand(command);} catch(const std::exception&){rejected=true;}
+        CHECK(rejected);
+    }
+    Event ready;
+    HANDLE changed=AudioClientMapping::CreateEngineChangeEvent();CHECK(changed);
+    struct Close {HANDLE h;~Close(){CloseHandle(h);}} close{changed};
+    ableton::LinkAudio link(120,"CI client");
+    auto activity=std::make_shared<std::atomic<bool>>(false);
+    LinkPorts ports(link,256,activity,ready.value);
+    auto engine=AudioClientMapping::OpenEngine(1,GetCurrentProcessId(),48000);CHECK(engine);
+    CHECK(engine->SetEngineAttached(true));CHECK(engine->SignalClient());
+    const auto deadline=GetTickCount64()+5000;
+    while(engine->PublishedClientState()!=AudioClientMapping::ClientState::BuffersReady){
+        const auto now=GetTickCount64();CHECK(now<deadline);
+        CHECK(WaitForSingleObject(changed,DWORD(deadline-now))==WAIT_OBJECT_0);
+    }
+    CHECK(engine->RefreshAudioGeneration());CHECK(engine->AckAudioGeneration(48000,256));
+    CHECK(engine->SignalClient());CHECK(WaitForSingleObject(ready.value,5000)==WAIT_OBJECT_0);
+    CHECK(ports.running && !ports.error);
+    const auto epoch=ports.client->AudioEpoch();
+    ports.change(windowsCommand("publish Mix --share-session"));CHECK(ports.tx);
+    ports.change(windowsCommand("unpublish"));CHECK(!ports.tx);
+    CHECK(ports.client->AudioEpoch()==epoch);
+    bool unavailable=false;
+    try {ports.change(windowsCommand("subscribe unavailable 80"));} catch(const std::exception&){unavailable=true;}
+    CHECK(unavailable && !ports.rx);
+    CHECK(engine->SetEngineAttached(false));CHECK(engine->SignalClient());
+    CHECK(WaitForSingleObject(ready.value,5000)==WAIT_OBJECT_0);
+    CHECK(!ports.running && ports.error);
+    std::cout<<"Link client: commands, real SDK attachment, branch control and invalidation passed\n";
+    return 0;
+} catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

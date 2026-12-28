@@ -36,9 +36,11 @@ test('manual release gathers built or reused Link assets and refuses an incomple
                 write(`${directory}/${mode === 'reused' ? 'Timox-Link-README.md' : 'README.md'}`);
                 write(`${directory}/${mode === 'reused' ? 'Timox-Link-SOURCE.txt' : 'SOURCE.txt'}`);
             }
+            write(`${mode === 'reused' ? 'build/published' : 'windows-link'}/Timox-Link-0.1.0-win-x64.zip`);
             const script = path.join(cwd, 'gather.ps1');
             fs.writeFileSync(script, "$ErrorActionPreference = 'Stop'\n" +
-                step.replaceAll('${{ needs.plan.outputs.link_linux }}', mode === 'reused' ? 'false' : 'true'));
+                step.replaceAll('${{ needs.plan.outputs.link_linux }}', mode === 'reused' ? 'false' : 'true')
+                    .replaceAll('${{ needs.plan.outputs.link_windows }}', mode === 'reused' ? 'false' : 'true'));
             const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-File', script], {
                 cwd, encoding: 'utf8', timeout: 30000,
                 env: { ...process.env, GIT_DIR: gitDir, GITHUB_OUTPUT: path.join(cwd, 'outputs.txt') }
@@ -52,7 +54,7 @@ test('manual release gathers built or reused Link assets and refuses an incomple
             assert.equal(fs.existsSync(path.join(out, 'timox-link_test.deb')), true);
             assert.equal(fs.existsSync(path.join(out, 'Timox-Link-sources-0.1.0-test.tar.gz')), true);
             const sums = fs.readFileSync(path.join(out, 'SHA256SUMS.txt'), 'utf8').trim().split('\n');
-            assert.equal(sums.length, 10);
+            assert.equal(sums.length, 11);
             for (const line of sums) {
                 const [digest, name] = line.split('  ');
                 assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(out, name))).digest('hex'), digest);

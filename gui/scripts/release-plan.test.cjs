@@ -27,7 +27,7 @@ test('changed code never ships under a version already delivered', () => {
 });
 
 test('versions come from the names of the published files', () => {
-    assert.deepEqual(components.map(component => publishedVersion(release, component)), ['1.2.9', '1.3.0', null, '0.1.0-alpha.3', null]);
+    assert.deepEqual(components.map(component => publishedVersion(release, component)), ['1.2.9', '1.3.0', null, '0.1.0-alpha.3', null, null]);
 });
 
 test('each component has its sources, its version and its line in the form', () => {
@@ -37,10 +37,10 @@ test('each component has its sources, its version and its line in the form', () 
             assert.ok(fs.existsSync(path.join(__dirname, '../..', source)), source);
     }
     const form = fs.readFileSync(workflow, 'utf8').replace(/\r\n/g, '\n');
-    for (const id of ['preview', 'sdk_version', 'link_version', ...components.map(c => c.id)])
+    for (const id of ['preview', 'sdk_version', 'link_version', ...components.map(c => c.id.startsWith('link_') ? 'link_clients' : c.id)])
         assert.ok(form.includes(`\n      ${id}:\n`));
     for (const component of components) {
-        const field = form.split('\n      ' + component.id + ':\n')[1].split(/\n      (?=\S)/)[0];
+        const field = form.split('\n      ' + (component.id.startsWith('link_') ? 'link_clients' : component.id) + ':\n')[1].split(/\n      (?=\S)/)[0];
         assert.match(field, /type: choice/);
         assert.match(field, /options: \[automatique, régénérer, reprendre\]/);
     }
@@ -143,6 +143,11 @@ test('Link uses the common version plan and increments its patch only for change
     assert.equal(componentUpdate(['link_linux'], '', '0.1.1', published, assert.fail), '');
     assert.equal(componentUpdate(['link_linux'], '0.2.0', '0.1.0', published, assert.fail), '0.2.0');
     assert.throws(() => decide({ label: 'Link', source: '0.1.0', published: null, changed: false, choice: 'true' }), /choix/);
+    const windows = components.find(c => c.id === 'link_windows');
+    const both = { tag: 'v1.18.12', assets: ['timox-link_0.1.0_amd64.deb', 'Timox-Link-0.1.0-win-x64.zip'] };
+    assert.equal(componentUpdate(['link_linux', 'link_windows'], '', '0.1.0', both,
+        (tag, paths) => paths === windows.paths), '0.1.1');
+    assert.deepEqual(reusedAssets(both, windows), ['Timox-Link-0.1.0-win-x64.zip']);
 });
 
 test('Link Debian ordering accepts the final version after the former beta and refuses a downgrade',

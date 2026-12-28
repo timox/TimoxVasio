@@ -34,6 +34,11 @@ const components = [
         paths: ['sdk/client', 'examples/sdk-console', 'vendor/nlohmann', 'vendor/cpp-httplib', ':!*.md'] },
     { id: 'pwar_linux', label: 'PWAR de TimoxVasio pour Linux (Debian, Ubuntu)', asset: /^timoxvasio-pwar_(.+)_amd64\.deb$/,
         version: () => found(read('pwar/cmake/PwarVersion.cmake'), /PWAR_VERSION "([^"]+)"/), paths: ['pwar', ':!*.md'] },
+    { id: 'link_windows', label: 'Link Audio pour Windows', asset: /^Timox-Link-(.+)-win-x64\.zip$/,
+        version: () => read('link-audio/VERSION').trim(),
+        paths: ['link-audio', 'cmake/MidiLink.cmake', 'vendor/nlohmann', 'include/audio_transport.h',
+            'include/realtime_callback_slot.h', 'include/physical_asio_host.h', 'include/audio_clock_host.h', 'include/asio_tail.h',
+            'src/audio_transport.cpp', 'src/audio_transport_layout.h', 'src/audio_transport_names.h', 'src/driver_version.h', ':!*.md'] },
     { id: 'link_linux', label: 'Link Audio pour Linux (Debian, Ubuntu)', asset: /^timox-link_(.+)_amd64\.deb$/,
         version: () => read('link-audio/VERSION').trim(), older: olderDebian,
         paths: ['link-audio', 'cmake/MidiLink.cmake', 'vendor/nlohmann', ':!*.md'] }
@@ -131,7 +136,7 @@ function plan() {
         errors.push(`Le tag ${tag} existe déjà. Indique une version plus récente.`);
     outputs.sdk_version = componentUpdate(['sdk_windows', 'sdk_linux'], process.env.SDK_VERSION, sdkVersion(), release);
     const link = components.find(component => component.id === 'link_linux');
-    outputs.link_version = componentUpdate(['link_linux'], process.env.LINK_VERSION, link.version(), release);
+    outputs.link_version = componentUpdate(['link_linux', 'link_windows'], process.env.LINK_VERSION, link.version(), release);
     const automaticPatch = outputs.sdk_version && !process.env.SDK_VERSION;
     for (const component of components) {
         const last = publishedVersion(release, component);
@@ -142,9 +147,9 @@ function plan() {
         const row = { label: component.label, last, source: branch };
         rows.push(row);
         try {
-            const choice = process.env[component.id.toUpperCase()] || AUTO;
+            const choice = process.env[component.id.startsWith('link_') ? 'LINK_CLIENTS' : component.id.toUpperCase()] || AUTO;
             const requested = component.id.startsWith('sdk_') ? outputs.sdk_version
-                : component.id === 'link_linux' ? outputs.link_version : null;
+                : component.id.startsWith('link_') ? outputs.link_version : null;
             const source = requested === null ? branch
                 : targetVersion(requested, branch, published, choice, component.label, component.older);
             const base = frozen ? lock.driver.revision : release?.tag;

@@ -6,7 +6,7 @@
 #include <thread>
 #include <type_traits>
 
-// Only the companion process may own this SDK v10 client. The engine is the server.
+// An external client process owns this SDK v10 mapping. The engine is the server.
 struct LinkPorts {
     using Mapping=AudioClientMapping;
     using State=Mapping::ClientState;
@@ -16,6 +16,7 @@ struct LinkPorts {
     ableton::LinkAudio& link;
     const unsigned frames;
     const std::shared_ptr<std::atomic<bool>> activity;
+    const HANDLE readyEvent;
     std::unique_ptr<Mapping> client;
     std::unique_ptr<Send> tx;
     std::unique_ptr<Subscription> rx;
@@ -31,8 +32,8 @@ struct LinkPorts {
     std::atomic<uint64_t> missed{};
     std::thread worker;
 
-    LinkPorts(ableton::LinkAudio& session,unsigned n,std::shared_ptr<std::atomic<bool>> changed)
-        :link(session),frames(n),activity(changed),
+    LinkPorts(ableton::LinkAudio& session,unsigned n,std::shared_ptr<std::atomic<bool>> changed,HANDLE ready=nullptr)
+        :link(session),frames(n),activity(changed),readyEvent(ready),
          client(Mapping::CreateClient(1,GetCurrentProcessId(),timox_link::rate,n)){
         if(!client) throw std::runtime_error("SDK v10 mapping unavailable");
         client->PublishClientRequestedFormat(timox_link::rate,n);
@@ -42,8 +43,9 @@ struct LinkPorts {
         worker=std::thread([this]{run();});
     }
     void observe(){
-        link.setChannelsChangedCallback([changed=activity]{
+        link.setChannelsChangedCallback([changed=activity,event=readyEvent]{
             if(changed) changed->store(true);
+            if(event) SetEvent(event);
         });
     }
     ~LinkPorts(){
@@ -55,7 +57,7 @@ struct LinkPorts {
         if(client->AudioEpoch()) client->RetireAudioGeneration();
         client->PublishClientState(State::Detached);
     }
-    void fail(const char* msg){error=msg;running=false;}
+    void fail(const char* msg){error=msg;running=false;if(readyEvent) SetEvent(readyEvent);}
     bool compatible(){
         return client->EngineAttached() && client->SampleRate()==timox_link::rate &&
                client->BlockFrames()==frames;
@@ -79,6 +81,7 @@ struct LinkPorts {
         std::array<float,timox_link::maximum*2> input{},output{};
         client->PublishClientState(State::Running);
         running=true;
+        if(readyEvent) SetEvent(readyEvent);
         while(!stop){
             // Wait between callbacks on the SDK client thread. Never wait in render().
             if(!client->WaitForClientSignal(2000)) return fail("SDK audio clock stopped");
@@ -146,10 +149,14 @@ struct LinkPorts {
                 return;
             }
             replace(rx,std::make_unique<Subscription>(link,id,2,ms.get<unsigned>()));
-            auto check=[a=rx->audio,id,session=&link,changed=activity]{
+            auto check=[a=rx->audio,id,session=&link,changed=activity,event=readyEvent]{
                 if(changed) changed->store(true);
-                for(auto& c:session->channels()) if(timox_link::key(c.id)==id) return;
+                for(auto& c:session->channels()) if(timox_link::key(c.id)==id){
+                    if(event) SetEvent(event);
+                    return;
+                }
                 a->fail("channel withdrawn");
+                if(event) SetEvent(event);
             };
             link.setChannelsChangedCallback(check);
             check();

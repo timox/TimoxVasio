@@ -23,7 +23,7 @@ The **Installeur Windows et paquets Linux (manuel)** workflow (`.github/workflow
 - `sdk_version` sets the common Windows and Linux SDK version (`X.Y.Z`) in `sdk/client/CMakeLists.txt`. Leave it blank to increment the patch number once when either platform’s SDK sources changed and its branch version matches the published version (for example, `1.4.0` → `1.4.1`). A retry keeps an already bumped branch version. Preview shows the proposed version without writing it. Leave both SDK choices on `automatique`. A conflicting `reprendre` choice blocks the build.
 - `link_version` sets the Link client version (`X.Y.Z`) in `link-audio/VERSION`. Blank selects the next patch only when published Link code changed, using the same planning rule as the SDK. Package metadata, its filename, source archive and receipt carry this version.
 - When setting a version, select a branch. After validation, Plan commits and pushes the version changes together. If the branch has advanced, rerun on its new tip. Both SDK builds check out the resulting commit.
-- `driver`, `sdk_windows`, `sdk_linux`, `pwar_linux` and `link_linux` each choose what to do with one component:
+- `driver`, `sdk_windows`, `sdk_linux`, `pwar_linux` and `link_clients` choose what to do with each component; Link shares its choice and version between Windows and Linux:
   - `automatique` (default) rebuilds it if its version differs from the last published release, and otherwise takes the published file, checked against that release’s `SHA256SUMS.txt`.
   - `régénérer` always rebuilds it.
   - `reprendre` takes the published file even if the branch has a newer version.
@@ -42,6 +42,7 @@ The run uploads an artifact with:
 | `TimoxVasio-SDK-<version>-win-x64.zip` | SDK for Windows |
 | `timoxvasio-sdk_<version>_amd64.deb` | SDK for Debian and Ubuntu |
 | `timoxvasio-pwar_<version>_amd64.deb` | TimoxVasio’s PWAR relay for Debian and Ubuntu |
+| `Timox-Link-<version>-win-x64.zip` | Standalone Link Audio client for the TimoxVasio engine |
 | `timox-link_<version>_amd64.deb` | Link Audio client for Debian and Ubuntu |
 | `Timox-Link-sources-<version>-<sha>.tar.gz` | Corresponding Link sources |
 | `Timox-Link-README.md`, `Timox-Link-SOURCE.txt` | Link usage, version and provenance |

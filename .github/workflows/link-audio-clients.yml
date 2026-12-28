@@ -3,12 +3,19 @@ name: Link Audio clients (transport only)
 on:
   workflow_dispatch:
     inputs:
+      build_linux:
+        description: Build the PipeWire package
+        type: boolean
+        default: true
       build_windows:
-        description: Build the Windows Setup as well as the PipeWire package
+        description: Build the Windows client ZIP as well as the PipeWire package
         type: boolean
         default: true
   workflow_call:
     inputs:
+      build_linux:
+        type: boolean
+        default: true
       revision:
         type: string
         required: true
@@ -23,6 +30,7 @@ permissions:
 
 jobs:
   linux:
+    if: github.event_name == 'pull_request' || inputs.build_linux
     runs-on: ubuntu-24.04
     container: debian:13
     timeout-minutes: 20
@@ -102,30 +110,35 @@ jobs:
           cache-dependency-path: gui/package-lock.json
       - name: Test optional release delivery with isolated file fixtures
         run: node --test gui/scripts/link-delivery.test.cjs
-      - name: Build the existing Windows client and verified Setup
-        env:
-          TIMOX_GITHUB_TOKEN: ${{ github.token }}
+      - name: Build and test the standalone Windows client
+        shell: bash
         run: |
+          set -euo pipefail
           git rev-parse --show-toplevel
           git status --short
-          ./scripts/build-unified-preview.ps1 -Package -UsePinnedDriver
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Gather the installer and its provenance
+          cmake -S link-audio -B build/link-windows -A x64
+          cmake --build build/link-windows --config Release --parallel
+          ctest --test-dir build/link-windows -C Release --output-on-failure
+          cpack --config build/link-windows/CPackConfig.cmake -C Release -B build/link-clients
+      - name: Verify the delivered ZIP and its provenance
         run: |
           $ErrorActionPreference = 'Stop'
-          $out = New-Item -ItemType Directory -Path build/link-clients
-          $version = (Get-Content gui/package.json -Raw | ConvertFrom-Json).version
-          Copy-Item "gui/dist/TimoxVasio-$version-Setup.exe" $out
-          Copy-Item gui/build/release-manifest.json $out
-          Copy-Item link-audio/DELIVERY.md (Join-Path $out README.md)
-          $sha = (git rev-parse HEAD).Trim()
-          [IO.File]::WriteAllText((Join-Path $out SOURCE.txt), "TimoxVasio=$sha`nLinkVersion=$((Get-Content link-audio/VERSION -Raw).Trim())`nApplicationSync=false`n")
-          $sums = Get-ChildItem $out -File | Sort-Object Name | ForEach-Object {
-            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
-          }
-          [IO.File]::WriteAllText((Join-Path $out SHA256SUMS.txt), ($sums -join "`n") + "`n")
+          $version = (Get-Content link-audio/VERSION -Raw).Trim()
+          $zip = "build/link-clients/Timox-Link-$version-win-x64.zip"
+          Expand-Archive $zip build/link-extracted
+          $exe = Get-Item build/link-extracted/*/TimoxLinkClient.exe
+          if ((Get-FileHash $exe.FullName).Hash -ne (Get-FileHash build/link-windows/Release/TimoxLinkClient.exe).Hash) { throw 'Packaged client hash differs' }
+          & $exe.FullName --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $receipt = Get-Content (Join-Path $exe.DirectoryName SOURCE.txt)
+          if ($receipt -notcontains "LinkVersion=$version" -or $receipt -notcontains "TimoxVasio=$(git rev-parse HEAD)") { throw 'Packaged provenance differs' }
+          $out = Get-Item build/link-clients
+          $sum = "$((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($zip))"
+          [IO.File]::WriteAllText((Join-Path $out SHA256SUMS.txt), $sum + [Environment]::NewLine)
       - uses: actions/upload-artifact@v4
         with:
           name: Timox-Link-windows-${{ inputs.revision || github.event.pull_request.head.sha || github.sha }}
-          path: build/link-clients/
+          path: |
+            build/link-clients/Timox-Link-*-win-x64.zip
+            build/link-clients/SHA256SUMS.txt
           if-no-files-found: error
