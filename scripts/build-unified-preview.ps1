@@ -62,7 +62,7 @@ Invoke-Checked 'cmake' (@('-S', $repo, '-B', $engineBuild) + $toolchain + $midiO
     "-DTIMOX_ENGINE_REVISION=$revision",
     "-DTIMOX_PWAR_CLIENT_VERSION=$pwarVersion",
     "-DTIMOX_PWAR_CLIENT_REVISION=$revision", "-DTIMOX_PWAR_CLIENT_SHA256=$pwarSha256"))
-Invoke-Checked 'cmake' @('--build', $engineBuild, '--config', 'Release', '--target', 'TimoxVirtualAsioEngine', 'TimoxSsl12Module', 'TimoxLinkClient', 'EngineBuildInfo')
+Invoke-Checked 'cmake' @('--build', $engineBuild, '--config', 'Release', '--target', 'TimoxVirtualAsioEngine', 'TimoxSsl12Module', 'EngineBuildInfo')
 Invoke-Checked 'cmake' (@('-S', $repo, '-B', $driverBuild) + $toolchain + @('-DVASIO_BUILD_DRIVERS=ON'))
 Invoke-Checked 'cmake' @('--build', $driverBuild, '--config', 'Release', '--clean-first', '--target', 'DriverAudioProbe')
 if ($UsePinnedDriver) {
