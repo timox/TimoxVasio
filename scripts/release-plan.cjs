@@ -8,7 +8,8 @@ const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
-const { sdkVersion, validateSdkVersion } = require('./sdk-version.cjs');
+const { sdkVersion } = require('./sdk-version.cjs');
+const { validateVersion } = require('./component-version.cjs');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const found = (text, pattern) => {
     const match = pattern.exec(text);
@@ -32,11 +33,15 @@ const components = [
     { id: 'sdk_linux', label: 'SDK pour Linux (Debian, Ubuntu)', asset: /^timoxvasio-sdk_(.+)_amd64\.deb$/, version: sdkVersion,
         paths: ['sdk/client', 'examples/sdk-console', 'vendor/nlohmann', 'vendor/cpp-httplib', ':!*.md'] },
     { id: 'pwar_linux', label: 'PWAR de TimoxVasio pour Linux (Debian, Ubuntu)', asset: /^timoxvasio-pwar_(.+)_amd64\.deb$/,
-        version: () => found(read('pwar/cmake/PwarVersion.cmake'), /PWAR_VERSION "([^"]+)"/), paths: ['pwar', ':!*.md'] }
+        version: () => found(read('pwar/cmake/PwarVersion.cmake'), /PWAR_VERSION "([^"]+)"/), paths: ['pwar', ':!*.md'] },
+    { id: 'link_linux', label: 'Link Audio pour Linux (Debian, Ubuntu)', asset: /^timox-link_(.+)_amd64\.deb$/,
+        version: () => read('link-audio/VERSION').trim(), older: olderDebian,
+        paths: ['link-audio', 'cmake/MidiLink.cmake', 'vendor/nlohmann', ':!*.md'] }
 ];
 
 // source: version in this branch. published: version available for reuse, or null. changed: sources differ since that version.
 function decide({ label, source, published, changed, choice }) {
+    if (![AUTO, BUILD, REUSE].includes(choice)) throw new Error(`${label} : choix de construction invalide.`);
     if (published === source && changed)
         throw new Error(`${label} : le code a changé depuis la version ${source} déjà livrée. Augmente son numéro de version.`);
     if (choice === REUSE) {
@@ -63,25 +68,47 @@ function lastRelease() {
 const publishedAsset = (release, component) => release?.assets.find(name => component.asset.test(name)) || null;
 const publishedVersion = (release, component) => component.asset.exec(publishedAsset(release, component) || '')?.[1] || null;
 
-// Resolve once before planning either platform. An empty result means that
+// Resolve a component group once before planning its targets. An empty result means that
 // the branch already has the version to build, including on a retry.
-function sdkUpdate(requested, current, release, hasChanged = changedSince) {
+function componentUpdate(ids, requested, current, release, hasChanged = changedSince) {
     if (requested) return requested;
-    const needsPatch = components.some(component => component.id.startsWith('sdk_') &&
+    const needsPatch = components.some(component => ids.includes(component.id) &&
         publishedVersion(release, component) === current && hasChanged(release.tag, component.paths));
     if (!needsPatch) return '';
-    validateSdkVersion(current);
+    validateVersion(current);
     const [major, minor, patch] = current.split('.');
     return `${major}.${minor}.${BigInt(patch) + 1n}`;
 }
 
-function targetSdk(requested, current, published, choice) {
+function olderDebian(target, published) {
+    const result = spawnSync('dpkg', ['--compare-versions', target, 'lt', published], { encoding: 'utf8' });
+    if (result.status !== 0 && result.status !== 1)
+        throw new Error(`Comparaison Debian impossible : ${result.stderr || result.error?.message}`);
+    return result.status === 0;
+}
+
+function reusedAssets(release, component) {
+    const assets = [publishedAsset(release, component)];
+    if (component.id === 'link_linux') {
+        const sources = release.assets.filter(name => /^Timox-Link-sources-.*\.tar\.gz$/.test(name));
+        if (sources.length !== 1) throw new Error('Link : une archive de sources publiée est attendue.');
+        for (const name of ['Timox-Link-README.md', 'Timox-Link-SOURCE.txt']) {
+            if (!release.assets.includes(name)) throw new Error(`Link : fichier publié absent : ${name}`);
+            assets.push(name);
+        }
+        assets.push(sources[0]);
+    }
+    return assets;
+}
+
+function targetVersion(requested, current, published, choice, label = 'du composant',
+                       older = (target, previous) => target.localeCompare(previous, 'en', { numeric: true }) < 0) {
     const target = requested || current;
-    validateSdkVersion(target);
-    if (published && target.localeCompare(published, 'en', { numeric: true }) < 0 && (requested || choice !== REUSE))
-        throw new Error(`SDK : version ${target} antérieure à la version publiée ${published}.`);
+    validateVersion(target, label);
+    if (published && (requested || choice !== REUSE) && older(target, published))
+        throw new Error(`${label} : version ${target} antérieure à la version publiée ${published}.`);
     if (requested && choice === REUSE && requested !== published)
-        throw new Error('SDK : choisis « automatique » pour appliquer la version demandée aux deux plateformes.');
+        throw new Error(`${label} : choisis « automatique » pour appliquer la version demandée.`);
     return target;
 }
 
@@ -102,7 +129,9 @@ function plan() {
         throw new Error('Version de l’application attendue : X.Y.Z ou X.Y.Z-alpha.N');
     if ((process.env.DRAFT === 'true' || process.env.VERSION) && git('tag', '--list', tag))
         errors.push(`Le tag ${tag} existe déjà. Indique une version plus récente.`);
-    outputs.sdk_version = sdkUpdate(process.env.SDK_VERSION, sdkVersion(), release);
+    outputs.sdk_version = componentUpdate(['sdk_windows', 'sdk_linux'], process.env.SDK_VERSION, sdkVersion(), release);
+    const link = components.find(component => component.id === 'link_linux');
+    outputs.link_version = componentUpdate(['link_linux'], process.env.LINK_VERSION, link.version(), release);
     const automaticPatch = outputs.sdk_version && !process.env.SDK_VERSION;
     for (const component of components) {
         const last = publishedVersion(release, component);
@@ -114,15 +143,17 @@ function plan() {
         rows.push(row);
         try {
             const choice = process.env[component.id.toUpperCase()] || AUTO;
-            const source = component.id.startsWith('sdk_')
-                ? targetSdk(outputs.sdk_version, branch, published, choice) : branch;
+            const requested = component.id.startsWith('sdk_') ? outputs.sdk_version
+                : component.id === 'link_linux' ? outputs.link_version : null;
+            const source = requested === null ? branch
+                : targetVersion(requested, branch, published, choice, component.label, component.older);
             const base = frozen ? lock.driver.revision : release?.tag;
             const { build, version: kept } = decide({ label: component.label, source, published,
                 changed: published === source && changedSince(base, component.paths), choice });
             outputs[component.id] = build;
             row.kept = kept;
             row.action = build ? 'régénéré' : frozen ? 'repris (figé dans le dépôt)' : `repris de ${release.tag}`;
-            if (!build && !frozen) reuse.push(publishedAsset(release, component));
+            if (!build && !frozen) reuse.push(...reusedAssets(release, component));
         } catch (error) { errors.push(error.message); row.kept = '—'; row.action = 'bloqué'; }
     }
     const app = ['Application Windows', release?.tag.replace(/^v/, ''), current, version, 'régénérée'];
@@ -130,7 +161,10 @@ function plan() {
         ...[app, ...rows.map(row => [row.label, row.last, row.source, row.kept, row.action])].map(cells => `| ${cells.map(cell => cell || 'absent').join(' | ')} |`)].join('\n');
     const notes = ['## Composants', '', '| Composant | Version | |', '|---|---|---|',
         ...[app, ...rows.map(row => [row.label, '', '', row.kept, row.action])].map(cells => `| ${cells[0]} | ${cells[3]} | ${cells[4]} |`)].join('\n');
-    const notice = automaticPatch ? `Code SDK modifié. Version proposée pour Windows et Linux : ${outputs.sdk_version}.` : '';
+    const notice = [
+        automaticPatch ? `Code SDK modifié. Version proposée pour Windows et Linux : ${outputs.sdk_version}.` : '',
+        outputs.link_version && !process.env.LINK_VERSION ? `Code Link modifié. Version proposée : ${outputs.link_version}.` : ''
+    ].filter(Boolean).join('\n');
     if (notice) console.log(notice);
     console.log(table);
     if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Contenu de la release ${tag}\n\n${notice}\n\n${table}\n\n${errors.map(error => `- ❌ ${error}`).join('\n')}\n`);
@@ -145,5 +179,5 @@ function plan() {
         Object.entries(outputs).map(([key, value]) => `${key}=${value}\n`).join('') + `notes<<FIN_NOTES\n${notes}\nFIN_NOTES\n`);
 }
 
-module.exports = { components, decide, publishedVersion, targetSdk, sdkUpdate };
+module.exports = { components, decide, publishedVersion, targetVersion, componentUpdate, olderDebian, reusedAssets };
 if (require.main === module) plan();

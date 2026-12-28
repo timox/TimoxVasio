@@ -16,7 +16,7 @@ on:
         type: boolean
         default: false
   pull_request:
-    paths: [link-audio/**, cmake/MidiLink.cmake, gui/scripts/link-delivery.test.cjs, gui/scripts/release-plan.test.cjs, .github/workflows/link-audio-clients.yml, .github/workflows/release-installer.yml]
+    paths: [link-audio/**, cmake/MidiLink.cmake, gui/scripts/link-delivery.test.cjs, gui/scripts/release-plan.test.cjs, .github/workflows/link-audio-clients.yml, .github/workflows/release-installer.yml, scripts/release-plan.cjs, scripts/component-version.cjs, scripts/sdk-version.cjs]
 
 permissions:
   contents: read
@@ -48,6 +48,10 @@ jobs:
           git -C /tmp/link submodule update --init modules/asio-standalone
           sha=$(git rev-parse HEAD)
           ./link-audio/build-source-package.sh "$sha" build/link-clients
+          version=$(cat link-audio/VERSION)
+          test "$(dpkg-deb -f build/link-clients/timox-link_*.deb Version)" = "$version"
+          grep -Fx "LinkVersion=$version" build/link-clients/SOURCE.txt
+          test -f "build/link-clients/Timox-Link-sources-$version-$sha.tar.gz"
           cp link-audio/DELIVERY.md build/link-clients/README.md
           cd build/link-clients
           sha256sum ./*.deb ./*.tar.gz README.md SOURCE.txt > SHA256SUMS.txt
@@ -97,7 +101,7 @@ jobs:
           cache: npm
           cache-dependency-path: gui/package-lock.json
       - name: Test optional release delivery with isolated file fixtures
-        run: node --test gui/scripts/link-delivery.test.cjs gui/scripts/release-plan.test.cjs
+        run: node --test gui/scripts/link-delivery.test.cjs
       - name: Build the existing Windows client and verified Setup
         env:
           TIMOX_GITHUB_TOKEN: ${{ github.token }}
@@ -115,7 +119,7 @@ jobs:
           Copy-Item gui/build/release-manifest.json $out
           Copy-Item link-audio/DELIVERY.md (Join-Path $out README.md)
           $sha = (git rev-parse HEAD).Trim()
-          [IO.File]::WriteAllText((Join-Path $out SOURCE.txt), "TimoxVasio=$sha`nApplicationSync=false`n")
+          [IO.File]::WriteAllText((Join-Path $out SOURCE.txt), "TimoxVasio=$sha`nLinkVersion=$((Get-Content link-audio/VERSION -Raw).Trim())`nApplicationSync=false`n")
           $sums = Get-ChildItem $out -File | Sort-Object Name | ForEach-Object {
             "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
           }

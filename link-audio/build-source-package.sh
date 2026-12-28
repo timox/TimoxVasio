@@ -27,6 +27,7 @@ LINK="$stage/unpacked/link-sdk" "$stage/unpacked/link-audio/package.sh"
 "$stage/unpacked/link-audio/timox-link" --help
 mkdir -p "$output"
 cp "$stage/unpacked"/link-audio/timox-link_*.deb "$output/"
-mv "$stage/$archive" "$output/"
+version=$(dpkg-deb -f "$output"/timox-link_*.deb Version)
+mv "$stage/$archive" "$output/Timox-Link-sources-$version-$revision.tar.gz"
 pin=$(awk '/GIT_TAG/{print $2}' "$stage/unpacked/cmake/MidiLink.cmake")
-printf 'TimoxVasio=%s\nAbletonLink=%s\nApplicationSync=false\n' "$revision" "$pin" > "$output/SOURCE.txt"
+printf 'TimoxVasio=%s\nAbletonLink=%s\nLinkVersion=%s\nApplicationSync=false\n' "$revision" "$pin" "$version" > "$output/SOURCE.txt"

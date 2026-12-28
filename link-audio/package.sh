@@ -4,6 +4,8 @@ umask 022
 cd "$(dirname "$0")"
 git rev-parse --show-toplevel
 git status --short --branch
+version=$(cat VERSION)
+dpkg --validate-version "$version"
 make -B timox-link
 stage=$(mktemp -d)
 chmod 755 "$stage"
@@ -17,7 +19,7 @@ mkdir "$stage/DEBIAN"
 chmod 644 "$doc/copyright"
 cat > "$stage/DEBIAN/control" <<META
 Package: timox-link
-Version: 0.1.0~beta1+git$(git rev-parse --short=12 HEAD)
+Version: $version
 Architecture: $(dpkg --print-architecture)
 Maintainer: TimoxVasio contributors <noreply@github.com>
 Depends: libpipewire-0.3-0t64 (>= 1.4.2), libstdc++6 (>= 14), libc6 (>= 2.41), libatomic1

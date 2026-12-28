@@ -78,6 +78,10 @@ Une publication et un abonnement par instance, indépendants. Format F32 entrela
 
 Observer deux instantanés status pendant le signal. peers compte aussi les participants de tempo seuls. providers regroupe les annonces par peerId. frames augmente sur commit ou rendu effectif. active signifie qu’un tel bloc date de moins de 500 ms. signalBlockFrames compte les trames des blocs contenant au moins une valeur non nulle. Un commit ne prouve aucune écoute. receivedFrames compte les trames reçues avant mise en file. silencedFrames compte le remplissage local, lateFrames les fins de blocs périmés, foreignBlocks les blocs hors session, missingSequences les lacunes de séquence et rejectedBlocks les refus (y compris absence de tampon SDK sans abonné). measuredLatencyMs reste nul tant que non mesuré. Une erreur persistante exige de retirer puis recréer explicitement la branche. Après perte du serveur PipeWire arrêter puis relancer le relais. Les annonces peuvent réapparaître sans reprise du rendu.
 
+## Version du paquet
+
+`VERSION` porte le numéro X.Y.Z du client. Le plan de livraison le fixe avant la compilation ; le paquet, son nom et SOURCE.txt utilisent cette même version. Le SHA source reste distinct du numéro de version. Les anciennes archives historiques conservent leur propre version.
+
 ## Distribution
 
 GPLv3 pour ce dépôt avec Link GPLv2 ou ultérieure, Asio sous Boost Software License et nlohmann/json MIT. Fournir les sources correspondantes, licences et scripts avec le binaire redistribué. Le Makefile vérifie le commit de cmake/MidiLink.cmake et le sous-module Asio. Publication propriétaire à négocier avec Ableton. Ne pas confondre ce laboratoire avec un produit certifié.
