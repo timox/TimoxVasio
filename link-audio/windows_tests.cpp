@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0
 #include "windows_client.h"
 #include "windows_commands.h"
+#include "windows_console.h"
 #include <iostream>
 #define CHECK(x) do {if(!(x)) throw std::runtime_error(#x);} while(0)
 using timox_link::windowsCommand;
@@ -10,6 +11,14 @@ struct Event {
     ~Event(){CloseHandle(value);}
 };
 int main() try {
+    ConsoleLine console;
+    for(const auto ch:std::wstring(L"statuX\bs")) CHECK(!console.character(ch));
+    CHECK(console.character(L'\r')=="status");CHECK(console.pending.empty());
+    CHECK(console.character(3)=="stop");
+    console.pending=std::wstring(4096,L'a');
+    bool oversized=false;
+    try {console.character(L'a');} catch(const std::exception&){oversized=true;}
+    CHECK(oversized);
     CHECK(windowsCommand("publish \"Mix stereo\" --share-session").at("name")=="Mix stereo");
     CHECK(windowsCommand("subscribe 0x1234 80").at("offsetMs").is_number_unsigned());
     for(const auto* command:{"publish Mix", "subscribe id 0", "subscribe id 501", "subscribe id -1",

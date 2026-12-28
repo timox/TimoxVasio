@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0
 #include "windows_client.h"
 #include "windows_commands.h"
+#include "windows_console.h"
 #include <cstring>
 #include <iostream>
 
@@ -26,7 +27,7 @@ int main(int argc,char** argv) try {
     if(argc==1 || (argc==2 && std::string(argv[1])=="--help")){
         std::cout<<"TimoxLinkClient --frames N --name NAME\n"
             "Requires the TimoxVasio engine at 48000 Hz and the selected block size (1..4096).\n"
-            "stdin commands: list | status | publish NAME --share-session | subscribe ID OFFSET_MS | unpublish | unsubscribe | stop\n"
+            "Interactive terminal commands: list | status | publish NAME --share-session | subscribe ID OFFSET_MS | unpublish | unsubscribe | stop\n"
             "Quote names containing spaces. OFFSET_MS: 1..500, explicit. Stereo; no musical transport control.\n"
             "JSON events on stdout. Connect this process in TimoxVasio Routing. No MIDI module required.\n";return 0;
     }
@@ -43,32 +44,35 @@ int main(int argc,char** argv) try {
     }
     if(!frames || name.empty() || name.size()>256) throw std::runtime_error("explicit --frames and --name (1..256 bytes) required");
     Event changed;
+    ConsoleInput input;
     auto activity=std::make_shared<std::atomic<bool>>(false);
     ableton::LinkAudio link(120,name);
     LinkPorts ports(link,frames,activity,changed.value);
     ports.observe();
+    link.setNumPeersCallback([event=changed.value](auto){SetEvent(event);});
     link.enableLinkAudio(true);link.enable(true);
     auto status=[&]{return Json{{"name",link.peerName()},{"peers",link.numPeers()},
         {"providers",timox_link::providers(link)},{"audio",ports.status()}};};
     emit({{"event","starting"},{"status",status()}});
-    if(WaitForSingleObject(changed.value,INFINITE)!=WAIT_OBJECT_0)
-        throw std::runtime_error("SDK startup wait failed");
-    emit({{"event","state_changed"},{"status",status()}});
-    if(ports.error) return 1;
-    char line[4098];
-    while(std::cin.getline(line,sizeof(line))){
-            if(std::strlen(line)>4096) throw std::runtime_error("command exceeds 4096 bytes");
+    HANDLE events[]{changed.value,input.input};
+    for(;;){
+        const auto event=WaitForMultipleObjects(2,events,FALSE,INFINITE);
+        if(event==WAIT_OBJECT_0){
+            emit({{"event","state_changed"},{"status",status()}});
+            if(ports.error) return 1;
+        } else if(event==WAIT_OBJECT_0+1){
+            const auto line=input.read();
+            if(!line || line->empty()) continue;
             try {
-                const auto request=timox_link::windowsCommand(line);
+                const auto request=timox_link::windowsCommand(*line);
                 const auto op=request.at("op").get<std::string>();
                 if(op=="stop") return ports.error?1:0;
                 if(op=="list") emit(timox_link::providers(link));
                 else if(op=="status") emit(status());
                 else {ports.change(request);emit(status());}
             } catch(const std::exception& e){emit({{"failure",e.what()}});}
+        } else throw std::runtime_error("control wait failed");
     }
-    if(!std::cin.eof()) throw std::runtime_error("stdin unavailable or command exceeds 4096 bytes");
-    return ports.error?1:0;
 } catch(const std::exception& e){
     std::cerr<<nlohmann::json{{"failure",e.what()}}.dump()<<std::endl;return 1;
 }

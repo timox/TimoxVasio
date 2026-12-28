@@ -43,8 +43,9 @@ struct LinkPorts {
         worker=std::thread([this]{run();});
     }
     void observe(){
-        link.setChannelsChangedCallback([changed=activity]{
+        link.setChannelsChangedCallback([changed=activity,event=readyEvent]{
             if(changed) changed->store(true);
+            if(event) SetEvent(event);
         });
     }
     ~LinkPorts(){
@@ -148,10 +149,14 @@ struct LinkPorts {
                 return;
             }
             replace(rx,std::make_unique<Subscription>(link,id,2,ms.get<unsigned>()));
-            auto check=[a=rx->audio,id,session=&link,changed=activity]{
+            auto check=[a=rx->audio,id,session=&link,changed=activity,event=readyEvent]{
                 if(changed) changed->store(true);
-                for(auto& c:session->channels()) if(timox_link::key(c.id)==id) return;
+                for(auto& c:session->channels()) if(timox_link::key(c.id)==id){
+                    if(event) SetEvent(event);
+                    return;
+                }
                 a->fail("channel withdrawn");
+                if(event) SetEvent(event);
             };
             link.setChannelsChangedCallback(check);
             check();

@@ -48,9 +48,11 @@ unpublish
 stop
 ```
 
-`stop` ou la fermeture de stdin libère le client. `status` est un instantané
-explicitement demandé ; après un défaut SDK, le traitement s'arrête et l'erreur
-reste visible dans `audio.error`. Arrêter et relancer explicitement le client
+`stop`, Ctrl+C ou Ctrl+Z libère le client. Un terminal Windows interactif est
+requis ; les entrées/sorties redirigées sont refusées. `status` est un instantané
+explicitement demandé ; après un défaut SDK, un événement affiche l'erreur
+`audio.error`, puis le client s'arrête. Les changements de pairs et de canaux
+produisent également des événements. Arrêter et relancer explicitement le client
 après un changement de format ou un arrêt du moteur. Ne pas modifier le moteur
 pour contourner un refus de format : fournir sa taille de bloc réelle.
 

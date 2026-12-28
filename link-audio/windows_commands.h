@@ -3,6 +3,7 @@
 #include "audio.h"
 #include <charconv>
 #include <iomanip>
+#include <vector>
 
 namespace timox_link {
 inline Json windowsCommand(const std::string& line) {
