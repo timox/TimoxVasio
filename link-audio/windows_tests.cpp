@@ -87,6 +87,13 @@ int main() try {
     bool unavailable=false;
     try {ports.change(windowsCommand("subscribe unavailable 80"));} catch(const std::exception&){unavailable=true;}
     CHECK(unavailable && !ports.rx);
+    bool staleSwitch=false;
+    try {
+        ports.change({{"op","switch"},{"previousId","old"},{"id","new"},{"offsetMs",80u}});
+    } catch(const std::runtime_error& e) {
+        staleSwitch=std::string(e.what()).find("current subscription")!=std::string::npos;
+    }
+    CHECK(staleSwitch && !ports.rx && ports.client->AudioEpoch()==epoch);
     CHECK(engine->SetEngineAttached(false));CHECK(engine->SignalClient());
     CHECK(WaitForSingleObject(ready.value,5000)==WAIT_OBJECT_0);
     CHECK(!ports.running && ports.error);

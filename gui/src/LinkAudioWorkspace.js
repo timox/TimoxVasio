@@ -25,7 +25,7 @@ export default function LinkAudioWorkspace({ api = engineClient, canEdit, ...rou
         <div className="workspace-heading"><h2>Link Audio</h2>
             <button disabled={busy} onClick={() => send({ op: 'status' })}>Refresh status</button>
         </div>
-        <p>Send and receive stereo audio at the engine rate. Session tempo and Start/Stop do not control playback.</p>
+        <p>Send and receive independently. Inputs never play directly through outputs. Session tempo does not control playback.</p>
         {(error || link?.error) && <p role="alert">{error || link.error}</p>}
         {link && <LinkAudio link={link} {...routing} disabled={busy || !canEdit} send={send} />}
     </section></main>;

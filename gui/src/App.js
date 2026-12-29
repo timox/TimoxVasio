@@ -13,6 +13,7 @@ import SectionTabs from './SectionTabs';
 import Ssl12Workspace from './Ssl12Workspace';
 import ClockDiagnostics from './ClockDiagnostics';
 import LinkWorkspace from './LinkWorkspace';
+import ChannelMeter from './ChannelMeter';
 import LinkAudioWorkspace from './LinkAudioWorkspace';
 import MidiWorkspace, { MidiRestart, MidiGroupsDialog, Modal } from './MidiWorkspace';
 import RoutingPatchbay, { TEST_SIGNAL_SOURCE_ID } from './RoutingPatchbay';
@@ -774,7 +775,7 @@ function App() {
                 <div className="workspace-heading"><h2>SSL 12</h2></div>
                 <Ssl12Workspace apiState={apiState} active={activeView === 'ssl12'} />
             </main>}
-            {activeView === 'link-audio' && apiState && <LinkAudioWorkspace engine={engine} groups={patchbayGroups}
+            {activeView === 'link-audio' && apiState && <LinkAudioWorkspace meters={meters} engine={engine} groups={patchbayGroups}
                 routes={liveRoutes(apiState.routes)} canEdit={canEdit && !connectionError}
                 focus={id => { setLinkPair(id); setActiveView('channels'); }} />}
             {activeView === 'link' && <LinkWorkspace traktorClients={traktorClients} canEdit={canEdit} Modal={Modal}
@@ -1564,20 +1565,7 @@ function BridgeDialog({ dialog, bridges, routes, devices, endpointIndex, runtime
         </div></div>, document.body);
 }
 
-function ChannelMeter({ endpoint, meter }) {
-    const peak = typeof meter?.peakDbfs === 'number' ? meter.peakDbfs : null;
-    const visiblePeak = peak === null ? -60 : Math.max(-60, Math.min(0, peak));
-    const width = peak === null ? 0 : ((visiblePeak + 60) / 60) * 100;
-    return <div className="channel-meter" aria-label={`${endpoint.name}: ${peak === null ? 'measurement pending' : `${peak.toFixed(1)} dBFS`}`}>
-        <span title={endpoint.name}>{endpoint.name}</span>
-        <div className="meter-track" role="meter" aria-valuemin="-60" aria-valuemax="0"
-            aria-valuenow={peak === null ? -60 : visiblePeak}
-            aria-valuetext={peak === null ? 'Measurement pending' : `${peak.toFixed(1)} dBFS`}>
-            <i style={{ width: `${width}%` }} />
-        </div>
-        <output>{peak === null ? 'Pending' : `${peak.toFixed(1)} dBFS`}</output>
-    </div>;
-}
+
 
 const engineStateLabels = {
     idle: 'Engine idle · starts when an application or PWAR uses TimoxVasio',

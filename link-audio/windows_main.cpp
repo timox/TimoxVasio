@@ -50,7 +50,7 @@ int wmain(int argc,wchar_t** argv) try {
     if(!managed) console.emplace();
     auto activity=std::make_shared<std::atomic<bool>>(false);
     ableton::LinkAudio link(120,name);
-    LinkPorts ports(link,frames,activity,changed.value);
+    LinkPorts ports(link,frames,activity,changed.value,managed);
     ports.observe();
     link.setNumPeersCallback([event=changed.value](auto){SetEvent(event);});
     link.enableLinkAudio(true);link.enable(true);

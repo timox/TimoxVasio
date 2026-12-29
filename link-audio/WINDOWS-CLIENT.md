@@ -92,3 +92,13 @@ client ASIO PWAR ; elle dupliquerait ici le cycle déjà disponible dans le SDK.
 La CI couvre le vrai attachement SDK avec moteur simulé, le contrôle des branches,
 le refus d'invalidation, les arguments et le ZIP extrait. Elle ne mesure pas
 une liaison audio matérielle Windows/Linux, sa latence ou sa dérive.
+
+## Lecture de la vue Link Audio
+
+Les crêtes L/R proviennent des événements audio.meter du moteur pour le processus et les ports affichés. Pending indique une mesure absente. La publication ne renvoie jamais son entrée sur sa propre sortie. Un bloc accepté par Link ne garantit pas une écoute. Un rejet ne prouve pas l’absence d’abonné.
+
+Pour écouter Firefox dans Live, relier Firefox L/R à TimoxLinkClient In 1/2, publier un canal et sélectionner ce canal dans Audio From de la piste Live. Activer Monitor In et envoyer la sortie de Live vers le matériel. Éviter de réinjecter un retour dans sa propre source.
+
+Le client géré signale les observations toutes les 24 000 trames échangées. Le thread de contrôle lit AudioTimebase::Current et les compteurs Link. La fréquence reste nominale avant la première mesure. La dérive locale et la correction de réception sont distinctes. Le décalage d’écoute en ms est demandé à l’abonnement et ne mesure pas la latence de bout en bout. Le transport conserve les horodatages Link sans analyser la grille rythmique ni modifier le tempo de la source.
+
+Switch channel prépare la nouvelle source par identifiant avant remplacement du contexte de rendu. La révision et l’identifiant précédent doivent correspondre. La publication reste en place.
