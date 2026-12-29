@@ -14,19 +14,29 @@ struct LinkPorts {
     using Json=nlohmann::json;
     using Send=timox_link::Send;
     using Subscription=timox_link::Subscription;
+    struct Publication {
+        ableton::LinkAudio session;
+        Send audio;
+        Publication(ableton::LinkAudio& reference,const std::string& name)
+            :session(reference.captureAppSessionState().tempo(),reference.peerName()),audio(session,name,2){
+            // The SDK exposes sinks to other participants, including our receiver.
+            session.enableLinkAudio(true);
+            session.enable(true);
+        }
+    };
     ableton::LinkAudio& link;
     const unsigned frames;
     const std::shared_ptr<std::atomic<bool>> activity;
     const HANDLE readyEvent;
     const bool managed;
     std::unique_ptr<Mapping> client;
-    std::unique_ptr<Send> tx;
+    std::unique_ptr<Publication> tx;
     std::unique_ptr<Subscription> rx;
     timox_link::BlockClock clock;
     struct RenderContext {
         const timox_link::BlockClock& clock;
         ableton::LinkAudio& link;
-        Send* tx;
+        Publication* tx;
         timox_link::Receive* rx;
     };
     std::unique_ptr<RenderContext> rendering;
@@ -120,9 +130,10 @@ struct LinkPorts {
     }
     static void Render(const float* const* in,float* const* out,uint32_t n,void* context) noexcept {
         auto& current=*static_cast<RenderContext*>(context);
-        const auto state=current.link.captureAudioSessionState();
-        if(current.tx) current.tx->process(in[0],n,state,current.clock.capture);
-        if(current.rx) current.rx->process(out[0],n,state,current.clock.playback);
+        if(current.tx) current.tx->audio.process(in[0],n,
+            current.tx->session.captureAudioSessionState(),current.clock.capture);
+        if(current.rx) current.rx->process(out[0],n,
+            current.link.captureAudioSessionState(),current.clock.playback);
     }
     void render(const float* in,float* out){
         std::fill_n(out,2*frames,0.f);
@@ -133,7 +144,7 @@ struct LinkPorts {
     template<class T>
     void replace(std::unique_ptr<T>& slot,std::unique_ptr<T> prepared={}){
         auto next=std::make_unique<RenderContext>(RenderContext{clock,link,tx.get(),rx?rx->audio.get():nullptr});
-        if constexpr(std::is_same_v<T,Send>) next->tx=prepared.get();
+        if constexpr(std::is_same_v<T,Publication>) next->tx=prepared.get();
         else next->rx=prepared?prepared->audio.get():nullptr;
         auto retired=std::move(rendering);
         rendering=std::move(next);
@@ -150,8 +161,8 @@ struct LinkPorts {
             auto name=request.at("name").get<std::string>();
             if(name.empty() || name.size()>256 || name.find('\0')!=std::string::npos)
                 throw std::runtime_error("expected 1..256 UTF-8 bytes");
-            if(!tx) replace(tx,std::make_unique<Send>(link,name,2));
-            else if(tx->sink.name()!=name) throw std::runtime_error("publication changed");
+            if(!tx) replace(tx,std::make_unique<Publication>(link,name));
+            else if(tx->audio.sink.name()!=name) throw std::runtime_error("publication changed");
             return;
         }
         if(op=="subscribe" || op=="switch"){
@@ -200,7 +211,7 @@ struct LinkPorts {
             result["clockDriftPpm"]=measured.driftPpm;
             result["clockSpanSeconds"]=measured.spanSeconds;
         }
-        if(tx){result["publish"]=tx->status(now);result["publish"]["name"]=tx->sink.name();}
+        if(tx){result["publish"]=tx->audio.status(now);result["publish"]["name"]=tx->audio.sink.name();}
         if(rx){result["subscribe"]=rx->audio->status(now);result["subscribe"]["id"]=rx->id;}
         return result;
     }

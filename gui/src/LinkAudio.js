@@ -90,6 +90,7 @@ export default function LinkAudio({ link, engine, groups, meters = {}, routes = 
                 </fieldset>
                 {!validOffset && <p role="alert">Enter a whole number from 1 to 500 ms.</p>}
                 <p>Check the source before listening. Names are unverified. Avoid routing a return back into its source.</p>
+                <p>Your own publication also appears in Source. Subscribe to it to receive your input on Out 1/2.</p>
                 {rx && <div className="ls-actions"><button disabled={disabled} onClick={() => change('unsubscribe')}>Unsubscribe</button>
                     <span>Current offset · {rx.offsetMs} ms</span></div>}
             </>}

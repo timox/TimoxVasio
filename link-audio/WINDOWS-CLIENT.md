@@ -48,6 +48,17 @@ status
 Remplacer `ID` par l'identifiant réellement annoncé. Relier les **sorties** de
 `TimoxLinkClient` à la destination dans Routing. `80` est une marge d'essai en
 millisecondes, pas une latence mesurée ; la plage admise est 1 à 500 ms.
+
+La publication de ce même client apparaît aussi dans la liste des sources de
+réception de l'interface et dans `list`. Pour un test local, publier son entrée,
+sélectionner son canal dans **Source**, puis cliquer sur **Subscribe**. Relier
+Out 1/2 à la destination voulue dans Routing. Aucun câble n'est créé implicitement.
+La publication utilise un participant SDK dédié, dans le même processus : le
+compteur de pairs inclut donc ce participant supplémentaire tant qu'elle existe.
+L'abonnement utilise le même transport Link Audio et le même rendu que pour un
+émetteur distant, avec l'horodatage de l'émetteur et la marge choisie. Ne pas relier
+le retour à sa propre entrée : cela formerait une boucle audio.
+
 Une émission et une réception peuvent fonctionner simultanément. Aucun câble
 n'est créé automatiquement et le tempo/transport des applications n'est pas piloté.
 
