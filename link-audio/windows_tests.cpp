@@ -10,7 +10,52 @@ struct Event {
     Event(){CHECK(value);}
     ~Event(){CloseHandle(value);}
 };
-int main() try {
+void selfSubscription() {
+    Event changed,received;
+    ableton::LinkAudio receiver(120,"Self subscription test");
+    receiver.setChannelsChangedCallback([event=changed.value]{SetEvent(event);});
+    receiver.enableLinkAudio(true);
+    receiver.enable(true);
+    const auto name="Self-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64());
+    LinkPorts::Publication publication(receiver,name);
+    std::optional<ableton::ChannelId> id;
+    const auto deadline=GetTickCount64()+5000;
+    while(!id){
+        for(const auto& channel:receiver.channels())
+            if(channel.name==name) id=channel.id;
+        if(id) break;
+        const auto now=GetTickCount64();CHECK(now<deadline);
+        CHECK(WaitForSingleObject(changed.value,DWORD(deadline-now))==WAIT_OBJECT_0);
+    }
+    std::atomic<bool> exact{true},stop{false};
+    ableton::LinkAudioSource source(receiver,*id,[&](timox_link::Handle buffer){
+        if(buffer.info.numChannels!=2 || buffer.info.sampleRate!=48000 || !buffer.info.numFrames) exact=false;
+        else for(unsigned frame=0;frame<buffer.info.numFrames;++frame){
+            if(buffer.samples[2*frame]!=ableton::util::floatToInt16(0.125f) ||
+               buffer.samples[2*frame+1]!=ableton::util::floatToInt16(-0.25f)) exact=false;
+        }
+        SetEvent(received.value);
+    });
+    std::thread render([&]{
+        std::array<float,480> input{};
+        for(unsigned frame=0;frame<240;++frame){input[2*frame]=0.125f;input[2*frame+1]=-0.25f;}
+        auto next=std::chrono::steady_clock::now();
+        while(!stop){
+            publication.audio.process(input.data(),240,publication.session.captureAudioSessionState(),
+                publication.session.clock().micros());
+            next+=std::chrono::milliseconds(5);
+            std::this_thread::sleep_until(next);
+        }
+    });
+    const auto result=WaitForSingleObject(received.value,5000);
+    stop=true;
+    render.join();
+    CHECK(result==WAIT_OBJECT_0 && exact);
+    std::cout<<"Self publication: SDK discovery and exact stereo PCM reception passed\n";
+}
+int main(int argc,char** argv) try {
+    if(argc==2 && std::string(argv[1])=="--self-subscribe"){selfSubscription();return 0;}
+    CHECK(argc==1);
     CHECK(consoleUtf8(L"Studio \u00e9t\u00e9")==u8"Studio \u00e9t\u00e9");
     CHECK(timox_link::Json({{"name",consoleUtf8(L"Studio \u00e9t\u00e9")}}).dump().size()>0);
     ConsoleLine console;
