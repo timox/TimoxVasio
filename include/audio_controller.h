@@ -213,7 +213,7 @@ public:
     void Stop() noexcept;
     std::vector<PhysicalAsioDriverInfo> EnumeratePhysicalDrivers();
     std::vector<WasapiDeviceInfo> EnumerateWasapiDevices();
-    std::vector<WasapiProcessInfo> EnumerateWasapiProcesses();
+    AudioControllerSnapshot EnumerateWasapiProcesses(bool discoverGroups);
     // Legacy callers cannot implicitly clear native desire. A caller that owns
     // that field must explicitly pass preserveNativeAudio=false to replace it.
     AudioControllerResult ApplyConfiguration(const AudioControllerConfiguration& configuration,

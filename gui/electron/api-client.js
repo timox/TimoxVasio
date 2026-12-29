@@ -25,7 +25,7 @@ class ApiClient extends EventEmitter {
     }
 
     async getWindowsAudioApplications() {
-        return this.getJson('/api/v1/windows-audio-applications');
+        return this.getJson('/api/v1/windows-audio-applications?scope=groups');
     }
 
     listProfiles(query = '') {

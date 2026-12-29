@@ -475,7 +475,8 @@
     "/api/v1/windows-audio-applications": {
       "get": {
         "operationId":"refreshWindowsAudioApplications",
-        "summary":"Refresh active Windows audio applications",
+        "summary":"Refresh Windows audio applications",
+        "parameters":[{"in":"query","name":"scope","required":false,"schema":{"type":"string","enum":["groups"]},"description":"Include inactive sessions and multi-process session creators for executable group discovery. Do not use shared session creators for output redirection."}],
         "description":"Returns processes with active render sessions in the Windows shared audio mixer. This inventory is separate from the TimoxVasio ASIO client list and does not identify whether a process opened TimoxVasio ASIO or which Windows audio API it selected. The response includes windowsAudioApplicationInventoryError; a non-null value means enumeration failed, even if the applications array is empty.",
         "responses":{"200":{"description":"Updated application inventory or explicit enumeration error","content":{"application/json":{"schema":{"$ref":"./schemas/api-v1.json#/definitions/windowsAudioApplicationInventory"}}}}}
       }

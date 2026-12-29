@@ -1,4 +1,7 @@
 #include "module_hash.h"
+#include "wasapi_device_enumerator.h"
+#include <functional>
+#include <sstream>
 #include <tlhelp32.h>
 #include <wincrypt.h>
 #include <wintrust.h>
@@ -254,6 +257,45 @@ int wmain(int argc, wchar_t** argv) try {
     SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (argc < 2) return 2;
     std::wstring action(argv[1]);
+    if (argc == 2 && action == L"wasapi-sessions") {
+        if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)))
+            throw std::runtime_error("Cannot initialize the Windows audio session diagnostic.");
+        struct Apartment { ~Apartment() { CoUninitialize(); } } apartment;
+        std::vector<WasapiSessionInfo> sessions;
+        std::string error;
+        WasapiDeviceEnumerator{}.enumerateSessions(sessions, error);
+        Json rows = Json::array();
+        for (const auto& item : sessions) {
+            // The Windows instance identifier may contain an absolute path.
+            std::ostringstream token;
+            if (!item.instance.empty()) token << std::hex << std::hash<std::wstring>{}(item.instance);
+            rows.push_back({{"device", fs::path(item.endpoint).u8string()},
+                {"direction", item.flow == WasapiDataFlow::Render ? "Render" : "Capture"},
+                {"state", item.state}, {"id", token.str()}, {"pid", item.pid},
+                {"application", fs::path(item.executable).u8string()},
+                {"shared", item.shared}, {"system", item.systemSounds}});
+        }
+        std::cout << Json({{"sessions", rows}, {"error", error}}).dump();
+        return 0;
+    }
+    if (argc == 2 && action == L"process-names") {
+        // Only executable names leave this local helper. No paths or command lines.
+        DWORD session = 0;
+        if (!ProcessIdToSessionId(GetCurrentProcessId(), &session))
+            throw std::runtime_error("Cannot identify the Windows session.");
+        std::set<std::string> names;
+        enumerate([&](DWORD pid, const wchar_t* name) {
+            DWORD other = 0;
+            if (!pid || pid == GetCurrentProcessId() || !ProcessIdToSessionId(pid, &other) || other != session) return;
+            Handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+            if (!process.h) return;
+            const auto file = imagePath(process.h).filename();
+            if (same(file.native(), name) && same(file.extension().native(), L".exe"))
+                names.insert(file.u8string());
+        });
+        std::cout << Json(names).dump();
+        return 0;
+    }
     if (argc == 2 && action == L"restart-midisrv-admin") return midi_service::restart();
     if (argc == 2 && action == L"restart-midisrv") {
         const auto hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);

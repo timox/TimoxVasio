@@ -1880,3 +1880,28 @@ test('Add a connection recognizes an existing live PID cable and treats a repeat
         expect(container.textContent).not.toContain('Routing change failed');
     });
 });
+
+test('Process copy discovers shared Firefox, idle audio and an executable without a session on selection', async () => {
+    const getWindowsAudioApplications = jest.fn().mockResolvedValue({
+        runningExecutableNames: ['cmd.exe', 'FIREFOX.EXE', 'player.exe'],
+        windowsAudioApplications: [
+            { displayName: 'firefox.exe', processId: 7, active: true, sharedSession: true, renderEndpoints: ['Speakers'] },
+            { displayName: 'player.exe', processId: 9, active: false, renderEndpoints: ['Speakers'] }
+        ]
+    });
+    await withClockApp({ ...state, apiVersion: '2.0', capabilities: { wasapiProcessLoopback: true },
+        configuredWasapiBridges: [], wasapiBridges: [], wasapiDevices: [] }, async container => {
+        await activateTab(container, 'WASAPI');
+        expect(getWindowsAudioApplications).toHaveBeenCalledTimes(1);
+        getWindowsAudioApplications.mockClear();
+        await act(async () => Simulate.click(button(container, 'Create bridge')));
+        await act(async () => Simulate.change(getByRole(document.body, 'radio', { name: /Process copy/ })));
+        const picker = getByRole(document.body, 'combobox', { name: 'Executable group' });
+        expect([...picker.options].map(item => item.value)).toEqual(['', 'firefox.exe', 'player.exe', 'cmd.exe']);
+        expect(picker.options[1].textContent).toContain('Active · Shared session creator');
+        expect(picker.options[2].textContent).toContain('Inactive');
+        expect(picker.options[3].textContent).toContain('No audio session detected');
+        expect(getWindowsAudioApplications).toHaveBeenCalledTimes(1);
+        expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
+    }, { getWindowsAudioApplications });
+});

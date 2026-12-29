@@ -256,3 +256,27 @@ test('native MIDI recovery simulates normal stop, refusal, consent, shared host 
     const result = spawnSync(testExe, [], { timeout: 5000 });
     assert.equal(result.status, 0, result.error?.message || result.stderr?.toString());
 });
+
+test('process copy lists the local calling executable without requiring playback or exposing paths', { skip: process.platform !== 'win32' }, () => {
+    const helper = path.join(__dirname, '../native/build/Release/TimoxWindows.exe');
+    const result = spawnSync(helper, ['process-names'], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    const names = JSON.parse(result.stdout);
+    assert.ok(names.some(name => name.toLowerCase() === path.basename(process.execPath).toLowerCase()));
+    assert.ok(names.every(name => path.basename(name) === name));
+});
+
+test('the installed Windows helper produces a session snapshot even on a runner without endpoints', { skip: process.platform !== 'win32' }, () => {
+    const helper = path.join(__dirname, '../native/build/Release/TimoxWindows.exe');
+    const result = spawnSync(helper, ['wasapi-sessions'], { encoding: 'utf8', timeout: 15000 });
+    assert.equal(result.status, 0, result.stderr);
+    const snapshot = JSON.parse(result.stdout);
+    assert.ok(Array.isArray(snapshot.sessions));
+    assert.equal(typeof snapshot.error, 'string');
+    for (const row of snapshot.sessions) {
+        assert.match(row.state, /^(Active|Inactive|Expired)$/);
+        assert.match(row.direction, /^(Render|Capture)$/);
+        assert.match(row.id, /^[0-9a-f]*$/);
+        assert.equal(path.basename(row.application), row.application);
+    }
+});

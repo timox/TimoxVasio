@@ -129,6 +129,7 @@ export function EngineClientProvider({ applicationProductName, children }) {
         setApiState(current => ({
             ...state,
             windowsAudioApplications: current?.windowsAudioApplications || [],
+            runningExecutableNames: current?.runningExecutableNames,
             windowsAudioApplicationInventoryError: current?.windowsAudioApplicationInventoryError || null
         }));
         setEngine(state.engine);

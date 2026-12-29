@@ -18,6 +18,7 @@ struct LinkPorts {
     const unsigned frames;
     const std::shared_ptr<std::atomic<bool>> activity;
     const HANDLE readyEvent;
+    const bool managed;
     std::unique_ptr<Mapping> client;
     std::unique_ptr<Send> tx;
     std::unique_ptr<Subscription> rx;
@@ -35,8 +36,8 @@ struct LinkPorts {
     std::atomic<uint64_t> missed{};
     std::thread worker;
 
-    LinkPorts(ableton::LinkAudio& session,unsigned n,std::shared_ptr<std::atomic<bool>> changed,HANDLE ready=nullptr)
-        :link(session),frames(n),activity(changed),readyEvent(ready),
+    LinkPorts(ableton::LinkAudio& session,unsigned n,std::shared_ptr<std::atomic<bool>> changed,HANDLE ready=nullptr,bool managedMode=false)
+        :link(session),frames(n),activity(changed),readyEvent(ready),managed(managedMode),
          client(Mapping::CreateClient(1,GetCurrentProcessId(),timox_link::rate,n)){
         if(!client) throw std::runtime_error("SDK v10 mapping unavailable");
         client->PublishClientRequestedFormat(timox_link::rate,n);
@@ -85,6 +86,7 @@ struct LinkPorts {
         client->PublishClientState(State::Running);
         running=true;
         if(readyEvent) SetEvent(readyEvent);
+        unsigned reportFrames=0;
         while(!stop){
             // Wait between callbacks on the SDK client thread. Never wait in render().
             if(!client->WaitForClientSignal(2000)) return fail("SDK audio clock stopped");
@@ -108,6 +110,12 @@ struct LinkPorts {
             const bool written=client->WriteClientOutput(output.data(),frames);
             client->PublishClientExchange(written?frames:0);
             if(!written) return fail("SDK output full");
+            // Coalesce managed observations by exchanged audio frames. The control
+            // thread owns serialization and discovery, never the render callback.
+            if(managed && (reportFrames+=frames)>=timox_link::rate/2){
+                reportFrames-=timox_link::rate/2;
+                SetEvent(readyEvent);
+            }
         }
     }
     static void Render(const float* const* in,float* const* out,uint32_t n,void* context) noexcept {
@@ -146,11 +154,15 @@ struct LinkPorts {
             else if(tx->sink.name()!=name) throw std::runtime_error("publication changed");
             return;
         }
-        if(op=="subscribe"){
+        if(op=="subscribe" || op=="switch"){
             auto id=request.at("id").get<std::string>();
             auto ms=request.at("offsetMs");
             if(!ms.is_number_unsigned() || ms<1 || ms>500) throw std::runtime_error("offset must be 1..500 ms");
-            if(rx){
+            if(op=="switch"){
+                if(!rx || request.at("previousId")!=rx->id || rx->id==id)
+                    throw std::runtime_error("switch requires the current subscription and a different channel");
+                // Construct first. An unavailable target must leave the old stream intact.
+            } else if(rx){
                 if(rx->id!=id || rx->audio->offset.count()!=ms.get<int>()*1000 || rx->audio->fault)
                     throw std::runtime_error("subscription changed or failed");
                 return;
@@ -177,7 +189,13 @@ struct LinkPorts {
         Json result={{"pid",GetCurrentProcessId()},{"processStart",std::to_string(client->ProcessCreationTime())},{"frames",frames},{"running",running.load()},
             {"missedFrames",missed.load()},{"error",failure?Json(failure):Json(nullptr)}};
         const auto measured=clock.reference.Current();
-        if(measured.referenceRunning){
+        if(measured.referenceRunning && running.load()){
+            switch(measured.source){
+                case AudioTimebaseSource::Asio: result["clockSource"]="ASIO"; break;
+                case AudioTimebaseSource::Software: result["clockSource"]="Software"; break;
+                case AudioTimebaseSource::Wasapi: result["clockSource"]="WASAPI"; break;
+                default: break;
+            }
             result["clockRateHz"]=measured.measuredRate;
             result["clockDriftPpm"]=measured.driftPpm;
             result["clockSpanSeconds"]=measured.spanSeconds;

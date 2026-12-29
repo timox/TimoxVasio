@@ -1,6 +1,6 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { getByRole, getAllByRole } from '@testing-library/dom';
+import { getByRole } from '@testing-library/dom';
 import { Simulate } from 'react-dom/test-utils';
 import LinkAudioWorkspace from './LinkAudioWorkspace';
 import LinkAudio from './LinkAudio';
@@ -10,7 +10,7 @@ test('homonyms require a channel ID, and focus uses the exact process lifetime',
     const host = document.createElement('div');
     const root = createRoot(host);
     const send = jest.fn(), focus = jest.fn();
-    const link = { audioRevision: 7, audio: { running: true, pid: 3, processStart: '99',
+    const link = { audioRevision: 7, audio: { running: true, frames: 256, pid: 3, processStart: '99',
         publish: { name: 'Mix', frames: 110, signalBlockFrames: 100, active: true } },
         channelProviders: { p: { peerName: 'Studio', channels: ['Mix', 'Mix'], ids: ['one', 'two'] } } };
     const groups = { sources: [{ id: 's', label: 'Deck', endpoints: [{ id: 'out' }] }],
@@ -18,9 +18,10 @@ test('homonyms require a channel ID, and focus uses the exact process lifetime',
             label: 'Link', endpoints: [{ id: 'in' + start }] })) };
     const routes = ['98', '99'].map(start => ({ sourceEndpointId: 'out', destinationEndpointId: 'in' + start }));
     try {
-        await act(async () => root.render(<LinkAudio {...{link, groups, routes, send, focus}} />));
+        await act(async () => root.render(<LinkAudio engine={{ state: 'running', sampleRate: 48000, bufferFrames: 256 }} {...{link, groups, routes, send, focus}} />));
         expect(send).not.toHaveBeenCalled();
-        getAllByRole(host, 'button', { name: 'Subscribe' })[1].click();
+        await act(async () => Simulate.change(getByRole(host, 'combobox'), { target: { value: 'two' } }));
+        getByRole(host, 'button', { name: 'Subscribe' }).click();
         expect(send).toHaveBeenCalledWith({ op: 'subscribe', id: 'two', offsetMs: 80, revision: 7 });
         getByRole(host, 'button', { name: /Isolate/ }).click();
         expect(focus).toHaveBeenCalledWith('s|99');
@@ -81,4 +82,41 @@ test('Link Audio sends only routed engine inputs and never writes tempo or trans
         await act(async () => root.unmount());
         delete global.IS_REACT_ACT_ENVIRONMENT;
     }
+});
+
+test('Link meters identify the current ports, show silent playback and switch by observed IDs', async () => {
+    global.IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    const send = jest.fn();
+    const engine = { state: 'running', sampleRate: 48000, bufferFrames: 512 };
+    const client = { clientPid: 7, clientProcessStart: '99' };
+    const groups = {
+        sources: [{ id: 'ff', endpoints: [{ id: 'L' }] }, { ...client, id: 'out',
+            endpoints: [{ id: 'o1', channel: 1 }, { id: 'o2', channel: 2 }] }],
+        destinations: [{ ...client, id: 'in', endpoints: [{ id: 'i1', channel: 1 }, { id: 'i2', channel: 2 }] }]
+    };
+    const routes = [{ id: 'a', sourceEndpointId: 'L', destinationEndpointId: 'i1' }];
+    const link = { audioRevision: 11, audio: { running: true, frames: 512, pid: 7, processStart: '99',
+        clockSource: 'ASIO', clockSpanSeconds: 0, clockRateHz: 48000,
+        publish: { name: 'fftest', active: false, frames: 0, rejectedBlocks: 63607 },
+        subscribe: { id: 'track', active: true, offsetMs: 80, signalBlockFrames: 1024 } },
+        channelProviders: { live: { peerName: 'Live', channels: ['4-Audio', 'Main'], ids: ['track', 'main'] } } };
+    const meters = { i1: { peakDbfs: -12 }, i2: { peakDbfs: -14 }, o1: { peakDbfs: -120 }, o2: { peakDbfs: -120 } };
+    const draw = () => act(async () => root.render(<LinkAudio {...{link, groups, engine, meters, routes, send}} />));
+    try {
+        await draw();
+        expect([...host.querySelectorAll('[role=meter]')].map(el => el.getAttribute('aria-valuetext')))
+            .toEqual(['-12.0 dBFS', '-14.0 dBFS', '-120.0 dBFS', '-120.0 dBFS']);
+        expect(host.textContent).toContain('No blocks sent');
+        expect(host.textContent).toContain('Live · 4-Audio');
+        expect(host.textContent).toContain('Stream active · Silent output');
+        expect(host.textContent).toContain('Waiting for a measured rate');
+        delete meters.o2;
+        await draw();
+        expect(host.textContent).not.toContain('Silent output');
+        await act(async () => Simulate.change(getByRole(host, 'combobox'), { target: { value: 'main' } }));
+        getByRole(host, 'button', { name: 'Switch channel' }).click();
+        expect(send.mock.calls).toEqual([[{ op: 'switch', previousId: 'track', id: 'main', offsetMs: 80, revision: 11 }]]);
+    } finally { await act(async () => root.unmount()); delete global.IS_REACT_ACT_ENVIRONMENT; }
 });

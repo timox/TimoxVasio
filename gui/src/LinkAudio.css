@@ -1,0 +1,21 @@
+.la .ls-columns { grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); margin-bottom: var(--space-4); }
+.la .ls-columns > section { display: flex; flex-direction: column; gap: var(--space-3); }
+.la .ls-actions { padding: 0; }
+.la-path { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--space-2); }
+.la-path div:last-child { text-align: right; }
+.la-path small { color: var(--text-secondary); font-size: var(--text-caption); }
+.la-path strong { display: block; font-size: var(--text-card-title); }
+.la-levels, .la-state { padding: var(--space-3); background: var(--surface-inset); border-radius: var(--radius-card); }
+.la .channel-meter { grid-template-columns: 1rem 1fr 6rem; margin-top: var(--space-2); }
+.la .channel-meter output { grid-column: auto; text-align: right; }
+.la-state { border-left: 3px solid currentColor; flex: 1; }
+.la-state p { margin: var(--space-1) 0 0; color: var(--text-primary); }
+.la-state[data-tone=warning] { color: var(--warning); background: var(--warning-surface); }
+.la-state[data-tone=good] { color: var(--success); background: var(--success-surface); }
+.la .ls-entry label:first-child { flex: 1; min-width: min(100%, 10rem); }
+.la .ls-entry select, .la .ls-entry input { min-width: 0; max-width: 100%; }
+.la .ls-entry input[type=number] { width: 6rem; }
+.la .ls-entry button { overflow-wrap: anywhere; white-space: normal; }
+.la button.la-primary:enabled { color: var(--on-accent); background: var(--accent); }
+.la details { border: 1px solid var(--border-subtle); padding: var(--space-3); border-radius: var(--radius-card); margin-bottom: var(--space-3); overflow-wrap: anywhere; }
+.la summary { cursor: pointer; font-weight: 600; }
