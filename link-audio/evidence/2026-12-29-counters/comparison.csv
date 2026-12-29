@@ -1,0 +1,5 @@
+point,windows_receivedFrames,windows_frames,windows_lateFrames,windows_silencedFrames,windows_rejectedBlocks,windows_missingSequences,linux_receivedFrames,linux_frames,linux_lateFrames,linux_silencedFrames,linux_rejectedBlocks,linux_missingSequences
+start,2514939,2512250,0,2694,0,0,12596239,12556953,32633,31079,0,0
+scheduled_60s,5367838,5366138,0,2694,0,0,15452120,15411322,32694,31622,0,0
+scheduled_120s,8248380,8246650,0,2694,0,0,18303941,18259655,35551,35129,0,0
+stop,11453415,11450746,0,2694,0,0,21628943,21576907,42747,42805,0,0
