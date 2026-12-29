@@ -1,0 +1,22 @@
+{
+  "sdkRevision": "fd3cc12552995f16dd91109b4122fd02d8594f9f",
+  "sdkArchiveSha256": "afffa4fdbf32d4736d189b42d3c1766cad54d1e4e137e2846844f643e55cc53d",
+  "initialCapture": {
+    "sourceSha256": "3174562bbca1965638bc3a1f2f2527869ace1d450d9cd09d9e9dd6b523627c43",
+    "windowsSha256": "717a12edcb26faee98a16227b3e308ccdbb25f99ea4bdb0e783904a030eaa5ef",
+    "linuxSha256": "feee7dd4bffde59e0874940c8fac305772f701f02f98d60e19ffedf83db5cb83"
+  },
+  "adjustedProbe": {
+    "sourceSha256": "a9fbc35dedc4e8bce889b4dc93e3b5eba00d6306e41cc0307db423e92440b0e1",
+    "windowsSha256": "1beb0d5ecdfe1c1b6898781d85488ec2bea9f62d4aecf30a4db0b4b2e5d653c7",
+    "linuxSha256": "318102630f82fd84280a4631080747c9867eb5e59a688253aea503a88004caba",
+    "linuxCompiler": "g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+    "windowsCompiler": "MSVC 19.52.37032.0"
+  },
+  "finalProbe": {
+    "sourceSha256": "88aebb39fabf4557a24a011b13211b724d95ce39de46d57042a12c3519ded1d8",
+    "windowsSha256": "1c3dd52387e054aa84c17b92266e1892ac94bacde2dacd2e54389344e8afad83",
+    "linuxSha256": "7a067c2afbd3db97f5ee2f1fe4f339bfb389a782bc5d77633d51138eb9b614a2",
+    "validation": "Compiled Windows/Linux; usage failure verified; no further live capture after timeout cleanup adjustment."
+  }
+}

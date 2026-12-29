@@ -1,0 +1,38 @@
+{
+  "windows": {
+    "rows": 127053,
+    "spanSeconds": 294.988671,
+    "callbackWindowComplete": false,
+    "missingSequences": 0,
+    "nonIncreasingSequences": 0,
+    "discontinuitiesWithConsecutiveSequence": 3117,
+    "mappedRows": 127053,
+    "minAgeMs": -19.059,
+    "medianAgeMs": 1.539,
+    "maxAgeMs": 34.231,
+    "arrivalsAfter160ms": 0,
+    "minGapFrames": -1.2160000773146773,
+    "maxGapFrames": 1.8719999680761288
+  },
+  "linux": {
+    "rows": 129205,
+    "spanSeconds": 299.960936,
+    "callbackWindowComplete": true,
+    "missingSequences": 0,
+    "nonIncreasingSequences": 0,
+    "discontinuitiesWithConsecutiveSequence": 3183,
+    "mappedRows": 129205,
+    "minAgeMs": -19.454,
+    "medianAgeMs": 2.192,
+    "maxAgeMs": 81.054,
+    "arrivalsAfter160ms": 0,
+    "minGapFrames": -1.2160000773146773,
+    "maxGapFrames": 1.8719999680761288
+  },
+  "comparison": {
+    "commonSequences": 127053,
+    "metadataMismatchSequences": [],
+    "fiveMinuteComparisonQualified": false,
+    "limitation": "Probe callbacks are separate subscriptions, before their own renderer; no source commit trace or exact timing of the existing receiver callback."
+  }
+}
