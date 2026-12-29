@@ -5,6 +5,5 @@ Délai de racine : 0.0202077s
 Dispersion de racine : 0.0204023s
 ID de référence : 0x5242CBA2 (IP de la source :  82.66.203.162)
 Heure de la dernière synchronisation réussie : 29/12/2026 17:53:20
-Source : 82.66.203.162,0x8 
+Source : 82.66.203.162,0x8
 Intervalle d’interrogation : 7 (128s)
-
