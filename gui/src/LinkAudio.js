@@ -6,6 +6,7 @@ export default function LinkAudio({ link, engine, groups, meters = {}, routes = 
     const [name, setName] = useState('');
     const [selected, setSelected] = useState('');
     const [offset, setOffset] = useState('80');
+    const [delay, setDelay] = useState('');
     const audio = link?.audio;
     const change = (op, args = {}) => send({ op, revision: link.audioRevision, ...args });
     const ready = audio?.running && !audio.error;
@@ -30,6 +31,7 @@ export default function LinkAudio({ link, engine, groups, meters = {}, routes = 
             onClick={() => change('open', { frames: engine.bufferFrames })}>Open stereo ports at 48 kHz</button>
     </>;
     const { publish: tx, subscribe: rx } = audio;
+    const validDelay = Number.isInteger(+delay) && +delay >= 1 && +delay <= 500;
     const available = Object.values(link.channelProviders || {}).flatMap(peer =>
         peer.ids.map((id, i) => ({ id, label: peer.peerName + ' · ' + peer.channels[i] })));
     const channels = available.map(c => available.some(other => other !== c && other.label === c.label)
@@ -68,6 +70,16 @@ export default function LinkAudio({ link, engine, groups, meters = {}, routes = 
                 {levels.map((meter, i) => <ChannelMeter key={i} endpoint={{ name: i ? 'R' : 'L' }} meter={meter} />)}
             </div>
             <div className="la-state" data-tone={status[2]} role="status"><strong>{status[0]}</strong><p>{status[1]}</p></div>
+            {flow && <section className="la-state" aria-label={sending ? 'Send error counters' : 'Receive error counters'}>
+                <strong>{sending ? 'Block counters · since publication' : 'Error counters · since subscription'}</strong>
+                <p>{flow.rejectedBlocks} rejected blocks</p>
+                {sending && <p>Rejections can occur without subscribers. They do not prove network loss.</p>}
+                {!sending && <>
+                    <p>{flow.silencedFrames} frames replaced by silence · {flow.lateFrames} late frames</p>
+                    <p>{flow.missingSequences} missing sequences · {flow.foreignBlocks} foreign-session blocks</p>
+                    <p>These counters overlap. Signal clipping is separate from delivery errors.</p>
+                </>}
+            </section>}
             {sending ? <>
                 {!tx && <fieldset className="ls-entry" disabled={blocked || !canShare}>
                     <label>Channel name<input value={name} onChange={event => setName(event.target.value)} /></label>
@@ -93,10 +105,29 @@ export default function LinkAudio({ link, engine, groups, meters = {}, routes = 
                 <p>Your own publication also appears in Source. Subscribe to it to receive your input on Out 1/2.</p>
                 {rx && <div className="ls-actions"><button disabled={disabled} onClick={() => change('unsubscribe')}>Unsubscribe</button>
                     <span>Current offset · {rx.offsetMs} ms</span></div>}
+                {rx && <fieldset className="ls-entry" disabled={blocked || !!rx.error}>
+                    <label>Receive compensation delay (ms)<input type="number" min="1" max="500" step="1"
+                        value={delay === '' ? rx.offsetMs : delay} onChange={e => setDelay(e.target.value)} /></label>
+                    <button disabled={!validDelay || +delay === rx.offsetMs}
+                        onClick={() => change('set-delay', { id: rx.id, previousOffsetMs: rx.offsetMs, offsetMs: +delay })}>Apply delay and resubscribe</button>
+                </fieldset>}
+                {rx && <p>1–500 ms. More delay gives arriving audio more time and increases listening latency. Applying briefly interrupts reception and restarts its counters. This is a receive buffer delay, not Live’s recording alignment correction.</p>}
             </>}
         </section>;
     }
     return <div className="la">
+        <section aria-label="Link session" className="la-state">
+            <strong>Link session · {link.session ? (link.session.enabled ? 'Enabled' : 'Disabled') : 'State unavailable'}</strong>
+            {link.session && <>
+                <p>{link.session.tempo.toFixed(2)} BPM · {link.peers} other Link participants · Audio sharing {link.session.audioEnabled ? 'enabled' : 'disabled'}</p>
+                <p>Start/stop sync {link.session.startStopSyncEnabled ? 'enabled' : 'disabled'} · Local transport {link.session.playing ? 'playing' : 'stopped'}</p>
+                <p>Local Link Audio timeline · Beat {link.session.beat?.toFixed(2)} · Phase {link.session.phase?.toFixed(2)} / {link.session.quantum} beats</p>
+                <p>Latest client observation. Beat numbers may differ between participants; phase aligns for equal quantum. Quantum is an alignment cycle, not a time signature.</p>
+                {rx && <p>Received audio → Link timeline + {rx.offsetMs} ms → local audio output. Device and routing latency are additional.</p>}
+            </>}
+            <p>Independent audio playback in this bridge. Set the source player’s musical synchronization in its own window.</p>
+            <p>Link provides the audio timeline. A stopped transport does not stop audio. Participant counts include local Link clients.</p>
+        </section>
         <div className="ls-actions"><strong>{ready && compatible ? 'Stereo ports ready' : 'Stereo ports unavailable'}</strong>
             <span>48 kHz · {audio.frames} frames · {link.peers} Link peers</span></div>
         {audio.error && <p role="alert">{audio.error}</p>}
@@ -109,6 +140,7 @@ export default function LinkAudio({ link, engine, groups, meters = {}, routes = 
                 Isolate {pair.source.label} → {pair.destination.label}</button>)}</div>
         </details>
         <details><summary>Timing and diagnostics · {audio.clockSource || 'Waiting for clock'}</summary>
+            {link.session && <p>Timeline observation · {link.session.observedAtUs} µs on this client’s monotonic Link clock. This is not UTC or a directly comparable timestamp from another computer.</p>}
             <p>AudioTimebase · {audio.clockSpanSeconds > 0
                 ? audio.clockRateHz.toFixed(2) + ' Hz · ' + audio.clockDriftPpm.toFixed(1) + ' ppm drift over ' + audio.clockSpanSeconds.toFixed(1) + ' s'
                 : 'Waiting for a measured rate'}</p>

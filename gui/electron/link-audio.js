@@ -11,7 +11,7 @@ function createLinkAudio(executable, notify, launch = spawn) {
             channelProviders[id] = { peerName: peer.peerName, ids: peer.channels.map(c => c.id),
                 channels: peer.channels.map(c => c.name) };
         }
-        notify({ audioRevision: revision, audio: status.audio, peers: status.peers, channelProviders });
+        notify({ audioRevision: revision, audio: status.audio, session: status.session, peers: status.peers, channelProviders });
     }
     function finish(error) {
         const request = pending;

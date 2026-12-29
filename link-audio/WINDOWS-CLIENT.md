@@ -1,5 +1,13 @@
 # Client Link Audio Windows pour TimoxVasio
 
+Qualification du 29 décembre 2026 : le test d'auto-abonnement du run CI
+52619333215 a échoué avant réception PCM ou sur sa vérification (ancien message
+commun aux deux cas). Le même test passe localement avec le SDK épinglé.
+Le diagnostic distingue désormais l'échéance de réception de l'exactitude PCM
+et affiche, à l'échéance, les trames émises et les blocs refusés existants.
+Aucune attente supplémentaire ni nouvelle tentative. La cause de l'échec CI
+reste à identifier ; une réussite locale ne qualifie pas le runner Windows.
+
 `TimoxLinkClient.exe` est un client séparé du moteur. Le Setup le lance aussi
 depuis la vue Link Audio, sans dépendre du module MIDI ni de Windows
 MIDI Services. Il nécessite le moteur TimoxVasio démarré à **48 kHz** (pilote 1).
@@ -14,6 +22,31 @@ La réception tient compte du prochain cycle et des trames de sortie en attente.
 Le décalage d’écoute reste fixe en millisecondes et inclut le délai du filtre de 1 ms.
 Le débit reçu est ajusté à l’horloge du moteur avec une limite de ±2 000 ppm.
 La commande `status` expose cette correction dans `subscribe.correctionPpm`.
+
+La vue Link Audio affiche les compteurs cumulés depuis chaque publication ou
+souscription : blocs rejetés, trames silencées ou tardives, séquences manquantes
+et blocs d'une autre session. Ces catégories se recouvrent ; leur somme n'est
+pas un taux de perte réseau. L'écrêtage du signal est une mesure distincte.
+
+Le délai de compensation de réception est réglable de 1 à 500 ms. Son application
+réabonne explicitement le canal courant, interrompt brièvement sa réception et
+recommence les compteurs du récepteur. Si la réouverture échoue, l'erreur est
+affichée et le récepteur reste désabonné. Davantage de marge augmente le retard
+d'écoute ; elle ne garantit ni absence de pertes ni alignement avec un autre
+récepteur réglé différemment. Il ne s'agit pas de la compensation du placement
+des enregistrements proposée par Live.
+
+L'objet `session` des événements expose l'activation Link et audio, le tempo,
+le transport local, l'activation de sa synchronisation start/stop, ainsi que
+`beat`, `phase`, `quantum` et `observedAtUs`. Cette dernière valeur est l'instant
+monotone local de l'observation, pas UTC. Le quantum de quatre temps utilisé par
+ce client n'impose pas une signature rythmique. React affiche les observations
+sans recréer une horloge. Les participants comptés incluent les clients locaux.
+
+La lecture reste indépendante : la timeline date les blocs, sans commander la
+vitesse ou le transport du Fileplayer. Un lancement au beat près nécessite un
+lecteur capable d'associer un beat du morceau à l'instant Link et de programmer
+sa lecture. Cette vue n'active pas cette fonctionnalité sur un lecteur externe.
 
 ## Utilisation
 

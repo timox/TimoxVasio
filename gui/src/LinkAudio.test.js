@@ -5,6 +5,35 @@ import { Simulate } from 'react-dom/test-utils';
 import LinkAudioWorkspace from './LinkAudioWorkspace';
 import LinkAudio from './LinkAudio';
 
+test('session observations distinguish musical transport from independent audio playback', async () => {
+    global.IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    const link = { peers: 2, audio: { running: true, frames: 256 }, session: {
+        enabled: true, audioEnabled: true, tempo: 123.45, playing: false, startStopSyncEnabled: false,
+        beat: 42.125, phase: 2.125, quantum: 4, observedAtUs: '1000000'
+    } };
+    const render = () => act(async () => root.render(<LinkAudio link={link}
+        engine={{ state: 'running', sampleRate: 48000, bufferFrames: 256 }}
+        groups={{ sources: [], destinations: [] }} />));
+    try {
+        await render();
+        const session = () => getByRole(host, 'region', { name: 'Link session' });
+        expect(session().textContent).toContain('123.45 BPM · 2 other Link participants');
+        expect(session().textContent).toContain('Start/stop sync disabled · Local transport stopped');
+        expect(session().textContent).toContain('Independent audio playback');
+        expect(session().textContent).toContain('Beat 42.13 · Phase 2.13 / 4 beats');
+        link.session = { ...link.session, tempo: 98, playing: true, startStopSyncEnabled: true };
+        await render();
+        expect(session().textContent).toContain('98.00 BPM');
+        expect(session().textContent).toContain('Start/stop sync enabled · Local transport playing');
+        delete link.session;
+        await render();
+        expect(session().textContent).toContain('State unavailable');
+        expect(session().textContent).not.toContain('98.00 BPM');
+    } finally { await act(async () => root.unmount()); }
+});
+
 test('homonyms require a channel ID, and focus uses the exact process lifetime', async () => {
     global.IS_REACT_ACT_ENVIRONMENT = true;
     const host = document.createElement('div');
@@ -40,6 +69,7 @@ test('Link Audio sends only routed engine inputs and never writes tempo or trans
     const ports = { pid: 7, processStart: '21', running: true, frames: 256, missedFrames: 0 };
     let notify;
     const api = {
+        openLinkPlayer: jest.fn().mockResolvedValue(null),
         onLinkAudio: listener => { notify = listener; return jest.fn(); },
         linkAudio: jest.fn().mockImplementationOnce(async () => notify(session))
             .mockImplementationOnce(async () => notify({ ...session, audioRevision: 5, audio: { ...ports, running: false } }))
@@ -53,6 +83,9 @@ test('Link Audio sends only routed engine inputs and never writes tempo or trans
     const click = name => act(async () => button(name).click());
     try {
         await render();
+        await click('Open shared player…');
+        expect(api.openLinkPlayer).toHaveBeenCalledTimes(1);
+        expect(api.linkAudio).toHaveBeenCalledTimes(1);
         expect(host.textContent).not.toContain('Set BPM');
         expect(host.textContent).not.toContain('MIDI');
         expect(button(/Open stereo/).disabled).toBe(true);
@@ -100,7 +133,8 @@ test('Link meters identify the current ports, show silent playback and switch by
     const link = { audioRevision: 11, audio: { running: true, frames: 512, pid: 7, processStart: '99',
         clockSource: 'ASIO', clockSpanSeconds: 0, clockRateHz: 48000,
         publish: { name: 'fftest', active: false, frames: 0, rejectedBlocks: 63607 },
-        subscribe: { id: 'track', active: true, offsetMs: 80, signalBlockFrames: 1024 } },
+        subscribe: { id: 'track', active: true, offsetMs: 80, signalBlockFrames: 1024,
+            rejectedBlocks: 2, silencedFrames: 48, lateFrames: 96, missingSequences: 3, foreignBlocks: 1 } },
         channelProviders: { live: { peerName: 'Live', channels: ['4-Audio', 'Main'], ids: ['track', 'main'] } } };
     const meters = { i1: { peakDbfs: -12 }, i2: { peakDbfs: -14 }, o1: { peakDbfs: -120 }, o2: { peakDbfs: -120 } };
     const draw = () => act(async () => root.render(<LinkAudio {...{link, groups, engine, meters, routes, send}} />));
@@ -112,6 +146,13 @@ test('Link meters identify the current ports, show silent playback and switch by
         expect(host.textContent).toContain('Live · 4-Audio');
         expect(host.textContent).toContain('Stream active · Silent output');
         expect(host.textContent).toContain('Waiting for a measured rate');
+        const counters = getByRole(host, 'region', { name: 'Receive error counters' });
+        expect(counters.textContent).toContain('48 frames replaced by silence · 96 late frames');
+        expect(counters.textContent).toContain('3 missing sequences · 1 foreign-session blocks');
+        await act(async () => Simulate.change(getByRole(host, 'spinbutton', { name: 'Receive compensation delay (ms)' }), { target: { value: '160' } }));
+        getByRole(host, 'button', { name: 'Apply delay and resubscribe' }).click();
+        expect(send).toHaveBeenLastCalledWith({ op: 'set-delay', id: 'track', previousOffsetMs: 80, offsetMs: 160, revision: 11 });
+        send.mockClear();
         delete meters.o2;
         await draw();
         expect(host.textContent).not.toContain('Silent output');
