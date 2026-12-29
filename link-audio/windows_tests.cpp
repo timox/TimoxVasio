@@ -50,7 +50,11 @@ void selfSubscription() {
     const auto result=WaitForSingleObject(received.value,5000);
     stop=true;
     render.join();
-    CHECK(result==WAIT_OBJECT_0 && exact);
+    if(result!=WAIT_OBJECT_0)
+        throw std::runtime_error("Self subscription: PCM deadline exceeded; wait="+std::to_string(result)+
+            ", sent frames="+std::to_string(publication.audio.frames.load())+
+            ", rejected blocks="+std::to_string(publication.audio.rejected.load()));
+    CHECK(exact);
     std::cout<<"Self publication: SDK discovery and exact stereo PCM reception passed\n";
 }
 int main(int argc,char** argv) try {

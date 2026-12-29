@@ -1,5 +1,13 @@
 # Client Link Audio Windows pour TimoxVasio
 
+Qualification du 29 décembre 2026 : le test d'auto-abonnement du run CI
+52619333215 a échoué avant réception PCM ou sur sa vérification (ancien message
+commun aux deux cas). Le même test passe localement avec le SDK épinglé.
+Le diagnostic distingue désormais l'échéance de réception de l'exactitude PCM
+et affiche, à l'échéance, les trames émises et les blocs refusés existants.
+Aucune attente supplémentaire ni nouvelle tentative. La cause de l'échec CI
+reste à identifier ; une réussite locale ne qualifie pas le runner Windows.
+
 `TimoxLinkClient.exe` est un client séparé du moteur. Le Setup le lance aussi
 depuis la vue Link Audio, sans dépendre du module MIDI ni de Windows
 MIDI Services. Il nécessite le moteur TimoxVasio démarré à **48 kHz** (pilote 1).
