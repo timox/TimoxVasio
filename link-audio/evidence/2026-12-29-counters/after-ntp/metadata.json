@@ -1,0 +1,147 @@
+{
+  "engine": {
+    "asioSyncRequested": false,
+    "bufferFrames": 1024,
+    "clockCapabilities": {
+      "bufferSizes": {
+        "granularity": -1,
+        "maximumFrames": 2048,
+        "minimumFrames": 16,
+        "preferredFrames": 1024
+      },
+      "sampleRates": [
+        44100,
+        48000,
+        88200,
+        96000,
+        176400,
+        192000
+      ]
+    },
+    "clockSource": {
+      "kind": "asio"
+    },
+    "lastError": null,
+    "physicalDriverId": "{979523BC-67DD-42B6-AADC-0520BD600AD7}",
+    "revision": "c6e65cfc57238eddda2a010546ffce1f9ed16d85",
+    "sampleRate": 48000,
+    "state": "running",
+    "version": "1.18.14"
+  },
+  "windowsExecutable": "C:/Program Files/TimoxVasio/resources/backend/TimoxLinkClient.exe",
+  "windowsSha256": "af1981718eb726d895ce21ba0af148d9343277ec2c1019bb6ed88d64de14aac9",
+  "windowsTimestampUtc": "2026-12-29T15:55:08.000Z",
+  "channel": "0x307d3024644a3470",
+  "sourcePeer": "0x724b3b6c45574846",
+  "durationSeconds": 300,
+  "linuxClockId": 54,
+  "linuxClockName": "api.alsa.p-2",
+  "startUtc": "2026-12-29T16:49:22.854Z",
+  "windowsBaseline": {
+    "audio": {
+      "clockDriftPpm": -19.40678263201434,
+      "clockRateHz": 47999.06847443366,
+      "clockSource": "ASIO",
+      "clockSpanSeconds": 5.4401698000000005,
+      "error": null,
+      "frames": 1024,
+      "missedFrames": 0,
+      "pid": 16564,
+      "processStart": "134430365573020277",
+      "running": true,
+      "subscribe": {
+        "active": true,
+        "correctionPpm": -0.32145066664046595,
+        "error": null,
+        "filterDelayUs": 1000,
+        "foreignBlocks": 0,
+        "frames": 15703,
+        "id": "0x307d3024644a3470",
+        "lateFrames": 0,
+        "missingSequences": 0,
+        "offsetMs": 80,
+        "receivedFrames": 17403,
+        "rejectedBlocks": 0,
+        "signalBlockFrames": 15703,
+        "silencedFrames": 243369
+      }
+    },
+    "name": "Clock measurement",
+    "peers": 2,
+    "providers": {
+      "0x724b3b6c45574846": {
+        "channels": [
+          {
+            "id": "0x307d3024644a3470",
+            "name": "winlink"
+          }
+        ],
+        "peerName": "TimoxVasio Audio"
+      }
+    }
+  },
+  "endUtc": "2026-12-29T16:54:23.208Z",
+  "windowsFinal": {
+    "audio": {
+      "clockDriftPpm": -30.33377128147663,
+      "clockRateHz": 47998.54397897849,
+      "clockSource": "ASIO",
+      "clockSpanSeconds": 31.91296940000001,
+      "error": null,
+      "frames": 1024,
+      "missedFrames": 8192,
+      "pid": 16564,
+      "processStart": "134430365573020277",
+      "running": true,
+      "subscribe": {
+        "active": true,
+        "correctionPpm": 1.4130773333675961,
+        "error": null,
+        "filterDelayUs": 1000,
+        "foreignBlocks": 0,
+        "frames": 14397521,
+        "id": "0x307d3024644a3470",
+        "lateFrames": 21600,
+        "missingSequences": 0,
+        "offsetMs": 80,
+        "receivedFrames": 14418939,
+        "rejectedBlocks": 0,
+        "signalBlockFrames": 14397521,
+        "silencedFrames": 262063
+      }
+    },
+    "name": "Clock measurement",
+    "peers": 2,
+    "providers": {
+      "0x724b3b6c45574846": {
+        "channels": [
+          {
+            "id": "0x307d3024644a3470",
+            "name": "winlink"
+          }
+        ],
+        "peerName": "TimoxVasio Audio"
+      }
+    }
+  },
+  "linuxFinal": {
+    "active": true,
+    "blockFrames": 1024,
+    "channel": "0x307d3024644a3470",
+    "channels": 2,
+    "error": null,
+    "foreignBlocks": 1,
+    "frames": 18579132,
+    "lateFrames": 68648,
+    "missingSequences": 0,
+    "node": "timox-linux-receive",
+    "offsetMs": 80,
+    "pipewire": "streaming",
+    "rate": 48000,
+    "receivedFrames": 18656241,
+    "rejectedBlocks": 0,
+    "signalBlockFrames": 18579132,
+    "silencedFrames": 77124
+  },
+  "clockSamples": 14062
+}

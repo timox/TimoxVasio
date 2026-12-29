@@ -1,0 +1,6 @@
+*82.66.2.248     .PPS0.           1 u  714 1024  377  15.4051   0.3676   0.8801
+ActiveState=active
+MainPID=1313534
+e4e125743c9fde296a934474356097d94b89c16cda66d8e4b474f358a821e3ef  /home/timo/qualification/link-current-c6e65cf/extracted/usr/bin/timox-link
+/home/timo/qualification/link-current-c6e65cf/extracted/usr/bin/timox-link 1076944 2026-12-29 16:42:14.000000000 +0100
+timox-link	0.1.0~beta1
