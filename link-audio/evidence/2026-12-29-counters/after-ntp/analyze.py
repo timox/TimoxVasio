@@ -35,6 +35,8 @@ def delta(first, last):
 
 win_first, win_last = meta['windowsBaseline']['audio'], meta['windowsFinal']['audio']
 linux_first, linux_last = linux[0]['state']['subscribe'], linux[-1]['state']['subscribe']
+offset = linux_first['offsetMs']
+assert offset == linux_last['offsetMs'] == win_first['subscribe']['offsetMs'] == win_last['subscribe']['offsetMs']
 for rows in ([row['state']['subscribe'] for row in linux],
              [row['status']['audio']['subscribe'] for row in windows]):
     for previous, current in zip(rows, rows[1:]):
@@ -57,6 +59,7 @@ win_rates = np.array([row['status']['audio']['clockRateHz'] for row in win_matur
 pw_diff_ppm = (np.array([float(row['diff']) for row in clocks]) - 1) * 1e6
 summary = {
     'startUtc': meta['startUtc'], 'endUtc': meta['endUtc'], 'durationSeconds': end - start,
+    'offsetMs': offset,
     'windowsObservations': len(windows), 'linuxSnapshots': len(linux), 'pipewireCycles': len(clocks),
     'windows': {
         'reference': 'QPC; existing moving AudioTimebase fit, span >=20 s',
@@ -134,7 +137,7 @@ if summary['linux']['receiverCorrectionPpm'] is not None:
     plt.close(fig)
 
 fig, axes = plt.subplots(2, 1, figsize=(11, 8), layout='constrained', sharex=True)
-title = ('Clients à la même révision c6e65cfc : cinq minutes'
+title = (f'Clients c6e65cfc, marge de {offset} ms : cinq minutes'
          if 'sourceRevision' in meta else 'Après alignement NTP : augmentations pendant cinq minutes')
 fig.suptitle(title, fontsize=15)
 for ax, key, title in zip(axes, ('lateFrames', 'silencedFrames'), ('Trames écartées en retard', 'Remplissage par silence')):
@@ -154,9 +157,20 @@ fig.savefig(root / 'receiver-errors.png', dpi=160)
 plt.close(fig)
 
 if 'sourceRevision' in meta:
-    historical = json.loads((root.parent / 'after-ntp' / 'summary.json').read_text())
+    if offset == 160:
+        historical = json.loads((root.parent / 'same-revision' / 'summary.json').read_text())
+        assert historical['offsetMs'] == 80
+        labels = ('Marge 80 ms', 'Marge 160 ms')
+        comparison_title = 'Récepteurs 0.1.6 : comparaison des marges de 80 et 160 ms'
+        comparison_file = 'margin-comparison.png'
+    else:
+        assert offset == 80, 'Unexpected comparison margin'
+        historical = json.loads((root.parent / 'after-ntp' / 'summary.json').read_text())
+        labels = ('Linux 0.1.0 beta1', 'Linux 0.1.6')
+        comparison_title = 'Ancien relais et 0.1.6 : deux campagnes successives de cinq minutes'
+        comparison_file = 'version-comparison.png'
     fig, axes = plt.subplots(1, 2, figsize=(11, 5), layout='constrained')
-    fig.suptitle('Ancien relais et 0.1.6 : deux campagnes successives de cinq minutes', fontsize=15)
+    fig.suptitle(comparison_title, fontsize=15)
     for ax, key, title in zip(axes, ('lateFrames', 'silencedFrames'),
                               ('Trames écartées en retard', 'Remplissage par silence')):
         for offset, platform, label, color in ((-0.18, 'windows', 'Windows, contrôle simultané', blue),
@@ -164,12 +178,14 @@ if 'sourceRevision' in meta:
             values = [run[platform]['countersDelta'][key] / 48 for run in (historical, summary)]
             bars = ax.bar(np.arange(2) + offset, values, width=0.36, label=label, color=color)
             ax.bar_label(bars, fmt='%.0f', padding=3)
-        ax.set_xticks((0, 1), ('Linux 0.1.0 beta1', 'Linux 0.1.6'))
+        ax.set_xticks((0, 1), labels)
         ax.set_title(title)
         ax.set_ylabel('Durée cumulée sur la fenêtre (ms)')
-        ax.set_ylim(0, 1550)
+        peak = max(run[platform]['countersDelta'][key] / 48
+                   for run in (historical, summary) for platform in ('windows', 'linux'))
+        ax.set_ylim(0, peak * 1.2 if peak else 1)
         ax.grid(axis='y', alpha=0.2)
         ax.legend(fontsize=9)
-    fig.supxlabel('Conditions successives non identiques : ces écarts ne prouvent pas à eux seuls une causalité de version.', fontsize=10)
-    fig.savefig(root / 'version-comparison.png', dpi=160)
+    fig.supxlabel('Campagnes successives, conditions non strictement identiques : pas de preuve causale à elles seules.', fontsize=10)
+    fig.savefig(root / comparison_file, dpi=160)
     plt.close(fig)
