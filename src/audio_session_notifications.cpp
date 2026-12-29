@@ -36,24 +36,31 @@ HRESULT RegisterAll(IAudioSessionNotification* sink, std::vector<IAudioSessionMa
     hr = enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &devices);
     UINT count = 0;
     if (SUCCEEDED(hr)) hr = devices->GetCount(&count);
-    for (UINT index = 0; SUCCEEDED(hr) && index < count; ++index) {
+    HRESULT firstFailure = hr;
+    for (UINT index = 0; index < count; ++index) {
         IMMDevice* device = nullptr;
         IAudioSessionManager2* manager = nullptr;
         IAudioSessionEnumerator* sessions = nullptr;
         hr = devices->Item(index, &device);
         if (SUCCEEDED(hr)) hr = device->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr,
             reinterpret_cast<void**>(&manager));
-        // Windows starts delivering session notifications only after an enumeration.
-        if (SUCCEEDED(hr)) hr = manager->GetSessionEnumerator(&sessions);
         if (SUCCEEDED(hr)) hr = manager->RegisterSessionNotification(sink);
-        if (SUCCEEDED(hr)) { managers.push_back(manager); manager = nullptr; }
+        if (SUCCEEDED(hr)) {
+            // Windows discards new-session notifications until GetCount.
+            int sessionCount = 0;
+            hr = manager->GetSessionEnumerator(&sessions);
+            if (SUCCEEDED(hr)) hr = sessions->GetCount(&sessionCount);
+            if (SUCCEEDED(hr)) { managers.push_back(manager); manager = nullptr; }
+            else manager->UnregisterSessionNotification(sink);
+        }
+        if (FAILED(hr) && SUCCEEDED(firstFailure)) firstFailure = hr;
         if (sessions) sessions->Release();
         if (manager) manager->Release();
         if (device) device->Release();
     }
     if (devices) devices->Release();
     enumerator->Release();
-    return hr;
+    return firstFailure;
 }
 
 void UnregisterAll(IAudioSessionNotification* sink, std::vector<IAudioSessionManager2*>& managers) noexcept {

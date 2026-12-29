@@ -254,6 +254,24 @@ int wmain(int argc, wchar_t** argv) try {
     SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (argc < 2) return 2;
     std::wstring action(argv[1]);
+    if (argc == 2 && action == L"process-names") {
+        // Only executable names leave this local helper. No paths or command lines.
+        DWORD session = 0;
+        if (!ProcessIdToSessionId(GetCurrentProcessId(), &session))
+            throw std::runtime_error("Cannot identify the Windows session.");
+        std::set<std::string> names;
+        enumerate([&](DWORD pid, const wchar_t* name) {
+            DWORD other = 0;
+            if (!pid || pid == GetCurrentProcessId() || !ProcessIdToSessionId(pid, &other) || other != session) return;
+            Handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+            if (!process.h) return;
+            const auto file = imagePath(process.h).filename();
+            if (same(file.native(), name) && same(file.extension().native(), L".exe"))
+                names.insert(file.u8string());
+        });
+        std::cout << Json(names).dump();
+        return 0;
+    }
     if (argc == 2 && action == L"restart-midisrv-admin") return midi_service::restart();
     if (argc == 2 && action == L"restart-midisrv") {
         const auto hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);

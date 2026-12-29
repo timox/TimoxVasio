@@ -37,6 +37,8 @@ struct WasapiProcessInfo {
     std::wstring displayName;
     std::vector<std::wstring> renderEndpoints;
     std::vector<std::wstring> renderEndpointIds;
+    bool active = false;
+    bool sharedSession = false;
 };
 
 // Bounded WAVEFORMATEX/WAVEFORMATEXTENSIBLE parsing, no COM or hardware access.
@@ -54,10 +56,11 @@ public:
     // Includes capture/render endpoints in all states. A missing mix format is
     // an endpoint-level observation, not a failure of the entire inventory.
     bool enumerate(std::vector<WasapiDeviceInfo>& devices, std::string& error) const;
-    // Active single-process Windows render sessions only. This reports use of
+    // Default: active single-process sessions. Group discovery also includes
+    // inactive sessions and multi-process session creators. This reports use of
     // the Windows shared audio engine, not which API the application called.
     bool enumerateActiveRenderProcesses(std::vector<WasapiProcessInfo>& processes,
-        std::string& error) const;
+        std::string& error, bool discoverGroups = false) const;
     // Exactly one of a nonempty explicitId or defaultRole must be supplied.
     // Resolution verifies flow and active state; never silently falls back.
     bool resolve(WasapiDataFlow flow, const std::wstring& explicitId,

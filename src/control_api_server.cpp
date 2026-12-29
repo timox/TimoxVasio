@@ -287,7 +287,7 @@ Json wasapiDevicesJson(const AudioControllerSnapshot& state) {
             {"error", device.formatError.empty() ? Json(nullptr) : Json(device.formatError)}});
     return result;
 }
-Json windowsAudioApplicationsJson(const AudioControllerSnapshot& state) {
+Json windowsAudioApplicationsJson(const AudioControllerSnapshot& state, bool discoverGroups) {
     Json result = Json::array();
     for (const auto& process : state.wasapiProcesses) {
         Json endpoints = Json::array();
@@ -295,6 +295,10 @@ Json windowsAudioApplicationsJson(const AudioControllerSnapshot& state) {
         result.push_back({{"processId", process.processId}, {"creationTime", std::to_string(process.creationTime)},
             {"imagePath", utf8(process.imagePath)}, {"displayName", utf8(process.displayName)},
             {"renderEndpoints", std::move(endpoints)}});
+        if (discoverGroups) {
+            result.back()["active"] = process.active;
+            result.back()["sharedSession"] = process.sharedSession;
+        }
     }
     return result;
 }
@@ -2887,9 +2891,9 @@ struct ControlApiServer::Impl {
         });
         server.Get("/api/v1/windows-audio-applications", [this](const httplib::Request& request, httplib::Response& response) {
             setCors(request, response);
-            controller.EnumerateWasapiProcesses();
-            const auto state = controller.Snapshot();
-            response.set_content(Json{{"windowsAudioApplications", windowsAudioApplicationsJson(state)},
+            const bool discoverGroups = request.get_param_value("scope") == "groups";
+            const auto state = controller.EnumerateWasapiProcesses(discoverGroups);
+            response.set_content(Json{{"windowsAudioApplications", windowsAudioApplicationsJson(state, discoverGroups)},
                 {"windowsAudioApplicationInventoryError", state.wasapiProcessInventoryError.empty() ? Json(nullptr) : Json(state.wasapiProcessInventoryError)}}.dump(),
                 "application/json; charset=utf-8");
         });

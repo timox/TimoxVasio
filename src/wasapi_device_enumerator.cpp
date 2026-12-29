@@ -201,7 +201,7 @@ bool WasapiDeviceEnumerator::enumerate(std::vector<WasapiDeviceInfo>& devices, s
 }
 
 bool WasapiDeviceEnumerator::enumerateActiveRenderProcesses(
-    std::vector<WasapiProcessInfo>& processes, std::string& error) const {
+    std::vector<WasapiProcessInfo>& processes, std::string& error, bool discoverGroups) const {
     processes.clear(); error.clear();
     ComPtr<IMMDeviceEnumerator> enumerator;
     if (!CreateEnumerator(enumerator, error)) return false;
@@ -211,6 +211,12 @@ bool WasapiDeviceEnumerator::enumerateActiveRenderProcesses(
     UINT endpointCount = 0;
     if (!Check(endpoints->GetCount(&endpointCount), "Count active render endpoints", error)) return false;
     std::unordered_map<DWORD, std::size_t> byPid;
+    std::string firstFailure;
+    auto readable = [&](HRESULT result, const char* operation) {
+        if (SUCCEEDED(result)) return true;
+        if (firstFailure.empty()) Check(result, operation, firstFailure);
+        return false;
+    };
     for (UINT endpointIndex = 0; endpointIndex < endpointCount; ++endpointIndex) {
         ComPtr<IMMDevice> endpoint;
         if (!Check(endpoints->Item(endpointIndex, endpoint.GetAddressOf()), "Read render endpoint", error)) return false;
@@ -227,24 +233,24 @@ bool WasapiDeviceEnumerator::enumerateActiveRenderProcesses(
         ComPtr<IAudioSessionManager2> manager;
         HRESULT hr = endpoint->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr,
             reinterpret_cast<void**>(manager.GetAddressOf()));
-        if (FAILED(hr)) continue; // One broken endpoint must not hide other sessions.
+        if (!readable(hr, "Activate Windows session manager")) continue; // One broken endpoint must not hide other sessions.
         auto observer = Microsoft::WRL::Make<SessionObserver>();
         if (!observer) return Fail(error, "Cannot allocate Windows audio session observer");
-        if (FAILED(manager->RegisterSessionNotification(observer.Get()))) continue;
+        if (!readable(manager->RegisterSessionNotification(observer.Get()), "Register session observer")) continue;
         struct Registration {
             IAudioSessionManager2* manager;
             IAudioSessionNotification* observer;
             ~Registration() { if (manager) manager->UnregisterSessionNotification(observer); }
         } registration{manager.Get(), observer.Get()};
         ComPtr<IAudioSessionEnumerator> sessions;
-        if (FAILED(manager->GetSessionEnumerator(sessions.GetAddressOf()))) continue;
+        if (!readable(manager->GetSessionEnumerator(sessions.GetAddressOf()), "Enumerate Windows sessions")) continue;
         int sessionCount = 0;
-        if (FAILED(sessions->GetCount(&sessionCount))) continue;
+        if (!readable(sessions->GetCount(&sessionCount), "Count Windows sessions")) continue;
         std::vector<ComPtr<IAudioSessionControl>> observed;
         observed.reserve(static_cast<std::size_t>(sessionCount));
         for (int sessionIndex = 0; sessionIndex < sessionCount; ++sessionIndex) {
             ComPtr<IAudioSessionControl> control;
-            if (SUCCEEDED(sessions->GetSession(sessionIndex, control.GetAddressOf()))) observed.push_back(std::move(control));
+            if (readable(sessions->GetSession(sessionIndex, control.GetAddressOf()), "Read Windows session")) observed.push_back(std::move(control));
         }
         auto duringSnapshot = observer->TakeCreated();
         observed.insert(observed.end(), std::make_move_iterator(duringSnapshot.begin()), std::make_move_iterator(duringSnapshot.end()));
@@ -254,15 +260,22 @@ bool WasapiDeviceEnumerator::enumerateActiveRenderProcesses(
         observed.insert(observed.end(), std::make_move_iterator(beforeUnregister.begin()), std::make_move_iterator(beforeUnregister.end()));
         for (const auto& control : observed) {
             AudioSessionState state = AudioSessionStateInactive;
-            if (FAILED(control->GetState(&state)) || state != AudioSessionStateActive) continue;
+            if (!readable(control->GetState(&state), "Read session state") ||
+                (state != AudioSessionStateActive && !(discoverGroups && state == AudioSessionStateInactive))) continue;
             ComPtr<IAudioSessionControl2> control2;
-            if (FAILED(control.As(&control2))) continue;
+            if (!readable(control.As(&control2), "Query session control")) continue;
             DWORD pid = 0;
             hr = control2->GetProcessId(&pid);
-            if (hr == kAudioClientNoSingleProcess || FAILED(hr) || pid == 0) continue;
+            // GetProcessId returns the creator for a multi-process session. Only
+            // expose that hint for group selection, never for output redirection.
+            const bool shared = hr == kAudioClientNoSingleProcess;
+            if (!readable(hr, "Read session PID") || (shared && !discoverGroups) || pid == 0) continue;
             auto found = byPid.find(pid);
             if (found != byPid.end()) {
-                auto& ids = processes[found->second].renderEndpointIds;
+                auto& group = processes[found->second];
+                group.active |= state == AudioSessionStateActive;
+                group.sharedSession |= shared;
+                auto& ids = group.renderEndpointIds;
                 if (std::find(ids.begin(), ids.end(), endpointId) == ids.end()) ids.push_back(endpointId);
                 auto& labels = processes[found->second].renderEndpoints;
                 if (std::find(labels.begin(), labels.end(), endpointName) == labels.end()) labels.push_back(endpointName);
@@ -279,6 +292,8 @@ bool WasapiDeviceEnumerator::enumerateActiveRenderProcesses(
             const auto ticks = (static_cast<std::uint64_t>(created.dwHighDateTime) << 32) | created.dwLowDateTime;
             const auto slash = path.find_last_of(L"\\/");
             WasapiProcessInfo info;
+            info.active = state == AudioSessionStateActive;
+            info.sharedSession = shared;
             info.processId = pid; info.creationTime = ticks; info.imagePath = path;
             info.displayName = slash == std::wstring::npos ? path : path.substr(slash + 1);
             info.renderEndpoints.push_back(endpointName);
@@ -286,6 +301,10 @@ bool WasapiDeviceEnumerator::enumerateActiveRenderProcesses(
             byPid.emplace(pid, processes.size());
             processes.push_back(std::move(info));
         }
+    }
+    if (processes.empty() && !firstFailure.empty()) {
+        error = firstFailure;
+        return false;
     }
     return true;
 }

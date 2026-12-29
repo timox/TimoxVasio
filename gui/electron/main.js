@@ -461,7 +461,16 @@ ipcMain.handle('api:get-connection-recovery', async () =>
 ipcMain.handle('api:update-connection-recovery', async (_event, update) => hostChange('updateConnectionRecovery', update));
 ipcMain.handle('api:get-drivers', async () => (await getApiClient()).getDrivers());
 ipcMain.handle('api:get-wasapi-devices', async () => (await getApiClient()).getWasapiDevices());
-ipcMain.handle('api:get-windows-audio-applications', async () => (await getApiClient()).getWindowsAudioApplications());
+ipcMain.handle('api:get-windows-audio-applications', async () => {
+    const helper = isDev ? path.join(__dirname, '../native/build/Release/TimoxWindows.exe')
+        : path.join(process.resourcesPath, 'TimoxWindows.exe');
+    const run = require('node:util').promisify(require('node:child_process').execFile);
+    const [inventory, names] = await Promise.all([
+        getApiClient().then(client => client.getWindowsAudioApplications()),
+        run(helper, ['process-names'], { windowsHide: true, timeout: 10000 })
+    ]);
+    return { ...inventory, runningExecutableNames: JSON.parse(names.stdout) };
+});
 ipcMain.handle('system:get-network-addresses', () => Object.entries(os.networkInterfaces())
     .flatMap(([name, entries]) => (entries || []).map(entry => ({ name, ...entry })))
     .filter(entry => (entry.family === 'IPv4' || entry.family === 4) && !entry.internal && !entry.address.startsWith('169.254.'))

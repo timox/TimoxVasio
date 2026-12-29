@@ -21,7 +21,7 @@ import NativeAudioDialog from './NativeAudioDialog';
 import PwarDialog from './PwarDialog';
 import { SetupAssistant, useSetupAssistant, OutputTest, useOutputTest, UnavailableOutputs } from './AudioSetupAssistant';
 import WasapiDeviceTree from './WasapiDeviceTree';
-import WasapiProcessList from './WasapiProcessList';
+import WasapiProcessList, { processGroups, sessionLabel } from './WasapiProcessList';
 import WasapiEndpointPicker from './WasapiEndpointPicker';
 import AudioFlowIcon from './AudioFlowIcon';
 import QuickRouting, { missingRoutes } from './QuickRouting';
@@ -286,7 +286,12 @@ function App() {
         finally { setBridgeInventoryBusy(false); }
     };
     const refreshWasapiProcesses = async () => {
-        if (!engineClient.supports('getWindowsAudioApplications')) return;
+        if (processInventoryBusy) return;
+        if (!engineClient.supports('getWindowsAudioApplications')) {
+            setProcessInventoryError('Windows application discovery is unavailable in this client.');
+            return;
+        }
+        setProcessInventoryError('');
         setProcessInventoryBusy(true);
         try {
             const inventory = await engineClient.getWindowsAudioApplications();
@@ -294,11 +299,21 @@ function App() {
             setProcessInventoryError(inventory.windowsAudioApplicationInventoryError || '');
         } catch (error) {
             const unsupported = error.status === 404 || /HTTP 404\b/.test(error.message || '');
+            setApiState(current => current && ({ ...current, windowsAudioApplications: [], runningExecutableNames: [] }));
             setProcessInventoryError(unsupported
                 ? 'The connected engine does not support Windows application discovery. Save your audio work, stop the old engine, then reopen this application to start its bundled engine.'
                 : error.message);
         }
         finally { setProcessInventoryBusy(false); }
+    };
+    const editBridge = bridge => {
+        setBridgeDialog({ kind: 'edit', bridge });
+        if (bridge?.kind === 'processLoopback') refreshWasapiProcesses();
+    };
+    const selectSetupTab = id => {
+        setSetupTab(id);
+        if (id === 'wasapi' && wasapiTab === 'devices' && apiState?.capabilities?.wasapiProcessLoopback)
+            refreshWasapiProcesses();
     };
     const patchbayGroups = useMemo(() => {
         if (!apiState) return { sources: [], destinations: [] };
@@ -1098,14 +1113,14 @@ function App() {
                 {activeView === 'configuration' && <div className="setup-tabs" role="tablist" aria-label="Audio setup categories">
                     {Object.keys(setupTabs).map(id => <button key={id} id={`setup-tab-${id}`} type="button" role="tab"
                         aria-selected={setupTab === id} aria-controls={`setup-${id}`} tabIndex={setupTab === id ? 0 : -1}
-                        onClick={() => setSetupTab(id)} onKeyDown={event => {
+                        onClick={() => selectSetupTab(id)} onKeyDown={event => {
                             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
                             event.preventDefault();
                             const ids = Object.keys(setupTabs);
                             const index = ids.indexOf(id);
                             const next = event.key === 'Home' ? ids[0] : event.key === 'End' ? ids[ids.length - 1]
                                 : ids[(index + (event.key === 'ArrowRight' ? 1 : -1) + ids.length) % ids.length];
-                            setSetupTab(next); document.getElementById(`setup-tab-${next}`)?.focus();
+                            selectSetupTab(next); document.getElementById(`setup-tab-${next}`)?.focus();
                         }}>{setupTabs[id]}</button>)}
                 </div>}
 
@@ -1244,7 +1259,7 @@ function App() {
                     {!(configuration?.wasapiBridges || []).length && <p>{wasapiClock ? 'No additional bridges configured.' : 'No Windows audio bridges configured.'}</p>}
                     {(configuration?.wasapiBridges || []).map(bridge => <article className="application-channel-card" key={bridge.id}>
                         <h3>{bridge.id} · {wasapiBridgeLabel(bridge.kind)}</h3><BridgeStatus compact bridge={bridge} runtime={apiState.wasapiBridges?.find(item => item.id === bridge.id)} devices={apiState.wasapiDevices || []} />
-                        <div className="analysis-actions"><button type="button" disabled={configurationLocked || !!hardwareTransfer} onClick={() => setBridgeDialog({ kind: 'edit', bridge })}>Configure {bridge.id}</button>
+                        <div className="analysis-actions"><button type="button" disabled={configurationLocked || !!hardwareTransfer} onClick={() => editBridge(bridge)}>Configure {bridge.id}</button>
                             <button type="button" disabled={configurationLocked || !!hardwareTransfer} onClick={() => setBridgeDialog({ kind: 'remove', bridge })}>Remove {bridge.id}</button></div>
                     </article>)}
                     <h3 className="inventory-heading">Available devices</h3>
@@ -1309,7 +1324,7 @@ function App() {
                         onCreateBridge={() => setBridgeDialog({ kind: 'add' })}
                         onShowNativeAudio={() => setNativeDialogOpen(true)}
                         onConfigurePwar={engineClient.pwarModuleInstalled ? () => setPwarDialogOpen(true) : undefined}
-                        onEditBridge={id => setBridgeDialog({ kind: 'edit', bridge: configuration.wasapiBridges.find(item => item.id === id) })}
+                        onEditBridge={id => editBridge(configuration.wasapiBridges.find(item => item.id === id))}
                         onRemoveBridge={id => setBridgeDialog({ kind: 'remove', bridge: configuration.wasapiBridges.find(item => item.id === id) })}
                         isConnectionAllowed={bridgeConnectionAllowed}
                         disabled={configurationLocked}
@@ -1372,7 +1387,7 @@ function App() {
                 {bridgeDialog && <BridgeDialog key={`${bridgeDialog.kind}:${bridgeDialog.bridge?.id || ''}`} dialog={bridgeDialog}
                     bridges={configuration?.wasapiBridges || []} routes={configuration?.routes || []}
                     devices={apiState?.wasapiDevices || []} endpointIndex={endpointIndex} runtime={apiState?.wasapiBridges?.find(item => item.id === bridgeDialog.bridge?.id)}
-                    processes={apiState?.windowsAudioApplications || []} processInventoryBusy={processInventoryBusy}
+                    processes={apiState?.windowsAudioApplications || []} runningNames={apiState?.runningExecutableNames} processInventoryBusy={processInventoryBusy}
                     processLoopbackSupported={apiState?.capabilities?.wasapiProcessLoopback === true}
                     processInventoryError={processInventoryError} onRefreshProcesses={refreshWasapiProcesses}
                     inventoryError={apiState?.wasapiInventoryError} onHelp={setHelpTopic} disabled={configurationLocked || !!hardwareTransfer}
@@ -1431,7 +1446,7 @@ function BridgeStatus({ bridge, runtime, devices, compact = false, onHelp }) {
     </div>;
 }
 
-function BridgeDialog({ dialog, bridges, routes, devices, endpointIndex, runtime, processes, processInventoryBusy, processLoopbackSupported, processInventoryError, onRefreshProcesses, inventoryError, disabled, onClose, onSave, onRemove, onHelp }) {
+function BridgeDialog({ dialog, bridges, routes, devices, endpointIndex, runtime, processes, runningNames, processInventoryBusy, processLoopbackSupported, processInventoryError, onRefreshProcesses, inventoryError, disabled, onClose, onSave, onRemove, onHelp }) {
     const [draft, setDraft] = useState(() => {
         const bridge = dialog.bridge || {};
         return { id: '', kind: 'capture', enabled: true, bufferDuration100ns: 0, endpointId: '', ...bridge,
@@ -1460,7 +1475,8 @@ function BridgeDialog({ dialog, bridges, routes, devices, endpointIndex, runtime
     const selected = choices.find(item => item.id === draft.endpointId);
     const usedRoutes = routes.filter(route => [route.sourceEndpointId, route.destinationEndpointId].some(id => describeEndpoint(id, endpointIndex).bridgeId === draft.id));
     const processLoopback = draft.kind === 'processLoopback';
-    const processNames = [...new Set(processes.map(process => process.displayName).filter(Boolean))];
+    const groups = processInventoryBusy ? [] : processGroups(processInventoryError ? [] : processes, runningNames);
+    const selectedGroup = groups.find(group => group.processName.toLowerCase() === draft.processName?.toLowerCase());
     const modeLocked = dialog.kind !== 'add' && usedRoutes.length > 0;
     const canUseProcessLoopback = processLoopbackSupported || dialog.bridge?.kind === 'processLoopback';
     const deviceModes = [
@@ -1501,7 +1517,7 @@ function BridgeDialog({ dialog, bridges, routes, devices, endpointIndex, runtime
                             <AudioFlowIcon kind="device" /><span><strong>Windows device</strong><small>Choose an input, copy an output, or send Timox audio to it.</small></span>
                         </label>
                         {canUseProcessLoopback && <label className={`wasapi-scope-option${processLoopback ? ' selected' : ''}`}>
-                            <input type="radio" name="wasapi-bridge-scope" checked={processLoopback} onChange={() => selectKind('processLoopback')} />
+                            <input type="radio" name="wasapi-bridge-scope" checked={processLoopback} onChange={() => { selectKind('processLoopback'); onRefreshProcesses(); }} />
                             <AudioFlowIcon kind="copy" /><span><strong>Process copy → Timox</strong><small>Duplicate rendered audio from one process and its children. Microphone input is not copied.</small></span>
                         </label>}
                     </div>
@@ -1520,21 +1536,26 @@ function BridgeDialog({ dialog, bridges, routes, devices, endpointIndex, runtime
                 {usedRoutes.length > 0 && <p className="hint">Scope and device operation are fixed while this bridge has saved connections. Disabling the bridge keeps those connections.</p>}
                 {processLoopback ? <div className="wasapi-process-identity">
                     <div className="field-help-heading"><span>Executable group</span><ContextHelp topic="wasapi-process" onOpen={onHelp} label="What audio does this copy include?" /></div>
-                    <label className="field"><span className="sr-only">Executable name with active Windows audio</span><select aria-label="Executable group" disabled={disabled || processInventoryBusy}
-                        value={draft.processName || ''}
+                    <label className="field"><span className="sr-only">Executable group</span><select aria-label="Executable group" disabled={disabled || processInventoryBusy}
+                        value={selectedGroup?.processName || draft.processName || ''}
                         onChange={event => setDraft(current => ({ ...current, processName: event.target.value, processId: undefined,
                             processCreationTime: undefined, processImagePath: undefined, enabled: event.target.value ? true : current.enabled }))}>
-                        <option value="">Select an executable with active audio</option>
-                        {draft.processName && !processNames.some(name => name.toLowerCase() === draft.processName.toLowerCase()) &&
-                            <option value={draft.processName}>{draft.processName} (not detected)</option>}
-                        {processNames.map(name => <option key={name.toLowerCase()} value={name}>
-                            {name} · {processes.filter(process => process.displayName.toLowerCase() === name.toLowerCase()).length} live instance(s)
-                        </option>)}
+                        <option value="">{processInventoryBusy ? 'Scanning…' : 'Select a running application'}</option>
+                        {draft.processName && !selectedGroup && <option value={draft.processName}>{draft.processName} (saved selection)</option>}
+                        {['Active', 'Inactive', 'Running'].map(label => {
+                            const entries = groups.filter(group => sessionLabel(group).startsWith(label));
+                            return entries.length > 0 && <optgroup key={label} label={label === 'Running' ? 'Other running applications' : label + ' audio sessions'}>
+                                {entries.map(group => <option key={group.processName} value={group.processName}>
+                                    {group.processName} · {sessionLabel(group)}
+                                </option>)}
+                            </optgroup>;
+                        })}
                     </select></label>
                     <div className="analysis-actions"><button type="button" disabled={disabled || processInventoryBusy || !onRefreshProcesses}
-                        onClick={onRefreshProcesses}>{processInventoryBusy ? 'Scanning…' : 'Refresh active apps'}</button>
+                        onClick={onRefreshProcesses}>{processInventoryBusy ? 'Scanning…' : 'Refresh applications'}</button>
                         {processInventoryError && <p role="alert">{processInventoryError}</p>}</div>
-                    {draft.processName && <details className="bridge-technical"><summary>Selected process group</summary><code>{draft.processName} · {processes.filter(process => process.displayName.toLowerCase() === draft.processName.toLowerCase()).map(process => process.processId).join(', ') || 'no live instances'}</code></details>}
+                    {selectedGroup && <p>{sessionLabel(selectedGroup)} · {selectedGroup.instances.length} session process(es) {selectedGroup.renderEndpoints.join(', ')}</p>}
+                    <p className="hint">A running application can be selected before playback. Windows only reports audio sessions it has already opened.</p>
                     <p className="hint">Timox keeps one graph source for this executable name, captures every matching live process-tree root and follows later restarts. Original playback continues independently. ASIO and WASAPI-exclusive output cannot be copied.</p>
                     <p className="hint">Save this bridge to the draft, then apply the audio configuration. The new source appears in Routing. Sending it to the same output as the original may play the audio twice.</p></div> : <>
                 <div className="field-help-heading"><span>Device selection</span><ContextHelp topic="wasapi-endpoint" onOpen={onHelp} label="Fixed device or Windows default?" /></div>

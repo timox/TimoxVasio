@@ -457,17 +457,25 @@ std::vector<WasapiDeviceInfo> AudioController::EnumerateWasapiDevices() {
     });
 }
 
-std::vector<WasapiProcessInfo> AudioController::EnumerateWasapiProcesses() {
-    return Invoke([this] {
-        const auto apartment = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        struct Apartment { HRESULT result; ~Apartment() { if (SUCCEEDED(result)) CoUninitialize(); } } release{apartment};
-        wasapiProcesses_.clear(); wasapiProcessInventoryError_.clear();
-        if (SUCCEEDED(apartment) || apartment == RPC_E_CHANGED_MODE) {
-            try { WasapiDeviceEnumerator{}.enumerateActiveRenderProcesses(wasapiProcesses_, wasapiProcessInventoryError_); }
-            catch (...) { wasapiProcesses_.clear(); wasapiProcessInventoryError_ = "Cannot refresh Windows audio application inventory"; }
-        } else wasapiProcessInventoryError_ = "Cannot initialize COM for Windows audio application inventory";
+AudioControllerSnapshot AudioController::EnumerateWasapiProcesses(bool discoverGroups) {
+    // The HTTP request thread can enter the MTA required by session notifications.
+    // The controller thread is permanently STA for the ASIO host.
+    std::vector<WasapiProcessInfo> processes;
+    std::string error;
+    const auto apartment = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    if (SUCCEEDED(apartment)) {
+        struct Apartment { ~Apartment() { CoUninitialize(); } } release;
+        try {
+            if (!WasapiDeviceEnumerator{}.enumerateActiveRenderProcesses(processes, error, discoverGroups))
+                processes.clear();
+        } catch (...) { processes.clear(); error = "Cannot refresh Windows audio application inventory"; }
+    } else error = "Cannot initialize MTA for Windows audio application inventory (HRESULT " +
+        std::to_string(static_cast<long>(apartment)) + ")";
+    return Invoke([this, processes=std::move(processes), error=std::move(error)]() mutable {
+        wasapiProcesses_ = std::move(processes);
+        wasapiProcessInventoryError_ = std::move(error);
         SetStatus(Snapshot());
-        return wasapiProcesses_;
+        return Snapshot();
     });
 }
 
