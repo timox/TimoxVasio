@@ -28,6 +28,8 @@ Aucun code audio ni compteur ajouté. Les mesures réutilisent les commandes `st
 
 Sur la fenêtre : 14 399 513 trames reçues, 14 369 062 trames rendues et autant comptées dans des blocs avec signal. Aucun rejet supplémentaire, aucune lacune de séquence ni bloc hors session. Tous les instantanés indiquent `active: true`, `pipewire: streaming`, `error: null`.
 
+![Évolution et augmentations des compteurs Linux toutes les dix secondes. La bande grise représente les signalements d'écrêtage, sans attribution causale.](linux-timeline.png)
+
 Les silences ajoutés représentent environ 655 ms cumulées, soit 0,218 % des cinq minutes. Les retards représentent environ 580 ms de trames écartées. Ces deux compteurs peuvent décrire les conséquences d'un même incident : ne pas les additionner comme une durée de coupure, ni assimiler leur cumul à une coupure unique.
 
 ## Comparaison simultanée interrompue à la demande de l'utilisateur
@@ -45,6 +47,10 @@ La seconde mesure a été arrêtée avant cinq minutes, après environ trois min
 
 Windows conservait 2 694 trames de silence antérieures au point de départ comparatif ; ce total est resté stable. Le dernier état Windows est dans `windows-final.json` : aucune erreur, aucune trame de callback manquée, correction de réception +2,46 ppm, horloge moteur observée à environ 47 998,60 Hz (-29,09 ppm). La fréquence mesurée ne constitue pas une mesure de latence.
 
+![Comparaison des augmentations de retard et de silence sur les quatre points conservés. Windows reste à zéro ; Linux augmente.](receiver-comparison.png)
+
+Les positions horizontales de cette comparaison sont catégorielles : aucune interpolation ni heure précise d'arrêt Windows n'est inventée. Les graphiques convertissent les trames en millisecondes avec `trames / 48` ; ils se régénèrent avec `python plot.py` et Matplotlib depuis les fichiers de mesures.
+
 Les compteurs sont lus séparément pendant que le rendu travaille. Le très petit écart entre trames reçues/rendues Windows ne constitue donc pas une preuve de perte ou de duplication.
 
 ## Manipulations et écrêtage signalés
@@ -52,6 +58,14 @@ Les compteurs sont lus séparément pendant que le rendu travaille. Le très pet
 `events.txt` conserve les heures UTC de consignation des messages utilisateur : écrêtage entendu, fin de cet écrêtage, période sans manipulation, puis nouvelles manipulations et leur fin pendant la comparaison. Ces heures ne donnent pas l'instant acoustique exact. Le premier signalement est consigné à 16:23:31 UTC ; sa fin à 16:23:44 UTC. Les nouvelles manipulations sont consignées de 16:27:56 à 16:28:43 UTC.
 
 Ces compteurs ne mesurent ni crête ni nombre d'échantillons écrêtés. Aucune capture PCM ou mesure de niveau synchronisée n'a été effectuée. Ils ne permettent pas d'attribuer l'écrêtage au transport, à la source ou à une sortie. Des retards ont aussi augmenté pendant la période déclarée sans manipulation : aucune causalité avec les manipulations n'est établie.
+
+## Protocole et traitement des données indisponibles
+
+Le SDK Ableton/link `fd3cc12552995f16dd91109b4122fd02d8594f9f` transmet du PCM16 avec identité de session, repère musical et numéros de séquence. Dans le chemin étudié (`SinkProcessor::process`, `SourceProcessor::receiveAudioBuffer`, `PCMDecoder`), aucun mécanisme de retransmission des blocs perdus ou de correction d'erreurs audio n'a été identifié. Les requêtes d'abonnement renouvelées par `SourceProcessor::sendAudioRequest` entretiennent l'abonnement ; elles ne demandent pas de rejouer les blocs perdus.
+
+Le remplissage par silence appartient au rendu local : `Receive::process` initialise la sortie à zéro, rend les plages disponibles et compte le complément dans `silencedFrames`. Une plage trop tardive est écartée et comptée dans `lateFrames`. L'offset demandé et l'adaptation de dérive observée sous Windows visent à éviter les trous ; ils ne reconstituent pas un signal perdu. Le protocole ne constitue pas une obligation d'utiliser cette politique de rendu. L'exemple amont `examples/linkaudio/LinkAudioRenderer.hpp::receive` gère lui aussi un tampon de lecture et les blocs hors de la plage de rendu ; ce n'est pas une spécification de dissimulation des pertes.
+
+En particulier, un silence ajouté ne prouve pas une perte de paquet : les séquences n'ont présenté aucune lacune dans ces mesures. Aucun autre mécanisme de dissimulation des pertes n'a été ajouté ni mesuré.
 
 ## Défaut fonctionnel : recevoir sa propre publication depuis l'interface
 
