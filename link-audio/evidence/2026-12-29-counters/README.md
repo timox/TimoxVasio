@@ -1,6 +1,10 @@
 # Mesures Link Audio du 29 décembre 2026
 
-Le flux `winlink` a été reçu sur Linux puis simultanément par un second client Windows. La réception Windows locale ne présente pas les retards et silences ajoutés observés sur Linux pendant la fenêtre comparative. Cela ne permet pas de désigner une cause : chemins réseau et versions des récepteurs diffèrent.
+Le flux `winlink` a été reçu sur Linux puis simultanément par un second client Windows. La réception Windows locale ne présente pas les retards et silences ajoutés observés sur Linux pendant la première fenêtre comparative, avant alignement NTP. Cela ne permet pas de désigner une cause : chemins réseau et versions des récepteurs diffèrent.
+
+La note [Horloges, horodatage et protocole de mesure](CLOCKS.md) détaille les domaines d'horloge, les champs transmis dans les paquets, l'alignement NTP réalisé après cette première campagne et la méthode de vérification logicielle des cadences.
+
+La [nouvelle campagne de cinq minutes après alignement NTP](after-ntp/README.md) ajoute les courbes de cadence, 14 062 cycles PipeWire et une comparaison simultanée complète. Elle observe aussi des incidents côté Windows. Elle distingue les mesures contre chaque référence locale d'une dérive physique relative qui n'est pas établie.
 
 Aucun code audio ni compteur ajouté. Les mesures réutilisent les commandes `status` existantes. Les deux récepteurs de test ont été arrêtés à la demande de l'utilisateur ; l'émetteur de l'interface Windows n'a pas été arrêté.
 
