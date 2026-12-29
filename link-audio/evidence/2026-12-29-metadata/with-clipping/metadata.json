@@ -1,0 +1,15 @@
+{
+  "startUtc": "2026-12-29T19:19:31.794Z",
+  "channel": "0x307d3024644a3470",
+  "peer": "0x4f4f697155352445",
+  "durationSeconds": 300,
+  "sourcePlaybackConfirmed": true,
+  "sourceSignalVerified": true,
+  "intentionalClippingReported": true,
+  "sourceProcessId": 11412,
+  "sourceProcessStart": "134430447810779275",
+  "sdkRevision": "fd3cc12552995f16dd91109b4122fd02d8594f9f",
+  "probeSourceSha256": "88aebb39fabf4557a24a011b13211b724d95ce39de46d57042a12c3519ded1d8",
+  "counterWindowStartUtc": "2026-12-29T19:19:37.709Z",
+  "endUtc": "2026-12-29T19:24:38.364Z"
+}

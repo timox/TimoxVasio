@@ -1,0 +1,58 @@
+{
+  "windows": {
+    "rows": 129214,
+    "spanSeconds": 299.99533,
+    "callbackWindowComplete": true,
+    "missingSequences": 0,
+    "nonIncreasingSequences": 0,
+    "unobservedSequenceIds": 0,
+    "duplicateCallbacks": 0,
+    "discontinuitiesWithConsecutiveSequence": 3129,
+    "mappedRows": 129214,
+    "minAgeMs": -18.787,
+    "medianAgeMs": 1.496,
+    "maxAgeMs": 26.901,
+    "arrivalsAfter160ms": 0,
+    "minGapFrames": -1.2160000808071336,
+    "maxGapFrames": 1.616000050213187
+  },
+  "linux": {
+    "rows": 129224,
+    "spanSeconds": 299.990875,
+    "callbackWindowComplete": true,
+    "missingSequences": 0,
+    "nonIncreasingSequences": 0,
+    "unobservedSequenceIds": 0,
+    "duplicateCallbacks": 0,
+    "discontinuitiesWithConsecutiveSequence": 3130,
+    "mappedRows": 129224,
+    "minAgeMs": -19.215,
+    "medianAgeMs": 2.247,
+    "maxAgeMs": 81.319,
+    "arrivalsAfter160ms": 0,
+    "minGapFrames": -1.2160000808071336,
+    "maxGapFrames": 1.616000050213187
+  },
+  "comparison": {
+    "commonSequences": 129104,
+    "metadataMismatchSequences": [],
+    "commonPcmSeconds": 299.75395833333334,
+    "fiveMinuteComparisonQualified": true,
+    "limitation": "Probe callbacks are separate subscriptions, before their own renderer; no source commit trace or exact timing of the existing receiver callback."
+  },
+  "linuxReceiver": {
+    "offsetMs": 160,
+    "countersDelta": {
+      "receivedFrames": 14400492,
+      "frames": 14399488,
+      "signalBlockFrames": 14129152,
+      "lateFrames": 0,
+      "silencedFrames": 0,
+      "rejectedBlocks": 0,
+      "missingSequences": 0,
+      "foreignBlocks": 0
+    },
+    "signalObserved": true,
+    "silencePercent": 0.0
+  }
+}

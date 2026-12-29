@@ -12,6 +12,9 @@ timox-link: relay.cpp audio.h pipewire_time.h ../src/drift_resampler.cpp ../src/
 .DEFAULT_GOAL := timox-link
 probe: probe.cpp | check-sdk
 
+metadata-probe: metadata_probe.cpp | check-sdk
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -o $@ $(LDLIBS)
+
 .PHONY: check-timing
 check-timing: timing_tests.cpp ../src/audio_timebase.cpp ../src/drift_resampler.cpp | check-sdk
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -I../include $^ -o "$(TEST_BIN)" $$(pkg-config --cflags --libs libpipewire-0.3) $(LDLIBS)

@@ -10,6 +10,8 @@ La [campagne avec les deux clients à la même révision](same-revision/README.m
 
 La [campagne avec une marge de 160 ms](margin-160ms/README.md) compare ensuite les mêmes binaires aux 80 ms précédents : les défauts persistent, avec davantage de silence cumulé dans cette fenêtre. Elle ne justifie pas une augmentation de marge comme correction.
 
+Le [diagnostic suivant des métadonnées avant rendu](../2026-12-29-metadata/README.md) ajoute des sondes SDK indépendantes. Les coupures n'y sont pas reproduites ; le flux actuel est silencieux et l'état moteur montre les entrées du client Link sans route entrante. Ce constat ne localise pas l'origine des incidents sonores précédents.
+
 Aucun code audio ni compteur ajouté. Les mesures réutilisent les commandes `status` existantes. Les deux récepteurs de test ont été arrêtés à la demande de l'utilisateur ; l'émetteur de l'interface Windows n'a pas été arrêté.
 
 ## Conditions et provenance

@@ -1,0 +1,17 @@
+Indicateur de dérive : 0(Aucun avertissement)
+Couche : 2 (Référence secondaire, synchronisée par (S)NTP)
+Précision : -23 (119.209ns par battement)
+Délai de racine : 0.0192849s
+Dispersion de racine : 0.0631845s
+ID de référence : 0x5242CBA2 (IP de la source :  82.66.203.162)
+Heure de la dernière synchronisation réussie : 29/12/2026 20:44:16
+Source : 82.66.203.162,0x8
+Intervalle d’interrogation : 10 (1024s)
+
+Décalage de phase : -0.0129674s
+Fréquence d’horloge : 0.0156250s
+Ordinateur d’état : 2 (Synchroniser)
+Indicateur de source de temps : 0 (Aucun)
+Rôle de serveur : 0 (Aucun)
+Erreur lors de la dernière synchronisation : 0 (La commande s’est terminée correctement.)
+Durée écoulée depuis l’heure de la dernière synchronisation réussie : 130.0162277s
