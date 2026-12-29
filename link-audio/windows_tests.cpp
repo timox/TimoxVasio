@@ -139,6 +139,13 @@ int main(int argc,char** argv) try {
         staleSwitch=std::string(e.what()).find("current subscription")!=std::string::npos;
     }
     CHECK(staleSwitch && !ports.rx && ports.client->AudioEpoch()==epoch);
+    for(const auto ms:{0u,160u,501u}){
+        bool rejected=false;
+        try {ports.change({{"op","set-delay"},{"id","unavailable"},
+            {"previousOffsetMs",80u},{"offsetMs",ms}});}
+        catch(const std::runtime_error&){rejected=true;}
+        CHECK(rejected && !ports.rx && ports.client->AudioEpoch()==epoch);
+    }
     CHECK(engine->SetEngineAttached(false));CHECK(engine->SignalClient());
     CHECK(WaitForSingleObject(ready.value,5000)==WAIT_OBJECT_0);
     CHECK(!ports.running && ports.error);

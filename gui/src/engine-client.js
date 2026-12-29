@@ -14,6 +14,7 @@ export const engineClient = {
     exportLogs: () => window.vasio.exportLogs(),
     diagnosticShow: topic => window.vasio.diagnosticShow(topic),
     linkAudio: command => window.vasio.linkAudio(command),
+    openLinkPlayer: () => window.vasio.openLinkPlayer(),
     onLinkAudio: listener => window.vasio.onLinkAudio(listener),
     getLink: () => window.vasio.getLink(),
     setLink: value => window.vasio.setLink(value),

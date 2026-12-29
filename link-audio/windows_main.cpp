@@ -53,9 +53,21 @@ int wmain(int argc,wchar_t** argv) try {
     LinkPorts ports(link,frames,activity,changed.value,managed);
     ports.observe();
     link.setNumPeersCallback([event=changed.value](auto){SetEvent(event);});
+    link.setTempoCallback([event=changed.value](auto){SetEvent(event);});
+    link.setStartStopCallback([event=changed.value](auto){SetEvent(event);});
     link.enableLinkAudio(true);link.enable(true);
-    auto status=[&]{return Json{{"name",link.peerName()},{"peers",link.numPeers()},
-        {"providers",timox_link::providers(link)},{"audio",ports.status()}};};
+    auto status=[&]{
+        const auto session=link.captureAppSessionState();
+        const auto observedAt=link.clock().micros();
+        return Json{{"name",link.peerName()},{"peers",link.numPeers()},
+            {"session",{{"enabled",link.isEnabled()},{"audioEnabled",link.isLinkAudioEnabled()},
+                {"tempo",session.tempo()},{"playing",session.isPlaying()},
+                {"observedAtUs",std::to_string(observedAt.count())},
+                {"beat",session.beatAtTime(observedAt,timox_link::quantum)},
+                {"phase",session.phaseAtTime(observedAt,timox_link::quantum)},{"quantum",timox_link::quantum},
+                {"startStopSyncEnabled",link.isStartStopSyncEnabled()}}},
+            {"providers",timox_link::providers(link)},{"audio",ports.status()}};
+    };
     emit({{"event","starting"},{"status",status()}});
     if(managed){
         // Electron owns stdin. EOF also releases the mapping if the GUI exits.

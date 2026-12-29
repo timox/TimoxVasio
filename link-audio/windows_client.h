@@ -165,10 +165,21 @@ struct LinkPorts {
             else if(tx->audio.sink.name()!=name) throw std::runtime_error("publication changed");
             return;
         }
-        if(op=="subscribe" || op=="switch"){
+        if(op=="subscribe" || op=="switch" || op=="set-delay"){
             auto id=request.at("id").get<std::string>();
             auto ms=request.at("offsetMs");
             if(!ms.is_number_unsigned() || ms<1 || ms>500) throw std::runtime_error("offset must be 1..500 ms");
+            if(op=="set-delay"){
+                if(!rx || id!=rx->id || request.at("previousOffsetMs")!=rx->audio->offset.count()/1000)
+                    throw std::runtime_error("delay change requires the current subscription and offset");
+                if(rx->audio->fault) throw std::runtime_error("subscription failed; unsubscribe explicitly");
+                if(ms.get<unsigned>()*1000==rx->audio->offset.count())
+                    throw std::runtime_error("delay is unchanged");
+                // Explicit resubscription: release the SDK source before reopening it.
+                replace(rx);
+                observe();
+                if(readyEvent) SetEvent(readyEvent);
+            }
             if(op=="switch"){
                 if(!rx || request.at("previousId")!=rx->id || rx->id==id)
                     throw std::runtime_error("switch requires the current subscription and a different channel");
