@@ -5,6 +5,8 @@
     "callbackWindowComplete": false,
     "missingSequences": 0,
     "nonIncreasingSequences": 0,
+    "unobservedSequenceIds": 0,
+    "duplicateCallbacks": 0,
     "discontinuitiesWithConsecutiveSequence": 3117,
     "mappedRows": 127053,
     "minAgeMs": -19.059,
@@ -20,6 +22,8 @@
     "callbackWindowComplete": true,
     "missingSequences": 0,
     "nonIncreasingSequences": 0,
+    "unobservedSequenceIds": 0,
+    "duplicateCallbacks": 0,
     "discontinuitiesWithConsecutiveSequence": 3183,
     "mappedRows": 129205,
     "minAgeMs": -19.454,
@@ -32,7 +36,23 @@
   "comparison": {
     "commonSequences": 127053,
     "metadataMismatchSequences": [],
+    "commonPcmSeconds": 294.97806249999996,
     "fiveMinuteComparisonQualified": false,
     "limitation": "Probe callbacks are separate subscriptions, before their own renderer; no source commit trace or exact timing of the existing receiver callback."
+  },
+  "linuxReceiver": {
+    "offsetMs": 160,
+    "countersDelta": {
+      "receivedFrames": 14399383,
+      "frames": 14399488,
+      "signalBlockFrames": 0,
+      "lateFrames": 0,
+      "silencedFrames": 0,
+      "rejectedBlocks": 0,
+      "missingSequences": 0,
+      "foreignBlocks": 0
+    },
+    "signalObserved": false,
+    "silencePercent": 0.0
   }
 }

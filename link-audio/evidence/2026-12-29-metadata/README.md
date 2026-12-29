@@ -1,5 +1,11 @@
 # Métadonnées Link avant le rendu
 
+**Mise à jour :** les essais avec signal et les comparaisons Link/PWAR en Wi-Fi
+et Ethernet sont dans [le rapport comparatif](comparaison.md). Ils reproduisent
+des erreurs, y compris à 160 ms en Ethernet : l'origine reste non isolée.
+Le récit ci-dessous conserve la première capture silencieuse et la tentative
+interrompue, sans les confondre avec ces mesures ultérieures.
+
 **Les coupures précédentes ne sont pas reproduites dans cette capture : le flux publié semble silencieux. L'origine du problème reste non isolée.** Le compteur Linux de trames appartenant à des blocs contenant du signal n'augmente pas. Les 31 instantanés Linux, du 29 décembre 2026 à 18:59:29 UTC jusqu'à 19:04:29 UTC, donnent zéro augmentation de retard, silence de remplissage, rejet et lacune de séquence. Le récepteur rend 14 399 488 trames pendant cette fenêtre.
 
 | Observation SDK avant rendu | Windows | Linux |

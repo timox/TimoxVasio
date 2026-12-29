@@ -1,0 +1,43 @@
+{
+  "utc": "2026-12-29T19:19:31.792Z",
+  "state": {
+    "bpm": 120,
+    "measuredLatencyMs": null,
+    "name": "Linux current c6e65cf",
+    "peers": 2,
+    "providers": {
+      "0x4f4f697155352445": {
+        "channels": [
+          {
+            "id": "0x307d3024644a3470",
+            "name": "winlink"
+          }
+        ],
+        "peerName": "TimoxVasio Audio"
+      }
+    },
+    "publish": null,
+    "subscribe": {
+      "active": true,
+      "blockFrames": 1024,
+      "channel": "0x307d3024644a3470",
+      "channels": 2,
+      "correctionPpm": -201.73685333335635,
+      "error": null,
+      "filterDelayUs": 1000,
+      "foreignBlocks": 0,
+      "frames": 298828587,
+      "lateFrames": 289060,
+      "missingSequences": 0,
+      "node": "timox-current-receive",
+      "offsetMs": 160,
+      "pipewire": "streaming",
+      "rate": 48000,
+      "receivedFrames": 299515829,
+      "rejectedBlocks": 3553,
+      "signalBlockFrames": 62863741,
+      "silencedFrames": 320725,
+      "timestamp": "pw_time.presentation"
+    }
+  }
+}

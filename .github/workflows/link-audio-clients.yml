@@ -54,6 +54,7 @@ jobs:
           git clone https://github.com/Ableton/link.git /tmp/link
           git -C /tmp/link checkout --detach "$pin"
           git -C /tmp/link submodule update --init modules/asio-standalone
+          make -C link-audio LINK=/tmp/link metadata-probe
           sha=$(git rev-parse HEAD)
           ./link-audio/build-source-package.sh "$sha" build/link-clients
           version=$(cat link-audio/VERSION)
