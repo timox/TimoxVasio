@@ -1,5 +1,20 @@
 ## Contrats étudiés
 
+- Console interactive — Ableton/link `fd3cc12552995f16dd91109b4122fd02d8594f9f`,
+  `examples/linkaudiohut/main.cpp` : `printHelp`, `printState`, `printChannels`,
+  `input`. L'exemple expose l'état et sélectionne les canaux depuis le même
+  programme. `include/ableton/Link.hpp` (`enable`, `numPeers`,
+  `captureAppSessionState`) et `LinkAudio.hpp` (`channels`) distinguent la
+  participation musicale des annonces audio. La documentation officielle
+  <https://ableton.github.io/link/> décrit découverte automatique et départ
+  sans interrompre les autres. Réutilisation locale : commandes `Relay::command`
+  et `windowsCommand`, boucle `pw_loop_add_io` déjà utilisée pour le socket
+  (PipeWire 1.4.2, `src/pipewire/loop.h`) et attente Windows existante. Aucune
+  boucle de rafraîchissement ni horloge d'interface ; `status` capture une seule
+  observation du participant actif. `list` ne prétend pas nommer les pairs
+  de tempo sans annonces. Le service JSON est explicite (`--json` Linux,
+  `--managed` Electron), distinct de l'affichage humain. Aucun nouveau DSP.
+
 - État de session et délai réglable — Ableton/link `fd3cc12552995f16dd91109b4122fd02d8594f9f`, `include/ableton/Link.hpp` (`captureAppSessionState`, `beatAtTime`, `phaseAtTime`, `isPlaying`, callbacks tempo/transport) et `LinkAudio.hpp` (`isLinkAudioEnabled`). Les observations du participant audio existant alimentent les événements du client Windows puis Electron ; aucune horloge extrapolée dans React. TimoxVasio `62e385cc240a5b4dc65d8cde295345e19e84406d`, `link-audio/audio.h` (`Receive::process/status`, `Subscription`) et `windows_client.h` (`LinkPorts::change/replace`) fournissent déjà délai de réception fixe et compteurs. Le réglage réutilise cette souscription après libération explicite de la précédente, sans nouveau DSP ni second filtre. Une modification échouée après libération laisse le récepteur désabonné, avec erreur, sans restauration automatique. Le délai réseau ne corrige pas le placement d'un enregistrement et ne pilote ni seek ni vitesse du lecteur source.
 
 - Réception de sa propre publication — TimoxVasio `c6e65cfc57238eddda2a010546ffce1f9ed16d85`, `link-audio/windows_client.h` (`LinkPorts::Render/replace/change`), `audio.h` (`Send::process`, `Subscription`) et `src/mixxx_link_peer.h` (`MixxxLinkPeer`) : un participant SDK dédié peut représenter un émetteur dans le même processus, sans autre moteur ni autre transport. SCMixer `41e3a01065e01433205896594ad3e185940778a6` ne fournit pas de réception locale dans son arbre courant ; les lecteurs Link des expérimentations retrouvées sous `tmp` réutilisent `timox_link::Send` et ne constituent pas une autre solution de découverte. Ableton/link `fd3cc12552995f16dd91109b4122fd02d8594f9f`, `include/ableton/LinkAudio.hpp` (`LinkAudioSink`), `link_audio/Controller.hpp` (`updateApiChannels`) et `Channels.hpp` (`channelSendHandler`) : un sink est annoncé aux autres participants ; la source utilise le canal découvert et son expéditeur. La correction conserve ce contrat : `LinkPorts::Publication` possède un participant d'émission et le `Send` existant ; le participant principal découvre sa publication et utilise `Subscription` sans trajet PCM spécial. L'instantané de session d'émission est capturé sur le participant qui émet, avec l'horodatage moteur ; la réception garde son propre rendu existant. Un seul mapping moteur et un seul traitement par sens, aucun cache de canaux ni entrée GUI synthétique. Le compteur SDK inclut le participant d'émission tant que la publication existe. Le transport officiel et ses obligations GPL restent inchangés.

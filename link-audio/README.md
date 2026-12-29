@@ -19,10 +19,34 @@ cd link-audio
 ./package.sh
 sudo apt install ./timox-link_*.deb
 timox-link --help
-timox-link linux start Linux
+timox-link
 ```
 
-Le dernier processus reste au premier plan. Sa sortie standard donne des événements JSON par ligne (pairs, annonces, états des ports et opérations). Ctrl+C, SIGTERM ou la commande stop le terminent. Pour une session SSH, se connecter via PAM comme l’utilisateur qui possède PipeWire. Vérifier `echo "$XDG_RUNTIME_DIR"`, le répertoire privé /run/user/UID et `wpctl status`. Ne pas exécuter le relais avec sudo. En mode service, à la place du premier plan, utiliser les commandes suivantes. Le gestionnaire utilisateur doit rester actif après déconnexion si le service doit continuer (linger à convenir avec l’administrateur).
+Le prompt `timox-link>` attend les commandes dans **ce même terminal**, en texte lisible :
+
+```text
+status
+start linux "Linux"
+status
+list
+subscribe ID 2 160
+unsubscribe
+quit
+```
+
+Remplacer `ID` par l'identifiant réellement annoncé dans `list`. Pour envoyer,
+utiliser `publish "Mix Linux" 2 --share-session`, puis relier la source dans le
+graphe PipeWire. `unpublish` retire cette émission. `help` explique le parcours.
+Link découvre les pairs automatiquement sur le réseau local : il n'existe pas
+ici d'annuaire de sessions nommées à sélectionner. `status` compte les pairs ;
+`list` montre les canaux audio annoncés, pas tous les participants de tempo.
+Quitter arrête notre participation, sans fermer celle des autres.
+
+Les commandes directes `timox-link INSTANCE COMMANDE` restent disponibles.
+Les scripts et services demandent explicitement `--json` avant `INSTANCE` ;
+ce mode conserve le protocole technique et ne lit pas la console.
+
+Pour une session SSH, se connecter via PAM comme l’utilisateur qui possède PipeWire. Vérifier `echo "$XDG_RUNTIME_DIR"`, le répertoire privé /run/user/UID et `wpctl status`. Ne pas exécuter le relais avec sudo. En mode service, à la place du premier plan, utiliser les commandes suivantes. Le gestionnaire utilisateur doit rester actif après déconnexion si le service doit continuer (linger à convenir avec l’administrateur).
 
 ```sh
 systemctl --user daemon-reload

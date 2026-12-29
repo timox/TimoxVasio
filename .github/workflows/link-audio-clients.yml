@@ -104,6 +104,10 @@ jobs:
             grep -F "$section" manual.txt
           done
           timox-link --help | grep -F 'man timox-link'
+          printf 'status\nlist\nhelp\nquit\n' | script -qec timox-link /dev/null > console.txt
+          grep -F 'timox-link>' console.txt
+          grep -F 'Pas encore connecte a Link' console.txt
+          grep -F 'sans arreter les autres' console.txt
           apt-get remove -y timox-link
           test ! -e /usr/bin/timox-link
           test ! -e /usr/share/man/man1/timox-link.1.gz
@@ -141,6 +145,8 @@ jobs:
           $zip = "build/link-clients/Timox-Link-$version-win-x64.zip"
           Expand-Archive $zip build/link-extracted
           $exe = Get-Item build/link-extracted/*/TimoxLinkClient.exe
+          $manual = Join-Path $exe.DirectoryName 'man/man1/timox-link.1'
+          if ((Get-FileHash $manual).Hash -ne (Get-FileHash link-audio/timox-link.1).Hash) { throw 'Packaged manual differs' }
           if ((Get-FileHash $exe.FullName).Hash -ne (Get-FileHash build/link-windows/Release/TimoxLinkClient.exe).Hash) { throw 'Packaged client hash differs' }
           & $exe.FullName --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

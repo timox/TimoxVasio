@@ -25,15 +25,43 @@ int wmain(int argc,wchar_t** argv) try {
     if(argc==2 && std::wstring(argv[1])==L"--version"){
         std::cout<<"Timox Link " TIMOX_LINK_VERSION " (Windows x64)\n";return 0;
     }
-    if(argc==1 || (argc==2 && std::wstring(argv[1])==L"--help")){
-        std::cout<<"TimoxLinkClient --frames N --name NAME\n"
-            "Requires the TimoxVasio engine at 48000 Hz and the selected block size (1..4096).\n"
-            "Interactive terminal commands: list | status | publish NAME --share-session | subscribe ID OFFSET_MS | unpublish | unsubscribe | stop\n"
-            "Quote names containing spaces. OFFSET_MS: 1..500, explicit. Stereo; no musical transport control.\n"
-            "JSON events on stdout. Connect this process in TimoxVasio Routing. No MIDI module required.\n";return 0;
+    if(argc==2 && std::wstring(argv[1])==L"--help"){
+        std::cout<<timox_link::consoleHelp(true)
+            <<"\nDemarrage direct : TimoxLinkClient --frames N --name NOM\n"
+              "Integration Electron : --managed --frames N --name NOM (protocole JSON).\n";return 0;
     }
     const bool managed=argc>1 && std::wstring(argv[1])==L"--managed";
     unsigned frames=0;std::string name;
+    std::optional<ConsoleInput> console;
+    if(!managed)console.emplace();
+    if(argc==1){
+        std::cout<<timox_link::consoleHelp(true);
+        for(;;){
+            std::cout<<"timox-link> "<<std::flush;
+            std::optional<std::string> line;
+            while(!line) {
+                if(WaitForSingleObject(console->input,INFINITE)!=WAIT_OBJECT_0)
+                    throw std::runtime_error("console input unavailable");
+                try {line=console->read();}
+                catch(const std::invalid_argument& e){std::cout<<"\nErreur : "<<e.what()<<'\n';line="";}
+            }
+            try {
+                const auto words=timox_link::commandWords(*line);
+                if(words.empty())continue;
+                if(words.size()==1 && (words[0]=="quit" || words[0]=="stop"))return 0;
+                if(words.size()==1 && words[0]=="help"){std::cout<<timox_link::consoleHelp(true);continue;}
+                if(words.size()==1 && (words[0]=="status" || words[0]=="list")){
+                    std::cout<<"Pas encore connecte a Link. Utiliser start TRAMES \"Nom du poste\".\n";continue;
+                }
+                if(words.size()!=3 || words[0]!="start")throw std::runtime_error("Utiliser start TRAMES \"Nom du poste\", status, help ou quit");
+                unsigned requested=0;const auto& text=words[1];
+                const auto parsed=std::from_chars(text.data(),text.data()+text.size(),requested);
+                if(parsed.ec!=std::errc{} || parsed.ptr!=text.data()+text.size() || !requested || requested>timox_link::maximum)
+                    throw std::runtime_error("TRAMES doit valoir 1..4096 et correspondre au moteur");
+                frames=requested;name=words[2];break;
+            } catch(const std::exception& e){std::cout<<"Erreur : "<<e.what()<<'\n';}
+        }
+    }
     for(int i=managed?2:1;i<argc;i+=2){
         if(i+1==argc) throw std::runtime_error("option without value");
         const std::wstring option=argv[i];const auto value=consoleUtf8(argv[i+1]);
@@ -46,8 +74,6 @@ int wmain(int argc,wchar_t** argv) try {
     }
     if(!frames || name.empty() || name.size()>256) throw std::runtime_error("explicit --frames and --name (1..256 bytes) required");
     Event changed;
-    std::optional<ConsoleInput> console;
-    if(!managed) console.emplace();
     auto activity=std::make_shared<std::atomic<bool>>(false);
     ableton::LinkAudio link(120,name);
     LinkPorts ports(link,frames,activity,changed.value,managed);
@@ -68,7 +94,8 @@ int wmain(int argc,wchar_t** argv) try {
                 {"startStopSyncEnabled",link.isStartStopSyncEnabled()}}},
             {"providers",timox_link::providers(link)},{"audio",ports.status()}};
     };
-    emit({{"event","starting"},{"status",status()}});
+    if(managed)emit({{"event","starting"},{"status",status()}});
+    else {timox_link::printStatus(std::cout,status());std::cout<<"timox-link> "<<std::flush;}
     if(managed){
         // Electron owns stdin. EOF also releases the mapping if the GUI exits.
         // Serialize status and commands only on control threads, never in Render.
@@ -104,25 +131,33 @@ int wmain(int argc,wchar_t** argv) try {
     for(;;){
         const auto event=WaitForMultipleObjects(2,events,FALSE,INFINITE);
         if(event==WAIT_OBJECT_0){
-            emit({{"event","state_changed"},{"status",status()}});
+            std::cout<<"\nEtat Link modifie.\n";
+            timox_link::printStatus(std::cout,status());
+            std::cout<<"timox-link> "<<std::flush;
+            if(!input.line.pending.empty())input.echo(input.line.pending.data(),DWORD(input.line.pending.size()));
             if(ports.error) return 1;
         } else if(event==WAIT_OBJECT_0+1){
             std::optional<std::string> line;
             try {line=input.read();}
             catch(const std::invalid_argument& e){
-                input.echo(L"\r\n",2);emit({{"failure",e.what()}});continue;
+                input.echo(L"\r\n",2);std::cout<<"Erreur : "<<e.what()<<"\ntimox-link> "<<std::flush;continue;
             }
-            if(!line || line->empty()) continue;
+            if(!line)continue;
+            if(line->empty()){std::cout<<"timox-link> "<<std::flush;continue;}
             try {
+                if(*line=="help"){std::cout<<timox_link::consoleHelp(true)<<"timox-link> "<<std::flush;continue;}
                 const auto request=timox_link::windowsCommand(*line);
                 const auto op=request.at("op").get<std::string>();
                 if(op=="stop") return ports.error?1:0;
-                if(op=="list") emit(timox_link::providers(link));
-                else if(op=="status") emit(status());
-                else {ports.change(request);emit(status());}
-            } catch(const std::exception& e){emit({{"failure",e.what()}});}
+                if(op=="list")timox_link::printChannels(std::cout,timox_link::providers(link));
+                else if(op=="status")timox_link::printStatus(std::cout,status());
+                else {ports.change(request);timox_link::printStatus(std::cout,status());}
+            } catch(const std::exception& e){std::cout<<"Erreur : "<<e.what()<<'\n';}
+            std::cout<<"timox-link> "<<std::flush;
         } else throw std::runtime_error("control wait failed");
     }
 } catch(const std::exception& e){
-    std::cerr<<nlohmann::json{{"failure",e.what()}}.dump()<<std::endl;return 1;
+    if(argc>1 && std::wstring(argv[1])==L"--managed")std::cerr<<nlohmann::json{{"failure",e.what()}}.dump()<<std::endl;
+    else std::cerr<<"Erreur : "<<e.what()<<std::endl;
+    return 1;
 }

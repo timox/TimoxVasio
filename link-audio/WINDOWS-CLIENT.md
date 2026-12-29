@@ -48,15 +48,26 @@ vitesse ou le transport du Fileplayer. Un lancement au beat près nécessite un
 lecteur capable d'associer un beat du morceau à l'instant Link et de programmer
 sa lecture. Cette vue n'active pas cette fonctionnalité sur un lecteur externe.
 
+## Comprendre la session Link
+
+Link découvre automatiquement les participants sur le réseau local. Il n'y a
+pas ici de catalogue de sessions nommées à sélectionner. `start` rejoint les
+pairs découverts ; `status` affiche leur nombre et notre état de session.
+`list` affiche les canaux audio annoncés et leur ID, pas les noms de tous les
+participants de tempo. Aucun abonnement ni démarrage de morceau n'est implicite.
+`unsubscribe` coupe la réception ; `unpublish` retire notre émission ; `quit`
+ou `stop` quitte Link et ferme le client sans arrêter les autres participants.
+Leur tempo/phase sont observés, mais ces commandes ne pilotent pas leur lecteur.
+
 ## Utilisation
 
-Dans un terminal Windows, indiquer la taille de bloc actuelle du moteur :
+Ouvrir `TimoxLinkClient.exe` sans argument : le prompt `timox-link>` attend les commandes. Dans cette même console, indiquer la taille de bloc réelle du moteur :
 
 ```bat
-TimoxLinkClient.exe --frames 256 --name Windows
+start 256 "Windows"
 ```
 
-Attendre l'événement JSON avec `audio.running: true`. Le processus apparaît
+L'état lisible indique si le moteur fonctionne. `status` demande un nouvel instantané ; `help` explique le parcours. Le démarrage direct `TimoxLinkClient.exe --frames 256 --name Windows` reste disponible. Le processus apparaît
 dans **Routing**, avec les canaux 1/2 dans chaque direction. Dans le même
 terminal, les commandes suivantes contrôlent le client :
 
@@ -101,7 +112,7 @@ unpublish
 stop
 ```
 
-`stop`, Ctrl+C ou Ctrl+Z libère le client. En utilisation manuelle, un terminal interactif est
+`quit`, `stop`, Ctrl+C ou Ctrl+Z libère le client. En utilisation manuelle, un terminal interactif est
 requis ; les entrées/sorties redirigées sont refusées. `status` est un instantané
 explicitement demandé ; après un défaut SDK, un événement affiche l'erreur
 `audio.error`, puis le client s'arrête. Les changements de pairs et de canaux
@@ -146,3 +157,8 @@ Pour écouter Firefox dans Live, relier Firefox L/R à TimoxLinkClient In 1/2, p
 Le client géré signale les observations toutes les 24 000 trames échangées. Le thread de contrôle lit AudioTimebase::Current et les compteurs Link. La fréquence reste nominale avant la première mesure. La dérive locale et la correction de réception sont distinctes. Le décalage d’écoute en ms est demandé à l’abonnement et ne mesure pas la latence de bout en bout. Le transport conserve les horodatages Link sans analyser la grille rythmique ni modifier le tempo de la source.
 
 Switch channel prépare la nouvelle source par identifiant avant remplacement du contexte de rendu. La révision et l’identifiant précédent doivent correspondre. La publication reste en place.
+
+Le manuel de référence `man/man1/timox-link.1` accompagne aussi le ZIP Windows.
+Les paramètres audio Windows sont décrits ici et par `--help` ; la page man
+précise séparément le routage PipeWire de Linux. Le mode Electron `--managed`
+conserve ses messages JSON sur stdin/stdout ; la console humaine n'en affiche pas.
