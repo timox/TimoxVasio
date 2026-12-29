@@ -12,6 +12,7 @@
 #include <limits>
 #include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 #include <sstream>
 
 namespace {
@@ -200,16 +201,16 @@ bool WasapiDeviceEnumerator::enumerate(std::vector<WasapiDeviceInfo>& devices, s
     return true;
 }
 
-bool WasapiDeviceEnumerator::enumerateActiveRenderProcesses(
-    std::vector<WasapiProcessInfo>& processes, std::string& error, bool discoverGroups) const {
+static bool ReadSessions(std::vector<WasapiProcessInfo>& processes, std::string& error,
+                         bool discoverGroups, std::vector<WasapiSessionInfo>* diagnostic) {
     processes.clear(); error.clear();
     ComPtr<IMMDeviceEnumerator> enumerator;
     if (!CreateEnumerator(enumerator, error)) return false;
     ComPtr<IMMDeviceCollection> endpoints;
-    if (!Check(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, endpoints.GetAddressOf()),
-        "Enumerate active render endpoints", error)) return false;
+    if (!Check(enumerator->EnumAudioEndpoints(diagnostic ? eAll : eRender, DEVICE_STATE_ACTIVE, endpoints.GetAddressOf()),
+        "Enumerate active audio endpoints", error)) return false;
     UINT endpointCount = 0;
-    if (!Check(endpoints->GetCount(&endpointCount), "Count active render endpoints", error)) return false;
+    if (!Check(endpoints->GetCount(&endpointCount), "Count active audio endpoints", error)) return false;
     std::unordered_map<DWORD, std::size_t> byPid;
     std::string firstFailure;
     auto readable = [&](HRESULT result, const char* operation) {
@@ -219,7 +220,13 @@ bool WasapiDeviceEnumerator::enumerateActiveRenderProcesses(
     };
     for (UINT endpointIndex = 0; endpointIndex < endpointCount; ++endpointIndex) {
         ComPtr<IMMDevice> endpoint;
-        if (!Check(endpoints->Item(endpointIndex, endpoint.GetAddressOf()), "Read render endpoint", error)) return false;
+        if (!readable(endpoints->Item(endpointIndex, endpoint.GetAddressOf()), "Read audio endpoint")) continue;
+        EDataFlow flow = eRender;
+        if (diagnostic) {
+            ComPtr<IMMEndpoint> direction;
+            if (!readable(endpoint.As(&direction), "Query endpoint direction") ||
+                !readable(direction->GetDataFlow(&flow), "Read endpoint direction")) continue;
+        }
         std::wstring endpointId;
         if (!DeviceId(endpoint.Get(), endpointId, error)) return false;
         std::wstring endpointName = endpointId;
@@ -258,10 +265,12 @@ bool WasapiDeviceEnumerator::enumerateActiveRenderProcesses(
         registration.manager = nullptr;
         auto beforeUnregister = observer->TakeCreated();
         observed.insert(observed.end(), std::make_move_iterator(beforeUnregister.begin()), std::make_move_iterator(beforeUnregister.end()));
+        std::unordered_set<std::wstring> seen;
         for (const auto& control : observed) {
             AudioSessionState state = AudioSessionStateInactive;
-            if (!readable(control->GetState(&state), "Read session state") ||
-                (state != AudioSessionStateActive && !(discoverGroups && state == AudioSessionStateInactive))) continue;
+            if (!readable(control->GetState(&state), "Read session state")) continue;
+            if (!diagnostic && state != AudioSessionStateActive &&
+                !(discoverGroups && state == AudioSessionStateInactive)) continue;
             ComPtr<IAudioSessionControl2> control2;
             if (!readable(control.As(&control2), "Query session control")) continue;
             DWORD pid = 0;
@@ -269,9 +278,27 @@ bool WasapiDeviceEnumerator::enumerateActiveRenderProcesses(
             // GetProcessId returns the creator for a multi-process session. Only
             // expose that hint for group selection, never for output redirection.
             const bool shared = hr == kAudioClientNoSingleProcess;
+            WasapiSessionInfo* row = nullptr;
+            if (diagnostic) {
+                TaskMemory<wchar_t> instance;
+                if (readable(control2->GetSessionInstanceIdentifier(&instance.value), "Read session instance") &&
+                    instance.value && !seen.emplace(instance.value).second) continue;
+                diagnostic->emplace_back();
+                row = &diagnostic->back();
+                row->endpoint = endpointName;
+                row->flow = flow == eCapture ? WasapiDataFlow::Capture : WasapiDataFlow::Render;
+                row->state = state == AudioSessionStateActive ? "Active" :
+                    state == AudioSessionStateInactive ? "Inactive" : "Expired";
+                if (instance.value) row->instance = instance.value;
+                row->systemSounds = control2->IsSystemSoundsSession() == S_OK;
+                row->shared = shared;
+                if (SUCCEEDED(hr)) row->pid = pid;
+                // Keep the session even when Windows no longer exposes its process.
+                if (row->systemSounds || !row->pid) continue;
+            }
             if (!readable(hr, "Read session PID") || (shared && !discoverGroups) || pid == 0) continue;
             auto found = byPid.find(pid);
-            if (found != byPid.end()) {
+            if (!diagnostic && found != byPid.end()) {
                 auto& group = processes[found->second];
                 group.active |= state == AudioSessionStateActive;
                 group.sharedSession |= shared;
@@ -287,6 +314,10 @@ bool WasapiDeviceEnumerator::enumerateActiveRenderProcesses(
             std::wstring path(32768, L'\0'); DWORD pathLength = static_cast<DWORD>(path.size());
             if (!QueryFullProcessImageNameW(process, 0, path.data(), &pathLength) || !pathLength) continue;
             path.resize(pathLength);
+            if (row) {
+                row->executable = path.substr(path.find_last_of(L"\\/") + 1);
+                continue;
+            }
             FILETIME created{}, exited{}, kernel{}, user{};
             if (!GetProcessTimes(process, &created, &exited, &kernel, &user)) continue;
             const auto ticks = (static_cast<std::uint64_t>(created.dwHighDateTime) << 32) | created.dwLowDateTime;
@@ -302,11 +333,22 @@ bool WasapiDeviceEnumerator::enumerateActiveRenderProcesses(
             processes.push_back(std::move(info));
         }
     }
-    if (processes.empty() && !firstFailure.empty()) {
+    if ((diagnostic || processes.empty()) && !firstFailure.empty()) {
         error = firstFailure;
         return false;
     }
     return true;
+}
+
+bool WasapiDeviceEnumerator::enumerateActiveRenderProcesses(
+    std::vector<WasapiProcessInfo>& processes, std::string& error, bool discoverGroups) const {
+    return ReadSessions(processes, error, discoverGroups, nullptr);
+}
+
+bool WasapiDeviceEnumerator::enumerateSessions(std::vector<WasapiSessionInfo>& sessions, std::string& error) const {
+    sessions.clear();
+    std::vector<WasapiProcessInfo> processes;
+    return ReadSessions(processes, error, true, &sessions);
 }
 
 bool WasapiDeviceEnumerator::resolve(WasapiDataFlow flow, const std::wstring& explicitId,

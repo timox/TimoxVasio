@@ -5,7 +5,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { ZipFile } = require('yazl');
 
-async function exportLogs(root, destination, report) {
+async function exportLogs(root, destination, report, sessions) {
     if (path.extname(destination).toLowerCase() !== '.zip') throw new Error('Choose a .zip file.');
     const files = [];
     async function collect(directory) {
@@ -20,7 +20,7 @@ async function exportLogs(root, destination, report) {
         }
     }
     await collect(root);
-    if (!files.length && !report) throw new Error('No TimoxVasio logs found.');
+    if (!files.length && !report && !sessions) throw new Error('No TimoxVasio logs found.');
     const temp = destination + '.' + randomUUID() + '.tmp';
     const zip = new ZipFile();
     zip.on('error', error => zip.outputStream.destroy(error));
@@ -30,6 +30,7 @@ async function exportLogs(root, destination, report) {
             zip.addBuffer(await fs.readFile(file), path.relative(root, file).split(path.sep).join('/'));
         }
         if (report) zip.addBuffer(Buffer.from(report), 'midi-diagnostic.txt');
+        if (sessions) zip.addBuffer(Buffer.from(sessions), 'wasapi-sessions.txt');
         zip.end();
         await pipeline(zip.outputStream, createWriteStream(temp, { flags: 'wx' }));
         await fs.rename(temp, destination);

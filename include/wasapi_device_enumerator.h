@@ -30,6 +30,16 @@ struct WasapiDeviceInfo {
     std::string formatError; // Inactive, unsupported or invalidated during discovery.
 };
 
+// One row per Windows session instance. A PID may own multiple sessions.
+struct WasapiSessionInfo {
+    std::wstring endpoint, instance, executable;
+    WasapiDataFlow flow = WasapiDataFlow::Render;
+    std::string state;
+    std::uint32_t pid = 0;
+    bool shared = false;
+    bool systemSounds = false;
+};
+
 struct WasapiProcessInfo {
     std::uint32_t processId = 0;
     std::uint64_t creationTime = 0; // FILETIME ticks, serialized as decimal text.
@@ -61,6 +71,8 @@ public:
     // the Windows shared audio engine, not which API the application called.
     bool enumerateActiveRenderProcesses(std::vector<WasapiProcessInfo>& processes,
         std::string& error, bool discoverGroups = false) const;
+    // Diagnostic snapshot of render and capture sessions. The caller must be in an MTA.
+    bool enumerateSessions(std::vector<WasapiSessionInfo>& sessions, std::string& error) const;
     // Exactly one of a nonempty explicitId or defaultRole must be supplied.
     // Resolution verifies flow and active state; never silently falls back.
     bool resolve(WasapiDataFlow flow, const std::wstring& explicitId,

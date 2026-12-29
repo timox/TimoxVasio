@@ -40,3 +40,23 @@ test('MIDI diagnostic works without the companion, console or existing logs', as
     assert.match(offline, /Engine disconnected/);
     assert.match(offline, /MidiSrv\) · Not installed/);
 });
+
+test('WASAPI export keeps individual instances across devices and retains rows with no live process', async t => {
+    const { formatSessions } = require('./wasapi-diagnostic');
+    const app = { application: 'firefox.exe', pid: 7, direction: 'Render', device: 'KT USB Audio' };
+    const report = formatSessions({ sessions: [
+        { ...app, state: 'Inactive', id: 'a1' },
+        { ...app, state: 'Active', id: 'a2', shared: true },
+        { ...app, state: 'Expired', application: '', pid: 0, direction: 'Capture', device: 'Microphone', id: 'a3' }
+    ], error: 'Another endpoint failed' });
+    assert.match(report, /firefox.exe · Inactive · Render · KT USB Audio · PID 7 · Session a1/);
+    assert.match(report, /Active · Render · KT USB Audio · Creator PID 7 · Session a2/);
+    assert.match(report, /Process unavailable · Expired · Capture · Microphone · PID unavailable · Session a3/);
+    assert.match(report, /Incomplete snapshot/);
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'timox-wasapi-'));
+    t.after(() => fs.rm(root, { force: true, recursive: true }));
+    const destination = path.join(root, 'report.zip');
+    await exportLogs(root, destination, null, report);
+    await extract(destination, { dir: root });
+    assert.equal(await fs.readFile(path.join(root, 'wasapi-sessions.txt'), 'utf8'), report);
+});

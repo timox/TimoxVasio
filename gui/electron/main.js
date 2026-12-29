@@ -379,6 +379,19 @@ function createWindow() {
 }
 
 ipcMain.handle('api:get-state', async () => (await getApiClient()).getState());
+const runWindowsTool = require('node:util').promisify(require('node:child_process').execFile);
+async function windowsSnapshot(action) {
+    const helper = isDev ? path.join(__dirname, '../native/build/Release/TimoxWindows.exe')
+        : path.join(process.resourcesPath, 'TimoxWindows.exe');
+    const { stdout } = await runWindowsTool(helper, [action], { windowsHide: true, timeout: 10000 });
+    return JSON.parse(stdout);
+}
+
+async function wasapiDiagnostic() {
+    const { formatSessions } = require('./wasapi-diagnostic');
+    return formatSessions(await windowsSnapshot('wasapi-sessions'));
+}
+
 function midiDiagnostic() {
     const backend = isDev ? devEngineDirectory : path.join(process.resourcesPath, 'backend');
     return require('./midi-diagnostic').diagnoseMidi(apiClient, path.join(backend, 'midi'));
@@ -392,9 +405,11 @@ ipcMain.handle('diagnostic:export-logs', async () => {
         filters: [{ name: 'ZIP archive', extensions: ['zip'] }]
     });
     if (result.canceled || !result.filePath) return null;
-    return require('./export-logs').exportLogs(path.dirname(ssl360LogFile), result.filePath, await midiDiagnostic());
+    const sessions = await wasapiDiagnostic().catch(error => 'WASAPI session diagnostic failed · ' + (error.code || 'Windows helper error'));
+    return require('./export-logs').exportLogs(path.dirname(ssl360LogFile), result.filePath, await midiDiagnostic(), sessions);
 });
 ipcMain.handle('api:diagnostic-show', async (_event, topic) => {
+    if (topic === 'wasapi') return wasapiDiagnostic();
     const executable = app.isPackaged ? path.join(path.dirname(process.execPath), 'bin', 'TimoxConsole.exe') : null;
     return require('./diagnostic-console').showDiagnostic(await getApiClient(), executable, topic);
 });
@@ -462,14 +477,11 @@ ipcMain.handle('api:update-connection-recovery', async (_event, update) => hostC
 ipcMain.handle('api:get-drivers', async () => (await getApiClient()).getDrivers());
 ipcMain.handle('api:get-wasapi-devices', async () => (await getApiClient()).getWasapiDevices());
 ipcMain.handle('api:get-windows-audio-applications', async () => {
-    const helper = isDev ? path.join(__dirname, '../native/build/Release/TimoxWindows.exe')
-        : path.join(process.resourcesPath, 'TimoxWindows.exe');
-    const run = require('node:util').promisify(require('node:child_process').execFile);
-    const [inventory, names] = await Promise.all([
+    const [inventory, runningExecutableNames] = await Promise.all([
         getApiClient().then(client => client.getWindowsAudioApplications()),
-        run(helper, ['process-names'], { windowsHide: true, timeout: 10000 })
+        windowsSnapshot('process-names')
     ]);
-    return { ...inventory, runningExecutableNames: JSON.parse(names.stdout) };
+    return { ...inventory, runningExecutableNames };
 });
 ipcMain.handle('system:get-network-addresses', () => Object.entries(os.networkInterfaces())
     .flatMap(([name, entries]) => (entries || []).map(entry => ({ name, ...entry })))

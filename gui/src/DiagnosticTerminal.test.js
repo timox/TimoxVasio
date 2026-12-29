@@ -57,9 +57,11 @@ test('show commands use the SDK topics, with history and clear, and no free shel
     }
     await act(async () => { fireEvent.keyDown(input(), { key: 'ArrowUp' }); });
     expect(input().value).toBe('show routes');
+    await click('Show WASAPI sessions');
+    expect(window.vasio.diagnosticShow).toHaveBeenLastCalledWith('wasapi');
     await submit('show devices && exit');
     expect(screen.getByRole('log').textContent).toContain('Unknown command');
-    expect(window.vasio.diagnosticShow).toHaveBeenCalledTimes(7);
+    expect(window.vasio.diagnosticShow).toHaveBeenCalledTimes(8);
     await submit('clear');
     expect(screen.getByRole('log').textContent).not.toContain('output routes');
 });
@@ -83,7 +85,7 @@ test('exports all logs independently of the driver and handles cancellation and 
     await click('Export logs…');
     expect(screen.getByRole('log').textContent).not.toContain('Exported');
     await click('Export logs…');
-    expect(screen.getByRole('log').textContent).toContain('Exported 4 log files and MIDI diagnostic · report.zip');
+    expect(screen.getByRole('log').textContent).toContain('Exported 4 log files · MIDI and WASAPI diagnostics · report.zip');
     await click('Export logs…');
     expect(screen.getByRole('log').textContent).toContain('Cannot write archive');
 });
