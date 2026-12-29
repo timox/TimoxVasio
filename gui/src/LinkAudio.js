@@ -71,8 +71,9 @@ export default function LinkAudio({ link, engine, groups, meters = {}, routes = 
             </div>
             <div className="la-state" data-tone={status[2]} role="status"><strong>{status[0]}</strong><p>{status[1]}</p></div>
             {flow && <section className="la-state" aria-label={sending ? 'Send error counters' : 'Receive error counters'}>
-                <strong>Error counters · since {sending ? 'publication' : 'subscription'}</strong>
+                <strong>{sending ? 'Block counters · since publication' : 'Error counters · since subscription'}</strong>
                 <p>{flow.rejectedBlocks} rejected blocks</p>
+                {sending && <p>Rejections can occur without subscribers. They do not prove network loss.</p>}
                 {!sending && <>
                     <p>{flow.silencedFrames} frames replaced by silence · {flow.lateFrames} late frames</p>
                     <p>{flow.missingSequences} missing sequences · {flow.foreignBlocks} foreign-session blocks</p>
@@ -124,7 +125,7 @@ export default function LinkAudio({ link, engine, groups, meters = {}, routes = 
                 <p>Latest client observation. Beat numbers may differ between participants; phase aligns for equal quantum. Quantum is an alignment cycle, not a time signature.</p>
                 {rx && <p>Received audio → Link timeline + {rx.offsetMs} ms → local audio output. Device and routing latency are additional.</p>}
             </>}
-            <p>Independent audio playback. Session tempo and transport do not control the source player.</p>
+            <p>Independent audio playback in this bridge. Set the source player’s musical synchronization in its own window.</p>
             <p>Link provides the audio timeline. A stopped transport does not stop audio. Participant counts include local Link clients.</p>
         </section>
         <div className="ls-actions"><strong>{ready && compatible ? 'Stereo ports ready' : 'Stereo ports unavailable'}</strong>
