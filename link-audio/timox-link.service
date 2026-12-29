@@ -3,7 +3,7 @@ Description=Timox Link Audio (sync only until explicit command)
 After=pipewire.service
 
 [Service]
-ExecStart=/usr/bin/timox-link linux start Linux
+ExecStart=/usr/bin/timox-link --json linux start Linux
 Restart=no
 
 [Install]

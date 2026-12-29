@@ -11,22 +11,22 @@ cleanup(){
 }
 trap cleanup EXIT
 for i in a b; do
-    timox-link "$i" start "Lab-$i" >"$dir/$i.log" &
+    timox-link --json "$i" start "Lab-$i" >"$dir/$i.log" &
     children+=("$!")
 done
 sleep 2
-for i in a b; do timox-link "$i" publish "Test-$i" 2 --share-session; done
+for i in a b; do timox-link --json "$i" publish "Test-$i" 2 --share-session; done
 sleep 2
 for i in a b; do
     other=a
     if [[ $i = a ]]; then other=b; fi
-    id=$(timox-link "$i" list | python3 -c '
+    id=$(timox-link --json "$i" list | python3 -c '
 import sys,json
 peer, = json.load(sys.stdin).values()
 channel, = peer["channels"]
 assert peer["peerName"]=="Lab-"+sys.argv[1] and channel["name"]=="Test-"+sys.argv[1]
 print(channel["id"])' "$other")
-    timox-link "$i" subscribe "$id" 2 80
+    timox-link --json "$i" subscribe "$id" 2 80
     python3 -c "import struct;open('$dir/$i.raw','wb').write(struct.pack('<hh',*((400,-800) if '$i'=='a' else (-300,700)))*48000*60)"
     pw-cat --raw --latency 256 -p --target 0 --format s16 --channels 2 -P "{ node.name = gen$i }" - <"$dir/$i.raw" &
     children+=("$!")
@@ -45,7 +45,7 @@ done
 for q in 256 512; do
     pw-metadata -n settings 0 clock.force-quantum "$q"
     sleep 4
-    for i in a b; do timox-link "$i" status; done
+    for i in a b; do timox-link --json "$i" status; done
 done
 python3 - "$dir" <<'PY'
 import collections,struct,sys
