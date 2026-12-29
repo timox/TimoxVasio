@@ -1,0 +1,57 @@
+{
+  "startUtc": "2026-12-29T17:11:15.600Z",
+  "endUtc": "2026-12-29T17:16:15.899Z",
+  "durationSeconds": 300.29900002479553,
+  "windowsObservations": 600,
+  "linuxSnapshots": 31,
+  "pipewireCycles": 14062,
+  "windows": {
+    "reference": "QPC; existing moving AudioTimebase fit, span >=20 s",
+    "matureObservations": 571,
+    "medianHz": 47998.575651670035,
+    "minHz": 47995.55222472249,
+    "maxHz": 47998.64460326348,
+    "medianPpm": -29.673923540918246,
+    "missedFramesDelta": 0,
+    "correctionPpmMin": -13.617663999987428,
+    "correctionPpmMax": 13.992938666662624,
+    "countersDelta": {
+      "receivedFrames": 14375946,
+      "frames": 14369606,
+      "signalBlockFrames": 14105414,
+      "lateFrames": 8634,
+      "silencedFrames": 30906,
+      "rejectedBlocks": 0,
+      "missingSequences": 0,
+      "foreignBlocks": 0
+    }
+  },
+  "linux": {
+    "reference": "PipeWire graph clock against CLOCK_MONOTONIC",
+    "linearFitHz": 47999.36834277353,
+    "linearFitPpm": -13.159525551476037,
+    "positionResidualRmsFrames": 0.9130127777153489,
+    "driverRateDiffMedianPpm": -13.000000000040757,
+    "rawSecondsPerMonotonicSecond": 0.9999821072032183,
+    "estimatedHzAgainstLocalRaw": 48000.227201084315,
+    "driverXrunsDelta": 0,
+    "receiverXrunsDelta": 0,
+    "countersDelta": {
+      "receivedFrames": 14375951,
+      "frames": 14349319,
+      "signalBlockFrames": 14085578,
+      "lateFrames": 28857,
+      "silencedFrames": 50169,
+      "rejectedBlocks": 0,
+      "missingSequences": 0,
+      "foreignBlocks": 0
+    },
+    "receiverCorrectionPpm": {
+      "min": -120.23886933332228,
+      "median": 37.81085866672029,
+      "max": 100.74850133334756
+    }
+  },
+  "relativePhysicalDriftPpm": null,
+  "limitation": "Different local monotonic references; no independent shared audio acquisition or calibrated common Link clock trace."
+}

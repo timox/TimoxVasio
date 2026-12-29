@@ -4,13 +4,15 @@ from datetime import datetime
 import gzip
 import json
 from pathlib import Path
+import sys
 
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import numpy as np
 
-root = Path(__file__).resolve().parent
+root = Path(sys.argv[1]).resolve() if len(sys.argv) == 2 else Path(__file__).resolve().parent
+assert len(sys.argv) <= 2, 'Usage: analyze.py [campaign directory]'
 meta = json.loads((root / 'metadata.json').read_text())
 linux = [json.loads(line) for line in (root / 'linux.jsonl').read_text().splitlines()]
 with gzip.open(root / 'windows.jsonl.gz', 'rt') as source:
@@ -20,7 +22,7 @@ with gzip.open(root / 'pipewire-clocks.csv.gz', 'rt') as source:
 seconds = lambda value: datetime.fromisoformat(value.replace('Z', '+00:00')).timestamp()
 start, end = seconds(meta['startUtc']), seconds(meta['endUtc'])
 assert len(linux) == 31 and abs(linux[-1]['elapsedSeconds'] - 300) < 0.1
-assert len(clocks) == meta['clockSamples'] == 14062
+assert len(clocks) == meta['clockSamples']
 assert end - start >= 300
 windows = [row for row in windows if start <= seconds(row['utc']) <= end]
 assert len(windows) > 500
@@ -43,6 +45,7 @@ nsec = np.array([int(row['nsec']) for row in clocks], dtype=np.int64)
 positions = np.array([int(row['position']) for row in clocks], dtype=np.int64)
 assert np.all(np.diff(nsec) > 0) and np.all(np.diff(positions) == 1024)
 x = (nsec - nsec[0]) * 1e-9
+assert 299.8 < x[-1] < 300.2, 'Incomplete PipeWire clock window'
 y = (positions - positions[0]).astype(float)
 rate, intercept = np.polyfit(x, y, 1)
 residual = y - (rate * x + intercept)
@@ -57,6 +60,7 @@ summary = {
     'windowsObservations': len(windows), 'linuxSnapshots': len(linux), 'pipewireCycles': len(clocks),
     'windows': {
         'reference': 'QPC; existing moving AudioTimebase fit, span >=20 s',
+        'matureObservations': len(win_mature),
         'medianHz': float(np.median(win_rates)), 'minHz': float(win_rates.min()), 'maxHz': float(win_rates.max()),
         'medianPpm': float((np.median(win_rates) / 48000 - 1) * 1e6),
         'missedFramesDelta': win_last['missedFrames'] - win_first['missedFrames'],
@@ -76,6 +80,12 @@ summary = {
     'relativePhysicalDriftPpm': None,
     'limitation': 'Different local monotonic references; no independent shared audio acquisition or calibrated common Link clock trace.'
 }
+if 'correctionPpm' in linux_first:
+    corrections = [row['state']['subscribe']['correctionPpm'] for row in linux]
+    summary['linux']['receiverCorrectionPpm'] = {
+        'min': min(corrections), 'median': float(np.median(corrections)), 'max': max(corrections)}
+else:
+    summary['linux']['receiverCorrectionPpm'] = None
 (root / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
 print(json.dumps(summary, indent=2))
 
@@ -108,8 +118,25 @@ fig.supxlabel('Ces courbes ne mesurent pas la phase relative des deux cartes et 
 fig.savefig(root / 'audio-clock-rates.png', dpi=160)
 plt.close(fig)
 
+if summary['linux']['receiverCorrectionPpm'] is not None:
+    fig, ax = plt.subplots(figsize=(11, 4), layout='constrained')
+    ax.plot([seconds(row['utc']) - start for row in windows],
+            [row['status']['audio']['subscribe']['correctionPpm'] for row in windows],
+            color=blue, label='Récepteur Windows')
+    ax.plot([row['elapsedSeconds'] for row in linux], corrections,
+            color=orange, marker='.', label='Linux 0.1.6 (instantanés de 10 s)')
+    ax.set(title='Compensation de débit appliquée aux deux récepteurs',
+           xlabel='Secondes depuis le départ', ylabel='Correction du rapport sortie/entrée (ppm)', xlim=(0, 300))
+    ax.grid(alpha=0.2)
+    ax.legend()
+    fig.supxlabel('Action du régulateur dans la timeline Link ; estimation opérationnelle, pas mesure physique indépendante.', fontsize=10)
+    fig.savefig(root / 'receiver-corrections.png', dpi=160)
+    plt.close(fig)
+
 fig, axes = plt.subplots(2, 1, figsize=(11, 8), layout='constrained', sharex=True)
-fig.suptitle('Après alignement NTP : augmentations pendant cinq minutes', fontsize=15)
+title = ('Clients à la même révision c6e65cfc : cinq minutes'
+         if 'sourceRevision' in meta else 'Après alignement NTP : augmentations pendant cinq minutes')
+fig.suptitle(title, fontsize=15)
 for ax, key, title in zip(axes, ('lateFrames', 'silencedFrames'), ('Trames écartées en retard', 'Remplissage par silence')):
     windows_values = [(row['status']['audio']['subscribe'][key] - win_first['subscribe'][key]) / 48 for row in windows]
     linux_values = [(row['state']['subscribe'][key] - linux_first[key]) / 48 for row in linux]
@@ -125,3 +152,24 @@ axes[-1].set_xlim(0, 300)
 fig.supxlabel('Compteurs de démarrage soustraits. Retard et silence peuvent être liés au même incident ; ne pas les additionner.', fontsize=10)
 fig.savefig(root / 'receiver-errors.png', dpi=160)
 plt.close(fig)
+
+if 'sourceRevision' in meta:
+    historical = json.loads((root.parent / 'after-ntp' / 'summary.json').read_text())
+    fig, axes = plt.subplots(1, 2, figsize=(11, 5), layout='constrained')
+    fig.suptitle('Ancien relais et 0.1.6 : deux campagnes successives de cinq minutes', fontsize=15)
+    for ax, key, title in zip(axes, ('lateFrames', 'silencedFrames'),
+                              ('Trames écartées en retard', 'Remplissage par silence')):
+        for offset, platform, label, color in ((-0.18, 'windows', 'Windows, contrôle simultané', blue),
+                                               (0.18, 'linux', 'Linux', orange)):
+            values = [run[platform]['countersDelta'][key] / 48 for run in (historical, summary)]
+            bars = ax.bar(np.arange(2) + offset, values, width=0.36, label=label, color=color)
+            ax.bar_label(bars, fmt='%.0f', padding=3)
+        ax.set_xticks((0, 1), ('Linux 0.1.0 beta1', 'Linux 0.1.6'))
+        ax.set_title(title)
+        ax.set_ylabel('Durée cumulée sur la fenêtre (ms)')
+        ax.set_ylim(0, 1550)
+        ax.grid(axis='y', alpha=0.2)
+        ax.legend(fontsize=9)
+    fig.supxlabel('Conditions successives non identiques : ces écarts ne prouvent pas à eux seuls une causalité de version.', fontsize=10)
+    fig.savefig(root / 'version-comparison.png', dpi=160)
+    plt.close(fig)

@@ -6,6 +6,8 @@ La note [Horloges, horodatage et protocole de mesure](CLOCKS.md) détaille les d
 
 La [nouvelle campagne de cinq minutes après alignement NTP](after-ntp/README.md) ajoute les courbes de cadence, 14 062 cycles PipeWire et une comparaison simultanée complète. Elle observe aussi des incidents côté Windows. Elle distingue les mesures contre chaque référence locale d'une dérive physique relative qui n'est pas établie.
 
+La [campagne avec les deux clients à la même révision](same-revision/README.md) teste ensuite le relais Linux 0.1.6 officiel contre Windows 0.1.6, tous deux construits à `c6e65cfc`. Elle ajoute les courbes de compensation et la comparaison de versions : les défauts persistent, donc l'ancien paquet Linux ne les explique pas tous.
+
 Aucun code audio ni compteur ajouté. Les mesures réutilisent les commandes `status` existantes. Les deux récepteurs de test ont été arrêtés à la demande de l'utilisateur ; l'émetteur de l'interface Windows n'a pas été arrêté.
 
 ## Conditions et provenance

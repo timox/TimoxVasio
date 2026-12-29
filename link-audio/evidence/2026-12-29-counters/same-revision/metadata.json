@@ -1,0 +1,154 @@
+{
+  "linuxExecutable": "/home/timo/qualification/link-current-c6e65cf/extracted/usr/bin/timox-link",
+  "linuxSha256": "e4e125743c9fde296a934474356097d94b89c16cda66d8e4b474f358a821e3ef",
+  "linuxVersion": "0.1.6",
+  "sourceRevision": "c6e65cfc57238eddda2a010546ffce1f9ed16d85",
+  "engine": {
+    "asioSyncRequested": false,
+    "bufferFrames": 1024,
+    "clockCapabilities": {
+      "bufferSizes": {
+        "granularity": -1,
+        "maximumFrames": 2048,
+        "minimumFrames": 16,
+        "preferredFrames": 1024
+      },
+      "sampleRates": [
+        44100,
+        48000,
+        88200,
+        96000,
+        176400,
+        192000
+      ]
+    },
+    "clockSource": {
+      "kind": "asio"
+    },
+    "lastError": null,
+    "physicalDriverId": "{979523BC-67DD-42B6-AADC-0520BD600AD7}",
+    "revision": "c6e65cfc57238eddda2a010546ffce1f9ed16d85",
+    "sampleRate": 48000,
+    "state": "running",
+    "version": "1.18.14"
+  },
+  "windowsExecutable": "C:/Program Files/TimoxVasio/resources/backend/TimoxLinkClient.exe",
+  "windowsSha256": "af1981718eb726d895ce21ba0af148d9343277ec2c1019bb6ed88d64de14aac9",
+  "windowsTimestampUtc": "2026-12-29T15:55:08.000Z",
+  "channel": "0x307d3024644a3470",
+  "sourcePeer": "0x4f4f697155352445",
+  "durationSeconds": 300,
+  "linuxClockId": 54,
+  "linuxClockName": "api.alsa.p-2",
+  "startUtc": "2026-12-29T17:11:15.600Z",
+  "windowsBaseline": {
+    "audio": {
+      "clockDriftPpm": -42.445456617468125,
+      "clockRateHz": 47997.96261808236,
+      "clockSource": "ASIO",
+      "clockSpanSeconds": 5.440152100000001,
+      "error": null,
+      "frames": 1024,
+      "missedFrames": 0,
+      "pid": 4304,
+      "processStart": "134430378700675779",
+      "running": true,
+      "subscribe": {
+        "active": true,
+        "correctionPpm": -0.755455999978949,
+        "error": null,
+        "filterDelayUs": 1000,
+        "foreignBlocks": 0,
+        "frames": 16711,
+        "id": "0x307d3024644a3470",
+        "lateFrames": 0,
+        "missingSequences": 0,
+        "offsetMs": 80,
+        "receivedFrames": 18397,
+        "rejectedBlocks": 0,
+        "signalBlockFrames": 16711,
+        "silencedFrames": 243385
+      }
+    },
+    "name": "Clock measurement",
+    "peers": 2,
+    "providers": {
+      "0x4f4f697155352445": {
+        "channels": [
+          {
+            "id": "0x307d3024644a3470",
+            "name": "winlink"
+          }
+        ],
+        "peerName": "TimoxVasio Audio"
+      }
+    }
+  },
+  "endUtc": "2026-12-29T17:16:15.899Z",
+  "windowsFinal": {
+    "audio": {
+      "clockDriftPpm": -29.4388459440853,
+      "clockRateHz": 47998.586935394684,
+      "clockSource": "ASIO",
+      "clockSpanSeconds": 31.89293839999999,
+      "error": null,
+      "frames": 1024,
+      "missedFrames": 0,
+      "pid": 4304,
+      "processStart": "134430378700675779",
+      "running": true,
+      "subscribe": {
+        "active": true,
+        "correctionPpm": 2.9350826666885155,
+        "error": null,
+        "filterDelayUs": 1000,
+        "foreignBlocks": 0,
+        "frames": 14386317,
+        "id": "0x307d3024644a3470",
+        "lateFrames": 8634,
+        "missingSequences": 0,
+        "offsetMs": 80,
+        "receivedFrames": 14394343,
+        "rejectedBlocks": 0,
+        "signalBlockFrames": 14122125,
+        "silencedFrames": 274291
+      }
+    },
+    "name": "Clock measurement",
+    "peers": 2,
+    "providers": {
+      "0x4f4f697155352445": {
+        "channels": [
+          {
+            "id": "0x307d3024644a3470",
+            "name": "winlink"
+          }
+        ],
+        "peerName": "TimoxVasio Audio"
+      }
+    }
+  },
+  "linuxFinal": {
+    "active": true,
+    "blockFrames": 1024,
+    "channel": "0x307d3024644a3470",
+    "channels": 2,
+    "correctionPpm": 43.22666666656261,
+    "error": null,
+    "filterDelayUs": 1000,
+    "foreignBlocks": 0,
+    "frames": 15698494,
+    "lateFrames": 38159,
+    "missingSequences": 0,
+    "node": "timox-current-receive",
+    "offsetMs": 80,
+    "pipewire": "streaming",
+    "rate": 48000,
+    "receivedFrames": 15735823,
+    "rejectedBlocks": 0,
+    "signalBlockFrames": 15434753,
+    "silencedFrames": 53698,
+    "timestamp": "pw_time.presentation"
+  },
+  "clockSamples": 14062
+}

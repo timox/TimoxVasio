@@ -7,6 +7,7 @@
   "pipewireCycles": 14062,
   "windows": {
     "reference": "QPC; existing moving AudioTimebase fit, span >=20 s",
+    "matureObservations": 571,
     "medianHz": 47998.5667605296,
     "minHz": 47995.540237564484,
     "maxHz": 47998.65312016842,
@@ -44,7 +45,8 @@
       "rejectedBlocks": 0,
       "missingSequences": 0,
       "foreignBlocks": 0
-    }
+    },
+    "receiverCorrectionPpm": null
   },
   "relativePhysicalDriftPpm": null,
   "limitation": "Different local monotonic references; no independent shared audio acquisition or calibrated common Link clock trace."
