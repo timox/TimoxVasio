@@ -2,6 +2,7 @@
   "startUtc": "2026-12-29T16:49:22.854Z",
   "endUtc": "2026-12-29T16:54:23.208Z",
   "durationSeconds": 300.35399985313416,
+  "offsetMs": 80,
   "windowsObservations": 600,
   "linuxSnapshots": 31,
   "pipewireCycles": 14062,
