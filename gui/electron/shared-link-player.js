@@ -3,14 +3,16 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 
-// The selected SCMixer package owns the player, decoding and audio lifecycle.
-async function openSharedLinkPlayer(manifest, launch = spawn) {
-    const root = path.dirname(manifest);
+const { linkPlayerRevision } = require('../artifacts.lock.json');
+
+function verifyLinkPlayer(resources) {
+    const root = path.join(resources, 'link-player');
+    const manifest = path.join(root, 'build.json');
     const info = JSON.parse(fs.readFileSync(manifest, 'utf8'));
-    if (info.linkPlayer?.version !== 1 || !/^[a-f0-9]{40}$/.test(info.commit || '') ||
+    if (info.linkPlayer?.version !== 1 || info.commit !== linkPlayerRevision ||
         typeof info.executable !== 'string' || path.basename(info.executable) !== info.executable ||
         !info.executable.endsWith('.exe') || !info.linkPlayer.files?.[info.executable])
-        throw new Error('Select build.json from a shared Link player package');
+        throw new Error('Incompatible SCMixer player package');
     for (const [file, expected] of Object.entries(info.linkPlayer.files)) {
         if (path.basename(file) !== file) throw new Error('Shared player receipt contains a nonlocal binary path');
         const actual = crypto.createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex');
@@ -20,13 +22,26 @@ async function openSharedLinkPlayer(manifest, launch = spawn) {
     const stat = fs.statSync(executable);
     const sha256 = info.linkPlayer.files[info.executable];
     if (!stat.isFile()) throw new Error('Shared player executable is not a file');
+    return { executable, sha256, modifiedAtUtc: stat.mtime.toISOString(), revision: info.commit };
+}
+
+async function openSharedLinkPlayer(resources, launch = spawn) {
+    let receipt;
+    try {
+        receipt = verifyLinkPlayer(resources);
+    } catch (error) {
+        console.error('SCMixer verification failed', error);
+        throw new Error('Lecteur absent ou endommagé. Réinstallez TimoxVasio.');
+    }
+    const { executable } = receipt;
+    const root = path.dirname(executable);
     return new Promise((resolve, reject) => {
         const child = launch(executable, ['--beat-grid'], { cwd: root, detached: true, stdio: 'ignore' });
         child.once('error', reject);
         child.once('spawn', () => {
             child.unref();
-            resolve({ executable, sha256, modifiedAtUtc: stat.mtime.toISOString(), revision: info.commit });
+            resolve(receipt);
         });
     });
 }
-module.exports = { openSharedLinkPlayer };
+module.exports = { openSharedLinkPlayer, verifyLinkPlayer };

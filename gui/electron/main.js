@@ -459,12 +459,8 @@ ipcMain.handle('link-audio:command', async (_event, command) => {
 });
 ipcMain.handle('link-player:open', async () => {
     remoteAccess.requireHost();
-    const selected = await dialog.showOpenDialog(mainWindow, {
-        title: 'Select build.json from the shared SCMixer Link player package',
-        properties: ['openFile'], filters: [{ name: 'SCMixer build receipt', extensions: ['json'] }]
-    });
-    if (selected.canceled) return null;
-    return require('./shared-link-player').openSharedLinkPlayer(selected.filePaths[0]);
+    const resources = isDev ? path.join(__dirname, '../artifacts') : process.resourcesPath;
+    return require('./shared-link-player').openSharedLinkPlayer(resources);
 });
 ipcMain.handle('link:get', async () => (await getApiClient()).getLink());
 ipcMain.handle('link:set', (_event, value) => {

@@ -62,15 +62,22 @@ une forme d'onde de fichier déjà disponible.
 
 Le lecteur Qt existant fournit l'éditeur de grille et ses gestes de déplacement
 du premier beat et d'ajustement du BPM avec Maj + glisser. SCMixer y accède depuis
-le lecteur Link de sa console. TimoxVasio propose **Open shared player…** :
-l'utilisateur sélectionne le `build.json` du même paquet. Le lanceur vérifie le
-reçu, le SHA-256 de l'exécutable et des DLL DSP puis ouvre `--beat-grid`.
-Le chemin, la date et l'empreinte du programme lancé sont retournés par l'IPC.
-Il n'y a pas de recherche par nom, autre moteur, repli ou cache de lancement.
+le lecteur Link de sa console. Dans TimoxVasio, cliquer sur **Lecteur** dans
+**Link Audio** ouvre directement la fenêtre du lecteur avec sa grille.
 
-Le paquet du lecteur reste distribué par SCMixer, avec ses sources et licences ;
-ses bibliothèques Qt ne sont pas dupliquées dans Electron. Un ancien paquet sans
-le reçu de cette capacité est refusé. L'ouverture ne démarre pas l'audio et ne
+L’installeur construit le paquet Qt complet avec la révision SCMixer épinglée
+dans `gui/artifacts.lock.json`. Le script `scripts/link-player-model.mjs` utilise
+le générateur SCMixer pour exporter une seule source fichier stéréo Link.
+Le job `link-player` exécute la compilation et les tests natifs de SCMixer
+(`experiments/qt-faust/portable/build.py`). Pour le développement local,
+extraire l’artefact `scmixer-link-player` dans `gui/artifacts/link-player/`
+avant de lancer Electron ou de construire le Setup localement.
+
+Electron embarque le paquet, ses sources et licences dans `resources/link-player/`.
+Le lanceur vérifie la révision, le SHA-256 de l’exécutable et des DLL DSP
+puis lance `--beat-grid` sans demander de fichier à l’utilisateur.
+Le chemin, la date et l’empreinte du programme lancé sont retournés par l’IPC.
+L'ouverture ne démarre pas l'audio et ne
 modifie pas le routage. La fenêtre contient le choix du fichier, la lecture et
 la grille ; le pilote et les sorties sont configurés dans la console du lecteur.
 

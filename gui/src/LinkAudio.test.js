@@ -83,7 +83,8 @@ test('Link Audio sends only routed engine inputs and never writes tempo or trans
     const click = name => act(async () => button(name).click());
     try {
         await render();
-        await click('Open shared player…');
+        expect(host.textContent).not.toContain('build.json');
+        await click('Lecteur');
         expect(api.openLinkPlayer).toHaveBeenCalledTimes(1);
         expect(api.linkAudio).toHaveBeenCalledTimes(1);
         expect(host.textContent).not.toContain('Set BPM');

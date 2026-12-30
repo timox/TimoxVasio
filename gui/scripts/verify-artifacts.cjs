@@ -59,6 +59,7 @@ function verify(root, packaged = false) {
             throw new Error(`Packaged schema hash mismatch: ${item.path}`);
     }
     if (packaged && lock.release) {
+        require('../electron/shared-link-player').verifyLinkPlayer(path.join(root, 'dist/win-unpacked/resources'));
         for (const [source, target] of [
             ['native/build/Release/TimoxWindows.exe', 'dist/win-unpacked/resources/TimoxWindows.exe'],
             ['artifacts/backend/engine-build.json', 'dist/win-unpacked/resources/backend/engine-build.json'],

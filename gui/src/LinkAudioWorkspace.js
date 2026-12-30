@@ -26,8 +26,7 @@ export default function LinkAudioWorkspace({ api = engineClient, canEdit, ...rou
             <button disabled={busy} onClick={() => send({ op: 'status' })}>Refresh status</button>
         </div>
         <p>This bridge sends and receives independently. Inputs never play directly through outputs. Configure the source player’s musical synchronization in its own window.</p>
-        <button disabled={busy || !canEdit || !api.openLinkPlayer} onClick={() => send({ op: 'open-player' })}>Open shared player…</button>
-        <p>Select build.json from the SCMixer Link player package to open its waveform and beat grid in a dedicated window. Musical synchronization is enabled in the player.</p>
+        <button disabled={busy || !canEdit || !api.openLinkPlayer} onClick={() => send({ op: 'open-player' })}>Lecteur</button>
         {(error || link?.error) && <p role="alert">{error || link.error}</p>}
         {link && <LinkAudio link={link} {...routing} disabled={busy || !canEdit} send={send} />}
     </section></main>;
