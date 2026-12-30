@@ -2674,7 +2674,11 @@ struct ControlApiServer::Impl {
             return status;
         }
 #endif
+#ifdef TIMOX_ISOLATED_API_TESTS
+        return localLink.request(body, reply, {}, false, "", false);
+#else
         return localLink.request(body, reply);
+#endif
     }
 
     void configureLinkRoutes() {
