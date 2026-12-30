@@ -39,6 +39,7 @@ out/
 /build/
 /dist/
 /artifacts/backend/
+/artifacts/link-player/
 /verification/
 /src/openapi-spec.generated.js
 /public/swagger*

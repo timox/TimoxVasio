@@ -144,8 +144,83 @@ jobs:
       build_linux: ${{ needs.plan.outputs.link_linux == 'true' }}
       build_windows: ${{ needs.plan.outputs.link_windows == 'true' }}
 
+  link-player:
+    needs: plan
+    if: ${{ !inputs.preview }}
+    permissions:
+      contents: read
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.revision }}
+          persist-credentials: false
+          sparse-checkout: |
+            gui/artifacts.lock.json
+            scripts/link-player-model.mjs
+          sparse-checkout-cone-mode: false
+      - id: pin
+        shell: pwsh
+        run: |
+          $revision = (Get-Content gui/artifacts.lock.json -Raw | ConvertFrom-Json).linkPlayerRevision
+          if ($revision -cnotmatch '^[a-f0-9]{40}$') { throw 'Invalid SCMixer revision' }
+          "revision=$revision" >> $env:GITHUB_OUTPUT
+      - uses: actions/checkout@v4
+        with:
+          repository: timox/SCMixer
+          ref: ${{ steps.pin.outputs.revision }}
+          path: sc
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: vanderaalle/faustcollision
+          ref: df1fc95e8ffc453b85e6a56276a56f494c8bd22e
+          path: sc/fc
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Préparer le lecteur stéréo SCMixer
+        working-directory: sc
+        shell: cmd
+        run: |
+          call npm ci --prefix engine --no-audit --no-fund || exit /b 1
+          copy ..\scripts\link-player-model.mjs . || exit /b 1
+          node link-player-model.mjs || exit /b 1
+          python -m pip install numpy==2.2.6 || exit /b 1
+          python -c "import sys; print('PORTABLE_PYTHON=' + sys.executable)" >> "%GITHUB_ENV%" || exit /b 1
+          python experiments/qt-faust/windows.py --generate
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.3"
+          arch: win64_mingw
+          modules: qtwebsockets
+          tools: "tools_mingw1310"
+          cache: true
+      - name: Compiler et tester le lecteur avec SCMixer
+        working-directory: sc
+        shell: cmd
+        env:
+          LIBRARY_MODEL: lecteur
+        run: |
+          set "PATH=%QT_ROOT_DIR%\..\..\Tools\mingw1310_64\bin;%PATH%"
+          set "GITHUB_SHA=${{ steps.pin.outputs.revision }}"
+          "%PORTABLE_PYTHON%" experiments/qt-faust/portable/build.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scmixer-link-player
+          path: sc/Mix/
+          include-hidden-files: true
+          if-no-files-found: error
+
   installer:
-    needs: [plan, pwar, sdk-linux, link-clients]
+    needs: [plan, pwar, sdk-linux, link-clients, link-player]
     # Un composant repris est « ignoré », ce qui n'empêche pas la suite ; un échec l'arrête.
     if: ${{ !inputs.preview && !failure() && !cancelled() }}
     runs-on: windows-2025-vs2026
@@ -164,6 +239,11 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: gui/package-lock.json
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: scmixer-link-player
+          path: gui/artifacts/link-player
 
       - name: Reprendre les composants inchangés de la dernière release
         if: needs.plan.outputs.reuse != ''

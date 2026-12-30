@@ -70,6 +70,10 @@
     ],
     "extraResources": [
       {
+        "from": "artifacts/link-player",
+        "to": "link-player"
+      },
+      {
         "from": "artifacts/backend",
         "to": "backend",
         "filter": [
