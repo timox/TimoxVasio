@@ -1,21 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0
 #pragma once
 #include "audio.h"
+#include "console.h"
 #include <charconv>
 #include <iomanip>
 #include <vector>
 
 namespace timox_link {
 inline Json windowsCommand(const std::string& line) {
-    std::istringstream input(line);
-    std::vector<std::string> args;
-    std::string value;
-    while(input >> std::ws && !input.eof()) {
-        if(!(input >> std::quoted(value))) throw std::runtime_error("invalid command quoting");
-        args.push_back(value);
-    }
+    auto args=commandWords(line);
     if(args.empty()) throw std::runtime_error("empty command");
     const auto& op=args[0];
+    if(args.size()==1 && op=="quit")return {{"op","stop"}};
     if(args.size()==1 && (op=="status" || op=="list" || op=="stop" || op=="unpublish" || op=="unsubscribe"))
         return {{"op",op}};
     if(op=="publish" && args.size()==3 && args[2]=="--share-session")
