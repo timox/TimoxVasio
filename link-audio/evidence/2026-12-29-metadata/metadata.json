@@ -1,0 +1,9 @@
+{
+  "startUtc": "2026-12-29T18:59:29.294Z",
+  "channel": "0x307d3024644a3470",
+  "peer": "0x4f4f697155352445",
+  "durationSeconds": 300,
+  "sdkRevision": "fd3cc12552995f16dd91109b4122fd02d8594f9f",
+  "probeSourceSha256": "3174562bbca1965638bc3a1f2f2527869ace1d450d9cd09d9e9dd6b523627c43",
+  "endUtc": "2026-12-29T19:04:31.186Z"
+}

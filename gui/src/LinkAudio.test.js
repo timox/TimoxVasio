@@ -71,7 +71,7 @@ test('Link Audio sends only routed engine inputs and never writes tempo or trans
     const api = {
         openLinkPlayer: jest.fn().mockResolvedValue(null),
         onLinkAudio: listener => { notify = listener; return jest.fn(); },
-        linkAudio: jest.fn().mockImplementationOnce(async () => notify(session))
+        linkAudio: jest.fn().mockResolvedValueOnce(session)
             .mockImplementationOnce(async () => notify({ ...session, audioRevision: 5, audio: { ...ports, running: false } }))
             .mockRejectedValueOnce(new Error('Link audio revision changed'))
             .mockImplementationOnce(async () => notify({ ...session, audioRevision: 6, audio: { ...ports, publish: { name: 'Mix' }, subscribe: {} } }))

@@ -283,10 +283,481 @@
             "phaseErrorMs":{"type":"number","minimum":-1500,"maximum":1500,"description":"Link beat minus deck at frame receipt in ms. Positive means Mixxx is late."},
             "state":{"enum":["tracking","noFrame","paused","scratch","sync","noGrid","range","rateRejected","rangeRejected"]}}}}
     },
+    "linkAudioBranch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "frames",
+        "signalBlockFrames",
+        "rejectedBlocks",
+        "active",
+        "error"
+      ],
+      "properties": {
+        "frames": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "signalBlockFrames": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rejectedBlocks": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "receivedFrames": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "silencedFrames": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "missingSequences": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "foreignBlocks": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lateFrames": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "offsetMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "correctionPpm": {
+          "type": "number"
+        },
+        "filterDelayUs": {
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      }
+    },
+    "linkAudioTimeline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "audioEnabled",
+        "tempo",
+        "playing",
+        "observedAtUs",
+        "beat",
+        "phase",
+        "quantum",
+        "startStopSyncEnabled"
+      ],
+      "properties": {
+        "quantumStartBeat": {"type":"number"},
+        "quantumStartAtUs": {"type":"string","pattern":"^-?[0-9]+$"},
+        "clock": {"const":"link-local-monotonic"},
+        "nextQuantumBeat": {"type":"number"},
+        "nextQuantumAtUs": {"type":"string","pattern":"^-?[0-9]+$"},
+        "transportAtUs": {"type":"string","pattern":"^-?[0-9]+$"},
+        "enabled": {
+          "type": "boolean"
+        },
+        "audioEnabled": {
+          "type": "boolean"
+        },
+        "tempo": {
+          "type": "number"
+        },
+        "playing": {
+          "type": "boolean"
+        },
+        "observedAtUs": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "beat": {
+          "type": "number"
+        },
+        "phase": {
+          "type": "number"
+        },
+        "quantum": {
+          "type": "number"
+        },
+        "startStopSyncEnabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "linkAudioPorts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pid",
+        "processStart",
+        "frames",
+        "running",
+        "missedFrames",
+        "error"
+      ],
+      "properties": {
+        "pid": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "processStart": {
+          "type": "string"
+        },
+        "frames": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "missedFrames": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "clockSource": {
+          "enum": [
+            "ASIO",
+            "Software",
+            "WASAPI"
+          ]
+        },
+        "clockRateHz": {
+          "type": "number"
+        },
+        "clockDriftPpm": {
+          "type": "number"
+        },
+        "clockSpanSeconds": {
+          "type": "number"
+        },
+        "publish": {
+          "$ref": "#/definitions/linkAudioBranch"
+        },
+        "subscribe": {
+          "$ref": "#/definitions/linkAudioBranch"
+        }
+      }
+    },
+    "linkAudioState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "audioRevision",
+        "audio",
+        "session",
+        "peers",
+        "channelProviders",
+        "error"
+      ],
+      "properties": {
+        "audioRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "name": {
+          "type": "string"
+        },
+        "audio": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/definitions/linkAudioPorts"
+            }
+          ]
+        },
+        "session": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/definitions/linkAudioTimeline"
+            }
+          ]
+        },
+        "peers": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "channelProviders": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "peerName",
+              "ids",
+              "channels"
+            ],
+            "properties": {
+              "peerName": {
+                "type": "string"
+              },
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "channels": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "linkAudioChange": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "frames"
+          ],
+          "properties": {
+            "op": {
+              "const": "open"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "frames": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4096
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision"
+          ],
+          "properties": {
+            "op": {
+              "const": "close"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "name",
+            "shareSession"
+          ],
+          "properties": {
+            "op": {
+              "const": "publish"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "shareSession": {
+              "const": true
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision"
+          ],
+          "properties": {
+            "op": {
+              "const": "unpublish"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "id",
+            "offsetMs"
+          ],
+          "properties": {
+            "op": {
+              "const": "subscribe"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "offsetMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision"
+          ],
+          "properties": {
+            "op": {
+              "const": "unsubscribe"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "id",
+            "previousId",
+            "offsetMs"
+          ],
+          "properties": {
+            "op": {
+              "const": "switch"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "previousId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "offsetMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "id",
+            "previousOffsetMs",
+            "offsetMs"
+          ],
+          "properties": {
+            "op": {
+              "const": "set-delay"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "previousOffsetMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            },
+            "offsetMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          }
+        }
+      ]
+    },
     "linkSession": {
       "type": "object", "additionalProperties": false,
       "required": ["enabled", "standalone", "routed", "publisher"],
       "properties": {
+        "quantumStartBeat": {"type":"number"},
+        "quantumStartAtUs": {"type":"string","pattern":"^-?[0-9]+$"},
+        "clock": {"const":"link-local-monotonic"},
+        "nextQuantumBeat": {"type":"number"},
+        "nextQuantumAtUs": {"type":"string","pattern":"^-?[0-9]+$"},
+        "transportAtUs": {"type":"string","pattern":"^-?[0-9]+$"},
+        "beat": {"type":"number"},
+        "quantum": {"type":"number","exclusiveMinimum":0},
+        "observedAtUs": {"type":"string","pattern":"^-?[0-9]+$"},
         "enabled": {"type":"boolean"}, "standalone": {"type":"boolean"}, "routed": {"type":"boolean"},
         "mixxxPeer": {"$ref":"#/definitions/mixxxPeerStatus"},
         "publisher": {"enum":["", "link-lead", "mixxx-link", "mixxx-sync"]},
@@ -2026,6 +2497,22 @@
     },
     "event": {
       "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "event",
+            "payload"
+          ],
+          "properties": {
+            "event": {
+              "const": "link.audio.changed"
+            },
+            "payload": {
+              "$ref": "#/definitions/linkAudioState"
+            }
+          }
+        },
         {
           "type": "object",
           "required": ["event", "payload"],

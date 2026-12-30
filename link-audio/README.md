@@ -57,46 +57,49 @@ journalctl --user -fu timox-link.service
 
 ## Deux machines sur le même LAN
 
-Sur A lancer `timox-link studio start Studio`. Sur B lancer `timox-link linux start Linux`. Ouvrir un autre terminal sur chaque hôte. Sur A exécuter `timox-link studio publish Mix 2 --share-session`. Sur B exécuter les commandes suivantes, en remplaçant les ID et les ports par les valeurs observées. Les exemples utilisent des applications de test genb et recb sans cible automatique.
+Sur chaque poste, ouvrir `timox-link` puis saisir les commandes dans son prompt.
+Sur A :
 
-```sh
-timox-link linux name Linux
-timox-link linux list
-timox-link linux subscribe "$MIX_ID" 2 80
-timox-link linux publish Retour 2 --share-session
-wpctl status
-pw-link -o
-pw-link -i
-pw-link timox-linux-receive:output_FL recb:input_FL
-pw-link timox-linux-receive:output_FR recb:input_FR
-pw-link genb:output_FL timox-linux-send:input_FL
-pw-link genb:output_FR timox-linux-send:input_FR
-timox-link linux status
+```text
+start studio "Studio"
+publish "Mix" 2 --share-session
+status
 ```
 
-Sur A, relever dans la liste l’ID de Retour puis exécuter les commandes suivantes.
+Sur B, relever l'identifiant de Mix dans `list`, puis le substituer à ID_MIX :
 
-```sh
-timox-link studio list
-timox-link studio subscribe "$RETOUR_ID" 2 80
-pw-link gena:output_FL timox-studio-send:input_FL
-pw-link gena:output_FR timox-studio-send:input_FR
-pw-link timox-studio-receive:output_FL reca:input_FL
-pw-link timox-studio-receive:output_FR reca:input_FR
-timox-link studio status
+```text
+start linux "Linux"
+list
+subscribe ID_MIX 2 160
+publish "Retour" 2 --share-session
+status
 ```
 
-Un gestionnaire de graphe peut effectuer les mêmes liaisons. En mono choisir 1 des deux côtés et le port MONO. Aucun branchement implicite aux enceintes. Pour retirer une liaison seule, reprendre sa commande avec `pw-link -d`. Pour tout retirer, exécuter sur chaque machine avec son identifiant local.
+Dans le gestionnaire de graphe PipeWire de B, relier les sorties
+`timox-linux-receive:output_FL/FR` à la destination et la source de retour aux
+entrées `timox-linux-send:input_FL/FR`. Sur A, relier la source Mix aux entrées
+`timox-studio-send:input_FL/FR`. Toujours dans sa console Link :
 
-```sh
-timox-link linux unsubscribe
-timox-link linux unpublish
-timox-link linux stop
-# Pour le service
-systemctl --user disable --now timox-link.service
-sudo apt remove timox-link
-systemctl --user daemon-reload
+```text
+list
+subscribe ID_RETOUR 2 160
+status
 ```
+
+Remplacer ID_RETOUR par la valeur de `list`, puis relier les sorties
+`timox-studio-receive:output_FL/FR` à la destination dans le graphe de A.
+En mono, choisir 1 des deux côtés et le port MONO. Aucun branchement implicite
+aux enceintes. Pour retirer nos branches et quitter, sur chaque console :
+
+```text
+unsubscribe
+unpublish
+quit
+```
+
+Le service systemd se gère séparément avec `systemctl --user` ; arrêter la
+console n'arrête pas une autre instance de service.
 
 ## Contrôle local
 

@@ -1,0 +1,9 @@
+{
+  "startUtc": "2026-12-29T19:07:10.383Z",
+  "channel": "0x307d3024644a3470",
+  "peer": "0x4f4f697155352445",
+  "durationSeconds": 300,
+  "sourcePlaybackConfirmed": true,
+  "sdkRevision": "fd3cc12552995f16dd91109b4122fd02d8594f9f",
+  "probeSourceSha256": "a9fbc35dedc4e8bce889b4dc93e3b5eba00d6306e41cc0307db423e92440b0e1"
+}

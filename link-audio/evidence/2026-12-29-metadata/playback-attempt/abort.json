@@ -1,0 +1,7 @@
+{
+  "utc": "2026-12-29T19:09:09.577Z",
+  "reason": "No signal-bearing frames observed after playback confirmation; engine snapshot shows no routes to Link client input channels 1 and 2",
+  "operation": "audible-source reproduction",
+  "captureQualified": false,
+  "cleanup": "Linux diagnostic probe SIGTERM sent; remote wrapper subsequently exited with NameError after completing termination; receiver unit not targeted"
+}

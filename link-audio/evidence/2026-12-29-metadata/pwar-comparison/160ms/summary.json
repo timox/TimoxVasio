@@ -1,0 +1,77 @@
+{
+  "windows": {
+    "rows": 129204,
+    "spanSeconds": 299.995734,
+    "callbackWindowComplete": true,
+    "missingSequences": 0,
+    "nonIncreasingSequences": 0,
+    "unobservedSequenceIds": 0,
+    "duplicateCallbacks": 0,
+    "discontinuitiesWithConsecutiveSequence": 3150,
+    "mappedRows": 129204,
+    "minAgeMs": -19.257,
+    "medianAgeMs": 1.449,
+    "maxAgeMs": 20.348,
+    "arrivalsAfter160ms": 0,
+    "minGapFrames": -1.2160000808071336,
+    "maxGapFrames": 1.6160000362433515
+  },
+  "linux": {
+    "rows": 129206,
+    "spanSeconds": 299.986839,
+    "callbackWindowComplete": true,
+    "missingSequences": 0,
+    "nonIncreasingSequences": 0,
+    "unobservedSequenceIds": 0,
+    "duplicateCallbacks": 0,
+    "discontinuitiesWithConsecutiveSequence": 3147,
+    "mappedRows": 129206,
+    "minAgeMs": -19.771,
+    "medianAgeMs": 2.621,
+    "maxAgeMs": 70.384,
+    "arrivalsAfter160ms": 0,
+    "minGapFrames": -1.2160000808071336,
+    "maxGapFrames": 1.6160000362433515
+  },
+  "comparison": {
+    "commonSequences": 127220,
+    "metadataMismatchSequences": [],
+    "commonPcmSeconds": 295.40172916666666,
+    "fiveMinuteComparisonQualified": false,
+    "limitation": "Probe callbacks are separate subscriptions, before their own renderer; no source commit trace or exact timing of the existing receiver callback."
+  },
+  "linuxReceiver": {
+    "offsetMs": 160,
+    "countersDelta": {
+      "receivedFrames": 14399424,
+      "frames": 14399488,
+      "signalBlockFrames": 14130176,
+      "lateFrames": 0,
+      "silencedFrames": 0,
+      "rejectedBlocks": 0,
+      "missingSequences": 0,
+      "foreignBlocks": 0
+    },
+    "signalObserved": true,
+    "silencePercent": 0.0
+  },
+  "pwar": {
+    "linuxCountersDelta": {
+      "played_frames": 14399488,
+      "silenced_frames": 0,
+      "rx_dropped_frames": 0,
+      "invalid_packets": 0,
+      "rx_packets": 112504
+    },
+    "windowsTxCountersDelta": {
+      "tx_packets": 112481,
+      "tx_dropped_frames": 0,
+      "tx_expired_frames": 0,
+      "tx_send_failures": 0
+    },
+    "silencePercent": 0.0,
+    "linuxCounterSpanSeconds": 299.999994,
+    "localQueueLimitMs": 160,
+    "limitation": "Windows return direction is unused; its silenced_frames is excluded. Local queue age limit is not a Link presentation offset. Linux counters sampled from one-second journal reports."
+  }
+}

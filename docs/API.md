@@ -16,6 +16,83 @@ L’inventaire physique énumère les pilotes ASIO enregistrés sans les ouvrir.
 
 Les messages sont encodés en JSON UTF-8. Les schémas normatifs sont dans [`schemas/api-v1.json`](../api/schemas/api-v1.json). Les unités sont explicites dans les champs : fréquence en hertz, taille de buffer en frames, canal numéroté à partir de 1, gain en dB et niveau de crête en dBFS.
 
+## Link musical et Link Audio
+
+Les deux fonctions sont pilotables par cette API, sans dépendre de la fenêtre Electron :
+
+| Route | Usage |
+| --- | --- |
+| `GET /api/v1/link` | Participation musicale locale, tempo, transport et phase. |
+| `PUT /api/v1/link` | Activer le participant musical autonome et commander son tempo ou son transport selon le contrat existant. |
+| `GET /api/v1/link/audio` | Instantané du client audio appartenant au moteur : état Link, canaux annoncés, publication, abonnement, délai et compteurs. |
+| `PUT /api/v1/link/audio` | Ouvrir/fermer ce client, publier, recevoir, changer de canal ou régler sa marge de réception. |
+
+Le moteur possède le client audio externe `TimoxLinkClient.exe`, vérifié contre
+le SHA-256 de son build. Electron utilise ces routes et l’événement WebSocket
+`link.audio.changed` ; il ne possède plus un autre gestionnaire de processus.
+Les clients en console indépendants restent leurs propres participants. Cette
+API ne ferme pas ces autres processus et ne prétend pas les administrer.
+
+Link découvre les pairs automatiquement sur le LAN. Il ne propose pas ici de
+catalogue de sessions nommées à sélectionner. `peers` compte les pairs découverts ;
+`channelProviders` décrit uniquement les canaux audio annoncés. Les participants
+musicaux et audio peuvent être des participants SDK distincts : leurs observations
+sont identifiées séparément et aucune horloge d’interface n’est reconstruite.
+
+Les instantanés musicaux et audio exposent `beat`, `phase`, `quantum`,
+`observedAtUs`, `quantumStartBeat`, `quantumStartAtUs`, `nextQuantumBeat`,
+`nextQuantumAtUs` et `transportAtUs`, calculés
+sur une même capture du SDK. `clock: "link-local-monotonic"` identifie le domaine
+du participant local, en microsecondes, distinct d’UTC/NTP et du temps d’un autre
+ordinateur. Le tempo et le couple beat/temps décrivent la correspondance de la
+timeline capturée ; le prochain début de quantum vient de `nextPhaseMatch` et
+`timeAtBeat` du SDK. Le quantum décrit notre interprétation locale, pas une
+signature rythmique imposée aux autres participants.
+
+Pour se recaler sans dépendre du délai HTTP, `PUT /api/v1/link` avec
+`{"startOnBar":true}` réutilise le départ quantifié existant, calculé côté moteur
+sur le SDK et après les échéances MIDI déjà engagées. Sa réponse contient
+l’intention de transport datée dans `transportAtUs` et `startInMs` pendant
+l’attente. Un lecteur doit avoir explicitement activé son suivi Link pour suivre
+cette intention ; le lecteur SCMixer effectue alors son lancement dans son
+rendu audio d’après sa grille de fichier. L’API du relais ne peut pas déplacer
+le curseur d’un lecteur indépendant ni activer son suivi en cachette. Les temps
+retournés servent à observer et préparer le recalage ; déclencher localement à
+la réception d’une réponse HTTP ne garantit pas un départ au premier temps.
+
+Une lecture `GET` demande un seul instantané au client actif. Si les ports sont
+fermés, `audio` et `session` valent `null`. Une erreur ou une donnée indisponible
+n’est pas présentée comme une liste vide. Les notifications ne déclenchent aucun
+GET et ne valent pas confirmation d’une commande.
+
+Exemple de corps pour `PUT /api/v1/link/audio`, en utilisant chaque fois la
+révision observée dans la réponse ou l’événement, sans relire automatiquement :
+
+```json
+{"op":"open","frames":256,"revision":0}
+```
+
+La taille de bloc doit être celle du moteur à 48 kHz. L’ouverture ne publie ni
+ne reçoit du son, et ne crée aucun câble. Une fois le canal réellement annoncé,
+les commandes sont `subscribe` (`id`, `offsetMs`), `publish` (`name`,
+`shareSession:true`), `unsubscribe`, `unpublish`, `switch` (`previousId`, `id`,
+`offsetMs`) et `set-delay` (`id`, `previousOffsetMs`, `offsetMs`). La marge est
+explicite, de 1 à 500 ms. `set-delay` réabonne ce même canal et remet ses compteurs
+à zéro ; si la réouverture échoue, il reste désabonné avec l’erreur.
+
+`close` retire nos branches audio et quitte notre participation, sans arrêter
+les autres applications Link. Ces commandes audio ne démarrent pas le lecteur
+source et ne changent pas sa vitesse. Le contrôle musical utilise `/api/v1/link`
+ou le mode de synchronisation explicite du lecteur avec grille.
+
+Les mutations exigent `revision`, égale à `audioRevision` observée. Une ancienne
+révision ou une opération concurrente est refusée par HTTP 409, sans réparation,
+rejeu ou nouvelle lecture. Une requête invalide reçoit 400 ; un client manquant,
+un binaire différent, une erreur de contrôle ou une échéance dépassée reçoit 503.
+Après une défaillance du contrôle, fermer explicitement avant une nouvelle
+ouverture. Une erreur de contrôle ne provoque pas un arrêt caché du flux audio.
+Les détails sont aussi visibles dans Diagnostic, rubrique `link-audio`.
+
 ## Adresse et lecture
 
 Le moteur écoute uniquement sur l’interface loopback `127.0.0.1`. Le port peut être demandé à son démarrage ; le port `0` demande un port disponible. Le processus client récupère le port sélectionné dans l’information de démarrage du moteur.

@@ -345,7 +345,9 @@ Erreur locale, arguments invalides, démarrage impossible ou réponse
 indisponible.
 .TP
 .B 2
-Commande refusée par le relais ; la réponse JSON contient
+Commande refusée par le relais ; la cause est affichée. En mode
+.B --json
+seulement, la réponse contient le champ
 .BR failure .
 .SH LIMITES
 Une publication et un abonnement par instance. Blocs de 4096 trames maximum.

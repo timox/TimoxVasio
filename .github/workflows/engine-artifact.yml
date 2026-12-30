@@ -5,6 +5,8 @@ on:
     paths:
       - .github/workflows/engine-artifact.yml
       - scripts/prepare-midi-sdk.ps1
+      - gui/scripts/check-link-client.cjs
+      - gui/electron/api-client.js
       - src/**
       - tests/audio_controller_native_tests.cpp
       - tests/realtime_callback_slot_tests.cpp
@@ -28,6 +30,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Build engine against the packaged PWAR and MIDI versions
         shell: pwsh
         run: |
@@ -54,6 +59,9 @@ jobs:
           Write-Host "$($engine.FullName) $($engine.LastWriteTimeUtc) SHA256 $hash"
           if ($receipt.dirty -or $receipt.revision -ne $env:GITHUB_SHA -or !$receipt.windowsMidiServices -or
               $receipt.binarySha256 -ne $hash -or $receipt.pwarClientSha256 -ne $pwar.sha256) { throw 'Invalid engine receipt' }
+      - name: Check the engine-owned Link Audio API without Electron
+        shell: pwsh
+        run: node gui/scripts/check-link-client.cjs "$PWD/build_codex_110/Release/TimoxVirtualAsioEngine.exe"
       - name: Check callback context replacement
         shell: cmd
         working-directory: build_codex_110/Release

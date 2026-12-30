@@ -164,6 +164,31 @@ int wmain(int argc, wchar_t** argv) {
     bool passed = require(IsolatedAsioClients::reservation(clients),
         "ASIO preparation follows the exact launcher once and allows shrinking");
     const auto initialState = client.Get("/api/v1/state");
+#ifdef TIMOX_STANDALONE_LINK
+    const auto linkAudio=client.Get("/api/v1/link/audio");
+    passed=require(linkAudio && linkAudio->status==200 && nlohmann::json::parse(linkAudio->body).at("audio").is_null(),
+        "Link Audio is publicly readable with no GUI or active client") && passed;
+    const auto invalidLinkAudio=client.Put("/api/v1/link/audio",R"({"op":"open","frames":0,"revision":0})","application/json");
+    passed=require(invalidLinkAudio && invalidLinkAudio->status==400,"Link Audio invalid block size is rejected by public API") && passed;
+    const auto staleLinkAudio=client.Put("/api/v1/link/audio",R"({"op":"close","revision":1})","application/json");
+    passed=require(staleLinkAudio && staleLinkAudio->status==409,"Link Audio stale revision is rejected by public API") && passed;
+    const auto joinedLink=client.Put("/api/v1/link",R"({"standalone":true})","application/json");
+    passed=require(joinedLink && joinedLink->status==200,"Standalone Link is controlled through the public API") && passed;
+    const auto scheduledLink=client.Put("/api/v1/link",R"({"startOnBar":true})","application/json");
+    passed=require(scheduledLink && scheduledLink->status==200,"Public API schedules the SDK downbeat") && passed;
+    if(scheduledLink && scheduledLink->status==200){
+        const auto timeline=nlohmann::json::parse(scheduledLink->body);
+        const auto observed=std::stoll(timeline.at("observedAtUs").get<std::string>());
+        const auto at=std::stoll(timeline.at("transportAtUs").get<std::string>());
+        passed=require(timeline.at("quantum")==4 && at>observed &&
+            at==std::stoll(timeline.at("nextQuantumAtUs").get<std::string>()),
+            "Scheduled transport and observed first beat share the SDK clock") && passed;
+    }
+    const auto cancelledLink=client.Put("/api/v1/link",R"({"startOnBar":false})","application/json");
+    passed=require(cancelledLink && cancelledLink->status==200,"Public API cancels the pending downbeat") && passed;
+    const auto leftLink=client.Put("/api/v1/link",R"({"standalone":false})","application/json");
+    passed=require(leftLink && leftLink->status==200,"Public API releases its standalone Link participant") && passed;
+#endif
     passed = require(initialState && initialState->status == 200 &&
         nlohmann::json::parse(initialState->body).contains("configuredRoutes"),
         "GET state exposes saved routes separately from active routes") && passed;

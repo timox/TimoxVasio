@@ -23,7 +23,7 @@ on:
         type: boolean
         default: false
   pull_request:
-    paths: [link-audio/**, cmake/MidiLink.cmake, gui/scripts/link-delivery.test.cjs, gui/scripts/release-plan.test.cjs, .github/workflows/link-audio-clients.yml, .github/workflows/release-installer.yml, scripts/release-plan.cjs, scripts/component-version.cjs, scripts/sdk-version.cjs]
+    paths: [link-audio/**, src/link_audio_host.cpp, include/link_audio_host.h, include/link_timeline_observation.h, include/managed_client_process.h, tests/link_audio_*, cmake/MidiLink.cmake, gui/scripts/link-delivery.test.cjs, gui/scripts/release-plan.test.cjs, .github/workflows/link-audio-clients.yml, .github/workflows/release-installer.yml, scripts/release-plan.cjs, scripts/component-version.cjs, scripts/sdk-version.cjs]
 
 permissions:
   contents: read
@@ -54,6 +54,7 @@ jobs:
           git clone https://github.com/Ableton/link.git /tmp/link
           git -C /tmp/link checkout --detach "$pin"
           git -C /tmp/link submodule update --init modules/asio-standalone
+          make -C link-audio LINK=/tmp/link metadata-probe
           sha=$(git rev-parse HEAD)
           ./link-audio/build-source-package.sh "$sha" build/link-clients
           version=$(cat link-audio/VERSION)
