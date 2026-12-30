@@ -139,6 +139,7 @@ jobs:
     if: ${{ !inputs.preview && (needs.plan.outputs.link_linux == 'true' || needs.plan.outputs.link_windows == 'true') }}
     uses: ./.github/workflows/link-audio-clients.yml
     with:
+      package_only: true
       revision: ${{ needs.plan.outputs.revision }}
       build_linux: ${{ needs.plan.outputs.link_linux == 'true' }}
       build_windows: ${{ needs.plan.outputs.link_windows == 'true' }}

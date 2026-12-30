@@ -13,6 +13,10 @@ on:
         default: true
   workflow_call:
     inputs:
+      package_only:
+        description: Run package checks without repeating live network qualification
+        type: boolean
+        default: false
       build_linux:
         type: boolean
         default: true
@@ -137,7 +141,11 @@ jobs:
           git status --short
           cmake -S link-audio -B build/link-windows -A x64
           cmake --build build/link-windows --config Release --parallel
-          ctest --test-dir build/link-windows -C Release --output-on-failure
+          filters=()
+          if [[ "${{ inputs.package_only }}" == "true" ]]; then
+            filters=(-E '^LinkWindowsSelfSubscription$')
+          fi
+          ctest --test-dir build/link-windows -C Release --output-on-failure "${filters[@]}"
           cpack --config build/link-windows/CPackConfig.cmake -C Release -B build/link-clients
       - name: Verify the delivered ZIP and its provenance
         run: |
