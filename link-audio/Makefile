@@ -7,7 +7,7 @@ LDLIBS += -latomic
 check-sdk:
 	test "$$(git -C $(LINK) rev-parse HEAD)" = "$(PIN)"
 	test "$$(git -C $(LINK) submodule status modules/asio-standalone | cut -c1)" = " "
-timox-link: relay.cpp audio.h console.h pipewire_time.h ../src/drift_resampler.cpp ../src/drift_resampler.h | check-sdk
+timox-link: relay.cpp audio.h console.h pipewire_time.h ../include/link_timeline_observation.h ../src/drift_resampler.cpp ../src/drift_resampler.h | check-sdk
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< ../src/drift_resampler.cpp -o $@ $$(pkg-config --cflags --libs libpipewire-0.3) $(LDLIBS)
 .DEFAULT_GOAL := timox-link
 probe: probe.cpp | check-sdk

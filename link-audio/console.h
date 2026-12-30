@@ -77,6 +77,10 @@ inline void printFields(std::ostream& out,const nlohmann::json& value,unsigned i
         {"channels","Nombre de canaux"},{"rate","Frequence audio (Hz)"},{"blockFrames","Taille du bloc (trames)"},
         {"pipewire","Etat PipeWire"},{"timestamp","Origine de l'horodatage"},{"name","Nom"},{"id","Identifiant du canal"},
         {"pid","Processus"},{"processStart","Identite de demarrage du processus"}
+        ,{"clock","Domaine d'horloge"},{"nextQuantumBeat","Beat du prochain premier temps"},
+        {"nextQuantumAtUs","Instant du prochain premier temps (us locaux)"},
+        {"transportAtUs","Instant de l'intention de transport (us locaux)"}
+        ,{"quantumStartBeat","Premier beat du quantum courant"},{"quantumStartAtUs","Debut du quantum courant (us locaux)"}
     };
     for(const auto& item:value.items()) {
         std::string label=item.key();

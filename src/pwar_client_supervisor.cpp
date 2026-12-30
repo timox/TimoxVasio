@@ -1,6 +1,7 @@
 #include "module_hash.h"
 #include "pwar_client_supervisor.h"
 #include "pwar_start_request.h"
+#include "managed_client_process.h"
 
 #include <bcrypt.h>
 #include <nlohmann/json.hpp>
@@ -46,26 +47,6 @@ bool validPeerAddress(const std::string& address) {
     return components == 4 && address.back() != '.';
 }
 
-std::wstring quoteArgument(const std::wstring& value) {
-    std::wstring result = L"\"";
-    std::size_t backslashes = 0;
-    for (const wchar_t character : value) {
-        if (character == L'\\') { ++backslashes; continue; }
-        if (character == L'"') {
-            result.append(backslashes * 2 + 1, L'\\');
-            result.push_back(character);
-            backslashes = 0;
-            continue;
-        }
-        result.append(backslashes, L'\\');
-        backslashes = 0;
-        result.push_back(character);
-    }
-    result.append(backslashes * 2, L'\\');
-    result.push_back(L'"');
-    return result;
-}
-
 bool resolveClientPath(std::filesystem::path& path, std::string& error) {
     std::array<wchar_t, 32768> module{};
     const DWORD length = GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
@@ -87,9 +68,7 @@ bool resolveClientPath(std::filesystem::path& path, std::string& error) {
     return false;
 }
 
-bool makePipe(HANDLE& readHandle, HANDLE& writeHandle, SECURITY_ATTRIBUTES& attributes) {
-    return CreatePipe(&readHandle, &writeHandle, &attributes, 0) != FALSE;
-}
+
 }
 
 PwarClientSupervisor::~PwarClientSupervisor() {
@@ -139,72 +118,19 @@ bool PwarClientSupervisor::startLocked(const Network& network, std::uint32_t max
         return false;
     }
 
-    SECURITY_ATTRIBUTES attributes{sizeof(attributes), nullptr, TRUE};
-    HANDLE childInput = nullptr, parentInput = nullptr;
-    HANDLE parentOutput = nullptr, childOutput = nullptr;
-    HANDLE parentError = nullptr, childError = nullptr;
-    auto closeLocal = [&] {
-        for (HANDLE* handle : {&childInput, &parentInput, &parentOutput, &childOutput, &parentError, &childError}) {
-            if (*handle) { CloseHandle(*handle); *handle = nullptr; }
-        }
-    };
-    if (!makePipe(childInput, parentInput, attributes) ||
-        !makePipe(parentOutput, childOutput, attributes) ||
-        !makePipe(parentError, childError, attributes)) {
-        error = win32Error("Unable to create PWAR client pipes"); closeLocal(); return false;
-    }
-    SetHandleInformation(parentInput, HANDLE_FLAG_INHERIT, 0);
-    SetHandleInformation(parentOutput, HANDLE_FLAG_INHERIT, 0);
-    SetHandleInformation(parentError, HANDLE_FLAG_INHERIT, 0);
-
-    SIZE_T attributeBytes = 0;
-    InitializeProcThreadAttributeList(nullptr, 1, 0, &attributeBytes);
-    std::vector<std::uint8_t> attributeStorage(attributeBytes);
-    auto* attributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attributeStorage.data());
-    if (!InitializeProcThreadAttributeList(attributeList, 1, 0, &attributeBytes)) {
-        error = win32Error("Unable to prepare PWAR child handle inheritance"); closeLocal(); return false;
-    }
-    const std::array<HANDLE, 3> childHandles{childInput, childOutput, childError};
-    const BOOL attributesSet = UpdateProcThreadAttribute(attributeList, 0,
-        PROC_THREAD_ATTRIBUTE_HANDLE_LIST, const_cast<HANDLE*>(childHandles.data()),
-        sizeof(childHandles), nullptr, nullptr);
-    if (!attributesSet) {
-        error = win32Error("Unable to restrict PWAR child handle inheritance");
-        DeleteProcThreadAttributeList(attributeList); closeLocal(); return false;
-    }
-
-    std::wstring command = quoteArgument(clientPath.wstring()) + PwarClientArguments(network, maxQueueMs);
+    ManagedClientProcess processInfo;
     log(false, "Launching " + clientPath.string() + " (" + network.protocol + "): listen UDP " + network.localAddress + ":" +
         std::to_string(network.localPort) + ", send to UDP " + network.peerAddress + ":" +
         std::to_string(network.peerPort) + ", queue " + std::to_string(maxQueueMs) + " ms");
-    std::vector<wchar_t> mutableCommand(command.begin(), command.end());
-    mutableCommand.push_back(L'\0');
-    STARTUPINFOEXW startup{};
-    startup.StartupInfo.cb = sizeof(startup);
-    startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-    startup.StartupInfo.hStdInput = childInput;
-    startup.StartupInfo.hStdOutput = childOutput;
-    startup.StartupInfo.hStdError = childError;
-    startup.lpAttributeList = attributeList;
-    PROCESS_INFORMATION processInfo{};
-    const BOOL created = CreateProcessW(clientPath.c_str(), mutableCommand.data(), nullptr, nullptr,
-        TRUE, EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, nullptr,
-        clientPath.parent_path().c_str(), &startup.StartupInfo, &processInfo);
-    const DWORD createError = created ? ERROR_SUCCESS : GetLastError();
-    DeleteProcThreadAttributeList(attributeList);
-    CloseHandle(childInput); childInput = nullptr;
-    CloseHandle(childOutput); childOutput = nullptr;
-    CloseHandle(childError); childError = nullptr;
-    if (!created) { error = win32Error("Unable to launch the verified PWAR client", createError); closeLocal(); return false; }
-    CloseHandle(processInfo.hThread);
+    if (!LaunchManagedClient(clientPath, PwarClientArguments(network, maxQueueMs), processInfo, error)) return false;
 
     {
         std::lock_guard<std::mutex> state(stateMutex_);
-        process_ = processInfo.hProcess;
-        stdinWrite_ = parentInput; parentInput = nullptr;
-        stdoutRead_ = parentOutput; parentOutput = nullptr;
-        stderrRead_ = parentError; parentError = nullptr;
-        processId_ = processInfo.dwProcessId;
+        process_ = processInfo.process;
+        stdinWrite_ = processInfo.input;
+        stdoutRead_ = processInfo.output;
+        stderrRead_ = processInfo.error;
+        processId_ = processInfo.pid;
         exitCode_ = STILL_ACTIVE;
         processExited_ = false;
         startAccepted_ = false;
@@ -235,7 +161,7 @@ bool PwarClientSupervisor::startLocked(const Network& network, std::uint32_t max
     });
     if (signaled && startAccepted_) {
         state.unlock();
-        log(false, "Client accepted ASIO start (PID " + std::to_string(processInfo.dwProcessId) + ")");
+        log(false, "Client accepted ASIO start (PID " + std::to_string(processInfo.pid) + ")");
         return true;
     }
     error = !error_.empty() ? error_ : signaled ? "The PWAR client exited before accepting ASIO start"

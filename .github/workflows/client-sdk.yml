@@ -82,7 +82,7 @@ jobs:
       - name: Validate the published API contract
         run: ./tests/api-contract.ps1
       - name: Configure isolated software engine
-        run: cmake -S . -B build/proof-engine -A x64 -DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF
+        run: cmake -S . -B build/proof-engine -A x64 -DTIMOX_ENABLE_WINDOWS_MIDI_SERVICES=OFF -DTIMOX_ENABLE_LINK=ON
       - name: Build isolated software engine
         run: |
           cmake --build build/proof-engine --config Release --target SdkProofEngineHarness ProfileGraphApplyTests AudioControllerWasapiTests AudioConfigurationStoreTests WasapiRoutingRuntimeTests AudioControllerClockTests ApplicationProfilesApiTests --parallel 3 2>&1 | ForEach-Object {

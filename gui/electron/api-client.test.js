@@ -280,3 +280,19 @@ test('one MIDI subscription per socket, no request in response to a snapshot', a
     await client.connect();
     assert.equal(sent.length, 3);
 });
+
+
+test('Link Audio reads and changes use the public engine API without extra reads', async t => {
+    const state = { audioRevision: 3, audio: null, channelProviders: {}, peers: 0, session: null, error: null };
+    const requests = t.mock.method(global, 'fetch', async () => ({ ok: true, json: async () => state }));
+    const client = new ApiClient({ baseUrl: 'http://127.0.0.1:52525', webSocketUrl: 'ws://unused', WebSocket });
+    assert.deepEqual(await client.getLinkAudio(), state);
+    const command = { op: 'open', frames: 256, revision: 3 };
+    assert.deepEqual(await client.setLinkAudio(command), state);
+    assert.equal(requests.mock.callCount(), 2);
+    assert.equal(requests.mock.calls[0].arguments[0], 'http://127.0.0.1:52525/api/v1/link/audio');
+    const [url, options] = requests.mock.calls[1].arguments;
+    assert.equal(url, requests.mock.calls[0].arguments[0]);
+    assert.equal(options.method, 'PUT');
+    assert.deepEqual(JSON.parse(options.body), command);
+});

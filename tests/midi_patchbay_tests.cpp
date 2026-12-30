@@ -1493,6 +1493,14 @@ bool testStandaloneLink() {
         CHECK(control.request(R"({"startOnBar":false})", result) == 409);
         CHECK(control.request(R"({"startOnBar":true})", result) == 200);
         const auto launch = nlohmann::json::parse(result);
+        CHECK(launch.at("quantum")==MidiLinkTransport::kQuantum);
+        CHECK(launch.at("clock")=="link-local-monotonic");
+        const auto observed=std::stoll(launch.at("observedAtUs").get<std::string>());
+        const auto downbeat=std::stoll(launch.at("nextQuantumAtUs").get<std::string>());
+        CHECK(downbeat>observed);
+        CHECK(std::stoll(launch.at("quantumStartAtUs").get<std::string>()) <= observed);
+        CHECK(std::abs(std::stoll(launch.at("transportAtUs").get<std::string>())-observed-
+            launch.at("startInMs").get<double>()*1000)<1.0);
         CHECK(launch["playing"] == false && launch.at("startInMs").get<double>() > 0);
         const double beatsToStart = launch.at("startInMs").get<double>() * launch.at("bpm").get<double>() / 60000.0;
         CHECK(std::abs(launch.at("phase").get<double>() + beatsToStart - MidiLinkTransport::kQuantum) < .00001);
