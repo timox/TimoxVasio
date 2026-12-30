@@ -1,6 +1,8 @@
 #include <httplib.h>
 #ifdef TIMOX_STANDALONE_LINK
 #include "link_control.h"
+#include "link_audio_host.h"
+#include "link_audio_client_pin.h"
 #endif
 #include <nlohmann/json.hpp>
 
@@ -741,6 +743,9 @@ struct ControlApiServer::Impl {
         add("audio.testSignal.changed", testSignalStateJson());
         add("audio.recording.changed", recordingJson());
         add("pwar.client.status", pwarClient.Snapshot());
+#ifdef TIMOX_STANDALONE_LINK
+        if(linkAudio)add("link.audio.changed",linkAudio->Snapshot());
+#endif
         auto devices = driversJson();
         auto pairs = devices["stereoPairs"];
         const auto key = structureKey(devices);
@@ -1061,6 +1066,12 @@ struct ControlApiServer::Impl {
         pwarClient.SetLogger([this](bool error, const std::string& message) {
             diagnostics.Write(error ? EngineDiagnostics::Level::Error : EngineDiagnostics::Level::Info, "pwar-client", message);
         });
+#ifdef TIMOX_STANDALONE_LINK
+        linkAudio->SetChangeListener([this]{Trigger();});
+        linkAudio->SetLogger([this](bool error,const std::string& message){
+            diagnostics.Write(error?EngineDiagnostics::Level::Error:EngineDiagnostics::Level::Info,"link-audio",message);
+        });
+#endif
         virtualSoundCard.SetChangeListener([this] { Trigger(); });
         virtualSoundCard.SetLogger([this](bool error, const std::string& message) {
             diagnostics.Write(error ? EngineDiagnostics::Level::Error : EngineDiagnostics::Level::Info, "virtual-sound-card", message);
@@ -1097,6 +1108,9 @@ struct ControlApiServer::Impl {
         clients.SetChangeListener({});
         pwarClient.SetChangeListener({});
         pwarClient.SetLogger({});
+#ifdef TIMOX_STANDALONE_LINK
+        if(linkAudio){linkAudio->SetChangeListener({});linkAudio->SetLogger({});}
+#endif
         virtualSoundCard.SetChangeListener({});
         virtualSoundCard.SetLogger({});
         { std::lock_guard<std::mutex> lock(triggerMutex); dispatcherStopping = true; }
@@ -2645,6 +2659,7 @@ struct ControlApiServer::Impl {
 #ifdef TIMOX_STANDALONE_LINK
     std::mutex linkMutex;
     LinkControl localLink;
+    std::unique_ptr<LinkAudioHost> linkAudio;
 
     int linkRequest(const std::string& body, std::string& reply) {
 #ifdef TIMOX_MIDI_COMPANION
@@ -2675,6 +2690,24 @@ struct ControlApiServer::Impl {
         };
         server.Get("/api/v1/link", handle);
         server.Put("/api/v1/link", handle);
+        auto audio=[this](const httplib::Request& request,httplib::Response& response){
+            setCors(request,response);
+            const auto fail=[&response](int status,const char* code,const char* message){
+                response.status=status;response.set_content(Json{{"code",code},{"message",message}}.dump(),"application/json");
+            };
+            try {
+                const auto command=request.method=="GET"?Json{{"op","status"}}:Json::parse(request.body);
+                response.set_content(linkAudio->Request(command).dump(),"application/json");
+            } catch(const Json::exception& e){fail(400,"INVALID_REQUEST",e.what());}
+            catch(const std::invalid_argument& e){fail(400,"INVALID_REQUEST",e.what());}
+            catch(const std::logic_error& e){fail(409,"LINK_AUDIO_CONFLICT",e.what());}
+            catch(const std::exception& e){
+                diagnostics.Write(EngineDiagnostics::Level::Error,"link-audio",e.what());
+                fail(503,"LINK_AUDIO_UNAVAILABLE",e.what());
+            }
+        };
+        server.Get("/api/v1/link/audio",audio);
+        server.Put("/api/v1/link/audio",audio);
     }
 #endif
 
@@ -2988,6 +3021,7 @@ struct ControlApiServer::Impl {
 #ifdef TIMOX_STANDALONE_LINK
         configureLinkRoutes();
         server.Options("/api/v1/link", optionsHandler);
+        server.Options("/api/v1/link/audio", optionsHandler);
 #endif
 #if defined(TIMOX_ENGINE_MIDI) || defined(TIMOX_MIDI_COMPANION)
         for (const auto* route : {"/api/v1/midi", "/api/v1/midi/configuration", "/api/v1/midi/clock", "/api/v1/midi/clock/learn", "/api/v1/midi/module/restart", "/api/v1/midi/module/stop"})
@@ -3159,6 +3193,9 @@ struct ControlApiServer::Impl {
         };
         if (!readResource(moduleDirectory / L"openapi-v1.json", openApiDocument) ||
             !readResource(moduleDirectory / L"schemas" / L"api-v1.json", schemaDocument)) return false;
+#ifdef TIMOX_STANDALONE_LINK
+        linkAudio=std::make_unique<LinkAudioHost>(moduleDirectory/L"TimoxLinkClient.exe",TIMOX_LINK_CLIENT_SHA256);
+#endif
         configureRoutes();
         // A REST command may change state the controller does not publish (test signal,
         // recording, correlation, client routings): let the dispatcher compare once.
@@ -3202,6 +3239,11 @@ struct ControlApiServer::Impl {
 
     void Stop() noexcept {
         virtualSoundCard.Stop(); // retire la carte et refuse toute nouvelle attache avant l'arrêt de l'API
+        server.stop();
+        if (listenerThread.joinable() && listenerThread.get_id() != std::this_thread::get_id())listenerThread.join();
+#ifdef TIMOX_STANDALONE_LINK
+        if(linkAudio)linkAudio->Shutdown();
+#endif
         StopDispatcher();
         // Exit callbacks reach this object: unregister them before it is destroyed.
         { std::lock_guard<std::mutex> lock(clientRoutingMutex); clientRoutings.clear(); clientRoutingErrors.clear(); }

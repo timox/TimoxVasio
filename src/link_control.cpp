@@ -1,5 +1,6 @@
 #include "midi_link_session.h"
 #include "link_control.h"
+#include "link_timeline_observation.h"
 #include "mixxx_link_peer.h"
 #include <nlohmann/json.hpp>
 #include <ableton/link/Phase.hpp>
@@ -66,13 +67,11 @@ int LinkControl::request(const std::string& body, std::string& response,
                 else if (onBar) {
                     if (state.isPlaying()) return fail(409, "Stop Link before scheduling another start");
                     // Schedule transport on the existing timeline without resetting any peer's phase.
-                    using ableton::link::Beats;
                     constexpr double q = MidiLinkTransport::kQuantum;
                     // Never target a downbeat whose F8 has already entered a MIDI queue.
                     const auto after = std::max(now, std::chrono::microseconds(queuedThroughUs));
-                    const auto beat = ableton::link::nextPhaseMatch(
-                        Beats{state.beatAtTime(after + std::chrono::microseconds(2), q)}, Beats{0.0}, Beats{q});
-                    state.setIsPlaying(true, state.timeAtBeat(beat.floating(), q));
+                    const auto beat = timox_link::nextQuantumBeat(state, after, q);
+                    state.setIsPlaying(true, state.timeAtBeat(beat, q));
                 } else state.setIsPlaying(update.at("playing").get<bool>(), now);
                 link.commitAppSessionState(state);
             }
@@ -90,7 +89,7 @@ int LinkControl::request(const std::string& body, std::string& response,
             result["playing"] = state.isPlaying() && !waiting;
             if (waiting) result["startInMs"] = (state.timeForIsPlaying() - now).count() / 1000.0;
             result["peers"] = link.numPeers();
-            result["phase"] = state.phaseAtTime(now, MidiLinkTransport::kQuantum);
+            result.update(timox_link::timelineObservation(state,now,MidiLinkTransport::kQuantum));
         }
         response = result.dump();
         return 200;

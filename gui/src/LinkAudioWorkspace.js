@@ -9,7 +9,7 @@ export default function LinkAudioWorkspace({ api = engineClient, canEdit, ...rou
     const [busy, setBusy] = useState(false);
     useEffect(() => {
         const unsubscribe = api.onLinkAudio(setLink);
-        api.linkAudio({ op: 'status' }).catch(e => setError(e.message));
+        api.linkAudio({ op: 'status' }).then(setLink).catch(e => setError(e.message));
         return unsubscribe;
     }, [api]);
 

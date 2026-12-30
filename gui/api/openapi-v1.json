@@ -88,13 +88,74 @@
       },
       "put": {
         "operationId": "setLinkSession",
-        "summary": "Control standalone Link, session tempo, playback or companion audio ports",
+        "summary": "Control standalone musical Link, session tempo and playback",
         "requestBody": {"required":true,"content":{"application/json":{"schema":{"$ref":"./schemas/api-v1.json#/definitions/linkChange"}}}},
         "responses": {
           "200": {"description":"Updated session", "content":{"application/json":{"schema":{"$ref":"./schemas/api-v1.json#/definitions/linkSession"}}}},
           "400": {"description":"Invalid setting"},
           "409": {"description":"Standalone control disabled or MIDI source publishing"},
           "503": {"description":"Session unavailable"}
+        }
+      }
+    },
+    "/api/v1/link/audio": {
+      "get": {
+        "operationId": "getLinkAudio",
+        "summary": "Read the engine-owned Link Audio participant, channels, timeline and error counters",
+        "description": "One explicit snapshot. No GUI is required. Closed ports are represented by audio:null; an unavailable or failed operation returns an error. Peer discovery is automatic on the LAN, not a catalogue of named sessions. Also observed through link.audio.changed WebSocket events.",
+        "responses": {
+          "200": {
+            "description": "Current engine-owned participant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/api-v1.json#/definitions/linkAudioState"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another Link Audio operation is in progress"
+          },
+          "503": {
+            "description": "Client control failed; close explicitly before reopening"
+          }
+        }
+      },
+      "put": {
+        "operationId": "changeLinkAudio",
+        "summary": "Open or close our participant, publish or subscribe to audio, or change its receiver delay",
+        "description": "Mutations require audioRevision from the current observation as revision. A stale revision is refused, without rereading, retrying or replaying. close quits our participant, not other Link applications. publish requires explicit shareSession:true. set-delay reopens the same subscription and resets its counters; a failed reopen leaves it unsubscribed. No implicit routing or musical playback control.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/api-v1.json#/definitions/linkAudioChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Observed state after the local operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/api-v1.json#/definitions/linkAudioState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "409": {
+            "description": "Revision, resource or operation conflict"
+          },
+          "503": {
+            "description": "Client unavailable or control deadline exceeded"
+          }
         }
       }
     },
@@ -606,7 +667,7 @@
             ]
           },
           "commands": ["engine.start", "engine.stop", "engine.reset", "driver.diagnose", "configuration.apply", "audio.correlation.start", "audio.correlation.stop", "wasapi.output.test", "audio.testSignal.start", "audio.testSignal.stop", "audio.quality", "audio.recording.start", "audio.recording.stop", "client.routing.prepare", "client.routing.publish", "client.port.rename", "asio.sync.set", "performance.measurements.set", "pwar.client.start", "pwar.client.stop"],
-          "events": ["engine.status", "devices.changed", "clients.activity", "audio.performance", "routes.changed", "routes.contested", "audio.meter", "audio.stereoPairs.changed", "audio.correlation", "audio.testSignal.changed", "audio.recording.changed", "client.routing.changed", "pwar.client.status", "connection.recovery.changed", "virtualSoundCard.changed", "diagnostics.entry", "engine.error"]
+          "events": ["engine.status", "devices.changed", "clients.activity", "audio.performance", "routes.changed", "routes.contested", "audio.meter", "audio.stereoPairs.changed", "audio.correlation", "audio.testSignal.changed", "audio.recording.changed", "client.routing.changed", "pwar.client.status", "link.audio.changed", "connection.recovery.changed", "virtualSoundCard.changed", "diagnostics.entry", "engine.error"]
         }
       }
     }

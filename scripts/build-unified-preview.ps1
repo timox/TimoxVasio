@@ -202,7 +202,7 @@ if ($Package) {
             Invoke-Checked 'npm' @('ci')
             Invoke-Checked 'npm' @('run', 'dist')
             if ($env:GITHUB_ACTIONS -eq 'true') {
-                Invoke-Checked 'node' @('scripts/check-link-client.cjs', (Join-Path $gui 'dist/win-unpacked/resources/backend/TimoxLinkClient.exe'))
+                Invoke-Checked 'node' @('scripts/check-link-client.cjs', (Join-Path $gui 'dist/win-unpacked/resources/backend/TimoxVirtualAsioEngine.exe'))
             }
         } finally { Pop-Location }
         Copy-Item -LiteralPath $archives[0].FullName -Destination (Join-Path $gui 'dist')

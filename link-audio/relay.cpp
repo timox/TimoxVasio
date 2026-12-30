@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0
 #include "audio.h"
 #include "console.h"
+#include "../include/link_timeline_observation.h"
 #include "pipewire_time.h"
 #include <spa/param/audio/format-utils.h>
 #include <sys/un.h>
@@ -194,10 +195,10 @@ struct Relay {
     std::unique_ptr<Endpoint> tx,rx;
     Json status(){
         const auto session=link.captureAppSessionState();const auto time=link.clock().micros();
+        auto timeline=timelineObservation(session,time,quantum);
+        timeline.update({{"enabled",link.isEnabled()},{"audioEnabled",link.isLinkAudioEnabled()},{"playing",session.isPlaying()}});
         return {{"name",link.peerName()},{"peers",link.numPeers()},{"bpm",session.tempo()},
-            {"session",{{"enabled",link.isEnabled()},{"audioEnabled",link.isLinkAudioEnabled()},
-                {"playing",session.isPlaying()},{"beat",session.beatAtTime(time,quantum)},
-                {"phase",session.phaseAtTime(time,quantum)},{"quantum",quantum}}},
+            {"session",timeline},
             {"providers",providers(link)},{"publish",tx?tx->status():Json(nullptr)},
             {"subscribe",rx?rx->status():Json(nullptr)},{"measuredLatencyMs",nullptr}};
     }

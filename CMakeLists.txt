@@ -420,6 +420,19 @@ if(WIN32)
         include(cmake/MidiLink.cmake)
         add_subdirectory(link-audio)
         add_dependencies(TimoxVirtualAsioEngine TimoxLinkClient)
+        set(link_audio_pin "${CMAKE_CURRENT_BINARY_DIR}/generated/link_audio_client_pin.h")
+        add_custom_command(OUTPUT "${link_audio_pin}" COMMAND "${CMAKE_COMMAND}"
+            "-DEXE=$<TARGET_FILE:TimoxLinkClient>" "-DOUT=${link_audio_pin}"
+            -P "${CMAKE_SOURCE_DIR}/cmake/ClientPin.cmake"
+            DEPENDS TimoxLinkClient cmake/ClientPin.cmake VERBATIM)
+        add_library(TimoxLinkAudioHost STATIC src/link_audio_host.cpp)
+        target_include_directories(TimoxLinkAudioHost PUBLIC include vendor)
+        target_compile_features(TimoxLinkAudioHost PUBLIC cxx_std_17)
+        target_compile_definitions(TimoxLinkAudioHost PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+        target_link_libraries(TimoxLinkAudioHost PUBLIC bcrypt)
+        target_sources(TimoxVirtualAsioEngine PRIVATE "${link_audio_pin}")
+        target_include_directories(TimoxVirtualAsioEngine PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+        target_link_libraries(TimoxVirtualAsioEngine PRIVATE TimoxLinkAudioHost)
         add_library(TimoxLink STATIC src/link_control.cpp)
         target_compile_features(TimoxLink PRIVATE cxx_std_20)
         target_include_directories(TimoxLink PUBLIC include PRIVATE vendor)
@@ -991,6 +1004,12 @@ if(WIN32)
         ${SRC_DIR}/virtual_sound_card.cpp
         ${SRC_DIR}/usbip_native_transport.cpp
     )
+    if(TARGET TimoxLinkAudioHost)
+        target_sources(ApplicationProfilesApiTests PRIVATE "${link_audio_pin}")
+        target_include_directories(ApplicationProfilesApiTests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+        target_compile_definitions(ApplicationProfilesApiTests PRIVATE TIMOX_STANDALONE_LINK)
+        target_link_libraries(ApplicationProfilesApiTests PRIVATE TimoxLink TimoxLinkAudioHost)
+    endif()
 
     get_target_property(controller_test_sources AudioControllerClockTests SOURCES)
     list(REMOVE_ITEM controller_test_sources "${CMAKE_SOURCE_DIR}/tests/audio_controller_clock_tests.cpp")

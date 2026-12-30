@@ -60,6 +60,13 @@ class ApiClient extends EventEmitter {
 
     getLink() { return this.getJson('/api/v1/link'); }
 
+    getLinkAudio() { return this.getJson('/api/v1/link/audio'); }
+    setLinkAudio(command) {
+        return this.requestJson('/api/v1/link/audio', {
+            method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(command)
+        });
+    }
+
     setLink(value) {
         return this.requestJson('/api/v1/link', {
             method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(value)
@@ -107,7 +114,7 @@ class ApiClient extends EventEmitter {
         const statusRead = path === '/api/v1/state' || path === '/api/v1/drivers';
         const midi = path.startsWith('/api/v1/midi');
         const timeout = path === '/api/v1/midi/module/stop' ? 22000 : 15000;
-        const link = path === '/api/v1/link';
+        const link = path === '/api/v1/link' || path === '/api/v1/link/audio';
         const signal = link || midi || statusRead ? AbortSignal.timeout(timeout) : undefined;
         let response, body;
         try {

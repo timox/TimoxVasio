@@ -1,5 +1,19 @@
 ## Contrats étudiés
 
+- API publique Link Audio — TimoxVasio `4950b4a5da2c3644aa79ad4a33cca825e53b6936`,
+  `src/pwar_client_supervisor.cpp::startLocked` fournit déjà le lancement d’un
+  client externe avec pipes hérités restreints ; ce lancement est extrait dans
+  `LaunchManagedClient`, utilisé par PWAR et Link Audio. Le protocole de contrôle
+  Link existant (`gui/electron/link-audio.js::request/snapshot`, `windows_main.cpp`
+  en mode managed, `LinkPorts::change/status`) est déplacé côté moteur : une seule
+  observation de session, une opération en cours, les événements séparés des
+  réponses et aucune relance automatique. Le gestionnaire Electron concurrent
+  est supprimé. `module_hash.h::hashModule` et `cmake/MidiPins.cmake` fournissent
+  le contrat de vérification du binaire : un pin du client réellement construit
+  est généré pour le moteur. Ableton Link conserve le transport et ses horloges
+  au commit déjà épinglé ; aucun PCM, filtre ou cadence audio n’est modifié.
+
+
 - Console interactive — Ableton/link `fd3cc12552995f16dd91109b4122fd02d8594f9f`,
   `examples/linkaudiohut/main.cpp` : `printHelp`, `printState`, `printChannels`,
   `input`. L'exemple expose l'état et sélectionne les canaux depuis le même

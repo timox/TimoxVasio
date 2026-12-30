@@ -2,6 +2,7 @@
 #include "windows_client.h"
 #include "windows_commands.h"
 #include "windows_console.h"
+#include "../include/link_timeline_observation.h"
 #include <iostream>
 #include <mutex>
 #include <cstdlib>
@@ -85,13 +86,11 @@ int wmain(int argc,wchar_t** argv) try {
     auto status=[&]{
         const auto session=link.captureAppSessionState();
         const auto observedAt=link.clock().micros();
+        auto timeline=timox_link::timelineObservation(session,observedAt,timox_link::quantum);
+        timeline.update({{"enabled",link.isEnabled()},{"audioEnabled",link.isLinkAudioEnabled()},
+            {"tempo",session.tempo()},{"playing",session.isPlaying()},{"startStopSyncEnabled",link.isStartStopSyncEnabled()}});
         return Json{{"name",link.peerName()},{"peers",link.numPeers()},
-            {"session",{{"enabled",link.isEnabled()},{"audioEnabled",link.isLinkAudioEnabled()},
-                {"tempo",session.tempo()},{"playing",session.isPlaying()},
-                {"observedAtUs",std::to_string(observedAt.count())},
-                {"beat",session.beatAtTime(observedAt,timox_link::quantum)},
-                {"phase",session.phaseAtTime(observedAt,timox_link::quantum)},{"quantum",timox_link::quantum},
-                {"startStopSyncEnabled",link.isStartStopSyncEnabled()}}},
+            {"session",timeline},
             {"providers",timox_link::providers(link)},{"audio",ports.status()}};
     };
     if(managed)emit({{"event","starting"},{"status",status()}});
