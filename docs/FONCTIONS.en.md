@@ -26,6 +26,8 @@ This guide describes the interface of [TimoxVasio 1.17.2](https://github.com/tim
 
 If playback fails, check connections and select **Refresh Windows endpoints**. The engine retains the selected output. **Audio setup → Diagnostic** provides ASIO driver checks and engine reset.
 
+**Changing the device** removes every connection, including those between applications. The interface shows how many before **Apply configuration**. If the new device refuses to open, the saved configuration and connections are kept. To reuse a graph later, save it in a profile first.
+
 ## Virtual sound card and direct monitoring
 
 The Windows virtual sound card is a stable, optional feature of TimoxVasio. It uses USB/IP.

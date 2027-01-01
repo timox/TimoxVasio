@@ -836,7 +836,7 @@ test('software clock stages explicit format and applies without a physical drive
     });
 });
 
-test('software clock applies with hardware routes preserved dormant and can keep the running source', async () => {
+test('software clock removes the connections of the device and can keep the running source', async () => {
     const route = { id: 'keep', sourceEndpointId: 'virtual:TimoxVasio:42:output:1',
         destinationEndpointId: 'physical:interface-1:output:1', gainDb: 0, mute: false };
     await withClockApp({ ...state, routes: [route] }, async container => {
@@ -845,13 +845,13 @@ test('software clock applies with hardware routes preserved dormant and can keep
         expect(source).not.toBeNull();
         await act(async () => Simulate.change(source, { target: { value: 'software' } }));
         expect(applyButton(container).disabled).toBe(false);
-        expect(container.textContent).toContain('physical connections remain saved');
+        expect(container.textContent).toContain('Changing the device removes all connections (1).');
         await act(async () => Simulate.click(button(container, 'Keep running clock')));
         expect(source.value).toBe('asio');
         await act(async () => Simulate.change(source, { target: { value: 'software' } }));
         await act(async () => Simulate.click(applyButton(container)));
         expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({
-            physicalDriverId: null, clockSource: { kind: 'software' }, routes: [route] }));
+            physicalDriverId: null, clockSource: { kind: 'software' }, routes: [] }));
     });
 });
 
@@ -1148,219 +1148,117 @@ test('performance view refreshes callback timing from audio.performance', async 
     }
 });
 
-test.each(['Restore connections on the new driver', 'Keep current setup and end transfer', 'End transfer and select software clock'])(
-    'release a pending transfer without reapplying audio using %s', async action => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    window.localStorage.clear();
-    const route = { id: 'moved', sourceEndpointId: 'virtual:TimoxVasio:42:output:1',
-        destinationEndpointId: 'physical:new-card:output:1', gainDb: 0, mute: false };
-    const old = { ...route, destinationEndpointId: 'physical:old-card:output:1' };
-    const target = { id: 'new-card', name: 'New card', capabilitiesKnown: true,
-        inputEndpoints: [], outputEndpoints: [{ id: route.destinationEndpointId, direction: 'output', channel: 1 }],
-        sampleRates: [], bufferSizes: null };
-    const routes = action.startsWith('Restore') ? [route] : [];
-    window.localStorage.setItem('timoxvasio.hardware-transfer.v1', JSON.stringify({
-        targetDriverId: target.id, routes: [old], backupPath: 'saved.json' }));
-    window.vasio = { getState: jest.fn().mockResolvedValue({ ...state, engine: { ...state.engine, physicalDriverId: target.id },
-        physicalDrivers: [target], configuredRoutes: routes, routes }),
-        subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}), applyConfiguration: jest.fn() };
-    window.electronAPI = { onEngineConnection: jest.fn(() => () => {}), onEngineDiagnostic: jest.fn(() => () => {}) };
-    const container = document.createElement('div'); document.body.appendChild(container);
-    const root = createRoot(container);
-    try {
-        await act(async () => { root.render(<App />); await Promise.resolve(); });
-        await act(async () => Simulate.click(getByRole(container, 'button', { name: action })));
-        expect(window.vasio.applyConfiguration).not.toHaveBeenCalled();
-        expect(window.localStorage.getItem('timoxvasio.hardware-transfer.v1')).toBeNull();
-        if (action.startsWith('End transfer')) {
-            const clock = getByRole(container, 'combobox', { name: 'Clock source' });
-            expect(clock.disabled).toBe(false);
-            expect(clock.value).toBe('software');
-            expect(getByRole(container, 'button', { name: 'Apply configuration' }).disabled).toBe(false);
-        } else {
-            expect(getByRole(container, 'combobox', { name: 'Physical ASIO driver' }).disabled).toBe(false);
-        }
-    } finally {
-        await act(async () => root.unmount());
-        container.remove(); window.localStorage.clear(); delete window.vasio; delete window.electronAPI;
-    }
+// The engine publishes the saved configuration: a refused device never replaces it.
+const deviceState = { ...state, configurationRevision: 7,
+    engine: { ...state.engine, state: 'running', clockSource: { kind: 'asio' }, bufferFrames: 256 },
+    physicalDrivers: [...state.physicalDrivers, { id: 'card-b', name: 'Card B', inputEndpoints: [], outputEndpoints: [],
+        sampleRates: [], bufferSizes: null, capabilitiesKnown: false }],
+    configuredRoutes: [
+        { id: 'hardware', sourceEndpointId: 'virtual:TimoxVasio:42@4200:output:1',
+            destinationEndpointId: 'physical:interface-1:output:1', gainDb: 0, mute: false },
+        { id: 'virtual', sourceEndpointId: 'virtual:TimoxVasio:42@4200:output:1',
+            destinationEndpointId: 'virtual:TimoxVasio:42@4200:input:1', gainDb: 0, mute: false }] };
+
+test('changing the device removes every connection in one command and asks nothing else', async () => {
+    await withClockApp(deviceState, async container => {
+        await act(async () => Simulate.change(getByRole(container, 'combobox', { name: 'Physical ASIO driver' }),
+            { target: { value: 'card-b' } }));
+        expect(container.textContent).toContain('Changing the device removes all connections (2).');
+        expect(queryByRole(container, 'alert')).toBeNull();
+        await act(async () => Simulate.click(applyButton(container)));
+        expect(window.vasio.applyConfiguration).toHaveBeenCalledTimes(1);
+        expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({
+            physicalDriverId: 'card-b', routes: [], expectedConfigurationRevision: 7 }));
+    });
 });
 
-test('switching physical drivers migrates existing hardware connections by channel', async () => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    window.localStorage.clear();
-    const physicalRoute = { id: 'hardware', sourceEndpointId: 'virtual:TimoxVasio:42:output:1',
-        destinationEndpointId: 'physical:interface-1:output:1', gainDb: 3, mute: true };
-    const virtualRoute = { id: 'virtual', sourceEndpointId: 'virtual:TimoxVasio:42:output:1',
-        destinationEndpointId: 'virtual:TimoxVasio:42:input:1', gainDb: 0, mute: false };
-    const driverState = { ...state, engine: { ...state.engine, physicalDriverId: 'interface-1' },
-        physicalDrivers: [...state.physicalDrivers,
-            { id: 'asio4all-1', name: 'ASIO4ALL v2', inputEndpoints: [], outputEndpoints: [],
-                sampleRates: [], bufferSizes: null, capabilitiesKnown: false }],
-        routes: [physicalRoute, virtualRoute], configuredRoutes: [physicalRoute, virtualRoute] };
-    let currentState = driverState;
-    const applyConfiguration = jest.fn().mockImplementation(async draft => {
-        currentState = { ...currentState, engine: { ...currentState.engine, physicalDriverId: draft.physicalDriverId },
-            physicalDrivers: currentState.physicalDrivers.map(driver => driver.id === 'asio4all-1'
-                ? { ...driver, capabilitiesKnown: true, outputEndpoints: [
-                    { id: 'physical:asio4all-1:output:1', name: 'ASIO4ALL Out 1', direction: 'output', channel: 1 }
-                ] } : driver),
-            routes: draft.routes, configuredRoutes: draft.routes };
-        return { accepted: true };
+test('an engine event during the read that follows Apply is not reported as a failure', async () => {
+    await withClockApp(deviceState, async container => {
+        const emit = window.vasio.subscribeEvents.mock.calls.map(([listener]) => listener);
+        await act(async () => Simulate.change(getByRole(container, 'combobox', { name: 'Physical ASIO driver' }),
+            { target: { value: 'card-b' } }));
+        const apply = window.vasio.applyConfiguration.getMockImplementation();
+        window.vasio.applyConfiguration.mockImplementation(async config => {
+            const result = await apply({ ...config, sampleRate: 48000, bufferFrames: 128 });
+            const read = window.vasio.getState.getMockImplementation();
+            window.vasio.getState.mockImplementationOnce(async () => {
+                const current = await read();
+                for (const listener of emit) listener({ event: 'engine.status', payload: current.engine });
+                return current;
+            });
+            return result;
+        });
+        await act(async () => { Simulate.click(applyButton(container)); await new Promise(resolve => setTimeout(resolve, 20)); });
+        expect(container.textContent).not.toContain('Request the operation again');
+        expect(container.querySelector('.setup-footer').textContent).toBe('Configuration applied');
     });
-    window.vasio = { getState: jest.fn().mockImplementation(async () => currentState),
-        subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}),
-        applyConfiguration, saveDriverBackup: jest.fn().mockResolvedValue('driver-backup.json') };
-    window.electronAPI = { onEngineConnection: jest.fn(() => () => {}),
-        onEngineDiagnostic: jest.fn(() => () => {}) };
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    try {
-        await act(async () => { root.render(<App />); await Promise.resolve(); });
-        const driverSelect = [...container.querySelectorAll('select')].find(select => select.value === 'interface-1');
-        await act(async () => Simulate.change(driverSelect, { target: { value: '' } }));
-        expect(getByRole(container, 'alert', { name: 'Physical driver change' }).textContent).toContain('choose a driver below');
-        expect(button(container, /Back up and apply driver configuration|Choose a replacement driver first/).disabled).toBe(true);
-        expect(button(container, /Back up and apply driver configuration|Choose a replacement driver first/).textContent).toBe('Choose a replacement driver first');
-        await act(async () => Simulate.change(container.querySelector('[aria-label="Replacement physical ASIO driver"]'),
-            { target: { value: 'asio4all-1' } }));
-        expect(getByRole(container, 'alert', { name: 'Physical driver change' }).textContent).toContain('Physical driver change not applied');
-        expect(button(container, /Back up and apply driver configuration|Choose a replacement driver first/).disabled).toBe(false);
-        expect(applyButton(container).disabled).toBe(true);
-        await act(async () => { Simulate.click(button(container, /Back up and apply driver configuration|Choose a replacement driver first/));
-            await new Promise(resolve => setTimeout(resolve, 0)); });
-        expect(applyConfiguration).toHaveBeenCalledTimes(2);
-        expect(applyConfiguration.mock.calls[0][0].routes).toEqual([physicalRoute, virtualRoute]);
-        expect(applyConfiguration.mock.calls[1][0].routes).toEqual([virtualRoute,
-            { ...physicalRoute, destinationEndpointId: 'physical:asio4all-1:output:1' }]);
-        expect(container.textContent).toContain('1 hardware connection transferred to ASIO4ALL v2');
-        expect(window.localStorage.getItem('timoxvasio.hardware-transfer.v1')).toBeNull();
-    } finally {
-        await act(async () => root.unmount());
-        container.remove(); window.localStorage.clear();
-        delete window.vasio; delete window.electronAPI;
-    }
 });
 
-test.each(['switch', 'backup failure', 'existing recovery'])(
-    'a missing channel is cleared only after a driver backup (%s)', async scenario => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    window.localStorage.clear();
-    const route = { id: 'right', sourceEndpointId: 'virtual:TimoxVasio:42:output:1',
-        destinationEndpointId: 'physical:interface-1:output:2', gainDb: 0, mute: false };
-    const target = { id: 'new-card', name: 'New card', inputEndpoints: [], outputEndpoints: [],
-        sampleRates: [], bufferSizes: null, capabilitiesKnown: false };
-    const virtualRoute = { ...route, id: 'virtual',
-        destinationEndpointId: 'virtual:TimoxVasio:42:input:1' };
-    let currentState = { ...state, configurationRevision: 15, configuredRoutes: [route, virtualRoute], routes: [route, virtualRoute],
-        physicalDrivers: [...state.physicalDrivers, target] };
-    const knownTarget = { ...target, capabilitiesKnown: true,
-        outputEndpoints: [{ id: 'physical:new-card:output:1' }] };
-    if (scenario === 'existing recovery') {
-        window.localStorage.setItem('timoxvasio.hardware-transfer.v1', JSON.stringify({
-            targetDriverId: target.id, previousConfiguration: { physicalDriverId: 'interface-1', routes: [route, virtualRoute] },
-            routes: [route]
-        }));
-        currentState = { ...currentState, engine: { ...state.engine, physicalDriverId: target.id },
-            physicalDrivers: [...state.physicalDrivers, knownTarget] };
-    }
-    const saveDriverBackup = jest.fn().mockImplementation(async () => {
-        if (scenario === 'backup failure') throw new Error('Backup disk is full');
-        return 'driver-backup.json';
-    });
-    const applyConfiguration = jest.fn().mockImplementation(async draft => {
-        expect(saveDriverBackup).toHaveBeenCalledTimes(1);
-        expect(draft.expectedConfigurationRevision).toBe(currentState.configurationRevision);
-        currentState = { ...currentState, engine: { ...currentState.engine, physicalDriverId: draft.physicalDriverId },
-            configurationRevision: currentState.configurationRevision + 1,
-            configuredRoutes: draft.routes, routes: draft.routes,
-            physicalDrivers: [...state.physicalDrivers, knownTarget] };
-        return { accepted: true };
-    });
-    window.vasio = { getState: jest.fn().mockImplementation(async () => currentState),
-        subscribeEvents: jest.fn(() => () => {}), onDisconnect: jest.fn(() => () => {}),
-        applyConfiguration, saveDriverBackup };
-    window.electronAPI = { onEngineConnection: jest.fn(() => () => {}),
-        onEngineDiagnostic: jest.fn(() => () => {}) };
-    const container = document.createElement('div'); document.body.appendChild(container);
-    const root = createRoot(container);
-    try {
-        await act(async () => { root.render(<App />); await Promise.resolve(); });
-        if (scenario === 'existing recovery') {
-            const archive = within(getByRole(container, 'alert', { name: 'Driver connection recovery' })).getAllByRole('button').find(button => button.textContent.includes('archive the old connections'));
-            await act(async () => Simulate.click(archive));
-        } else {
-            await act(async () => Simulate.change([...container.querySelectorAll('select')]
-                .find(select => select.value === 'interface-1'), { target: { value: 'new-card' } }));
-            await act(async () => Simulate.click(button(container, /Back up and apply driver configuration|Choose a replacement driver first/)));
-        }
-        expect(saveDriverBackup).toHaveBeenCalledWith(expect.objectContaining({
-            previousConfiguration: expect.objectContaining({ physicalDriverId: 'interface-1', routes: [route, virtualRoute] })
-        }));
-        if (scenario === 'backup failure') {
-            expect(applyConfiguration).not.toHaveBeenCalled();
-            expect(container.textContent).toContain('Backup disk is full');
-        } else {
-            expect(applyConfiguration).toHaveBeenCalledTimes(scenario === 'switch' ? 2 : 1);
-            expect(applyConfiguration).toHaveBeenLastCalledWith(expect.objectContaining({
-                physicalDriverId: 'new-card', routes: [virtualRoute]
-            }));
-            expect(container.textContent).toContain('driver-backup.json');
-        }
-        expect(queryByRole(container, 'alert', { name: 'Driver connection recovery' })).toBeNull();
-        expect(window.localStorage.getItem('timoxvasio.hardware-transfer.v1')).toBeNull();
-    } finally {
-        await act(async () => root.unmount()); container.remove(); window.localStorage.clear();
-        delete window.vasio; delete window.electronAPI;
-    }
-});
-
-test.each([false, true])('failed hardware transfer restores software clock, dormant connections and bridges (bridges configured: %s)', async withBridges => {
-    const bridges = [{ id: 'keep', kind: 'capture', defaultRole: 'console', enabled: false, bufferDuration100ns: 0 }];
-    const route = { id: 'dormant-right', sourceEndpointId: 'virtual:TimoxVasio:42:output:1',
-        destinationEndpointId: 'physical:interface-1:output:2', gainDb: -3, mute: false };
-    const target = { id: 'new-card', name: 'New card', inputEndpoints: [], outputEndpoints: [],
-        sampleRates: [], bufferSizes: null, capabilitiesKnown: false };
-    let current = { ...state, ...(withBridges ? { configuredWasapiBridges: bridges, wasapiBridges: [], wasapiDevices: [] } : {}),
-        engine: { ...state.engine, state: 'running', physicalDriverId: null,
-        clockSource: { kind: 'software' }, sampleRate: 96000, bufferFrames: 128 },
-        configuredRoutes: [route], routes: [], physicalDrivers: [target] };
-    await withClockApp(current, async container => {
-        window.vasio.getState.mockImplementation(async () => current);
-        window.vasio.saveDriverBackup = jest.fn().mockResolvedValue('driver-backup.json');
-        window.vasio.applyConfiguration.mockImplementation(async draft => {
-            if (withBridges) expect(draft.wasapiBridges).toEqual(bridges);
-            else expect(draft).not.toHaveProperty('wasapiBridges');
-            if (draft.physicalDriverId === target.id && !draft.routes.length)
-                throw new Error('Could not clear incompatible hardware routes');
-            const knownEndpoints = new Set([
-                ...current.physicalDrivers.flatMap(driver => [...driver.inputEndpoints, ...driver.outputEndpoints].map(endpoint => endpoint.id)),
-                ...current.virtualDrivers.flatMap(driver => [...driver.inputEndpoints, ...driver.outputEndpoints].map(endpoint => endpoint.id)),
-                ...current.configuredRoutes.flatMap(saved => [saved.sourceEndpointId, saved.destinationEndpointId])
-            ]);
-            if (draft.routes.some(saved => [saved.sourceEndpointId, saved.destinationEndpointId].some(endpoint => !knownEndpoints.has(endpoint))))
-                throw new Error('UNKNOWN_ENDPOINT');
-            current = { ...current, engine: { ...current.engine, physicalDriverId: draft.physicalDriverId,
-                clockSource: draft.clockSource, sampleRate: draft.sampleRate, bufferFrames: draft.bufferFrames },
-                configuredRoutes: draft.routes, routes: [], physicalDrivers: [
-                    { ...target, capabilitiesKnown: true, outputEndpoints: [{ id: 'physical:new-card:output:1' }] }] };
+test('a state read that fails after Apply is shown', async () => {
+    await withClockApp(deviceState, async container => {
+        await act(async () => Simulate.change(getByRole(container, 'combobox', { name: 'Physical ASIO driver' }),
+            { target: { value: 'card-b' } }));
+        window.vasio.applyConfiguration.mockImplementation(async () => {
+            window.vasio.getState.mockRejectedValue(new Error('WebSocket disconnected'));
             return { accepted: true };
         });
-        await act(async () => Simulate.change(container.querySelector('[aria-label="Clock source"]'), { target: { value: 'asio' } }));
-        await act(async () => Simulate.change(container.querySelector('[aria-label="Replacement physical ASIO driver"]'), { target: { value: 'new-card' } }));
-        await act(async () => Simulate.click(button(container, /Back up and apply driver configuration|Choose a replacement driver first/)));
-        expect(container.textContent).toContain('Could not clear incompatible hardware routes');
-        const restore = within(getByRole(container, 'alert', { name: 'Driver connection recovery' })).getAllByRole('button').find(button => button.textContent.includes('Restore previous'));
-        expect(restore).toBeDefined();
-        await act(async () => Simulate.click(restore));
-        expect(window.vasio.applyConfiguration).toHaveBeenLastCalledWith(expect.objectContaining({
-            clockSource: { kind: 'software' }, physicalDriverId: null, sampleRate: 96000,
-            bufferFrames: 128, routes: [route] }));
-        expect(queryByRole(container, 'alert', { name: 'Driver connection recovery' })).toBeNull();
-        expect(container.querySelector('[aria-label="Clock source"]').value).toBe('software');
-        expect(container.querySelector('[aria-label="Clock source"]').disabled).toBe(false);
-        expect(window.localStorage.getItem('timoxvasio.hardware-transfer.v1')).toBeNull();
+        await act(async () => Simulate.click(applyButton(container)));
+        expect(getByRole(container, 'status', { name: 'Application notice' }).textContent)
+            .toBe('Configuration applied, but the engine state could not be read: WebSocket disconnected');
+    });
+});
+
+test('a refused device keeps the connections, the choice and Apply', async () => {
+    const failed = { ...deviceState, engine: { ...deviceState.engine, state: 'error',
+        lastError: { code: 'AUDIO_CONFIGURATION_FAILED', message: 'Card B was not applied: unplugged' } } };
+    await withClockApp(failed, async container => {
+        window.vasio.applyConfiguration.mockRejectedValue(new Error('Card B was not applied: unplugged'));
+        const driver = () => getByRole(container, 'combobox', { name: 'Physical ASIO driver' });
+        await act(async () => Simulate.change(driver(), { target: { value: 'card-b' } }));
+        for (let attempt = 1; attempt <= 2; attempt++) {
+            await act(async () => Simulate.click(applyButton(container)));
+            expect(window.vasio.applyConfiguration).toHaveBeenCalledTimes(attempt);
+            expect(container.textContent).toContain('Card B was not applied: unplugged');
+            expect(driver().value).toBe('card-b');
+            expect(driver().disabled).toBe(false);
+            expect(applyButton(container).disabled).toBe(false);
+        }
+    });
+});
+
+test('a saved buffer refused by the device stays visible and can be changed', async () => {
+    const failed = { ...deviceState, engine: { ...deviceState.engine, state: 'error' },
+        physicalDrivers: deviceState.physicalDrivers.map(driver => ({ ...driver, sampleRates: [], bufferSizes: null })) };
+    await withClockApp(failed, async container => {
+        const buffer = getByRole(container, 'combobox', { name: 'Physical buffer size', hidden: true });
+        expect(buffer.value).toBe('256');
+        await act(async () => Simulate.change(buffer, { target: { value: '' } }));
+        await act(async () => Simulate.click(applyButton(container)));
+        expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({
+            physicalDriverId: 'interface-1', bufferFrames: null, routes: deviceState.configuredRoutes }));
+    });
+});
+
+test('a blocked driver leaves Restart engine available', async () => {
+    const blocked = { ...deviceState, engine: { ...deviceState.engine, state: 'error',
+        lastError: { code: 'ASIO_DRIVER_NOT_RESPONDING', message: 'The ASIO driver is not responding' } } };
+    await withClockApp(blocked, async container => {
+        window.vasio.restartEngine = jest.fn().mockResolvedValue({ restarted: true });
+        window.vasio.resetAudio = jest.fn();
+        const header = container.querySelector('header');
+        await act(async () => Simulate.click(button(header, 'Restart engine')));
+        expect(window.vasio.restartEngine).toHaveBeenCalledTimes(1);
+        expect(window.vasio.resetAudio).not.toHaveBeenCalled();
+    });
+});
+
+test('connections left by an earlier device are removed with one button', async () => {
+    const left = { ...deviceState, engine: { ...deviceState.engine, physicalDriverId: 'card-b' } };
+    await withClockApp(left, async container => {
+        const notice = getByRole(container, 'status', { name: 'Connections of another device' });
+        await act(async () => Simulate.click(button(notice, 'Remove')));
+        expect(window.vasio.applyConfiguration).toHaveBeenCalledWith(expect.objectContaining({
+            physicalDriverId: 'card-b', routes: [deviceState.configuredRoutes[1]] }));
     });
 });
 

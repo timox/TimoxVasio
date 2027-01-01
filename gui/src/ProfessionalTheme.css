@@ -49,18 +49,6 @@ button:disabled { opacity: var(--opacity-1); color: var(--text-muted); backgroun
 .save-profiles:hover:not(:disabled), .apply-configuration:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
 .notice { background: var(--accent-surface); border-left: var(--length-2) solid var(--accent); color: var(--text-primary); padding: var(--space-3) var(--space-4); }
 .error-panel { background: var(--danger-surface); border-left: var(--length-2) solid var(--danger); color: var(--danger); }
-.driver-change-blocker { padding: var(--space-14) var(--space-4); border: var(--length-2) solid var(--driver-change-blocker-outline); border-left-width: var(--length-7); border-radius: var(--radius-surface); background: var(--driver-change-blocker-fill); color: var(--driver-change-blocker-text); }
-.driver-change-blocker > strong { display: block; font-size: var(--text-panel-title); line-height: var(--leading-1point-3); }
-.driver-change-blocker p { margin: var(--spacing-6px) 0 0; }
-.driver-change-target { max-width: var(--length-460); margin-top: var(--space-3); color: var(--driver-change-target-text); font-weight: var(--weight-badge); }
-.driver-change-target select { width: 100%; background: var(--paint-paper); color: var(--text-primary); }
-.driver-change-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
-.driver-change-actions button:first-child { border-color: var(--driver-change-actions-outline); background: var(--driver-change-actions-fill); color: var(--driver-change-actions-text); font-weight: var(--weight-badge); }
-.driver-change-actions button:disabled { color: var(--text-muted); background: var(--surface-inset); border-color: var(--border-subtle); cursor: not-allowed; }
-.driver-change-recovery { padding: var(--space-14) var(--space-4); border: var(--length-2) solid var(--driver-change-recovery-outline); border-left-width: var(--length-7); border-radius: var(--radius-surface); background: var(--driver-change-recovery-fill); color: var(--driver-change-recovery-text); }
-.driver-change-recovery > strong { display: block; font-size: var(--text-section-title); }
-.driver-change-recovery p { margin: var(--spacing-6px) 0 var(--space-10); }
-.driver-change-recovery button { border-color: var(--driver-change-recovery-outline); background: var(--paint-paper); color: var(--driver-change-recovery-text); font-weight: var(--weight-badge); }
 .matrix-empty { background: var(--matrix-empty-fill-2); border-left: var(--length-2) solid var(--warning); color: var(--text-primary); }
 .matrix-empty strong { color: var(--text-primary); }
 .matrix-empty p { color: var(--text-secondary); }

@@ -111,29 +111,6 @@ test('MIDI preview uses the MIDI build receipt, isolated profile and compiled re
     assert.deepEqual([...calls.windowOptions.webPreferences.additionalArguments], []);
 });
 
-test('driver backups are complete separate JSON files in the user profile', async t => {
-    const appData = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'timox-driver-backup-'));
-    t.after(() => fs.promises.rm(appData, { recursive: true, force: true }));
-    const { handlers } = await launch(false, true, appData);
-    const save = handlers.get('api:driver-backup');
-    const route = { id: 'out', sourceEndpointId: 'virtual:TimoxVasio:42:output:1',
-        destinationEndpointId: 'physical:old:output:1', gainDb: -2, mute: false };
-    const plan = { targetDriverId: 'new', previousConfiguration: { physicalDriverId: 'old',
-        sampleRate: 48000, bufferFrames: 256, routes: [route] }, routes: [route] };
-    const backups = await Promise.all([save(null, plan), save(null, plan)]);
-    const directory = path.join(appData, 'timox-vsounddealer', 'driver-backups');
-    assert.notEqual(backups[0], backups[1]);
-    assert.deepEqual((await fs.promises.readdir(directory)).sort(), backups.map(file => path.basename(file)).sort());
-    for (const file of backups) {
-        assert.equal(path.dirname(file), directory);
-        const { createdAt, formatVersion, ...savedPlan } = JSON.parse(await fs.promises.readFile(file, 'utf8'));
-        assert.equal(formatVersion, 1);
-        assert.ok(Number.isFinite(Date.parse(createdAt)));
-        assert.deepEqual(savedPlan, plan);
-    }
-});
-
-
 test('configuration conflict codes survive Electron IPC error serialization', async () => {
     const error = Object.assign(new Error('Configuration changed'), { code: 'CONFIGURATION_CONFLICT' });
     const { handlers } = await launch(true, true, '/app-data', false, false, error);

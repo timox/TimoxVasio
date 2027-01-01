@@ -978,7 +978,7 @@ ProfileApplyResult AudioController::ApplyProfile(const ProfileApplyRequest& requ
     if (request.rememberChannels && (profile.nodes.size() != 1 ||
         profile.nodes.front().type != "asio-client" || !profile.connections.empty()))
         return {Code::Failed, "rememberChannels requires one ASIO client without connections"};
-    ProfileApplyResult timedOut{Code::Failed, "The ASIO driver is not responding (no reply within 5 s)"};
+    ProfileApplyResult timedOut{Code::Failed, kDriverNotResponding};
     try {
         return InvokeDriverFor([this, profile, request, check]() -> ProfileApplyResult {
             if (!blockingError_.empty()) return {Code::Failed, blockingError_};
@@ -1907,7 +1907,7 @@ std::uint64_t AudioController::ContestedSequence() const {
 
 AudioControllerResult AudioController::ApplyConfigurationCore(
     const AudioControllerConfiguration& configuration,bool allowUnavailable,const std::shared_ptr<NativeAudioManager>& retainedNative,
-    const std::vector<std::string>& unavailableBridgeIds) {
+    const std::vector<std::string>& unavailableBridgeIds) try {
     const bool software = configuration.clockSource == AudioClockSource::Software;
     const bool wasapi = IsWasapiMaster(configuration.clockSource);
     if (wasapi && (!configuration.physicalDriverId || WasapiMasterEndpoint(*configuration.physicalDriverId).empty()))
@@ -1965,11 +1965,7 @@ AudioControllerResult AudioController::ApplyConfigurationCore(
     std::string error;
     PhysicalAsioCapabilities capabilities;
     if (!physicalHost_->open(driverId, hostWindow_, capabilities, error)) {
-        next.state = "error";
-        next.physicalDriverId = configuration.physicalDriverId;
-        next.lastError = std::move(error);
-        SetStatus(next);
-        return {false, next.lastError};
+        return RefuseConfigurationOnWorker(configuration, std::move(error));
     }
 
     const double requestedRate = configuration.sampleRate.value_or(
@@ -1978,30 +1974,22 @@ AudioControllerResult AudioController::ApplyConfigurationCore(
         requestedRate > UINT32_MAX || !physicalHost_->setSampleRate(requestedRate, error) ||
         !physicalHost_->refreshCapabilities(capabilities, error) ||
         capabilities.currentSampleRate != requestedRate) {
-        physicalHost_->close();
-        next.state = "error";
-        next.physicalDriverId = configuration.physicalDriverId;
-        next.lastError = error.empty() ? "Physical driver did not confirm the requested sample rate" : std::move(error);
-        SetStatus(next);
-        return {false, next.lastError};
+        return RefuseConfigurationOnWorker(configuration,
+            error.empty() ? "Physical driver did not confirm the requested sample rate" : std::move(error));
     }
     const auto sampleRate = static_cast<std::uint32_t>(requestedRate);
     const auto physicalBufferFrames = configuration.bufferFrames.value_or(
         capabilities.preferredBufferFrames > 0 ? static_cast<std::uint32_t>(capabilities.preferredBufferFrames) : 0u);
     if (!supportedBufferFrames(capabilities, physicalBufferFrames)) {
-        physicalHost_->close();
-        next.state = "error";
-        next.physicalDriverId = configuration.physicalDriverId;
-        next.lastError = "Requested buffer size is not supported by the selected physical driver at this rate";
-        SetStatus(next);
-        return {false, next.lastError};
+        return RefuseConfigurationOnWorker(configuration, "A buffer of " + std::to_string(physicalBufferFrames) +
+            " frames is not supported by this device at " + std::to_string(sampleRate) + " Hz (" +
+            std::to_string(capabilities.minBufferFrames) + " to " + std::to_string(capabilities.maxBufferFrames) +
+            " frames, preferred " + std::to_string(capabilities.preferredBufferFrames) + "); select another size in Clock");
     }
 
     if(!candidate)candidate=WasapiBridgeManager::Prepare(configuration.wasapiBridges,sampleRate,
         physicalBufferFrames,{},wasapiBackendFactory_,error,allowUnavailable,wasapiEndpointResolver_,unavailableBridgeIds,configuration.routes,wasapiWake_);
-    if(!candidate) {
-        physicalHost_->close();next.state="error";next.lastError=error;SetStatus(next);return {false,error};
-    }
+    if(!candidate)return RefuseConfigurationOnWorker(configuration,std::move(error));
     nativeManager_=retainedNative;
     const auto bindings=candidate->Bindings();
     const auto nativeBindings=NativeBindings();
@@ -2021,14 +2009,7 @@ AudioControllerResult AudioController::ApplyConfigurationCore(
     layout.routes = activeRoutes;
     layout.wasapiBindings=bindings;layout.nativeBindings=nativeBindings;
     runtime_ = AudioRoutingRuntime::Create(std::move(layout), error);
-    if (!runtime_) {
-        physicalHost_->close();
-        next.state = "error";
-        next.physicalDriverId = configuration.physicalDriverId;
-        next.lastError = std::move(error);
-        SetStatus(next);
-        return {false, next.lastError};
-    }
+    if (!runtime_) return RefuseConfigurationOnWorker(configuration, std::move(error));
     wasapiManager_=std::move(candidate);
     runtime_->SetStageMeasurementsEnabled(ReadPerformanceMeasurements().enabled);
     for (const auto& client : generationClients)
@@ -2068,16 +2049,8 @@ AudioControllerResult AudioController::ApplyConfigurationCore(
     nativePublishedEpoch_=nativeEpoch;
     if (!physicalHost_->start(physicalBufferFrames, reservedInputs,
                                reservedOutputs,
-                               &RealtimeCallbackSlot::Dispatch, &callbackSlot_, error)) {
-        StopPhysicalRuntime();
-        next.state = "error";
-        next.physicalDriverId = configuration.physicalDriverId;
-        next.sampleRate = sampleRate;
-        next.bufferFrames = physicalBufferFrames;
-        next.lastError = std::move(error);
-        SetStatus(next);
-        return {false, next.lastError};
-    }
+                               &RealtimeCallbackSlot::Dispatch, &callbackSlot_, error))
+        return RefuseConfigurationOnWorker(configuration, std::move(error));
     hostPhysicalInputs_ = std::move(reservedInputs);
     hostPhysicalOutputs_ = std::move(reservedOutputs);
     physicalHost_->setStageMeasurementsEnabled(ReadPerformanceMeasurements().enabled);
@@ -2092,4 +2065,62 @@ AudioControllerResult AudioController::ApplyConfigurationCore(
     if (!software) next.physicalCapabilities = std::move(capabilities);
     SetStatus(next);
     return {true, {}};
+} catch (const std::exception& exception) {
+    // Without this, the state would stay "reconfiguring" and no command would be offered any more.
+    return RefuseConfigurationOnWorker(configuration, exception.what());
+}
+
+AudioControllerResult AudioController::RefuseConfigurationOnWorker(
+    const AudioControllerConfiguration& refused, std::string error) {
+    StopPhysicalRuntime();
+    if (refused.physicalDriverId && refused.physicalDriverId != desiredConfiguration_.physicalDriverId) {
+        auto name = *refused.physicalDriverId;
+        for (const auto& driver : PhysicalDrivers())
+            if (utf8(driver.id) == name) { name = driver.name; break; }
+        error = name + " was not applied: " + error;
+    }
+    AudioControllerSnapshot saved;
+    saved.clockSource = desiredConfiguration_.clockSource;
+    saved.state = "error";
+    saved.physicalDriverId = desiredConfiguration_.physicalDriverId;
+    saved.sampleRate = desiredConfiguration_.sampleRate;
+    saved.bufferFrames = desiredConfiguration_.bufferFrames;
+    saved.configuredRoutes = desiredConfiguration_.routes;
+    saved.configuredWasapiBridges = desiredConfiguration_.wasapiBridges;
+    saved.configuredNativeAudio = desiredConfiguration_.nativeAudio;
+    saved.configuredDefaultClientChannels = desiredConfiguration_.defaultClientChannels;
+    saved.lastError = error;
+    SetStatus(saved);
+    return {false, std::move(error)};
+}
+
+void AudioController::FinishDriverCall(DriverCall& call) {
+    bool late = false;
+    {
+        std::lock_guard<std::mutex> lock(driverCallMutex_);
+        call.finished = true;
+        late = driverNotResponding_.exchange(false);
+    }
+    if (late) SetStatus(Snapshot());
+}
+
+bool AudioController::DriverCallTimedOut(DriverCall& call) {
+    // The worker is blocked inside the driver: tell the interfaces from here, or they stay on
+    // "reconfiguring". The state itself still belongs to the worker. FinishDriverCall waits for
+    // this event, so the one of a late reply always follows it.
+    {
+        std::lock_guard<std::mutex> callLock(driverCallMutex_);
+        if (call.finished) return false;
+        driverNotResponding_.store(true);
+        std::lock_guard<std::mutex> lock(stateMutex_);
+        ++state_.revision;
+        events_.push_back(state_);
+        events_.back().state = "error";
+        events_.back().lastError = kDriverNotResponding;
+        if (events_.size() > 64) events_.pop_front();
+    }
+    Log(true, kDriverNotResponding);
+    std::lock_guard<std::mutex> lock(statusListenerMutex_);
+    if (statusListener_) statusListener_();
+    return true;
 }

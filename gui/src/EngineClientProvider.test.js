@@ -73,7 +73,7 @@ test('a configuration read invalidated by a new VST route refuses the operation'
     let resolveRead, applying;
     engineClient.getState.mockImplementationOnce(() => new Promise(resolve => { resolveRead = resolve; }));
     await act(async () => {
-        applying = session.applyConfiguration({ incompatiblePhysicalRoutes: [], onApplied: async () => {} });
+        applying = session.applyConfiguration({ invalidSoftwareFormat: false });
     });
     current = state([route('saved'), route('vst')], 2);
     await refreshEvent();

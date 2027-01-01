@@ -104,7 +104,8 @@ export function EngineClientProvider({ applicationProductName, children }) {
         const revision = stateEventRevision.current;
         const state = await engineClient.getState();
         if (generation !== connectionGeneration.current || revision !== stateEventRevision.current)
-            throw new Error('Engine, routing or devices changed during the state read. Request the operation again explicitly.');
+            throw Object.assign(new Error('Engine, routing or devices changed during the state read. Request the operation again explicitly.'),
+                { supersededByEvent: generation === connectionGeneration.current });
         return state;
     }, []);
 
@@ -359,23 +360,28 @@ export function EngineClientProvider({ applicationProductName, children }) {
         return routingQueue.current.tail;
     };
 
-    const applyConfiguration = async ({ hardwareTransfer, invalidSoftwareFormat, incompatiblePhysicalRoutes, onApplied }) => {
-        if (!configuration || configurationLocked || hardwareTransfer || invalidSoftwareFormat) return;
-        if (incompatiblePhysicalRoutes.length) {
-            setNotice('Use “Back up and apply driver configuration” to resolve connections to the previous driver.');
-            return;
-        }
+    const applyConfiguration = async ({ invalidSoftwareFormat }) => {
+        if (!configuration || configurationLocked || invalidSoftwareFormat) return;
         setApplying(true);
         setNotice('Applying configuration…');
         try {
             const latestState = await readOperationState();
             const latestConfiguration = configurationFromState(latestState);
             const merged = mergeDraftWith(latestConfiguration);
+            // Connections never follow a change of device. The engine keeps them if the new one refuses to open.
+            if (merged.physicalDriverId !== latestConfiguration.physicalDriverId) merged.routes = [];
             await engineClient.applyConfiguration(Number.isInteger(latestState.configurationRevision)
                 ? { ...merged, expectedConfigurationRevision: latestState.configurationRevision }
                 : merged);
-            const confirmed = await refreshState({ resetDraft: true });
-            await onApplied();
+            resetDraft(merged);
+            let confirmed;
+            try { confirmed = await refreshState({ resetDraft: true }); }
+            catch (error) {
+                // The engine has applied the change. The event that overtook this read brings the state by itself.
+                setNotice(error.supersededByEvent ? 'Configuration applied.'
+                    : `Configuration applied, but the engine state could not be read: ${error.message}`);
+                return;
+            }
             setNotice(confirmed.engine.state === 'running'
                 ? 'Configuration applied. Audio engine running.'
                 : confirmed.engine.state === 'idle' && merged.routes.length === 0
@@ -391,8 +397,8 @@ export function EngineClientProvider({ applicationProductName, children }) {
     };
 
     return <EngineSessionContext.Provider value={{
-        connectionError, reconnect, apiState, setApiState, engine, pwarClient, configuration, setConfiguration, resetDraft, mergeDraftWith,
-        configurationDirty, pendingChangeCount, configurationLocked, applyConfiguration, applyRouting, routingStatus, applying, setApplying, notice, setNotice,
+        connectionError, reconnect, apiState, setApiState, engine, pwarClient, configuration, setConfiguration, resetDraft,
+        configurationDirty, pendingChangeCount, configurationLocked, applyConfiguration, applyRouting, routingStatus, applying, notice, setNotice,
         refreshState,
         meters, transportHistory, setTransportHistory, performanceHistory, setPerformanceHistory,
         selectedStereoPairId, setSelectedStereoPairId, correlation, correlationHistory, setCorrelationHistory, apiEvents

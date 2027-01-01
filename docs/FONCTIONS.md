@@ -26,6 +26,8 @@ Cette page décrit l'interface de [TimoxVasio 1.17.2](https://github.com/timox/T
 
 En cas d’échec, vérifiez le branchement et utilisez **Refresh Windows endpoints**. Le moteur conserve la sortie choisie. **Audio setup → Diagnostic** permet de vérifier les pilotes ASIO et de réinitialiser le moteur.
 
+**Changer de carte** supprime toutes les connexions, y compris celles entre applications. L’interface en indique le nombre avant **Apply configuration**. Si la nouvelle carte refuse de s’ouvrir, la configuration et les connexions enregistrées sont gardées. Pour retrouver un graphe plus tard, enregistrez-le d’abord dans un profil.
+
 ## Carte son virtuelle et monitoring direct
 
 La carte son virtuelle Windows est une option stable de TimoxVasio. Elle utilise USB/IP.

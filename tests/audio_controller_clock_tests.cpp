@@ -15,6 +15,8 @@ struct HostState {
     std::atomic<HWND> window{nullptr}; // A real backend posts here when it fails.
     void Fail(std::uint32_t code) { failureCode.store(code); PostMessageW(window.load(), WM_APP, 0, 0); }
     bool refuseRate = false;
+    std::atomic<bool> refuseSecond{false};
+    HANDLE blockOpen = nullptr; // open() waits for it, like a driver that does not return.
     bool opened = false;
     bool workerLifetime = true;
     DWORD caller = GetCurrentThreadId();
@@ -36,12 +38,14 @@ public:
     }
     std::vector<AudioClockDeviceInfo> enumerate() const override {
         checkThread();
-        return {{L"fake", "Test clock"}};
+        return {{L"fake", "Test clock"}, {L"second", "Second clock"}};
     }
-    bool open(const std::wstring& id, void* systemHandle, AudioClockCapabilities& caps, std::string&) override {
+    bool open(const std::wstring& id, void* systemHandle, AudioClockCapabilities& caps, std::string& error) override {
         checkThread();
         state_.window.store(static_cast<HWND>(systemHandle));
-        require(id == L"fake", "selected device reaches host");
+        require(id == L"fake" || id == L"second", "selected device reaches host");
+        if (state_.blockOpen) WaitForSingleObject(state_.blockOpen, INFINITE);
+        if (id == L"second" && state_.refuseSecond) { error = "unplugged"; return false; }
         caps_ = {};
         caps_.inputChannels = caps_.outputChannels = 1;
         caps_.minBufferFrames = 16;
@@ -121,6 +125,48 @@ int main() {
         state.refuseRate = true;
         require(!controller.ApplyConfiguration(config).success && controller.Snapshot().state == "error",
             "unconfirmed rate fails instead of publishing requested format");
+
+        // A refused device never replaces the saved configuration, even without a running one to restore.
+        state.refuseRate = false;
+        state.refuseSecond = true;
+        config.routes = {{"saved", "virtual:TimoxVasio:424242@1:output:1", "physical:fake:output:1", 0.0, false}};
+        require(controller.ApplyConfiguration(config).success, "connections of a dormant client are saved");
+        state.refuseRate = true;
+        require(!controller.ResetAudio().success, "the saved device fails");
+        auto second = config;
+        second.routes.clear();
+        second.physicalDriverId = "second";
+        second.sampleRate.reset();
+        second.bufferFrames.reset();
+        const auto refused = controller.ApplyConfiguration(second);
+        const auto kept = controller.Snapshot();
+        require(!refused.success && refused.error.find("Second clock was not applied") == 0 &&
+            kept.state == "error" && kept.physicalDriverId == "fake" && kept.sampleRate == 96000 &&
+            kept.bufferFrames == 64 &&
+            kept.configuredRoutes.size() == 1 && kept.lastError == refused.error,
+            "a refused device leaves the saved configuration published with the error");
+
+        state.refuseRate = false;
+        state.refuseSecond = false;
+        require(controller.ApplyConfiguration(second).success, "the device applies once it is available");
+
+        // A driver that does not return: the interfaces receive an error, then the real state.
+        state.blockOpen = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        const auto beforeBlock = controller.Snapshot().revision;
+        require(!controller.ApplyConfiguration(config).success && controller.DriverNotResponding(),
+            "a blocked driver call returns to the caller");
+        const auto blocked = controller.EventsSince(beforeBlock);
+        require(!blocked.empty() && blocked.back().state == "error" && !blocked.back().lastError.empty(),
+            "a blocked driver call is published as an error");
+        const auto blockedRevision = blocked.back().revision;
+        SetEvent(state.blockOpen);
+        for (unsigned attempt = 0; attempt < 200 && controller.DriverNotResponding(); ++attempt) Sleep(10);
+        for (unsigned attempt = 0; attempt < 200 && controller.Snapshot().state != "idle"; ++attempt) Sleep(10);
+        require(!controller.DriverNotResponding() && controller.Snapshot().physicalDriverId == "fake" &&
+            controller.EventsSince(blockedRevision).back().state == "idle",
+            "the late reply of the driver is published");
+        CloseHandle(state.blockOpen);
+        state.blockOpen = nullptr;
         controller.Stop();
         require(state.creations == 1 && state.destructions == 1 && state.workerLifetime,
             "worker distinct from caller owns host lifetime");

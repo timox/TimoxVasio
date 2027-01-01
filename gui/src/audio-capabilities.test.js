@@ -1,6 +1,5 @@
 import { portWarning, publishedPorts, clientChannelEndpoints, callbackBlockPercent, describeEndpoint, indexAudioEndpoints, meterFraction,
-    physicalBlockPercent, routeAllowed, signalPresent, softwareClockLimits, suggestedBufferSizes } from './audio-capabilities';
-import { routesForOtherDrivers, transferRoutesToDriver } from './hardware-transfer';
+    physicalBlockPercent, routeAllowed, signalPresent, softwareClockLimits, suggestedBufferSizes, routesForOtherDrivers } from './audio-capabilities';
 
 test('process ports follow configured ASIO counts before the host opens its buffers', () => {
     const client = { pid: 42, processStart: '4200', processName: 'mixxx.exe',
@@ -43,9 +42,6 @@ test('a saved route is transferred by its structured ports even with opaque IDs'
     const index = indexAudioEndpoints({ routeEndpoints: { [old.id]: old }, physicalDrivers: [driver] });
     expect(describeEndpoint(old.id, index)).toEqual(old);
     expect(routesForOtherDrivers(routes, 'new', index)).toEqual(routes);
-    expect(transferRoutesToDriver(routes, driver, index)).toEqual({
-        routes: [{ ...routes[0], sourceEndpointId: replacement.id }], missing: []
-    });
 });
 
 test('SCMixer publishes sparse pairs within one open reserve without hiding existing cables', () => {

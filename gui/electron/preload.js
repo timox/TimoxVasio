@@ -56,8 +56,6 @@ contextBridge.exposeInMainWorld('vasio', {
     replaceMidiConfiguration: configuration => ipcRenderer.invoke('midi:replace-configuration', configuration),
     setMidiClock: settings => ipcRenderer.invoke('midi:set-clock', settings),
     learnMidiClock: request => ipcRenderer.invoke('midi:learn-clock', request),
-    getConnectionRecovery: () => ipcRenderer.invoke('api:get-connection-recovery'),
-    updateConnectionRecovery: update => ipcRenderer.invoke('api:update-connection-recovery', update),
     getDrivers: () => ipcRenderer.invoke('api:get-drivers'),
     getWasapiDevices: () => ipcRenderer.invoke('api:get-wasapi-devices'),
     getWindowsAudioApplications: () => ipcRenderer.invoke('api:get-windows-audio-applications'),
@@ -108,7 +106,6 @@ contextBridge.exposeInMainWorld('vasio', {
         id: `engine-stop-${Date.now()}`, command: 'engine.stop'
     }),
     applyConfiguration: configuration => ipcRenderer.invoke('api:configuration-apply', configuration),
-    saveDriverBackup: plan => ipcRenderer.invoke('api:driver-backup', plan),
     subscribeEvents: callback => {
         const listener = (_event, payload) => callback(payload);
         ipcRenderer.on('api:event', listener);

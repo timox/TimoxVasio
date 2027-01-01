@@ -289,7 +289,6 @@ const changes = {
         return answered(logged(author, 'SSL 12 change', async () => accepted(await requestSsl12('PUT', value)),
             [`SSL 12: ${settings({ ...value, ...value.directRoute })}`]));
     },
-    updateConnectionRecovery: async (_author, value) => (await getApiClient()).httpRequest('PUT', '/api/v1/connection-recovery', value),
     saveProfile: (author, profile) => answered(logged(author, 'Saving a profile', async () =>
         accepted(await (await getApiClient()).saveProfile(profile)), [`Profile saved: ${profile?.name || profile?.id}`])),
     applyProfile: (author, id, request) => answered(logged(author, 'Applying a profile', async () =>
@@ -315,7 +314,6 @@ const remoteAccess = createRemoteAccess({
         getDrivers: async () => (await getApiClient()).getDrivers(),
         getMidi: async () => (await getApiClient()).getMidi(),
         getSsl12State: () => requestSsl12('GET'),
-        getConnectionRecovery: async () => (await getApiClient()).httpRequest('GET', '/api/v1/connection-recovery'),
         listProfiles: async query => (await getApiClient()).listProfiles(query)
     },
     change: changes,
@@ -474,9 +472,6 @@ ipcMain.handle('midi:observe', async (_event, ports, after) => (await getApiClie
 ipcMain.handle('midi:replace-configuration', async (_event, configuration) => hostChange('replaceMidiConfiguration', configuration));
 ipcMain.handle('midi:set-clock', async (_event, value) => hostChange('setMidiClock', value));
 ipcMain.handle('midi:learn-clock', async (_event, request) => hostChange('learnMidiClock', request));
-ipcMain.handle('api:get-connection-recovery', async () =>
-    (await getApiClient()).httpRequest('GET', '/api/v1/connection-recovery'));
-ipcMain.handle('api:update-connection-recovery', async (_event, update) => hostChange('updateConnectionRecovery', update));
 ipcMain.handle('api:get-drivers', async () => (await getApiClient()).getDrivers());
 ipcMain.handle('api:get-wasapi-devices', async () => (await getApiClient()).getWasapiDevices());
 ipcMain.handle('api:get-windows-audio-applications', async () => {
@@ -617,29 +612,6 @@ ipcMain.handle('api:configuration-apply', async (_event, configuration) => {
     catch (error) {
         // Electron preserves the message, but drops custom error properties such as code.
         if (error.code) throw new Error(`${error.code}: ${error.message}`);
-        throw error;
-    }
-});
-ipcMain.handle('api:driver-backup', async (_event, { targetDriverId, previousConfiguration, routes }) => {
-    if (typeof targetDriverId !== 'string' || !Array.isArray(previousConfiguration?.routes) || !Array.isArray(routes))
-        throw new Error('Driver backup requires the previous configuration and its connections.');
-    const directory = path.join(app.getPath('userData'), 'driver-backups');
-    const createdAt = new Date().toISOString();
-    const backupPath = path.join(directory, `driver-${createdAt.replace(/[:.]/g, '-')}-${randomUUID()}.json`);
-    const temporaryPath = `${backupPath}.tmp`;
-    await fs.promises.mkdir(directory, { recursive: true });
-    try {
-        const file = await fs.promises.open(temporaryPath, 'wx');
-        try {
-            await file.writeFile(JSON.stringify({ formatVersion: 1, createdAt, targetDriverId, previousConfiguration, routes }, null, 2) + '\n');
-            await file.sync();
-        } finally {
-            await file.close();
-        }
-        await fs.promises.rename(temporaryPath, backupPath);
-        return backupPath;
-    } catch (error) {
-        await fs.promises.rm(temporaryPath, { force: true }).catch(() => {});
         throw error;
     }
 });

@@ -121,6 +121,8 @@ Each command is JSON:
 
 `id` is a nonempty 1–128-character string unique among pending commands on the connection. `configuration.apply` replaces the physical driver, sample rate, buffer size, and entire route list. The whole object is validated before mutation. Repeating the command does not duplicate routes, but reconfiguration may briefly interrupt audio.
 
+After a refusal, `GET /api/v1/state` keeps the saved driver, sample rate, buffer and connections; `lastError` names the refused device. If the driver does not reply within 5 s, `engine.status` changes to `error`; the request stays pending and takes effect if the driver finally replies.
+
 `GET /api/v1/state` exposes `configurationRevision`, incremented after each saved configuration. A client editing a state copy can send `expectedConfigurationRevision` in the `configuration.apply` payload. If another application applied a configuration in the meantime, the API returns `CONFIGURATION_CONFLICT` before changing audio. Clients omitting the field keep the historical full-replacement behavior and must refresh state to preserve other applications' routes.
 
 `sampleRate` and `bufferFrames` are values for the chosen physical driver. `null` requests its current rate and preferred size, respectively. The engine sets the physical rate, re-reads rate-dependent capabilities, and refuses an unadvertised size. TimoxVasio receives these exact values; it has no independent rate or size setting.
