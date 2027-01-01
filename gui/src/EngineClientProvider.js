@@ -359,23 +359,24 @@ export function EngineClientProvider({ applicationProductName, children }) {
         return routingQueue.current.tail;
     };
 
-    const applyConfiguration = async ({ hardwareTransfer, invalidSoftwareFormat, incompatiblePhysicalRoutes, onApplied }) => {
-        if (!configuration || configurationLocked || hardwareTransfer || invalidSoftwareFormat) return;
-        if (incompatiblePhysicalRoutes.length) {
-            setNotice('Use “Back up and apply driver configuration” to resolve connections to the previous driver.');
-            return;
-        }
+    const applyConfiguration = async ({ invalidSoftwareFormat }) => {
+        if (!configuration || configurationLocked || invalidSoftwareFormat) return;
         setApplying(true);
         setNotice('Applying configuration…');
         try {
             const latestState = await readOperationState();
             const latestConfiguration = configurationFromState(latestState);
             const merged = mergeDraftWith(latestConfiguration);
+            // Connections never follow a change of device. The engine keeps them if the new one refuses to open.
+            if (merged.physicalDriverId !== latestConfiguration.physicalDriverId) merged.routes = [];
             await engineClient.applyConfiguration(Number.isInteger(latestState.configurationRevision)
                 ? { ...merged, expectedConfigurationRevision: latestState.configurationRevision }
                 : merged);
-            const confirmed = await refreshState({ resetDraft: true });
-            await onApplied();
+            resetDraft(merged);
+            let confirmed;
+            // The engine has applied the change. An event during this read brings the state by itself.
+            try { confirmed = await refreshState({ resetDraft: true }); }
+            catch { setNotice('Configuration applied.'); return; }
             setNotice(confirmed.engine.state === 'running'
                 ? 'Configuration applied. Audio engine running.'
                 : confirmed.engine.state === 'idle' && merged.routes.length === 0

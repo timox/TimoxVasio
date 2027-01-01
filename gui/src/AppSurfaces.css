@@ -40,7 +40,7 @@
 
 :is(.field select, .field input, .configured-routes input[type="number"],
     .matrix-search-row input, .patchbay-search input,
-    .driver-change-target select, .api-console-panel textarea, .inspector-route-picker select,
+    .api-console-panel textarea, .inspector-route-picker select,
     .bulk-route-search input, .bulk-label-input, .swagger-panel .swagger-ui input,
     .swagger-panel .swagger-ui textarea, .swagger-panel .swagger-ui select, .field textarea) {
     background-color: var(--surface-control);
@@ -84,19 +84,16 @@ button:disabled {
     background: var(--accent-strong);
 }
 
-:is(.setup-state.pending, .driver-change-recovery, .matrix-empty,
+:is(.setup-state.pending, .matrix-empty,
     .routed-app-readings .callback-over-budget, .endpoint-status.offline, .log-level.warning) {
     background: var(--warning-surface);
     color: var(--warning);
 }
 
-:is(.driver-change-blocker,
-    .error-panel, .log-level.error) {
+:is(.error-panel, .log-level.error) {
     background: var(--danger-surface);
     color: var(--danger);
 }
-
-.driver-change-recovery button { color: var(--warning); }
 
 :is(.setup-state:not(.pending), .endpoint-status.active) {
     background: var(--success-surface);

@@ -41,16 +41,14 @@ import { PerformanceSessions, usePerformanceSessions, CallbackCharts } from './P
 import AnalysisTimeline, { LineChart } from './AnalysisTimeline';
 import { clientCounterRates } from './client-counter-rates';
 import AudioRecordingPanel from './AudioRecordingPanel';
-import { routesForOtherDrivers, transferRoutesToDriver } from './hardware-transfer';
 import { connectionPointAvailability } from './patchbay-rules';
-import { useConnectionRecovery } from './connection-recovery';
 import { readRouteVisuals, routeVisualKey, saveRouteVisuals } from './route-visuals';
 import releaseInfo from './release-info';
 import { apiConsoleClient, engineClient, getMidiClient } from './engine-client';
 import { EngineClientProvider, useEngineSession } from './EngineClientProvider';
 import { navigation } from './navigation';
 import { blockPeriod, callbackBlockPercent, publishedPorts, portWarning, describeEndpoint, indexAudioEndpoints,
-    isPhysicalEndpoint, physicalBlockPercent, softwareClockLimits, suggestedBufferSizes } from './audio-capabilities';
+    physicalBlockPercent, softwareClockLimits, suggestedBufferSizes, routesForOtherDrivers } from './audio-capabilities';
 const { configurationFromState } = require('./api-contract');
 const openApiDocument = require('./openapi-spec.generated');
 const midiModuleLabels = {
@@ -104,6 +102,8 @@ const setupTabs = { asio: 'ASIO', clock: 'Clock', wasapi: 'WASAPI', diagnostic: 
 // A browser shows what musicians share: connections, MIDI and the SSL 12.
 const remoteViews = ['channels', 'midi', 'ssl12'];
 const applicationProductName = process.env.REACT_APP_PRODUCT_NAME || 'TimoxVasio';
+// Without the saved value, a closed device would show the first option as if it were already selected.
+const listWithSaved = (values, saved) => saved && !values.includes(saved) ? [saved, ...values] : values;
 function App() {
     const {
         connectionError, reconnect, apiState, setApiState, engine, pwarClient, configuration, setConfiguration, resetDraft, mergeDraftWith,
@@ -152,8 +152,6 @@ function App() {
     const [processInventoryError, setProcessInventoryError] = useState('');
     const remoteAccess = useRemoteAccess();
     const { canEdit } = useEditAccess();
-    const { hardwareTransfer, saveTransfer, recoveryError } =
-        useConnectionRecovery(!!apiState && !connectionError);
     const [routeVisuals, setRouteVisuals] = useState(readRouteVisuals);
     const [linkPair, setLinkPair] = useState('');
     const [activeView, setActiveView] = useState(engineClient.remote ? 'channels' : 'configuration');
@@ -421,7 +419,7 @@ function App() {
     const updateDraft = (update) => setConfiguration(current =>
         configurationLocked || !current ? current : update(current));
     const updateRouting = async update => {
-        if (configurationLocked || hardwareTransfer) return;
+        if (configurationLocked) return;
         await applyRouting(update);
     };
     const updateConfiguration = (field, value) => updateDraft(current => ({ ...current, [field]: value }));
@@ -463,132 +461,8 @@ function App() {
     const editRoute = (id, field, value) => updateRouting(current => ({
         ...current, routes: current.routes.map(route => route.id === id ? { ...route, [field]: value } : route)
     }));
-    const restoreHardwareTransfer = async (plan, state, skipTransfer = false) => {
-        const driver = state.physicalDrivers?.find(item => item.id === plan.targetDriverId);
-        if (state.engine.physicalDriverId !== plan.targetDriverId || state.engine.state === 'error')
-            throw new Error('The target driver is not active. The original connections remain saved.');
-        if (!driver?.capabilitiesKnown && !skipTransfer) {
-            setNotice('The new physical driver did not publish its ports. The original connections remain saved for recovery.');
-            return;
-        }
-        const transferEndpoints = indexAudioEndpoints(state);
-        const result = transferRoutesToDriver(plan.routes, driver, transferEndpoints);
-        const confirmed = configurationFromState(state);
-        const archiveOnly = skipTransfer || result.missing.length > 0;
-        const transferred = routes => result.routes.every(route => routes.some(item =>
-            item.sourceEndpointId === route.sourceEndpointId && item.destinationEndpointId === route.destinationEndpointId &&
-            item.gainDb === route.gainDb && item.mute === route.mute));
-        // A prior apply may have succeeded before its state read was invalidated.
-        // An explicit recovery can finish without opening the driver again.
-        if (!archiveOnly && transferred(confirmed.routes) &&
-            !routesForOtherDrivers(confirmed.routes, plan.targetDriverId, transferEndpoints).length) {
-            await saveTransfer(null, plan);
-            setNotice('Connections already present. Driver transfer finished.');
-            return;
-        }
-        const obsolete = routesForOtherDrivers(confirmed.routes, plan.targetDriverId, transferEndpoints);
-        const backupCoversRoutes = plan.backupPath && obsolete.every(route =>
-            plan.routes.some(item => JSON.stringify(item) === JSON.stringify(route)));
-        const backupPath = archiveOnly && !backupCoversRoutes
-            ? await engineClient.saveDriverBackup({ ...plan,
-                previousConfiguration: plan.previousConfiguration || confirmed, routes: obsolete }) : plan.backupPath;
-        const affected = new Set((archiveOnly ? obsolete : plan.routes).map(route => route.id));
-        const migrated = { ...confirmed, routes: [
-            ...confirmed.routes.filter(route => !affected.has(route.id)),
-            ...(archiveOnly ? [] : result.routes)] };
-        await engineClient.applyConfiguration(Number.isInteger(state.configurationRevision)
-            ? { ...migrated, expectedConfigurationRevision: state.configurationRevision } : migrated);
-        const final = await refreshState({ resetDraft: true });
-        const saved = configurationFromState(final).routes;
-        if (final.engine.physicalDriverId !== plan.targetDriverId || final.engine.state === 'error' ||
-            (archiveOnly && routesForOtherDrivers(saved, plan.targetDriverId, indexAudioEndpoints(final)).length) ||
-            (!archiveOnly && !transferred(saved))
-        ) throw new Error('The new driver or its connections could not be confirmed. Their backup remains available.');
-        await saveTransfer(null, plan);
-        setNotice(archiveOnly
-            ? `Driver switched. Previous hardware connections were removed. Backup: ${backupPath}`
-            : `${result.routes.length} hardware ${result.routes.length === 1 ? 'connection' : 'connections'} transferred to ${driver.name}.`);
-    };
-    const migrateHardwareConnections = async () => {
-        if (blockOutputApply || !configuration?.physicalDriverId || configurationLocked || !incompatiblePhysicalRoutes.length) return;
-        setApplying(true);
-        setNotice('Saving the existing audio configuration before opening the selected driver…');
-        try {
-            const latest = await engineClient.getState();
-            const previousConfiguration = configurationFromState(latest);
-            const merged = mergeDraftWith(previousConfiguration);
-            const plan = { targetDriverId: merged.physicalDriverId, previousConfiguration,
-                routes: routesForOtherDrivers(merged.routes, merged.physicalDriverId, indexAudioEndpoints(latest)) };
-            plan.backupPath = await engineClient.saveDriverBackup(plan);
-            await saveTransfer(plan, null);
-            // Keep old-card endpoints persisted while discovering the target.
-            // They remain dormant, and an absent card can still be restored.
-            await engineClient.applyConfiguration(Number.isInteger(latest.configurationRevision)
-                ? { ...merged, expectedConfigurationRevision: latest.configurationRevision } : merged);
-            const opened = await refreshState({ resetDraft: true });
-            if (opened.engine.physicalDriverId !== plan.targetDriverId)
-                throw new Error('The selected driver did not open. The original connections remain saved for recovery.');
-            await restoreHardwareTransfer(plan, opened);
-        } catch (error) { setNotice(error.message); }
-        finally { setApplying(false); }
-    };
-    const retryHardwareTransfer = async (skipTransfer = false) => {
-        if (!hardwareTransfer || configurationLocked || !apiState) return;
-        setApplying(true);
-        try { await restoreHardwareTransfer(hardwareTransfer, await engineClient.getState(), skipTransfer); }
-        catch (error) { setNotice(error.message); }
-        finally { setApplying(false); }
-    };
-    const endHardwareTransfer = async (useSoftwareClock = false) => {
-        if (!hardwareTransfer?.backupPath || configurationLocked) return;
-        setApplying(true);
-        try {
-            await saveTransfer(null, hardwareTransfer);
-            if (useSoftwareClock) {
-                selectClockSource('software');
-                setActiveView('configuration');
-                setSetupTab('clock');
-                setNotice('Transfer ended. Review the software clock settings and click Apply configuration. Physical routes will remain inactive.');
-            } else {
-                setNotice(`Transfer ended. Current routing unchanged. Backup: ${hardwareTransfer.backupPath}`);
-            }
-        } catch (error) { setNotice(error.message); }
-        finally { setApplying(false); }
-    };
-    const restorePreviousPhysicalDriver = async () => {
-        const previous = hardwareTransfer?.previousConfiguration;
-        if (!previous || configurationLocked || !apiState) return;
-        const previousSoftwareClock = previous.clockSource?.kind === 'software';
-        setApplying(true);
-        setNotice('Restoring the previous audio configuration and its connections…');
-        try {
-            if (!previousSoftwareClock && apiState.engine.physicalDriverId !== previous.physicalDriverId) {
-                const current = configurationFromState(apiState);
-                await engineClient.applyConfiguration({ ...current,
-                    ...(current.clockSource || previous.clockSource ? { clockSource: previous.clockSource || { kind: 'asio' } } : {}),
-                    physicalDriverId: previous.physicalDriverId,
-                    sampleRate: previous.sampleRate, bufferFrames: previous.bufferFrames,
-                    routes: current.routes.filter(route => ![route.sourceEndpointId, route.destinationEndpointId]
-                        .some(id => isPhysicalEndpoint(describeEndpoint(id, endpointIndex)))) });
-                await refreshState({ resetDraft: true });
-            }
-            await engineClient.applyConfiguration(previous);
-            const restored = await refreshState({ resetDraft: true });
-            const saved = configurationFromState(restored).routes;
-            if (restored.engine.physicalDriverId !== previous.physicalDriverId ||
-                (restored.engine.clockSource?.kind || 'asio') !== (previous.clockSource?.kind || 'asio') ||
-                (previousSoftwareClock && (restored.engine.sampleRate !== previous.sampleRate ||
-                    restored.engine.bufferFrames !== previous.bufferFrames)) ||
-                !previous.routes.every(route => saved.some(item => item.sourceEndpointId === route.sourceEndpointId &&
-                    item.destinationEndpointId === route.destinationEndpointId && item.gainDb === route.gainDb && item.mute === route.mute)))
-                throw new Error('The previous driver or its connections could not be confirmed. The backup remains available.');
-            await saveTransfer(null, hardwareTransfer);
-            setNotice(previousSoftwareClock ? 'Previous software clock and connections restored.' : 'Previous driver and connections restored.');
-        } catch (error) { setNotice(error.message); }
-        finally { setApplying(false); }
-    };
     const applyConfigurationDraft = () => applyConfiguration({
-        hardwareTransfer, invalidSoftwareFormat: invalidSoftwareFormat || blockOutputApply || invalidClientChannels, incompatiblePhysicalRoutes, onApplied: async () => {}
+        invalidSoftwareFormat: invalidSoftwareFormat || blockOutputApply || invalidClientChannels
     });
 
     const selectPhysicalDriver = driverId => updateDraft(current => ({
@@ -609,11 +483,10 @@ function App() {
         setWasapiTab('devices');
         setSetupTab('wasapi');
     };
-    const dormantPhysicalRoutes = softwareClock ? (configuration?.routes || []).filter(route =>
-        [route.sourceEndpointId, route.destinationEndpointId].some(id => isPhysicalEndpoint(describeEndpoint(id, endpointIndex)))) : [];
-    const incompatiblePhysicalRoutes = softwareClock ? []
-        : routesForOtherDrivers(configuration?.routes || [], configuration?.physicalDriverId, endpointIndex);
-    const keepRunningPhysicalDriver = async () => {
+    // Connections of a device that is not the saved one: nothing can carry them any more.
+    const unusedHardwareRoutes = apiState
+        ? routesForOtherDrivers(configurationFromState(apiState).routes, engine?.physicalDriverId, endpointIndex) : [];
+    const keepRunningPhysicalDriver = () => {
         if (!apiState) return;
         const confirmed = configurationFromState(apiState);
         updateDraft(current => {
@@ -623,23 +496,19 @@ function App() {
             else delete restored.clockSource;
             return restored;
         });
-        if (hardwareTransfer && hardwareTransfer.targetDriverId !== confirmed.physicalDriverId &&
-            incompatiblePhysicalRoutes.length > 0) {
-            try { await saveTransfer(null, hardwareTransfer); }
-            catch (error) { setNotice(error.message); return; }
-        }
         setNotice('');
     };
     const selectedPhysical = physicalDrivers.find(driver => driver.id === configuration?.physicalDriverId);
     const runningPhysical = physicalDrivers.find(driver => driver.id === engine?.physicalDriverId);
-    const transferTarget = physicalDrivers.find(driver => driver.id === hardwareTransfer?.targetDriverId);
-    const transferMissingPorts = hardwareTransfer && transferTarget?.capabilitiesKnown
-        ? transferRoutesToDriver(hardwareTransfer.routes, transferTarget, endpointIndex).missing : [];
     const clockSourceChangePending = clockKind !== (engine?.clockSource?.kind || 'asio');
     const physicalDriverChangePending = configuration?.physicalDriverId !== engine?.physicalDriverId || clockSourceChangePending;
+    const deviceChangeRemoves = configuration && apiState && configuration.physicalDriverId !== engine?.physicalDriverId
+        ? configurationFromState(apiState).routes.length : 0;
     const availableRates = selectedPhysical?.sampleRates || [];
     const bufferSizes = suggestedBufferSizes(selectedPhysical?.bufferSizes);
     const virtualDriver = apiState?.virtualDrivers.find(driver => driver.id === 'TimoxVasio');
+    // A blocked driver holds every audio command: only a new engine process releases it.
+    const driverBlocked = engine?.lastError?.code === 'ASIO_DRIVER_NOT_RESPONDING';
     const engineControlsBusy = !!engineAction || configurationLocked;
     const bufferHealth = apiState?.bufferHealth;
     const measurements = apiState?.performanceMeasurements;
@@ -773,8 +642,8 @@ function App() {
                             title="Read engine status again without restarting audio">Reconnect</button>}
                     {/* The engine runs on demand; a manual action is only useful to recover from an error. */}
                     {!connectionError && engine?.state === 'error' && <button type="button" className="engine-reset"
-                        onClick={() => manageEngine('reset')} disabled={engineControlsBusy}
-                        title={engine.lastError?.message || undefined}>{engineAction === 'reset' ? 'Restarting…' : 'Restart engine'}</button>}
+                        onClick={() => manageEngine(driverBlocked ? 'restart' : 'reset')} disabled={driverBlocked ? !!engineAction || !canEdit : engineControlsBusy}
+                        title={engine.lastError?.message || undefined}>{engineAction ? 'Restarting…' : 'Restart engine'}</button>}
                 </div>
                 <RemoteBanner access={remoteAccess} />
             </header>
@@ -1037,60 +906,11 @@ function App() {
                 {engine?.lastError && <div className="error-panel">{engine.lastError.message}</div>}
                 {notice && !(activeView === 'channels' && notice.startsWith('Configuration applied')) &&
                     <div className="notice" role="status" aria-label="Application notice">{notice}</div>}
-                {recoveryError && <div className="notice" role="status" aria-label="Connection recovery">{recoveryError}</div>}
-                {['configuration', 'channels'].includes(activeView) && dormantPhysicalRoutes.length > 0 &&
-                    <p className="hint" role="status">{dormantPhysicalRoutes.length} physical connections remain saved and inactive with the software clock. They resume when a compatible physical ASIO driver is selected.</p>}
-                {['configuration', 'channels'].includes(activeView) && incompatiblePhysicalRoutes.length > 0 &&
-                    <div className="driver-change-blocker" role="alert" aria-label="Physical driver change">
-                        <strong>{physicalDriverChangePending ? 'Physical driver change not applied' : 'Connections target another physical driver'}</strong>
-                        <p>Running: <b>{runningPhysical?.name || 'none'}</b> · Replacement: <b>{selectedPhysical?.name || 'choose a driver below'}</b>.</p>
-                        <p>{incompatiblePhysicalRoutes.length} saved {incompatiblePhysicalRoutes.length === 1 ? 'connection still points' : 'connections still point'} to the old card. Control saves a backup and transfers these connections if the replacement has all the required channels. If a channel is missing, Control removes the old card’s connections.</p>
-                        <label className="field driver-change-target">Replacement physical ASIO driver
-                            <select aria-label="Replacement physical ASIO driver" disabled={configurationLocked || !!hardwareTransfer}
-                                value={selectedPhysical?.id || ''} onChange={event => {
-                                    if (event.target.value === 'primary-bridge') {
-                                        setActiveView('configuration');
-                                        openPrimaryBridge();
-                                    } else selectPhysicalDriver(event.target.value);
-                                }}>
-                                <option value="">Choose a replacement driver…</option>
-                                {asioDrivers.map(driver => <option key={driver.id} value={driver.id}>{driver.name}</option>)}
-                                {wasapiClock && selectedPhysical && <option value={selectedPhysical.id}>{selectedPhysical.name}</option>}
-                                <option value="primary-bridge">TimoxVasio · WASAPI primary bridge</option>
-                            </select>
-                        </label>
-                        {physicalDrivers.every(driver => driver.id === engine?.physicalDriverId) &&
-                            <p>No other physical ASIO driver is detected. Connect or install the replacement driver first.</p>}
-                        <div className="driver-change-actions">
-                            <button type="button" className="migrate-hardware-routes" disabled={blockOutputApply || configurationLocked || !!hardwareTransfer || !selectedPhysical}
-                                onClick={migrateHardwareConnections}>{selectedPhysical ? 'Back up and apply driver configuration' : 'Choose a replacement driver first'}</button>
-                            {physicalDriverChangePending && <button type="button" onClick={keepRunningPhysicalDriver}>Keep running driver</button>}
-                        </div>
-                    </div>}
-                {['configuration', 'channels'].includes(activeView) && hardwareTransfer &&
-                    <div className="driver-change-recovery" role="alert" aria-label="Driver connection recovery">
-                        <strong>{hardwareTransfer.routes.length} {hardwareTransfer.routes.length === 1 ? 'connection saved' : 'connections saved'} for transfer</strong>
-                        <p>The target driver is {transferTarget?.name || hardwareTransfer.targetDriverId}.</p>
-                        {hardwareTransfer.backupPath && <p>Backup: {hardwareTransfer.backupPath}</p>}
-                        {transferMissingPorts.length > 0 && <p>The new driver has no {transferMissingPorts.join(', ')}.</p>}
-                        {engine?.physicalDriverId === hardwareTransfer.targetDriverId ?
-                            transferTarget?.capabilitiesKnown && !transferMissingPorts.length
-                                ? <button type="button" disabled={configurationLocked} onClick={() => retryHardwareTransfer()}>Restore connections on the new driver</button>
-                                : <button type="button" disabled={configurationLocked} onClick={() => retryHardwareTransfer(true)}>Keep this driver and archive the old connections</button> :
-                            <p>Open the target driver to discover its ports, then restore these connections.</p>}
-                        {hardwareTransfer.backupPath && <>
-                            <button type="button" disabled={configurationLocked} onClick={() => endHardwareTransfer()}>
-                                Keep current setup and end transfer
-                            </button>
-                            <button type="button" disabled={configurationLocked} onClick={() => endHardwareTransfer(true)}>
-                                End transfer and select software clock
-                            </button>
-                        </>}
-                        {hardwareTransfer.previousConfiguration &&
-                            <button type="button" disabled={configurationLocked} onClick={restorePreviousPhysicalDriver}>
-                                {hardwareTransfer.previousConfiguration.clockSource?.kind === 'software'
-                                    ? 'Restore previous software clock and connections' : 'Restore previous driver and connections'}
-                            </button>}
+                {['configuration', 'channels'].includes(activeView) && unusedHardwareRoutes.length > 0 && !physicalDriverChangePending &&
+                    <div className="notice" role="status" aria-label="Connections of another device">
+                        {unusedHardwareRoutes.length} saved {unusedHardwareRoutes.length === 1 ? 'connection uses' : 'connections use'} a device that is no longer selected.{' '}
+                        <button type="button" disabled={configurationLocked}
+                            onClick={() => removeRoutes(unusedHardwareRoutes.map(route => route.id))}>Remove</button>
                     </div>}
 
                 {activeView === 'configuration' && <div className="workspace-heading"><div><h2>Audio setup</h2><p>Devices and master clock</p></div>
@@ -1098,14 +918,14 @@ function App() {
                     {setupTab !== 'remote' && <ViewHelp label={'Help with ' + setupTabs[setupTab]} onOpen={() => setHelpTopic(setupTab === 'wasapi' && wasapiTab === 'status' ? 'wasapi-status' : setupTab)} />}</div>}
                 {activeView === 'configuration' && <SetupAssistant assistant={assistant} asioDrivers={asioDrivers}
                     selectedAsio={clockKind === 'asio' ? selectedPhysical : null}
-                    locked={configurationLocked || !!hardwareTransfer} onWindows={openPrimaryBridge}
+                    locked={configurationLocked} onWindows={openPrimaryBridge}
                     onAsio={driverId => {
                         if (clockKind !== 'asio' || configuration?.physicalDriverId !== driverId) selectPhysicalDriver(driverId);
                         assistant.setStage('asio');
                         setSetupTab('asio');
                     }}
                     onConfigure={() => assistant.stage === 'windows' ? openPrimaryBridge() : setSetupTab('asio')}
-                    ready={!!runningPhysical && !physicalDriverChangePending && !configurationDirty && !hardwareTransfer &&
+                    ready={!!runningPhysical && !physicalDriverChangePending && !configurationDirty &&
                         (assistant.stage === 'windows' ? runningWasapiClock && engine.state === 'running'
                             : !runningWasapiClock && ['idle', 'running'].includes(engine.state))}
                     onRouting={() => { assistant.dismiss(); setActiveView('channels'); }} />}
@@ -1129,14 +949,14 @@ function App() {
                         <span className={`setup-state ${physicalSettingsPending ? 'pending' : 'applied'}`}>{physicalSettingsPending ? 'Changes pending' : engine?.physicalDriverId || runningSoftwareClock ? 'Configured' : 'No driver selected'}</span></div>
                     <p className="setup-description">The audio clock also provides the timing reference for MIDI Clock.</p>
                     <div className="clock-settings">
-                    <label className="field">Clock source<select aria-label="Clock source" disabled={configurationLocked || !!hardwareTransfer}
+                    <label className="field">Clock source<select aria-label="Clock source" disabled={configurationLocked}
                         value={clockKind} onChange={event => selectClockSource(event.target.value)}>
                         <option value="asio">Physical ASIO driver</option>
                         <option value="wasapiShared">Windows playback (WASAPI shared)</option>
                         <option value="wasapiExclusive">Windows playback (WASAPI exclusive)</option>
                         <option value="software">Software clock (application routing)</option>
                     </select></label>
-                    {clockSourceChangePending && !incompatiblePhysicalRoutes.length && <button type="button" onClick={keepRunningPhysicalDriver}>Keep running clock</button>}
+                    {clockSourceChangePending && <button type="button" onClick={keepRunningPhysicalDriver}>Keep running clock</button>}
                     {softwareClock ? <>
                         <label className="field">Software sample rate (Hz)<input aria-label="Software sample rate" type="number" min={rateLimits.minimum} max={rateLimits.maximum} step="1"
                             disabled={configurationLocked} value={configuration.sampleRate ?? ''} onChange={event => updateConfiguration('sampleRate', Number(event.target.value))} /></label>
@@ -1155,13 +975,13 @@ function App() {
                         <label className="field">Physical sample rate
                             <select disabled={configurationLocked} value={configuration.sampleRate || ''} onChange={event => updateConfiguration('sampleRate', event.target.value ? Number(event.target.value) : null)}>
                                 <option value="">Current driver rate</option>
-                                {availableRates.map(rate => <option key={rate} value={rate}>{rate} Hz</option>)}
+                                {listWithSaved(availableRates, configuration.sampleRate).map(rate => <option key={rate} value={rate}>{rate} Hz</option>)}
                             </select>
                         </label>
                         <label className="field">Physical buffer size
                             <select disabled={configurationLocked} value={configuration.bufferFrames || ''} onChange={event => updateConfiguration('bufferFrames', event.target.value ? Number(event.target.value) : null)}>
                                 <option value="">Driver preferred size</option>
-                                {bufferSizes.map(frames => <option key={frames} value={frames}>{frames} frames</option>)}
+                                {listWithSaved(bufferSizes, configuration.bufferFrames).map(frames => <option key={frames} value={frames}>{frames} frames</option>)}
                             </select>
                         </label>
                         <p className="hint">Physical ports are discovered after these settings are applied.</p>
@@ -1173,7 +993,7 @@ function App() {
                 {activeView === 'configuration' && <section className="section setup-profiles setup-panel" id="setup-asio" role="tabpanel" aria-labelledby="setup-tab-asio" hidden={setupTab !== 'asio'}>
                     <h2>ASIO devices</h2>
                     <p className="setup-description">Installed ASIO drivers stay listed when their hardware is disconnected. For routing without a device, select Software clock under Clock.</p>
-                    <label className="field">Selected driver<select aria-label="Physical ASIO driver" disabled={configurationLocked || !!hardwareTransfer}
+                    <label className="field">Selected driver<select aria-label="Physical ASIO driver" disabled={configurationLocked}
                         value={wasapiClock ? 'primary-bridge' : softwareClock ? 'software' : configuration?.physicalDriverId || ''}
                         onChange={event => event.target.value === 'primary-bridge' ? openPrimaryBridge() : selectPhysicalDriver(event.target.value)}>
                         <option value="">None (engine stopped)</option>
@@ -1213,7 +1033,7 @@ function App() {
                     <DiagnosticTerminal driverId={wasapiClock ? null : configuration?.physicalDriverId}
                         resetLabel={!(engine?.physicalDriverId || runningSoftwareClock) ? null : runningSoftwareClock ?
                             'Reset software clock' : runningWasapiClock ? 'Reset Windows output' : 'Reset physical driver'}
-                        locked={!!engineAction || applying || configurationLocked}
+                        locked={!!engineAction || applying || configurationLocked} restartLocked={!!engineAction || !canEdit}
                         manageEngine={manageEngine} />
                 </section>}
 
@@ -1225,7 +1045,7 @@ function App() {
                         <h3>Primary WASAPI bridge</h3>
                         <p>Choose your speakers or headphones. The Windows multimedia default is a starting point. HDMI, Bluetooth and virtual outputs may be silent.</p>
                         <label className="field">Windows playback device
-                            <select aria-label="Windows playback device" disabled={configurationLocked || !!hardwareTransfer || !windowsOutputs.length || outputTest.phase === 'playing'}
+                            <select aria-label="Windows playback device" disabled={configurationLocked || !windowsOutputs.length || outputTest.phase === 'playing'}
                                 value={selectedPhysical?.id || ''} onChange={event => selectPhysicalDriver(event.target.value)}>
                                 {!selectedPhysical && <option value="">Select an available output</option>}
                                 {windowsOutputs.map(driver => <option key={driver.id} value={driver.id}>{driver.name}</option>)}
@@ -1236,10 +1056,9 @@ function App() {
                             : invalidWasapiOutput && <p role="alert">{configuration.physicalDriverId ? 'The saved output is unavailable. Reconnect it or choose another output.' : 'Select an output to create the primary bridge.'}</p>}
                         <p className="hint">{clockKind === 'wasapiExclusive' ? 'Exclusive mode reserves this output. If it is busy, switch to shared mode in Clock.' : 'Shared mode lets other applications use this output.'}</p>
                         {!invalidWasapiOutput && <OutputTest name={selectedPhysical.name} test={outputTest}
-                            disabled={configurationLocked || !!hardwareTransfer} />}
+                            disabled={configurationLocked} />}
                         {!blockOutputApply && (engine?.state === 'running' && !physicalDriverChangePending
                             ? <p role="status">Primary bridge running. Select TimoxVasio in your ASIO app and connect its outputs to this device in Routing.</p>
-                            : incompatiblePhysicalRoutes.length ? <p>Choose the output, then use Back up and apply driver configuration above to transfer existing connections.</p>
                             : configurationDirty ? <p>Click Apply configuration to open this output as the master clock. Then connect the application channels in Routing.</p>
                             : <p>Playback is stopped. Use Diagnostic to reset this output.</p>)}
                     </section>}
@@ -1254,16 +1073,16 @@ function App() {
                     </>}
                     <div className="analysis-actions">
                         <button type="button" onClick={() => setActiveView('channels')}>Open Routing for Windows audio</button>
-                        <button type="button" disabled={configurationLocked || !!hardwareTransfer} onClick={() => setBridgeDialog({ kind: 'add' })}>Create bridge</button>
+                        <button type="button" disabled={configurationLocked} onClick={() => setBridgeDialog({ kind: 'add' })}>Create bridge</button>
                     </div>
                     {!(configuration?.wasapiBridges || []).length && <p>{wasapiClock ? 'No additional bridges configured.' : 'No Windows audio bridges configured.'}</p>}
                     {(configuration?.wasapiBridges || []).map(bridge => <article className="application-channel-card" key={bridge.id}>
                         <h3>{bridge.id} · {wasapiBridgeLabel(bridge.kind)}</h3><BridgeStatus compact bridge={bridge} runtime={apiState.wasapiBridges?.find(item => item.id === bridge.id)} devices={apiState.wasapiDevices || []} />
-                        <div className="analysis-actions"><button type="button" disabled={configurationLocked || !!hardwareTransfer} onClick={() => editBridge(bridge)}>Configure {bridge.id}</button>
-                            <button type="button" disabled={configurationLocked || !!hardwareTransfer} onClick={() => setBridgeDialog({ kind: 'remove', bridge })}>Remove {bridge.id}</button></div>
+                        <div className="analysis-actions"><button type="button" disabled={configurationLocked} onClick={() => editBridge(bridge)}>Configure {bridge.id}</button>
+                            <button type="button" disabled={configurationLocked} onClick={() => setBridgeDialog({ kind: 'remove', bridge })}>Remove {bridge.id}</button></div>
                     </article>)}
                     <h3 className="inventory-heading">Available devices</h3>
-                    <WasapiDeviceTree devices={apiState.wasapiDevices || []} bridges={configuration?.wasapiBridges || []} disabled={configurationLocked || !!hardwareTransfer}
+                    <WasapiDeviceTree devices={apiState.wasapiDevices || []} bridges={configuration?.wasapiBridges || []} disabled={configurationLocked}
                         onAdd={(device, kind) => {
                             let number = 1;
                             const ids = new Set((configuration?.wasapiBridges || []).map(bridge => bridge.id));
@@ -1273,7 +1092,7 @@ function App() {
                         }} />
                     {apiState.capabilities?.wasapiProcessLoopback === true
                         ? <WasapiProcessList processes={apiState.windowsAudioApplications || []} bridges={configuration?.wasapiBridges || []}
-                            busy={processInventoryBusy} disabled={configurationLocked || !!hardwareTransfer} error={processInventoryError}
+                            busy={processInventoryBusy} disabled={configurationLocked} error={processInventoryError}
                             onRefresh={refreshWasapiProcesses} onAdd={process => {
                                 let number = 1;
                                 const ids = new Set((configuration?.wasapiBridges || []).map(bridge => bridge.id));
@@ -1328,8 +1147,7 @@ function App() {
                         onRemoveBridge={id => setBridgeDialog({ kind: 'remove', bridge: configuration.wasapiBridges.find(item => item.id === id) })}
                         isConnectionAllowed={bridgeConnectionAllowed}
                         disabled={configurationLocked}
-                        configurationNotice={!canEdit ? 'Read only' : hardwareTransfer ? 'Connection transfer needs attention — use the recovery options above.' :
-                            incompatiblePhysicalRoutes.length ? 'Driver change blocked — resolve the old hardware connections above.' : undefined}
+                        configurationNotice={!canEdit ? 'Read only' : undefined}
                         />
                 </section>}
                 {activeView === 'channels' && routingDialog && createPortal(<div className="routing-dialog-backdrop" onMouseDown={event => {
@@ -1379,7 +1197,7 @@ function App() {
                     onClose={() => setProfileDialog(null)} />}
 
                 {activeView === 'channels' && pwarDialogOpen && <PwarDialog
-                    connected={!connectionError} locked={configurationLocked || !!hardwareTransfer}
+                    connected={!connectionError} locked={configurationLocked}
                     onClose={() => setPwarDialogOpen(false)} />}
                 {activeView === 'channels' && nativeDialogOpen && <NativeAudioDialog status={apiState?.nativeAudio}
                     connected={!connectionError} onClose={() => setNativeDialogOpen(false)}
@@ -1390,7 +1208,7 @@ function App() {
                     processes={apiState?.windowsAudioApplications || []} runningNames={apiState?.runningExecutableNames} processInventoryBusy={processInventoryBusy}
                     processLoopbackSupported={apiState?.capabilities?.wasapiProcessLoopback === true}
                     processInventoryError={processInventoryError} onRefreshProcesses={refreshWasapiProcesses}
-                    inventoryError={apiState?.wasapiInventoryError} onHelp={setHelpTopic} disabled={configurationLocked || !!hardwareTransfer}
+                    inventoryError={apiState?.wasapiInventoryError} onHelp={setHelpTopic} disabled={configurationLocked}
                     onClose={() => setBridgeDialog(null)} onSave={bridge => {
                         updateRouting(current => ({ ...current, wasapiBridges: [...(current.wasapiBridges || []).filter(item => item.id !== bridge.id), bridge] }));
                         setBridgeDialog(null);
@@ -1401,11 +1219,12 @@ function App() {
                     }} />}
                 {activeView === 'configuration' && <div className="analysis-actions setup-footer">{configurationDirty && <>
                     <button className="apply-configuration" onClick={applyConfigurationDraft}
-                        disabled={!apiState || !configuration || configurationLocked || !!hardwareTransfer || invalidSoftwareFormat || blockOutputApply || invalidClientChannels || incompatiblePhysicalRoutes.length > 0}>Apply configuration</button>
+                        disabled={!apiState || !configuration || configurationLocked || invalidSoftwareFormat || blockOutputApply || invalidClientChannels}>Apply configuration</button>
                     <button type="button" className="discard-draft" onClick={discardDraft}
-                        disabled={configurationLocked || !!hardwareTransfer}>Discard pending edits</button>
+                        disabled={configurationLocked}>Discard pending edits</button>
                 </>}
-                    <span role="status">{configurationDirty ? 'Changes pending' : 'Configuration applied'}</span></div>}
+                    <span role="status">{!configurationDirty ? 'Configuration applied' : deviceChangeRemoves > 0
+                        ? `Changing the device removes all connections (${deviceChangeRemoves}).` : 'Changes pending'}</span></div>}
                 </div>
             </main>}
             {helpTopic && <AudioHelpDialog topic={helpTopic} onClose={() => setHelpTopic(null)} />}

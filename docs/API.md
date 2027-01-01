@@ -275,6 +275,8 @@ Chaque commande est un message JSON :
 
 `GET /api/v1/state` expose `configurationRevision`, incrémenté après chaque configuration enregistrée. Un client qui édite une copie de l'état peut envoyer `expectedConfigurationRevision` dans le payload de `configuration.apply`. Si une autre application a appliqué une configuration entre-temps, l'API répond `CONFIGURATION_CONFLICT` avant toute mutation. Les clients qui omettent ce champ conservent le comportement historique de remplacement complet ; ils doivent relire l'état et préserver les routes des autres applications.
 
+Après un refus, `GET /api/v1/state` garde le pilote, la fréquence, le tampon et les connexions enregistrés ; `lastError` nomme la carte refusée. Si le pilote ne répond pas en 5 s, `engine.status` passe en `error` ; la demande reste en attente et s’applique si le pilote finit par répondre.
+
 `sampleRate` et `bufferFrames` sont les valeurs du pilote physique choisi. `null` demande respectivement le taux courant et la taille préférée annoncés par ce pilote. Le moteur fixe le taux physique, relit ses capacités dépendantes du taux et refuse toute taille qu’il n’annonce pas. TimoxVasio reçoit exactement ces valeurs ; il n’a pas de réglage de fréquence ou de taille indépendant.
 
 `GET /api/v1/state` et `GET /api/v1/drivers` incluent `stereoPairs`. Ce sont

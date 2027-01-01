@@ -294,15 +294,28 @@ public:
 
 private:
     static constexpr auto kDriverCallLimit = std::chrono::seconds(5);
+    static constexpr const char* kDriverNotResponding =
+        "The ASIO driver has not replied within 5 s. The request is still pending and takes effect if the driver "
+        "replies; Restart engine cancels it.";
+    // One call to a driver. finished is guarded by driverCallMutex_: the caller gives up or the
+    // worker finishes first, never both.
+    struct DriverCall { bool finished = false; };
+    void FinishDriverCall(DriverCall& call);        // Controller worker.
+    bool DriverCallTimedOut(DriverCall& call);      // Caller; false when the worker finished meanwhile.
+    template<class Function>
+    auto RunDriverCall(DriverCall& call, Function& function) -> decltype(function()) {
+        struct Finish {
+            AudioController& controller; DriverCall& call;
+            ~Finish() { controller.FinishDriverCall(call); }
+        } finish{*this, call};
+        return function();
+    }
     // Runs on the worker like Invoke; the caller stops waiting after kDriverCallLimit.
     template<class Function>
     AudioControllerResult InvokeDriver(Function&& function) {
+        auto call = std::make_shared<DriverCall>();
         auto task = std::make_shared<std::packaged_task<AudioControllerResult()>>(
-            [this, function = std::forward<Function>(function)]() mutable {
-                auto result = function();
-                driverNotResponding_.store(false);
-                return result;
-            });
+            [this, call, function = std::forward<Function>(function)]() mutable { return RunDriverCall(*call, function); });
         auto future = task->get_future();
         {
             std::lock_guard<std::mutex> lock(queueMutex_);
@@ -311,18 +324,15 @@ private:
         }
         SetEvent(queueEvent_);
         if (future.wait_for(kDriverCallLimit) == std::future_status::ready) return future.get();
-        driverNotResponding_.store(true);
-        return {false, "The ASIO driver is not responding (no reply within 5 s)"};
+        if (!DriverCallTimedOut(*call)) return future.get();
+        return {false, kDriverNotResponding};
     }
     // InvokeDriver for any result; timedOut is returned when the driver does not answer.
     template<class Result, class Function>
     Result InvokeDriverFor(Function&& function, Result timedOut) {
+        auto call = std::make_shared<DriverCall>();
         auto task = std::make_shared<std::packaged_task<Result()>>(
-            [this, function = std::forward<Function>(function)]() mutable {
-                auto result = function();
-                driverNotResponding_.store(false);
-                return result;
-            });
+            [this, call, function = std::forward<Function>(function)]() mutable { return RunDriverCall(*call, function); });
         auto future = task->get_future();
         {
             std::lock_guard<std::mutex> lock(queueMutex_);
@@ -331,7 +341,7 @@ private:
         }
         SetEvent(queueEvent_);
         if (future.wait_for(kDriverCallLimit) == std::future_status::ready) return future.get();
-        driverNotResponding_.store(true);
+        if (!DriverCallTimedOut(*call)) return future.get();
         return timedOut;
     }
     template<class Function>
@@ -396,6 +406,7 @@ private:
     mutable std::mutex queueMutex_;
     std::deque<std::function<void()>> queue_;
     bool accepting_ = false;
+    std::mutex driverCallMutex_;
     std::atomic<bool> driverNotResponding_{false};
     std::string blockingError_;   // set once at start, e.g. TimoxVasio driver not installed
     bool stopping_ = false;
@@ -443,6 +454,9 @@ private:
     AudioControllerResult ApplyConfigurationCore(const AudioControllerConfiguration& configuration,
         bool allowUnavailable = false,const std::shared_ptr<NativeAudioManager>& retainedNative = {},
         const std::vector<std::string>& unavailableBridgeIds = {});
+    // Closes the device and publishes the saved configuration with the error. The refused one is
+    // never published as if it were saved.
+    AudioControllerResult RefuseConfigurationOnWorker(const AudioControllerConfiguration& refused, std::string error);
     std::optional<AudioControllerResult> ApplyPreparedLive(const AudioControllerConfiguration& configuration,
         const AudioControllerConfiguration* durable);
     // triggered/devicesChanged: woken by a Windows device change, an audio session

@@ -3,7 +3,7 @@ import { engineClient } from './engine-client';
 
 const help = '? · show state · show clients · show devices · show wasapi · show routes · show midi · show midi-routes · show midi-clock · show midi-config · diagnose · diagnose midi · clear';
 
-export default function DiagnosticTerminal({ driverId, resetLabel, locked, manageEngine }) {
+export default function DiagnosticTerminal({ driverId, resetLabel, locked, restartLocked, manageEngine }) {
     const [lines, setLines] = useState([]);
     const [input, setInput] = useState('');
     const [exporting, setExporting] = useState(false);
@@ -41,7 +41,7 @@ export default function DiagnosticTerminal({ driverId, resetLabel, locked, manag
         setBusy(command);
         try {
             if (action) {
-                if (locked) throw new Error('Audio controls are busy.');
+                if (action === 'restart' ? restartLocked : locked) throw new Error('Audio controls are busy.');
                 const failure = await manageEngine(action);
                 if (failure) throw failure;
                 write({ text: action === 'restart' ? 'Engine restarted.' : 'Saved audio configuration reopened.' });
@@ -106,13 +106,13 @@ export default function DiagnosticTerminal({ driverId, resetLabel, locked, manag
         <div className="analysis-actions engine-reset-action">
             {resetLabel && <button type="button" className="engine-reset" disabled={!!busy || locked}
                 onClick={() => run(resetLabel, 'reset')}>{resetLabel}</button>}
-            <button type="button" disabled={!!busy || locked} onClick={() => setConfirm(true)}>Restart engine</button>
+            <button type="button" disabled={!!busy || restartLocked} onClick={() => setConfirm(true)}>Restart engine</button>
         </div>
         {confirm ? <div role="group" aria-label="Confirm engine restart">
             <p>ASIO applications will lose audio until they reconnect. Recording will stop and may be truncated if the engine does not respond.</p>
             <div className="analysis-actions">
                 <button type="button" onClick={() => setConfirm(false)}>Cancel</button>
-                <button type="button" disabled={!!busy || locked} onClick={() => run('restart engine', 'restart')}>Confirm restart</button>
+                <button type="button" disabled={!!busy || restartLocked} onClick={() => run('restart engine', 'restart')}>Confirm restart</button>
             </div>
         </div> : resetLabel && <p className="hint">Reset briefly interrupts audio and reopens the saved configuration. Pending edits stay unapplied.</p>}
     </div>;

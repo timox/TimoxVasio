@@ -121,3 +121,9 @@ export function portWarning(client) {
     return [client.missingInputs?.length && 'In ' + ranges(client.missingInputs),
         client.missingOutputs?.length && 'Out ' + ranges(client.missingOutputs)].filter(Boolean).join(' · ');
 }
+
+export const routesForOtherDrivers = (routes, driverId, endpoints) => routes.filter(route =>
+    [route.sourceEndpointId, route.destinationEndpointId].some(endpointId => {
+        const port = describeEndpoint(endpointId, endpoints);
+        return isPhysicalEndpoint(port) && port.driverId !== driverId;
+    }));
