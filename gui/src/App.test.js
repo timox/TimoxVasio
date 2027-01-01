@@ -1194,6 +1194,20 @@ test('an engine event during the read that follows Apply is not reported as a fa
     });
 });
 
+test('a state read that fails after Apply is shown', async () => {
+    await withClockApp(deviceState, async container => {
+        await act(async () => Simulate.change(getByRole(container, 'combobox', { name: 'Physical ASIO driver' }),
+            { target: { value: 'card-b' } }));
+        window.vasio.applyConfiguration.mockImplementation(async () => {
+            window.vasio.getState.mockRejectedValue(new Error('WebSocket disconnected'));
+            return { accepted: true };
+        });
+        await act(async () => Simulate.click(applyButton(container)));
+        expect(getByRole(container, 'status', { name: 'Application notice' }).textContent)
+            .toBe('Configuration applied, but the engine state could not be read: WebSocket disconnected');
+    });
+});
+
 test('a refused device keeps the connections, the choice and Apply', async () => {
     const failed = { ...deviceState, engine: { ...deviceState.engine, state: 'error',
         lastError: { code: 'AUDIO_CONFIGURATION_FAILED', message: 'Card B was not applied: unplugged' } } };

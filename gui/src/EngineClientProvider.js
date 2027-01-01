@@ -104,7 +104,8 @@ export function EngineClientProvider({ applicationProductName, children }) {
         const revision = stateEventRevision.current;
         const state = await engineClient.getState();
         if (generation !== connectionGeneration.current || revision !== stateEventRevision.current)
-            throw new Error('Engine, routing or devices changed during the state read. Request the operation again explicitly.');
+            throw Object.assign(new Error('Engine, routing or devices changed during the state read. Request the operation again explicitly.'),
+                { supersededByEvent: generation === connectionGeneration.current });
         return state;
     }, []);
 
@@ -374,9 +375,13 @@ export function EngineClientProvider({ applicationProductName, children }) {
                 : merged);
             resetDraft(merged);
             let confirmed;
-            // The engine has applied the change. An event during this read brings the state by itself.
             try { confirmed = await refreshState({ resetDraft: true }); }
-            catch { setNotice('Configuration applied.'); return; }
+            catch (error) {
+                // The engine has applied the change. The event that overtook this read brings the state by itself.
+                setNotice(error.supersededByEvent ? 'Configuration applied.'
+                    : `Configuration applied, but the engine state could not be read: ${error.message}`);
+                return;
+            }
             setNotice(confirmed.engine.state === 'running'
                 ? 'Configuration applied. Audio engine running.'
                 : confirmed.engine.state === 'idle' && merged.routes.length === 0
@@ -392,8 +397,8 @@ export function EngineClientProvider({ applicationProductName, children }) {
     };
 
     return <EngineSessionContext.Provider value={{
-        connectionError, reconnect, apiState, setApiState, engine, pwarClient, configuration, setConfiguration, resetDraft, mergeDraftWith,
-        configurationDirty, pendingChangeCount, configurationLocked, applyConfiguration, applyRouting, routingStatus, applying, setApplying, notice, setNotice,
+        connectionError, reconnect, apiState, setApiState, engine, pwarClient, configuration, setConfiguration, resetDraft,
+        configurationDirty, pendingChangeCount, configurationLocked, applyConfiguration, applyRouting, routingStatus, applying, notice, setNotice,
         refreshState,
         meters, transportHistory, setTransportHistory, performanceHistory, setPerformanceHistory,
         selectedStereoPairId, setSelectedStereoPairId, correlation, correlationHistory, setCorrelationHistory, apiEvents

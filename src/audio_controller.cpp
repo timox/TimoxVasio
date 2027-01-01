@@ -2105,14 +2105,13 @@ void AudioController::FinishDriverCall(DriverCall& call) {
 }
 
 bool AudioController::DriverCallTimedOut(DriverCall& call) {
+    // The worker is blocked inside the driver: tell the interfaces from here, or they stay on
+    // "reconfiguring". The state itself still belongs to the worker. FinishDriverCall waits for
+    // this event, so the one of a late reply always follows it.
     {
-        std::lock_guard<std::mutex> lock(driverCallMutex_);
+        std::lock_guard<std::mutex> callLock(driverCallMutex_);
         if (call.finished) return false;
         driverNotResponding_.store(true);
-    }
-    // The worker is blocked inside the driver: tell the interfaces from here, or they stay on
-    // "reconfiguring". The state itself still belongs to the worker.
-    {
         std::lock_guard<std::mutex> lock(stateMutex_);
         ++state_.revision;
         events_.push_back(state_);

@@ -106,8 +106,8 @@ const applicationProductName = process.env.REACT_APP_PRODUCT_NAME || 'TimoxVasio
 const listWithSaved = (values, saved) => saved && !values.includes(saved) ? [saved, ...values] : values;
 function App() {
     const {
-        connectionError, reconnect, apiState, setApiState, engine, pwarClient, configuration, setConfiguration, resetDraft, mergeDraftWith,
-        configurationDirty, configurationLocked, applyConfiguration, applyRouting, applying, setApplying, notice, setNotice,
+        connectionError, reconnect, apiState, setApiState, engine, pwarClient, configuration, setConfiguration, resetDraft,
+        configurationDirty, configurationLocked, applyConfiguration, applyRouting, applying, notice, setNotice,
         refreshState,
         meters, transportHistory, setTransportHistory, performanceHistory, setPerformanceHistory,
         selectedStereoPairId, setSelectedStereoPairId, correlation, correlationHistory, setCorrelationHistory, apiEvents
